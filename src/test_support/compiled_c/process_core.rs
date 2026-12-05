@@ -438,7 +438,7 @@ fn run_group(
         #[cfg(not(all(test, target_os = "macos")))]
         tree.terminate();
         #[cfg(target_os = "macos")]
-        {
+        let root_cleanup: io::Result<()> = (|| {
             let cleanup_started = Instant::now();
             loop {
                 #[cfg(test)]
@@ -460,22 +460,26 @@ fn run_group(
                 if cleanup_started.elapsed() >= Duration::from_millis(1800) {
                     return Err(io::Error::other(format!(
                         "Darwin root group {group_pid} cleanup is unconfirmed"
-                    ))
-                    .into());
+                    )));
                 }
                 thread::sleep(Duration::from_millis(10));
             }
-        }
-        #[cfg(all(test, target_os = "macos"))]
-        if let Some(session) = session.as_ref() {
-            session.confirm_root_cleanup()?;
-        }
+            Ok(())
+        })();
         let stdout = out
             .join()
             .map_err(|_| io::Error::other("stdout reader panicked"))??;
         let stderr = err
             .join()
             .map_err(|_| io::Error::other("stderr reader panicked"))??;
+        #[cfg(all(test, target_os = "macos"))]
+        let confirmation = if root_cleanup.is_ok() {
+            session
+                .as_ref()
+                .map_or(Ok(()), |session| session.confirm_root_cleanup())
+        } else {
+            Ok(())
+        };
         #[cfg(all(test, target_os = "macos"))]
         let registered_retired = registered_cleanup.map_err(|error| {
             let start = stderr.len().saturating_sub(8192);
@@ -484,6 +488,10 @@ fn run_group(
                 String::from_utf8_lossy(&stderr[start..])
             ))
         })?;
+        #[cfg(target_os = "macos")]
+        root_cleanup?;
+        #[cfg(all(test, target_os = "macos"))]
+        confirmation?;
         let diagnostics = || {
             let start = stderr.len().saturating_sub(8192);
             format!(

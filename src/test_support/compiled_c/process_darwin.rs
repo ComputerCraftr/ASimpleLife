@@ -158,6 +158,46 @@ pub(super) fn known_group_alive(pgid: i32) -> io::Result<bool> {
     Ok(members.iter().any(|member| member.status != 5))
 }
 
+// Check only groups authenticated during registration; a failed membership query
+// is evidence of unconfirmed cleanup, never evidence that the group vanished.
+fn check_retired_groups(
+    pgids: &[i32],
+    alive: impl FnMut(i32) -> io::Result<bool>,
+) -> io::Result<()> {
+    check_retired_groups_with_deadline(pgids, alive, Duration::from_secs(2))
+}
+
+fn check_retired_groups_with_deadline(
+    pgids: &[i32],
+    mut alive: impl FnMut(i32) -> io::Result<bool>,
+    timeout: Duration,
+) -> io::Result<()> {
+    let started = Instant::now();
+    loop {
+        let mut any_live = false;
+        let mut ambiguous = None;
+        for &pgid in pgids {
+            match alive(pgid) {
+                Ok(live) => any_live |= live,
+                Err(problem) => {
+                    ambiguous.get_or_insert_with(|| {
+                        format!("registered group {pgid} cleanup check failed: {problem}")
+                    });
+                }
+            }
+        }
+        if !any_live && ambiguous.is_none() {
+            return Ok(());
+        }
+        if started.elapsed() >= timeout {
+            return Err(io::Error::other(ambiguous.unwrap_or_else(|| {
+                "authenticated Isabelle cleanup unconfirmed".into()
+            })));
+        }
+        thread::sleep(Duration::from_millis(10).min(timeout.saturating_sub(started.elapsed())));
+    }
+}
+
 struct Group {
     anchor: Identity,
     channel: UnixStream,
@@ -558,6 +598,9 @@ impl Session {
         )
     }
     pub fn finish(&mut self) -> io::Result<bool> {
+        // Never retry a partially consumed cleanup from Drop: that would erase
+        // the original registered-group count and overwrite its failure receipt.
+        self.finished = true;
         self.shared.stop.store(true, Ordering::Relaxed);
         self.shared.ready.notify_all();
         if let Some(listener) = self.listener.take() {
@@ -598,24 +641,34 @@ impl Session {
                     match group_members(pgid) {
                         Ok(members) => {
                             if !members.iter().any(|member| member.same(group.anchor)) {
-                                error = Some("registered anchor absent from group".into());
+                                cleanup_confirmed = false;
+                                error.get_or_insert_with(|| {
+                                    "registered anchor absent from group".into()
+                                });
                             }
                             retired |= members
                                 .iter()
                                 .any(|member| member.status != 5 && !anchors.contains(&member.pid));
                         }
-                        Err(problem) => error = Some(problem.to_string()),
+                        Err(problem) => {
+                            cleanup_confirmed = false;
+                            error.get_or_insert_with(|| problem.to_string());
+                        }
                     }
                 }
                 _ => match known_group_alive(pgid) {
                     Ok(false) => {}
                     Ok(true) => {
                         cleanup_confirmed = false;
-                        error = Some(format!("anchor lost while group {pgid} remains"));
+                        error.get_or_insert_with(|| {
+                            format!("anchor lost while group {pgid} remains")
+                        });
                     }
                     Err(problem) => {
                         cleanup_confirmed = false;
-                        error = Some(format!("cannot verify group {pgid}: {problem}"));
+                        error.get_or_insert_with(|| {
+                            format!("cannot verify group {pgid}: {problem}")
+                        });
                     }
                 },
             }
@@ -635,10 +688,12 @@ impl Session {
                     .channel
                     .set_write_timeout(Some(Duration::from_millis(500)))
                     .and_then(|()| group.channel.write_all(b"K"));
-                if let Err(problem) = sent {
-                    error = Some(problem.to_string());
-                    // The authenticated live anchor still pins this exact group.
-                    // Retire it directly if the private control channel fails.
+                if sent.is_err() {
+                    // A broken relay is not itself a cleanup failure. The
+                    // authenticated live anchor pins the group for fallback;
+                    // the subsequent known-group check determines whether
+                    // retirement succeeded, including a failed signal or a
+                    // race where the anchor has already exited.
                     if identity(group.anchor.pid)
                         .is_ok_and(|live| live.same(group.anchor) && live.pgid == pgid)
                     {
@@ -658,11 +713,15 @@ impl Session {
                     Ok(false) => {}
                     Ok(true) => {
                         cleanup_confirmed = false;
-                        error = Some(format!("anchor lost while group {pgid} remains"));
+                        error.get_or_insert_with(|| {
+                            format!("anchor lost while group {pgid} remains")
+                        });
                     }
                     Err(problem) => {
                         cleanup_confirmed = false;
-                        error = Some(format!("cannot verify group {pgid}: {problem}"));
+                        error.get_or_insert_with(|| {
+                            format!("cannot verify group {pgid}: {problem}")
+                        });
                     }
                 }
             }
@@ -670,25 +729,9 @@ impl Session {
         state.groups.clear();
         state.launchers.clear();
         drop(state);
-        let started = Instant::now();
-        loop {
-            let mut live = false;
-            for &pgid in &pgids {
-                live |= known_group_alive(pgid).map_err(|problem| {
-                    io::Error::other(format!(
-                        "registered group {pgid} cleanup check failed: {problem}"
-                    ))
-                })?;
-            }
-            if !live {
-                break;
-            }
-            if started.elapsed() >= Duration::from_secs(2) {
-                cleanup_confirmed = false;
-                error = Some("authenticated Isabelle cleanup unconfirmed".into());
-                break;
-            }
-            thread::sleep(Duration::from_millis(10));
+        if let Err(problem) = check_retired_groups(&pgids, known_group_alive) {
+            cleanup_confirmed = false;
+            error.get_or_insert_with(|| problem.to_string());
         }
         let receipt = serde_json::json!({
             "registrationClient": "rust",
@@ -704,7 +747,6 @@ impl Session {
             &self.receipt,
             serde_json::to_vec(&receipt).map_err(io::Error::other)?,
         )?;
-        self.finished = true;
         if let Some(error) = error {
             Err(io::Error::other(format!(
                 "{error}; registered_groups={group_count}; cleanup_confirmed={cleanup_confirmed}"
@@ -720,5 +762,42 @@ impl Drop for Session {
             let _ = self.finish();
         }
         let _ = std::fs::remove_dir_all(&self.directory);
+    }
+}
+
+#[cfg(test)]
+mod cleanup_tests {
+    use super::*;
+
+    #[test]
+    fn registered_group_transient_query_error_then_gone_is_confirmed() {
+        let mut attempts = 0;
+        let result = check_retired_groups_with_deadline(
+            &[123],
+            |_| {
+                attempts += 1;
+                if attempts == 1 {
+                    Err(io::Error::from(io::ErrorKind::NotFound))
+                } else {
+                    Ok(false)
+                }
+            },
+            Duration::from_millis(100),
+        );
+        assert!(result.is_ok(), "{result:?}");
+        assert_eq!(attempts, 2);
+    }
+
+    #[test]
+    fn registered_group_query_error_is_unconfirmed() {
+        let result = check_retired_groups_with_deadline(
+            &[123],
+            |_| Err(io::Error::from(io::ErrorKind::PermissionDenied)),
+            Duration::from_millis(20),
+        );
+        assert!(matches!(
+            result,
+            Err(error) if error.to_string().contains("registered group 123 cleanup check failed")
+        ));
     }
 }
