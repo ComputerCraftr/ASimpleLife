@@ -369,3 +369,188 @@ fn incomplete_native_identity_disables_persistence_and_environment_is_controlled
         "unresolved effective native features authorized reuse"
     );
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_owned_subreaper_reaps_early_orphans_and_preserves_unrelated_processes() {
+    use nix::sys::signal::kill;
+    use nix::unistd::Pid;
+
+    struct Unrelated(std::process::Child);
+    impl Drop for Unrelated {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let root = TestRoot::new();
+    let work = storage::Workspace::create(&root.0).or_invariant("workspace");
+    let mut unrelated = Unrelated(
+        Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .or_invariant("unrelated process"),
+    );
+    for (phase, launch, timeout) in [
+        ("detached", "setsid", Duration::from_secs(5)),
+        ("same-group", "env", Duration::from_secs(5)),
+        ("timeout-detached", "setsid", Duration::from_millis(300)),
+    ] {
+        let marker = work.path.join(format!("{phase}.pid"));
+        let tail = if phase == "timeout-detached" {
+            "sleep 5"
+        } else {
+            "exit 0"
+        };
+        let script = format!(
+            "({launch} sh -c 'trap \"\" TERM; echo $$ > \"$1\"; exec sleep 5' worker \"$MARKER\" </dev/null >/dev/null 2>&1 &) ; while [ ! -s \"$MARKER\" ]; do sleep 0.01; done; {tail}"
+        );
+        let mut command = Command::new("/bin/sh");
+        command.arg("-c").arg(script).env("MARKER", &marker);
+        let result = process::run(&mut command, &work.path, phase, timeout, 1024);
+        if phase == "timeout-detached" {
+            assert!(matches!(
+                result,
+                Err(process::ProcessFailure::Timeout { .. })
+            ));
+        } else {
+            assert!(matches!(
+                result,
+                Err(process::ProcessFailure::DescendantsRetired { .. })
+            ));
+        }
+        let pid: i32 = fs::read_to_string(marker)
+            .or_invariant("orphan marker")
+            .trim()
+            .parse()
+            .or_invariant("orphan PID");
+        assert!(
+            kill(Pid::from_raw(pid), None).is_err(),
+            "owned orphan survived"
+        );
+        assert!(
+            unrelated
+                .0
+                .try_wait()
+                .or_invariant("unrelated status")
+                .is_none()
+        );
+    }
+    work.finish().or_invariant("cleanup");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn darwin_generated_c_rejects_process_creation_and_session_escape() {
+    let source = r#"
+        #include <errno.h>
+        #include <spawn.h>
+        #include <unistd.h>
+        extern char **environ;
+        int main(void) {
+            pid_t pid;
+            char *args[] = {"true", 0};
+            errno = 0;
+            if (fork() != -1 || errno != EPERM) return 1;
+            if (posix_spawn(&pid, "/usr/bin/true", 0, 0, args, environ) != EPERM) return 2;
+            errno = 0;
+            if (setsid() != -1 || errno != EPERM) return 3;
+            return 0;
+        }
+    "#;
+    let output = compile_and_run(source, &[]).or_invariant("sandboxed C execution");
+    assert!(
+        output.status.success(),
+        "sandbox contract failed: {output:?}"
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn darwin_group_cleanup_retires_early_orphan_and_preserves_unrelated() {
+    use nix::sys::signal::kill;
+    use nix::unistd::Pid;
+    struct Unrelated(std::process::Child);
+    impl Drop for Unrelated {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let root = TestRoot::new();
+    let work = storage::Workspace::create(&root.0).or_invariant("workspace");
+    let mut unrelated = Unrelated(
+        Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .or_invariant("unrelated"),
+    );
+    let marker = work.path.join("group.pid");
+    let mut command = Command::new("/bin/sh");
+    command.args(["-c", "(sh -c 'echo $$ > \"$1\"; exec sleep 30' worker \"$MARKER\" </dev/null >/dev/null 2>&1 &) ; while [ ! -s \"$MARKER\" ]; do sleep 0.01; done; exit 0"])
+        .env("MARKER", &marker);
+    let result = process::run(
+        &mut command,
+        &work.path,
+        "darwin-group",
+        Duration::from_secs(5),
+        1024,
+    );
+    assert!(matches!(
+        result,
+        Err(process::ProcessFailure::DescendantsRetired { .. })
+    ));
+    let pid: i32 = fs::read_to_string(marker)
+        .or_invariant("marker")
+        .trim()
+        .parse()
+        .or_invariant("PID");
+    let started = Instant::now();
+    while kill(Pid::from_raw(pid), None).is_ok() {
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "group child survived"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(
+        unrelated
+            .0
+            .try_wait()
+            .or_invariant("unrelated status")
+            .is_none()
+    );
+    work.finish().or_invariant("cleanup");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_generated_c_early_detached_child_is_retired() {
+    let source = r#"
+        #define _POSIX_C_SOURCE 200809L
+        #include <sys/types.h>
+        #include <unistd.h>
+        int main(void) {
+            int ready[2];
+            if (pipe(ready) != 0) return 1;
+            pid_t child = fork();
+            if (child < 0) return 2;
+            if (child == 0) {
+                close(ready[0]);
+                if (setsid() < 0) _exit(3);
+                if (write(ready[1], "x", 1) != 1) _exit(4);
+                sleep(5);
+                _exit(0);
+            }
+            close(ready[1]);
+            char byte;
+            if (read(ready[0], &byte, 1) != 1) return 5;
+            return 0;
+        }
+    "#;
+    let result = compile_and_run(source, &[]);
+    let error = result
+        .err()
+        .or_invariant("detached generated-C child must fail supervision");
+    assert!(error.to_string().contains("left descendants"), "{error}");
+}

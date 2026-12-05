@@ -277,6 +277,16 @@ fn run_controlled(
             .any(|arg| arg.starts_with("-fsanitize="));
         let output = {
             let _permit = storage::Permit::acquire(root, false, sanitizer)?;
+            // Generated payloads do not need child processes. Denying process
+            // creation also prevents a forked child from escaping the owned group.
+            #[cfg(target_os = "macos")]
+            let mut command = {
+                let mut command = toolchain.command(Path::new("/usr/bin/sandbox-exec"));
+                command.args(["-p", "(version 1) (allow default) (deny process-fork)"]);
+                command.arg(&executable);
+                command
+            };
+            #[cfg(not(target_os = "macos"))]
             let mut command = toolchain.command(&executable);
             command
                 .current_dir(&work.path)

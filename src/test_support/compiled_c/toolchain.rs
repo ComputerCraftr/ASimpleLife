@@ -170,6 +170,8 @@ impl Toolchain {
     pub fn command(&self, executable: &Path) -> Command {
         let mut command = Command::new(executable);
         command.env_clear().envs(&self.environment);
+        #[cfg(target_os = "linux")]
+        command.env("ASIMPLELIFE_WATCHDOG_CLEAR_ENV", "1");
         command
     }
     pub fn query(
