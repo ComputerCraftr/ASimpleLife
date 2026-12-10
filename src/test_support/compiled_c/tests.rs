@@ -299,16 +299,17 @@ fn output_flood_and_descendant_timeout_are_failures_not_truncated_successes() {
     let mut descendants = Command::new("/bin/sh");
     descendants.args(["-c", "sleep 30 & wait"]);
     let start = Instant::now();
-    assert!(matches!(
-        process::run(
-            &mut descendants,
-            &work.path,
-            "timeout",
-            Duration::from_millis(100),
-            1024
-        ),
-        Err(process::ProcessFailure::Timeout { .. })
-    ));
+    let result = process::run(
+        &mut descendants,
+        &work.path,
+        "timeout",
+        Duration::from_millis(100),
+        1024,
+    );
+    assert!(
+        matches!(result, Err(process::ProcessFailure::Timeout { .. })),
+        "unexpected descendant watchdog result: {result:?}"
+    );
     assert!(
         start.elapsed() < Duration::from_secs(5),
         "descendant kept output readers or cleanup blocked"

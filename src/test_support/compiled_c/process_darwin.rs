@@ -167,7 +167,7 @@ fn check_retired_groups(
     check_retired_groups_with_deadline(pgids, alive, Duration::from_secs(2))
 }
 
-fn check_retired_groups_with_deadline(
+pub(super) fn check_retired_groups_with_deadline(
     pgids: &[i32],
     mut alive: impl FnMut(i32) -> io::Result<bool>,
     timeout: Duration,
@@ -416,8 +416,13 @@ impl Session {
             client = directory.join("isabelle-registration");
             let build_logs = output.join(format!("{phase}-client-build"));
             std::fs::create_dir_all(&build_logs)?;
-            let source = Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("src/test_support/compiled_c/isabelle_registration.rs");
+            // The command's working directory identifies this checkout. Cargo
+            // may reuse a test executable built from a different worktree.
+            let base = std::env::current_dir()?;
+            let root = command
+                .get_current_dir()
+                .map_or(base.clone(), |cwd| base.join(cwd));
+            let source = root.join("src/test_support/compiled_c/isabelle_registration.rs");
             let mut compiler = Command::new("rustc");
             compiler
                 .args(["--edition", "2024"])

@@ -84,7 +84,7 @@ mod darwin;
 #[path = "process_linux.rs"]
 mod linux;
 
-#[cfg(target_os = "macos")]
+#[cfg(all(not(test), target_os = "macos"))]
 fn darwin_group_alive(pid: i32) -> io::Result<bool> {
     match nix::sys::signal::killpg(nix::unistd::Pid::from_raw(pid), None) {
         Ok(()) => Ok(true),
@@ -421,7 +421,7 @@ fn run_group(
         #[cfg(all(test, target_os = "macos"))]
         let retired_descendants = session.is_none()
             && result.as_ref().is_some_and(Result::is_ok)
-            && darwin_group_alive(group_pid)?;
+            && darwin::known_group_alive(group_pid)?;
         #[cfg(all(not(test), target_os = "macos"))]
         let retired_descendants =
             result.as_ref().is_some_and(Result::is_ok) && darwin_group_alive(group_pid)?;
@@ -437,19 +437,26 @@ fn run_group(
         }
         #[cfg(not(all(test, target_os = "macos")))]
         tree.terminate();
-        #[cfg(target_os = "macos")]
+        // The group was created for this child and was signalled before this
+        // read-only inspection. Darwin killpg(0) may report EPERM for zombie
+        // members; inspect kernel state and retry ambiguous observations within
+        // the existing cleanup deadline instead of reporting a false failure.
+        #[cfg(all(test, target_os = "macos"))]
+        let root_cleanup = darwin::check_retired_groups_with_deadline(
+            &[group_pid],
+            darwin::known_group_alive,
+            Duration::from_millis(1800),
+        )
+        .map_err(|error| {
+            io::Error::other(format!(
+                "Darwin root group {group_pid} cleanup check failed: {error}"
+            ))
+        });
+        #[cfg(all(not(test), target_os = "macos"))]
         let root_cleanup: io::Result<()> = (|| {
             let cleanup_started = Instant::now();
             loop {
-                #[cfg(test)]
-                let alive = if session.is_some() {
-                    darwin::known_group_alive(group_pid)
-                } else {
-                    darwin_group_alive(group_pid)
-                };
-                #[cfg(not(test))]
-                let alive = darwin_group_alive(group_pid);
-                let alive = alive.map_err(|error| {
+                let alive = darwin_group_alive(group_pid).map_err(|error| {
                     io::Error::other(format!(
                         "Darwin root group {group_pid} cleanup check failed: {error}"
                     ))
