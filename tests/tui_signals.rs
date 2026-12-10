@@ -3,6 +3,7 @@
 use std::error::Error;
 use std::fs::File;
 use std::io::{self, Read, Write};
+use std::num::NonZeroU16;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -41,6 +42,8 @@ impl TerminalProcess {
         rows: u16,
         columns: u16,
     ) -> Result<Self, Box<dyn Error>> {
+        let screen_rows = NonZeroU16::new(rows).ok_or("terminal rows must be nonzero")?;
+        let screen_columns = NonZeroU16::new(columns).ok_or("terminal columns must be nonzero")?;
         let parent_terminal = File::open("/dev/tty")
             .ok()
             .map(|file| {
@@ -82,7 +85,7 @@ impl TerminalProcess {
             output: Vec::new(),
             cursor_queries_answered: 0,
             answer_cursor_queries,
-            screen: vt100::Parser::new(size.ws_row, size.ws_col, 0),
+            screen: vt100::Parser::new(screen_rows, screen_columns, 0),
             parent_terminal,
         };
         process.wait_for_text(if answer_cursor_queries {
@@ -115,11 +118,15 @@ impl TerminalProcess {
     }
 
     fn resize(&mut self, rows: u16, columns: u16, expected: &str) -> TestResult {
+        let screen_rows = NonZeroU16::new(rows).ok_or("terminal rows must be nonzero")?;
+        let screen_columns = NonZeroU16::new(columns).ok_or("terminal columns must be nonzero")?;
         self.drain()?;
         let start = self.output.len();
         // A real terminal retains parser/cursor state across a resize; creating
         // a fresh parser can lose a split escape sequence or a pending redraw.
-        self.screen.screen_mut().set_size(rows, columns);
+        self.screen
+            .screen_mut()
+            .set_size(screen_rows, screen_columns);
         let status = Command::new("stty")
             .args(["rows", &rows.to_string(), "cols", &columns.to_string()])
             .stdin(Stdio::from(self.slave.try_clone()?))
