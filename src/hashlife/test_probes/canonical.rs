@@ -106,7 +106,7 @@ impl HashLifeEngine {
             self.stats.canonical_cache.canonical_packed_cache_hits,
             self.stats.canonical_cache.canonical_packed_cache_misses,
         );
-        let first = self.canonicalize_packed_key_for_snapshot(packed);
+        let first = self.canonicalize_packed_identity(packed);
         let first_delta = (
             self.stats.canonical_cache.canonical_packed_cache_hits - before.0,
             self.stats.canonical_cache.canonical_packed_cache_misses - before.1,
@@ -116,7 +116,7 @@ impl HashLifeEngine {
             self.stats.canonical_cache.canonical_packed_cache_hits,
             self.stats.canonical_cache.canonical_packed_cache_misses,
         );
-        let second = self.canonicalize_packed_key_for_snapshot(packed);
+        let second = self.canonicalize_packed_identity(packed);
         let second_delta = (
             self.stats.canonical_cache.canonical_packed_cache_hits - before.0,
             self.stats.canonical_cache.canonical_packed_cache_misses - before.1,
@@ -169,7 +169,7 @@ impl HashLifeEngine {
             self.stats.canonical_cache.canonical_packed_cache_hits,
             self.stats.canonical_cache.canonical_packed_cache_misses,
         );
-        let first = self.canonicalize_packed_key_for_snapshot(packed);
+        let first = self.canonicalize_packed_identity(packed);
         let populate_delta = (
             self.stats.canonical_cache.canonical_packed_cache_hits - before.0,
             self.stats.canonical_cache.canonical_packed_cache_misses - before.1,
@@ -179,7 +179,7 @@ impl HashLifeEngine {
             self.stats.canonical_cache.canonical_packed_cache_hits,
             self.stats.canonical_cache.canonical_packed_cache_misses,
         );
-        let _warm = self.canonicalize_packed_key_for_snapshot(packed);
+        let _warm = self.canonicalize_packed_identity(packed);
         let warm_delta = (
             self.stats.canonical_cache.canonical_packed_cache_hits - before.0,
             self.stats.canonical_cache.canonical_packed_cache_misses - before.1,
@@ -196,7 +196,7 @@ impl HashLifeEngine {
             self.stats.canonical_cache.canonical_packed_cache_hits,
             self.stats.canonical_cache.canonical_packed_cache_misses,
         );
-        let second = self.canonicalize_packed_key_for_snapshot(packed);
+        let second = self.canonicalize_packed_identity(packed);
         let retained_delta = (
             self.stats.canonical_cache.canonical_packed_cache_hits - before.0,
             self.stats.canonical_cache.canonical_packed_cache_misses - before.1,
@@ -259,7 +259,7 @@ impl HashLifeEngine {
         let (root, _, _) = self.embed_grid_state(grid);
         let packed = self.node_columns.packed_key(root);
         let before = self.stats.canonical_cache.canonical_oriented_cache_lookups;
-        let _ = self.canonicalize_packed_key_for_snapshot(packed);
+        let _ = self.canonicalize_packed_identity(packed);
         self.stats.canonical_cache.canonical_oriented_cache_lookups == before
     }
 

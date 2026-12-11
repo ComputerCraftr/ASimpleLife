@@ -431,22 +431,17 @@ impl HashLifeEngine {
     fn snapshot_child_ref_for_node(
         &mut self,
         node: NodeId,
-        canonical_indices: &mut ProbeTable<PackedNodeKey, u32>,
+        indices: &mut ProbeTable<NodeId, u32>,
         nodes: &mut Vec<SnapshotNode>,
         mut binary: Option<&mut dyn Write>,
     ) -> Result<SnapshotChildRef, HashLifeSnapshotError> {
         enum Work {
             Visit(NodeId),
-            Finish {
-                packed: PackedNodeKey,
-                required_symmetry: Symmetry,
-            },
+            Finish(NodeId),
         }
 
         // Depth-first traversal retains at most one finish marker and three
-        // unvisited siblings at each level; completed child refs are similarly
-        // bounded by four per level. The arena can contain many unrelated or
-        // shared nodes, so its total size is not a traversal-stack bound.
+        // unvisited siblings per level. Only reachable arena IDs enter the index.
         let capacity = usize::try_from(self.node_columns.level(node))
             .or_invariant("validated snapshot root level")
             .saturating_add(1);
@@ -462,110 +457,53 @@ impl HashLifeEngine {
 
         let mut emitted = 0_u32;
         while let Some(next) = work.pop() {
-            match next {
+            let reference = match next {
                 Work::Visit(node) => {
-                    if self.node_columns.level(node) == 0 {
-                        if !self.try_push_transient(
-                            &mut completed,
-                            SnapshotChildRef {
-                                node: if self.node_columns.population(node) == 0 {
-                                    SnapshotNodeRef::DeadLeaf
-                                } else {
-                                    SnapshotNodeRef::LiveLeaf
-                                },
-                                symmetry: Symmetry::Identity,
-                            },
-                        ) {
-                            return Err(HashLifeSnapshotError::allocation(capacity as u128));
+                    let level = self.node_columns.level(node);
+                    if level == 0 {
+                        if self.node_columns.population(node) == 0 {
+                            SnapshotNodeRef::DeadLeaf
+                        } else {
+                            SnapshotNodeRef::LiveLeaf
                         }
-                        continue;
-                    }
-
-                    // A uniform square has no orientation or children to serialize.
-                    // Exact population is necessary: a saturated lower bound is not evidence.
-                    if let Some(writer) = binary.as_deref_mut() {
-                        let level = self.node_columns.level(node);
-                        if level >= 2 {
-                            let population = self.node_columns.population_stat(node).count();
-                            let full = 1_u128 << (2 * level);
-                            let state = match population {
-                                PopulationCount::Exact(0) => Some(false),
-                                PopulationCount::Exact(value) if value == full => Some(true),
-                                _ => None,
-                            };
-                            if let Some(alive) = state {
-                                let packed = self.node_columns.packed_key(node);
-                                let index = if let Some(index) = canonical_indices.get(&packed) {
-                                    index
-                                } else {
-                                    let index = emitted;
-                                    emitted = emitted.checked_add(1).ok_or_else(|| {
-                                        HashLifeSnapshotError::new(
-                                            "snapshot node table exceeded u32 capacity",
-                                        )
-                                    })?;
-                                    write_binary_uniform(writer, level, alive)?;
-                                    if !self.try_insert_transient_table(
-                                        canonical_indices,
-                                        packed,
-                                        index,
-                                    ) {
-                                        return Err(HashLifeSnapshotError::allocation(
-                                            capacity as u128,
-                                        ));
-                                    }
-                                    index
-                                };
-                                if !self.try_push_transient(
-                                    &mut completed,
-                                    SnapshotChildRef {
-                                        node: SnapshotNodeRef::Node(index),
-                                        symmetry: Symmetry::Identity,
-                                    },
-                                ) {
+                    } else if let Some(index) = indices.get(&node) {
+                        SnapshotNodeRef::Node(index)
+                    } else {
+                        // Keep the visited node in its physical frame. Finding a
+                        // canonical representative can allocate rotated subtrees.
+                        let population = self.node_columns.population_stat(node).count();
+                        let uniform = match population {
+                            PopulationCount::Exact(0) => Some(false),
+                            PopulationCount::Exact(value) if value == 1_u128 << (2 * level) => {
+                                Some(true)
+                            }
+                            _ => None,
+                        };
+                        if let (Some(writer), Some(alive), 2..) =
+                            (binary.as_deref_mut(), uniform, level)
+                        {
+                            write_binary_uniform(writer, level, alive)?;
+                            SnapshotNodeRef::Node(self.snapshot_index(
+                                indices,
+                                node,
+                                &mut emitted,
+                            )?)
+                        } else {
+                            if !self.try_push_transient(&mut work, Work::Finish(node)) {
+                                return Err(HashLifeSnapshotError::allocation(capacity as u128));
+                            }
+                            for child in self.node_columns.quadrants(node).into_iter().rev() {
+                                if !self.try_push_transient(&mut work, Work::Visit(child)) {
                                     return Err(HashLifeSnapshotError::allocation(
                                         capacity as u128,
                                     ));
                                 }
-                                continue;
                             }
-                        }
-                    }
-                    let canonical = self
-                        .canonicalize_packed_key_for_snapshot(self.node_columns.packed_key(node));
-                    let required_symmetry = canonical.node.symmetry.inverse();
-                    if let Some(existing) = canonical_indices.get(&canonical.node.packed) {
-                        if !self.try_push_transient(
-                            &mut completed,
-                            SnapshotChildRef {
-                                node: SnapshotNodeRef::Node(existing),
-                                symmetry: required_symmetry,
-                            },
-                        ) {
-                            return Err(HashLifeSnapshotError::allocation(capacity as u128));
-                        }
-                        continue;
-                    }
-
-                    if !self.try_push_transient(
-                        &mut work,
-                        Work::Finish {
-                            packed: canonical.node.packed,
-                            required_symmetry,
-                        },
-                    ) {
-                        return Err(HashLifeSnapshotError::allocation(capacity as u128));
-                    }
-                    for child in canonical.node.packed.children.into_iter().rev() {
-                        if !self.try_push_transient(&mut work, Work::Visit(child)) {
-                            return Err(HashLifeSnapshotError::allocation(capacity as u128));
+                            continue;
                         }
                     }
                 }
-                Work::Finish {
-                    packed,
-                    required_symmetry,
-                } => {
+                Work::Finish(node) => {
                     let se = completed
                         .pop()
                         .or_invariant("snapshot southeast child missing");
@@ -578,12 +516,8 @@ impl HashLifeEngine {
                     let nw = completed
                         .pop()
                         .or_invariant("snapshot northwest child missing");
-                    let index = emitted;
-                    emitted = emitted.checked_add(1).ok_or_else(|| {
-                        HashLifeSnapshotError::new("snapshot node table exceeded u32 capacity")
-                    })?;
                     let record = SnapshotNode {
-                        level: ValidatedLevel::new(packed.level).or_invariant(
+                        level: ValidatedLevel::new(self.node_columns.level(node)).or_invariant(
                             "engine snapshot node level must satisfy coordinate geometry",
                         ),
                         children: [nw, ne, sw, se],
@@ -593,18 +527,17 @@ impl HashLifeEngine {
                     } else if !self.try_push_transient(nodes, record) {
                         return Err(HashLifeSnapshotError::allocation(capacity as u128));
                     }
-                    if !self.try_insert_transient_table(canonical_indices, packed, index)
-                        || !self.try_push_transient(
-                            &mut completed,
-                            SnapshotChildRef {
-                                node: SnapshotNodeRef::Node(index),
-                                symmetry: required_symmetry,
-                            },
-                        )
-                    {
-                        return Err(HashLifeSnapshotError::allocation(capacity as u128));
-                    }
+                    SnapshotNodeRef::Node(self.snapshot_index(indices, node, &mut emitted)?)
                 }
+            };
+            if !self.try_push_transient(
+                &mut completed,
+                SnapshotChildRef {
+                    node: reference,
+                    symmetry: Symmetry::Identity,
+                },
+            ) {
+                return Err(HashLifeSnapshotError::allocation(capacity as u128));
             }
         }
 
@@ -612,6 +545,22 @@ impl HashLifeEngine {
         Ok(completed
             .pop()
             .or_invariant("snapshot traversal produced no root"))
+    }
+
+    fn snapshot_index(
+        &mut self,
+        indices: &mut ProbeTable<NodeId, u32>,
+        node: NodeId,
+        emitted: &mut u32,
+    ) -> Result<u32, HashLifeSnapshotError> {
+        let index = *emitted;
+        *emitted = emitted.checked_add(1).ok_or_else(|| {
+            HashLifeSnapshotError::new("snapshot node table exceeded u32 capacity")
+        })?;
+        if !self.try_insert_transient_table(indices, node, index) {
+            return Err(HashLifeSnapshotError::allocation(u128::from(*emitted)));
+        }
+        Ok(index)
     }
 
     fn import_snapshot_child_ref(
@@ -714,14 +663,13 @@ pub(super) fn write_legacy_snapshot_fixture(
     writer: &mut impl Write,
 ) -> Result<(), HashLifeSnapshotError> {
     let capacity = engine.node_count().max(2);
-    let Some(mut canonical_indices) = engine.try_transient_probe_table(capacity) else {
+    let Some(mut indices) = engine.try_transient_probe_table(capacity) else {
         return Err(HashLifeSnapshotError::allocation(capacity as u128));
     };
     let Some(mut nodes) = engine.try_transient_vec(capacity) else {
         return Err(HashLifeSnapshotError::allocation(capacity as u128));
     };
-    let root_ref =
-        engine.snapshot_child_ref_for_node(root, &mut canonical_indices, &mut nodes, None)?;
+    let root_ref = engine.snapshot_child_ref_for_node(root, &mut indices, &mut nodes, None)?;
     write_snapshot(
         &ParsedHashLifeSnapshot {
             generation,

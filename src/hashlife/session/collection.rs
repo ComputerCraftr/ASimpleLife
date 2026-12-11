@@ -328,7 +328,8 @@ mod tests {
             hard_memory_bytes: session.allocated_bytes() + 1_024,
             ..limits
         });
-        let error = session.load_snapshot_owned(before.as_ref().or_invariant("loaded snapshot"));
+        let legacy = b"# hashlife-snapshot v1\ngeneration 0\norigin 0 0\nroot N0@0\nnodes 1\nnode 1 L@0 L@0 L@0 L@0\n";
+        let error = session.load_snapshot_reader(&legacy[..]);
         assert!(
             matches!(
                 error,

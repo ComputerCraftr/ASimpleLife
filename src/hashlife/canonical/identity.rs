@@ -121,7 +121,7 @@ impl HashLifeEngine {
         Some(result)
     }
 
-    pub(super) fn canonicalize_packed_identity(
+    pub(in crate::hashlife) fn canonicalize_packed_identity(
         &mut self,
         packed: PackedNodeKey,
     ) -> CanonicalNodeProbe {
@@ -187,13 +187,6 @@ impl HashLifeEngine {
         let canonical = self.canonicalize_packed_direct(packed, base_symmetry, false);
         self.cache_canonical_oriented_identity(cache_key, canonical.node);
         canonical
-    }
-
-    pub(in crate::hashlife) fn canonicalize_packed_key_for_snapshot(
-        &mut self,
-        packed: PackedNodeKey,
-    ) -> CanonicalNodeProbe {
-        self.canonicalize_packed_identity(packed)
     }
 
     pub(in crate::hashlife) fn canonicalize_packed_nodes_batch<const N: usize>(

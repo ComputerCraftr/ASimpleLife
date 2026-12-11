@@ -9,6 +9,8 @@ All integers are little-endian. The file begins with ASCII `# hashlife-binary v1
 - Tag `4`: one byte for the level (at least 2) and one state byte, 0 for an entirely dead square and 1 for an entirely live square. Writers emit this only when exact population authenticates uniformity.
 - Tag `3`: a single root reference, ending the file.
 
-A reference is a `u32` followed by one frame byte. Codes 0 and 1 are dead and live cells, respectively; code `2+n` refers to previously defined node `n`. Frames 0–7 are identity, rotations by 90/180/270 degrees, reflection across the vertical axis, and that reflection followed by those three rotations. Coordinates use x to the right and y downward. A 90-degree rotation maps `(x,y)` to `(max-y,x)` within the square.
+A reference is a `u32` followed by one frame byte. Codes 0 and 1 are dead and live cells, respectively; code `2+n` refers to previously defined node `n`. Frames 0–7 are identity, rotations by 90/180/270 degrees, reflection across the vertical axis, and that reflection followed by those three rotations. The frame maps the occurrence to the stored record. To resolve frame 1, place a stored cell `(x,y)` at `(y,max-x)` within the square. Coordinates use x to the right and y downward.
+
+The writer visits reachable arena nodes in their physical frames and records each shared node once. New files use identity frame references. Readers also accept the rotated and reflected references emitted by older versions of the writer.
 
 Readers reject invalid frames, non-earlier or missing references, inconsistent levels, malformed or truncated records, unsupported rule/version, invalid root geometry, and trailing data. Import remains subject to the engine memory limit. Successful parsing and reconstruction are required before publishing the new root; failures preserve the previously published universe.

@@ -248,6 +248,58 @@ impl HashLifeEngine {
 #[cfg(test)]
 mod binary_tests {
     use super::*;
+
+    #[test]
+    fn binary_export_uses_only_existing_dag_nodes_under_a_tight_budget() {
+        let grid = crate::generators::random_soup(128, 128, 37, 0x9c31_b927_a894_b3b1);
+        let mut source = HashLifeSession::new();
+        source
+            .try_load_grid_at_generation(&grid, 37)
+            .or_invariant("source loads");
+        let retained = source.allocated_bytes();
+        let nodes = source.execution_stats().nodes;
+        let hard = retained + 96 * 1024;
+        source.set_limits(HashLifeLimits {
+            soft_memory_bytes: hard,
+            hard_memory_bytes: hard,
+        });
+
+        let mut bytes = Vec::new();
+        assert!(
+            source
+                .write_binary_snapshot(&mut bytes)
+                .or_invariant("bounded binary export")
+        );
+        assert_eq!(source.execution_stats().nodes, nodes);
+        assert_eq!(source.allocated_bytes(), retained);
+
+        let mut restored = HashLifeSession::new();
+        restored
+            .load_binary_snapshot_reader(Cursor::new(bytes))
+            .or_invariant("snapshot loads");
+        assert_eq!(restored.generation(), 37);
+        assert_eq!(restored.sample_grid(), Ok(grid));
+    }
+
+    #[test]
+    fn older_binary_frame_references_keep_their_physical_meaning() {
+        let mut bytes = b"# hashlife-binary v1\nB3/S23\0".to_vec();
+        bytes.extend_from_slice(&19_u64.to_le_bytes());
+        bytes.extend_from_slice(&(-11_i64).to_le_bytes());
+        bytes.extend_from_slice(&(-9_i64).to_le_bytes());
+        // A reference to the stored Rotate90 frame places the NW bit at SW.
+        bytes.extend_from_slice(&[1, 1, 3, 2, 0, 0, 0, 1]);
+        let mut restored = HashLifeSession::new();
+        restored
+            .load_binary_snapshot_reader(Cursor::new(bytes))
+            .or_invariant("framed binary snapshot loads");
+        assert_eq!(restored.generation(), 19);
+        assert_eq!(
+            restored.sample_grid(),
+            Ok(BitGrid::from_cells(&[(-11, -8)]))
+        );
+    }
+
     #[test]
     fn enormous_uniform_dag_stays_compressed() {
         let mut source = HashLifeEngine::default();
