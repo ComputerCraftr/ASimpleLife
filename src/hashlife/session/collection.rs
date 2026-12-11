@@ -3,7 +3,7 @@ use super::*;
 #[cfg(feature = "resumable-gc")]
 mod tail;
 #[cfg(feature = "resumable-gc")]
-pub use tail::HashLifeTailReclamation;
+pub use tail::{HashLifeOwnedTailReclamation, HashLifeTailPoll, HashLifeTailReclamation};
 
 impl HashLifeSession {
     pub fn execution_stats(&self) -> HashLifeExecutionStats {
@@ -91,6 +91,13 @@ impl HashLifeSession {
     #[cfg(feature = "resumable-gc")]
     pub fn begin_gc_dead_tail_reclamation(&mut self) -> Option<HashLifeTailReclamation<'_>> {
         tail::begin(self)
+    }
+
+    /// Move this session into an exclusive continuation that can be polled
+    /// across event-loop turns and cancelled by taking the session back.
+    #[cfg(feature = "resumable-gc")]
+    pub fn into_gc_dead_tail_reclamation(self) -> HashLifeOwnedTailReclamation {
+        tail::begin_owned(self)
     }
 
     /// Reclaim only at a committed boundary, before a transaction reserves new storage.

@@ -13,6 +13,28 @@ pub struct HashLifeTailReclamation<'a> {
     released_bytes: usize,
 }
 
+/// An owned session and its nonmoving tail cursor. The session cannot be
+/// accessed while the continuation is retained by the caller.
+pub struct HashLifeOwnedTailReclamation {
+    session: HashLifeSession,
+    state: Option<OwnedTailState>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HashLifeTailPoll {
+    Pending,
+    Complete,
+    Unavailable,
+}
+
+#[derive(Clone, Copy)]
+struct OwnedTailState {
+    cutoff: usize,
+    cursor: usize,
+    phase: u8,
+    released_bytes: usize,
+}
+
 pub(super) fn begin(session: &mut HashLifeSession) -> Option<HashLifeTailReclamation<'_>> {
     if session.engine.retained_roots.first().copied() != session.current_root
         || session.engine.arena_epoch.checked_add(1).is_none()
@@ -27,6 +49,51 @@ pub(super) fn begin(session: &mut HashLifeSession) -> Option<HashLifeTailReclama
         phase: 0,
         released_bytes: 0,
     })
+}
+
+pub(super) fn begin_owned(mut session: HashLifeSession) -> HashLifeOwnedTailReclamation {
+    let state = begin(&mut session).map(|guard| OwnedTailState {
+        cutoff: guard.cutoff,
+        cursor: guard.cursor,
+        phase: guard.phase,
+        released_bytes: guard.released_bytes,
+    });
+    HashLifeOwnedTailReclamation { session, state }
+}
+
+impl HashLifeOwnedTailReclamation {
+    /// Advance at most one reclamation slice without borrowing the session
+    /// across calls. The continuation retains exclusive ownership.
+    pub fn poll(&mut self) -> HashLifeTailPoll {
+        let Some(state) = self.state.as_mut() else {
+            return HashLifeTailPoll::Unavailable;
+        };
+        let mut guard = HashLifeTailReclamation {
+            session: &mut self.session,
+            cutoff: state.cutoff,
+            cursor: state.cursor,
+            phase: state.phase,
+            released_bytes: state.released_bytes,
+        };
+        let done = guard.poll();
+        state.cursor = guard.cursor;
+        state.phase = guard.phase;
+        state.released_bytes = guard.released_bytes;
+        if done {
+            HashLifeTailPoll::Complete
+        } else {
+            HashLifeTailPoll::Pending
+        }
+    }
+
+    pub fn released_bytes(&self) -> usize {
+        self.state.map_or(0, |state| state.released_bytes)
+    }
+
+    /// Return the session, cancelling any unfinished work.
+    pub fn into_session(self) -> HashLifeSession {
+        self.session
+    }
 }
 
 impl HashLifeTailReclamation<'_> {
@@ -261,5 +328,39 @@ mod tests {
         }
         assert!(session.engine.node_columns.has_free_slots());
         assert!(session.begin_gc_dead_tail_reclamation().is_none());
+    }
+
+    #[test]
+    fn owned_continuation_yields_cancels_and_returns_the_exact_session() {
+        let mut unavailable = HashLifeSession::new().into_gc_dead_tail_reclamation();
+        assert_eq!(unavailable.poll(), HashLifeTailPoll::Unavailable);
+        let mut session = unavailable.into_session();
+        let small = BitGrid::from_cells(&[(0, 0), (1, 0), (0, 1), (1, 1)]);
+        let large = random_soup(512, 512, 37, 0x1f12_4312_8821_aa03);
+        session.try_load_grid(&small).or_invariant("small loads");
+        session.try_load_grid(&large).or_invariant("large loads");
+        session.try_load_grid(&small).or_invariant("small reloads");
+        while session.poll_gc_dead_tail_segments().is_none() {}
+        let mut continuation = session.into_gc_dead_tail_reclamation();
+        assert_eq!(continuation.poll(), HashLifeTailPoll::Pending);
+        assert_eq!(continuation.poll(), HashLifeTailPoll::Pending);
+        let mut session = continuation.into_session();
+        assert_eq!(session.sample_grid().or_invariant("cancelled cells"), small);
+        session.try_load_grid(&small).or_invariant("root reloads");
+        while session.poll_gc_dead_tail_segments().is_none() {}
+        let mut continuation = session.into_gc_dead_tail_reclamation();
+        let mut polls = 0;
+        while continuation.poll() == HashLifeTailPoll::Pending {
+            polls += 1;
+            assert!(polls < 10_000);
+        }
+        assert!(continuation.released_bytes() > 0);
+        assert_eq!(continuation.poll(), HashLifeTailPoll::Complete);
+        let mut session = continuation.into_session();
+        assert_eq!(session.sample_grid().or_invariant("completed cells"), small);
+        session
+            .advance_root(1)
+            .or_invariant("advance after continuation");
+        assert_eq!(session.sample_grid().or_invariant("advanced cells"), small);
     }
 }

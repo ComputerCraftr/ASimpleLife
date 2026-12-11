@@ -62,7 +62,7 @@ pub use memory::{HashLifeAllocationClass, HashLifeAllocationFailure};
 pub use population::PopulationCount;
 pub use session::HashLifeSession;
 #[cfg(feature = "resumable-gc")]
-pub use session::HashLifeTailReclamation;
+pub use session::{HashLifeOwnedTailReclamation, HashLifeTailPoll, HashLifeTailReclamation};
 pub(crate) use session_types::HashLifeMaterializationError;
 pub use session_types::{
     HashLifeAdvanceError, HashLifeConversionError, HashLifeExecutionStats, HashLifeLimits,
