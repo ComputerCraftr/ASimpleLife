@@ -1,5 +1,5 @@
 theory Rust_Candidate_Fold
-  imports Rust_Candidate_Geometry "Packed_Join.Separator_Circuit"
+  imports Rust_Candidate_Geometry Rust_Separator_Center
 begin
 
 text \<open>The body below is imported from the candidate's mutable Rust loop.
@@ -36,5 +36,35 @@ lemma rust_candidate_center_rejects_unsupported:
   assumes "ticks \<noteq> 1" "ticks \<noteq> 2"
   shows "rust_candidate_center children ticks = None"
   using assms by (simp add: rust_candidate_center_def)
+
+text \<open>The following composition is conditional on the remaining
+arbitrary-word joined-step refinement. It is not a proof of that refinement.\<close>
+
+lemma rust_candidate_ticks_agree_if_join_refines:
+  assumes join: "\<And>xs. length xs = 4 \<Longrightarrow>
+      rust_joined_step xs = Some (rust_candidate_joined_step xs)"
+    and len: "length children = 4"
+  shows "rust_separator_ticks n children = Some (rust_candidate_ticks n children)"
+  using len
+proof (induction n arbitrary: children)
+  case 0
+  then show ?case by simp
+next
+  case (Suc n)
+  have step: "rust_joined_step children = Some (rust_candidate_joined_step children)"
+    by (rule join[OF Suc.prems])
+  have length_next: "length (rust_candidate_joined_step children) = 4"
+    by (rule rust_candidate_joined_step_length)
+  show ?case using Suc.IH[OF length_next] by (simp only: rust_separator_ticks.simps rust_candidate_ticks.simps step option.case)
+qed
+
+lemma rust_candidate_center_agrees_if_join_refines:
+  assumes join: "\<And>xs. length xs = 4 \<Longrightarrow>
+      rust_joined_step xs = Some (rust_candidate_joined_step xs)"
+    and len: "length children = 4"
+  shows "rust_candidate_center children ticks = rust_separator_center children ticks"
+  using rust_candidate_ticks_agree_if_join_refines[OF join len, of "unat ticks"] len
+  by (simp add: rust_candidate_center_def rust_separator_center_def
+      rust_candidate_crop_matches_ordered Let_def)
 
 end
