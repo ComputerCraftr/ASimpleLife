@@ -576,3 +576,43 @@ fn d4_composition_import_tracks_rust_entries_and_rejects_changed_indexing() -> R
     assert!(import::d4_composition::import_composition(&reordered).is_err());
     Ok(())
 }
+
+#[test]
+fn d4_all_and_fingerprint_import_track_source_and_reject_configuration() -> Result<(), String> {
+    let symmetry = include_str!("../src/symmetry.rs");
+    let hashlife = include_str!("../src/hashlife.rs");
+    let rendered = import::d4_composition::render_codes(symmetry, hashlife)?;
+    assert!(rendered.contains("rust_d4_fingerprints ::"));
+    assert_eq!(
+        import::d4_composition::import_all(symmetry)?,
+        [0, 1, 2, 3, 4, 5, 6, 7]
+    );
+    assert_eq!(
+        import::d4_composition::import_fingerprint(hashlife)?,
+        [0, 1, 2, 3, 4, 5, 6, 7]
+    );
+    let changed_all = symmetry.replacen(
+        "Self::Rotate90,\n        Self::Rotate180,",
+        "Self::Rotate180,\n        Self::Rotate90,",
+        1,
+    );
+    assert_ne!(changed_all, symmetry);
+    assert_ne!(
+        import::d4_composition::import_all(&changed_all)?,
+        import::d4_composition::import_all(symmetry)?
+    );
+    let changed_code = hashlife.replacen("Self::Rotate90 => 1,", "Self::Rotate90 => 7,", 1);
+    assert_ne!(changed_code, hashlife);
+    assert_ne!(
+        import::d4_composition::import_fingerprint(&changed_code)?,
+        import::d4_composition::import_fingerprint(hashlife)?
+    );
+    let configured = hashlife.replacen(
+        "    const fn fingerprint_code(self)",
+        "    #[cfg(test)]\n    const fn fingerprint_code(self)",
+        1,
+    );
+    assert_ne!(configured, hashlife);
+    assert!(import::d4_composition::import_fingerprint(&configured).is_err());
+    Ok(())
+}

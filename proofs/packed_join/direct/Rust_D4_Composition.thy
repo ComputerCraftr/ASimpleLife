@@ -9,6 +9,16 @@ normalization loops, Rust coordinate implementation, GC, or the scheduler.\<clos
 definition rust_d4_action :: "nat \<Rightarrow> symmetry" where
   "rust_d4_action i = [Id, R90, R180, R270, Mirror, AntiDiag, OtherMirror, Diag] ! i"
 
+theorem rust_d4_source_codes_agree:
+  assumes "i < 8"
+  shows "rust_d4_all ! i = i" "rust_d4_fingerprints ! i = i"
+proof -
+  have "i=0 \<or> i=1 \<or> i=2 \<or> i=3 \<or> i=4 \<or> i=5 \<or> i=6 \<or> i=7"
+    using assms by arith
+  then show "rust_d4_all ! i = i" "rust_d4_fingerprints ! i = i"
+    by (auto simp: rust_d4_all_def rust_d4_fingerprints_def)
+qed
+
 theorem rust_d4_composition_matches_geometry:
   fixes a b :: nat and l x y :: int
   assumes "a < 8" "b < 8"
