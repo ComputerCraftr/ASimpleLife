@@ -104,14 +104,22 @@ def d4_tile_orbit(bits):
     return result
 
 
-def validate_d4_corpus(corpus):
-    families = {'d4-acquire': 4, 'd4-repeat': 4, 'snapshot-open': 2,
-                'snapshot-round-trip': 2, 'near-pressure': 2, 'soup': 2}
+def validate_d4_corpus(corpus, profile='legacy'):
+    if profile == 'legacy':
+        families = {'d4-acquire': 4, 'd4-repeat': 4, 'snapshot-open': 2,
+                    'snapshot-round-trip': 2, 'near-pressure': 2, 'soup': 2}
+        pressure_limit = 32_000_000
+    elif profile == 'native-32mib-v1':
+        families = {'d4-acquire': 2, 'd4-repeat': 2, 'snapshot-open': 1,
+                    'snapshot-round-trip': 1, 'near-pressure': 4}
+        pressure_limit = 33_554_432
+    else:
+        raise ValueError('unknown D4 corpus profile')
     split_orbits = []
     split_seeds = []
     for split in ('selection', 'holdout'):
         cases = corpus[split]
-        if len(cases) != 16 or any(sum(c['family'] == name for c in cases) != count
+        if len(cases) != sum(families.values()) or any(sum(c['family'] == name for c in cases) != count
                                    for name, count in families.items()):
             raise ValueError(f'invalid D4 family inventory: {split}')
         if len({c['name'] for c in cases}) != len(cases):
@@ -133,14 +141,14 @@ def validate_d4_corpus(corpus):
                         or (work['shape_class'] == 'symmetric' and not 2 <= len(orbit) <= 7)
                         or work['shape_class'] not in ('asymmetric', 'symmetric')):
                     raise ValueError('invalid D4 shape class')
-                if case['seed'] != bits or min(orbit) in orbits:
+                if (profile == 'legacy' and case['seed'] != bits) or min(orbit) in orbits:
                     raise ValueError('reused D4 orbit')
                 orbits.add(min(orbit))
             elif family in ('snapshot-open', 'snapshot-round-trip', 'near-pressure'):
                 operation = 'pressure-gc' if family == 'near-pressure' else family
                 if (work['kind'] != 'd4-session' or work['operation'] != operation
                         or work['side'] != 32 or work['generations'] != 128
-                        or (family == 'near-pressure' and case.get('allocationHardLimitBytes') != 32_000_000)):
+                        or (family == 'near-pressure' and case.get('allocationHardLimitBytes') != pressure_limit)):
                     raise ValueError('invalid D4 session workload')
             elif work['kind'] != 'seeded-soup' or work['side'] != 32 or work['generations'] != 128:
                 raise ValueError('invalid D4 soup workload')
@@ -221,8 +229,13 @@ def evaluate_holdout(report, registration, corpus, corpus_sha256):
         pressure_predicate = registration.get('pressurePredicate')
         solver_pressure = pressure_predicate == 'solver-owned-lower-bound-at-least-75-percent'
         engine_pressure = pressure_predicate == 'engine-sampled-owned-highwater-at-least-75-percent'
+        d4_profile = registration.get('d4CorpusProfile', 'legacy')
+        pressure_limit = 33_554_432 if d4_profile == 'native-32mib-v1' else 32_000_000
+        if d4_profile == 'native-32mib-v1' and (registration.get('pressureHardLimitBytes') != pressure_limit
+                or registration.get('pressureFloorBytes') != 25_165_824):
+            errors.append('native D4 pressure registration changed')
         if ('d4-joint' in report['modes'] and any(
-                family == 'near-pressure' and expected_limits[name] != 32_000_000
+                family == 'near-pressure' and expected_limits[name] != pressure_limit
                 for name, family in expected.items())):
             errors.append('D4 pressure hard cap changed')
         if ('near-pressure' in expected.values() and not solver_pressure and not engine_pressure
@@ -232,7 +245,7 @@ def evaluate_holdout(report, registration, corpus, corpus_sha256):
         if 'h2-guard' in modes:
             validate_h2_targets(corpus)
         if 'd4-joint' in modes:
-            validate_d4_corpus(corpus)
+            validate_d4_corpus(corpus, d4_profile)
         if not modes or len(set(modes)) != len(modes):
             raise ValueError('missing or duplicate modes')
         if 'd4-joint' in modes and (modes != ['d4-joint']
@@ -566,7 +579,8 @@ def main():
     if 'h2-guard' in args.modes:
         validate_h2_targets(corpus)
     if 'd4-joint' in args.modes:
-        validate_d4_corpus(corpus)
+        profile = json.loads(args.registration.read_text()).get('d4CorpusProfile', 'legacy') if args.registration else 'legacy'
+        validate_d4_corpus(corpus, profile)
     if 'd4-joint' in args.modes and (args.candidate_memory_binary is None or args.baseline_memory_binary is None):
         parser.error('d4-joint requires separate timing and memory-audit binaries')
     if 'd4-joint' in args.modes and args.split == 'holdout' and args.registration is None:

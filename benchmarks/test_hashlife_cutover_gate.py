@@ -8,6 +8,20 @@ import hashlife_cutover as gate
 
 
 class QualificationTests(unittest.TestCase):
+    def test_native_d4_pressure_profile_preserves_legacy_and_rejects_wrong_cap(self):
+        path = Path(__file__).resolve().parent
+        native = json.loads((path / 'hashlife_d4_native_v1.json').read_text())
+        legacy = json.loads((path / 'hashlife_d4_joint_v1.json').read_text())
+        gate.validate_d4_corpus(legacy)
+        gate.validate_d4_corpus(native, 'native-32mib-v1')
+        with self.assertRaises(ValueError):
+            gate.validate_d4_corpus(native)
+        broken = copy.deepcopy(native)
+        pressure = next(case for case in broken['holdout'] if case['family'] == 'near-pressure')
+        pressure['allocationHardLimitBytes'] = 32_000_000
+        with self.assertRaises(ValueError):
+            gate.validate_d4_corpus(broken, 'native-32mib-v1')
+
     def setUp(self):
         self.corpus = {'warmups': 1, 'measuredPairs': 7, 'holdout': [
             {'name': 'c', 'family': 'cold', 'allocationHardLimitBytes': 1000},
@@ -260,6 +274,46 @@ class D4QualificationTests(unittest.TestCase):
         result = self.evaluate()
         self.assertTrue(result['qualified'], result)
         self.assertFalse(result['modes']['d4-joint']['lifetimeCoverageComplete'])
+
+    def test_native_mib_gate_checks_every_pressure_arm_and_warmup(self):
+        root = Path(__file__).resolve().parent
+        old_report = self.report
+        old_registration = self.registration
+        self.corpus = json.loads((root / 'hashlife_d4_native_v1.json').read_text())
+        self.registration = json.loads((root / 'hashlife_d4_native_registration_v2.json').read_text())
+        self.report = copy.deepcopy(old_report)
+        self.report['corpusSha256'] = self.registration['corpusSha256']
+        for key in ('baselineBinarySha256', 'binarySha256', 'baselineMemoryBinarySha256',
+                    'candidateMemoryBinarySha256', 'controllerSha256', 'supervisorSha256'):
+            self.registration[key] = old_registration[key]
+        self.report['cases'] = []
+        for case in self.corpus['holdout']:
+            template = next(row for row in old_report['cases'] if row['family'] == case['family'])
+            row = copy.deepcopy(template)
+            row['name'] = case['name']
+            limit = case.get('allocationHardLimitBytes', 896 * 1024 * 1024)
+            for pair in row['pairs']:
+                for arm in ('baseline', 'candidate', 'baselineMemory', 'candidateMemory'):
+                    sample = pair[arm]
+                    sample['trackedMemoryLimitBytes'] = limit
+                    sample['observedRetainedHighWaterBytes'] = 25_165_824
+                    sample['measurement']['memoryEvidence']['sampledOwnedPeakBytes'] = 25_165_824
+                    if arm.endswith('Memory'):
+                        sample['processRustAllocationPeakUpperBoundBytes'] = 25_165_825
+                        sample['processRustLogicalPeakUpperBoundBytes'] = 25_165_824
+                        sample['solverLogicalAllocationPeakLowerBoundBytes'] = 25_165_824
+            self.report['cases'].append(row)
+        result = self.evaluate()
+        self.assertTrue(result['qualified'], result)
+        pressure = next(row for row in self.report['cases'] if row['family'] == 'near-pressure')
+        for arm in ('baseline', 'candidate', 'baselineMemory', 'candidateMemory'):
+            with self.subTest(arm=arm):
+                sample = pressure['pairs'][0][arm]
+                saved = copy.deepcopy(sample)
+                sample['observedRetainedHighWaterBytes'] = 25_165_823
+                sample['measurement']['memoryEvidence']['sampledOwnedPeakBytes'] = 25_165_823
+                self.assertFalse(self.evaluate()['qualified'])
+                pressure['pairs'][0][arm] = saved
 
     def test_missing_dispatch_defaults_scope_and_gc_fail_closed(self):
         for defect in ('orbit', 'transform', 'baseline_mode', 'h2', 'scope', 'gc', 'slice', 'pressure'):

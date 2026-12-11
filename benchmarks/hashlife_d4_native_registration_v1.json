@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "corpusSha256": "075e5a09a6cf902bc78d37f81233c1e42099530e5915e51358ec81c84fb94913",
+  "seedDerivation": "first 64 big-endian bits of SHA-256(ASimpleLife/D4-native-challenge/2026-12-11/<split>/<family>/<index>), fixed before timing",
+  "targetFamily": "d4-repeat",
+  "targetTimingLimit": 0.9,
+  "otherTimingLimit": 1.05,
+  "ownedPeakLimit": 1.05,
+  "excludedWarmups": 1,
+  "measuredPairs": 7,
+  "pressureHardLimitBytes": 33554432,
+  "pressureFloorBytes": 25165824,
+  "pressureRequirement": "Every near-pressure timing and audit arm must record engine-accounted retained high-water >= 24 MiB and <= 32 MiB and actual bounded GC slices; no ballast or retries. Fail closed if missing.",
+  "memoryScope": "candidate logical process Rust heap peak plus full applicable inline upper; baseline max of independently justified lower bounds; separately satisfy cap",
+  "fixtureScope": "d4-joint-v1",
+  "sourceRule": "same revision, feature-disabled baseline and authoritative-d4 candidate; independent binary and supervisor digests pinned before collection",
+  "snapshotRequirement": "actual native binary writer and streamed open/reload inside measured and audit scopes",
+  "status": "frozen challenge definition; no data collected"
+}

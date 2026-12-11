@@ -1,0 +1,253 @@
+{
+  "schemaVersion": 1,
+  "warmups": 1,
+  "measuredPairs": 7,
+  "selection": [
+    {
+      "name": "selection-d4-acquire-asymmetric",
+      "family": "d4-acquire",
+      "seed": 12533037573426168427,
+      "workload": {
+        "kind": "d4-orbit",
+        "bits": 12533037573426168427,
+        "shape_class": "asymmetric",
+        "level": 5,
+        "exponent": 2,
+        "repetitions": 1
+      }
+    },
+    {
+      "name": "selection-d4-acquire-symmetric",
+      "family": "d4-acquire",
+      "seed": 15769313110118260254,
+      "workload": {
+        "kind": "d4-orbit",
+        "bits": 7356656665833144702,
+        "shape_class": "symmetric",
+        "level": 5,
+        "exponent": 2,
+        "repetitions": 1
+      }
+    },
+    {
+      "name": "selection-d4-repeat-asymmetric",
+      "family": "d4-repeat",
+      "seed": 15542336638270731900,
+      "workload": {
+        "kind": "d4-orbit",
+        "bits": 15542336638270731900,
+        "shape_class": "asymmetric",
+        "level": 5,
+        "exponent": 2,
+        "repetitions": 256
+      }
+    },
+    {
+      "name": "selection-d4-repeat-symmetric",
+      "family": "d4-repeat",
+      "seed": 3035232712656033041,
+      "workload": {
+        "kind": "d4-orbit",
+        "bits": 4755827880425259393,
+        "shape_class": "symmetric",
+        "level": 5,
+        "exponent": 2,
+        "repetitions": 256
+      }
+    },
+    {
+      "name": "selection-native-snapshot-open",
+      "family": "snapshot-open",
+      "seed": 15326248717901156287,
+      "workload": {
+        "kind": "d4-session",
+        "operation": "snapshot-open",
+        "side": 32,
+        "generations": 128
+      }
+    },
+    {
+      "name": "selection-native-snapshot-round-trip",
+      "family": "snapshot-round-trip",
+      "seed": 14625270568713896779,
+      "workload": {
+        "kind": "d4-session",
+        "operation": "snapshot-round-trip",
+        "side": 32,
+        "generations": 128
+      }
+    },
+    {
+      "name": "selection-pressure-0",
+      "family": "near-pressure",
+      "seed": 4668762872057102192,
+      "allocationHardLimitBytes": 33554432,
+      "workload": {
+        "kind": "d4-session",
+        "operation": "pressure-gc",
+        "side": 32,
+        "generations": 128
+      }
+    },
+    {
+      "name": "selection-pressure-1",
+      "family": "near-pressure",
+      "seed": 18352888593340995087,
+      "allocationHardLimitBytes": 33554432,
+      "workload": {
+        "kind": "d4-session",
+        "operation": "pressure-gc",
+        "side": 32,
+        "generations": 128
+      }
+    },
+    {
+      "name": "selection-pressure-2",
+      "family": "near-pressure",
+      "seed": 10479826945249907154,
+      "allocationHardLimitBytes": 33554432,
+      "workload": {
+        "kind": "d4-session",
+        "operation": "pressure-gc",
+        "side": 32,
+        "generations": 128
+      }
+    },
+    {
+      "name": "selection-pressure-3",
+      "family": "near-pressure",
+      "seed": 17041167272695308010,
+      "allocationHardLimitBytes": 33554432,
+      "workload": {
+        "kind": "d4-session",
+        "operation": "pressure-gc",
+        "side": 32,
+        "generations": 128
+      }
+    }
+  ],
+  "holdout": [
+    {
+      "name": "holdout-d4-acquire-asymmetric",
+      "family": "d4-acquire",
+      "seed": 5885929239414409257,
+      "workload": {
+        "kind": "d4-orbit",
+        "bits": 5885929239414409257,
+        "shape_class": "asymmetric",
+        "level": 5,
+        "exponent": 2,
+        "repetitions": 1
+      }
+    },
+    {
+      "name": "holdout-d4-acquire-symmetric",
+      "family": "d4-acquire",
+      "seed": 16381331711587530244,
+      "workload": {
+        "kind": "d4-orbit",
+        "bits": 11925813446150848548,
+        "shape_class": "symmetric",
+        "level": 5,
+        "exponent": 2,
+        "repetitions": 1
+      }
+    },
+    {
+      "name": "holdout-d4-repeat-asymmetric",
+      "family": "d4-repeat",
+      "seed": 5551839585436697615,
+      "workload": {
+        "kind": "d4-orbit",
+        "bits": 5551839585436697615,
+        "shape_class": "asymmetric",
+        "level": 5,
+        "exponent": 2,
+        "repetitions": 256
+      }
+    },
+    {
+      "name": "holdout-d4-repeat-symmetric",
+      "family": "d4-repeat",
+      "seed": 2638945978146151,
+      "workload": {
+        "kind": "d4-orbit",
+        "bits": 16698672162419861223,
+        "shape_class": "symmetric",
+        "level": 5,
+        "exponent": 2,
+        "repetitions": 256
+      }
+    },
+    {
+      "name": "holdout-native-snapshot-open",
+      "family": "snapshot-open",
+      "seed": 12171060197252250572,
+      "workload": {
+        "kind": "d4-session",
+        "operation": "snapshot-open",
+        "side": 32,
+        "generations": 128
+      }
+    },
+    {
+      "name": "holdout-native-snapshot-round-trip",
+      "family": "snapshot-round-trip",
+      "seed": 1474583515205902874,
+      "workload": {
+        "kind": "d4-session",
+        "operation": "snapshot-round-trip",
+        "side": 32,
+        "generations": 128
+      }
+    },
+    {
+      "name": "holdout-pressure-0",
+      "family": "near-pressure",
+      "seed": 15226267819690418263,
+      "allocationHardLimitBytes": 33554432,
+      "workload": {
+        "kind": "d4-session",
+        "operation": "pressure-gc",
+        "side": 32,
+        "generations": 128
+      }
+    },
+    {
+      "name": "holdout-pressure-1",
+      "family": "near-pressure",
+      "seed": 14037178233928025589,
+      "allocationHardLimitBytes": 33554432,
+      "workload": {
+        "kind": "d4-session",
+        "operation": "pressure-gc",
+        "side": 32,
+        "generations": 128
+      }
+    },
+    {
+      "name": "holdout-pressure-2",
+      "family": "near-pressure",
+      "seed": 2985184047882781802,
+      "allocationHardLimitBytes": 33554432,
+      "workload": {
+        "kind": "d4-session",
+        "operation": "pressure-gc",
+        "side": 32,
+        "generations": 128
+      }
+    },
+    {
+      "name": "holdout-pressure-3",
+      "family": "near-pressure",
+      "seed": 474927103807528877,
+      "allocationHardLimitBytes": 33554432,
+      "workload": {
+        "kind": "d4-session",
+        "operation": "pressure-gc",
+        "side": 32,
+        "generations": 128
+      }
+    }
+  ]
+}
