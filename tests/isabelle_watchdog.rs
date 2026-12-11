@@ -2,7 +2,7 @@
 #[path = "../src/test_support/compiled_c/process_core.rs"]
 mod process;
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 use std::time::Duration;
 
@@ -158,13 +158,10 @@ fn darwin_registration_fixture(
     let fake = root.join("isabelle");
     std::fs::write(&fake, include_str!("support/darwin_isabelle_fixture.py"))?;
     std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o700))?;
-    let home = Path::new("/Applications/Isabelle2026.app");
-    let contrib = home.join("contrib");
-    let helper = std::fs::read_dir(contrib)?
-        .filter_map(Result::ok)
-        .map(|entry| entry.path().join("arm64-darwin/bash_process"))
-        .find(|path| path.is_file())
-        .ok_or("Isabelle Bash.Process helper missing")?;
+    let home = root.join("isabelle-home");
+    let helper = home.join("contrib/fixture/bash_process");
+    std::fs::create_dir_all(home.join("contrib/fixture"))?;
+    std::fs::copy(&fake, &helper)?;
     let job = std::env::current_dir()?.join("tests/support/darwin_isabelle_job.sh");
     let mut other = Other(Command::new("/bin/sleep").arg("30").spawn()?);
     let modes: &[&'static str] = if disconnect {
@@ -177,7 +174,7 @@ fn darwin_registration_fixture(
         let mut command = Command::new(&fake);
         command
             .arg("build")
-            .env("NC_FAKE_HOME", home)
+            .env("NC_FAKE_HOME", &home)
             .env("NC_FAKE_HELPER", &helper)
             .env("NC_FAKE_JOB", &job)
             .env("NC_FAKE_MARKER", &marker)
