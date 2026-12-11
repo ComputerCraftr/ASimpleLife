@@ -123,9 +123,16 @@ impl HashLifeEngine {
                 records[source] = self.resolve_shape_orientations(shapes[source], requested)?;
             }
         }
+        #[cfg(feature = "authoritative-d4")]
+        let mut frames = [[0; 4]; 8];
         for lane in 0..batch.active_lanes {
             let effective = base_symmetry.then(batch.transforms[lane]);
-            batch.oriented_children[lane] = records.map(|record| record.reference(effective).raw());
+            let occurrences = records.map(|record| record.reference(effective));
+            batch.oriented_children[lane] = occurrences.map(CanonicalShapeId::raw);
+            #[cfg(feature = "authoritative-d4")]
+            {
+                frames[lane] = occurrences.map(|occurrence| u32::from(occurrence.frame() as u8));
+            }
         }
         // Unknown equivalences require constructing their signatures once.
         // Do not precompute scalar permutations and then repeat them in SIMD.
@@ -137,20 +144,23 @@ impl HashLifeEngine {
             crate::hashlife::kernels::contracts::scalar_d4_candidates(&batch),
             "native candidates must preserve exact recursive orientation semantics"
         );
+        #[cfg(feature = "authoritative-d4")]
+        let children = self.attach_candidate_frames(&batch, constructed.children, frames);
+        #[cfg(not(feature = "authoritative-d4"))]
+        let children = constructed
+            .children
+            .map(|row| row.map(CanonicalShapeId::from_raw));
         let mut keys = [CanonicalStructKey::leaf(false); 8];
         let mut class_lanes = [0; 8];
         for lane in 0..batch.active_lanes {
-            if let Some(previous) = constructed.children[..lane]
+            if let Some(previous) = children[..lane]
                 .iter()
-                .position(|&key| key == constructed.children[lane])
+                .position(|&key| key == children[lane])
             {
                 class_lanes[lane] = class_lanes[previous];
             } else {
                 class_lanes[lane] = lane;
-                keys[lane] = self.canonical_parent_key(
-                    packed.level,
-                    constructed.children[lane].map(CanonicalShapeId::from_raw),
-                );
+                keys[lane] = self.canonical_parent_key(packed.level, children[lane]);
             }
         }
         let classes = lanes.map(|lane| class_lanes[lane]);
@@ -169,6 +179,36 @@ impl HashLifeEngine {
         self.stats.transform.d4_duplicate_candidates += Symmetry::ALL.len() - unique;
         self.stats.transform.d4_unique_candidates += unique;
         Some((classes.map(|lane| keys[lane]), representatives))
+    }
+
+    #[cfg(feature = "authoritative-d4")]
+    fn attach_candidate_frames(
+        &mut self,
+        batch: &crate::hashlife::kernels::contracts::D4CandidateBatch,
+        orbits: [[u32; 4]; 8],
+        frames: [[u32; 4]; 8],
+    ) -> [[CanonicalNodeRef; 4]; 8] {
+        let mut occurrences = orbits.map(|row| row.map(CanonicalShapeId::from_raw));
+        if frames[..batch.active_lanes]
+            .iter()
+            .all(|row| *row == [0; 4])
+        {
+            return occurrences;
+        }
+        let frame_batch = crate::hashlife::kernels::contracts::D4CandidateBatch {
+            oriented_children: frames,
+            ..*batch
+        };
+        let (permuted, accounting) =
+            crate::hashlife::kernels::KernelSet::selected().construct_d4_candidates(&frame_batch);
+        self.record_kernel_accounting(accounting);
+        for (occurrences, frames) in occurrences.iter_mut().zip(permuted.children) {
+            for (occurrence, frame) in occurrences.iter_mut().zip(frames) {
+                let frame = usize::try_from(frame).or_invariant("candidate frame fits usize");
+                *occurrence = occurrence.with_frame(Symmetry::ALL[frame]);
+            }
+        }
+        occurrences
     }
 
     #[cfg(any(test, feature = "experimental-future"))]
@@ -692,6 +732,34 @@ impl HashLifeEngine {
 #[cfg(test)]
 mod quotient_collision_tests {
     use super::*;
+
+    #[cfg(feature = "authoritative-d4")]
+    #[test]
+    fn native_d4_candidate_packets_keep_frames_for_equal_orbit_words() {
+        use crate::hashlife::kernels::{KernelSet, contracts::D4CandidateBatch};
+
+        let batch = D4CandidateBatch {
+            oriented_children: [[u32::MAX - 1; 4]; 8],
+            permutations: Symmetry::ALL.map(|action| {
+                action
+                    .quadrant_perm()
+                    .map(|index| u8::try_from(index).or_invariant("valid quadrant"))
+            }),
+            ..D4CandidateBatch::default()
+        };
+        let mut engine = HashLifeEngine::default();
+        let (permuted_orbits, _) = KernelSet::selected().construct_d4_candidates(&batch);
+        let frames = [[0, 1, 2, 3]; 8];
+        let occurrences = engine.attach_candidate_frames(&batch, permuted_orbits.children, frames);
+        for (action, row) in Symmetry::ALL.into_iter().zip(occurrences) {
+            assert_eq!(row.map(CanonicalShapeId::raw), [u32::MAX - 1; 4]);
+            assert_eq!(
+                row.map(CanonicalShapeId::frame),
+                action.quadrant_perm().map(|index| Symmetry::ALL[index])
+            );
+        }
+        assert_ne!(occurrences[0], occurrences[1]);
+    }
 
     #[test]
     fn colliding_fingerprints_do_not_merge_distinct_candidate_classes() {
