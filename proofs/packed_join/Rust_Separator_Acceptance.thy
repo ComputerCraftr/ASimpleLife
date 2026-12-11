@@ -1,11 +1,12 @@
 theory Rust_Separator_Acceptance
-  imports Rust_Separator_Proof
+  imports Rust_Separator_Proof Rust_Encoded_Cycle Rust_Monge_Lane Rust_Monge_Schedule
+    Rust_Faq_Circuit Rust_Sat_Phases Rust_GC_Mark
 begin
 
 text \<open>The full build requires the scalar source contracts, including guarded
 composition and the action on the resulting center.\<close>
 
-thm rust_candidate_joined_step_matches_ordered
+rust_checked rust_candidate_joined_step_matches_ordered
     rust_candidate_center_refines
     rust_candidate_crop_input_bounds
     rust_candidate_center_rejects_unsupported
@@ -51,5 +52,23 @@ thm rust_candidate_joined_step_matches_ordered
     authoritative_owner_unique
     certified_action_result_transport
     authoritative_producer_sound_transport
+    rust_h2_guard_certificate
+    h2_certified_power_crop
+    rust_encoded_cycle_refines_projective
+    encoded_lift_projects_to_order_four
+    rust_encoded_decoder_matches_all_powers
+    rust_encoded_decoder_rejects_stale_labels
+    rust_encoded_decode_binds_complete_frame
+    rust_monge_lane_label
+    rust_monge_lane_label_bound
+    rust_monge_schedule_refines_ordered_minima
+    rust_monge_scan_probes
+    birth_cost_not_monge
+    rust_faq_next_cell_life
+    rust_sat_isolated_phase_step
+    rust_sat_scalar_phase_lookup
+    rust_sat_scalar_center_rejects_unsupported
+    rust_gc_mark_clear_step_exact
+    rust_gc_mark_clear_slice_at_most_4096_writes
 
 end

@@ -77,3 +77,20 @@ The frame theorem proves its index is in range for every raw word; the orbit
 accessor theorem assumes its checked conversion succeeds. The source-linked
 constructor-to-accessor round trip discharges that bound for every non-sentinel
 orbit and valid frame.
+
+## Bounded checks for experimental actions
+
+The checked source fragments cover the following parts of the experimental
+engine. The Rust test suite also exercises the complete runtime paths.
+
+| Source | Checked contract | Remaining runtime obligations |
+| --- | --- | --- |
+| Four-tick FAQ receiver | A bit lane of the imported neighbor-count circuit agrees with the Life rule for every center and eight-neighbor input. | Source acquisition, the four-tick cone, marked coefficients and ordered first-hit readouts. |
+| SAT phase action | Each imported phase pair has the stated one-tick result on an isolated tile. The imported scalar lookup selects its odd and even results. | Closure across four tiles, the centered crop with arbitrary exterior, and SIMD dispatch. |
+| Monge | The lane formula encodes the row, column and latent bit. The imported four-row schedule returns the assumed leftmost minima when they are ordered and the scanner finds them within its supplied bounds. The scanner's probe count is the length of its admitted range. | Certification of transported Life costs, scanner correctness, all minimizing completions, and exact fallback. |
+| Encoded chart | The imported decoder binds each accepted four-channel label array to an order-12 projective cycle. The induced channel permutation has order four. | The guarded physical glider action, seam authentication, prior transport and chronological no-hit composition. |
+| Segmented GC | The imported mark-clear step advances by one word and decrements the budget. Starting with the Rust slice constant bounds the trace by 4,096 attempted writes. | Array-memory refinement, root liveness, canceled or published collections, and stale handles. |
+
+The acceptance theory names the required facts and checks their proof
+dependencies for admitted proofs. After the native build returns, the driver
+also verifies that the live Rust files still match the staged imports.
