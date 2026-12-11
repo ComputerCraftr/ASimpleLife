@@ -107,7 +107,7 @@ fn snapshot_walk_frontier_depends_on_depth_not_unrelated_arena_rows() {
     let retained = engine.allocated_bytes() as u128;
     engine.begin_allocation_transaction(retained + 16 * 1024);
     let result = engine
-        .snapshot_child_ref_for_node(root, &mut indices, &mut nodes)
+        .snapshot_child_ref_for_node(root, &mut indices, &mut nodes, None)
         .or_invariant("small depth-bounded frontier fits");
     assert!(matches!(result.node, SnapshotNodeRef::Node(_)));
     assert_eq!(engine.take_allocation_failure(), None);

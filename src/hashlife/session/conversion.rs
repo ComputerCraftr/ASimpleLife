@@ -163,6 +163,74 @@ impl HashLifeSession {
         self.load_parsed_snapshot(snapshot)
     }
 
+    pub fn load_binary_snapshot_reader(
+        &mut self,
+        mut reader: impl Read,
+    ) -> Result<(), HashLifeConversionError> {
+        let magic_text = crate::persistence::HASHLIFE_BINARY_MAGIC.as_bytes();
+        let mut magic = [0_u8; crate::persistence::HASHLIFE_BINARY_MAGIC.len()];
+        reader
+            .read_exact(&mut magic)
+            .map_err(|error| HashLifeConversionError::Snapshot(error.into()))?;
+        let mut newline = [0_u8; 1];
+        reader
+            .read_exact(&mut newline)
+            .map_err(|error| HashLifeConversionError::Snapshot(error.into()))?;
+        if magic.as_slice() != magic_text || newline != *b"\n" {
+            return Err(HashLifeConversionError::Snapshot(
+                super::super::HashLifeSnapshotError::new("unsupported binary snapshot version"),
+            ));
+        }
+        self.collect_before_allocation();
+        let published = self.published_state();
+        let retained_before = wide_allocated_bytes(self.engine.allocated_bytes());
+        self.memory_budget.sync_retained(retained_before);
+        self.check_allocation_gate(HashLifeAllocationClass::SnapshotImport, 1024)?;
+        self.ensure_active_run();
+        self.engine
+            .begin_allocation_transaction(self.limits.hard_memory_bytes);
+        let imported = self.engine.import_binary_snapshot(&mut reader);
+        let failure = self.engine.take_allocation_failure();
+        let (root, origin_x, origin_y, generation) = match (imported, failure) {
+            (_, Some(failure)) => {
+                self.restore_published_state(published);
+                self.engine.clear_transient_state(false);
+                self.memory_budget
+                    .sync_retained(wide_allocated_bytes(self.engine.allocated_bytes()));
+                return Err(conversion_engine_failure(failure));
+            }
+            (Err(error), None) => {
+                self.restore_published_state(published);
+                self.memory_budget
+                    .sync_retained(wide_allocated_bytes(self.engine.allocated_bytes()));
+                return Err(HashLifeConversionError::Snapshot(error));
+            }
+            (Ok(result), None) => result,
+        };
+        let retained_after = wide_allocated_bytes(self.engine.allocated_bytes());
+        if retained_after > self.limits.hard_memory_bytes {
+            self.restore_published_state(published);
+            self.memory_budget.sync_retained(retained_after);
+            return Err(HashLifeConversionError::MemoryBudgetExceeded {
+                retained_bytes: retained_after,
+                candidate_bytes: 0,
+                limit_bytes: self.limits.hard_memory_bytes,
+            });
+        }
+        self.memory_budget.sync_retained(retained_after);
+        self.current_root = Some(root);
+        self.engine.record_retained_root(root);
+        self.current_origin_x = origin_x;
+        self.current_origin_y = origin_y;
+        self.current_generation = generation;
+        self.checkpoint_epoch = self.checkpoint_epoch.wrapping_add(1);
+        self.checkpoint_level = None;
+        self.root_is_centered = false;
+        self.sampled_bounds = None;
+        self.sampled_checkpoint = None;
+        Ok(())
+    }
+
     fn load_parsed_snapshot(
         &mut self,
         snapshot: super::super::snapshot::ParsedHashLifeSnapshot,

@@ -23,6 +23,7 @@ pub struct Config {
     pub load: Option<String>,
     pub bf: Option<String>,
     pub export_rle: Option<String>,
+    pub export_binary: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,6 +51,7 @@ impl Default for Config {
             load: None,
             bf: None,
             export_rle: None,
+            export_binary: None,
         }
     }
 }
@@ -147,6 +149,9 @@ where
                 source_flag = Some("--load");
                 config.load = Some(next_string(&mut args, "--load")?);
             }
+            "--export-binary" => {
+                config.export_binary = Some(next_string(&mut args, "--export-binary")?)
+            }
             "--export-rle" => config.export_rle = Some(next_string(&mut args, "--export-rle")?),
             "--bf" => {
                 if source_flag.is_some() {
@@ -233,14 +238,24 @@ where
 }
 
 fn validate(config: Config) -> Result<Config, CliAction> {
-    if config.export_rle.is_some() && (config.run_mode == RunMode::Tui || config.classify_only) {
+    if config.export_rle.is_some() && config.export_binary.is_some() {
+        return Err(CliAction::Error("choose one export format".into()));
+    }
+    if (config.export_rle.is_some() || config.export_binary.is_some())
+        && (config.run_mode == RunMode::Tui || config.classify_only)
+    {
         return Err(CliAction::Error(
-            "--export-rle cannot be combined with --tui or --classify".into(),
+            "exports cannot be combined with --tui or --classify".into(),
         ));
     }
     if config.classify_only && config.run_mode == RunMode::Tui {
         return Err(CliAction::Error(
             "--classify and --tui are mutually exclusive; use c inside the TUI".to_string(),
+        ));
+    }
+    if i64::try_from(config.width).is_err() || i64::try_from(config.height).is_err() {
+        return Err(CliAction::Error(
+            "viewport dimensions exceed the Life coordinate range".into(),
         ));
     }
     if config.width == 0 {
@@ -275,8 +290,14 @@ fn validate(config: Config) -> Result<Config, CliAction> {
     if explicit_sources == 0
         && config.pattern != "random"
         && pattern_by_name(&config.pattern).is_none()
-        && !std::path::Path::new(&config.pattern).exists()
     {
+        let path = std::path::Path::new(&config.pattern);
+        if path.exists() || path.components().count() > 1 || path.extension().is_some() {
+            return Err(CliAction::Error(format!(
+                "--pattern accepts named seeds; use --load {:?} to open a file",
+                config.pattern
+            )));
+        }
         return Err(CliAction::Error(format!(
             "unknown pattern: {}",
             config.pattern
@@ -330,6 +351,7 @@ pub fn print_help() {
     println!("  --tui              force the interactive TUI");
     println!("  --headless         force finite noninteractive rendering");
     println!("  --load <file>      load RLE, XRLE, a Life grid, or a HashLife snapshot");
+    println!("  --export-binary <file>  export the prepared state as a binary DAG and exit");
     println!("  --export-rle <file>  export the prepared state as XRLE and exit");
     println!("  --bf <src|file>    compile Brainfuck into a Life universe");
     println!("  --max-generations <n>  classifier generation horizon");

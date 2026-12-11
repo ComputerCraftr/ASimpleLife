@@ -371,7 +371,7 @@ fn handle_key(key: KeyEvent, worker: &WorkerHandle, state: &mut UiState, config:
 
     if state.source_preparation.is_some() && key.code == KeyCode::Esc {
         state.source_preparation = None;
-        state.notice = "source preparation cancelled; current universe unchanged".to_string();
+        state.notice = "cancelled; current universe unchanged (file read may finish)".to_string();
         return false;
     }
 
@@ -564,6 +564,11 @@ fn open_prompt(state: &mut UiState, kind: PromptKind) -> bool {
         state.notice = "a source is already being prepared".to_string();
         return false;
     }
+    state.notice = match kind {
+        PromptKind::Seed => "Named seed: glider, block, blinker, pulsar, random, and others; current universe stays until ready".into(),
+        PromptKind::Open => "Open RLE, XRLE, Life grid, or snapshot; current universe stays until ready".into(),
+        _ => state.notice.clone(),
+    };
     state.prompt = Some(Prompt {
         kind,
         value: String::new(),
@@ -682,7 +687,7 @@ fn poll_source_preparation(worker: &WorkerHandle, state: &mut UiState) {
             state,
         ),
         Err(error) => {
-            state.notice = error;
+            state.notice = format!("{error}; current universe unchanged");
             state.status_scroll = 0;
         }
     }
@@ -871,7 +876,10 @@ mod tests {
             (7, 8)
         );
         assert!(state.source_preparation.is_none());
-        assert_eq!(state.notice, "unknown Life seed \"bad\"");
+        assert_eq!(
+            state.notice,
+            "unknown Life seed \"bad\"; current universe unchanged"
+        );
         worker.shutdown().or_invariant("worker shutdown");
     }
 

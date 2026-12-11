@@ -1,0 +1,42 @@
+use a_simple_life::RequiredExt;
+use std::{fs, process::Command};
+
+#[test]
+fn load_files_and_explain_pattern_path_error() {
+    let dir = std::env::temp_dir().join(format!("asimplelife-source-cli-{}", std::process::id()));
+    fs::create_dir_all(&dir).or_invariant("fixture directory");
+    let rle = dir.join("seed.rle");
+    let grid = dir.join("seed.grid");
+    fs::write(&rle, "#CXRLE Pos=-2,5 Gen=7\nx=2,y=2,rule=B3/S23\n2o$2o!\n")
+        .or_invariant("XRLE fixture");
+    fs::write(&grid, "# life-grid v1\n-2 5\n-1 5\n-2 6\n-1 6\n").or_invariant("grid fixture");
+    let exe = env!("CARGO_BIN_EXE_a_simple_life");
+    for (path, generation) in [(&rle, 7), (&grid, 0)] {
+        let result = Command::new(exe)
+            .arg("--headless")
+            .arg("--load")
+            .arg(path)
+            .args(["--steps", "1", "--delay-ms", "0"])
+            .output()
+            .or_invariant("load");
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert!(
+            String::from_utf8_lossy(&result.stdout)
+                .contains(&format!("generation={generation} population=4"))
+        );
+    }
+    let result = Command::new(exe)
+        .arg("--headless")
+        .arg("--pattern")
+        .arg(&rle)
+        .args(["--steps", "1", "--delay-ms", "0"])
+        .output()
+        .or_invariant("invalid pattern");
+    assert_eq!(result.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&result.stderr).contains("use --load"));
+    fs::remove_dir_all(dir).or_invariant("cleanup");
+}

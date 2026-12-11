@@ -603,7 +603,7 @@ fn handle_command(
             state.presentation.focus.release_selection();
             state.presentation.pending = true;
         }
-        ControlCommand::Save(path) => save_committed_snapshot(state, path, events),
+        ControlCommand::Save(path) => save_committed_snapshot(state, path, events, stop_requested),
         ControlCommand::ReplaceSource(prepared) => {
             if state.source_revision == u64::MAX {
                 let _ = events.send(WorkerEvent::Error("source revisions exhausted".into()));
@@ -729,12 +729,42 @@ impl Advance {
     }
 }
 
-fn save_committed_snapshot(state: &mut WorkerState, path: PathBuf, events: &Sender<WorkerEvent>) {
+fn save_committed_snapshot(
+    state: &mut WorkerState,
+    path: PathBuf,
+    events: &Sender<WorkerEvent>,
+    stop_requested: &AtomicBool,
+) {
     debug_assert!(!state.save_active());
     if let Some(save) = state.save.take() {
         let _ = save.join();
     }
     let generation = state.simulation.hashlife_generation();
+    if path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("hldb"))
+    {
+        let result = super::source::write_atomic_cancellable(&path, stop_requested, |writer| {
+            if state
+                .simulation
+                .write_hashlife_binary(writer)
+                .map_err(|error| error.to_string())?
+            {
+                Ok(())
+            } else {
+                Err("no loaded state".into())
+            }
+        });
+        match result {
+            Ok(()) => {
+                let _ = events.send(WorkerEvent::Saved { path, generation });
+            }
+            Err(error) => {
+                let _ = events.send(WorkerEvent::Error(format!("save failed: {error}")));
+            }
+        }
+        return;
+    }
     let mut bytes = Vec::new();
     let rle = path
         .extension()

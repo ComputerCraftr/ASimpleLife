@@ -31,7 +31,8 @@ fn main() {
             std::process::exit(2);
         }
     };
-    if config.export_rle.is_none() && tui::should_run_tui(&config) {
+    if config.export_rle.is_none() && config.export_binary.is_none() && tui::should_run_tui(&config)
+    {
         match tui::run(config) {
             Ok(tui::TuiExit::Completed) => return,
             Ok(exit) => std::process::exit(exit.process_code()),
@@ -45,6 +46,7 @@ fn main() {
         || config.bf.is_some()
         || config.classify_only
         || config.export_rle.is_some()
+        || config.export_binary.is_some()
     {
         if let Err(error) = tui::run_headless_source(&config) {
             eprintln!("headless session failed: {error}");
