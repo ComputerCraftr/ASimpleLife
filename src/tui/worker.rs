@@ -1,6 +1,5 @@
 #[cfg(test)]
 use std::fs::{self, File};
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
@@ -28,6 +27,7 @@ mod client;
 #[cfg(feature = "resumable-gc")]
 mod gc_trace;
 mod presentation;
+mod save;
 use presentation::{ObservationToken, Presentation};
 #[cfg(test)]
 mod navigation_tests;
@@ -728,7 +728,9 @@ fn handle_command(
             state.presentation.focus.release_selection();
             state.presentation.pending = true;
         }
-        ControlCommand::Save(path) => save_committed_snapshot(state, path, events, stop_requested),
+        ControlCommand::Save(path) => {
+            save::save_committed_snapshot(state, path, events, stop_requested)
+        }
         ControlCommand::ReplaceSource(prepared) => {
             if state.source_revision == u64::MAX {
                 let _ = events.send(WorkerEvent::Error("source revisions exhausted".into()));
@@ -864,91 +866,6 @@ impl Advance {
                 }
                 Err(format!("{error:?}; committed={}", self.completed))
             }
-        }
-    }
-}
-
-fn save_committed_snapshot(
-    state: &mut WorkerState,
-    path: PathBuf,
-    events: &Sender<WorkerEvent>,
-    stop_requested: &Arc<AtomicBool>,
-) {
-    debug_assert!(!state.save_active());
-    if let Some(save) = state.save.take() {
-        let _ = save.join();
-    }
-    let generation = state.simulation.hashlife_generation();
-    let macrocell = path
-        .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("mc"));
-    let rle = path
-        .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("rle"));
-    let legacy = path
-        .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("hls"));
-    if legacy {
-        let _ = events.send(WorkerEvent::Error(
-            "text snapshot export was removed; use a .hldb filename".into(),
-        ));
-        return;
-    }
-    if !rle {
-        let result = super::source::write_atomic_cancellable(&path, stop_requested, |writer| {
-            let written = if macrocell {
-                state.simulation.write_hashlife_macrocell(writer)
-            } else {
-                state.simulation.write_hashlife_binary(writer)
-            };
-            if written.map_err(|error| error.to_string())? {
-                Ok(())
-            } else {
-                Err("no loaded state".into())
-            }
-        });
-        match result {
-            Ok(()) => {
-                let _ = events.send(WorkerEvent::Saved { path, generation });
-            }
-            Err(error) => {
-                let _ = events.send(WorkerEvent::Error(format!("save failed: {error}")));
-            }
-        }
-        return;
-    }
-    match super::source::encode_session_rle(&mut state.simulation, stop_requested) {
-        Ok(bytes) => {
-            state.status = format!("saving committed generation {generation}");
-            let sender = events.clone();
-            let cancelled = Arc::clone(stop_requested);
-            match thread::Builder::new()
-                .name("snapshot-save".to_string())
-                .spawn(move || {
-                    let result =
-                        super::source::write_atomic_cancellable(&path, &cancelled, |writer| {
-                            writer.write_all(&bytes).map_err(|error| error.to_string())
-                        });
-                    match result {
-                        Ok(()) => {
-                            let _ = sender.send(WorkerEvent::Saved { path, generation });
-                        }
-                        Err(error) => {
-                            let _ =
-                                sender.send(WorkerEvent::Error(format!("save failed: {error}")));
-                        }
-                    }
-                }) {
-                Ok(save) => state.save = Some(save),
-                Err(error) => {
-                    state.status = format!("cannot start snapshot save: {error}");
-                    let _ = events.send(WorkerEvent::Error(state.status.clone()));
-                }
-            }
-        }
-        Err(error) => {
-            state.status = format!("save failed: {error}");
-            let _ = events.send(WorkerEvent::Error(state.status.clone()));
         }
     }
 }
