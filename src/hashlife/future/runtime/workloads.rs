@@ -682,6 +682,9 @@ fn measure_family(
 mod tests {
     use super::*;
 
+    // This frozen future-profile corpus is for the production shape owner.
+    // Authoritative D4 has a separate paired workload and pressure gate.
+    #[cfg(not(feature = "authoritative-d4"))]
     #[test]
     fn frozen_selection_pressure_applies_and_reaches_its_declared_limit() -> Result<(), String> {
         let manifest: crate::hashlife::future::promotion::ApprovalManifestV1 =

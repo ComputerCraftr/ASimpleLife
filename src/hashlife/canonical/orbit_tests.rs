@@ -197,7 +197,7 @@ fn scalar_winner(bits: u16) -> (Symmetry, u16) {
 }
 
 #[test]
-fn one_scan_backfills_distinct_orientations_with_exact_lowest_transforms() {
+fn cached_or_owned_orientations_keep_exact_lowest_transforms() {
     // Empty, full, partially symmetric, and recursively asymmetric children.
     for bits in [0, u16::MAX, 0x0660, 0x9009, 0x1248, 0x0173, 0x962d, 0x842f] {
         for first_base in Symmetry::ALL {
@@ -232,7 +232,7 @@ fn one_scan_backfills_distinct_orientations_with_exact_lowest_transforms() {
                 });
                 let shape = engine.node_columns.identity_ref(nodes[index]);
                 assert_eq!(
-                    engine.canonical_caches.shapes[shape.index()].stabilizer,
+                    engine.shape_stabilizer(shape),
                     expected_stabilizer,
                     "every existing orientation should retain its own automorphisms"
                 );
@@ -259,10 +259,16 @@ fn one_scan_backfills_distinct_orientations_with_exact_lowest_transforms() {
                     assert_eq!(wrapped.fingerprint, result.fingerprint);
                 }
             }
+            #[cfg(not(feature = "authoritative-d4"))]
             assert_eq!(
                 orbit_winner_resolutions(&engine),
                 proof_count,
                 "warm orbit must not search for a winner again"
+            );
+            #[cfg(feature = "authoritative-d4")]
+            assert_eq!(
+                engine.stats.transform.d4_semantic_prefix_attempts, 0,
+                "cache misses must resolve through the existing owner"
             );
             assert_eq!(
                 engine.transform_state.nodes.len(),
@@ -296,8 +302,12 @@ fn orbit_cache_deduplicates_automorphisms_without_eager_rotated_roots() {
         engine.canonicalize_packed_direct(packed, Symmetry::Identity, true);
         assert_eq!(
             engine.canonical_caches.direct_parent.len(),
-            count,
-            "bits={bits:#06x}: cache only distinct semantic orientations"
+            if cfg!(feature = "authoritative-d4") {
+                1
+            } else {
+                count
+            },
+            "bits={bits:#06x}: the owner caches the requested orientation; the scan caches distinct orientations"
         );
         assert!(
             engine
@@ -372,8 +382,13 @@ fn orbit_results_are_discarded_and_relearned_after_arena_repacking() {
     }
     assert_eq!(
         orbit_winner_resolutions(&engine),
-        proof_count + 1,
-        "a new epoch should need one fresh orbit resolution"
+        proof_count
+            + if cfg!(feature = "authoritative-d4") {
+                8
+            } else {
+                1
+            },
+        "relearn the eight asymmetric requests from the new owner or one exhaustive scan"
     );
 }
 

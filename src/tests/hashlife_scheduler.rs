@@ -115,7 +115,7 @@ fn hashlife_phase2_canonicalization_dedupes_duplicate_packed_results() {
 }
 
 #[test]
-fn hashlife_cold_canonical_batch_scans_duplicate_node_once() {
+fn hashlife_cold_canonical_batch_bounds_duplicate_scans() {
     let grid = random_soup(
         MEDIUM_SOUP_DIM,
         MEDIUM_SOUP_DIM,
@@ -126,8 +126,8 @@ fn hashlife_cold_canonical_batch_scans_duplicate_node_once() {
 
     assert_eq!(
         oracle.duplicate_cold_canonical_batch_fallbacks(&grid),
-        1,
-        "eight duplicate cold lanes should perform one D4 fallback scan"
+        usize::from(!cfg!(feature = "authoritative-d4")),
+        "duplicate lanes share one exhaustive scan when no authoritative owner is enabled"
     );
 }
 
