@@ -40,3 +40,32 @@ fn load_files_and_explain_pattern_path_error() {
     assert!(String::from_utf8_lossy(&result.stderr).contains("use --load"));
     fs::remove_dir_all(dir).or_invariant("cleanup");
 }
+
+#[test]
+fn load_golly_macrocell_at_its_world_origin_and_generation() {
+    let dir = std::env::temp_dir().join(format!("asimplelife-macrocell-{}", std::process::id()));
+    fs::create_dir_all(&dir).or_invariant("Macrocell fixture directory");
+    let source = dir.join("golly.mc");
+    let xrle = dir.join("readback.rle");
+    fs::write(
+        &source,
+        "[M2] (golly 5.1)\n#R B3/S23\n#G 17\n$$$......*$.......*$.....***$\n4 0 0 1 0\n",
+    )
+    .or_invariant("original Golly DAG");
+    let output = Command::new(env!("CARGO_BIN_EXE_a_simple_life"))
+        .args(["--headless", "--load"])
+        .arg(source)
+        .arg("--export-rle")
+        .arg(&xrle)
+        .output()
+        .or_invariant("public Macrocell load");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let exported = fs::read_to_string(xrle).or_invariant("exported cells");
+    assert!(exported.starts_with("#CXRLE Pos=-3,4 Gen=17\n"));
+    assert!(exported.ends_with("bo$2bo$3o!\n"));
+    fs::remove_dir_all(dir).or_invariant("cleanup");
+}

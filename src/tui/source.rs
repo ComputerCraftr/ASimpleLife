@@ -109,29 +109,17 @@ pub fn prepare_file_source(path: &str) -> Result<PreparedSource, String> {
 fn prepare_file_reader(mut reader: impl BufRead, path: &str) -> Result<PreparedSource, String> {
     let (format, header) = read_format_header(&mut reader)
         .map_err(|error| format!("failed to read {path:?}: {error}"))?;
-    if format == PersistenceFormat::HashLifeBinary {
-        let mut session = SimulationSession::new();
-        session
-            .load_hashlife_binary_reader(Cursor::new(header).chain(reader))
-            .map_err(|error| format!("failed to load binary snapshot: {error:?}"))?;
-        return Ok(PreparedSource {
-            session,
-            label: path.to_string(),
-        });
-    }
     let source = Cursor::new(header).chain(reader);
     match format {
-        PersistenceFormat::HashLifeBinary => Err("invalid binary dispatch".into()),
-        PersistenceFormat::HashLifeSnapshot => {
-            let mut session = SimulationSession::new();
-            session
-                .load_hashlife_snapshot_reader(source)
-                .map_err(|error| format!("failed to load HashLife snapshot: {error:?}"))?;
-            Ok(PreparedSource {
-                session,
-                label: path.to_string(),
-            })
+        PersistenceFormat::HashLifeBinary => {
+            prepare_hashlife_file(path, |session| session.load_hashlife_binary_reader(source))
         }
+        PersistenceFormat::HashLifeSnapshot => prepare_hashlife_file(path, |session| {
+            session.load_hashlife_snapshot_reader(source)
+        }),
+        PersistenceFormat::Macrocell => prepare_hashlife_file(path, |session| {
+            session.load_hashlife_macrocell_reader(source)
+        }),
         PersistenceFormat::Rle => {
             let pattern = read_rle(source).map_err(|error| error.to_string())?;
             prepare_grid(
@@ -146,6 +134,18 @@ fn prepare_file_reader(mut reader: impl BufRead, path: &str) -> Result<PreparedS
             prepare_grid(grid, path.to_string(), 0)
         }
     }
+}
+
+fn prepare_hashlife_file(
+    path: &str,
+    load: impl FnOnce(&mut SimulationSession) -> Result<(), crate::hashlife::HashLifeConversionError>,
+) -> Result<PreparedSource, String> {
+    let mut session = SimulationSession::new();
+    load(&mut session).map_err(|error| format!("failed to load {path:?}: {error:?}"))?;
+    Ok(PreparedSource {
+        session,
+        label: path.to_string(),
+    })
 }
 
 pub fn prepare_bf_source(source_or_path: &str) -> Result<PreparedSource, String> {

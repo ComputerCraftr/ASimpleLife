@@ -326,10 +326,7 @@ impl SimulationSession {
         reader: impl Read,
     ) -> Result<(), HashLifeConversionError> {
         self.hashlife_session.load_snapshot_reader(reader)?;
-        self.recurrence_lineage = Lineage::fresh();
-        self.preferred_backend = Some(SimulationBackend::HashLife);
-        self.authority = SimulationAuthority::HashLife;
-        self.state_revision = self.state_revision.wrapping_add(1);
+        self.publish_hashlife_import();
         Ok(())
     }
 
@@ -338,11 +335,24 @@ impl SimulationSession {
         reader: impl Read,
     ) -> Result<(), HashLifeConversionError> {
         self.hashlife_session.load_binary_snapshot_reader(reader)?;
+        self.publish_hashlife_import();
+        Ok(())
+    }
+
+    pub fn load_hashlife_macrocell_reader(
+        &mut self,
+        reader: impl Read,
+    ) -> Result<(), HashLifeConversionError> {
+        self.hashlife_session.load_macrocell_reader(reader)?;
+        self.publish_hashlife_import();
+        Ok(())
+    }
+
+    fn publish_hashlife_import(&mut self) {
         self.recurrence_lineage = Lineage::fresh();
         self.preferred_backend = Some(SimulationBackend::HashLife);
         self.authority = SimulationAuthority::HashLife;
         self.state_revision = self.state_revision.wrapping_add(1);
-        Ok(())
     }
 
     pub fn write_hashlife_binary(
