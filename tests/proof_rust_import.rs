@@ -796,3 +796,21 @@ fn seven_mask_candidate_wiring_lowering_tracks_diagonal_and_shift() -> Result<()
     }
     Ok(())
 }
+
+#[test]
+fn seven_mask_geometry_rejects_conditional_and_qualified_inputs() {
+    let source = include_str!("../src/hashlife/scheduler/packed_parent/separator_candidate.rs");
+    for (old, new) in [
+        (
+            "let [mut a, mut b, mut c] = h1.counts;",
+            "#[cfg(any())] let [mut a, mut b, mut c] = h1.counts;",
+        ),
+        ("scalar_h1(tile)", "<u64>::scalar_h1(tile)"),
+        ("scalar_h1(tile)", "scalar_h1(<u64>::tile)"),
+        ("h1.counts", "<u64>::h1.counts"),
+    ] {
+        let mutant = source.replacen(old, new, 1);
+        assert_ne!(mutant, source);
+        assert!(import::candidate_geometry::translate(&mutant).is_err());
+    }
+}

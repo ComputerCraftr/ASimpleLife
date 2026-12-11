@@ -279,15 +279,16 @@ pub fn translate(source: &str) -> Result<String, String> {
     };
     let (h1_name, h1_expr) = local_ident(h1)?;
     if h1_name != "h1"
-        || !matches!(h1_expr, Expr::Call(c) if c.attrs.is_empty() && c.args.len() == 1 && matches!(c.func.as_ref(), Expr::Path(p) if p.path.is_ident("scalar_h1")) && matches!(&c.args[0], Expr::Path(p) if p.path.is_ident("tile")))
+        || !matches!(h1_expr, Expr::Call(c) if c.attrs.is_empty() && c.args.len() == 1 && matches!(c.func.as_ref(), Expr::Path(p) if p.attrs.is_empty() && p.qself.is_none() && p.path.is_ident("scalar_h1")) && matches!(&c.args[0], Expr::Path(p) if p.attrs.is_empty() && p.qself.is_none() && p.path.is_ident("tile")))
     {
         return Err("unsupported candidate h1 binding".into());
     }
     let Stmt::Local(planes) = &tile.block.stmts[1] else {
         return Err("missing candidate planes".into());
     };
-    if !matches!(&planes.pat, Pat::Slice(p) if p.elems.len() == 3)
-        || !matches!(&planes.init, Some(init) if init.diverge.is_none() && matches!(init.expr.as_ref(), Expr::Field(field) if field.attrs.is_empty() && matches!(&field.member, syn::Member::Named(n) if n == "counts") && matches!(field.base.as_ref(), Expr::Path(p) if p.path.is_ident("h1"))))
+    if !planes.attrs.is_empty()
+        || !matches!(&planes.pat, Pat::Slice(p) if p.attrs.is_empty() && p.elems.len() == 3)
+        || !matches!(&planes.init, Some(init) if init.diverge.is_none() && matches!(init.expr.as_ref(), Expr::Field(field) if field.attrs.is_empty() && matches!(&field.member, syn::Member::Named(n) if n == "counts") && matches!(field.base.as_ref(), Expr::Path(p) if p.attrs.is_empty() && p.qself.is_none() && p.path.is_ident("h1"))))
     {
         return Err("unsupported candidate planes".into());
     }
