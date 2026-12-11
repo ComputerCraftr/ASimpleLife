@@ -16,7 +16,7 @@ use crate::persistence::{
 use super::protocol::PreparedSource;
 
 mod save;
-pub(super) use save::write_atomic;
+pub(super) use save::{write_atomic, write_atomic_cancellable, write_atomic_stream};
 
 pub(super) fn encode_session_rle(session: &mut SimulationSession) -> Result<String, String> {
     let generation = session.hashlife_generation();
@@ -109,8 +109,19 @@ pub fn prepare_file_source(path: &str) -> Result<PreparedSource, String> {
 fn prepare_file_reader(mut reader: impl BufRead, path: &str) -> Result<PreparedSource, String> {
     let (format, header) = read_format_header(&mut reader)
         .map_err(|error| format!("failed to read {path:?}: {error}"))?;
+    if format == PersistenceFormat::HashLifeBinary {
+        let mut session = SimulationSession::new();
+        session
+            .load_hashlife_binary_reader(Cursor::new(header).chain(reader))
+            .map_err(|error| format!("failed to load binary snapshot: {error:?}"))?;
+        return Ok(PreparedSource {
+            session,
+            label: path.to_string(),
+        });
+    }
     let source = Cursor::new(header).chain(reader);
     match format {
+        PersistenceFormat::HashLifeBinary => Err("invalid binary dispatch".into()),
         PersistenceFormat::HashLifeSnapshot => {
             let mut session = SimulationSession::new();
             session

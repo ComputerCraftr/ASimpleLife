@@ -13,6 +13,20 @@ use super::source::prepare_config_source;
 
 pub fn run_headless_source(config: &Config) -> Result<(), String> {
     let mut prepared = prepare_config_source(config)?;
+    if let Some(path) = &config.export_binary {
+        super::source::write_atomic_stream(std::path::Path::new(path), |writer| {
+            if prepared
+                .session
+                .write_hashlife_binary(writer)
+                .map_err(|error| error.to_string())?
+            {
+                Ok(())
+            } else {
+                Err("no state loaded".into())
+            }
+        })?;
+        return Ok(());
+    }
     if let Some(path) = &config.export_rle {
         let bytes = super::source::encode_session_rle(&mut prepared.session)?;
         super::source::write_atomic(std::path::Path::new(path), bytes.as_bytes())?;

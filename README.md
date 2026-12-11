@@ -148,7 +148,7 @@ The application accepts Conway RLE and XRLE as well as two native versioned text
 - `# hashlife-snapshot v1` stores generation, origin, root, and topological DAG
   records without expanding the complete state into cells.
 
-RLE imports preserve XRLE `#CXRLE Pos` and `Gen`. Only Conway B3/S23 (or `23/3`) is accepted; files are limited to 16 MiB and eight million live cells, and the first line to 256 bytes. Oversized or unsupported patterns fail before replacing the current session. Export the prepared state with `--export-rle output.rle`; in the TUI, save to a `.rle` filename for XRLE, or use another extension for the native snapshot. Empty exports use a 1×1 empty bounding box. Full-grid export is subject to extraction limits. Macrocell, Life 1.06 and plaintext are not supported.
+RLE imports preserve XRLE `#CXRLE Pos` and `Gen`. Only Conway B3/S23 (or `23/3`) is accepted; files are limited to 16 MiB and eight million live cells, and the first line to 256 bytes. Oversized or unsupported patterns fail before replacing the current session. Export the prepared state with `--export-rle output.rle`; in the TUI, save to a `.rle` filename for XRLE, use `.hldb` for the experimental binary DAG snapshot, or another extension for the native text snapshot. `--export-binary output.hldb` exports the prepared DAG without expanding cells. Binary version 1 is opt-in pending qualification. Empty exports use a 1×1 empty bounding box. Full-grid export is subject to extraction limits. Macrocell, Life 1.06 and plaintext are not supported.
 
 TUI saves capture committed state, write to temporary storage in the destination
 directory, and rename the completed snapshot into place. Opening a file uses the

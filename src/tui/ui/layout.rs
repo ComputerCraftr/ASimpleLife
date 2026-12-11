@@ -1,7 +1,7 @@
 use super::*;
 use ratatui::widgets::Wrap;
 
-const HELP: &str = "Space: pause/resume\n.: exact single step\n+/-: change pace\n[/]: halve/double generation quantum\nf: advance by generations\ng: go to absolute generation\nArrows: manual pan\nShift+Arrows: pan ten cells\nTab / Shift+Tab: next / previous active group\nAuto navigation pins the selected group; manual navigation moves once.\na: toggle auto tracking (off/on releases pin)\nHome: recenter once\nc: classify/cancel classification\nn: new Life seed\nb: Brainfuck source\no: open file\nCtrl-S: save snapshot (.rle exports XRLE)\nPgUp/PgDn: scroll status/help\nq / Ctrl-C: quit\nEsc: close dialog/help, otherwise quit";
+const HELP: &str = "Space: pause/resume\n.: exact single step\n+/-: change pace\n[/]: halve/double generation quantum\nf: advance by generations\ng: go to absolute generation\nArrows: manual pan\nShift+Arrows: pan ten cells\nTab / Shift+Tab: next / previous active group\nAuto navigation pins the selected group; manual navigation moves once.\na: toggle auto tracking (off/on releases pin)\nHome: recenter once\nc: classify/cancel classification\nn: new Life seed\nb: Brainfuck source\no: open file\nCtrl-S: save snapshot (.rle XRLE; .hldb binary DAG)\nPgUp/PgDn: scroll status/help\nq / Ctrl-C: quit\nEsc: close dialog/help, otherwise quit";
 
 fn panels(area: Rect) -> [Rect; 3] {
     let status_height = (area.height / 3).clamp(4, 10);
