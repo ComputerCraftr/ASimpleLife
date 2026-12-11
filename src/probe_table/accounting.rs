@@ -374,6 +374,22 @@ impl<K: ProbeKey, V: Copy> ProbeTable<K, V> {
 }
 
 impl<K: Copy + Eq, V: Copy> ProbeTable<K, V> {
+    /// Remove optional entries using tombstones, leaving a valid table after
+    /// every slice. The caller must retain exclusive access across slices.
+    #[cfg(feature = "resumable-gc")]
+    pub(crate) fn discard_gc_slice(
+        &mut self,
+        cursor: &mut usize,
+        budget: &mut usize,
+    ) -> (bool, ProbeWorkReceipt) {
+        *cursor = (*cursor).min(self.entries.len());
+        let before = *cursor;
+        let mut receipt = ProbeWorkReceipt::default();
+        self.retain_for_gc_slice(cursor, *budget / 16, &mut receipt, &mut |_, _| false);
+        *budget -= (*cursor - before) * 16;
+        (*cursor == self.entries.len(), receipt)
+    }
+
     /// Predicate work is external to the table and must be accounted separately.
     pub(crate) fn retain_for_gc_observed(
         &mut self,

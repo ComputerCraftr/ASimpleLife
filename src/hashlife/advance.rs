@@ -69,6 +69,10 @@ impl HashLifeEngine {
             || (allocated >= soft_memory_bytes
                 && should_run_active_hashlife_gc(self.node_count(), self.last_collection.nodes));
         if !active_gc_needed {
+            #[cfg(feature = "resumable-gc")]
+            if !changed && allocated >= soft_memory_bytes {
+                let _ = self.poll_incremental_cache_reclamation();
+            }
             return current_root;
         }
 

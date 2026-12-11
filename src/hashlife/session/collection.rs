@@ -1,6 +1,20 @@
 use super::*;
 
 impl HashLifeSession {
+    /// Advance a best-effort optional-cache eviction pass by one bounded slice.
+    /// Cache activity between calls may repopulate entries.
+    #[cfg(feature = "resumable-gc")]
+    pub fn poll_gc_reclamation(&mut self) -> bool {
+        self.engine.poll_incremental_cache_reclamation()
+    }
+
+    /// Begin bounded optional-cache reclamation at a committed boundary.
+    /// The returned guard holds exclusive access to this session until dropped.
+    #[cfg(feature = "resumable-gc")]
+    pub fn begin_gc_reclamation(&mut self) -> Option<super::super::HashLifeReclamation<'_>> {
+        self.engine.begin_quiescent_reclamation()
+    }
+
     /// Perform at most one bounded marking slice at a committed boundary.
     /// Returns the live-node count when the current graph has been marked.
     /// A later graph change restarts marking before its result can be reused.
@@ -29,6 +43,96 @@ impl HashLifeSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "resumable-gc")]
+    #[test]
+    fn public_reclamation_polls_and_cancellation_preserves_session() {
+        let mut session = HashLifeSession::new();
+        session
+            .try_load_grid(&BitGrid::from_cells(&[(0, 0), (1, 0), (0, 1), (1, 1)]))
+            .or_invariant("block loads");
+        let root = session.current_root.or_invariant("root exists");
+        let expected = session.engine.node_bounds(root, 0, 0);
+        session
+            .engine
+            .result_caches
+            .bounds
+            .try_reserve(16_384)
+            .or_invariant("cache reserves");
+        let (min_x, min_y, max_x, max_y) = expected.or_invariant("block has bounds");
+        session
+            .engine
+            .result_caches
+            .bounds
+            .try_insert(
+                root,
+                super::super::super::RelativeBounds {
+                    min_x,
+                    min_y,
+                    max_x,
+                    max_y,
+                },
+            )
+            .or_invariant("cache entry inserts");
+        {
+            let mut reclaim = session
+                .begin_gc_reclamation()
+                .or_invariant("committed boundary");
+            assert!(!reclaim.poll());
+        }
+        assert_eq!(session.sample_cell(0, 0), Some(true));
+        let mut polls = 0;
+        {
+            let mut reclaim = session
+                .begin_gc_reclamation()
+                .or_invariant("restart boundary");
+            while !reclaim.poll() {
+                polls += 1;
+                assert!(polls < 1000);
+            }
+            assert!(reclaim.poll());
+        }
+        assert!(polls > 1);
+        assert!(session.engine.result_caches.bounds.get(&root).is_none());
+        assert_eq!(session.engine.node_bounds(root, 0, 0), expected);
+        session
+            .advance_root(1)
+            .or_invariant("advance after reclamation");
+        assert_eq!(session.sample_cell(0, 0), Some(true));
+        assert!(
+            session.engine.stats.gc.gc_cache_slice_max_units <= crate::hashlife::gc::GC_SLICE_UNITS
+        );
+    }
+
+    #[cfg(feature = "resumable-gc")]
+    #[test]
+    fn persistent_reclamation_survives_foreground_changes_and_table_release() {
+        let mut session = HashLifeSession::new();
+        session
+            .try_load_grid(&BitGrid::from_cells(&[(0, 0), (1, 0), (2, 0)]))
+            .or_invariant("blinker loads");
+        session
+            .engine
+            .result_caches
+            .bounds
+            .try_reserve(16_384)
+            .or_invariant("cache reserves");
+        assert!(!session.poll_gc_reclamation());
+        session.engine.result_caches.bounds.release_storage();
+        session.advance_root(1).or_invariant("foreground advance");
+        let mut polls = 0;
+        while !session.poll_gc_reclamation() {
+            polls += 1;
+            assert!(polls < 1000);
+        }
+        for y in [-1, 0, 1] {
+            assert_eq!(session.sample_cell(1, y), Some(true));
+        }
+        assert_eq!(session.sample_cell(0, 0), Some(false));
+        assert!(
+            session.engine.stats.gc.gc_cache_slice_max_units <= crate::hashlife::gc::GC_SLICE_UNITS
+        );
+    }
 
     #[test]
     fn snapshot_session_parser_uses_remaining_budget_not_whole_limit() {

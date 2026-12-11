@@ -9,8 +9,9 @@ use crate::hashlife::work::{PrimitiveWorkV1, WorkPhase};
 use crate::probe_table::{ProbeInsertCursor, SliceReport};
 
 #[cfg(feature = "resumable-gc")]
+pub(super) mod quiescent;
+#[cfg(feature = "resumable-gc")]
 mod root_walk;
-
 pub(super) const GC_SLICE_UNITS: usize = 4096;
 
 #[derive(Debug, Default)]
@@ -19,6 +20,8 @@ pub(super) struct LastCollection {
     pub(super) needs_repack: bool,
     #[cfg(feature = "resumable-gc")]
     pub(super) pending_mark: Option<PendingMark>,
+    #[cfg(feature = "resumable-gc")]
+    pub(super) pending_cache_reclamation: Option<quiescent::CacheReclamation>,
     #[cfg(feature = "resumable-gc")]
     pub(super) run_slot_revision: u64,
 }
@@ -30,6 +33,8 @@ impl LastCollection {
             needs_repack,
             #[cfg(feature = "resumable-gc")]
             pending_mark: None,
+            #[cfg(feature = "resumable-gc")]
+            pending_cache_reclamation: None,
             #[cfg(feature = "resumable-gc")]
             run_slot_revision: 0,
         }
