@@ -27,6 +27,25 @@ impl Default for RootWalk {
 }
 
 impl HashLifeEngine {
+    pub(super) fn publish_reusable_slots(&mut self) {
+        let slices = clear_reclamation_table(&mut self.active_jump_results);
+        self.stats.gc.record_cache_slices(slices);
+        self.clear_future_tickets();
+        let mut cursor = 0;
+        loop {
+            let started = std::time::Instant::now();
+            let mut budget = GC_SLICE_UNITS;
+            let done = self
+                .node_columns
+                .publish_free_slots_slice(&mut cursor, &mut budget);
+            self.record_gc_engine_slice(GC_SLICE_UNITS, budget);
+            self.stats.gc.record_slice_elapsed(started);
+            if done {
+                break;
+            }
+        }
+    }
+
     fn root_walk_add(&mut self, cursor: &mut MarkCursor, node: NodeId) {
         cursor.work.logical_compare += 3;
         cursor.work.word_load_64 += 1;

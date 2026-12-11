@@ -10,6 +10,8 @@ pub(super) const NODE_SEGMENT_SHIFT: usize = 12;
 pub(super) const NODE_SEGMENT_LEN: usize = 1 << NODE_SEGMENT_SHIFT;
 const NODE_SEGMENT_MASK: usize = NODE_SEGMENT_LEN - 1;
 const POPULATION_SATURATED: u8 = 1;
+#[cfg(feature = "resumable-gc")]
+const SLOT_FREE: u32 = 1 << 31;
 
 #[derive(Debug)]
 struct NodeSegment {
@@ -160,6 +162,10 @@ fn zeroed_boxed_len<T: Copy>(
 pub(super) struct NodeColumns {
     segments: Vec<NodeSegment>,
     len: usize,
+    #[cfg(feature = "resumable-gc")]
+    slot_revision: u64,
+    #[cfg(feature = "resumable-gc")]
+    free_slots: usize,
 }
 
 impl NodeColumns {
@@ -247,6 +253,22 @@ impl NodeColumns {
         );
         let index = self.len;
         self.len += 1;
+        self.write_node(index, level, population, children, identity_ref);
+        #[cfg(feature = "resumable-gc")]
+        {
+            let (segment, row) = self.location_mut(index);
+            segment.generations[row] = 1;
+        }
+    }
+
+    fn write_node(
+        &mut self,
+        index: usize,
+        level: u32,
+        population: PopulationStat,
+        children: [NodeId; 4],
+        identity_ref: CanonicalNodeRef,
+    ) {
         let (segment, row) = self.location_mut(index);
         let [nw, ne, sw, se] = children;
         segment.levels[row] =
@@ -264,16 +286,87 @@ impl NodeColumns {
             hash_u64_words_with_level(level, [nw, ne, sw, se].map(u64::from))
         };
         segment.set_identity_ref(row, identity_ref);
-        #[cfg(feature = "resumable-gc")]
-        {
-            segment.generations[row] = 1;
-        }
     }
 
     #[cfg(feature = "resumable-gc")]
     pub(super) fn slot_generation(&self, node: NodeId) -> u32 {
         let (segment, row) = self.location(node.index());
         segment.generations[row]
+    }
+
+    #[cfg(feature = "resumable-gc")]
+    pub(super) fn slot_revision(&self) -> u64 {
+        self.slot_revision
+    }
+
+    /// Publish dead slots only after all weak indexes have been filtered.
+    #[cfg(feature = "resumable-gc")]
+    pub(super) fn publish_free_slots_slice(
+        &mut self,
+        cursor: &mut usize,
+        budget: &mut usize,
+    ) -> bool {
+        while *cursor < self.len && *budget >= 2 {
+            let index = *cursor;
+            let marked = self.is_marked(index);
+            let (segment, row) = self.location_mut(index);
+            let was_free = segment.generations[row] & SLOT_FREE != 0;
+            if marked {
+                segment.generations[row] &= !SLOT_FREE;
+            } else {
+                segment.generations[row] |= SLOT_FREE;
+            }
+            if was_free && marked {
+                self.free_slots -= 1;
+            } else if !was_free && !marked {
+                self.free_slots += 1;
+            }
+            *cursor += 1;
+            *budget -= 2;
+        }
+        *cursor == self.len
+    }
+
+    /// Reuse only a slot after every child; cap the search and fall back to append.
+    #[cfg(feature = "resumable-gc")]
+    pub(super) fn reusable_node_after(&self, minimum: usize) -> Option<NodeId> {
+        if self.free_slots == 0 {
+            return None;
+        }
+        self.slot_revision.checked_add(1)?;
+        let end = self.len.saturating_sub(1);
+        let start = minimum.saturating_add(1).max(end.saturating_sub(4095));
+        if start > end {
+            return None;
+        }
+        for index in (start..=end).rev() {
+            let (segment, row) = self.location(index);
+            let generation = segment.generations[row];
+            if generation & SLOT_FREE == 0 || generation & !SLOT_FREE == SLOT_FREE - 1 {
+                continue;
+            }
+            return Some(node_id(index));
+        }
+        None
+    }
+
+    #[cfg(feature = "resumable-gc")]
+    pub(super) fn reuse_node_after(
+        &mut self,
+        minimum: usize,
+        level: u32,
+        population: PopulationStat,
+        children: [NodeId; 4],
+        identity_ref: CanonicalNodeRef,
+    ) -> Option<NodeId> {
+        let node = self.reusable_node_after(minimum)?;
+        let next_revision = self.slot_revision.checked_add(1)?;
+        let (segment, row) = self.location_mut(node.index());
+        segment.generations[row] = (segment.generations[row] & !SLOT_FREE) + 1;
+        self.free_slots -= 1;
+        self.slot_revision = next_revision;
+        self.write_node(node.index(), level, population, children, identity_ref);
+        Some(node)
     }
 
     pub(super) fn level(&self, node: NodeId) -> u32 {
@@ -378,11 +471,19 @@ impl NodeColumns {
         segment.ses[row] = se;
         segment.fingerprints[row] = fingerprint;
         segment.set_identity_ref(row, identity);
+        #[cfg(feature = "resumable-gc")]
+        {
+            segment.generations[row] &= !SLOT_FREE;
+        }
     }
 
     pub(super) fn set_len_after_compaction(&mut self, len: usize) {
         debug_assert!(len <= self.len);
         self.len = len;
+        #[cfg(feature = "resumable-gc")]
+        {
+            self.free_slots = 0;
+        }
     }
 
     pub(super) fn release_tail_segments_slice(&mut self, budget: &mut usize) -> bool {
@@ -561,6 +662,34 @@ mod tests {
             2 * NodeSegment::allocated_bytes()
                 + columns.segments.capacity() * size_of::<NodeSegment>()
         );
+    }
+
+    #[cfg(feature = "resumable-gc")]
+    #[test]
+    fn free_slot_count_tracks_publication_and_claim() {
+        let mut columns = NodeColumns::default();
+        for _ in 0..4 {
+            push_leaf(&mut columns, false);
+        }
+        assert!(columns.reusable_node_after(0).is_none());
+        columns.mark(node_id(0));
+        columns.mark(node_id(2));
+        let mut cursor = 0;
+        while !columns.publish_free_slots_slice(&mut cursor, &mut 2) {}
+        assert_eq!(columns.free_slots, 2);
+        let children = [node_id(0); 4];
+        let reused = columns
+            .reuse_node_after(
+                0,
+                1,
+                PopulationStat::exact(0),
+                children,
+                CanonicalNodeRef::DEAD,
+            )
+            .or_invariant("filtered slot is available");
+        assert_eq!(reused, node_id(3));
+        assert_eq!(columns.free_slots, 1);
+        assert_eq!(columns.slot_generation(reused), 2);
     }
 
     #[test]

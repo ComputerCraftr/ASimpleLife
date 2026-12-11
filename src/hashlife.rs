@@ -662,8 +662,6 @@ pub struct HashLifeEngine {
     live_leaf: NodeId,
     arena_epoch: u64,
     last_collection: gc::LastCollection,
-    #[cfg(feature = "resumable-gc")]
-    pending_mark: Option<gc::PendingMark>,
     scheduler_active: bool,
     allocation_transaction_active: bool,
     allocation_hard_limit: u128,
@@ -739,8 +737,6 @@ impl Default for HashLifeEngine {
             live_leaf: NodeId::ZERO,
             arena_epoch: 0,
             last_collection: gc::LastCollection::default(),
-            #[cfg(feature = "resumable-gc")]
-            pending_mark: None,
             scheduler_active: false,
             allocation_transaction_active: false,
             allocation_hard_limit: u128::MAX,
@@ -829,6 +825,23 @@ impl HashLifeEngine {
         children: [NodeId; 4],
         identity_ref: CanonicalNodeRef,
     ) -> NodeId {
+        #[cfg(feature = "resumable-gc")]
+        if level != 0 {
+            let minimum = children
+                .iter()
+                .map(|child| child.index())
+                .max()
+                .unwrap_or(0);
+            if let Some(reused) = self.node_columns.reuse_node_after(
+                minimum,
+                level,
+                population,
+                children,
+                identity_ref,
+            ) {
+                return reused;
+            }
+        }
         let node_id = NodeId::try_from(self.node_count())
             .or_invariant("HashLife node arena exceeded u32 capacity");
         self.node_columns

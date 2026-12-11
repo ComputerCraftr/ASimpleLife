@@ -4,7 +4,6 @@ use super::{CanonicalNodeRef, HashLifeEngine, NodeId, PackedNodeKey};
 use crate::RequiredExt;
 use crate::cache_policy::{
     HASHLIFE_GC_MIN_NODES, HASHLIFE_GC_MIN_RECLAIM, HASHLIFE_TRANSIENT_CACHE_GROWTH_TRIGGER,
-    hashlife_gc_reason,
 };
 use crate::hashlife::work::{PrimitiveWorkV1, WorkPhase};
 use crate::probe_table::{ProbeInsertCursor, SliceReport};
@@ -18,6 +17,10 @@ pub(super) const GC_SLICE_UNITS: usize = 4096;
 pub(super) struct LastCollection {
     pub(super) nodes: usize,
     pub(super) needs_repack: bool,
+    #[cfg(feature = "resumable-gc")]
+    pub(super) pending_mark: Option<PendingMark>,
+    #[cfg(feature = "resumable-gc")]
+    pub(super) run_slot_revision: u64,
 }
 
 #[derive(Debug)]
@@ -37,6 +40,7 @@ struct MarkSnapshot {
     epoch: u64,
     nodes: usize,
     empty_levels: usize,
+    slot_revision: u64,
     retained_root: Option<(NodeId, u32)>,
 }
 
@@ -271,18 +275,6 @@ impl HashLifeEngine {
         self.release_future_state();
     }
 
-    pub(super) fn gc_reason(
-        &self,
-        previous_root: Option<NodeId>,
-        current_root: Option<NodeId>,
-    ) -> &'static str {
-        hashlife_gc_reason(
-            previous_root != current_root,
-            self.node_count(),
-            self.last_collection.nodes,
-        )
-    }
-
     pub(super) fn maybe_garbage_collect_with_budget(
         &mut self,
         reason: &'static str,
@@ -343,6 +335,7 @@ impl HashLifeEngine {
             self.last_collection = LastCollection {
                 nodes: self.node_count(),
                 needs_repack: false,
+                ..LastCollection::default()
             };
         } else {
             self.stats.gc.gc_reason = if reason == "root_changed" {
@@ -355,9 +348,12 @@ impl HashLifeEngine {
             self.last_collection = LastCollection {
                 nodes: self.node_count(),
                 needs_repack: reclaimable != 0 || stale_shapes,
+                ..LastCollection::default()
             };
             self.filter_caches_to_live_nodes();
             self.clear_packed_transform_state_sliced();
+            #[cfg(feature = "resumable-gc")]
+            self.publish_reusable_slots();
         }
         if super::memory::wide_allocated_bytes(self.allocated_bytes()) >= release_threshold {
             self.release_optional_cache_storage();
@@ -512,7 +508,7 @@ impl HashLifeEngine {
 
     pub(super) fn mark_live_nodes(&mut self) -> usize {
         #[cfg(feature = "resumable-gc")]
-        if let Some(pending) = self.pending_mark.take() {
+        if let Some(pending) = self.last_collection.pending_mark.take() {
             self.record_reclamation_work(pending.cursor.work);
             if pending.complete
                 && self.retained_roots.len() <= 1
@@ -535,6 +531,7 @@ impl HashLifeEngine {
             epoch: self.arena_epoch,
             nodes: self.node_count(),
             empty_levels: self.empty_by_level.len(),
+            slot_revision: self.node_columns.slot_revision(),
             retained_root: self
                 .retained_roots
                 .first()
@@ -549,13 +546,13 @@ impl HashLifeEngine {
     #[cfg(feature = "resumable-gc")]
     pub(super) fn poll_incremental_mark(&mut self) -> Option<usize> {
         if !self.at_gc_safepoint() || self.retained_roots.len() > 1 {
-            if let Some(pending) = self.pending_mark.take() {
+            if let Some(pending) = self.last_collection.pending_mark.take() {
                 self.record_reclamation_work(pending.cursor.work);
             }
             return None;
         }
         let snapshot = self.mark_snapshot();
-        let mut pending = match self.pending_mark.take() {
+        let mut pending = match self.last_collection.pending_mark.take() {
             Some(pending) if pending.snapshot == snapshot => pending,
             stale => {
                 if let Some(stale) = stale {
@@ -575,7 +572,7 @@ impl HashLifeEngine {
             self.record_reclamation_work(std::mem::take(&mut pending.cursor.work));
         }
         let result = pending.complete.then_some(pending.cursor.live);
-        self.pending_mark = Some(pending);
+        self.last_collection.pending_mark = Some(pending);
         result
     }
 

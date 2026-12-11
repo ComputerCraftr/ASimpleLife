@@ -11,8 +11,6 @@ impl HashLifeSession {
 
     /// Reclaim only at a committed boundary, before a transaction reserves new storage.
     pub(super) fn collect_before_allocation(&mut self) {
-        #[cfg(feature = "resumable-gc")]
-        let _ = self.poll_gc_mark();
         let epoch = self.engine.arena_epoch;
         self.current_root = self.engine.maybe_collect_active_run(
             self.current_root,
@@ -89,12 +87,7 @@ mod tests {
         let cells: Vec<_> = (0..128_i64)
             .flat_map(|y| (0..128_i64).map(move |x| (x, y)))
             .filter(|&(x, y)| {
-                let mut v = x.cast_unsigned() | (y.cast_unsigned() << 32);
-                v ^= v >> 30;
-                v = v.wrapping_mul(0xbf58476d1ce4e5b9);
-                v ^= v >> 27;
-                v = v.wrapping_mul(0x94d049bb133111eb);
-                (v ^ (v >> 31)) & 1 != 0
+                crate::hashing::mix64(x.cast_unsigned() | (y.cast_unsigned() << 32)) & 1 != 0
             })
             .collect();
         session
@@ -133,7 +126,52 @@ mod tests {
 
     #[cfg(feature = "resumable-gc")]
     #[test]
-    #[ignore = "manual latency and memory measurement"]
+    fn checkpoint_identity_rejects_recycled_shell_slot() {
+        let mut session = HashLifeSession::new();
+        session
+            .try_load_grid(&BitGrid::from_cells(&[(0, 0)]))
+            .or_invariant("initial cell loads");
+        let root = session.current_root.or_invariant("root exists");
+        let level = session.engine.node_columns.level(root);
+        let empty = session.engine.empty(level);
+        let old = *session
+            .try_signature_checkpoint()
+            .or_invariant("checkpoint geometry")
+            .or_invariant("checkpoint exists");
+        assert_eq!(
+            session
+                .signature_checkpoint()
+                .or_invariant("cached checkpoint")
+                .identity,
+            old.identity
+        );
+        let old_slot = usize::try_from(old.identity.root).or_invariant("checkpoint slot fits");
+        session.engine.record_retained_root(root);
+        session
+            .engine
+            .maybe_garbage_collect_with_budget("root_changed", u128::MAX);
+        assert_eq!(session.engine.stats.gc.gc_reason, "root_changed_mark_only");
+        let replacement = session.engine.join(root, empty, empty, empty);
+        assert_eq!(
+            replacement.index(),
+            old_slot,
+            "fixture must recycle the checkpoint shell"
+        );
+        session.current_root = Some(replacement);
+        session.checkpoint_level = Some(old.identity.level);
+        session.clear_cached_samples();
+        let new = *session
+            .try_signature_checkpoint()
+            .or_invariant("checkpoint geometry")
+            .or_invariant("replacement checkpoint");
+        assert_eq!(new.identity.root, old.identity.root);
+        assert_eq!(new.identity.level, old.identity.level);
+        assert_ne!(new.identity, old.identity);
+    }
+
+    #[cfg(feature = "resumable-gc")]
+    #[test]
+    #[ignore = "non-release benchmark: measures opt-in GC polling latency"]
     fn measure_public_mark_poll_latency() {
         use std::time::Instant;
 
@@ -145,7 +183,7 @@ mod tests {
         let started = Instant::now();
         let mut nanos = Vec::new();
         for cycle in 0..20 {
-            let x = (cycle % 2) as i64;
+            let x = if cycle % 2 == 0 { 0_i64 } else { 1_i64 };
             session
                 .try_load_grid(&BitGrid::from_cells(&[(x, 0)]))
                 .or_invariant("replacement loads");
@@ -160,7 +198,7 @@ mod tests {
             }
         }
         nanos.sort_unstable();
-        let p95 = nanos[(nanos.len() - 1) * 95 / 100];
+        let p95 = nanos[(nanos.len() * 95).div_ceil(100) - 1];
         println!(
             "mark polls={} p95_ns={} max_ns={} total_ns={} engine_bytes={} max_units={}",
             nanos.len(),
@@ -169,6 +207,83 @@ mod tests {
             started.elapsed().as_nanos(),
             session.allocated_bytes(),
             session.engine.stats.gc.gc_engine_slice_max_units
+        );
+    }
+
+    #[test]
+    #[ignore = "non-release benchmark: measures cache-only collection boundaries"]
+    fn measure_cache_only_collection_boundary() {
+        use std::time::Instant;
+        let mut session = HashLifeSession::new();
+        session
+            .try_load_grid(&BitGrid::from_cells(&[(0, 0)]))
+            .or_invariant("fixture loads");
+        session.engine.last_collection.nodes = session.engine.node_count();
+        session.engine.last_collection.needs_repack = false;
+        let mut samples = Vec::new();
+        let mut peak = 0_u128;
+        for _ in 0..30 {
+            session
+                .engine
+                .result_caches
+                .bounds
+                .try_reserve(16_384)
+                .or_invariant("cache fixture reserves");
+            let bytes = session.allocated_bytes();
+            peak = peak.max(bytes);
+            session.set_limits(HashLifeLimits {
+                soft_memory_bytes: bytes / 2,
+                hard_memory_bytes: bytes + 1,
+            });
+            let started = Instant::now();
+            session.collect_before_allocation();
+            samples.push(started.elapsed().as_nanos());
+            assert!(session.allocated_bytes() < bytes);
+        }
+        samples.sort_unstable();
+        println!(
+            "cache-only samples={} p95_ns={} max_ns={} engine_peak_bytes={}",
+            samples.len(),
+            samples[(samples.len() * 95).div_ceil(100) - 1],
+            samples[samples.len() - 1],
+            peak
+        );
+    }
+
+    #[test]
+    #[ignore = "non-release benchmark: measures synchronous collection boundaries"]
+    fn measure_full_collection_boundary() {
+        use std::time::Instant;
+        let mut samples = Vec::new();
+        let mut peak = 0_u128;
+        let mut max_slice = 0_u128;
+        for _ in 0..10 {
+            let mut session = HashLifeSession::new();
+            session
+                .try_load_grid(&BitGrid::from_cells(&[(0, 0)]))
+                .or_invariant("fixture loads");
+            add_unreachable_patterns(&mut session.engine);
+            let bytes = session.allocated_bytes();
+            peak = peak.max(bytes);
+            session.set_limits(HashLifeLimits {
+                soft_memory_bytes: bytes / 2,
+                hard_memory_bytes: bytes - 1,
+            });
+            let started = Instant::now();
+            session.collect_before_allocation();
+            samples.push(started.elapsed().as_nanos());
+            max_slice = max_slice.max(session.engine.stats.gc.gc_slice_max_elapsed_ns);
+            assert_eq!(session.engine.stats.gc.gc_reason, "compacted");
+            assert_eq!(session.sample_cell(0, 0), Some(true));
+        }
+        samples.sort_unstable();
+        println!(
+            "full-gc samples={} p95_ns={} max_ns={} max_slice_ns={} engine_peak_bytes={}",
+            samples.len(),
+            samples[(samples.len() * 95).div_ceil(100) - 1],
+            samples[samples.len() - 1],
+            max_slice,
+            peak
         );
     }
 

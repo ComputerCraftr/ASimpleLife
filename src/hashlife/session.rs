@@ -806,6 +806,8 @@ impl HashLifeSession {
                     epoch: self.checkpoint_epoch,
                     root: u64::from(root),
                     level,
+                    #[cfg(feature = "resumable-gc")]
+                    slot_generation: self.engine.node_columns.slot_generation(root),
                 },
                 population: self.engine.node_columns.population(root),
                 root_span,

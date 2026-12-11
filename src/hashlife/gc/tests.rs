@@ -118,10 +118,10 @@ fn incremental_mark_discards_progress_during_allocation_transaction() {
     );
     engine.record_retained_root(root);
     let _ = engine.poll_incremental_mark();
-    assert!(engine.pending_mark.is_some());
+    assert!(engine.last_collection.pending_mark.is_some());
     engine.begin_allocation_transaction(u128::MAX);
     assert_eq!(engine.poll_incremental_mark(), None);
-    assert!(engine.pending_mark.is_none());
+    assert!(engine.last_collection.pending_mark.is_none());
     assert!(engine.take_allocation_failure().is_none());
     let live = loop {
         if let Some(live) = engine.poll_incremental_mark() {
@@ -130,6 +130,151 @@ fn incremental_mark_discards_progress_during_allocation_transaction() {
     };
     assert_eq!(engine.mark_live_nodes(), live);
     assert!(engine.node_columns.is_marked(root.index()));
+}
+
+#[cfg(feature = "resumable-gc")]
+#[test]
+fn dead_slot_reuse_preserves_topology_and_survives_compaction() {
+    let mut engine = HashLifeEngine::default();
+    let root = engine.join(
+        engine.live_leaf,
+        engine.live_leaf,
+        engine.dead_leaf,
+        engine.dead_leaf,
+    );
+    let old = engine.join(
+        engine.dead_leaf,
+        engine.live_leaf,
+        engine.dead_leaf,
+        engine.dead_leaf,
+    );
+    let old_key = engine.node_columns.packed_key(old);
+    engine
+        .result_caches
+        .bounds
+        .try_insert(
+            old,
+            super::super::RelativeBounds {
+                min_x: 1,
+                min_y: 0,
+                max_x: 1,
+                max_y: 0,
+            },
+        )
+        .or_invariant("stale cache witness inserts");
+    engine.record_retained_root(root);
+    engine.maybe_garbage_collect_with_budget("root_changed", u128::MAX);
+    assert_eq!(engine.stats.gc.gc_reason, "root_changed_mark_only");
+    assert!(engine.intern.get(&old_key).is_none());
+    assert!(engine.result_caches.bounds.get(&old).is_none());
+    let before = engine.node_count();
+    assert!(engine.prepare_mandatory_node_growth());
+    engine.id_capacity.node_count = before;
+    engine.begin_allocation_transaction(engine.allocated_bytes() as u128);
+    let reused = engine.join(
+        engine.dead_leaf,
+        engine.dead_leaf,
+        engine.live_leaf,
+        engine.dead_leaf,
+    );
+    assert_eq!(reused, old);
+    assert!(engine.take_allocation_failure().is_none());
+    assert_eq!(engine.node_count(), before);
+    assert_eq!(engine.node_columns.slot_generation(reused), 2);
+    assert_eq!(engine.node_bounds(reused, 0, 0), Some((0, 1, 0, 1)));
+    assert!(
+        engine
+            .node_columns
+            .quadrants(reused)
+            .into_iter()
+            .all(|child| child.precedes(reused))
+    );
+    assert!(engine.intern.get(&old_key).is_none());
+    engine.record_retained_root(reused);
+    engine.mark_live_nodes();
+    engine.compact_marked_nodes();
+    let compacted = engine.retained_roots[0];
+    let children = engine.node_columns.quadrants(compacted);
+    assert_eq!(
+        children.map(|node| engine.node_columns.population(node)),
+        [0, 0, 1, 0]
+    );
+}
+
+#[cfg(feature = "resumable-gc")]
+#[test]
+fn free_slot_before_child_cannot_bypass_node_id_limit() {
+    let mut engine = HashLifeEngine::default();
+    let dead = engine.join(
+        engine.dead_leaf,
+        engine.live_leaf,
+        engine.dead_leaf,
+        engine.dead_leaf,
+    );
+    let root = engine.join(
+        engine.live_leaf,
+        engine.live_leaf,
+        engine.dead_leaf,
+        engine.dead_leaf,
+    );
+    assert!(dead.precedes(root));
+    engine.record_retained_root(root);
+    engine.maybe_garbage_collect_with_budget("root_changed", u128::MAX);
+    engine.id_capacity.node_count = engine.node_count();
+    engine.begin_allocation_transaction(engine.allocated_bytes() as u128);
+    let _ = engine.join(root, root, root, root);
+    assert!(engine.take_allocation_failure().is_some());
+    assert_eq!(engine.node_columns.population(root), 2);
+}
+
+#[cfg(feature = "resumable-gc")]
+#[test]
+fn full_segment_reuses_filtered_slot_at_exact_memory_and_id_limits() {
+    let mut engine = HashLifeEngine::default();
+    let root = engine.join(
+        engine.live_leaf,
+        engine.live_leaf,
+        engine.dead_leaf,
+        engine.dead_leaf,
+    );
+    let missing = super::super::arena::NODE_SEGMENT_LEN - engine.node_count();
+    engine
+        .node_columns
+        .try_reserve_nodes_with_receipt(missing)
+        .0
+        .or_invariant("fixture arena reserves one segment");
+    while engine.node_count() < super::super::arena::NODE_SEGMENT_LEN - 2 {
+        let id = NodeId::try_from(engine.node_count()).or_invariant("fixture id fits");
+        engine.push_node(0, super::super::PopulationStat::exact(0), id, id, id, id);
+    }
+    assert!(engine.prepare_mandatory_node_batch_growth(2));
+    let id = NodeId::try_from(engine.node_count()).or_invariant("fixture id fits");
+    engine.push_node(0, super::super::PopulationStat::exact(0), id, id, id, id);
+    let old = engine.join(
+        engine.dead_leaf,
+        engine.live_leaf,
+        engine.dead_leaf,
+        engine.dead_leaf,
+    );
+    assert_eq!(engine.node_count(), super::super::arena::NODE_SEGMENT_LEN);
+    engine.record_retained_root(root);
+    engine.mark_live_nodes();
+    engine.filter_caches_to_live_nodes();
+    engine.clear_packed_transform_state_sliced();
+    engine.publish_reusable_slots();
+    let retained = engine.allocated_bytes() as u128;
+    engine.id_capacity.node_count = engine.node_count();
+    engine.begin_allocation_transaction(retained);
+    let reused = engine.join(
+        engine.dead_leaf,
+        engine.dead_leaf,
+        engine.live_leaf,
+        engine.dead_leaf,
+    );
+    assert!(engine.take_allocation_failure().is_none());
+    assert_eq!(reused, old);
+    assert_eq!(engine.node_count(), super::super::arena::NODE_SEGMENT_LEN);
+    assert_eq!(engine.allocated_bytes() as u128, retained);
 }
 
 #[cfg(feature = "resumable-gc")]
