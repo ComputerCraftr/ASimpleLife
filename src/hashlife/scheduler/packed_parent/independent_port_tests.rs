@@ -57,3 +57,98 @@ fn projective_port_permutation_is_not_a_physical_life_symmetry() {
     assert_eq!((x, y), (0, 4));
     assert!(!crate::life::step_grid(&transported).get(x, y));
 }
+
+#[test]
+fn literal_shared_seam_replays_separate_degree_two_from_mod_two() {
+    use crate::bitgrid::BitGrid;
+
+    let fixtures = [
+        (
+            [
+                "11121211112",
+                "11111111111",
+                "11112122221",
+                "11211121111",
+                "11121212212",
+                "11112211211",
+                "21111111112",
+                "11211111121",
+                "12211111122",
+            ],
+            25_u32,
+            [[4_u32, 7], [7, 4]],
+            16_u8,
+            [44, 44],
+        ),
+        (
+            [
+                "11121221211",
+                "11112111121",
+                "21112111111",
+                "22111111111",
+                "12111112112",
+                "11211111111",
+                "11121211111",
+                "11122121121",
+                "12112111111",
+            ],
+            2_u32,
+            [[3_u32, 7], [5, 7]],
+            11_u8,
+            [0, 33],
+        ),
+    ];
+    for (rows, modulus, weights, witness, expected_disagreements) in fixtures {
+        let mut disagreements = [0, 0];
+        let mut legal = 0;
+        for assignment in 0_u16..256 {
+            if (assignment & 1) != ((assignment >> 1) & 1) {
+                continue;
+            }
+            legal += 1;
+            let mut cells = Vec::new();
+            for (y, row) in rows.iter().enumerate() {
+                for (x, value) in row.bytes().enumerate() {
+                    if value == b'2' && !(x == 5 && (1..=8).contains(&y)) {
+                        cells.push((
+                            i64::try_from(x).or_invariant("x"),
+                            i64::try_from(y).or_invariant("y"),
+                        ));
+                    }
+                }
+            }
+            for bit in 0..8 {
+                if assignment & (1 << bit) != 0 {
+                    cells.push((5, i64::from(bit) + 1));
+                }
+            }
+            let mut grid = BitGrid::from_cells(&cells);
+            for _ in 0..4 {
+                grid = crate::life::step_grid(&grid);
+            }
+            let outputs = [u32::from(grid.get(4, 4)), u32::from(grid.get(6, 4))];
+            let mut coefficients = [[0_u32; 2]; 2];
+            for (column, weight) in weights.iter().enumerate() {
+                let value = outputs[0] * weight[0] + outputs[1] * weight[1];
+                coefficients[0][column] = value % modulus;
+                coefficients[1][column] = (value * value.saturating_sub(1) / 2) % modulus;
+            }
+            for order in 0..2 {
+                disagreements[order] +=
+                    usize::from(coefficients[order][0] != coefficients[order][1]);
+            }
+            if assignment == u16::from(witness) {
+                assert_eq!(outputs, [1, 0]);
+                assert_eq!(
+                    coefficients[1],
+                    if modulus == 25 { [6, 21] } else { [1, 0] }
+                );
+            }
+            if modulus == 2 && assignment == 48 {
+                assert_eq!(outputs, [0, 0], "supplied v=48 is not the literal witness");
+            }
+        }
+        assert_eq!(legal, 128);
+        assert_eq!(disagreements, expected_disagreements);
+    }
+}
