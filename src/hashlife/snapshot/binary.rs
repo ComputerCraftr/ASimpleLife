@@ -345,3 +345,7 @@ mod binary_tests {
         assert_eq!(restored.sample_cell(-1_000_000, -2), Some(true));
     }
 }
+
+#[cfg(test)]
+#[path = "binary_benchmark.rs"]
+mod binary_benchmark;
