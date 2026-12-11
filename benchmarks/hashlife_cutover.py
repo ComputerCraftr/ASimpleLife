@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Run preregistered paired cutover workloads with a fresh child per measurement."""
 import argparse
+import contextlib
 import copy
 import hashlib
 import json
@@ -167,6 +168,14 @@ def d4_receipt(measurement):
 
 class ProcessBenchmarkError(ValueError):
     pass
+
+
+def artifact_workspace(path):
+    if path is None:
+        return tempfile.TemporaryDirectory(prefix='hashlife-cutover-')
+    artifact_path = path.resolve()
+    artifact_path.mkdir(parents=True, exist_ok=False)
+    return contextlib.nullcontext(str(artifact_path))
 
 
 def digest(path):
@@ -561,6 +570,7 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--registration', type=Path, help='preregistered holdout limits for separate qualification')
     parser.add_argument('--selection-report', type=Path, help='sealed qualifying D4 selection report')
+    parser.add_argument('--artifacts-dir', type=Path, help='new directory to retain per-child raw artifacts')
     parser.add_argument('--split', choices=['selection', 'holdout'], required=True)
     parser.add_argument('--modes', nargs='+', choices=[m for m in MODES if m != 'baseline'],
                         default=[m for m in MODES if m not in ('baseline', 'h2-guard', 'd4-joint')])
@@ -629,7 +639,7 @@ def main():
         report['selectionReportSha256'] = selection_digest
         report['selectionQualification'] = selection_result
     seen_processes = set()
-    with tempfile.TemporaryDirectory(prefix='hashlife-cutover-') as temp:
+    with artifact_workspace(args.artifacts_dir) as temp:
         directory = Path(temp)
         ordinal = 0
         for case in corpus[args.split]:

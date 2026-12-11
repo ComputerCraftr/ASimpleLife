@@ -1,6 +1,7 @@
 import copy
 import json
 import os
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -8,6 +9,15 @@ import hashlife_cutover as gate
 
 
 class QualificationTests(unittest.TestCase):
+    def test_explicit_artifacts_are_retained_and_not_overwritten(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'artifacts'
+            with gate.artifact_workspace(path) as workspace:
+                (Path(workspace) / 'raw').write_text('receipt')
+            self.assertEqual((path / 'raw').read_text(), 'receipt')
+            with self.assertRaises(FileExistsError):
+                gate.artifact_workspace(path)
+
     def test_native_d4_pressure_profile_preserves_legacy_and_rejects_wrong_cap(self):
         path = Path(__file__).resolve().parent
         native = json.loads((path / 'hashlife_d4_native_v1.json').read_text())
