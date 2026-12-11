@@ -1,6 +1,7 @@
 //! Guarded exact parent joins. No exterior is needed for the admitted crops.
 use super::*;
 
+mod closed_action;
 mod separator;
 #[cfg(any(test, feature = "experimental-future"))]
 mod separator_candidate;
@@ -89,6 +90,13 @@ impl HashLifeEngine {
             self.future_state.experimental.exact_separator_join,
             self.future_state.experimental.exact_parent_join_h1,
         );
+        if step_exp == 2
+            && self.node_columns.level(node) == 4
+            && (1..=16).contains(&self.node_columns.population(node))
+            && let Some(result) = self.try_closed_parent_action(node)
+        {
+            return Some(result);
+        }
         if ordered && step_exp <= 1 && self.node_columns.level(node) == 4 {
             return self.try_exact_separator_parent(node, if step_exp == 0 { 1 } else { 2 });
         }
@@ -120,17 +128,36 @@ impl HashLifeEngine {
         Some(result)
     }
 
-    fn try_exact_separator_parent(&mut self, node: NodeId, ticks: u8) -> Option<NodeId> {
-        if self.poll_advance_cancellation() {
-            return Some(self.dead_leaf);
-        }
-        let words = self.node_columns.quadrants(node).map(|child| {
+    fn packed_parent_words(&self, node: NodeId) -> [u64; 4] {
+        self.node_columns.quadrants(node).map(|child| {
             packed_parent_tile(
                 self.node_columns
                     .quadrants(child)
                     .map(|grandchild| self.level2_to_4x4_mask(grandchild)),
             )
-        });
+        })
+    }
+
+    fn try_closed_parent_action(&mut self, node: NodeId) -> Option<NodeId> {
+        if self.poll_advance_cancellation() {
+            return Some(self.dead_leaf);
+        }
+        self.stats.scheduler.closed_action_guards += 1;
+        let scalar = crate::hashlife::kernels::KernelSet::selected().is_scalar();
+        let crop = closed_action::centered_crop(self.packed_parent_words(node), 4, scalar)?;
+        self.stats.scheduler.closed_action_hits += 1;
+        let result = tile_node(self, crop, 8);
+        if self.poll_advance_cancellation() {
+            return Some(self.dead_leaf);
+        }
+        Some(result)
+    }
+
+    fn try_exact_separator_parent(&mut self, node: NodeId, ticks: u8) -> Option<NodeId> {
+        if self.poll_advance_cancellation() {
+            return Some(self.dead_leaf);
+        }
+        let words = self.packed_parent_words(node);
         let stats = &mut self.stats.scheduler;
         stats.packed_separator_inputs = stats.packed_separator_inputs.saturating_add(words.len());
         #[cfg(any(test, feature = "experimental-future"))]

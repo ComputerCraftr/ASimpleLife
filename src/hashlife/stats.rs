@@ -24,6 +24,8 @@ pub(crate) struct ResultCacheStats {
 pub(crate) struct SchedulerTraversalStats {
     pub(crate) certified: CertifiedActionStats,
     pub(crate) packed_parent_cold_joins: usize,
+    pub(crate) closed_action_guards: usize,
+    pub(crate) closed_action_hits: usize,
     pub(crate) packed_separator_inputs: usize,
     pub(crate) packed_separator_ticks: usize,
     pub(crate) packed_separator_port_probe_bound: usize,

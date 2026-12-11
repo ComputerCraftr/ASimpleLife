@@ -172,6 +172,10 @@ impl KernelSet {
         })
     }
 
+    pub(super) fn is_scalar(self) -> bool {
+        self.flavor == KernelFlavor::Scalar
+    }
+
     pub(super) fn evaluate(self, batch: &SimdPackedBatch) -> (SimdBatchResult, KernelAccounting) {
         let vectorized =
             self.flavor != KernelFlavor::Scalar && batch.active_lanes >= VECTOR_BREAK_EVEN_LANES;

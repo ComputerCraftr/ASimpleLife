@@ -20,6 +20,21 @@ relative crop, adapting the result to the caller's orientation. Structural
 identity still determines current-state inspection, population, snapshots,
 and overlap construction.
 
+Dependency discovery checks the completed future cache before opening more
+work. A hit is pinned in the active result table so the caller can use it even
+when optional cache publication is denied. A parent with four known, correctly
+oriented child classes can compose its class from those immediate records.
+Unknown children or comparison ties that require deeper inspection fall back
+to ordinary exact work.
+
+Within a scheduler request, the first admitted certified action owns the work.
+Later equivalent requests attach to it and receive the result in their own D4
+frames. The action includes the contract, class, registry and shape epochs,
+level, jump, and admitted symmetry policy. Level fixes the centered crop.
+The bounded owner table is shared across discovery waves. Unknown actions and
+full tables use the structural scheduler. The experimental packed profiles
+use the same owner mechanism with separate contract identities.
+
 The separate recurrence tracker confirms exact normalized whole-universe
 equality at two committed generations. Cell and DAG witnesses preserve
 orientation and record a world anchor. A certificate can apply whole periods
@@ -79,9 +94,51 @@ allocation checks passed. Receipts are under
 The [frozen promotion corpus](../benchmarks/future_promotion_v1.json) is the
 machine-readable source of workload inputs, split digests, run counts, and
 approvals. Removing descriptive labels did not change any workload or split
-membership; the previous serialization and measurement evidence are
-archived locally. The runner verifies both content digests and does not open
-the holdout while required evidence is incomplete.
+membership. The runner verifies both content digests and keeps the holdout
+closed while required evidence is incomplete.
+
+## Closed four-tick actions
+
+Blocks stay still and blinkers alternate between two shapes. For a 16×16
+parent whose four 8×8 tiles contain only the admitted centered forms, the
+engine checks all four words and jumps straight to the correct phase. The
+four-tick centered crop has a four-cell margin from the exterior.
+
+The exact guard accepts empty tiles, a central block, and the two blinker
+phases at four central positions. The SAT query enumerates the declared input
+family symbolically and asks for a disagreement between the listed phase
+exchange and B3/S23, including the one-cell halo. Each admitted phase maps to
+another admitted phase. On the two phase coefficients the action is a swap over
+GF(2), with minimal polynomial `x² + 1`. Reducing the tick power modulo that
+polynomial selects the initial or alternate phase without chronological replay.
+The production four-tick dispatch uses packed or forced-scalar comparisons.
+The SAT solver runs offline against the guard table.
+
+To regenerate the query from the runtime guard table, run from the repository
+root with Cargo and Z3 installed.
+
+```sh
+mkdir -p target/future-measurements
+ASL_CLOSED_ACTION_SMT_OUTPUT="$PWD/target/future-measurements/closed-action.smt2" \
+  cargo test --locked --release --lib \
+  hashlife::scheduler::packed_parent::closed_action::tests::export_closed_action_sat_query_when_requested \
+  -- --exact
+z3 -T:30 target/future-measurements/closed-action.smt2
+```
+
+Z3 returned `unsat` for the generated query. The fresh-process Apple M2 holdout
+compared the integrated defaults against `53d9496` across 14 workloads, with
+one excluded warmup and seven alternating pairs per workload. The cold-family
+median fell by 63.8%. The three closed cold cases went from 9–15 scheduler
+tasks to zero. All result digests, absolute limits, and timing gates passed.
+The largest non-target family timing ratio was 1.031, and the conservative
+owned-memory ratio was 1.047 or less. Raw evidence is under
+`target/future-measurements/quotient-review/`.
+
+The performance result qualifies the integrated defaults on this holdout.
+The ownership regressions exercise cross-wave arbitration and active-result
+transport separately. The general packed H1/H2 profiles still require their
+own promotion evidence.
 
 ## Local Measurements
 

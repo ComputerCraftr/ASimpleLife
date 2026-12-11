@@ -34,6 +34,8 @@ pub struct Measurement {
 #[serde(default, rename_all = "camelCase")]
 pub struct CutoverCounters {
     pub packed_parent_joins: usize,
+    pub closed_action_guards: usize,
+    pub closed_action_hits: usize,
     pub certified_action_owners: usize,
     pub certified_action_aliases: usize,
     pub certified_action_resolved_aliases: usize,
@@ -95,6 +97,8 @@ pub(in crate::hashlife) fn report(
         scheduler_tasks: engine.stats.scheduler.scheduler_tasks,
         cutover_counters: CutoverCounters {
             packed_parent_joins: engine.stats.scheduler.packed_parent_cold_joins,
+            closed_action_guards: engine.stats.scheduler.closed_action_guards,
+            closed_action_hits: engine.stats.scheduler.closed_action_hits,
             certified_action_owners: engine.stats.scheduler.certified.owners,
             certified_action_aliases: engine.stats.scheduler.certified.aliases,
             certified_action_resolved_aliases: engine.stats.scheduler.certified.resolved_aliases,
