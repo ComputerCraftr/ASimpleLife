@@ -41,6 +41,14 @@ fn h2_guard_import_tracks_mask_actions_and_closure() -> Result<(), String> {
     assert!(import::h2_guard::translate(&unsafe_guard).is_err());
     let moving_closure = H2_SOURCE.replacen(".any(|mask|", ".any(move |mask|", 1);
     assert!(import::h2_guard::translate(&moving_closure).is_err());
+    let duplicate = format!("{H2_SOURCE}\nfn h2_leaf_empty(_: u64) -> bool {{ false }}");
+    assert!(import::h2_guard::translate(&duplicate).is_err());
+    let configured = H2_SOURCE.replacen(
+        "const fn morton_index",
+        "#[cfg(target_arch = \"x86_64\")]\nconst fn morton_index",
+        1,
+    );
+    assert!(import::h2_guard::translate(&configured).is_err());
     Ok(())
 }
 

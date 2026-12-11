@@ -108,33 +108,18 @@ pub fn translate(source: &str) -> Result<String, String> {
     let mut masks = None;
     let mut guard = None;
     for item in &file.items {
-        match item {
-            Item::Const(c) if c.ident == "H2_EMPTY_MASK" => {
-                if mask.replace(c).is_some() {
-                    return Err("duplicate H2 mask".into());
-                }
-            }
-            Item::Const(c) if c.ident == "H2_MORTON_MASKS" => {
-                if masks.replace(c).is_some() {
-                    return Err("duplicate H2 masks".into());
-                }
-            }
-            Item::Fn(f) if f.sig.ident == "morton_index" => {
-                if morton.replace(f).is_some() {
-                    return Err("duplicate Morton function".into());
-                }
-            }
+        let previous = match item {
+            Item::Const(c) if c.ident == "H2_EMPTY_MASK" => mask.replace(c).map(|c| &c.ident),
+            Item::Const(c) if c.ident == "H2_MORTON_MASKS" => masks.replace(c).map(|c| &c.ident),
+            Item::Fn(f) if f.sig.ident == "morton_index" => morton.replace(f).map(|f| &f.sig.ident),
             Item::Fn(f) if f.sig.ident == "transformed_morton_mask" => {
-                if transformed.replace(f).is_some() {
-                    return Err("duplicate transform function".into());
-                }
+                transformed.replace(f).map(|f| &f.sig.ident)
             }
-            Item::Fn(f) if f.sig.ident == "h2_leaf_empty" => {
-                if guard.replace(f).is_some() {
-                    return Err("duplicate H2 guard".into());
-                }
-            }
-            _ => {}
+            Item::Fn(f) if f.sig.ident == "h2_leaf_empty" => guard.replace(f).map(|f| &f.sig.ident),
+            _ => None,
+        };
+        if let Some(name) = previous {
+            return Err(format!("duplicate H2 declaration {name}"));
         }
     }
     let mask = mask.ok_or("missing H2 mask")?;
