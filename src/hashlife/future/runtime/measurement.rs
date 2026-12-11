@@ -55,6 +55,13 @@ pub struct CutoverCounters {
     pub orientation_cache_hits: usize,
     pub d4_candidate_requests: usize,
     pub d4_duplicate_candidates: usize,
+    #[serde(flatten)]
+    pub path_receipt: CutoverPathReceipt,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct CutoverPathReceipt {
     pub authoritative_d4_enabled: bool,
     pub authoritative_d4_orbit_records: usize,
     pub authoritative_d4_transforms: usize,
@@ -133,26 +140,28 @@ pub(in crate::hashlife) fn report(
             orientation_cache_hits: engine.stats.transform.orientation_cache_hits,
             d4_candidate_requests: engine.stats.transform.d4_candidate_requests,
             d4_duplicate_candidates: engine.stats.transform.d4_duplicate_candidates,
-            authoritative_d4_enabled,
-            authoritative_d4_orbit_records: if authoritative_d4_enabled {
-                // The two leaf records exist before acquiring any input.
-                engine.canonical_caches.shapes.len().saturating_sub(2)
-            } else {
-                0
+            path_receipt: CutoverPathReceipt {
+                authoritative_d4_enabled,
+                authoritative_d4_orbit_records: if authoritative_d4_enabled {
+                    // The two leaf records exist before acquiring any input.
+                    engine.canonical_caches.shapes.len().saturating_sub(2)
+                } else {
+                    0
+                },
+                authoritative_d4_transforms: if authoritative_d4_enabled
+                    && !state.exhaustive_orientations
+                {
+                    engine.stats.transform.orientation_uncached_requests
+                } else {
+                    0
+                },
+                gc_runs: engine.stats.gc.gc_runs,
+                gc_engine_slice_count: engine.stats.gc.gc_engine_slice_count,
+                gc_engine_slice_max_units: engine.stats.gc.gc_engine_slice_max_units,
+                h2_empty_guard_enabled: engine.future_state.h2_guard_enabled(),
+                packed_parent_enabled: state.exact_parent_join_h1,
+                separator_enabled: state.exact_separator_join,
             },
-            authoritative_d4_transforms: if authoritative_d4_enabled
-                && !state.exhaustive_orientations
-            {
-                engine.stats.transform.orientation_uncached_requests
-            } else {
-                0
-            },
-            gc_runs: engine.stats.gc.gc_runs,
-            gc_engine_slice_count: engine.stats.gc.gc_engine_slice_count,
-            gc_engine_slice_max_units: engine.stats.gc.gc_engine_slice_max_units,
-            h2_empty_guard_enabled: engine.future_state.h2_guard_enabled(),
-            packed_parent_enabled: state.exact_parent_join_h1,
-            separator_enabled: state.exact_separator_join,
         },
         native_lanes: engine.stats.simd.kernel.native_avx2_lanes
             + engine.stats.simd.kernel.native_neon_lanes,
