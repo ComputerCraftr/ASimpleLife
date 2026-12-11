@@ -7,6 +7,8 @@
 use wide::u64x4;
 
 #[cfg(test)]
+mod algebra;
+#[cfg(test)]
 mod tests;
 
 // Include both orientations at all four central cells. This makes membership
