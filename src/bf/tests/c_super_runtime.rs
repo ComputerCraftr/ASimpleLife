@@ -761,6 +761,28 @@ fn emit_c_super_cold_dynamic_loop_uses_exact_memo_before_fallback() {
 }
 
 #[test]
+fn emit_c_super_keeps_a_change_to_the_loop_guard_in_the_memo_key() {
+    let loop_node = BfIr::Loop(vec![BfIr::MovePtr(1), BfIr::Add(1), BfIr::MovePtr(-1)]);
+    let program = [loop_node.clone(), BfIr::Add(1), loop_node];
+    for backend in [TestCBackend::Plain, TestCBackend::Super] {
+        // Bound execution while leaving memo lookup enabled. The first guard
+        // skips the loop and the second guard enters it without being cleared.
+        let c = emit_backend_ir(&program, default_c_opts(), backend);
+        let result = generated_c_outcome(compile_and_run_c_source_capture(
+            &c,
+            &["-DBF_TEST_WORK_LIMIT=1000"],
+        ));
+        assert_eq!(
+            result,
+            GeneratedCOutcome::WorkLimitReached {
+                observable_prefix: Vec::new(),
+            },
+            "changing the guard must miss the skip result on {backend:?}"
+        );
+    }
+}
+
+#[test]
 fn emit_c_super_repeated_loop_regions_do_less_work_than_plain_c() {
     assert_super_c_does_less_work_than_plain_c(
         "++++[--]++++[--]++++[--]",

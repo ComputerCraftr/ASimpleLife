@@ -103,10 +103,17 @@ impl EmitterEngine {
                 }
                 Frame::Loop { id: current, body } => {
                     let spec = self.exact_specs[&body].and_then(|body_spec| {
-                        (body_spec.ptr_delta == 0).then_some(ExactMemoSpec {
-                            window: body_spec.window,
-                            ptr_delta: 0,
-                        })
+                        if body_spec.ptr_delta != 0 {
+                            return None;
+                        }
+                        // Even when the body never accesses the guard, the
+                        // loop reads it to distinguish a skip from execution.
+                        let window = body_spec.window;
+                        let Some(tail) = window.len.checked_sub(1) else {
+                            return exact_spec_from_span(0, 0, 0);
+                        };
+                        let end = window.start.checked_add(crate::bf::BfOffset::from(tail))?;
+                        exact_spec_from_span(window.start.min(0), end.max(0), 0)
                     });
                     self.exact_specs.insert(current, spec);
                 }
@@ -499,8 +506,18 @@ fn exact_spec_from_offsets(
             ptr_delta,
         });
     }
-    let min = *offsets.iter().next()?;
-    let max = *offsets.iter().next_back()?;
+    exact_spec_from_span(
+        *offsets.iter().next()?,
+        *offsets.iter().next_back()?,
+        ptr_delta,
+    )
+}
+
+fn exact_spec_from_span(
+    min: crate::bf::BfOffset,
+    max: crate::bf::BfOffset,
+    ptr_delta: crate::bf::BfOffset,
+) -> Option<ExactMemoSpec> {
     i32::try_from(min).ok()?;
     i32::try_from(max).ok()?;
     let span = max.checked_sub(min)?.checked_add(1)?;
@@ -611,6 +628,37 @@ pub(super) fn compose_transfer_owned(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exact_loop_window_includes_guard_and_stays_within_capacity() {
+        let mut engine = EmitterEngine::new();
+        let stationary = engine.interner.intern(NodeKind::Move(0));
+        let empty_loop = engine.interner.intern(NodeKind::Loop(stationary));
+        assert_eq!(
+            engine.exact_memo_spec(empty_loop),
+            Some(ExactMemoSpec {
+                window: MemoWindow { start: 0, len: 1 },
+                ptr_delta: 0,
+            })
+        );
+
+        for (offset, window) in [
+            (1, Some(MemoWindow { start: 0, len: 2 })),
+            (-7, Some(MemoWindow { start: -7, len: 8 })),
+            (8, None),
+            (-8, None),
+        ] {
+            let body = engine.interner.intern(NodeKind::ClearAt(offset));
+            let looping = engine.interner.intern(NodeKind::Loop(body));
+            assert_eq!(
+                engine.exact_memo_spec(looping),
+                window.map(|window| ExactMemoSpec {
+                    window,
+                    ptr_delta: 0
+                })
+            );
+        }
+    }
 
     #[test]
     fn memo_window_rebases_the_complete_checked_inclusive_range() {
