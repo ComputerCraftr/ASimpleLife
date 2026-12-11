@@ -89,6 +89,11 @@ impl HashLifeEngine {
             }
             Some(KernelOperation::BaseTransition) => {
                 stats.base_transition_kernel_lanes += accounting.candidate_lanes;
+                #[cfg(any(test, feature = "experimental-future"))]
+                {
+                    stats.native_base_transition_kernel_lanes +=
+                        accounting.native_avx2_lanes + accounting.native_neon_lanes;
+                }
             }
             Some(KernelOperation::Dedup) => {
                 stats.dedup_kernel_lanes += accounting.candidate_lanes;

@@ -78,6 +78,7 @@ pub struct CutoverPathReceipt {
     pub packed_parent_enabled: bool,
     pub packed_leaf_enabled: bool,
     pub base_transition_lanes: usize,
+    pub native_base_transition_lanes: usize,
     pub separator_enabled: bool,
 }
 
@@ -208,6 +209,11 @@ pub(in crate::hashlife) fn report(
                 packed_parent_enabled: state.exact_parent_join_h1,
                 packed_leaf_enabled: cfg!(feature = "packed-leaf"),
                 base_transition_lanes: engine.stats.simd.kernel.base_transition_kernel_lanes,
+                native_base_transition_lanes: engine
+                    .stats
+                    .simd
+                    .kernel
+                    .native_base_transition_kernel_lanes,
                 separator_enabled: state.exact_separator_join,
             },
             constraint_receipt: {

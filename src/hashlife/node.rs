@@ -25,6 +25,8 @@ impl HashLifeEngine {
         x: Coord,
         y: Coord,
     ) -> bool {
+        #[cfg(all(test, feature = "packed-leaf"))]
+        packed_leaf::assert_coordinate_unpacking_allowed();
         let mut level = self.node_columns.level(node);
         let mut relative_x = i128::from(x) - i128::from(origin_x);
         let mut relative_y = i128::from(y) - i128::from(origin_y);

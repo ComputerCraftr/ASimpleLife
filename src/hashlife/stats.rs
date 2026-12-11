@@ -122,6 +122,8 @@ pub(crate) struct KernelWorkStats {
     pub(crate) native_neon_control_groups: usize,
     pub(crate) population_kernel_lanes: usize,
     pub(crate) base_transition_kernel_lanes: usize,
+    #[cfg(any(test, feature = "experimental-future"))]
+    pub(crate) native_base_transition_kernel_lanes: usize,
     pub(crate) dedup_kernel_lanes: usize,
 }
 

@@ -3,7 +3,7 @@ use super::*;
 impl HashLifeEngine {
     pub(super) fn packed_level_two_mask(&self, node: NodeId) -> u16 {
         #[cfg(test)]
-        PACKED_ACQUISITIONS.with(|count| count.set(count.get() + 1));
+        record_packed_acquisition();
         let prefix = self.canonical_prefix(self.node_columns.identity_ref(node));
         debug_assert!(prefix.complete && prefix.bit_len == 16);
         let morton = u16::try_from(prefix.words[0] >> 48)
@@ -15,7 +15,7 @@ impl HashLifeEngine {
 
     pub(in crate::hashlife) fn packed_level_three_word(&self, node: NodeId) -> u64 {
         #[cfg(test)]
-        PACKED_ACQUISITIONS.with(|count| count.set(count.get() + 1));
+        record_packed_acquisition();
         let prefix = self.canonical_prefix(self.node_columns.identity_ref(node));
         debug_assert!(prefix.complete && prefix.bit_len == 64);
         let morton = prefix.words[0].reverse_bits();
@@ -43,6 +43,17 @@ thread_local! {
     static REJECT_COORDINATE_UNPACKING: std::cell::Cell<bool> = const {
         std::cell::Cell::new(false)
     };
+    static REJECT_PACKED_ACQUISITION: std::cell::Cell<bool> = const {
+        std::cell::Cell::new(false)
+    };
+}
+
+#[cfg(test)]
+fn record_packed_acquisition() {
+    REJECT_PACKED_ACQUISITION.with(|reject| {
+        assert!(!reject.get(), "a resident result reopened a packed tile");
+    });
+    PACKED_ACQUISITIONS.with(|count| count.set(count.get() + 1));
 }
 
 #[cfg(test)]
@@ -60,6 +71,8 @@ mod tests {
     use super::*;
     use crate::hashlife::future::runtime::ExecutionProfile;
     use crate::hashlife::session::HashLifeSession;
+
+    const COLD_SEEDS: [u64; 2] = [0x5be0_cd19_137e_2179, 0xa54f_f53a_5f1d_36f1];
 
     fn center_tick(bits: u16) -> u8 {
         (0..4).fold(0, |result, cell| {
@@ -134,6 +147,130 @@ mod tests {
         engine.record_retained_root(existing);
         while engine.poll_incremental_mark().is_none() {}
         assert!(engine.node_columns.is_marked(existing.index()));
+    }
+
+    #[test]
+    fn public_cold_misses_use_native_base_lanes_without_leaf_reads() -> Result<(), String> {
+        for seed in COLD_SEEDS {
+            let request = serde_json::json!({
+                "schemaVersion": 1,
+                "profile": "interface8",
+                "warmPrefix": false,
+                "allocationAuditScope": "d4-joint-v1",
+                "case": {
+                    "name": "packed-base-cold",
+                    "family": "cold",
+                    "seed": seed,
+                    "workload": {"kind": "seeded-soup", "side": 32, "generations": 128}
+                }
+            });
+            let before = PACKED_ACQUISITIONS.with(std::cell::Cell::get);
+            REJECT_COORDINATE_UNPACKING.with(|reject| reject.set(true));
+            // The public benchmark runs a HashLifeSession and checks its full
+            // output against independent neighbor counts outside solver work.
+            let report =
+                crate::hashlife::future::runtime::measure_request_json(&request.to_string());
+            REJECT_COORDINATE_UNPACKING.with(|reject| reject.set(false));
+            let report: serde_json::Value =
+                serde_json::from_str(&report?).map_err(|error| error.to_string())?;
+            let measurement = &report["measurement"];
+            let path = &measurement["pathReceipt"];
+            let base = path["baseTransitionLanes"]
+                .as_u64()
+                .or_invariant("base lanes");
+            let native = path["nativeBaseTransitionLanes"]
+                .as_u64()
+                .or_invariant("native base lanes");
+            assert!(base > 0);
+            if crate::hashlife::kernels::KernelSet::selected().is_scalar() {
+                assert_eq!(native, 0);
+            } else {
+                assert!((4..=base).contains(&native), "seed {seed:#x}: {path}");
+            }
+            assert_eq!(measurement["fullGridMaterializations"], 0);
+            assert!(PACKED_ACQUISITIONS.with(std::cell::Cell::get) > before);
+            println!("seed {seed:#x}: {native}/{base} native base lanes, no cell unpacking");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn resident_public_advance_skips_packed_acquisition_and_base_dispatch() {
+        let mut session = HashLifeSession::new();
+        let seed = crate::generators::random_soup(32, 32, 35, COLD_SEEDS[0]);
+        session.try_load_grid(&seed).or_invariant("cold grid loads");
+        session
+            .advance_root(64)
+            .or_invariant("cold advance succeeds");
+        let expected = session.sample_grid().or_invariant("cold result");
+        session
+            .try_load_grid(&seed)
+            .or_invariant("same source loads");
+        let before = session.runtime_stats();
+        assert!(before.simd.kernel.base_transition_kernel_lanes > 0);
+        REJECT_PACKED_ACQUISITION.with(|reject| reject.set(true));
+        session
+            .advance_root(64)
+            .or_invariant("resident advance succeeds");
+        REJECT_PACKED_ACQUISITION.with(|reject| reject.set(false));
+        let after = session.runtime_stats();
+        assert!(
+            after.result_cache.jump_result_cache_hits > before.result_cache.jump_result_cache_hits
+        );
+        assert_eq!(
+            after.simd.kernel.base_transition_kernel_lanes,
+            before.simd.kernel.base_transition_kernel_lanes
+        );
+        assert_eq!(session.sample_grid(), Ok(expected));
+    }
+
+    #[test]
+    fn packed_leaf_public_advance_retries_after_cancellation_and_denial() {
+        use crate::hashlife::{HashLifeAdvanceError, HashLifeLimits};
+        use std::sync::{Arc, atomic::AtomicBool};
+
+        let seed = crate::generators::random_soup(32, 32, 35, COLD_SEEDS[1]);
+        let mut session = HashLifeSession::new();
+        session.try_load_grid(&seed).or_invariant("source loads");
+        let cancel = Arc::new(AtomicBool::new(true));
+        assert!(matches!(
+            session.advance_root_cancellable(64, &cancel),
+            Err(HashLifeAdvanceError::Cancelled {
+                completed_generations: 0,
+                ..
+            })
+        ));
+        let limits = session.limits();
+        session.set_limits(HashLifeLimits {
+            soft_memory_bytes: 0,
+            hard_memory_bytes: 0,
+        });
+        assert!(matches!(
+            session.advance_root(64),
+            Err(HashLifeAdvanceError::MemoryBudgetExceeded {
+                completed_generations: 0,
+                ..
+            })
+        ));
+        assert_eq!(session.generation(), 0);
+        session.set_limits(limits);
+        assert_eq!(session.sample_grid(), Ok(seed.clone()));
+        REJECT_COORDINATE_UNPACKING.with(|reject| reject.set(true));
+        session.advance_root(64).or_invariant("retry succeeds");
+        REJECT_COORDINATE_UNPACKING.with(|reject| reject.set(false));
+        assert!(
+            session
+                .runtime_stats()
+                .simd
+                .kernel
+                .base_transition_kernel_lanes
+                > 0
+        );
+        let mut expected = seed;
+        for _ in 0..64 {
+            expected = crate::life::step_grid(&expected);
+        }
+        assert_eq!(session.sample_grid(), Ok(expected));
     }
 
     #[test]
