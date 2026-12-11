@@ -231,4 +231,45 @@ proof -
     by (simp add: nth_map)
 qed
 
+lemma candidate_moves_fold_union:
+  assumes q: "receiver < 4" and seed: "length seed = 4"
+    and pieces: "\<And>piece. piece \<in> set pieces \<Longrightarrow> length piece = 4"
+  shows "candidate_moves receiver (foldl (map2 (OR)) seed pieces) =
+    foldl (map2 (OR)) (candidate_moves receiver seed) (map (candidate_moves receiver) pieces)"
+  using seed pieces
+proof (induction pieces arbitrary: seed)
+  case Nil
+  then show ?case by simp
+next
+  case (Cons piece rest)
+  have plen: "length piece = 4" by (rule Cons.prems(2)) simp
+  have rest: "\<And>p. p \<in> set rest \<Longrightarrow> length p = 4" by (rule Cons.prems(2)) simp
+  have next_len: "length (map2 (OR) seed piece) = 4" using Cons.prems(1) plen by simp
+  show ?case using Cons.IH[OF next_len rest] candidate_moves_union[OF q Cons.prems(1) plen] by simp
+qed
+
+lemma candidate_moves_zero:
+  assumes "receiver < 4"
+  shows "candidate_moves receiver (replicate 4 0) = replicate 7 0"
+proof -
+  have cases: "receiver = 0 \<or> receiver = 1 \<or> receiver = 2 \<or> receiver = 3"
+    using assms by arith
+  show ?thesis using cases
+    by (elim disjE; hypsubst; simp add: candidate_moves_def rust_candidate_wiring_def rust_candidate_neighbors_def Let_def eval_nat_numeral)
+qed
+
+lemma candidate_moves_from_onehot:
+  assumes q: "receiver < 4" and len: "length children = 4"
+  shows "candidate_moves receiver children = foldl (map2 (OR)) (replicate 7 0)
+    (map (candidate_moves receiver) (candidate_input_pieces children))"
+proof -
+  have pieces: "\<And>piece. piece \<in> set (candidate_input_pieces children) \<Longrightarrow> length piece = 4"
+    by (auto simp: candidate_input_pieces_def candidate_onehot_def)
+  have fold: "candidate_moves receiver (foldl (map2 (OR)) (replicate 4 0) (candidate_input_pieces children)) =
+    foldl (map2 (OR)) (candidate_moves receiver (replicate 4 0))
+      (map (candidate_moves receiver) (candidate_input_pieces children))"
+    by (rule candidate_moves_fold_union[OF q]) (simp_all add: pieces)
+  show ?thesis using fold candidate_input_pieces_reconstruct[OF len] candidate_moves_zero[OF q] by simp
+qed
+
 end
