@@ -770,3 +770,29 @@ fn d4_occurrence_method_lowering_tracks_guards_and_composition() -> Result<(), S
     assert!(import::d4_occurrence_methods::render_methods(&unsupported).is_err());
     Ok(())
 }
+
+#[test]
+fn seven_mask_candidate_wiring_lowering_tracks_diagonal_and_shift() -> Result<(), String> {
+    let source = include_str!("../src/hashlife/scheduler/packed_parent/separator_candidate.rs");
+    let original = import::candidate_geometry::translate(source)?;
+    let diagonal = source.replacen("se << 63", "se << 62", 1);
+    assert_ne!(diagonal, source);
+    assert_ne!(original, import::candidate_geometry::translate(&diagonal)?);
+    let shift = source.replacen("horizontal << 8", "horizontal << 9", 1);
+    assert_ne!(shift, source);
+    assert_ne!(original, import::candidate_geometry::translate(&shift)?);
+    let invalid = source.replacen("horizontal << 8", "horizontal << 64", 1);
+    assert_ne!(invalid, source);
+    assert!(import::candidate_geometry::translate(&invalid).is_err());
+    for (old, new) in [
+        ("mut a, mut b, mut c", "mut horizontal, mut b, mut c"),
+        ("horizontal << 8", "!horizontal"),
+        ("horizontal << 8", "horizontal & vertical"),
+        ("horizontal << 8", "horizontal | vertical"),
+    ] {
+        let mutant = source.replacen(old, new, 1);
+        assert_ne!(mutant, source);
+        assert!(import::candidate_geometry::translate(&mutant).is_err());
+    }
+    Ok(())
+}

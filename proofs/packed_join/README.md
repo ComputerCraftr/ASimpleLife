@@ -5,9 +5,10 @@ Life result after one or two steps from four 8×8 input tiles. The centered
 result is independent of cells outside the 16×16 input. They also check the
 packed one-step parent join. Scheduler behavior and the experimental
 seven-mask separator are outside these source-linked correctness theorems.
-The seven-mask candidate still needs typed imports and refinement proofs for
-its actual `joined_tile`, `joined_step`, and centered-crop chain. The existing
-scalar H1 and saturated-count lemmas can support that proof.
+The candidate's Rust-derived wiring has a checked incidence theorem for every
+one-hot source and receiver coordinate. The remaining chain must lift the
+wiring to arbitrary source words and verify the actual saturating fold, joined
+step, and centered crop. [Candidate geometry](direct/Rust_Candidate_Geometry.thy)
 
 `Packed_Join`, `Boundary_Context`, `Separator_Circuit`, and
 `Separator_Geometry` specify the B3/S23 rule, bit-plane arithmetic,

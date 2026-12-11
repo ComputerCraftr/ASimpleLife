@@ -1,5 +1,6 @@
 //! Narrow, fail-closed syntax-directed importer for the separator port geometry.
 
+pub mod candidate_geometry;
 pub mod center_full;
 pub mod counts_full;
 pub mod crop;

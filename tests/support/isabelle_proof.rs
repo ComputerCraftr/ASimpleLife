@@ -21,7 +21,7 @@ enum ProofMode {
     Typed,
 }
 
-const DONORS: [(&str, &str); 8] = [
+const DONORS: [(&str, &str); 9] = [
     (
         "separator.rs",
         "src/hashlife/scheduler/packed_parent/separator.rs",
@@ -35,6 +35,10 @@ const DONORS: [(&str, &str); 8] = [
         "src/hashlife/canonical/d4_occurrence.rs",
     ),
     ("canonical_mod.rs", "src/hashlife/canonical/mod.rs"),
+    (
+        "separator_candidate.rs",
+        "src/hashlife/scheduler/packed_parent/separator_candidate.rs",
+    ),
     (
         "packed_parent.rs",
         "src/hashlife/scheduler/packed_parent.rs",
@@ -208,6 +212,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         hashlife,
         occurrence,
         canonical,
+        candidate,
         parent,
     ] = contents.as_slice()
     else {
@@ -224,13 +229,14 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
     let d4_new = rust_import::d4_occurrence_new::render_new(occurrence)?;
     let d4_access = rust_import::d4_occurrence_access::render_accessors(occurrence)?;
     let d4_methods = rust_import::d4_occurrence_methods::render_methods(occurrence)?;
+    let candidate_geometry = rust_import::candidate_geometry::translate(candidate)?;
     let insertion = generated
         .rfind("\nend\n")
         .ok_or("generated Rust theory has no end")?;
     generated.insert_str(
         insertion,
         &format!(
-            "\n{h2_definition}\n{d4_definition}\n{d4_codes}\n{d4_coordinates}\n{d4_normalization}\n{d4_new}\n{d4_access}\n{d4_methods}"
+            "\n{h2_definition}\n{d4_definition}\n{d4_codes}\n{d4_coordinates}\n{d4_normalization}\n{d4_new}\n{d4_access}\n{d4_methods}\n{candidate_geometry}"
         ),
     );
     let (imports, body) = generated
