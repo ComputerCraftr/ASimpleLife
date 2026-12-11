@@ -126,7 +126,6 @@ fn capture_limits_and_cancellation_preserve_authoritative_state() {
 fn public_session_advance_solves_poisoned_deep_occurrence() {
     use crate::hashlife::future::runtime::ExecutionProfile;
     use crate::hashlife::future::{DEEP_TARGET_SOLVED, POISON_DEEP_KEY};
-    use crate::hashlife::scheduler::packed_parent::tile_node;
 
     const WORDS: [u64; 16] = [
         0x0000_0038_0000_0000,
@@ -181,20 +180,30 @@ fn public_session_advance_solves_poisoned_deep_occurrence() {
     session
         .try_load_grid(&source_grid)
         .or_invariant("public source load");
-    let tiles = WORDS.map(|bits| tile_node(&mut session.engine, bits, 8));
-    let quadrants: [NodeId; 4] = std::array::from_fn(|i| {
-        let x = (i % 2) * 2;
-        let y = (i / 2) * 2;
-        session.engine.join(
-            tiles[y * 4 + x],
-            tiles[y * 4 + x + 1],
-            tiles[(y + 1) * 4 + x],
-            tiles[(y + 1) * 4 + x + 1],
-        )
-    });
+    let root = session.current_root.or_invariant("loaded root");
+    assert_eq!(session.engine.node_columns.level(root), 6);
+    assert_eq!((session.current_origin_x, session.current_origin_y), (0, 0));
     let target = session
         .engine
-        .join(quadrants[0], quadrants[1], quadrants[2], quadrants[3]);
+        .node_columns
+        .quadrants(root)
+        .into_iter()
+        .find(|&node| {
+            (0..32).all(|y| {
+                (0..32).all(|x| {
+                    let word = WORDS[(y / 8) * 4 + x / 8];
+                    let expected = word & (1_u64 << ((y % 8) * 8 + x % 8)) != 0;
+                    session.engine.node_cell_alive(
+                        node,
+                        0,
+                        0,
+                        i64::try_from(x).or_invariant("x"),
+                        i64::try_from(y).or_invariant("y"),
+                    ) == expected
+                })
+            })
+        })
+        .or_invariant("loaded state contains the unmodified 32×32 target");
     let key = session.engine.canonical_jump_probe((target, 2)).key;
     let guard = PoisonGuard;
     DEEP_TARGET_SOLVED.with(|slot| slot.set(false));
