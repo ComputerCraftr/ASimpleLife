@@ -21,7 +21,7 @@ enum ProofMode {
     Typed,
 }
 
-const DONORS: [(&str, &str); 6] = [
+const DONORS: [(&str, &str); 8] = [
     (
         "separator.rs",
         "src/hashlife/scheduler/packed_parent/separator.rs",
@@ -30,6 +30,11 @@ const DONORS: [(&str, &str); 6] = [
     ("h2_guard.rs", "src/hashlife/canonical/h2_guard.rs"),
     ("symmetry.rs", "src/symmetry.rs"),
     ("hashlife.rs", "src/hashlife.rs"),
+    (
+        "d4_occurrence.rs",
+        "src/hashlife/canonical/d4_occurrence.rs",
+    ),
+    ("canonical_mod.rs", "src/hashlife/canonical/mod.rs"),
     (
         "packed_parent.rs",
         "src/hashlife/scheduler/packed_parent.rs",
@@ -195,7 +200,17 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         commands.push_str("\"\n");
         contents.push(source);
     }
-    let [separator, h1, h2, symmetry, hashlife, parent] = contents.as_slice() else {
+    let [
+        separator,
+        h1,
+        h2,
+        symmetry,
+        hashlife,
+        occurrence,
+        canonical,
+        parent,
+    ] = contents.as_slice()
+    else {
         return Err("missing Rust donor".into());
     };
     let mut generated = rust_import::render_theory(separator, h1, parent)?;
@@ -203,12 +218,17 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
     let d4_definition = rust_import::d4_composition::render_composition(symmetry)?;
     let d4_codes = rust_import::d4_composition::render_codes(symmetry, hashlife)?;
     let d4_coordinates = rust_import::d4_coordinates::render_coordinates(symmetry)?;
+    rust_import::d4_normalization::verify_module_links(hashlife, canonical)?;
+    let d4_normalization =
+        rust_import::d4_normalization::render_normalization(occurrence, symmetry)?;
     let insertion = generated
         .rfind("\nend\n")
         .ok_or("generated Rust theory has no end")?;
     generated.insert_str(
         insertion,
-        &format!("\n{h2_definition}\n{d4_definition}\n{d4_codes}\n{d4_coordinates}"),
+        &format!(
+            "\n{h2_definition}\n{d4_definition}\n{d4_codes}\n{d4_coordinates}\n{d4_normalization}"
+        ),
     );
     let (imports, body) = generated
         .split_once("\nbegin\n")

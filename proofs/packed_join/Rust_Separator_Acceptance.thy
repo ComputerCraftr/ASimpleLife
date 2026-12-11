@@ -5,7 +5,11 @@ begin
 text \<open>The full build requires the scalar source contracts, including guarded
 composition and the action on the resulting center.\<close>
 
-thm rust_d4_source_codes_agree
+thm d4_valid_masks_have_inverses
+    rust_d4_malformed_mask_rejected
+    rust_d4_valid_mask_least_representative
+    rust_d4_normalized_row_refines
+    rust_d4_source_codes_agree
     rust_d4_coordinate_refines
     rust_d4_composition_matches_geometry
     rust_packed_parent_refines
