@@ -72,6 +72,29 @@ The measured engine and harness revisions were `e3af663` and `c3ed712`.
 Raw selection, registration, and holdout records are under
 `target/future-measurements/h2-qualification/`.
 
+## Shared shape IDs for rotations and reflections
+
+Two copies of a shape can have different orientations on the board. The
+`authoritative-d4` build feature gives those copies a shared exact shape ID
+and records the orientation separately so seams and returned crops line up.
+The feature is opt-in.
+
+The frozen Apple Silicon comparison used source revision `5f0cabb` for both
+builds. All 112 measured pairs returned matching results. The median time
+fell by 13.2% for repeated queries, 9.5% for snapshot open, 14.6% for snapshot
+round trips, and 10.3% for the near-pressure family. Cold acquisition rose
+by 0.14%. The largest audited candidate owned-memory upper bound was 4.2%
+above the corresponding baseline lower bound. Both near-pressure cases
+fell short of the registered pressure floor. [Frozen workload corpus](../benchmarks/hashlife_d4_joint_v1.json) ·
+[Registration and limits](../benchmarks/hashlife_d4_joint_registration_v1.json)
+
+A separate replay with a 32 MiB cap and 24 MiB pressure floor qualified one
+of four cases. In that case, the median fell by 7.1% with matching results
+and a conservative owned-memory ratio of 0.9854. Two cases stayed below the
+floor and the baseline ran out of memory in the fourth. The feature remains
+opt-in. The local raw reports are under
+`target/archived-worktree-evidence/d4-joint-integration/`.
+
 ## Experimental Status
 
 The `experimental-future` feature exposes packed H1/H2 leaf and parent
