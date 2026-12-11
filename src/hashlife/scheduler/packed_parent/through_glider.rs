@@ -45,19 +45,25 @@ fn chart_frame(frame: [u8; 4]) -> Option<[u8; 4]> {
     }
 }
 
-fn trace(mask: u8, demand: Demand, frames: [[u8; 4]; 2]) -> [u16; 2] {
-    let mut labels = std::array::from_fn::<_, 4, _>(|i| u16::from((mask >> i) & 1));
-    let mut prior = i32::from(demand.prior);
-    std::array::from_fn(|interval| {
-        labels = std::array::from_fn(|i| labels[usize::from(frames[interval][i])]);
-        let observation: i32 = labels
-            .iter()
-            .zip(demand.covector)
-            .map(|(&value, weight)| i32::from(value) * i32::from(weight))
-            .sum();
-        prior = (prior + observation).rem_euclid(i32::from(demand.modulus));
-        u16::try_from(prior).unwrap_or(0)
-    })
+#[derive(Clone, Copy)]
+struct Continuation {
+    channels: u8,
+    prior: u16,
+}
+
+fn apply_interval(state: Continuation, frame: [u8; 4], demand: Demand) -> Continuation {
+    let mut channels = 0_u8;
+    let mut observation = 0_i32;
+    for (i, &source) in frame.iter().enumerate() {
+        let value = (state.channels >> source) & 1;
+        channels |= value << i;
+        observation += i32::from(value) * i32::from(demand.covector[i]);
+    }
+    let prior = (i32::from(state.prior) + observation).rem_euclid(i32::from(demand.modulus));
+    Continuation {
+        channels,
+        prior: u16::try_from(prior).unwrap_or(0),
+    }
 }
 
 /// Authenticate the exact source and bounded two-interval observation before
@@ -97,17 +103,44 @@ pub(super) fn first_hit(words: [u64; 16], demand: Demand) -> Option<FirstHit> {
         chart_frame(demand.frames[0])?,
         chart_frame(demand.frames[1])?,
     ];
-    let values = trace(source_mask, demand, frames);
     let mut no_hit_masks = [0_u16; 2];
+    let mut source_values = None;
     for mask in 0_u8..16 {
-        let candidate = trace(mask, demand, frames);
-        if candidate[0] == 0 {
+        let initial = Continuation {
+            channels: mask,
+            prior: demand.prior,
+        };
+        let first = apply_interval(initial, frames[0], demand);
+        let second = if first.prior == 0 {
             no_hit_masks[0] |= 1_u16 << mask;
-            if candidate[1] == 0 {
+            let next = apply_interval(first, frames[1], demand);
+            if next.prior == 0 {
                 no_hit_masks[1] |= 1_u16 << mask;
             }
+            Some(next.prior)
+        } else {
+            None
+        };
+        if mask == source_mask {
+            // The receipt also exposes the second residue when the first
+            // interval hit. Pull that independent observation through the
+            // composed frame without admitting it to the no-hit continuation.
+            let last = second.unwrap_or_else(|| {
+                let composed = std::array::from_fn(|i| frames[0][usize::from(frames[1][i])]);
+                apply_interval(
+                    Continuation {
+                        channels: mask,
+                        prior: first.prior,
+                    },
+                    composed,
+                    demand,
+                )
+                .prior
+            });
+            source_values = Some([first.prior, last]);
         }
     }
+    let values = source_values?;
     Some(FirstHit {
         source_mask,
         values,
@@ -432,6 +465,53 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn bounded_receiving_projection_preserves_mod25_torsion() {
+        // This control checks the 125-class receiving quotient for the
+        // certified update Y' = Y + K + 5YK. The Life demand above uses
+        // powers of two and does not assume this separate mod-25 guard.
+        for a in 0_u32..25 {
+            for b in 0_u32..5 {
+                for high_b in 0_u32..5 {
+                    for lower in [0_u32, 1, 7, 24] {
+                        let y = [[a, b + 5 * high_b], [lower, 17]];
+                        for encoded in 0_u32..16 {
+                            let k = [
+                                [encoded & 1, (encoded >> 1) & 1],
+                                [(encoded >> 2) & 1, (encoded >> 3) & 1],
+                            ];
+                            let full = std::array::from_fn::<_, 2, _>(|row| {
+                                std::array::from_fn::<_, 2, _>(|column| {
+                                    (y[row][column]
+                                        + k[row][column]
+                                        + 5 * (y[row][0] * k[0][column] + y[row][1] * k[1][column]))
+                                        % 25
+                                })
+                            });
+                            let projected_a = (a + k[0][0] + 5 * (a * k[0][0] + b * k[1][0])) % 25;
+                            let projected_b = (b + k[0][1]) % 5;
+                            assert_eq!((full[0][0], full[0][1] % 5), (projected_a, projected_b));
+                        }
+                    }
+                }
+                // The current observation distinguishes a, and the E10
+                // continuation distinguishes each remaining b modulo five.
+                assert_eq!((a + 5 * b) % 25, (a + 5 * (b + 5)) % 25);
+                for other_b in 0..5 {
+                    if other_b != b {
+                        assert_ne!((a + 5 * b) % 25, (a + 5 * other_b) % 25);
+                    }
+                }
+            }
+        }
+        // A valid transported mark that sees the other row defeats the
+        // top-row projection unless the guard retains or excludes it.
+        let left = [[3, 2], [0, 0]];
+        let right = [[3, 2], [1, 0]];
+        assert_eq!(left[0], right[0]);
+        assert_ne!(left[1][0], right[1][0]);
     }
 
     #[test]

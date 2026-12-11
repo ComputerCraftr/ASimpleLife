@@ -310,7 +310,21 @@ pub(super) fn measure(
         .as_object_mut()
         .ok_or("work receipt must be an object")?;
     work.insert("throughFirstHit".into(), serde_json::json!({"sourceMask":hit.source_mask,"values":hit.values,"noHitMasks":hit.no_hit_masks,"firstHit":hit.first_hit,"firstHitTick":hit.first_hit.map(|i| (u16::from(i) + 1) * 4),"intervals":2,"physicalSeam":"identity","chartFrames":demand.frames,"encodedPowers":hit.encoded_powers,"covector":demand.covector,"modulus":demand.modulus,"prior":demand.prior}));
-    work.insert("throughFirstHitTimedWork".into(), serde_json::json!({"chartIntervalEvaluations": if sector_enabled { 34 } else { 0 }, "literalScalarTicks": if sector_enabled { 0 } else { 128 }, "candidateSector": sector_enabled }));
+    let no_hit_continuations = hit.no_hit_masks[0].count_ones();
+    let demanded_second = u32::from(hit.values[0] != 0);
+    work.insert(
+        "throughFirstHitTimedWork".into(),
+        serde_json::json!({
+            "chartIntervalEvaluations": if sector_enabled {
+                16 + no_hit_continuations + demanded_second
+            } else {
+                0
+            },
+            "noHitContinuations": if sector_enabled { no_hit_continuations } else { 0 },
+            "literalScalarTicks": if sector_enabled { 0 } else { 128 },
+            "candidateSector": sector_enabled
+        }),
+    );
     Ok((measurement, zero, retained))
 }
 
@@ -357,6 +371,9 @@ mod tests {
         assert_eq!(observation["sourceMask"], 1);
         assert_eq!(observation["values"], serde_json::json!([0, 1]));
         assert_eq!(observation["firstHit"], 1);
+        let timed = &forward["measurement"]["work"]["throughFirstHitTimedWork"];
+        assert_eq!(timed["noHitContinuations"], 8);
+        assert_eq!(timed["chartIntervalEvaluations"], 24);
         request["case"]["workload"]["frames"] = serde_json::json!([[1, 0, 3, 2], [3, 0, 1, 2]]);
         let reverse: serde_json::Value =
             serde_json::from_str(&measure_request_json(&request.to_string())?)

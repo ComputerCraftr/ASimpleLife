@@ -352,6 +352,16 @@ states. Public tests cover forward and reverse first hits, a nonzero prior,
 wrong seam, malformed chart labels, and marked covector refusal. This
 sector does not install a new shared result cache.
 
+The no-hit continuation carries the live channel mask and accumulated prior
+through the first interval before evaluating the second interval. It only
+continues source assignments whose first residue is zero. A separately
+requested second residue is pulled back through the composed frame when the
+first interval already hit. The receipt records how many assignments needed
+the continuation. An independent bounded mod-25 matrix control checks the
+125-class receiving projection for binary increments and a hidden-row
+counterexample. The Life
+sector currently admits power-of-two moduli.
+
 With `throughSector` disabled, this same explicit demand uses independent
 literal source validation and scalar evolution of all 16 sector members.
 The paired diagnostic compares that demand and full crop with the guarded
