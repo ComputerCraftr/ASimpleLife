@@ -6,6 +6,9 @@ use crate::RequiredExt;
 use crate::bitgrid::{BitGrid, CHUNK_SIZE, Cell, Coord};
 use crate::probe_table::ProbeKey;
 
+#[cfg(feature = "packed-leaf")]
+mod packed_leaf;
+
 #[derive(Clone, Copy)]
 struct BoundsFrame {
     node: NodeId,
@@ -100,20 +103,34 @@ impl HashLifeEngine {
         self.record_kernel_accounting(accounting);
 
         let mut results = [self.dead_leaf; super::SIMD_BATCH_LANES];
-        let leaves = [self.dead_leaf, self.live_leaf];
-        for lane in 0..active_lanes {
-            let output = centered[lane];
-            results[lane] = self.join(
-                leaves[(output & 0b0001 != 0) as usize],
-                leaves[((output >> 1) & 0b0001 != 0) as usize],
-                leaves[((output >> 2) & 0b0001 != 0) as usize],
-                leaves[((output >> 3) & 0b0001 != 0) as usize],
-            );
+        for (result, &bits) in results[..active_lanes].iter_mut().zip(&centered) {
+            #[cfg(feature = "packed-leaf")]
+            {
+                *result = self.intern_level_one_mask(bits);
+            }
+            #[cfg(not(feature = "packed-leaf"))]
+            {
+                let leaves = [self.dead_leaf, self.live_leaf];
+                let [nw, ne, sw, se] =
+                    [0, 1, 2, 3].map(|shift| leaves[usize::from((bits >> shift) & 1)]);
+                *result = self.join(nw, ne, sw, se);
+            }
         }
         results
     }
 
     pub(super) fn level2_to_4x4_mask(&self, node: NodeId) -> u16 {
+        #[cfg(feature = "packed-leaf")]
+        let mask = self.packed_level_two_mask(node);
+        #[cfg(not(feature = "packed-leaf"))]
+        let mask = self.unpack_level_two_mask(node);
+        mask
+    }
+
+    #[cfg(any(test, not(feature = "packed-leaf")))]
+    fn unpack_level_two_mask(&self, node: NodeId) -> u16 {
+        #[cfg(all(test, feature = "packed-leaf"))]
+        packed_leaf::assert_coordinate_unpacking_allowed();
         let [nw_node, ne_node, sw_node, se_node] = self.node_columns.quadrants(node);
         self.level1_to_4x4_mask(nw_node, 0, 0)
             | self.level1_to_4x4_mask(ne_node, 2, 0)
@@ -121,6 +138,7 @@ impl HashLifeEngine {
             | self.level1_to_4x4_mask(se_node, 2, 2)
     }
 
+    #[cfg(any(test, not(feature = "packed-leaf")))]
     fn level1_to_4x4_mask(&self, node: NodeId, base_x: u16, base_y: u16) -> u16 {
         let [nw, ne, sw, se] = self.node_columns.quadrants(node);
         debug_assert_eq!(self.node_columns.level(node), 1);
@@ -592,11 +610,15 @@ impl HashLifeEngine {
         #[cfg(feature = "resumable-gc")]
         self.invalidate_incremental_mark_authority();
         let level = self.node_columns.level(nw) + 1;
-        let key = PackedNodeKey::new(level, [nw, ne, sw, se]);
+        self.intern_parent(PackedNodeKey::new(level, [nw, ne, sw, se]))
+    }
+
+    fn intern_parent(&mut self, key: PackedNodeKey) -> NodeId {
         if let Some(existing) = self.intern.get(&key) {
             return existing;
         }
-
+        let level = key.level;
+        let [nw, ne, sw, se] = key.children;
         let population = super::PopulationStat::sum([
             self.node_columns.population_stat(nw),
             self.node_columns.population_stat(ne),

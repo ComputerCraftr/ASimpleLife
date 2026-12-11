@@ -52,7 +52,7 @@ impl HashLifeEngine {
     }
 
     #[cfg(not(feature = "authoritative-d4"))]
-    fn canonical_prefix(&self, shape: CanonicalNodeRef) -> SemanticPrefix {
+    pub(in crate::hashlife) fn canonical_prefix(&self, shape: CanonicalNodeRef) -> SemanticPrefix {
         self.canonical_caches.shapes[shape.index()].prefix
     }
 
@@ -66,7 +66,10 @@ impl HashLifeEngine {
     }
 
     #[cfg(feature = "authoritative-d4")]
-    pub(super) fn canonical_prefix(&self, mut shape: CanonicalNodeRef) -> SemanticPrefix {
+    pub(in crate::hashlife) fn canonical_prefix(
+        &self,
+        mut shape: CanonicalNodeRef,
+    ) -> SemanticPrefix {
         loop {
             let meta = self.canonical_caches.shapes[shape.index()];
             let frame = shape.frame();

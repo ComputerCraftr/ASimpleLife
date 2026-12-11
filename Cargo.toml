@@ -6,6 +6,7 @@ edition = "2024"
 [features]
 resumable-gc = []
 authoritative-d4 = []
+packed-leaf = []
 experimental-future = []
 future-work-audit = ["experimental-future"]
 future-memory-audit = ["experimental-future"]
