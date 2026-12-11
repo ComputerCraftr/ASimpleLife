@@ -12,6 +12,7 @@ const MAX_SNAPSHOT_LINE_BYTES: usize = 4_096;
 const SNAPSHOT_PARSE_SCRATCH_BYTES: u128 = 32 * 1_024;
 
 mod binary;
+mod macrocell;
 #[cfg(test)]
 mod resource_tests;
 use binary::{write_binary_node, write_binary_uniform};

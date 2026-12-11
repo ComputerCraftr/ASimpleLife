@@ -361,7 +361,7 @@ pub fn print_help() {
     println!("  --steps <n>        number of generations to run");
     println!("  --tui              force the interactive TUI");
     println!("  --headless         force finite noninteractive rendering");
-    println!("  --load <file>      load RLE, XRLE, a Life grid, or a HashLife snapshot");
+    println!("  --load <file>      load RLE, XRLE, Golly Macrocell, or a native file");
     println!("  --export-snapshot <file>  export the prepared state as a text DAG and exit");
     println!("  --export-binary <file>  export the prepared state as a binary DAG and exit");
     println!("  --export-rle <file>  export the prepared state as XRLE and exit");

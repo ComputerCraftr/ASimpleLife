@@ -181,6 +181,23 @@ impl HashLifeSession {
                 super::super::HashLifeSnapshotError::new("unsupported binary snapshot version"),
             ));
         }
+        self.load_streamed_snapshot(|engine| engine.import_binary_snapshot(&mut reader))
+    }
+
+    pub fn load_macrocell_reader(
+        &mut self,
+        reader: impl Read,
+    ) -> Result<(), HashLifeConversionError> {
+        self.load_streamed_snapshot(|engine| engine.import_macrocell(reader))
+    }
+
+    fn load_streamed_snapshot(
+        &mut self,
+        import: impl FnOnce(
+            &mut HashLifeEngine,
+        )
+            -> Result<(NodeId, Coord, Coord, u64), super::super::HashLifeSnapshotError>,
+    ) -> Result<(), HashLifeConversionError> {
         self.collect_before_allocation();
         let published = self.published_state();
         let retained_before = wide_allocated_bytes(self.engine.allocated_bytes());
@@ -189,7 +206,7 @@ impl HashLifeSession {
         self.ensure_active_run();
         self.engine
             .begin_allocation_transaction(self.limits.hard_memory_bytes);
-        let imported = self.engine.import_binary_snapshot(&mut reader);
+        let imported = import(&mut self.engine);
         let failure = self.engine.take_allocation_failure();
         let (root, origin_x, origin_y, generation) = match (imported, failure) {
             (_, Some(failure)) => {

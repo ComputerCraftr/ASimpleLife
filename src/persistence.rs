@@ -15,6 +15,7 @@ pub enum PersistenceFormat {
     LifeGrid,
     HashLifeSnapshot,
     HashLifeBinary,
+    Macrocell,
     Rle,
 }
 
@@ -45,6 +46,12 @@ impl std::fmt::Display for PersistenceError {
 
 impl std::error::Error for PersistenceError {}
 
+pub(crate) fn is_macrocell_header(header: &str) -> bool {
+    header
+        .strip_prefix("[M2]")
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace))
+}
+
 pub fn detect_format(s: &str) -> Result<PersistenceFormat, PersistenceError> {
     let Some(header) = s.lines().next() else {
         return Err(PersistenceError::new("empty persistence payload"));
@@ -53,6 +60,7 @@ pub fn detect_format(s: &str) -> Result<PersistenceFormat, PersistenceError> {
         LIFE_GRID_MAGIC => Ok(PersistenceFormat::LifeGrid),
         HASHLIFE_SNAPSHOT_MAGIC => Ok(PersistenceFormat::HashLifeSnapshot),
         HASHLIFE_BINARY_MAGIC => Ok(PersistenceFormat::HashLifeBinary),
+        _ if is_macrocell_header(header) => Ok(PersistenceFormat::Macrocell),
         _ if header.starts_with("# hashlife-binary") => {
             Err(PersistenceError::new("unsupported binary snapshot version"))
         }
@@ -167,6 +175,9 @@ pub fn serialize_grid(
 ) -> Result<String, PersistenceError> {
     match format {
         PersistenceFormat::LifeGrid => Ok(serialize_life_grid(grid)),
+        PersistenceFormat::Macrocell => {
+            Err(PersistenceError::new("Macrocell export is unsupported"))
+        }
         PersistenceFormat::Rle | PersistenceFormat::HashLifeBinary => Err(PersistenceError::new(
             "binary and RLE export require a session",
         )),
@@ -182,6 +193,9 @@ pub fn serialize_grid_to_writer(
 ) -> Result<(), PersistenceError> {
     match format {
         PersistenceFormat::LifeGrid => serialize_life_grid_to_writer(grid, writer),
+        PersistenceFormat::Macrocell => {
+            Err(PersistenceError::new("Macrocell export is unsupported"))
+        }
         PersistenceFormat::Rle | PersistenceFormat::HashLifeBinary => Err(PersistenceError::new(
             "binary and RLE export require a session",
         )),
@@ -199,19 +213,22 @@ pub fn deserialize_grid(s: &str) -> Result<BitGrid, PersistenceError> {
 pub fn deserialize_grid_from_reader(reader: impl Read) -> Result<BitGrid, PersistenceError> {
     let mut reader = BufReader::new(reader);
     let (format, header) = read_format_header(&mut reader)?;
-    if format == PersistenceFormat::HashLifeBinary {
-        let mut session = crate::hashlife::HashLifeSession::new();
-        session
-            .load_binary_snapshot_reader(Cursor::new(header).chain(reader))
-            .map_err(|error| PersistenceError::new(format!("binary load failed: {error:?}")))?;
-        return session.sample_grid().map_err(|error| {
-            PersistenceError::new(format!("binary extraction failed: {error:?}"))
-        });
-    }
     let replay = Cursor::new(header).chain(reader);
     match format {
         PersistenceFormat::LifeGrid => deserialize_life_grid_from_reader(replay),
-        PersistenceFormat::HashLifeBinary => Err(PersistenceError::new("invalid binary dispatch")),
+        PersistenceFormat::HashLifeBinary | PersistenceFormat::Macrocell => {
+            let mut session = crate::hashlife::HashLifeSession::new();
+            let imported = if format == PersistenceFormat::Macrocell {
+                session.load_macrocell_reader(replay)
+            } else {
+                session.load_binary_snapshot_reader(replay)
+            };
+            imported
+                .map_err(|error| PersistenceError::new(format!("DAG load failed: {error:?}")))?;
+            session
+                .sample_grid()
+                .map_err(|error| PersistenceError::new(format!("DAG extraction failed: {error:?}")))
+        }
         PersistenceFormat::Rle => {
             let pattern = read_rle(replay)?;
             Ok(BitGrid::from_cells(&pattern.cells))

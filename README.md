@@ -149,7 +149,7 @@ position and generation. Cache filtering, slot publication, and physical
 compaction still run synchronously.
 [Collector scope and measurements](docs/future-recurrence.md#optional-arena-reclamation)
 
-The application accepts Conway RLE and XRLE and three versioned native formats:
+The application accepts Conway RLE, XRLE, Golly Macrocell, and three versioned native formats:
 
 - `# life-grid v1` stores explicit live coordinates.
 - `# hashlife-snapshot v1` stores generation, origin, root, and topological DAG
@@ -157,7 +157,7 @@ The application accepts Conway RLE and XRLE and three versioned native formats:
 - `# hashlife-binary v1` writes the reachable DAG as binary records and packs
   uniform regions directly. Binary writes are opt-in.
 
-Use `--load` or the TUI's open command for RLE, XRLE, and the native formats.
+Use `--load` or the TUI's open command for these formats.
 XRLE preserves its `#CXRLE Pos` and `Gen` fields. RLE support covers Conway
 B3/S23 and its `23/3` spelling, up to 16 MiB and 8,388,608 live cells. The first
 line is limited to 256 bytes. Invalid files leave the current session in place.
@@ -167,8 +167,11 @@ Use `--export-binary output.hldb` or save to a `.hldb` filename for the binary
 snapshot. Use `--export-snapshot output.hls` for the native text DAG. The TUI
 uses the native text snapshot for other filenames.
 Full-grid XRLE export has extraction limits and writes an empty state as a
-1×1 empty box. Macrocell, Life 1.06, and plaintext are outside the supported
-formats. Pass a file path to `--load` and a named seed to `--pattern`.
+1×1 empty box. Two-state Conway `[M2]` Macrocell files open directly as
+a shared DAG, with their generation and Golly's centered coordinate
+convention. For export, use native snapshots or XRLE. Life 1.06 and
+plaintext are outside the supported formats. Pass a file path to
+`--load` and a named seed to `--pattern`.
 
 TUI saves capture committed state, write to temporary storage in the destination
 directory, and rename the completed snapshot into place. Opening a file uses the
