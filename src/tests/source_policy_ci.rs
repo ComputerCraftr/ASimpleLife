@@ -83,9 +83,9 @@ fn cargo_targets_force_static_crt_for_musl_and_msvc() {
     assert!(
         steps
             .iter()
-            .any(|step| step["run"]
-                == "cargo test --workspace --all-features --release -- --nocapture"),
-        "full release/doctest coverage must remain"
+            .filter_map(|step| step["run"].as_str())
+            .any(locked_workspace_release_test),
+        "locked full release and doctest coverage must remain"
     );
     assert!(jobs.contains_key("static-crt-musl"));
     assert!(jobs.contains_key("native-kernels"));
@@ -111,6 +111,16 @@ fn cargo_targets_force_static_crt_for_musl_and_msvc() {
             && dependabot.contains("package-ecosystem: cargo"),
         "Dependabot must keep both GitHub actions and Cargo dependencies current"
     );
+}
+
+fn locked_workspace_release_test(command: &str) -> bool {
+    let mut words = command.split_ascii_whitespace();
+    if (words.next(), words.next()) != (Some("cargo"), Some("test")) {
+        return false;
+    }
+    let mut args: Vec<_> = words.by_ref().take_while(|word| *word != "--").collect();
+    args.sort_unstable();
+    args == ["--all-features", "--locked", "--release", "--workspace"] && words.eq(["--nocapture"])
 }
 
 fn read_repo_file(repo_root: &Path, relative: &str) -> String {

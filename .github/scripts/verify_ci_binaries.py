@@ -12,7 +12,7 @@ def main():
         if "host: x86_64-pc-windows-msvc" not in rustc.splitlines():
             raise RuntimeError("merged MSVC gate requires the original x86_64 MSVC target")
     metadata = json.loads(subprocess.check_output(
-        ["cargo", "metadata", "--no-deps", "--format-version", "1"], text=True))
+        ["cargo", "metadata", "--locked", "--no-deps", "--format-version", "1"], text=True))
     members = set(metadata["workspace_members"])
     expected = {(package["id"], target["name"])
                 for package in metadata["packages"] if package["id"] in members
@@ -20,7 +20,7 @@ def main():
     if not expected:
         raise RuntimeError("no ordinary binary targets discovered")
     artifacts = {}
-    command = ["cargo", "build", "--workspace", "--bins", "--all-features",
+    command = ["cargo", "build", "--locked", "--workspace", "--bins", "--all-features",
                "--release", "--message-format=json"]
     with subprocess.Popen(command, stdout=subprocess.PIPE, text=True) as child:
         for line in child.stdout:
@@ -45,7 +45,7 @@ def main():
             if any(name in imports for name in ("vcruntime", "msvcp", "ucrtbase")):
                 raise RuntimeError(f"dynamic MSVC CRT dependency: {path}")
     if os.name == "nt":
-        cfg = subprocess.check_output(["cargo", "rustc", "--lib", "--release",
+        cfg = subprocess.check_output(["cargo", "rustc", "--locked", "--lib", "--release",
                                        "--", "--print", "cfg"], text=True)
         if 'target_feature="crt-static"' not in cfg.splitlines():
             raise RuntimeError("MSVC static CRT not enabled")
