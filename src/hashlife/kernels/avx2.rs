@@ -318,6 +318,9 @@ unsafe fn base_transition_kernel(
     neighborhoods: &[u16; SIMD_BATCH_LANES],
     active_lanes: usize,
 ) -> [u8; SIMD_BATCH_LANES] {
+    if cfg!(feature = "packed-leaf") {
+        return super::base_word::vector(neighborhoods, active_lanes);
+    }
     // SAFETY: eight `u16` neighborhoods occupy exactly one 128-bit vector.
     let packed_boards = unsafe { _mm_loadu_si128(neighborhoods.as_ptr().cast()) };
     let boards = _mm256_cvtepu16_epi32(packed_boards);

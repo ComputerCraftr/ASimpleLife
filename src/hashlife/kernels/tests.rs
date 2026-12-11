@@ -373,6 +373,9 @@ fn base_transition_contract_matches_scalar_for_entire_four_by_four_state_space()
         let expected = contracts::scalar_base_transition(&boards, SIMD_BATCH_LANES);
         let (actual, accounting) = KernelSet::selected().base_transition(&boards, SIMD_BATCH_LANES);
         assert_eq!(actual, expected, "base transition mismatch base={base}");
+        let (scalar, _) =
+            KernelSet::with_flavor(KernelFlavor::Scalar).base_transition(&boards, SIMD_BATCH_LANES);
+        assert_eq!(scalar, expected, "scalar transition mismatch base={base}");
         assert_eq!(accounting.operation, Some(KernelOperation::BaseTransition));
     }
 }
@@ -381,9 +384,16 @@ fn base_transition_contract_matches_scalar_for_entire_four_by_four_state_space()
 fn base_transition_native_and_scalar_charge_identical_logical_work() {
     let boards = [0x6996_u16; SIMD_BATCH_LANES];
     for active_lanes in 0..=SIMD_BATCH_LANES {
-        let (_, scalar) =
+        let (scalar_result, scalar) =
             KernelSet::with_flavor(KernelFlavor::Scalar).base_transition(&boards, active_lanes);
-        let (_, selected) = KernelSet::selected().base_transition(&boards, active_lanes);
+        let (selected_result, selected) =
+            KernelSet::selected().base_transition(&boards, active_lanes);
+        assert_eq!(selected_result, scalar_result);
+        assert!(
+            selected_result[active_lanes..]
+                .iter()
+                .all(|&value| value == 0)
+        );
         assert_eq!(scalar.primitive_work, selected.primitive_work);
         assert_eq!(
             scalar.primitive_work,

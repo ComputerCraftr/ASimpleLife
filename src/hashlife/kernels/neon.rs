@@ -320,6 +320,9 @@ unsafe fn base_transition_kernel(
     neighborhoods: &[u16; SIMD_BATCH_LANES],
     active_lanes: usize,
 ) -> [u8; SIMD_BATCH_LANES] {
+    if cfg!(feature = "packed-leaf") {
+        return super::base_word::vector(neighborhoods, active_lanes);
+    }
     // SAFETY: eight `u16` neighborhoods occupy exactly one NEON vector.
     let boards = unsafe { vld1q_u16(neighborhoods.as_ptr()) };
     let one = vdupq_n_u16(1);

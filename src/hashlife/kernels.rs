@@ -63,11 +63,22 @@ mod future;
 pub(in crate::hashlife) use future::{H1Signature, scalar_h1};
 #[allow(unsafe_code)]
 mod avx2;
+mod base_word;
 pub(super) mod contracts;
 #[allow(unsafe_code)]
 mod neon;
 
 const VECTOR_BREAK_EVEN_LANES: usize = 4;
+
+fn scalar_base_transition(
+    neighborhoods: &[u16; SIMD_BATCH_LANES],
+    active_lanes: usize,
+) -> [u8; SIMD_BATCH_LANES] {
+    if cfg!(feature = "packed-leaf") {
+        return base_word::scalar(neighborhoods, active_lanes);
+    }
+    contracts::scalar_base_transition(neighborhoods, active_lanes)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum KernelFlavor {
@@ -372,7 +383,7 @@ impl KernelSet {
     ) -> ([u8; SIMD_BATCH_LANES], KernelAccounting) {
         let (result, mut accounting) = if !self.use_native(active_lanes) {
             (
-                contracts::scalar_base_transition(neighborhoods, active_lanes),
+                scalar_base_transition(neighborhoods, active_lanes),
                 KernelAccounting::scalar(KernelOperation::BaseTransition, active_lanes),
             )
         } else {
@@ -384,7 +395,7 @@ impl KernelSet {
                 #[cfg(target_arch = "aarch64")]
                 KernelFlavor::Neon => neon::base_transition(neighborhoods, active_lanes),
                 _ => (
-                    contracts::scalar_base_transition(neighborhoods, active_lanes),
+                    scalar_base_transition(neighborhoods, active_lanes),
                     KernelAccounting::scalar(KernelOperation::BaseTransition, active_lanes),
                 ),
             }
