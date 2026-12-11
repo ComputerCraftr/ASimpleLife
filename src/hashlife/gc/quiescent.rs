@@ -3,7 +3,7 @@ use super::*;
 /// Exclusive, cancellable reclamation of optional result-cache entries.
 /// Each poll leaves every table usable and performs at most one GC slice.
 /// Dropping the guard leaves already removed entries absent and never publishes
-/// arena slots; it does not compact nodes or release table backing storage.
+/// arena slots or compacts nodes. Fully emptied tables release their backing storage.
 pub struct HashLifeReclamation<'a> {
     engine: &'a mut HashLifeEngine,
     state: CacheReclamation,
