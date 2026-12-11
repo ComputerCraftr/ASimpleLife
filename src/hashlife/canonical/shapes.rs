@@ -244,36 +244,68 @@ impl HashLifeEngine {
             let mut started = std::time::Instant::now();
             return self.intern_d4_shape(structural, false, &mut budget, &mut started);
         }
-        if self.canonical_caches.shapes.len() >= self.id_capacity.canonical_count {
+        #[cfg(feature = "resumable-gc")]
+        let has_free = self.canonical_caches.free_shape_head.is_some();
+        #[cfg(not(feature = "resumable-gc"))]
+        let has_free = false;
+        if !has_free && self.canonical_caches.shapes.len() >= self.id_capacity.canonical_count {
             self.reject_canonical_reference_exhaustion();
             return CanonicalShapeId::DEAD;
         }
         if !self.prepare_mandatory_shape_growth() {
             return CanonicalShapeId::DEAD;
         }
-        let Ok(id) = CanonicalNodeRef::try_from(self.canonical_caches.shapes.len()) else {
-            self.reject_canonical_reference_exhaustion();
-            return CanonicalShapeId::DEAD;
-        };
         let prefix = self.canonical_key_prefix(structural);
         let h2_empty = self.h2_shape_fact(structural, prefix);
-        self.canonical_caches.shapes.push(CanonicalShapeMeta {
+        self.insert_owned_shape(CanonicalShapeMeta {
             key: structural,
             prefix,
             stabilizer: if structural.level == 0 { u8::MAX } else { 1 },
             h2_empty,
-        });
+        })
+        .unwrap_or(CanonicalShapeId::DEAD)
+    }
+
+    pub(in crate::hashlife) fn insert_owned_shape(
+        &mut self,
+        meta: CanonicalShapeMeta,
+    ) -> Option<CanonicalNodeRef> {
+        #[cfg(feature = "resumable-gc")]
+        self.invalidate_incremental_mark_authority();
+        #[cfg(feature = "resumable-gc")]
+        if let Some(id) = self.canonical_caches.free_shape_head {
+            let next = self.canonical_caches.shapes[id.index()].key.children[0];
+            if self
+                .canonical_caches
+                .shape_intern
+                .try_insert(meta.key, id)
+                .is_err()
+            {
+                self.reject_allocation(u128::MAX);
+                return None;
+            }
+            self.canonical_caches.shapes[id.index()] = meta;
+            self.canonical_caches.free_shape_head =
+                (next != CanonicalNodeRef::DEAD).then_some(next);
+            self.canonical_caches.free_shape_count -= 1;
+            return Some(id);
+        }
+        let Ok(id) = CanonicalNodeRef::try_from(self.canonical_caches.shapes.len()) else {
+            self.reject_canonical_reference_exhaustion();
+            return None;
+        };
+        self.canonical_caches.shapes.push(meta);
         if self
             .canonical_caches
             .shape_intern
-            .try_insert(structural, id)
+            .try_insert(meta.key, id)
             .is_err()
         {
             self.canonical_caches.shapes.pop();
             self.reject_allocation(u128::MAX);
-            return CanonicalShapeId::DEAD;
+            return None;
         }
-        id
+        Some(id)
     }
 
     pub(in crate::hashlife) fn rebuild_canonical_shapes_sliced(&mut self) {

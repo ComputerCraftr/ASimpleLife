@@ -580,11 +580,15 @@ impl HashLifeEngine {
         if self.allocation_failure.is_some() {
             return None;
         }
+        #[cfg(feature = "resumable-gc")]
+        let appended = additional.saturating_sub(self.canonical_caches.free_shape_count);
+        #[cfg(not(feature = "resumable-gc"))]
+        let appended = additional;
         if self
             .canonical_caches
             .shapes
             .len()
-            .checked_add(additional)
+            .checked_add(appended)
             .is_none_or(|required| required > self.id_capacity.canonical_count)
         {
             self.reject_canonical_reference_exhaustion();
@@ -604,7 +608,7 @@ impl HashLifeEngine {
         let (metadata_extra, metadata_bytes) = match vector_growth::<super::CanonicalShapeMeta>(
             self.canonical_caches.shapes.len(),
             self.canonical_caches.shapes.capacity(),
-            additional,
+            appended,
         ) {
             Some(growth) => growth,
             None => {

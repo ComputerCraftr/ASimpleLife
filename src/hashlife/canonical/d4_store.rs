@@ -93,7 +93,13 @@ impl OrbitStore for EngineStore<'_> {
             if let Some(existing) = self.engine.canonical_caches.shape_intern.get(&key) {
                 return Ok(Some(existing.raw()));
             }
-            if self.engine.canonical_caches.shapes.len() >= self.engine.id_capacity.canonical_count
+            #[cfg(feature = "resumable-gc")]
+            let has_free = self.engine.canonical_caches.free_shape_head.is_some();
+            #[cfg(not(feature = "resumable-gc"))]
+            let has_free = false;
+            if !has_free
+                && self.engine.canonical_caches.shapes.len()
+                    >= self.engine.id_capacity.canonical_count
             {
                 self.engine.reject_canonical_reference_exhaustion();
                 return Err(());
@@ -101,30 +107,17 @@ impl OrbitStore for EngineStore<'_> {
             if !self.engine.prepare_mandatory_shape_growth() {
                 return Err(());
             }
-            let id = CanonicalNodeRef::try_from(self.engine.canonical_caches.shapes.len())
-                .map_err(|_| ())?;
             let prefix = self.engine.canonical_key_prefix(key);
             let h2_empty = self.engine.h2_shape_fact(key, prefix);
-            self.engine
-                .canonical_caches
-                .shapes
-                .push(CanonicalShapeMeta {
+            let id = self
+                .engine
+                .insert_owned_shape(CanonicalShapeMeta {
                     key,
                     prefix,
                     stabilizer,
                     h2_empty,
-                });
-            if self
-                .engine
-                .canonical_caches
-                .shape_intern
-                .try_insert(key, id)
-                .is_err()
-            {
-                self.engine.canonical_caches.shapes.pop();
-                self.engine.reject_allocation(u128::MAX);
-                return Err(());
-            }
+                })
+                .ok_or(())?;
             return Ok(Some(id.raw()));
         }
         if *budget < 16 {

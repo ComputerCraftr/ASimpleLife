@@ -385,4 +385,82 @@ mod tests {
         }
         assert_eq!(session.sample_grid().or_invariant("same cells"), grid);
     }
+
+    #[test]
+    fn novel_shape_reuses_a_published_row_at_the_exact_id_and_memory_limit() {
+        let (mut session, grid) = fixture();
+        let live = live_index(&session);
+        {
+            let mut guard = begin(&mut session).or_invariant("guard admitted");
+            loop {
+                match guard.poll() {
+                    HashLifeShapeReclaimPoll::Pending => {}
+                    HashLifeShapeReclaimPoll::Complete { .. } => break,
+                    HashLifeShapeReclaimPoll::Unavailable => {
+                        crate::invariant_failure!("valid index")
+                    }
+                }
+            }
+        }
+        let children: Vec<_> = live
+            .iter()
+            .filter(|(key, _)| key.level == 2)
+            .map(|(_, id)| *id)
+            .take(32)
+            .collect();
+        assert!(children.len() >= 4);
+        let engine = &mut session.engine;
+        let old_len = engine.canonical_caches.shapes.len();
+        let old_free = engine.canonical_caches.free_shape_count;
+        let bytes = engine.allocated_bytes();
+        engine.id_capacity.canonical_count = old_len;
+        engine.allocation_hard_limit = bytes as u128;
+        let mut reused = None;
+        for i in 0..children.len() {
+            for j in 0..children.len() {
+                let key = engine.canonical_parent_key(
+                    3,
+                    [
+                        children[i],
+                        children[j],
+                        children[(i + j) % children.len()],
+                        children[(i * 7 + j * 11) % children.len()],
+                    ],
+                );
+                let id = engine.intern_canonical_shape(key);
+                assert!(!engine.allocation_failed());
+                if engine.canonical_caches.free_shape_count < old_free {
+                    assert_eq!(engine.oriented_shape_key(id), key);
+                    reused = Some(id);
+                    break;
+                }
+            }
+            if reused.is_some() {
+                break;
+            }
+        }
+        assert!(reused.is_some());
+        assert_eq!(engine.canonical_caches.shapes.len(), old_len);
+        assert_eq!(engine.canonical_caches.free_shape_count, old_free - 1);
+        assert!(engine.allocated_bytes() <= bytes);
+        let head = engine.canonical_caches.free_shape_head;
+        let remaining = engine.canonical_caches.free_shape_count;
+        let mut novel = None;
+        for i in 0..children.len() {
+            let key = engine
+                .canonical_parent_key(3, [children[i], children[0], children[1], children[2]]);
+            if engine.lookup_owned_shape(key).is_none() {
+                novel = Some(key);
+                break;
+            }
+        }
+        let key = novel.or_invariant("second novel key");
+        engine.reject_allocation(1);
+        let _ = engine.intern_canonical_shape(key);
+        assert!(engine.allocation_failed());
+        assert_eq!(engine.canonical_caches.free_shape_head, head);
+        assert_eq!(engine.canonical_caches.free_shape_count, remaining);
+        engine.allocation_failure = None;
+        assert_eq!(session.sample_grid().or_invariant("same cells"), grid);
+    }
 }
