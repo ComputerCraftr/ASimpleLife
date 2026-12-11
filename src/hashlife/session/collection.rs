@@ -3,7 +3,11 @@ use super::*;
 #[cfg(feature = "resumable-gc")]
 mod tail;
 #[cfg(feature = "resumable-gc")]
+mod tail_advance;
+#[cfg(feature = "resumable-gc")]
 pub use tail::{HashLifeOwnedTailReclamation, HashLifeTailPoll, HashLifeTailReclamation};
+#[cfg(feature = "resumable-gc")]
+pub use tail_advance::{HashLifeAdvancePoll, HashLifeOwnedAdvance};
 
 impl HashLifeSession {
     pub fn execution_stats(&self) -> HashLifeExecutionStats {
@@ -98,6 +102,26 @@ impl HashLifeSession {
     #[cfg(feature = "resumable-gc")]
     pub fn into_gc_dead_tail_reclamation(self) -> HashLifeOwnedTailReclamation {
         tail::begin_owned(self)
+    }
+
+    /// Move this session into an opt-in advance continuation. GC preparation
+    /// yields between bounded polls; the eventual Life advance remains the
+    /// existing synchronous operation.
+    #[cfg(feature = "resumable-gc")]
+    pub fn into_polled_advance(self, generations: u64) -> HashLifeOwnedAdvance {
+        tail_advance::begin(self, generations, None)
+    }
+
+    /// As `into_polled_advance`, with pause and shutdown tokens checked between
+    /// GC slices and passed to the existing interruptible Life advance.
+    #[cfg(feature = "resumable-gc")]
+    pub fn into_polled_advance_interruptible(
+        self,
+        generations: u64,
+        pause: std::sync::Arc<std::sync::atomic::AtomicBool>,
+        stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ) -> HashLifeOwnedAdvance {
+        tail_advance::begin(self, generations, Some([pause, stop]))
     }
 
     /// Reclaim only at a committed boundary, before a transaction reserves new storage.

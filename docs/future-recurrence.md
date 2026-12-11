@@ -148,8 +148,10 @@ and change their generation so an old checkpoint identity cannot match a
 different state. The opt-in dead-tail API can release complete trailing arena
 segments while keeping live nodes at their original addresses. Its owned
 continuation holds the session exclusively between polls and returns it on
-completion or cancellation. Full compaction and slot publication are
-synchronous. Ordinary advancement and the TUI use those existing paths.
+completion or cancellation. With the feature enabled, the TUI polls this
+continuation at a committed advance boundary and keeps showing the last
+published frame. Resize, pause, save, and open can restore the session while
+reclamation is pending. Full compaction and slot publication are synchronous.
 [Collector implementation](../src/hashlife/gc.rs) ·
 [Tail continuation and checks](../src/hashlife/session/collection/tail.rs)
 
@@ -161,6 +163,12 @@ snapshot. Median total collection time was 545 μs for the continuation and
 5.3 μs. This test measures one collection boundary after load, including the
 marking pass. Raw process and memory receipts are under
 `target/future-measurements/gc-dead-tail-a5a9f4d/`.
+
+A separate terminal test opened a prepared 25,294,668-byte session under the
+32 MiB limit. It checked exact cells after cancellation and binary save,
+preserved the world anchor during resize, and observed 5,320,704 bytes of
+physical tail release in a fresh run. The test trace made the pending phase
+observable. The unthrottled collection timings above use a separate run.
 
 The Apple Silicon `c315da8` diagnostic completed seven matching pairs in
 one case that reached 24 MiB of a 32 MiB cap. The paired timing ratio was

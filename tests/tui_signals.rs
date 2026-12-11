@@ -14,6 +14,9 @@ use nix::sys::signal::{Signal, kill};
 use nix::sys::termios::{LocalFlags, Termios, tcgetattr};
 use nix::unistd::Pid;
 
+#[cfg(feature = "resumable-gc")]
+#[path = "support/gc_macrocell_fixture.rs"]
+mod gc_macrocell_fixture;
 #[path = "support/pty_session.rs"]
 mod pty_session;
 
@@ -42,6 +45,17 @@ impl TerminalProcess {
         rows: u16,
         columns: u16,
     ) -> Result<Self, Box<dyn Error>> {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_a_simple_life"));
+        command.args(["--tui", "--pattern", "block", "--delay-ms", "16"]);
+        Self::start_command(answer_cursor_queries, rows, columns, command)
+    }
+
+    fn start_command(
+        answer_cursor_queries: bool,
+        rows: u16,
+        columns: u16,
+        mut command: Command,
+    ) -> Result<Self, Box<dyn Error>> {
         let screen_rows = NonZeroU16::new(rows).ok_or("terminal rows must be nonzero")?;
         let screen_columns = NonZeroU16::new(columns).ok_or("terminal columns must be nonzero")?;
         let parent_terminal = File::open("/dev/tty")
@@ -68,9 +82,7 @@ impl TerminalProcess {
             tcgetattr(&master).map_err(|error| format!("read initial PTY attributes: {error}"))?;
         let flags = OFlag::from_bits_truncate(fcntl(&master, FcntlArg::F_GETFL)?);
         fcntl(&master, FcntlArg::F_SETFL(flags | OFlag::O_NONBLOCK))?;
-        let mut command = Command::new(env!("CARGO_BIN_EXE_a_simple_life"));
         command
-            .args(["--tui", "--pattern", "block", "--delay-ms", "16"])
             .env("TERM", "xterm-256color")
             .stdin(Stdio::from(slave.try_clone()?))
             .stdout(Stdio::from(slave.try_clone()?))
@@ -321,6 +333,202 @@ fn space_cancels_a_pending_exact_advance_and_stays_paused() -> TestResult {
     })?;
     process.master.write_all(b"q")?;
     process.finish(0)
+}
+
+#[cfg(feature = "resumable-gc")]
+#[test]
+fn gc_pending_pty_fixture() -> TestResult {
+    let Some(path) = std::env::var_os("ASL_GC_PTY_FIXTURE") else {
+        return Ok(());
+    };
+    use a_simple_life::bitgrid::BitGrid;
+    use a_simple_life::engine::SimulationSession;
+    use a_simple_life::hashlife::HashLifeLimits;
+    let small = BitGrid::from_cells(&[
+        (0, 0),
+        (1, 0),
+        (0, 1),
+        (1, 1),
+        (1500, 1500),
+        (1501, 1500),
+        (1500, 1501),
+        (1501, 1501),
+    ]);
+    let mut session = SimulationSession::new();
+    session
+        .try_load_hashlife_state(&small)
+        .map_err(|e| format!("small: {e:?}"))?;
+    session
+        .load_hashlife_macrocell_reader(File::open(path)?)
+        .map_err(|e| format!("macrocell: {e:?}"))?;
+    session
+        .try_load_hashlife_state(&small)
+        .map_err(|e| format!("reload: {e:?}"))?;
+    let before = session.hashlife_execution_stats().allocated_bytes;
+    let hard = 33_554_432_u128;
+    assert!(
+        before >= hard * 3 / 4 && before <= hard,
+        "fixture not under real pressure: {before}"
+    );
+    eprintln!("GC_FIXTURE_OWNED={before} HARD={hard}");
+    session.set_hashlife_limits(HashLifeLimits {
+        soft_memory_bytes: hard * 3 / 5,
+        hard_memory_bytes: hard,
+    });
+    let config = a_simple_life::cli::Config {
+        delay_ms: 16,
+        ..Default::default()
+    };
+    let prepared = a_simple_life::tui::PreparedSource {
+        session,
+        label: "near-cap GC fixture".into(),
+    };
+    a_simple_life::tui::run_prepared(config, prepared).map_err(|e| format!("TUI: {e}"))?;
+    Ok(())
+}
+
+#[cfg(feature = "resumable-gc")]
+#[test]
+fn near_cap_gc_pending_handles_resize_pause_save_and_reload() -> TestResult {
+    use a_simple_life::generators::random_soup;
+    let dir = std::env::temp_dir().join(format!("asl-gc-pty-{}", std::process::id()));
+    std::fs::create_dir_all(&dir)?;
+    let source = dir.join("large.mc");
+    let saved = dir.join("saved.hldb");
+    let replacement = dir.join("replacement.rle");
+    let large = random_soup(1600, 1600, 37, 0x8a4d_41c2_7073_1111);
+    gc_macrocell_fixture::write_macrocell(&large, 2048, source.to_str().ok_or("source path")?)?;
+    drop(large);
+    std::fs::write(&replacement, b"x = 2, y = 2, rule = B3/S23\n2o$2o!\n")?;
+    let mut command = Command::new(std::env::current_exe()?);
+    command
+        .args(["--exact", "gc_pending_pty_fixture", "--nocapture"])
+        .env("ASL_GC_PTY_FIXTURE", &source)
+        .env("ASL_TRACE_GC_PENDING", "1");
+    let mut process = TerminalProcess::start_command(true, 24, 120, command)?;
+    let startup = String::from_utf8_lossy(&process.output);
+    let pressure = startup
+        .split("GC_FIXTURE_OWNED=")
+        .nth(1)
+        .and_then(|tail| tail.split_whitespace().next())
+        .ok_or("fixture pressure trace")?;
+    println!("gc_pending_pty_owned_bytes={pressure}");
+    process.wait_for_text(b"GC_PENDING_1")?;
+    let first_screen = process.screen.screen().contents();
+    let first_origin = first_screen
+        .lines()
+        .find(|line| line.contains("GC_PENDING_1"))
+        .and_then(|line| line.split_once("anchor="))
+        .map(|(_, origin)| {
+            origin
+                .split('│')
+                .next()
+                .unwrap_or(origin)
+                .trim()
+                .to_string()
+        })
+        .ok_or("first trace origin")?;
+    assert!(
+        first_origin.starts_with("Some("),
+        "camera anchor was unavailable: {first_origin}"
+    );
+    process.resize(20, 100, "Universe")?;
+    process.wait_for_text(b"GC_PENDING_2")?;
+    let second_screen = process.screen.screen().contents();
+    let second_origin = second_screen
+        .lines()
+        .find(|line| line.contains("GC_PENDING_2"))
+        .and_then(|line| line.split_once("anchor="))
+        .map(|(_, origin)| {
+            origin
+                .split('│')
+                .next()
+                .unwrap_or(origin)
+                .trim()
+                .to_string()
+        })
+        .ok_or("second trace origin")?;
+    assert_eq!(
+        first_origin, second_origin,
+        "camera moved during pending-GC resize"
+    );
+    println!("gc_pending_resize_anchor={first_origin}");
+    process.master.write_all(b" ")?;
+    process.wait_for_text(b"paused")?;
+    process.master.write_all(b" ")?;
+    process.wait_for_text(b"GC_PENDING_3")?;
+    process.master.write_all(b"\x13")?;
+    process.wait_for_text(b"Save>")?;
+    process.master.write_all(&[0x7f; 10])?;
+    process
+        .master
+        .write_all(saved.to_str().ok_or("save path")?.as_bytes())?;
+    process.master.write_all(b"\r")?;
+    process.wait_until("saved pending GC snapshot", |_| saved.exists())?;
+    let mut restored = a_simple_life::hashlife::HashLifeSession::new();
+    restored
+        .load_binary_snapshot_reader(File::open(&saved)?)
+        .map_err(|e| format!("restore: {e:?}"))?;
+    assert_eq!(restored.generation(), 0);
+    assert_eq!(
+        restored.population_count(),
+        Some(a_simple_life::hashlife::PopulationCount::Exact(8))
+    );
+    for cell in [
+        (0, 0),
+        (1, 0),
+        (0, 1),
+        (1, 1),
+        (1500, 1500),
+        (1501, 1500),
+        (1500, 1501),
+        (1501, 1501),
+    ] {
+        assert_eq!(restored.sample_cell(cell.0, cell.1), Some(true));
+    }
+    process.wait_for_text(b"GC_PENDING_4")?;
+    process.master.write_all(b"o")?;
+    process.wait_for_text(b"Open>")?;
+    process
+        .master
+        .write_all(replacement.to_str().ok_or("replacement path")?.as_bytes())?;
+    process.master.write_all(b"\r")?;
+    process.wait_until("replacement loaded", |p| {
+        p.screen
+            .screen()
+            .contents()
+            .contains(replacement.to_string_lossy().as_ref())
+    })?;
+    process.master.write_all(b"q")?;
+    process.finish(0)?;
+
+    // A fresh identical fixture is allowed to finish, proving the traced
+    // worker path releases arena storage rather than only cancelling it.
+    let mut command = Command::new(std::env::current_exe()?);
+    command
+        .args(["--exact", "gc_pending_pty_fixture", "--nocapture"])
+        .env("ASL_GC_PTY_FIXTURE", &source)
+        .env("ASL_TRACE_GC_PENDING", "1");
+    let mut completed = TerminalProcess::start_command(true, 24, 120, command)?;
+    completed.wait_for_text(b"GC_PENDING_1")?;
+    completed.wait_for_text(b"GC_RELEASED_")?;
+    let screen = completed.screen.screen().contents();
+    let released = screen
+        .lines()
+        .find_map(|line| {
+            line.split_once("GC_RELEASED_")
+                .and_then(|(_, suffix)| suffix.split(|c: char| !c.is_ascii_digit()).next())
+                .and_then(|number| number.parse::<usize>().ok())
+        })
+        .ok_or("released-byte trace")?;
+    assert!(released > 0);
+    println!("gc_pending_pty_released_bytes={released}");
+    completed.master.write_all(b" ")?;
+    completed.wait_for_text(b"paused")?;
+    completed.master.write_all(b"q")?;
+    completed.finish(0)?;
+    std::fs::remove_dir_all(dir)?;
+    Ok(())
 }
 
 #[test]

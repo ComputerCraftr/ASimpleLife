@@ -163,6 +163,27 @@ pub fn run(config: Config) -> Result<TuiExit, String> {
 
 fn run_session(config: Config) -> Result<(), String> {
     let initial = prepare_config_source(&config)?;
+    run_prepared_session(config, initial)
+}
+
+/// Start the TUI with an already prepared simulation.
+#[cfg(feature = "resumable-gc")]
+pub fn run_prepared(
+    config: Config,
+    initial: super::protocol::PreparedSource,
+) -> Result<TuiExit, String> {
+    super::termination::prepare()?;
+    let result = run_prepared_session(config, initial);
+    match super::termination::exit() {
+        TuiExit::Completed => result.map(|()| TuiExit::Completed),
+        exit => Ok(exit),
+    }
+}
+
+fn run_prepared_session(
+    config: Config,
+    initial: super::protocol::PreparedSource,
+) -> Result<(), String> {
     if super::termination::requested() {
         return Ok(());
     }

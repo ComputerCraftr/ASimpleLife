@@ -25,11 +25,13 @@ const INITIAL_ADVANCE_CHUNK: u64 = 1 << 20;
 const RESPONSIVE_ADVANCE_TIME: Duration = Duration::from_millis(16);
 
 mod client;
+#[cfg(feature = "resumable-gc")]
+mod gc_trace;
 mod presentation;
 use presentation::{ObservationToken, Presentation};
 #[cfg(test)]
 mod navigation_tests;
-use client::{CommandClient, Envelope};
+use client::{CommandClient, Envelope, panic_message};
 
 pub struct WorkerHandle {
     commands: Arc<CommandClient>,
@@ -52,16 +54,6 @@ impl WorkerHandle {
                 .map_err(|panic| format!("simulation worker panicked: {}", panic_message(panic)))?;
         }
         Ok(())
-    }
-}
-
-fn panic_message(panic: Box<dyn std::any::Any + Send + 'static>) -> String {
-    if let Some(message) = panic.downcast_ref::<&str>() {
-        (*message).to_string()
-    } else if let Some(message) = panic.downcast_ref::<String>() {
-        message.clone()
-    } else {
-        "unknown panic payload".to_string()
     }
 }
 
@@ -230,8 +222,134 @@ fn run_worker(
     let mut last_tick = Instant::now();
     let mut continuous_advance: Option<Advance> = None;
     let mut waiting_save = None;
+    #[cfg(feature = "resumable-gc")]
+    let mut gc_trace = gc_trace::GcTrace::new();
 
     loop {
+        #[cfg(feature = "resumable-gc")]
+        let mut restored_viewport = false;
+        #[cfg(feature = "resumable-gc")]
+        if state.simulation.has_polled_advance() {
+            gc_trace.announce(
+                &events,
+                state.presentation.viewport.origin(),
+                state.presentation.viewport.dimensions(),
+                state.simulation.polled_is_reclaiming(),
+                state.simulation.polled_released_bytes(),
+            );
+            let next_viewport = viewport.take();
+            if stop_requested.load(Ordering::Relaxed)
+                || command_client.interrupt.load(Ordering::Relaxed)
+                || next_viewport.is_some()
+            {
+                gc_trace.reset();
+                state.simulation.cancel_polled_advance();
+                if let Some(next) = next_viewport {
+                    if !apply_viewport(&mut state, next) {
+                        let _ = events.send(WorkerEvent::Error(state.status.clone()));
+                    }
+                    restored_viewport = true;
+                    dirty = true;
+                }
+                if command_client.interrupt.load(Ordering::Relaxed) {
+                    if let Some((request_id, advance)) = state.exact_advance.take() {
+                        state.status = format!(
+                            "interrupted after {} committed generations",
+                            advance.completed
+                        );
+                        let _ = events.send(WorkerEvent::CommandCompleted(state.status.clone()));
+                        let _ = events.send(WorkerEvent::Acknowledged { request_id });
+                    }
+                    continuous_advance = None;
+                }
+            } else {
+                let Some(starting_generation) = state.simulation.polled_start_generation() else {
+                    state.simulation.cancel_polled_advance();
+                    continue;
+                };
+                if let Some((request_id, mut advance)) = state.exact_advance.take() {
+                    let result = advance.step(
+                        &mut state.simulation,
+                        &command_client.pause,
+                        &stop_requested,
+                    );
+                    if state.simulation.has_polled_advance() {
+                        state.exact_advance = Some((request_id, advance));
+                        gc_trace.yield_once();
+                        continue;
+                    }
+                    match result {
+                        Ok(false) => {
+                            state.status = format!(
+                                "advancing {}/{} generations",
+                                advance.completed, advance.requested
+                            );
+                            state.exact_advance = Some((request_id, advance));
+                        }
+                        Ok(true) => {
+                            state.status = format!(
+                                "advanced {} of {} requested generation(s)",
+                                advance.completed, advance.requested
+                            );
+                            let _ =
+                                events.send(WorkerEvent::CommandCompleted(state.status.clone()));
+                        }
+                        Err(error) => {
+                            state.status = format!("advance failed: {error}");
+                            let _ = events.send(WorkerEvent::Error(error));
+                        }
+                    }
+                    if state.exact_advance.is_none() {
+                        let _ = events.send(WorkerEvent::Acknowledged { request_id });
+                    }
+                } else if let Some(mut advance) = continuous_advance.take() {
+                    let result =
+                        advance.step(&mut state.simulation, &pause_requested, &stop_requested);
+                    if state.simulation.has_polled_advance() {
+                        continuous_advance = Some(advance);
+                        gc_trace.yield_once();
+                        continue;
+                    }
+                    match result {
+                        Ok(false) => continuous_advance = Some(advance),
+                        Ok(true) => {
+                            state.status = if advance.completed == advance.requested {
+                                "running".to_string()
+                            } else {
+                                format!(
+                                    "interrupted after {} committed generations",
+                                    advance.completed
+                                )
+                            };
+                            last_tick = Instant::now();
+                        }
+                        Err(error) => {
+                            state.running = false;
+                            state.status = format!("advance failed: {error}");
+                            let _ = events.send(WorkerEvent::Error(error));
+                            last_tick = Instant::now();
+                        }
+                    }
+                } else {
+                    state.simulation.cancel_polled_advance();
+                }
+                gc_trace.reset();
+                // A completed owned operation may have committed generations;
+                // the last published frame remains valid until this refresh.
+                if state.simulation.hashlife_generation() != starting_generation {
+                    let Some(revision) = state.state_revision.checked_add(1) else {
+                        let _ = events.send(WorkerEvent::Error(
+                            "worker revisions exhausted; no further state was committed".into(),
+                        ));
+                        break;
+                    };
+                    state.state_revision = revision;
+                    state.presentation.pending = true;
+                }
+                dirty = true;
+                restored_viewport = true;
+            }
+        }
         if stop_requested.load(Ordering::Relaxed) {
             break;
         }
@@ -249,6 +367,9 @@ fn run_worker(
             continuous_advance = None;
             dirty = true;
         }
+        #[cfg(feature = "resumable-gc")]
+        let mut handled_input = restored_viewport;
+        #[cfg(not(feature = "resumable-gc"))]
         let mut handled_input = false;
         if let Some(next) = viewport.take() {
             if !apply_viewport(&mut state, next) {
@@ -365,6 +486,11 @@ fn run_worker(
             dirty = true;
         }
 
+        #[cfg(feature = "resumable-gc")]
+        if state.simulation.has_polled_advance() {
+            gc_trace.yield_once();
+            continue;
+        }
         if stop_requested.load(Ordering::Relaxed) {
             break;
         }
@@ -698,11 +824,25 @@ impl Advance {
             || interrupt.load(Ordering::Relaxed)
             || stop.load(Ordering::Relaxed)
         {
+            #[cfg(feature = "resumable-gc")]
+            simulation.cancel_polled_advance();
             return Ok(true);
         }
         let delta = (self.requested - self.completed).min(self.chunk);
         let started = Instant::now();
-        match simulation.advance_hashlife_root_controlled(delta, Some((interrupt, stop))) {
+        #[cfg(feature = "resumable-gc")]
+        let result = {
+            if !simulation.has_polled_advance() {
+                simulation.start_polled_advance(delta, Arc::clone(interrupt), Arc::clone(stop));
+            }
+            let Some(result) = simulation.poll_polled_advance() else {
+                return Ok(false);
+            };
+            result
+        };
+        #[cfg(not(feature = "resumable-gc"))]
+        let result = simulation.advance_hashlife_root_controlled(delta, Some((interrupt, stop)));
+        match result {
             Ok(stats) => {
                 self.completed += stats.completed_generations;
                 // Give expensive patterns shorter slices. Cheap large jumps
@@ -854,5 +994,7 @@ fn render_snapshot(state: &mut WorkerState) -> Result<RenderSnapshot, String> {
     })
 }
 
+#[cfg(all(test, feature = "resumable-gc"))]
+mod gc_tests;
 #[cfg(test)]
 mod tests;
