@@ -531,3 +531,60 @@ fn hard_pressure_releases_transform_backing_storage_and_reinitializes_lazily() {
         "released transform state did not reinitialize its canonical leaves"
     );
 }
+
+#[test]
+fn shared_oriented_root_survives_compaction_with_exact_occurrences() {
+    use crate::symmetry::D4Symmetry;
+
+    fn cells(engine: &HashLifeEngine, root: NodeId) -> Vec<(usize, usize)> {
+        let mut pending = vec![(root, 0, 0)];
+        let mut result = Vec::new();
+        while let Some((node, x, y)) = pending.pop() {
+            let level = engine.node_columns.level(node);
+            if level == 0 {
+                if node == engine.live_leaf {
+                    result.push((x, y));
+                }
+            } else {
+                let size = 1_usize << (level - 1);
+                for (quadrant, child) in engine.node_columns.quadrants(node).into_iter().enumerate()
+                {
+                    pending.push((child, x + quadrant % 2 * size, y + quadrant / 2 * size));
+                }
+            }
+        }
+        result.sort_unstable();
+        result
+    }
+
+    for frame in D4Symmetry::ALL {
+        let mut engine = HashLifeEngine::default();
+        let tile = super::super::scheduler::packed_parent::tile_node(
+            &mut engine,
+            (1 << 9) | (1 << 10) | (1 << 18) | (1 << 34) | (1 << 45),
+            8,
+        );
+        let oriented = engine.transform_node(tile, frame);
+        let root = engine.join(tile, oriented, oriented, tile);
+        engine.record_retained_root(root);
+        let expected = cells(&engine, root);
+        for bits in 1..128 {
+            let _ = super::super::scheduler::packed_parent::tile_node(&mut engine, bits, 8);
+        }
+        let epoch = engine.arena_epoch;
+        let before_bytes = engine.allocated_bytes();
+        engine.maybe_garbage_collect_with_budget("budget_pressure", 0);
+        assert!(
+            engine.arena_epoch > epoch,
+            "fixture must repack frame {frame:?}"
+        );
+        let root = engine.retained_roots[0];
+        assert_eq!(cells(&engine, root), expected, "frame {frame:?}");
+        let [northwest, northeast, southwest, southeast] = engine.node_columns.quadrants(root);
+        assert_eq!(northwest, southeast);
+        assert_eq!(northeast, southwest);
+        assert!(engine.allocated_bytes() <= before_bytes);
+        assert!(engine.stats.gc.gc_engine_slice_max_units <= GC_SLICE_UNITS);
+        assert!(engine.stats.gc.gc_cache_slice_max_units <= GC_SLICE_UNITS);
+    }
+}

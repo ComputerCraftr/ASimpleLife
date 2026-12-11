@@ -59,3 +59,77 @@ fn behavioral_stabilizer_can_be_larger_without_changing_present_identity() {
     assert_ne!(engine.node_columns.identity_ref(rotated), present);
     assert_eq!(engine.node_columns.identity_ref(source), present);
 }
+
+#[test]
+fn all_frames_match_scalar_life_on_active_and_resident_reuse() {
+    let source_at = |frame: usize, x: usize, y: usize| {
+        [
+            (x, y),
+            (7 - y, x),
+            (7 - x, 7 - y),
+            (y, 7 - x),
+            (7 - x, y),
+            (7 - y, 7 - x),
+            (x, 7 - y),
+            (y, x),
+        ][frame]
+    };
+    let patterns = [
+        (1_u64 << 9) | (1 << 10) | (1 << 18) | (1 << 34) | (1 << 45),
+        (1_u64 << 27) | (1 << 28) | (1 << 35) | (1 << 36),
+    ];
+    for bits in patterns {
+        let mut engine = HashLifeEngine::with_symmetry_gate_for_tests(0, 0);
+        let source = node_from_8x8_bits(&mut engine, bits);
+        for (frame, symmetry) in Symmetry::ALL.into_iter().enumerate() {
+            let alive = |x: usize, y: usize| {
+                let (sx, sy) = source_at(frame, x, y);
+                bits & (1_u64 << (sy * 8 + sx)) != 0
+            };
+            let mut expected_bits = 0_u16;
+            for y in 2..6 {
+                for x in 2..6 {
+                    let mut neighbours = 0;
+                    for ny in y - 1..=y + 1 {
+                        for nx in x - 1..=x + 1 {
+                            if (nx != x || ny != y) && alive(nx, ny) {
+                                neighbours += 1;
+                            }
+                        }
+                    }
+                    if neighbours == 3 || (neighbours == 2 && alive(x, y)) {
+                        expected_bits |= 1 << ((y - 2) * 4 + x - 2);
+                    }
+                }
+            }
+            let expected = node_from_4x4_bits(&mut engine, expected_bits);
+            let rotated = engine.transform_node(source, symmetry);
+            assert_eq!(
+                engine.advance_one_generation_centered(rotated),
+                expected,
+                "cold result frame {frame}"
+            );
+            engine.insert_jump_result((rotated, 0), expected);
+            let probe = engine.canonical_jump_probe((rotated, 0));
+            let entry = engine
+                .result_caches
+                .jump
+                .get(&probe.key)
+                .or_invariant("resident entry is published");
+            assert!(engine.active_jump_results.get(&probe.key).is_some());
+            engine.active_jump_results.reset();
+            assert_eq!(
+                engine.cached_jump_result((rotated, 0)),
+                Some(expected),
+                "resident result frame {frame}"
+            );
+            assert!(engine.record_active_jump_result(probe.key, probe.fingerprint, entry));
+            engine.result_caches.jump.reset();
+            assert_eq!(
+                engine.cached_jump_result((rotated, 0)),
+                Some(expected),
+                "active result frame {frame}"
+            );
+        }
+    }
+}

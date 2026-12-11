@@ -336,6 +336,80 @@ mod tests {
     use crate::RequiredErrorExt;
 
     #[test]
+    fn shared_dag_snapshot_preserves_each_physical_frame_and_evolution() {
+        use crate::bitgrid::BitGrid;
+        use crate::symmetry::D4Symmetry;
+
+        // The source-coordinate table is independent of the engine's D4 code.
+        let source_at = |symmetry: D4Symmetry, x: usize, y: usize| match symmetry {
+            D4Symmetry::Identity => (x, y),
+            D4Symmetry::Rotate90 => (7 - y, x),
+            D4Symmetry::Rotate180 => (7 - x, 7 - y),
+            D4Symmetry::Rotate270 => (y, 7 - x),
+            D4Symmetry::MirrorX => (7 - x, y),
+            D4Symmetry::MirrorXRotate90 => (7 - y, 7 - x),
+            D4Symmetry::MirrorXRotate180 => (x, 7 - y),
+            D4Symmetry::MirrorXRotate270 => (y, x),
+        };
+        let asymmetric = (1_u64 << 9) | (1 << 10) | (1 << 18) | (1 << 34) | (1 << 45);
+        let symmetric = (1_u64 << 27) | (1 << 28) | (1 << 35) | (1 << 36);
+        for bits in [asymmetric, symmetric] {
+            for (frame, symmetry) in D4Symmetry::ALL.into_iter().enumerate() {
+                let mut source = HashLifeSession::new();
+                let tile = crate::hashlife::scheduler::packed_parent::tile_node(
+                    &mut source.engine,
+                    bits,
+                    8,
+                );
+                let tile = source.engine.transform_node(tile, symmetry);
+                let root = source.engine.join(tile, tile, tile, tile);
+                source.current_root = Some(root);
+                source.current_origin_x = -19;
+                source.current_origin_y = 23;
+                source.engine.record_retained_root(root);
+                let mut cells = Vec::new();
+                for y in 0..16 {
+                    for x in 0..16 {
+                        let (sx, sy) = source_at(symmetry, x % 8, y % 8);
+                        if bits & (1_u64 << (sy * 8 + sx)) != 0 {
+                            cells.push((
+                                i64::try_from(x).or_invariant("fixture x") - 19,
+                                i64::try_from(y).or_invariant("fixture y") + 23,
+                            ));
+                        }
+                    }
+                }
+                let expected = BitGrid::from_cells(&cells);
+                assert_eq!(
+                    source.sample_grid().or_invariant("source samples"),
+                    expected,
+                    "physical source frame {frame}"
+                );
+                let snapshot = source
+                    .export_snapshot_string()
+                    .or_invariant("snapshot exports")
+                    .or_invariant("fixture snapshot exists");
+                let mut restored = HashLifeSession::new();
+                restored
+                    .load_snapshot_string(&snapshot)
+                    .or_invariant("snapshot imports");
+                assert_eq!(
+                    restored.sample_grid().or_invariant("restored samples"),
+                    expected,
+                    "snapshot physical frame {frame}"
+                );
+                restored.advance_root(2).or_invariant("two ticks advance");
+                let expected = crate::life::step_grid(&crate::life::step_grid(&expected));
+                assert_eq!(
+                    restored.sample_grid().or_invariant("advanced samples"),
+                    expected,
+                    "snapshot evolution frame {frame}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn h2_snapshot_round_trip_recomputes_facts_and_preserves_alignment() {
         let mut source = HashLifeSession::new();
         source.engine.future_state.experimental.h2_empty_guard = true;
