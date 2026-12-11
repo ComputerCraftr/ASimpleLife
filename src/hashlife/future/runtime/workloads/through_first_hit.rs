@@ -1,8 +1,57 @@
 //! Explicit experimental two-interval observation on the guarded sector.
 use super::*;
-use crate::hashlife::scheduler::packed_parent::through_glider::{
-    self, Demand, FirstHit, GLIDER, PORTS,
-};
+use crate::hashlife::scheduler::packed_parent::through_glider::{Demand, FirstHit};
+
+// Independent literal specification; do not reuse the optimized source masks.
+const PORTS: [(usize, usize); 4] = [(8, 8), (19, 8), (19, 19), (8, 19)];
+const GLIDER: [(usize, usize); 5] = [(1, 0), (2, 1), (0, 2), (1, 2), (2, 2)];
+
+fn literal_authenticate(words: [u64; 16], demand: Demand) -> Option<u8> {
+    if demand.physical_seam != [0, 1, 2, 3]
+        || !(2..=256).contains(&demand.modulus)
+        || !demand.modulus.is_power_of_two()
+        || demand.prior == 0
+        || demand.prior >= demand.modulus
+        || demand
+            .covector
+            .iter()
+            .map(|&x| i32::from(x))
+            .sum::<i32>()
+            .rem_euclid(i32::from(demand.modulus))
+            != 0
+    {
+        return None;
+    }
+    let valid_chart = |frame: [u8; 4]| {
+        (0..4).any(|rotation| {
+            frame == std::array::from_fn(|i| u8::try_from((i + rotation) % 4).unwrap_or(u8::MAX))
+                || frame
+                    == std::array::from_fn(|i| {
+                        u8::try_from((rotation + 4 - i) % 4).unwrap_or(u8::MAX)
+                    })
+        })
+    };
+    if !demand.frames.into_iter().all(valid_chart) {
+        return None;
+    }
+    for mask in 0_u8..16 {
+        let mut expected = [0_u64; 16];
+        for (i, (px, py)) in PORTS.into_iter().enumerate() {
+            if mask & (1 << i) == 0 {
+                continue;
+            }
+            for (dx, dy) in GLIDER {
+                let x = px + dx;
+                let y = py + dy;
+                expected[(y / 8) * 4 + x / 8] |= 1_u64 << ((y % 8) * 8 + x % 8);
+            }
+        }
+        if expected == words {
+            return Some(mask);
+        }
+    }
+    None
+}
 
 // Independent baseline: physically evolve every sector member and derive
 // both ordered observations and both complete no-hit restrictions.
@@ -126,8 +175,6 @@ pub(super) fn measure(
             .with(|slot| slot.set(true));
     }
     let epoch = engine.arena_epoch;
-    let source_mask = through_glider::authenticate_demand(words, demand)
-        .ok_or("first-hit source or demand refused")?;
     let sector_enabled = engine
         .future_state
         .experimental
@@ -138,6 +185,8 @@ pub(super) fn measure(
             .try_through_first_hit(source, demand)
             .ok_or("first-hit source or demand refused")?
     } else {
+        let source_mask =
+            literal_authenticate(words, demand).ok_or("first-hit source or demand refused")?;
         literal_reference(source_mask, demand)?
     };
     let result = engine.advance_pow2(source, 3);
@@ -161,6 +210,8 @@ pub(super) fn measure(
         }
     }
     let expected = oracle::evolve(grid, 8)?;
+    let source_mask =
+        literal_authenticate(words, demand).ok_or("literal source or demand refused")?;
     if literal_reference(source_mask, demand)? != hit {
         return Err("first-hit literal differential".into());
     }
@@ -195,6 +246,7 @@ pub(super) fn measure(
         .as_object_mut()
         .ok_or("work receipt must be an object")?;
     work.insert("throughFirstHit".into(), serde_json::json!({"sourceMask":hit.source_mask,"values":hit.values,"noHitMasks":hit.no_hit_masks,"firstHit":hit.first_hit,"firstHitTick":hit.first_hit.map(|i| (u16::from(i) + 1) * 4),"intervals":2,"physicalSeam":"identity","chartFrames":demand.frames,"covector":demand.covector,"modulus":demand.modulus,"prior":demand.prior}));
+    work.insert("throughFirstHitTimedWork".into(), serde_json::json!({"chartIntervalEvaluations": if sector_enabled { 34 } else { 0 }, "literalScalarTicks": if sector_enabled { 0 } else { 128 }, "candidateSector": sector_enabled }));
     Ok((measurement, zero, retained))
 }
 
@@ -268,12 +320,20 @@ mod tests {
             observation,
             &baseline["measurement"]["work"]["throughFirstHit"]
         );
-        request["controls"]["throughSector"] = serde_json::json!(true);
-        request["case"]["workload"]["physical_seam"] = serde_json::json!([1, 0, 2, 3]);
-        assert!(measure_request_json(&request.to_string()).is_err());
-        request["case"]["workload"]["physical_seam"] = serde_json::json!([0, 1, 2, 3]);
-        request["case"]["workload"]["covector"] = serde_json::json!([1, 0, 0, 0]);
-        assert!(measure_request_json(&request.to_string()).is_err());
+        for enabled in [false, true] {
+            request["controls"]["throughSector"] = serde_json::json!(enabled);
+            request["case"]["workload"]["physical_seam"] = serde_json::json!([1, 0, 2, 3]);
+            assert!(measure_request_json(&request.to_string()).is_err());
+            request["case"]["workload"]["physical_seam"] = serde_json::json!([0, 1, 2, 3]);
+            request["case"]["workload"]["covector"] = serde_json::json!([1, 0, 0, 0]);
+            assert!(measure_request_json(&request.to_string()).is_err());
+            request["case"]["workload"]["covector"] = serde_json::json!([1, -1, 0, 0]);
+            let mut invalid_words = words;
+            invalid_words[0] |= 1;
+            request["case"]["workload"]["words"] = serde_json::json!(invalid_words);
+            assert!(measure_request_json(&request.to_string()).is_err());
+            request["case"]["workload"]["words"] = serde_json::json!(words);
+        }
         Ok(())
     }
 }
