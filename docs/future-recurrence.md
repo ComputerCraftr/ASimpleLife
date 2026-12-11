@@ -223,6 +223,27 @@ The runtime alias has a separate formal obligation, and its timing evidence
 is scoped to the guarded fixtures.
 [Guarded crop implementation](../src/hashlife/scheduler/packed_parent/deep_constraint.rs)
 
+## Opt-in packed tile SIMD
+
+The `packed-leaf` Cargo feature feeds oriented, complete level-2 shapes
+directly to the existing one-tick base kernel. A level-2 tile is 4×4 and the
+centered output is 2×2. Four or more lanes use NEON or AVX2 on the
+supported hosts. Smaller batches and hosts without the selected SIMD
+instructions use the same calculation on packed scalar words. The level-3
+8×8 path supplies packed inputs for the existing level-4 separator.
+Cache hits and certified higher-level actions retain their early dispatch.
+
+On Apple Silicon at `ada07af`, the 112 measured pairs recovered all
+original cases and added two fresh public cold controls. Outputs matched,
+the worst conservative owned-memory ratio was 1.0487, and all audits
+stayed within the configured caps. The original cold cases improved by
+4.2% and the new cold controls by 3.8%. Both cold controls recorded native
+base lanes with coordinate leaf reads disabled in Rust tests. A resident
+jump reused its result with packed acquisition disabled. The original
+pressure suite reached its registered floor in five of six cases.
+Receipts are under `target/future-measurements/packed-tile-simd-cutover/`.
+[Packed acquisition and tests](../src/hashlife/node/packed_leaf.rs)
+
 The packed-leaf trial acquired complete packed shapes and evaluated all four
 center cells together in the base kernel. On Apple Silicon, its 98 measured
 pairs matched exactly. Median elapsed time fell by 2.9% in the cold family and
