@@ -436,7 +436,13 @@ impl HashLifeEngine {
             },
         }
 
-        let capacity = self.node_count().max(2);
+        // Depth-first traversal retains at most one finish marker and three
+        // unvisited siblings at each level; completed child refs are similarly
+        // bounded by four per level. The arena can contain many unrelated or
+        // shared nodes, so its total size is not a traversal-stack bound.
+        let capacity = usize::try_from(self.node_columns.level(node))
+            .or_invariant("validated snapshot root level")
+            .saturating_add(1);
         let Some(mut work) = self.try_transient_vec(capacity.saturating_mul(5)) else {
             return Err(HashLifeSnapshotError::allocation(capacity as u128));
         };
