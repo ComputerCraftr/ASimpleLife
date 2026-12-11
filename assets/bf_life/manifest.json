@@ -3,7 +3,7 @@
   "status": "blocked",
   "components": [],
   "blocker": {
-    "reason": "No permissively licensed, independently verified physical component library satisfies the v1 machine contract.",
+    "reason": "Historical v1 physical component registry and its glider-framed output are unsupported and do not gate the newer register-cell interfaces.",
     "missing_components": [
       "clock",
       "conduit",
@@ -23,6 +23,6 @@
     "required_tape_cells": 64,
     "required_cell_bits": 8,
     "input_supported": false,
-    "output_encoding": "one synchronization pulse followed by eight LSB-first glider data pulses"
+    "output_encoding": "historical unsupported v1 glider-framed protocol"
   }
 }

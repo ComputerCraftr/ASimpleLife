@@ -260,6 +260,12 @@ boundary; those diagnostics are separate from BF payload output.
 
 ### BF-to-Life Status
 
+The experimental `--emit-life-slots` and `--read-life-slots` commands
+use persistent physical two-slot registers with a sticky ready cell. The
+admitted byte-BF programs use one increment and an optional later
+decrement per statically addressed slot, followed by one output. See
+[the version 3 contract](assets/bf_life/slots-v3.md).
+
 The experimental `bf_life --emit-life-register -- '+++.'` emits an XRLE
 board for a bounded sector containing at most three `+` instructions followed
 by one `.`. Each increment places one input cell in each of two Life counting
@@ -273,9 +279,8 @@ under B3/S23, and the standard simulator can open the XRLE.
 
 `--emit-life`, `--emit-life-hashlife`, application `--bf`, and the TUI BF dialog
 fail closed with `ExecutableCircuitUnavailable` after supported-option checks.
-No verified executable asset library is vendored. Shared analysis, immutable
-program metadata, and component validation infrastructure are not a working
-physical machine. See [the asset README](assets/bf_life/README.md) for blockers.
+The historical v1 glider-framed interface is unsupported. See
+[the asset README](assets/bf_life/README.md) for the current component scope.
 
 ## Verification And Maintenance
 

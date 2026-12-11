@@ -58,7 +58,7 @@ impl fmt::Display for BfLifeCircuitError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let message = match self {
             Self::ExecutableCircuitUnavailable => {
-                "BF-to-Life emission requires a repository-local, licensed, independently verified physical component library"
+                "the historical v1 Life interface is unsupported; use --emit-life-register or --emit-life-slots for the bounded physical sectors"
             }
             Self::UnsupportedCellWidth { requested } => {
                 return write!(

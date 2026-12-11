@@ -34,4 +34,6 @@ lanes and compare every cell for the public 0–3 programs after three Life
 generations. The tests also check the ready pulse, unsupported programs, and
 the public XRLE emitter, simulator and decoder. This fixture establishes a
 bounded arithmetic sector. Input, pointer movement, loops, arbitrary-length
-arithmetic, persistent output and the v1 glider protocol require further work.
+arithmetic require further work. The historical v1 glider protocol is unsupported
+and is not a requirement of this interface. See [version 3](slots-v3.md) for
+the persistent two-slot sector.

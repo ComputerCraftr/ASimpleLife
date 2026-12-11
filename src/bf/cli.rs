@@ -21,17 +21,21 @@ pub(super) enum OutputMode {
     EmitLifeHashLife,
     EmitLifeRegister,
     ReadLifeRegister,
+    EmitLifeSlots,
+    ReadLifeSlots,
 }
 
 fn print_help() {
     println!(
-        "usage: bf_life [--emit-ir|--emit-c|--emit-c-super|--emit-life|--emit-life-hashlife|--emit-life-register|--read-life-register] [opts] [-- <src>|<file>]"
+        "usage: bf_life [--emit-ir|--emit-c|--emit-c-super|--emit-life|--emit-life-hashlife|--emit-life-register|--read-life-register|--emit-life-slots|--read-life-slots] [opts] [-- <src>|<file>]"
     );
     println!("  --emit-ir      print parsed and optimized IR (default)");
     println!("  --emit-c       emit a C translation");
     println!("  --emit-c-super emit the symbolic-memo C backend");
-    println!("  --emit-life    unavailable until the emitted grid independently executes BF");
-    println!("  --emit-life-hashlife unavailable until the emitted grid independently executes BF");
+    println!("  --emit-life    unsupported historical v1 interface");
+    println!("  --emit-life-hashlife unsupported historical v1 interface");
+    println!("  --emit-life-slots compile the bounded two-slot physical sector to XRLE");
+    println!("  --read-life-slots read a settled two-slot physical register");
     println!("  --emit-life-register compile up to three increments and one output to XRLE");
     println!("  --read-life-register read evolved XRLE in the generation 3–5 window");
     println!("opts: --cell-bits N  --io char|number  --signed-cells true|false");
@@ -53,6 +57,22 @@ pub fn run() {
             std::process::exit(1);
         }
     };
+
+    if matches!(mode, OutputMode::ReadLifeSlots) {
+        let result = crate::rle::parse_rle_with_cell_limit(&src, 4096).and_then(|pattern| {
+            let grid = crate::bitgrid::BitGrid::from_cells(&pattern.cells);
+            super::read_life_slots(&grid)
+        });
+        match result {
+            Ok(Some(readout)) => println!("{}", readout.output),
+            Ok(None) => println!("waiting"),
+            Err(error) => {
+                eprintln!("error: {error}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
 
     if matches!(mode, OutputMode::ReadLifeRegister) {
         let result = crate::rle::parse_rle_with_cell_limit(&src, 4096).and_then(|pattern| {
@@ -77,6 +97,22 @@ pub fn run() {
             std::process::exit(1);
         }
     };
+
+    if matches!(mode, OutputMode::EmitLifeSlots) {
+        let emitted =
+            super::compile_life_slots(&parsed, opts).and_then(|grid| crate::rle::encode(&grid, 0));
+        match emitted {
+            Ok(output) => {
+                println!("#C {}", super::LIFE_SLOTS_SCHEMA);
+                print!("{output}");
+            }
+            Err(error) => {
+                eprintln!("error: {error}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
 
     if matches!(mode, OutputMode::EmitLifeRegister) {
         let emitted = super::compile_life_register(&parsed, opts)
@@ -106,7 +142,11 @@ pub fn run() {
 
     let optimized = optimize_with_opts(parsed, opts);
     match mode {
-        OutputMode::EmitIr | OutputMode::EmitLifeRegister | OutputMode::ReadLifeRegister => {
+        OutputMode::EmitIr
+        | OutputMode::EmitLifeRegister
+        | OutputMode::ReadLifeRegister
+        | OutputMode::EmitLifeSlots
+        | OutputMode::ReadLifeSlots => {
             crate::invariant_failure!()
         }
         OutputMode::EmitC => print!("{}", emit_c(&optimized, opts)),
@@ -159,6 +199,14 @@ pub(super) fn read_input(
                 mode = OutputMode::EmitLife;
                 rest = &rest[1..];
             }
+            "--emit-life-slots" => {
+                mode = OutputMode::EmitLifeSlots;
+                rest = &rest[1..];
+            }
+            "--read-life-slots" => {
+                mode = OutputMode::ReadLifeSlots;
+                rest = &rest[1..];
+            }
             "--emit-life-register" => {
                 mode = OutputMode::EmitLifeRegister;
                 rest = &rest[1..];
@@ -179,7 +227,10 @@ pub(super) fn read_input(
 
     if matches!(
         mode,
-        OutputMode::EmitLifeRegister | OutputMode::ReadLifeRegister
+        OutputMode::EmitLifeRegister
+            | OutputMode::ReadLifeRegister
+            | OutputMode::EmitLifeSlots
+            | OutputMode::ReadLifeSlots
     ) {
         return Ok((mode, opts, ir_opts, read_register_input(rest)?));
     }

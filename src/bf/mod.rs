@@ -10,6 +10,7 @@ mod life_assets;
 mod life_backend;
 mod life_macro_library;
 mod life_register;
+mod life_slots;
 mod lowered_ir;
 mod optimizer;
 mod polynomial_emit;
@@ -48,6 +49,9 @@ pub use life_macro_library::{
 pub use life_register::{
     LIFE_REGISTER_FIRST_READY, LIFE_REGISTER_LAST_READY, LIFE_REGISTER_SCHEMA,
     compile_life_register, read_life_register,
+};
+pub use life_slots::{
+    LIFE_SLOTS_SCHEMA, LifeSlotsReadout, build_life_slots, compile_life_slots, read_life_slots,
 };
 pub use lowered_ir::{PhysicalBfInstr, expand_distribute_to_primitive, lower_bf_control_flow};
 pub use optimizer::{
