@@ -28,6 +28,11 @@ pub(super) trait OrbitStore {
     // reject stale/out-of-range occurrences or inconsistent levels.
     fn expand(&self, occurrence: Occurrence) -> Option<Expanded<Occurrence>>;
     fn transform(&self, occurrence: Occurrence, action: Symmetry) -> Option<Occurrence>;
+    // The optional comparator is attempted only where the store can use it.
+    fn supports_complete_comparison(&self) -> bool {
+        false
+    }
+
     // Return an exact complete Morton ordering when available in bounded work.
     fn compare_complete(&self, _left: Occurrence, _right: Occurrence) -> Option<Ordering> {
         None
@@ -111,7 +116,7 @@ impl<P> ParentCursor<P> {
                 self.child += 1;
                 *budget -= 1;
             } else {
-                if self.compare.is_none() && *budget >= 64 {
+                if self.compare.is_none() && store.supports_complete_comparison() && *budget >= 64 {
                     // Charge both packed-prefix transforms in this slice.
                     *budget -= 64;
                     if let Some(order) = store.compare_complete(left, right) {

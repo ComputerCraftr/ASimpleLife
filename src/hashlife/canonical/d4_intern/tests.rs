@@ -105,6 +105,10 @@ impl OrbitStore for FixtureStore {
         occurrence.transform(action, record.stabilizer)
     }
 
+    fn supports_complete_comparison(&self) -> bool {
+        self.inconsistent_complete
+    }
+
     fn compare_complete(&self, _left: Occurrence, _right: Occurrence) -> Option<Ordering> {
         self.inconsistent_complete.then_some(Ordering::Equal)
     }
@@ -318,4 +322,22 @@ fn inconsistent_complete_prefix_never_publishes_an_orbit() {
     );
     assert!(store.keys.is_empty());
     assert_eq!(store.records.len(), 2);
+}
+
+#[test]
+fn unsupported_complete_comparison_preserves_bounded_parent_lookup() {
+    let mut store = FixtureStore::new();
+    let a = FixtureStore::leaf(false);
+    let b = FixtureStore::leaf(true);
+    let mut cursor = ParentCursor::new([a, b, b, b]);
+    let mut budget = 256;
+    let result = cursor.step(&mut store, &mut budget);
+    assert!(
+        matches!(result, Ok(Some(_))),
+        "lookup must finish without charging an unavailable comparator"
+    );
+    assert!(
+        budget >= 64,
+        "unavailable comparator must not consume a 64-unit reservation"
+    );
 }

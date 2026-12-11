@@ -47,6 +47,10 @@ impl OrbitStore for EngineStore<'_> {
         ))
     }
 
+    fn supports_complete_comparison(&self) -> bool {
+        self.level <= 3
+    }
+
     fn compare_complete(&self, left: Occurrence, right: Occurrence) -> Option<std::cmp::Ordering> {
         let left = from_occurrence(left);
         let right = from_occurrence(right);
