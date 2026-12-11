@@ -722,3 +722,25 @@ fn d4_occurrence_constructor_lowering_tracks_operations() -> Result<(), String> 
     assert!(import::d4_occurrence_new::render_new(&unsupported).is_err());
     Ok(())
 }
+
+#[test]
+fn d4_occurrence_accessor_lowering_tracks_masks_and_shifts() -> Result<(), String> {
+    let source = include_str!("../src/hashlife/canonical/d4_occurrence.rs");
+    let original = import::d4_occurrence_access::render_accessors(source)?;
+    let shift = source.replacen("self.0 >> 3", "self.0 >> 4", 1);
+    assert_ne!(shift, source);
+    assert_ne!(
+        original,
+        import::d4_occurrence_access::render_accessors(&shift)?
+    );
+    let mask = source.replacen("self.0 & 7", "self.0 & 3", 1);
+    assert_ne!(mask, source);
+    assert_ne!(
+        original,
+        import::d4_occurrence_access::render_accessors(&mask)?
+    );
+    let unsupported = source.replacen("self.0 >> 3", "self.0 + 3", 1);
+    assert_ne!(unsupported, source);
+    assert!(import::d4_occurrence_access::render_accessors(&unsupported).is_err());
+    Ok(())
+}

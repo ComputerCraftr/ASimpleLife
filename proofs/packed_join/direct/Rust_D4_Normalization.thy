@@ -150,4 +150,71 @@ theorem rust_occurrence_new_refines:
   using rust_d4_source_codes_agree(2)[OF assms]
   by (simp add: rust_occurrence_new_def)
 
+
+theorem rust_occurrence_orbit_accessor:
+  fixes raw :: "64 word"
+  assumes "unat (drop_bit 3 raw) < 2^32"
+  shows "rust_occurrence_orbit raw = Some (ucast (drop_bit 3 raw))"
+  using assms by (simp add: rust_occurrence_orbit_def)
+
+theorem rust_occurrence_frame_accessor:
+  fixes raw :: "64 word"
+  shows "rust_occurrence_frame raw = Some (unat (raw AND 7))"
+proof -
+  have mask3: "(mask 3 :: 64 word) = 7" by eval
+  have word_bound: "raw AND mask 3 < (2^3 :: 64 word)"
+    by (rule and_mask_less_size) (simp add: word_size)
+  have small: "unat (raw AND 7) < 8"
+    using word_bound mask3 by (simp add: word_less_nat_alt)
+  show ?thesis
+    using rust_d4_source_codes_agree(1)[OF small] small
+    by (simp add: rust_occurrence_frame_def)
+qed
+
+
+theorem rust_occurrence_constructor_accessor_roundtrip:
+  fixes orbit :: "32 word" and frame :: nat
+  assumes orbit: "orbit \<noteq> 4294967295" and frame: "frame < 8"
+  obtains raw where
+    "rust_occurrence_new orbit frame = Some raw"
+    "rust_occurrence_orbit raw = Some orbit"
+    "rust_occurrence_frame raw = Some frame"
+proof -
+  let ?raw = "(push_bit 3 (ucast orbit) OR (of_nat frame :: 64 word))"
+  have cases: "frame=0 \<or> frame=1 \<or> frame=2 \<or> frame=3 \<or>
+    frame=4 \<or> frame=5 \<or> frame=6 \<or> frame=7" using frame by arith
+  have mask3: "(mask 3 :: 64 word) = 7" by eval
+  have low: "?raw AND 7 = (of_nat frame :: 64 word)"
+  proof -
+    have small: "take_bit 3 (of_nat frame :: 64 word) = of_nat frame"
+      using cases by auto
+    have "?raw AND 7 = take_bit 3 ?raw"
+      by (simp add: take_bit_eq_mask mask3)
+    also have "... = take_bit 3 (of_nat frame :: 64 word)"
+      by (simp add: take_bit_or take_bit_push_bit)
+    also have "... = of_nat frame" by (rule small)
+    finally show ?thesis .
+  qed
+  have shift_roundtrip: "drop_bit 3 (push_bit 3 (ucast orbit) :: 64 word) = ucast orbit"
+    by (rule bit_eqI) (auto simp: bit_drop_bit_eq bit_push_bit_iff bit_ucast_iff dest: bit_imp_le_length; arith)
+  have high: "drop_bit 3 ?raw = (ucast orbit :: 64 word)"
+    using cases shift_roundtrip by (auto simp: drop_bit_or)
+  have orbit_bound: "unat orbit < 2^32"
+  proof -
+    have "unat orbit < 2 ^ LENGTH(32)" by (rule unsigned_less)
+    then show ?thesis by simp
+  qed
+  have cast_unat: "unat (ucast orbit :: 64 word) = unat orbit"
+    using orbit_bound by (simp add: unsigned_ucast_eq take_bit_eq_mod)
+  have cast_back: "(ucast (ucast orbit :: 64 word) :: 32 word) = orbit"
+    by (rule bit_eqI) (simp add: bit_ucast_iff)
+  have new_fact: "rust_occurrence_new orbit frame = Some ?raw"
+    using rust_occurrence_new_refines[OF frame] orbit by simp
+  have orb: "rust_occurrence_orbit ?raw = Some orbit"
+    using rust_occurrence_orbit_accessor[of ?raw] high cast_unat orbit_bound cast_back by simp
+  have frm: "rust_occurrence_frame ?raw = Some frame"
+    using rust_occurrence_frame_accessor[of ?raw] low frame by (simp add: unat_of_nat)
+  show thesis using that[OF new_fact orb frm] .
+qed
+
 end

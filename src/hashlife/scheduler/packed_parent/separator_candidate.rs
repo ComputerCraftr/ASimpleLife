@@ -1,5 +1,6 @@
 //! Experimental replacement for the joined 16x16 path only.
-//! Not wired into the scheduler or covered by the existing donor proof.
+//! Dispatched only by an explicit experimental scheduler option.
+//! Not covered by the existing source-linked donor proof.
 //! The separate checked explicit-exterior APIs remain in the baseline donor.
 
 use crate::hashlife::kernels::scalar_h1;
