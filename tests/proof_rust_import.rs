@@ -832,3 +832,21 @@ fn seven_mask_geometry_rejects_conditional_and_qualified_inputs() {
         assert!(import::candidate_geometry::translate(&mutant).is_err());
     }
 }
+
+#[test]
+fn seven_mask_center_import_tracks_guard_and_crop() -> Result<(), String> {
+    let source = include_str!("../src/hashlife/scheduler/packed_parent/separator_candidate.rs");
+    let original = import::candidate_center::translate(source)?;
+    for (old, new) in [("ticks != 2", "ticks != 3"), ("row * 8 + 4", "row * 8 + 3")] {
+        let mutant = source.replacen(old, new, 1);
+        assert_ne!(mutant, source);
+        assert_ne!(original, import::candidate_center::translate(&mutant)?);
+    }
+    let mutant = source.replacen(
+        "children = joined_step(children);",
+        "children = joined_step(children)?;",
+        1,
+    );
+    assert!(import::candidate_center::translate(&mutant).is_err());
+    Ok(())
+}

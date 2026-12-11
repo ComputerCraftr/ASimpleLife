@@ -2,11 +2,11 @@
 
 use syn::{BinOp, Expr, Item, Lit, Pat, Stmt};
 
-fn path(expr: &Expr, name: &str) -> bool {
+pub(super) fn path(expr: &Expr, name: &str) -> bool {
     matches!(expr, Expr::Path(p) if p.attrs.is_empty() && p.qself.is_none() && p.path.is_ident(name))
 }
 
-fn condition(expr: &Expr) -> Result<String, String> {
+pub(super) fn condition(expr: &Expr) -> Result<String, String> {
     super::lower_expression(
         expr,
         |node| match node {

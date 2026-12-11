@@ -28,4 +28,13 @@ lemma rust_candidate_joined_step_length:
   "length (rust_candidate_joined_step children) = 4"
   by (simp add: rust_candidate_joined_step_def rust_candidate_wiring_def)
 
+lemma rust_candidate_crop_matches_ordered:
+  "rust_candidate_crop a b c d = rust_separator_crop a b c d"
+  by (simp only: rust_candidate_crop_def rust_separator_crop_def)
+
+lemma rust_candidate_center_rejects_unsupported:
+  assumes "ticks \<noteq> 1" "ticks \<noteq> 2"
+  shows "rust_candidate_center children ticks = None"
+  using assms by (simp add: rust_candidate_center_def)
+
 end

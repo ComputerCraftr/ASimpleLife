@@ -175,17 +175,34 @@ fn statement(stmt: &Stmt, env: &mut BTreeMap<String, (Value, bool)>) -> Result<(
 }
 
 pub fn translate(source: &str) -> Result<String, String> {
+    translate_for(source, false)
+}
+
+pub(super) fn translate_candidate(source: &str) -> Result<String, String> {
+    translate_for(source, true)
+}
+
+fn translate_for(source: &str, candidate: bool) -> Result<String, String> {
     if source.len() > 1_000_000 {
         return Err("separator source too large".into());
     }
     // Validate the surrounding module namespace and supported scalar donor.
-    super::separator::translate(source)?;
+    if candidate {
+        super::candidate_geometry::translate(source)?;
+    } else {
+        super::separator::translate(source)?;
+    }
     let file = syn::parse_file(source).map_err(|e| e.to_string())?;
     if file.attrs.iter().any(|a| !a.path().is_ident("doc")) {
         return Err("unsupported file attribute".into());
     }
+    let name = if candidate {
+        "separator_center_16_candidate"
+    } else {
+        "separator_center_16"
+    };
     let mut functions = file.items.iter().filter_map(|item| match item {
-        Item::Fn(f) if f.sig.ident == "separator_center_16" => Some(f),
+        Item::Fn(f) if f.sig.ident == name => Some(f),
         _ => None,
     });
     let function = functions.next().ok_or("crop donor missing")?;
@@ -271,7 +288,12 @@ pub fn translate(source: &str) -> Result<String, String> {
         return Err("unsupported crop return".into());
     }
     let term = word(env.get("center").ok_or("crop output missing")?.0.clone())?;
+    let name = if candidate {
+        "rust_candidate_crop"
+    } else {
+        "rust_separator_crop"
+    };
     Ok(format!(
-        "definition rust_separator_crop :: \"64 word \\<Rightarrow> 64 word \\<Rightarrow> 64 word \\<Rightarrow> 64 word \\<Rightarrow> 64 word\" where\n  \"rust_separator_crop c0 c1 c2 c3 = {term}\"\n"
+        "definition {name} :: \"64 word \\<Rightarrow> 64 word \\<Rightarrow> 64 word \\<Rightarrow> 64 word \\<Rightarrow> 64 word\" where\n  \"{name} c0 c1 c2 c3 = {term}\"\n"
     ))
 }
