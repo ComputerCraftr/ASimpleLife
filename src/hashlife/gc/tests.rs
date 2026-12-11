@@ -43,12 +43,14 @@ fn mark_cursor_resumes_through_clear_roots_and_nodes() {
         root: 0,
         next_node: engine.node_count(),
         live: 0,
+        #[cfg(feature = "resumable-gc")]
+        highest_live: 0,
         work: PrimitiveWorkV1::default(),
         #[cfg(feature = "resumable-gc")]
         walk: root_walk::RootWalk::default(),
     };
     let mut slices = 0;
-    while !engine.mark_live_nodes_slice(&mut cursor, 5) {
+    while !engine.mark_live_nodes_slice(&mut cursor, 6) {
         slices += 1;
         assert!(slices < 1000, "marking failed to make progress");
     }
@@ -80,7 +82,7 @@ fn mark_session_yields_and_cancellation_restarts_from_current_roots() {
     engine.record_retained_root(old_root);
     {
         let mut session = engine.begin_mark_session();
-        assert_eq!(session.poll(5), None);
+        assert_eq!(session.poll(6), None);
         // Cancellation releases the exclusive borrow without publishing marks.
     }
     engine.record_retained_root(new_root);
@@ -92,13 +94,13 @@ fn mark_session_yields_and_cancellation_restarts_from_current_roots() {
     let mut polls = 0;
     let actual = loop {
         polls += 1;
-        if let Some(live) = session.poll(5) {
+        if let Some(live) = session.poll(6) {
             break live;
         }
         assert!(polls < 1000);
     };
     assert!(polls > 1);
-    assert_eq!(session.poll(5), Some(actual));
+    assert_eq!(session.poll(6), Some(actual));
     drop(session);
     assert_eq!(actual, expected);
     assert_eq!(

@@ -131,9 +131,22 @@ The `resumable-gc` feature polls one bounded marking slice at a committed
 session boundary. A completed mark can filter weak cache references before
 dead slots become reusable. Reused slots keep children earlier than parents
 and change their generation so an old checkpoint identity cannot match a
-different state. Full compaction and slot publication are synchronous.
+different state. The opt-in dead-tail API can release complete trailing arena
+segments while keeping live nodes at their original addresses. Its owned
+continuation holds the session exclusively between polls and returns it on
+completion or cancellation. Full compaction and slot publication are
+synchronous. Ordinary advancement and the TUI use those existing paths.
 [Collector implementation](../src/hashlife/gc.rs) ·
-[Session and checkpoint checks](../src/hashlife/session/collection.rs)
+[Tail continuation and checks](../src/hashlife/session/collection/tail.rs)
+
+In a paired Apple Silicon diagnostic at `a5a9f4d`, both arms started with
+25,305,836 bytes owned under a 32 MiB cap. The continuation released 24 arena
+segments, recovering 5,320,704 bytes and preserving the exact board and
+snapshot. Median total collection time was 545 μs for the continuation and
+358 μs for synchronous compaction. The median longest continuation poll was
+5.3 μs. This test measures one collection boundary after load, including the
+marking pass. Raw process and memory receipts are under
+`target/future-measurements/gc-dead-tail-a5a9f4d/`.
 
 The Apple Silicon `c315da8` diagnostic completed seven matching pairs in
 one case that reached 24 MiB of a 32 MiB cap. The paired timing ratio was

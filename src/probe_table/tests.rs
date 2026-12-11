@@ -76,6 +76,74 @@ fn reclamation_retain_crosses_slice_boundaries() {
     }
 }
 
+#[cfg(feature = "resumable-gc")]
+#[test]
+fn optional_and_mandatory_retention_charge_their_predicates() {
+    let mut optional = ProbeTable::with_capacity(ProbeMode::Mutable, 32);
+    let mut mandatory = ProbeTable::with_capacity(ProbeMode::Mutable, 32);
+    for key in 0_u64..32 {
+        optional
+            .try_insert(key, key)
+            .or_invariant("optional insert");
+        mandatory
+            .try_insert(key, key)
+            .or_invariant("mandatory insert");
+    }
+    let mut optional_cursor = 0;
+    let mut mandatory_cursor = 0;
+    let mut optional_budget = 64;
+    let mut mandatory_budget = 64;
+    let mut revision = None;
+    let (done, _, _) =
+        optional.discard_gc_slice(&mut optional_cursor, &mut optional_budget, &mut revision);
+    assert!(!done);
+    let mut receipt = super::ProbeWorkReceipt::default();
+    assert!(!mandatory.retain_for_gc_bounded(
+        &mut mandatory_cursor,
+        &mut mandatory_budget,
+        &mut receipt,
+        |_, _| true
+    ));
+    assert_eq!((optional_cursor, optional_budget), (4, 0));
+    assert_eq!((mandatory_cursor, mandatory_budget), (2, 0));
+}
+
+#[cfg(feature = "resumable-gc")]
+#[test]
+fn bounded_retention_preserves_collision_chains_between_polls() {
+    let mut table = ProbeTable::with_capacity(ProbeMode::Mutable, 96);
+    for key in 0_u64..96 {
+        table
+            .try_insert_with_fingerprint(key, 0, key + 1)
+            .or_invariant("fixture fits");
+    }
+    let mut cursor = 0;
+    let mut receipt = super::ProbeWorkReceipt::default();
+    let mut polls = 0;
+    loop {
+        let mut budget = 64;
+        let done = table.retain_for_gc_bounded(&mut cursor, &mut budget, &mut receipt, |key, _| {
+            key % 2 == 0
+        });
+        assert!(budget <= 64);
+        for key in (0_u64..96).step_by(2) {
+            assert_eq!(table.get_with_fingerprint(&key, 0), Some(key + 1));
+        }
+        polls += 1;
+        if done {
+            break;
+        }
+        assert!(polls < 1000);
+    }
+    assert!(polls > 1);
+    for key in 0_u64..96 {
+        assert_eq!(
+            table.get_with_fingerprint(&key, 0),
+            (key % 2 == 0).then_some(key + 1)
+        );
+    }
+}
+
 #[test]
 fn empty_table_reserves_on_first_insert() {
     const EMPTY: ProbeTable<u64, u64> = ProbeTable::empty(ProbeMode::Scratch);

@@ -47,6 +47,8 @@ struct MarkCursor {
     root: usize,
     next_node: usize,
     live: usize,
+    #[cfg(feature = "resumable-gc")]
+    highest_live: usize,
     work: PrimitiveWorkV1,
     #[cfg(feature = "resumable-gc")]
     walk: root_walk::RootWalk,
@@ -499,6 +501,8 @@ impl HashLifeEngine {
             root: 0,
             next_node: self.node_count(),
             live: 0,
+            #[cfg(feature = "resumable-gc")]
+            highest_live: 0,
             work: PrimitiveWorkV1 {
                 word_store_64: self.node_columns.capacity().div_ceil(64) as u128,
                 ..PrimitiveWorkV1::default()
@@ -551,42 +555,6 @@ impl HashLifeEngine {
         }
     }
 
-    /// Advance marking only at a quiescent boundary. Node records are immutable
-    /// between compactions; arena size, epoch and published roots therefore
-    /// identify the graph being marked. A changed graph restarts the pass.
-    #[cfg(feature = "resumable-gc")]
-    pub(super) fn poll_incremental_mark(&mut self) -> Option<usize> {
-        if !self.at_gc_safepoint() || self.retained_roots.len() > 1 {
-            if let Some(pending) = self.last_collection.pending_mark.take() {
-                self.record_reclamation_work(pending.cursor.work);
-            }
-            return None;
-        }
-        let snapshot = self.mark_snapshot();
-        let mut pending = match self.last_collection.pending_mark.take() {
-            Some(pending) if pending.snapshot == snapshot => pending,
-            stale => {
-                if let Some(stale) = stale {
-                    self.record_reclamation_work(stale.cursor.work);
-                }
-                PendingMark {
-                    snapshot,
-                    cursor: self.new_mark_cursor(),
-                    complete: false,
-                }
-            }
-        };
-        if !pending.complete {
-            let started = std::time::Instant::now();
-            pending.complete = self.mark_live_nodes_slice(&mut pending.cursor, GC_SLICE_UNITS);
-            self.stats.gc.record_slice_elapsed(started);
-            self.record_reclamation_work(std::mem::take(&mut pending.cursor.work));
-        }
-        let result = pending.complete.then_some(pending.cursor.live);
-        self.last_collection.pending_mark = Some(pending);
-        result
-    }
-
     fn mark_live_nodes_slice(&mut self, cursor: &mut MarkCursor, budget: usize) -> bool {
         #[cfg(feature = "resumable-gc")]
         if !cursor.walk.fallback {
@@ -626,15 +594,21 @@ impl HashLifeEngine {
             self.record_gc_engine_slice(limit, budget);
             return false;
         }
-        while cursor.next_node > 0 && budget >= 5 {
+        let node_units = if cfg!(feature = "resumable-gc") { 6 } else { 5 };
+        while cursor.next_node > 0 && budget >= node_units {
             cursor.next_node -= 1;
             let index = cursor.next_node;
-            budget -= 5;
+            budget -= node_units;
             if !self.node_columns.is_marked(index) {
                 cursor.work.logical_compare += 1;
                 continue;
             }
             cursor.live += 1;
+            #[cfg(feature = "resumable-gc")]
+            {
+                cursor.highest_live = cursor.highest_live.max(index);
+                cursor.work.logical_compare += 1;
+            }
             cursor.work.logical_compare += 1;
             cursor.work.logical_boolean += 1;
             cursor.work.word_load_64 += 1;

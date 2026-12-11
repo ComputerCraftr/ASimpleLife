@@ -33,6 +33,72 @@ impl HashLifeEngine {
         }
     }
 
+    /// Advance marking only at a quiescent boundary. Node records are immutable
+    /// between compactions; arena size, epoch and published roots therefore
+    /// identify the graph being marked. A changed graph restarts the pass.
+    #[cfg(feature = "resumable-gc")]
+    pub(in crate::hashlife) fn poll_incremental_mark(&mut self) -> Option<usize> {
+        if !self.at_gc_safepoint() || self.retained_roots.len() > 1 {
+            if let Some(pending) = self.last_collection.pending_mark.take() {
+                self.record_reclamation_work(pending.cursor.work);
+            }
+            return None;
+        }
+        let snapshot = self.mark_snapshot();
+        let mut pending = match self.last_collection.pending_mark.take() {
+            Some(pending) if pending.snapshot == snapshot => pending,
+            stale => {
+                if let Some(stale) = stale {
+                    self.record_reclamation_work(stale.cursor.work);
+                }
+                PendingMark {
+                    snapshot,
+                    cursor: self.new_mark_cursor(),
+                    complete: false,
+                }
+            }
+        };
+        if !pending.complete {
+            let started = std::time::Instant::now();
+            pending.complete = self.mark_live_nodes_slice(&mut pending.cursor, GC_SLICE_UNITS);
+            self.stats.gc.record_slice_elapsed(started);
+            self.record_reclamation_work(std::mem::take(&mut pending.cursor.work));
+        }
+        let result = pending.complete.then_some(pending.cursor.live);
+        self.last_collection.pending_mark = Some(pending);
+        result
+    }
+
+    /// Count complete trailing segments with no marked nodes. This is only a
+    /// candidate until all weak indexes have been filtered under ownership.
+    #[cfg(feature = "resumable-gc")]
+    pub(in crate::hashlife) fn poll_incremental_dead_tail(&mut self) -> Option<usize> {
+        self.poll_incremental_mark()?;
+        let pending = self.last_collection.pending_mark.as_ref()?;
+        let keep = pending.cursor.highest_live / crate::hashlife::arena::NODE_SEGMENT_LEN + 1;
+        let used = self
+            .node_count()
+            .div_ceil(crate::hashlife::arena::NODE_SEGMENT_LEN);
+        Some(used.saturating_sub(keep))
+    }
+
+    #[cfg(feature = "resumable-gc")]
+    pub(in crate::hashlife) fn completed_dead_tail_cutoff(&self) -> Option<usize> {
+        if !self.at_gc_safepoint()
+            || self.retained_roots.len() > 1
+            || self.node_columns.has_free_slots()
+        {
+            return None;
+        }
+        let pending = self.last_collection.pending_mark.as_ref()?;
+        if !pending.complete || pending.snapshot != self.mark_snapshot() {
+            return None;
+        }
+        let cutoff = (pending.cursor.highest_live / crate::hashlife::arena::NODE_SEGMENT_LEN + 1)
+            .checked_mul(crate::hashlife::arena::NODE_SEGMENT_LEN)?;
+        (cutoff < self.node_count()).then_some(cutoff)
+    }
+
     pub(super) fn publish_reusable_slots(&mut self) {
         let slices = clear_reclamation_table(&mut self.active_jump_results);
         self.stats.gc.record_cache_slices(slices);
@@ -63,6 +129,8 @@ impl HashLifeEngine {
         }
         self.node_columns.mark(node);
         cursor.live += 1;
+        cursor.highest_live = cursor.highest_live.max(node.index());
+        cursor.work.logical_compare += 1;
         cursor.work.logical_compare += 1;
         cursor.work.logical_boolean += 1;
         cursor.work.word_load_64 += 1;
@@ -95,8 +163,8 @@ impl HashLifeEngine {
         let empty_count = self.empty_by_level.len();
         let retained_end = empty_count + self.retained_roots.len();
         let root_count = retained_end + 2;
-        while budget >= 5 && !cursor.walk.fallback {
-            budget -= 5;
+        while budget >= 6 && !cursor.walk.fallback {
+            budget -= 6;
             cursor.work.logical_compare += 2;
             if cursor.walk.depth != 0 {
                 let index = cursor.walk.depth - 1;
@@ -156,7 +224,7 @@ mod tests {
         cursor.walk.depth = cursor.walk.stack.len();
         engine.root_walk_add(&mut cursor, root);
         assert!(cursor.walk.fallback);
-        while !engine.mark_live_nodes_slice(&mut cursor, 5) {}
+        while !engine.mark_live_nodes_slice(&mut cursor, 6) {}
         assert!(engine.node_columns.is_marked(root.index()));
         let expected = engine.mark_live_nodes();
         assert_eq!(cursor.live, expected);

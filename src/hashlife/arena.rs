@@ -299,6 +299,17 @@ impl NodeColumns {
         self.slot_revision
     }
 
+    #[cfg(feature = "resumable-gc")]
+    pub(super) fn has_free_slots(&self) -> bool {
+        self.free_slots != 0
+    }
+
+    #[cfg(all(test, feature = "resumable-gc"))]
+    pub(super) fn quadrant_column_address(&self, node: NodeId) -> *const NodeId {
+        let (segment, row) = self.location(node.index());
+        &segment.nws[row]
+    }
+
     /// Publish dead slots only after all weak indexes have been filtered.
     #[cfg(feature = "resumable-gc")]
     pub(super) fn publish_free_slots_slice(
