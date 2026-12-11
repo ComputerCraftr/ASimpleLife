@@ -12,6 +12,12 @@ synchronous evolution, and separator geometry. The direct proof session
 links these specifications to typed HOL definitions generated from the scalar
 Rust donors.
 
+The acceptance build also proves the scalar crop's D4 transport and the H2
+empty guard. Rust tests separately exercise the dispatcher and SIMD kernels.
+The authoritative spatial IDs, guarded deep memo, and scheduler reclamation
+and cancellation epochs have separate runtime verification obligations.
+[Production and experimental status](../../docs/future-recurrence.md)
+
 Run the full source-linked build from the repository root.
 
 ```sh

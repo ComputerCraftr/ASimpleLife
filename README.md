@@ -129,11 +129,12 @@ of extracting the whole universe. Manual mode does not recenter each generation.
 
 ## HashLife And Persistence
 
-HashLife retains a memoized DAG for large jumps, with exact D4 structural
-canonicalization, orientation/automorphism caching, and epoch-aware handles.
-Storage IDs and fingerprints are not structural ordering keys. Scalar fallbacks
-remain authoritative where an exact SIMD decision is unavailable; native and
-scalar work counters are reported separately.
+HashLife saves work by storing repeated parts of the board once and reusing
+completed advances. The default Interface8 future cache can reuse a result in a
+different orientation. The `authoritative-d4` feature adds shared spatial IDs
+for rotations and reflections and carries an orientation for each occurrence.
+Native and scalar paths have separate work counters.
+[HashLife defaults and qualification](docs/future-recurrence.md)
 
 The engine includes allocation accounting, pressure-driven GC, and fallible
 session advancement. Successful segments commit exact progress; resource or
@@ -148,7 +149,15 @@ The application accepts Conway RLE and XRLE as well as two native versioned text
 - `# hashlife-snapshot v1` stores generation, origin, root, and topological DAG
   records without expanding the complete state into cells.
 
-RLE imports preserve XRLE `#CXRLE Pos` and `Gen`. Only Conway B3/S23 (or `23/3`) is accepted; files are limited to 16 MiB and eight million live cells, and the first line to 256 bytes. Oversized or unsupported patterns fail before replacing the current session. Export the prepared state with `--export-rle output.rle`; in the TUI, save to a `.rle` filename for XRLE, or use another extension for the native snapshot. Empty exports use a 1×1 empty bounding box. Full-grid export is subject to extraction limits. Macrocell, Life 1.06 and plaintext are not supported.
+Use `--load` or the TUI's open command for RLE, XRLE, and the native formats.
+XRLE preserves its `#CXRLE Pos` and `Gen` fields. RLE support covers Conway
+B3/S23 and its `23/3` spelling, up to 16 MiB and 8,388,608 live cells. The first
+line is limited to 256 bytes. Invalid files leave the current session in place.
+
+Use `--export-rle output.rle` or save to a `.rle` filename in the TUI for XRLE.
+Other TUI saves use the native text snapshot. Full-grid XRLE export has
+extraction limits and writes an empty state as a 1×1 empty box. Macrocell,
+Life 1.06, and plaintext are outside the supported formats.
 
 TUI saves capture committed state, write to temporary storage in the destination
 directory, and rename the completed snapshot into place. Opening a file uses the
