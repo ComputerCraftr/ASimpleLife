@@ -734,9 +734,16 @@ fn hashlife_d4_semantic_winner_ignores_opposing_intern_order() {
 
     let stats = engine.runtime_stats();
     let native_d4_available = stats.simd.kernel.native_d4_prefix_compare_lanes != 0;
+    // Framed occurrences with nonidentity labels need both the orbit and
+    // frame planes to run through the native candidate kernel.
+    let planes = if cfg!(feature = "authoritative-d4") {
+        2
+    } else {
+        1
+    };
     assert_eq!(
         stats.simd.kernel.native_d4_candidate_lanes,
-        if native_d4_available { 8 } else { 0 },
+        if native_d4_available { 8 * planes } else { 0 },
         "only an ISA candidate-construction kernel may claim native D4 candidate lanes: {stats:?}"
     );
     assert!(
