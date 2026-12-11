@@ -7,6 +7,8 @@ use super::{NodeId, port_transport};
 
 #[cfg(any(test, feature = "experimental-future"))]
 pub(in crate::hashlife) mod faq_ai;
+pub(in crate::hashlife) mod monge;
+pub(in crate::hashlife) mod monge_four_tick;
 
 const SIDE: usize = 32;
 const CELLS: usize = SIDE * SIDE;

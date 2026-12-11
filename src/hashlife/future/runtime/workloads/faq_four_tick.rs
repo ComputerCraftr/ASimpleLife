@@ -98,7 +98,10 @@ fn literal(words: [u64; 4], demand: Demand) -> Option<Response> {
     Some(output)
 }
 
-fn sample_chart(session: &HashLifeSession, origin: (i64, i64)) -> Result<[u64; 4], String> {
+pub(super) fn sample_chart(
+    session: &HashLifeSession,
+    origin: (i64, i64),
+) -> Result<[u64; 4], String> {
     let mut words = [0_u64; 4];
     for y in 0..16_usize {
         for x in 0..16_usize {

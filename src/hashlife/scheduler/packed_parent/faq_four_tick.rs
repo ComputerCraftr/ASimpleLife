@@ -71,22 +71,31 @@ fn trace(coefficients: [u8; 2]) -> u8 {
     0
 }
 
-/// `read` observes physical chart coordinates from one immutable owner. The
-/// guard and total factor budget are checked before any source read.
-pub(in crate::hashlife) fn solve<F: FnMut(u8, u8) -> bool>(
+fn valid_chart(demand: Demand) -> bool {
+    demand.seam == [0, 1, 2, 3, 4, 5]
+        && point(demand.frame, (6, 7)) == Some(demand.marks[0])
+        && point(demand.frame, (8, 7)) == Some(demand.marks[1])
+}
+
+/// Source observations stay in packed assignment lanes. The optional
+/// latent replaces one physical source read before the Life factors run.
+pub(super) struct Observations {
+    pub(super) values: [[u64; 2]; 2],
+    pub(super) source_reads: usize,
+    pub(super) factors: usize,
+    pub(super) work_bound: usize,
+}
+
+pub(super) fn observe<F: FnMut(u8, u8) -> bool>(
     demand: Demand,
     budget: usize,
+    port_masks: [u64; 6],
+    latent: Option<((u8, u8), u64)>,
     mut read: F,
-) -> Option<Response> {
+) -> Option<Observations> {
     const MARKS: [(u8, u8); 2] = [(6, 7), (8, 7)];
     const PORTS: [(u8, u8); 6] = [(5, 4), (9, 4), (5, 7), (9, 7), (5, 10), (9, 10)];
-    if demand.seam != [0, 1, 2, 3, 4, 5]
-        || demand.marks
-            != [
-                point(demand.frame, MARKS[0])?,
-                point(demand.frame, MARKS[1])?,
-            ]
-    {
+    if !valid_chart(demand) {
         return None;
     }
     let mut required = [[false; 256]; 5];
@@ -112,6 +121,15 @@ pub(in crate::hashlife) fn solve<F: FnMut(u8, u8) -> bool>(
     if source_reads.checked_sub(PORTS.len())? != FIXED_SOURCE_READS {
         return None;
     }
+    if let Some((position, _)) = latent
+        && (position.0 >= 16
+            || position.1 >= 16
+            || !required[0][usize::from(position.1) * 16 + usize::from(position.0)]
+            || PORTS.contains(&position))
+    {
+        return None;
+    }
+    let fixed_reads = FIXED_SOURCE_READS.checked_sub(usize::from(latent.is_some()))?;
     let factors: usize = required[1..]
         .iter()
         .map(|row| row.iter().filter(|&&v| v).count())
@@ -132,9 +150,9 @@ pub(in crate::hashlife) fn solve<F: FnMut(u8, u8) -> bool>(
         let x = u8::try_from(i % 16).ok()?;
         let y = u8::try_from(i / 16).ok()?;
         if let Some(port) = PORTS.iter().position(|p| *p == (x, y)) {
-            current[i] = (0_u8..64).fold(0_u64, |m, assignment| {
-                m | (u64::from(assignment & (1 << port) != 0) << assignment)
-            });
+            current[i] = port_masks[port];
+        } else if let Some((_, mask)) = latent.filter(|(position, _)| *position == (x, y)) {
+            current[i] = mask;
         } else {
             let (px, py) = point(demand.frame, (x, y))?;
             current[i] = if read(px, py) { u64::MAX } else { 0 };
@@ -168,11 +186,40 @@ pub(in crate::hashlife) fn solve<F: FnMut(u8, u8) -> bool>(
         }
         current = next;
     }
+    Some(Observations {
+        values: observations,
+        source_reads: fixed_reads,
+        factors,
+        work_bound: work,
+    })
+}
+
+/// `read` observes physical chart coordinates from one immutable owner. The
+/// guard and total factor budget are checked before any source read.
+pub(in crate::hashlife) fn solve<F: FnMut(u8, u8) -> bool>(
+    demand: Demand,
+    budget: usize,
+    read: F,
+) -> Option<Response> {
+    if !valid_chart(demand) {
+        return None;
+    }
+    let port_masks = std::array::from_fn(|port| {
+        (0_u8..64).fold(0_u64, |mask, assignment| {
+            mask | (u64::from(assignment & (1 << port) != 0) << assignment)
+        })
+    });
+    let Observations {
+        values: observations,
+        source_reads,
+        factors,
+        work_bound: work,
+    } = observe(demand, budget, port_masks, None, read)?;
     let mut out = Response {
         forward: [255; 64],
         reverse: [255; 64],
         coefficients: [[0; 2]; 64],
-        source_reads: FIXED_SOURCE_READS,
+        source_reads,
         factors,
         work_bound: work,
         cache_hit: false,

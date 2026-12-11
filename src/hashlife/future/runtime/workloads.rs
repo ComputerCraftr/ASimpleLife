@@ -8,6 +8,8 @@ use std::hash::{BuildHasher, Hasher};
 mod d4_joint;
 mod faq_four_tick;
 mod faq_marked_seam;
+mod monge_four_tick;
+mod monge_marked_seam;
 mod oracle;
 mod through_first_hit;
 
@@ -173,7 +175,9 @@ fn d4_inline_upper(workload: &WorkloadV1) -> Option<usize> {
         WorkloadV1::D4Session { .. } | WorkloadV1::SeededSoup { .. } => {
             Some(std::mem::size_of::<HashLifeSession>())
         }
-        WorkloadV1::FaqFourTick { .. } => Some(std::mem::size_of::<HashLifeSession>()),
+        WorkloadV1::FaqFourTick { .. }
+        | WorkloadV1::MongeMarkedSeam { .. }
+        | WorkloadV1::MongeFourTick { .. } => Some(std::mem::size_of::<HashLifeSession>()),
         _ => None,
     }
 }
@@ -371,6 +375,66 @@ fn measure_case(
                     live_range: *live_range,
                 };
             faq_marked_seam::measure(request, *words, demand, checkpoint)
+        }
+        WorkloadV1::MongeMarkedSeam {
+            words,
+            frame,
+            seam,
+            marks,
+            weights,
+            repetitions,
+            background_side,
+            prelude_generations,
+        } => {
+            let demand =
+                crate::hashlife::scheduler::packed_parent::deep_constraint::faq_ai::Demand {
+                    frame: *frame,
+                    seam: *seam,
+                    marks: *marks,
+                    weights: *weights,
+                    live_range: [0, 6],
+                };
+            monge_marked_seam::measure(
+                request,
+                *words,
+                demand,
+                *repetitions,
+                (*background_side, *prelude_generations),
+                checkpoint,
+            )
+        }
+        WorkloadV1::MongeFourTick {
+            words,
+            frame,
+            seam,
+            marks,
+            weights,
+            rows,
+            columns,
+            work_budget,
+            carry_sector,
+            repetitions,
+            background_side,
+            prelude_generations,
+        } => {
+            let chart = crate::hashlife::scheduler::packed_parent::faq_four_tick::Demand {
+                frame: *frame,
+                seam: *seam,
+                marks: *marks,
+                weights: *weights,
+            };
+            let demand = crate::hashlife::scheduler::packed_parent::deep_constraint::monge_four_tick::CostDemand {
+                chart, rows: *rows, columns: *columns, carry_sector: *carry_sector,
+            };
+            monge_four_tick::measure(
+                request,
+                *words,
+                demand,
+                *work_budget,
+                *repetitions,
+                (*background_side, *prelude_generations),
+                checkpoint,
+            )
         }
         WorkloadV1::ThroughFirstHit {
             words,

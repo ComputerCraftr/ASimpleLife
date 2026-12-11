@@ -143,6 +143,40 @@ gates. Public controls check that cold misses use native base lanes while a
 resident lookup skips tile acquisition. [Portable campaign](../benchmarks/hashlife_packed_tile_128_v2.json) ·
 [Packed acquisition and tests](../src/hashlife/node/packed_leaf.rs)
 
+## Guarded minimum over a Life seam
+
+The experimental minimum demand finds the lowest weighted cost at two Life
+receivers and retains every inlet assignment that attains it. It checks the
+current source and ordered seam before using the accelerated path. Requests
+outside the certified chart use an exact local evaluation.
+
+The one-tick chart varies ports 0 and 5 along its row axis and ports 1 and 2
+along its column axis. Ports 3 and 4 are fixed dead for this demand. Each
+axis uses binary order. Two receiver factors represent the 16 assignments
+without building a child response table. The engine reads six fixed source
+cells, verifies every adjacent ordered cost minor, and uses monotone row
+minima only when all nine inequalities pass. The output includes the exact
+cost and a 16-bit mask of every tied physical inlet assignment.
+
+This cost-only demand is an opt-in `experimental-future` measurement request.
+It has no bearing on ordinary advancement, full response counts, or
+chronological first-hit witnesses. An independent local Life oracle checks
+the measured result. The existing four-tick continuation owns its separate
+ordered observation and first-hit contracts.
+The four-tick sector carries both values of one latent cell across 32 projected
+seam assignments. The requested row and column orders are checked as
+permutations. The engine checks all nine adjacent Monge minors before its
+monotone minima search. Receiver bit factors at ticks two and four preserve
+both latent completions, and a two-bit mask records each physical assignment's
+minimizing latent value or tie. Natural order for the saved carry fixture fails
+the check and uses the exact evaluator.
+
+A separate two-port sector fixes inlets 0 and 5 live and 1 and 4 dead. Inlets
+2 and 3 vary, and the source supplies the carry at (6,8). The exact tick-four
+cost minor guards the 2×2 contraction. The path records all minimizing input
+pairs and the tick-two and tick-four receiver factors. Neither cost-only sector
+authorizes a chronological first-hit shortcut.
+
 ## Historical exact-join qualification
 
 The ordered separator and packed parent join became defaults after they

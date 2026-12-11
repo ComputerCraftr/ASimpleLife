@@ -37,8 +37,21 @@ pub(in crate::hashlife) fn point(frame: u8, (mut x, mut y): (u8, u8)) -> Option<
 /// inlet cells are variables, so their present values are deliberately unused.
 pub(in crate::hashlife) fn bind<F: FnMut(u8, u8) -> bool>(
     demand: Demand,
-    mut read: F,
+    read: F,
 ) -> Option<Readout> {
+    let seam = source_binding(demand, read)?;
+    degree_two(
+        seam,
+        demand.live_range[0],
+        demand.live_range[1],
+        demand.weights,
+    )
+}
+
+pub(super) fn source_binding<F: FnMut(u8, u8) -> bool>(
+    demand: Demand,
+    mut read: F,
+) -> Option<MarkedSeam> {
     const MARKS: [(u8, u8); 2] = [(7, 7), (8, 7)];
     const INLETS: [(u8, u8); 6] = [(6, 6), (7, 6), (7, 8), (8, 6), (8, 8), (9, 7)];
     const FIXED: [(u8, u8); 6] = [(9, 6), (6, 7), (7, 7), (8, 7), (6, 8), (9, 8)];
@@ -81,12 +94,7 @@ pub(in crate::hashlife) fn bind<F: FnMut(u8, u8) -> bool>(
             .or_invariant("six fixed cells")
         }),
     };
-    degree_two(
-        seam,
-        demand.live_range[0],
-        demand.live_range[1],
-        demand.weights,
-    )
+    Some(seam)
 }
 
 /// One receiver flag per physical inlet. The third coordinate of each bag

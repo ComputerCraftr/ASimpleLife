@@ -577,6 +577,8 @@ fn valid_workload(workload: &WorkloadV1) -> bool {
         | WorkloadV1::D4Session { .. }
         | WorkloadV1::ThroughFirstHit { .. }
         | WorkloadV1::FaqMarkedSeam { .. }
+        | WorkloadV1::MongeMarkedSeam { .. }
+        | WorkloadV1::MongeFourTick { .. }
         | WorkloadV1::FaqFourTick { .. } => false,
         WorkloadV1::TileFamily {
             base,

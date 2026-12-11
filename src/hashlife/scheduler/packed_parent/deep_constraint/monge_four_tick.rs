@@ -1,0 +1,295 @@
+//! Four-tick Life seam minima with one latent initial cell.
+use super::super::faq_four_tick::{self, Demand};
+
+#[derive(Clone, Copy)]
+pub(in crate::hashlife) struct CostDemand {
+    pub(in crate::hashlife) chart: Demand,
+    pub(in crate::hashlife) rows: [u8; 4],
+    pub(in crate::hashlife) columns: [u8; 4],
+    pub(in crate::hashlife) carry_sector: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::hashlife) struct CostResult {
+    pub(in crate::hashlife) min_cost: u16,
+    /// Two latent winner bits per natural physical row/column assignment.
+    pub(in crate::hashlife) witnesses: u32,
+    /// Tick-two and tick-four receiver outputs for both latent completions.
+    pub(in crate::hashlife) factors: [[u64; 2]; 2],
+    pub(in crate::hashlife) row_minima: [u8; 4],
+    pub(in crate::hashlife) probes: usize,
+    pub(in crate::hashlife) source_reads: usize,
+    pub(in crate::hashlife) life_factors: usize,
+    pub(in crate::hashlife) work_bound: usize,
+    pub(in crate::hashlife) carry_minors: Option<[i16; 2]>,
+}
+
+fn valid_order(order: [u8; 4]) -> bool {
+    let mut used = 0_u8;
+    for item in order {
+        if item >= 4 || used & (1 << item) != 0 {
+            return false;
+        }
+        used |= 1 << item;
+    }
+    true
+}
+
+fn lane(row: usize, column: usize, latent: usize) -> usize {
+    (row * 4 + column) * 2 + latent
+}
+
+pub(super) fn completion_cost(factors: [u64; 2], weights: [u8; 2], index: usize) -> u16 {
+    u16::from((factors[0] >> index) & 1 != 0) * u16::from(weights[0])
+        + u16::from((factors[1] >> index) & 1 != 0) * u16::from(weights[1])
+}
+
+pub(in crate::hashlife) fn solve<F: FnMut(u8, u8) -> bool>(
+    demand: CostDemand,
+    budget: usize,
+    read: F,
+) -> Option<CostResult> {
+    if !valid_order(demand.rows) || !valid_order(demand.columns) {
+        return None;
+    }
+    if demand.carry_sector {
+        if demand.rows != [0, 1, 2, 3] || demand.columns != [0, 1, 2, 3] {
+            return None;
+        }
+        let ports = [u64::MAX, 0, 0b1100, 0b1010, 0, u64::MAX];
+        let observation = faq_four_tick::observe(demand.chart, budget, ports, None, read)?;
+        let values = observation.values.map(|row| row.map(|mask| mask & 0xf));
+        let mut result = summarize_carry(demand, values, true)?;
+        result.source_reads = observation.source_reads;
+        result.life_factors = observation.factors;
+        result.work_bound = observation.work_bound;
+        return Some(result);
+    }
+    let mut ports = [0_u64; 6];
+    let mut latent = 0_u64;
+    for assignment in 0..32 {
+        let row = assignment / 8;
+        let column = (assignment / 2) % 4;
+        let values = [row & 1, column & 1, row & 2, column & 2, 0, 0];
+        for (mask, value) in ports.iter_mut().zip(values) {
+            if value != 0 {
+                *mask |= 1 << assignment;
+            }
+        }
+        if assignment & 1 != 0 {
+            latent |= 1 << assignment;
+        }
+    }
+    let observation =
+        faq_four_tick::observe(demand.chart, budget, ports, Some(((6, 6), latent)), read)?;
+    let values = observation
+        .values
+        .map(|row| row.map(|mask| mask & u64::from(u32::MAX)));
+    let mut result = summarize(demand, values, true)?;
+    result.source_reads = observation.source_reads;
+    result.life_factors = observation.factors;
+    result.work_bound = observation.work_bound;
+    Some(result)
+}
+
+pub(in crate::hashlife) fn exact_result(
+    demand: CostDemand,
+    factors: [[u64; 2]; 2],
+) -> Option<CostResult> {
+    if demand.carry_sector {
+        summarize_carry(demand, factors, false)
+    } else {
+        summarize(demand, factors, false)
+    }
+}
+
+fn summarize_carry(
+    demand: CostDemand,
+    factors: [[u64; 2]; 2],
+    require_monge: bool,
+) -> Option<CostResult> {
+    if demand.rows != [0, 1, 2, 3] || demand.columns != [0, 1, 2, 3] {
+        return None;
+    }
+    let weights = demand.chart.weights;
+    let minor = |time: usize| {
+        let cost = |i| i16::try_from(completion_cost(factors[time], weights, i)).ok();
+        Some(cost(0)? + cost(3)? - cost(1)? - cost(2)?)
+    };
+    let minors = [minor(0)?, minor(1)?];
+    if require_monge && minors[1] > 0 {
+        return None;
+    }
+    let costs = std::array::from_fn::<_, 4, _>(|i| completion_cost(factors[1], weights, i));
+    let minimum = *costs.iter().min()?;
+    let witnesses = costs
+        .into_iter()
+        .enumerate()
+        .fold(0_u32, |mask, (index, cost)| {
+            mask | (u32::from(cost == minimum) << index)
+        });
+    Some(CostResult {
+        min_cost: minimum,
+        witnesses,
+        factors,
+        row_minima: [0; 4],
+        probes: 4,
+        source_reads: 0,
+        life_factors: 0,
+        work_bound: 0,
+        carry_minors: Some(minors),
+    })
+}
+
+fn summarize(
+    demand: CostDemand,
+    factors: [[u64; 2]; 2],
+    require_monge: bool,
+) -> Option<CostResult> {
+    if !valid_order(demand.rows) || !valid_order(demand.columns) {
+        return None;
+    }
+    let output = factors[1];
+    let weights = demand.chart.weights;
+    let cell = |row: usize, col: usize| {
+        let a = usize::from(demand.rows[row]);
+        let b = usize::from(demand.columns[col]);
+        completion_cost(output, weights, lane(a, b, 0)).min(completion_cost(
+            output,
+            weights,
+            lane(a, b, 1),
+        ))
+    };
+    let mut rows = [0_u8; 4];
+    let mut probes = 0;
+    if require_monge {
+        if !super::monge::certify(&cell) {
+            return None;
+        }
+        super::monge::row_minima(&cell, 0..4, 0..=3, &mut rows, &mut probes);
+    } else {
+        for (row, winner) in rows.iter_mut().enumerate() {
+            let mut minimum = u16::MAX;
+            for col in 0..4 {
+                let value = cell(row, col);
+                probes += 1;
+                if value < minimum {
+                    minimum = value;
+                    *winner = u8::try_from(col).ok()?;
+                }
+            }
+        }
+    }
+    let minimum = rows
+        .into_iter()
+        .enumerate()
+        .map(|(row, col)| cell(row, usize::from(col)))
+        .min()?;
+    let mut witnesses = 0_u32;
+    for a in 0..4 {
+        for b in 0..4 {
+            let first = completion_cost(output, weights, lane(a, b, 0));
+            let second = completion_cost(output, weights, lane(a, b, 1));
+            if first <= second {
+                witnesses |= 1 << lane(a, b, 0);
+            }
+            if second <= first {
+                witnesses |= 1 << lane(a, b, 1);
+            }
+        }
+    }
+    Some(CostResult {
+        min_cost: minimum,
+        witnesses,
+        factors,
+        row_minima: rows.map(|index| demand.columns[usize::from(index)]),
+        probes,
+        source_reads: 0,
+        life_factors: 0,
+        work_bound: 0,
+        carry_minors: None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::RequiredExt;
+
+    #[test]
+    fn recorded_carry_fixture_matches_both_latent_completions() {
+        let live = [0, 8, 13, 21, 22, 23, 27, 31, 35, 37, 43, 56, 60, 76];
+        let mut source = [[false; 16]; 16];
+        for index in live {
+            source[3 + index / 9][3 + index % 9] = true;
+        }
+        let demand = CostDemand {
+            chart: Demand {
+                frame: 0,
+                seam: [0, 1, 2, 3, 4, 5],
+                marks: [(6, 7), (8, 7)],
+                weights: [3, 5],
+            },
+            rows: [1, 0, 2, 3],
+            columns: [1, 3, 2, 0],
+            carry_sector: false,
+        };
+        let result = solve(demand, 10_000, |x, y| {
+            source[usize::from(y)][usize::from(x)]
+        })
+        .or_invariant("the relabeled fixture is Monge");
+        let expected = [
+            [[8, 0], [8, 0], [0, 0], [3, 0]],
+            [[8, 3], [0, 0], [0, 0], [5, 0]],
+            [[0, 8], [0, 0], [8, 0], [0, 0]],
+            [[5, 0], [3, 3], [0, 5], [8, 3]],
+        ];
+        for (a, row) in expected.into_iter().enumerate() {
+            for (b, pair) in row.into_iter().enumerate() {
+                for (z, value) in pair.into_iter().enumerate() {
+                    assert_eq!(
+                        completion_cost(result.factors[1], demand.chart.weights, lane(a, b, z)),
+                        value
+                    );
+                }
+                let winners = (result.witnesses >> lane(a, b, 0)) & 3;
+                assert_eq!(
+                    winners,
+                    if pair[0] < pair[1] {
+                        1
+                    } else if pair[1] < pair[0] {
+                        2
+                    } else {
+                        3
+                    }
+                );
+            }
+        }
+        assert_eq!(result.min_cost, 0);
+        assert_eq!(result.source_reads, 92);
+        assert!(result.probes < 16);
+        let natural = CostDemand {
+            rows: [0, 1, 2, 3],
+            columns: [0, 1, 2, 3],
+            ..demand
+        };
+        assert!(
+            solve(natural, 10_000, |x, y| source[usize::from(y)]
+                [usize::from(x)])
+            .is_none()
+        );
+        let wrong = CostDemand {
+            rows: [0, 0, 2, 3],
+            ..demand
+        };
+        let mut reads = 0;
+        assert!(
+            solve(wrong, 10_000, |_, _| {
+                reads += 1;
+                false
+            })
+            .is_none()
+        );
+        assert_eq!(reads, 0);
+    }
+}

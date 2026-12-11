@@ -89,6 +89,37 @@ pub(crate) enum WorkloadV1 {
         weights: [u8; 2],
         live_range: [i16; 2],
     },
+    MongeMarkedSeam {
+        words: [u64; 4],
+        frame: u8,
+        seam: [u8; 6],
+        marks: [(u8, u8); 2],
+        weights: [u8; 2],
+        #[serde(default)]
+        repetitions: u32,
+        #[serde(default)]
+        background_side: u32,
+        #[serde(default)]
+        prelude_generations: u64,
+    },
+    MongeFourTick {
+        words: [u64; 4],
+        frame: u8,
+        seam: [u8; 6],
+        marks: [(u8, u8); 2],
+        weights: [u8; 2],
+        rows: [u8; 4],
+        columns: [u8; 4],
+        work_budget: usize,
+        #[serde(default)]
+        carry_sector: bool,
+        #[serde(default)]
+        repetitions: u32,
+        #[serde(default)]
+        background_side: u32,
+        #[serde(default)]
+        prelude_generations: u64,
+    },
     FaqFourTick {
         words: [u64; 4],
         frame: u8,

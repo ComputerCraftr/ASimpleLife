@@ -10,6 +10,105 @@ thread_local! {
 }
 
 impl HashLifeSession {
+    /// A four-tick minimum over ordered seam states and one latent cell.
+    pub(in crate::hashlife) fn try_monge_four_tick(
+        &mut self,
+        origin: (Coord, Coord),
+        demand: crate::hashlife::scheduler::packed_parent::deep_constraint::monge_four_tick::CostDemand,
+        budget: usize,
+    ) -> Option<
+        crate::hashlife::scheduler::packed_parent::deep_constraint::monge_four_tick::CostResult,
+    > {
+        let options = &self.engine.future_state.experimental.constraint_separator;
+        if !options.enabled
+            || budget > options.read_limit
+            || self.engine.poll_advance_cancellation()
+        {
+            return None;
+        }
+        origin.0.checked_add(15)?;
+        origin.1.checked_add(15)?;
+        let root = self.current_root?;
+        let epoch = self.engine.arena_epoch;
+        let reads = if demand.carry_sector {
+            93_usize
+        } else {
+            92_usize
+        };
+        let node_work = reads.checked_mul(
+            usize::try_from(self.engine.node_columns.level(root))
+                .ok()?
+                .checked_add(1)?,
+        )?;
+        let remaining = budget.checked_sub(node_work)?;
+        let mut result =
+            crate::hashlife::scheduler::packed_parent::deep_constraint::monge_four_tick::solve(
+                demand,
+                remaining,
+                |x, y| {
+                    self.engine.node_cell_alive(
+                        root,
+                        self.current_origin_x,
+                        self.current_origin_y,
+                        origin.0 + Coord::from(x),
+                        origin.1 + Coord::from(y),
+                    )
+                },
+            )?;
+        result.work_bound = result.work_bound.checked_add(node_work)?;
+        if self.engine.arena_epoch != epoch || self.engine.poll_advance_cancellation() {
+            return None;
+        }
+        Some(result)
+    }
+
+    /// A minimum over a fixed four-inlet physical source chart.
+    pub(in crate::hashlife) fn try_monge_marked_seam(
+        &mut self,
+        origin: (Coord, Coord),
+        demand: crate::hashlife::scheduler::packed_parent::deep_constraint::faq_ai::Demand,
+    ) -> Option<crate::hashlife::scheduler::packed_parent::deep_constraint::monge::Minimum> {
+        let options = &self.engine.future_state.experimental.constraint_separator;
+        if !options.enabled || self.engine.poll_advance_cancellation() {
+            return None;
+        }
+        origin.0.checked_add(15)?;
+        origin.1.checked_add(15)?;
+        let root = self.current_root?;
+        let source_work = 6_usize.checked_mul(
+            usize::try_from(self.engine.node_columns.level(root))
+                .ok()?
+                .checked_add(1)?,
+        )?;
+        if source_work
+            > self
+                .engine
+                .future_state
+                .experimental
+                .constraint_separator
+                .read_limit
+        {
+            return None;
+        }
+        let epoch = self.engine.arena_epoch;
+        let result = crate::hashlife::scheduler::packed_parent::deep_constraint::monge::solve(
+            demand,
+            |x, y| {
+                self.engine.node_cell_alive(
+                    root,
+                    self.current_origin_x,
+                    self.current_origin_y,
+                    origin.0 + Coord::from(x),
+                    origin.1 + Coord::from(y),
+                )
+            },
+        )?;
+        if self.engine.arena_epoch != epoch || self.engine.poll_advance_cancellation() {
+            return None;
+        }
+        Some(result)
+    }
+
     pub(in crate::hashlife) fn try_faq_four_tick(
         &mut self,
         origin: (Coord, Coord),
