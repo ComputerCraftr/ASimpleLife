@@ -342,4 +342,39 @@ proof (rule candidate_filtered_incidence_count)
   then show "j < 7" by (rule candidate_incidence_bound)
 qed
 
+lemma candidate_nth_fold_union_general:
+  fixes seed :: "64 word list"
+  assumes seed: "length seed = width" and pieces: "\<And>piece. piece \<in> set pieces \<Longrightarrow> length piece = width"
+    and index: "i < width"
+  shows "foldl (map2 (OR)) seed pieces ! i = foldl (OR) (seed ! i) (map (\<lambda>piece. piece ! i) pieces)"
+  using seed pieces
+proof (induction pieces arbitrary: seed)
+  case Nil
+  then show ?case by simp
+next
+  case (Cons piece rest)
+  have plen: "length piece = width" by (rule Cons.prems(2)) simp
+  have rest: "\<And>p. p \<in> set rest \<Longrightarrow> length p = width" by (rule Cons.prems(2)) simp
+  have next_len: "length (map2 (OR) seed piece) = width" using Cons.prems(1) plen by simp
+  have nth_eq: "map2 (OR) seed piece ! i = (seed ! i) OR (piece ! i)"
+    using Cons.prems(1) plen index by (simp add: nth_map)
+  show ?case using Cons.IH[OF next_len rest] nth_eq by simp
+qed
+
+lemma candidate_moves_bit_from_onehot:
+  assumes q: "receiver < 4" and len: "length children = 4" and j: "j < 7"
+  shows "bit (candidate_moves receiver children ! j) lane \<longleftrightarrow>
+    (\<exists>piece \<in> set (candidate_input_pieces children). bit (candidate_moves receiver piece ! j) lane)"
+proof -
+  have pieces: "\<And>piece. piece \<in> set (map (candidate_moves receiver) (candidate_input_pieces children)) \<Longrightarrow> length piece = 7"
+    by (auto simp: candidate_moves_length)
+  have folded: "foldl (map2 (OR)) (replicate 7 0)
+      (map (candidate_moves receiver) (candidate_input_pieces children)) ! j =
+    foldl (OR) 0 (map (\<lambda>piece. candidate_moves receiver piece ! j) (candidate_input_pieces children))"
+    using candidate_nth_fold_union_general[of "replicate 7 0" 7 "map (candidate_moves receiver) (candidate_input_pieces children)" j] pieces j
+    by (simp add: comp_def)
+  show ?thesis using candidate_moves_from_onehot[OF q len] folded
+    by (auto simp: candidate_bit_fold_union)
+qed
+
 end
