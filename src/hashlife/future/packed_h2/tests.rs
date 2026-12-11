@@ -161,8 +161,7 @@ fn exhaustive_local_oracle_and_bounds() -> Result<(), Error> {
     for bits in [0, !0, 0xa521037de48c169b, random(&mut seed)] {
         let work = contract.build(bits, bounds().build_work)?;
         assert!(work.word_ops <= bounds().build_work);
-        for o in 0..OUTPUTS {
-            let out = &TOPOLOGY.outputs[o];
+        for (o, out) in TOPOLOGY.outputs.iter().enumerate() {
             for row in 0..1usize << out.len {
                 let mut inputs = [false; INPUTS];
                 for i in 0..out.len {

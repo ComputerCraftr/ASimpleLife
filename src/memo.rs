@@ -240,8 +240,7 @@ impl Memo {
                     }
                 }
             }
-            for index in 0..miss_count {
-                let lane = miss_lanes.0[index];
+            for &lane in &miss_lanes.0[..miss_count] {
                 self.chunk_canonicalization_cache.insert_with_fingerprint(
                     neighborhoods[lane],
                     input_fingerprints[lane],

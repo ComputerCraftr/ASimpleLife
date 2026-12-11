@@ -47,9 +47,10 @@ pub(super) fn transform_contract(
     let contract_charge = template.hold_contract()?;
     let scope = template.begin_contract(representation, destination)?;
     let mut replacements = [NodeId::FALSE; MAX_INPUTS];
-    for destination_variable in 0..permutation.input_len {
-        let source_variable = usize::from(inverse.inputs[destination_variable]);
-        replacements[source_variable] = destination.variable(
+    for (destination_variable, &source_variable) in
+        inverse.inputs[..permutation.input_len].iter().enumerate()
+    {
+        replacements[usize::from(source_variable)] = destination.variable(
             u16::try_from(destination_variable).map_err(|_| Exhaustion::IdentifierSpace)?,
         )?;
     }

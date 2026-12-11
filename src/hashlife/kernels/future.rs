@@ -153,8 +153,8 @@ mod tests {
                 if x == 0 || x == 7 || y == 0 || y == 7 {
                     result.outer |= bits & bit;
                     let count = neighbors.min(4);
-                    for p in 0..3 {
-                        result.counts[p] |= u64::from((count >> p) & 1 != 0) * bit;
+                    for (plane, bits) in result.counts.iter_mut().enumerate() {
+                        *bits |= u64::from((count >> plane) & 1 != 0) * bit;
                     }
                 } else if neighbors == 3 || (neighbors == 2 && bits & bit != 0) {
                     result.interior |= bit;

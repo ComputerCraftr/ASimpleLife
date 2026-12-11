@@ -362,8 +362,7 @@ impl PackedH2 {
     fn materialize(&self, frame: D4Symmetry, work: &mut Work) -> Self {
         let mut packed = Self::new();
         let mut buffer = [0; MAX_WORDS];
-        for target in 0..OUTPUTS {
-            let out = &TOPOLOGY.outputs[target];
+        for (target, out) in TOPOLOGY.outputs.iter().enumerate() {
             for plane in 0..out.planes {
                 let count = self.view_plane(frame, target, plane, &mut buffer, work);
                 let offset = out.offset + plane * out.words;
@@ -516,8 +515,8 @@ impl PackedH2 {
     ) -> Ordering {
         let mut left = [0; MAX_WORDS];
         let mut right = [0; MAX_WORDS];
-        for target in 0..OUTPUTS {
-            for plane in 0..TOPOLOGY.outputs[target].planes {
+        for (target, out) in TOPOLOGY.outputs.iter().enumerate() {
+            for plane in 0..out.planes {
                 let count = self.view_plane(a, target, plane, &mut left, work);
                 other.view_plane(b, target, plane, &mut right, work);
                 for i in 0..count {

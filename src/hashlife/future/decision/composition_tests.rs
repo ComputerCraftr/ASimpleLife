@@ -380,14 +380,16 @@ fn d4_permutations_cover_inputs_counts_boundary_ports_and_terminal_cells() {
                 assert_inverse(&forward.ports, &inverse.ports, forward.port_len);
                 assert_inverse(&forward.terminal, &inverse.terminal, forward.terminal_len);
 
-                for cell in 0..forward.terminal_len {
+                for (cell, &destination) in
+                    forward.terminal[..forward.terminal_len].iter().enumerate()
+                {
                     let expected = symmetry.transform_coords(
                         cell % usize::from(width),
                         cell / usize::from(width),
                         usize::from(width) - 1,
                     );
                     assert_eq!(
-                        usize::from(forward.terminal[cell]),
+                        usize::from(destination),
                         expected.1 * usize::from(width) + expected.0
                     );
                 }
