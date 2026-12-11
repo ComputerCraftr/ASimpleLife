@@ -40,16 +40,23 @@ impl HashLifeEngine {
             };
         }
 
-        self.stats.canonical_fallback.symmetry_scan_fallbacks += 1;
-        let (canonical_packed, canonical_symmetry, canonical_structural) =
-            self.canonical_transform_winner_fallback(packed, base_symmetry, count_fallback);
-        let canonical = CanonicalNodeIdentity {
-            packed: canonical_packed,
-            structural: canonical_structural,
-            symmetry: canonical_symmetry,
-        };
+        self.stats.canonical_cache.direct_parent_winner_fallbacks += 1;
+        #[cfg(feature = "authoritative-d4")]
+        let owned = self.reuse_d4_owner(packed, base_symmetry, input_children, count_fallback);
+        #[cfg(not(feature = "authoritative-d4"))]
+        let owned = None;
+        let canonical = owned.unwrap_or_else(|| {
+            self.stats.canonical_fallback.symmetry_scan_fallbacks += 1;
+            let (packed, symmetry, structural) =
+                self.canonical_transform_winner_fallback(packed, base_symmetry, count_fallback);
+            CanonicalNodeIdentity {
+                packed,
+                structural,
+                symmetry,
+            }
+        });
         let used_cached_fingerprint =
-            base_symmetry == Symmetry::Identity && canonical_symmetry == Symmetry::Identity;
+            base_symmetry == Symmetry::Identity && canonical.symmetry == Symmetry::Identity;
         CanonicalNodeProbe {
             node: canonical,
             fingerprint: if used_cached_fingerprint {
@@ -59,6 +66,62 @@ impl HashLifeEngine {
             },
             used_cached_fingerprint,
         }
+    }
+
+    #[cfg(feature = "authoritative-d4")]
+    fn reuse_d4_owner(
+        &mut self,
+        packed: PackedNodeKey,
+        base_symmetry: Symmetry,
+        input_children: [CanonicalNodeRef; 4],
+        record_miss: bool,
+    ) -> Option<CanonicalNodeIdentity> {
+        #[cfg(any(test, feature = "experimental-future"))]
+        if self.future_state.experimental.exhaustive_orientations {
+            return None;
+        }
+        if packed.level == 0 || self.allocation_failed() {
+            return None;
+        }
+        let occurrence = self.node_columns.identity_ref(self.intern.get(&packed)?);
+        let owner = self.canonical_caches.shapes[occurrence.index()];
+        let physical_to_owner = occurrence.frame().inverse();
+        let base_to_owner = base_symmetry.inverse().then(physical_to_owner);
+        // Compose after the map into the owner frame, where the stabilizer
+        // is expressed. Preserve the exhaustive resolver's lowest tied action.
+        let winner = if owner.stabilizer == 1 {
+            base_to_owner
+        } else {
+            Symmetry::ALL
+                .into_iter()
+                .find(|&candidate| {
+                    let fixed = base_to_owner.inverse().then(candidate);
+                    owner.stabilizer & (1 << fixed.fingerprint_code()) != 0
+                })
+                .or_invariant("owner stabilizer contains identity")
+        };
+        if record_miss {
+            self.stats.transform.packed_d4_canonicalization_misses += 1;
+        }
+        self.stats.transform.d4_semantic_prefix_cache_bypasses += 1;
+        let winner_packed = if physical_to_owner == Symmetry::Identity {
+            packed
+        } else {
+            self.stats
+                .canonical_fallback
+                .canonical_transform_root_reconstructions += 1;
+            let transformed = self.transform_packed_node_key(packed, base_symmetry.then(winner));
+            self.packed_root_from_transform_id(transformed)
+        };
+        let result = CanonicalNodeIdentity {
+            packed: winner_packed,
+            structural: owner.key,
+            symmetry: winner,
+        };
+        if !self.allocation_failed() {
+            self.backfill_direct_parent_identity(packed, base_symmetry, input_children, result);
+        }
+        Some(result)
     }
 
     pub(super) fn canonicalize_packed_identity(

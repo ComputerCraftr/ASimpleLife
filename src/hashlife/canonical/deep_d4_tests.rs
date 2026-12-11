@@ -216,6 +216,11 @@ fn assert_deep_case(case: &str, grid: &OracleGrid) {
         let stabilizer = oracle_stabilizer(canonical);
 
         let result = engine.canonicalize_packed_direct(packed, base, false);
+        #[cfg(feature = "authoritative-d4")]
+        {
+            assert_eq!(engine.stats.transform.d4_semantic_prefix_cache_bypasses, 1);
+            assert_eq!(engine.stats.transform.d4_candidate_requests, 0);
+        }
         assert_eq!(
             result.node.symmetry,
             Symmetry::ALL[winner_index],
