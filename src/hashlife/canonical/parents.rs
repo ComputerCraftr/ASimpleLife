@@ -266,17 +266,33 @@ impl HashLifeEngine {
             })
     }
 
+    #[cfg(test)]
     pub(in crate::hashlife) fn scan_canonical_transform_winner(
         &mut self,
         packed: PackedNodeKey,
         base_symmetry: Symmetry,
         record_miss: bool,
     ) -> (Symmetry, PackedTransformOrderEntry, [CanonicalStructKey; 8]) {
+        self.resolve_d4_parent_winner(
+            packed,
+            base_symmetry,
+            record_miss,
+            #[cfg(feature = "authoritative-d4")]
+            false,
+        )
+    }
+
+    fn resolve_d4_parent_winner(
+        &mut self,
+        packed: PackedNodeKey,
+        base_symmetry: Symmetry,
+        record_miss: bool,
+        #[cfg(feature = "authoritative-d4")] reuse_owned_winner: bool,
+    ) -> (Symmetry, PackedTransformOrderEntry, [CanonicalStructKey; 8]) {
         if record_miss {
             self.stats.transform.packed_d4_canonicalization_misses += 1;
         }
 
-        self.stats.transform.d4_semantic_prefix_attempts += 1;
         let Some((candidates, representatives)) =
             self.semantic_d4_candidates(packed, base_symmetry)
         else {
@@ -296,6 +312,30 @@ impl HashLifeEngine {
                 [structural; 8],
             );
         };
+        #[cfg(feature = "authoritative-d4")]
+        if reuse_owned_winner && let Some(node) = self.intern.get(&packed) {
+            let occurrence = self.node_columns.identity_ref(node);
+            let representative = self.canonical_caches.shapes[occurrence.index()];
+            // The owner already selected the exact Morton minimum during
+            // interning. Keep all labelled keys for orbit cache backfill.
+            let aliases = self.exact_candidate_mask(&candidates, representative.key);
+            debug_assert_ne!(aliases, 0);
+            if aliases != 0 {
+                self.stats.transform.d4_semantic_prefix_cache_bypasses += 1;
+                let best = usize::try_from(aliases.trailing_zeros())
+                    .or_invariant("D4 alias index exceeds usize");
+                return (
+                    Symmetry::ALL[best],
+                    PackedTransformOrderEntry {
+                        structural: representative.key,
+                        aliases,
+                        stabilizer: representative.stabilizer,
+                    },
+                    candidates,
+                );
+            }
+        }
+        self.stats.transform.d4_semantic_prefix_attempts += 1;
         let mut prefix_batch = crate::hashlife::kernels::contracts::D4PrefixBatch {
             active_lanes: 0,
             ..Default::default()
@@ -378,8 +418,23 @@ impl HashLifeEngine {
         record_miss: bool,
     ) -> (PackedNodeKey, Symmetry, CanonicalStructKey) {
         self.stats.canonical_cache.direct_parent_winner_fallbacks += 1;
-        let (canonical_symmetry, canonical_entry, candidates) =
-            self.scan_canonical_transform_winner(packed, base_symmetry, record_miss);
+        #[cfg(all(
+            feature = "authoritative-d4",
+            any(test, feature = "experimental-future")
+        ))]
+        let reuse_owned_winner = !self.future_state.experimental.exhaustive_orientations;
+        #[cfg(all(
+            feature = "authoritative-d4",
+            not(any(test, feature = "experimental-future"))
+        ))]
+        let reuse_owned_winner = true;
+        let (canonical_symmetry, canonical_entry, candidates) = self.resolve_d4_parent_winner(
+            packed,
+            base_symmetry,
+            record_miss,
+            #[cfg(feature = "authoritative-d4")]
+            reuse_owned_winner,
+        );
         if self.allocation_failed() {
             return (packed, Symmetry::Identity, canonical_entry.structural);
         }

@@ -58,9 +58,10 @@ fn quotient_reduces_cold_symmetric_work_against_recorded_eight_lane_baseline() {
             "cold signatures must be counted bits={bits:#06x}"
         );
         assert_eq!(engine.stats.transform.d4_unique_candidates, distinct);
+        let prefix_lanes = distinct * usize::from(!cfg!(feature = "authoritative-d4"));
         assert_eq!(
             kernel.candidate_lanes,
-            8 + distinct,
+            8 + prefix_lanes,
             "candidate and prefix work bits={bits:#06x}"
         );
         assert!(
@@ -82,12 +83,9 @@ fn quotient_reduces_cold_symmetric_work_against_recorded_eight_lane_baseline() {
         engine.canonical_caches.direct_parent.release_storage();
         engine.canonical_caches.hot_direct_parent.release_storage();
         let signatures = engine.stats.transform.orientation_resolved_signatures;
-        let scans = engine.stats.transform.d4_semantic_prefix_attempts;
+        let proof_count = orbit_winner_resolutions(&engine);
         engine.canonicalize_packed_direct(packed, Symmetry::Identity, true);
-        assert_eq!(
-            engine.stats.transform.d4_semantic_prefix_attempts,
-            scans + 1
-        );
+        assert_eq!(orbit_winner_resolutions(&engine), proof_count + 1);
         assert_eq!(
             engine.stats.simd.kernel.d4_candidate_lanes - kernel.d4_candidate_lanes,
             distinct,
@@ -95,7 +93,7 @@ fn quotient_reduces_cold_symmetric_work_against_recorded_eight_lane_baseline() {
         );
         assert_eq!(
             engine.stats.simd.kernel.candidate_lanes - kernel.candidate_lanes,
-            distinct * 2
+            distinct + prefix_lanes
         );
         assert_eq!(
             engine.stats.transform.orientation_resolved_signatures,
@@ -103,6 +101,11 @@ fn quotient_reduces_cold_symmetric_work_against_recorded_eight_lane_baseline() {
         );
         assert_orientation_accounting(&engine);
     }
+}
+
+fn orbit_winner_resolutions(engine: &HashLifeEngine) -> usize {
+    let stats = engine.stats.transform;
+    stats.d4_semantic_prefix_attempts + stats.d4_semantic_prefix_cache_bypasses
 }
 
 fn node_from_bits(engine: &mut HashLifeEngine, bits: u16) -> NodeId {
@@ -210,10 +213,13 @@ fn one_scan_backfills_distinct_orientations_with_exact_lowest_transforms() {
                 cold.node.packed, expected_packed,
                 "bits={bits:#06x} base={first_base:?}"
             );
-            let scans = engine.stats.transform.d4_semantic_prefix_attempts;
+            let proof_count = orbit_winner_resolutions(&engine);
             let transforms = engine.transform_state.nodes.len();
             let shapes = engine.canonical_caches.shapes.len();
-            assert_eq!(scans, 1, "one cold search should prove the complete orbit");
+            assert_eq!(
+                proof_count, 1,
+                "one cold resolution should populate the orbit"
+            );
 
             for (index, orientation) in Symmetry::ALL.into_iter().enumerate() {
                 let oriented_bits = orient_bits(bits, orientation);
@@ -254,7 +260,8 @@ fn one_scan_backfills_distinct_orientations_with_exact_lowest_transforms() {
                 }
             }
             assert_eq!(
-                engine.stats.transform.d4_semantic_prefix_attempts, scans,
+                orbit_winner_resolutions(&engine),
+                proof_count,
                 "warm orbit must not search for a winner again"
             );
             assert_eq!(
@@ -354,7 +361,7 @@ fn orbit_results_are_discarded_and_relearned_after_arena_repacking() {
     let packed = engine.node_columns.packed_key(remapped);
     let expected = node_from_bits(&mut engine, scalar_winner(0x0173).1);
     let expected_packed = engine.node_columns.packed_key(expected);
-    let scans = engine.stats.transform.d4_semantic_prefix_attempts;
+    let proof_count = orbit_winner_resolutions(&engine);
     for base in Symmetry::ALL {
         let result = engine.canonicalize_packed_direct(packed, base, true);
         assert_eq!(result.node.packed, expected_packed, "base={base:?}");
@@ -364,9 +371,9 @@ fn orbit_results_are_discarded_and_relearned_after_arena_repacking() {
         );
     }
     assert_eq!(
-        engine.stats.transform.d4_semantic_prefix_attempts,
-        scans + 1,
-        "a new epoch should need only one fresh orbit search"
+        orbit_winner_resolutions(&engine),
+        proof_count + 1,
+        "a new epoch should need one fresh orbit resolution"
     );
 }
 
