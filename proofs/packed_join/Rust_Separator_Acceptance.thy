@@ -6,6 +6,7 @@ text \<open>The full build requires the scalar source contracts, including guard
 composition and the action on the resulting center.\<close>
 
 thm rust_d4_source_codes_agree
+    rust_d4_coordinate_refines
     rust_d4_composition_matches_geometry
     rust_packed_parent_refines
     rust_separator_step_refines

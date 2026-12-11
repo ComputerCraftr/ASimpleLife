@@ -202,12 +202,13 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
     let h2_definition = rust_import::h2_guard::translate(h2)?;
     let d4_definition = rust_import::d4_composition::render_composition(symmetry)?;
     let d4_codes = rust_import::d4_composition::render_codes(symmetry, hashlife)?;
+    let d4_coordinates = rust_import::d4_coordinates::render_coordinates(symmetry)?;
     let insertion = generated
         .rfind("\nend\n")
         .ok_or("generated Rust theory has no end")?;
     generated.insert_str(
         insertion,
-        &format!("\n{h2_definition}\n{d4_definition}\n{d4_codes}"),
+        &format!("\n{h2_definition}\n{d4_definition}\n{d4_codes}\n{d4_coordinates}"),
     );
     let (imports, body) = generated
         .split_once("\nbegin\n")

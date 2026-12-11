@@ -616,3 +616,29 @@ fn d4_all_and_fingerprint_import_track_source_and_reject_configuration() -> Resu
     assert!(import::d4_composition::import_fingerprint(&configured).is_err());
     Ok(())
 }
+
+#[test]
+fn d4_coordinate_import_tracks_arms_and_rejects_unsupported_arithmetic() -> Result<(), String> {
+    let source = include_str!("../src/symmetry.rs");
+    let original = import::d4_coordinates::import_coordinates(source)?;
+    let rendered = import::d4_coordinates::render_coordinates(source)?;
+    assert!(rendered.contains("rust_d4_coordinate"));
+    let changed = source.replacen(
+        "Self::Rotate90 => (max - y, x)",
+        "Self::Rotate90 => (max - x, x)",
+        1,
+    );
+    assert_ne!(changed, source);
+    assert_ne!(
+        original,
+        import::d4_coordinates::import_coordinates(&changed)?
+    );
+    let invalid = source.replacen(
+        "Self::Rotate90 => (max - y, x)",
+        "Self::Rotate90 => (max + y, x)",
+        1,
+    );
+    assert_ne!(invalid, source);
+    assert!(import::d4_coordinates::import_coordinates(&invalid).is_err());
+    Ok(())
+}

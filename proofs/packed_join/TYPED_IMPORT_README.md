@@ -38,7 +38,8 @@ The typed acceptance session also registers the checked-out `src/symmetry.rs`
 and imports the actual 8×8 `then` composition table, the `ALL` ordering,
 and the fingerprint mapping from the registered `src/hashlife.rs` donor. It
 proves that the table agrees with independent integer-coordinate actions and
-that the ordering and fingerprint codes match the enum indices. This result
-does not import or prove the Rust coordinate method, occurrence
-encoding or stabilizer normalization, nor does it certify GC epochs or a Life
+that the ordering and fingerprint codes match the enum indices. A separate
+source-derived coordinate match agrees with the independent action for bounded
+64-bit coordinates. This result does not prove occurrence encoding or
+stabilizer normalization, nor does it certify GC epochs or a Life
 seam action. Those require additional source-linked obligations.
