@@ -118,6 +118,30 @@ mod status_tests {
     use super::*;
 
     #[test]
+    fn exact_predictions_are_checked_from_the_seed() {
+        let predictor = ClassificationLimits {
+            max_generations: 64,
+        };
+        let oracle = ClassificationLimits {
+            max_generations: 64,
+        };
+        let mut simulation = crate::engine::SimulationSession::new();
+        for name in ["block", "glider", "blinker"] {
+            let grid = pattern_by_name(name).or_invariant("known pattern");
+            let (actual, checkpoint) =
+                predict_seed_with_checkpoint(&grid, &predictor, &mut Memo::default());
+            let expected = reference_classify_from_seed(
+                &grid,
+                &checkpoint,
+                &predictor,
+                &oracle,
+                &mut simulation,
+            );
+            assert_eq!(expected, actual, "independent reference for {name}");
+        }
+    }
+
+    #[test]
     fn normal_benchmark_status_fails_on_classifier_mismatch() {
         let report = BenchmarkReport {
             total: 1,
@@ -247,7 +271,9 @@ pub(crate) fn build_benchmark_report(options: &BenchmarkOptions) -> BenchmarkRep
         let started = Instant::now();
         let (actual, checkpoint) =
             predict_seed_with_checkpoint(&case.grid, &prediction_limits, &mut Memo::default());
-        let expected = reference_classify_from_checkpoint(
+        let expected = reference_classify_for_prediction(
+            &case.grid,
+            &actual,
             checkpoint,
             &prediction_limits,
             &oracle_limits,
@@ -386,6 +412,61 @@ pub(crate) fn bitmask_pattern(mask: u32, width: Coord, height: Coord) -> BitGrid
         }
     }
     grid
+}
+
+pub(crate) fn reference_classify_for_prediction(
+    seed: &BitGrid,
+    actual: &Classification,
+    checkpoint: ClassificationCheckpoint,
+    prediction_limits: &ClassificationLimits,
+    oracle_limits: &ClassificationLimits,
+    oracle_simulation: &mut crate::engine::SimulationSession,
+) -> Classification {
+    if matches!(
+        actual,
+        Classification::DiesOut { .. }
+            | Classification::Repeats { .. }
+            | Classification::Spaceship { .. }
+    ) {
+        reference_classify_from_seed(
+            seed,
+            &checkpoint,
+            prediction_limits,
+            oracle_limits,
+            oracle_simulation,
+        )
+    } else {
+        reference_classify_from_checkpoint(
+            checkpoint,
+            prediction_limits,
+            oracle_limits,
+            oracle_simulation,
+        )
+    }
+}
+
+fn reference_classify_from_seed(
+    seed: &BitGrid,
+    checkpoint: &ClassificationCheckpoint,
+    prediction_limits: &ClassificationLimits,
+    oracle_limits: &ClassificationLimits,
+    oracle_simulation: &mut crate::engine::SimulationSession,
+) -> Classification {
+    let oracle_limit = effective_generation_limit(
+        oracle_limits,
+        checkpoint.grid.population(),
+        checkpoint.grid.bounds(),
+    );
+    if checkpoint.generation > oracle_limit {
+        return Classification::Unknown {
+            simulated: checkpoint.generation,
+        };
+    }
+    OracleSession::new(seed.clone(), 0, oracle_simulation).classify_after_exact_prefix(
+        checkpoint.generation,
+        oracle_limit.max(prediction_limits.max_generations),
+        prediction_limits.max_generations,
+    )
 }
 
 pub(crate) fn reference_classify_from_checkpoint(

@@ -149,8 +149,11 @@ cancelled work to release its storage. Cancellation is cooperative at HashLife
 scheduler boundaries. Capture can briefly delay simulation, and independent
 analysis still competes for CPU/memory. Bounded grid heuristics run only on the
 independent state; resource exhaustion is reported rather than truncating input.
-Normal benchmark mismatches fail; `--diagnostic` explicitly permits reporting
-mismatches without making them a successful correctness claim.
+The benchmark checks exact predictions by replaying the original seed one
+generation at a time through the claimed event. For unresolved and heuristic
+predictions, the reference engine continues from the predictor checkpoint.
+Mismatches and inconclusive cases fail the strict benchmark. Use `--diagnostic`
+to inspect those cases.
 
 ## Brainfuck Compilers
 

@@ -3,7 +3,7 @@ use crate::benchmark::{
     BenchmarkOptions, assert_classifier_regression_clean, assert_same_classification,
     benchmark_case_names_for_options, benchmark_report_json_value, bitmask_pattern,
     build_benchmark_report, canonical_small_box_mask, classifications_are_compatible_for_tests,
-    reference_classify_from_checkpoint, special_oracle_case_for_tests,
+    reference_classify_for_prediction, special_oracle_case_for_tests,
 };
 use crate::classify::{Classification, ClassificationLimits, predict_seed_with_checkpoint};
 use crate::memo::Memo;
@@ -25,7 +25,9 @@ fn exhaustive_all_5x5_patterns_reference_check() {
         let grid = bitmask_pattern(mask, 5, 5);
         let (actual, checkpoint) =
             predict_seed_with_checkpoint(&grid, &prediction_limits, &mut Memo::default());
-        let expected = reference_classify_from_checkpoint(
+        let expected = reference_classify_for_prediction(
+            &grid,
+            &actual,
             checkpoint,
             &prediction_limits,
             &oracle_limits,

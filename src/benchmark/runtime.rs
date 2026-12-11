@@ -21,7 +21,9 @@ pub(super) fn run_exhaustive_5x5(
         let started = Instant::now();
         let (actual, checkpoint) =
             predict_seed_with_checkpoint(&grid, &prediction_limits, &mut Memo::default());
-        let expected = reference_classify_from_checkpoint(
+        let expected = reference_classify_for_prediction(
+            &grid,
+            &actual,
             checkpoint,
             &prediction_limits,
             &oracle_limits,

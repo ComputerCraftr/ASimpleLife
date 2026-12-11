@@ -210,6 +210,26 @@ impl<'a> OracleSession<'a> {
         self.generation
     }
 
+    /// Observe each generation through the claimed event before using jumps.
+    pub(crate) fn classify_after_exact_prefix(
+        mut self,
+        prefix: u64,
+        generation_limit: u64,
+        nominal_generation_limit: u64,
+    ) -> Classification {
+        while self.generation < prefix.min(generation_limit) {
+            if let Some(classification) = self.classify_exact_state() {
+                return classification;
+            }
+            if !self.advance_by(1) {
+                return Classification::Unknown {
+                    simulated: self.generation,
+                };
+            }
+        }
+        self.classify_continuation(generation_limit, nominal_generation_limit)
+    }
+
     pub fn classify_continuation(
         mut self,
         generation_limit: u64,
