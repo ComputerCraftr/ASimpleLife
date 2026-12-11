@@ -222,13 +222,14 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
     let d4_normalization =
         rust_import::d4_normalization::render_normalization(occurrence, symmetry)?;
     let d4_new = rust_import::d4_occurrence_new::render_new(occurrence)?;
+    let d4_access = rust_import::d4_occurrence_access::render_accessors(occurrence)?;
     let insertion = generated
         .rfind("\nend\n")
         .ok_or("generated Rust theory has no end")?;
     generated.insert_str(
         insertion,
         &format!(
-            "\n{h2_definition}\n{d4_definition}\n{d4_codes}\n{d4_coordinates}\n{d4_normalization}\n{d4_new}"
+            "\n{h2_definition}\n{d4_definition}\n{d4_codes}\n{d4_coordinates}\n{d4_normalization}\n{d4_new}\n{d4_access}"
         ),
     );
     let (imports, body) = generated

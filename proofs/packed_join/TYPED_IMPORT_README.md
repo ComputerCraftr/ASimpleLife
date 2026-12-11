@@ -61,3 +61,10 @@ boolean guard, word conversion, shift, bitwise OR, and `Option` construction.
 Its checked contract covers all 32-bit orbit values and valid frame indices,
 including rejection of the reserved orbit sentinel. It does not yet establish
 the `normalized` or `transform` methods.
+
+The imported occurrence accessors model the `orbit` checked conversion and
+`frame` array lookup. Their HOL `None` denotes an invariant failure or index
+failure in the Rust method, which panics rather than returning an `Option`.
+The frame theorem proves its index is in range for every raw word; the orbit
+accessor theorem assumes its checked conversion succeeds. A constructor-to-
+accessor round trip and the `normalized` and `transform` methods remain open.

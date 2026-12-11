@@ -150,4 +150,25 @@ theorem rust_occurrence_new_refines:
   using rust_d4_source_codes_agree(2)[OF assms]
   by (simp add: rust_occurrence_new_def)
 
+
+theorem rust_occurrence_orbit_accessor:
+  fixes raw :: "64 word"
+  assumes "unat (drop_bit 3 raw) < 2^32"
+  shows "rust_occurrence_orbit raw = Some (ucast (drop_bit 3 raw))"
+  using assms by (simp add: rust_occurrence_orbit_def)
+
+theorem rust_occurrence_frame_accessor:
+  fixes raw :: "64 word"
+  shows "rust_occurrence_frame raw = Some (unat (raw AND 7))"
+proof -
+  have mask3: "(mask 3 :: 64 word) = 7" by eval
+  have word_bound: "raw AND mask 3 < (2^3 :: 64 word)"
+    by (rule and_mask_less_size) (simp add: word_size)
+  have small: "unat (raw AND 7) < 8"
+    using word_bound mask3 by (simp add: word_less_nat_alt)
+  show ?thesis
+    using rust_d4_source_codes_agree(1)[OF small] small
+    by (simp add: rust_occurrence_frame_def)
+qed
+
 end
