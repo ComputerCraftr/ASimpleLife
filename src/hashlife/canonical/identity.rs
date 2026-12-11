@@ -89,18 +89,13 @@ impl HashLifeEngine {
         let owner = self.canonical_caches.shapes[occurrence.index()];
         let physical_to_owner = occurrence.frame().inverse();
         let base_to_owner = base_symmetry.inverse().then(physical_to_owner);
-        // Compose after the map into the owner frame, where the stabilizer
-        // is expressed. Preserve the exhaustive resolver's lowest tied action.
+        // Normalize in the owner's frame to select the lowest equivalent action.
         let winner = if owner.stabilizer == 1 {
             base_to_owner
         } else {
-            Symmetry::ALL
-                .into_iter()
-                .find(|&candidate| {
-                    let fixed = base_to_owner.inverse().then(candidate);
-                    owner.stabilizer & (1 << fixed.fingerprint_code()) != 0
-                })
-                .or_invariant("owner stabilizer contains identity")
+            super::d4_occurrence::Occurrence::new(occurrence.raw(), base_to_owner)?
+                .normalized(owner.stabilizer)?
+                .frame()
         };
         if record_miss {
             self.stats.transform.packed_d4_canonicalization_misses += 1;
