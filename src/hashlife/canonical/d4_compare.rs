@@ -29,18 +29,19 @@ impl<T: Copy + Eq> MortonCompare<T> {
         Self { left, right }
     }
 
-    /// Each expansion pair consumes one unit, including a failed expansion.
-    /// The caller retains this cursor across slices and must preserve its epoch.
+    /// An expansion pair costs ten units: two record visits and up to eight
+    /// physical child transforms. Leave a smaller budget untouched and retry
+    /// with a fresh slice; no expansion crosses a slice boundary.
     pub(super) fn step(
         &mut self,
         budget: &mut usize,
         mut expand: impl FnMut(T) -> Option<Expanded<T>>,
     ) -> Result<Option<Ordering>, CompareError> {
-        while *budget > 0 {
-            if self.left == self.right {
-                return Ok(Some(Ordering::Equal));
-            }
-            *budget -= 1;
+        if self.left == self.right {
+            return Ok(Some(Ordering::Equal));
+        }
+        while *budget >= 10 {
+            *budget -= 10;
             let left = expand(self.left).ok_or(CompareError::InvalidOccurrence)?;
             let right = expand(self.right).ok_or(CompareError::InvalidOccurrence)?;
             match (left, right) {
@@ -70,9 +71,9 @@ mod tests {
 
     #[test]
     fn resumes_at_the_first_differing_child_and_rejects_bad_identity() {
-        // A long shared prefix must consume a unit per level and resume.
+        // A pair cannot start without all ten units in the current slice.
         let mut cursor = MortonCompare::new(10_u32, 20);
-        let mut budget = 1;
+        let mut budget = 9;
         let expand = |id| match id {
             10 => Some(Expanded::Children([1, 11, 1, 1])),
             20 => Some(Expanded::Children([1, 21, 1, 1])),
@@ -83,14 +84,17 @@ mod tests {
             _ => None,
         };
         assert_eq!(cursor.step(&mut budget, expand), Ok(None));
-        assert_eq!(budget, 0);
-        budget = 1;
+        assert_eq!(budget, 9);
+        budget = 10;
         assert_eq!(cursor.step(&mut budget, expand), Ok(None));
-        budget = 1;
+        assert_eq!(budget, 0);
+        budget = 10;
+        assert_eq!(cursor.step(&mut budget, expand), Ok(None));
+        budget = 10;
         assert_eq!(cursor.step(&mut budget, expand), Ok(Some(Ordering::Less)));
         assert_eq!(budget, 0);
         let mut invalid = MortonCompare::new(1, 2);
-        let mut budget = 1;
+        let mut budget = 10;
         assert_eq!(
             invalid.step(&mut budget, |_| Some(Expanded::Leaf(true))),
             Err(CompareError::InvalidEquality)

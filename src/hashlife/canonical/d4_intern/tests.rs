@@ -220,16 +220,33 @@ fn exhaustive_4x4_orbits_keep_exact_physical_frames() {
 }
 
 #[test]
-fn parent_normalization_resumes_with_one_unit_slices() {
+fn parent_action_generation_resumes_at_each_child() {
     let mut store = FixtureStore::new();
     let a = FixtureStore::leaf(false);
     let b = FixtureStore::leaf(true);
-    let tile = store.parent([a, b, b, b], 1);
-    let rotated = store
-        .transform(tile, Symmetry::Rotate90)
-        .or_invariant("known tile");
-    let parent = store.parent([tile, rotated, tile, rotated], 1);
-    assert_ne!(store.bits(parent, 4), 0);
+    let mut cursor = ParentCursor::new([a, b, b, b]);
+    for action in 0..8 {
+        for child in 0..4 {
+            let mut budget = 1;
+            assert_eq!(
+                cursor
+                    .step(&mut store, &mut budget)
+                    .or_invariant("action step"),
+                None
+            );
+            assert_eq!(budget, 0);
+            assert_eq!(cursor.generated, action + usize::from(child == 3));
+            assert_eq!(cursor.generated_child, (child + 1) % 4);
+        }
+    }
+    let mut budget = 16;
+    while cursor
+        .step(&mut store, &mut budget)
+        .or_invariant("finish")
+        .is_none()
+    {
+        budget = 16;
+    }
 }
 
 #[test]
@@ -244,11 +261,11 @@ fn deep_equal_prefix_comparison_resumes_with_bounded_work() {
     let mut compare = MortonCompare::new(a, b);
     let mut slices = 0;
     loop {
-        let mut budget = 1;
+        let mut budget = 10;
         let result = compare
             .step(&mut budget, |node| store.expand(node))
             .or_invariant("valid occurrences");
-        assert!(budget <= 1);
+        assert!(budget <= 10);
         slices += 1;
         if let Some(order) = result {
             assert_eq!(order, Ordering::Less);
@@ -266,10 +283,10 @@ fn colliding_probes_are_resumed_and_keep_exact_keys() {
     let mut empty = FixtureStore::leaf(false);
     let mut previous = FixtureStore::leaf(true);
     for _ in 0..40 {
-        let next = store.parent([previous, empty, empty, empty], 1);
+        let next = store.parent([previous, empty, empty, empty], 16);
         assert_ne!(next.orbit(), previous.orbit());
         previous = next;
-        empty = store.parent([empty; 4], 1);
+        empty = store.parent([empty; 4], 16);
     }
     assert!(store.collision_keys.len() >= 40);
     let last = store
@@ -278,6 +295,6 @@ fn colliding_probes_are_resumed_and_keep_exact_keys() {
         .find(|(_, orbit)| *orbit == previous.orbit())
         .map(|(children, _)| *children)
         .or_invariant("retained key");
-    let same = store.parent(last, 1);
+    let same = store.parent(last, 16);
     assert_eq!(same.orbit(), previous.orbit());
 }
