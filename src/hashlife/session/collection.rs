@@ -349,16 +349,7 @@ mod tests {
 
     #[test]
     fn binary_import_transform_allocation_failure_preserves_root_and_retries() {
-        let mut source = HashLifeSession::new();
-        source
-            .try_load_grid(&BitGrid::from_cells(&[(0, 0), (1, 0), (0, 1), (1, 1)]))
-            .or_invariant("binary source loads");
-        let mut bytes = Vec::new();
-        assert!(
-            source
-                .write_binary_snapshot(&mut bytes)
-                .or_invariant("binary fixture")
-        );
+        let bytes = crate::hashlife::snapshot::framed_binary_snapshot_fixture();
         let mut session = HashLifeSession::new();
         session
             .try_load_grid(&BitGrid::from_cells(&[(0, 0), (1, 0), (0, 1), (1, 1)]))
@@ -370,6 +361,7 @@ mod tests {
             hard_memory_bytes: session.allocated_bytes() + 1_024,
             ..limits
         });
+        let before_transforms = session.engine.stats.transform.packed_inverse_transform_hits;
         let result = session.load_binary_snapshot_reader(bytes.as_slice());
         assert!(
             matches!(
@@ -378,14 +370,20 @@ mod tests {
             ),
             "expected allocation error: {result:?}"
         );
+        assert_eq!(
+            session.engine.stats.transform.packed_inverse_transform_hits,
+            before_transforms + 1
+        );
         assert_eq!(session.sample_cell(0, 0), Some(true));
         assert_eq!(session.generation(), 0);
         session.set_limits(limits);
         session
             .load_binary_snapshot_reader(bytes.as_slice())
             .or_invariant("binary import retry");
-        assert_eq!(session.sample_cell(0, 0), Some(true));
-        assert_eq!(session.population_count(), Some(PopulationCount::Exact(4)));
+        assert_eq!(session.sample_cell(0, 0), Some(false));
+        assert_eq!(session.sample_cell(-11, -8), Some(true));
+        assert_eq!(session.population_count(), Some(PopulationCount::Exact(1)));
+        assert_eq!(session.generation(), 19);
     }
 
     fn add_unreachable_patterns(engine: &mut HashLifeEngine) {

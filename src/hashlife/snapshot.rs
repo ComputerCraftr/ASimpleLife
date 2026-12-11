@@ -656,6 +656,17 @@ impl HashLifeEngine {
 }
 
 #[cfg(test)]
+pub(super) fn framed_binary_snapshot_fixture() -> Vec<u8> {
+    let mut bytes = b"# hashlife-binary v1\nB3/S23\0".to_vec();
+    bytes.extend_from_slice(&19_u64.to_le_bytes());
+    bytes.extend_from_slice(&(-11_i64).to_le_bytes());
+    bytes.extend_from_slice(&(-9_i64).to_le_bytes());
+    // A reference to the stored Rotate90 frame places the NW bit at SW.
+    bytes.extend_from_slice(&[1, 1, 3, 2, 0, 0, 0, 1]);
+    bytes
+}
+
+#[cfg(test)]
 pub(super) fn write_legacy_snapshot_fixture(
     engine: &mut HashLifeEngine,
     root: NodeId,

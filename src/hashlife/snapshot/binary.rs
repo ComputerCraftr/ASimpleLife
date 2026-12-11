@@ -280,15 +280,9 @@ mod binary_tests {
 
     #[test]
     fn older_binary_frame_references_keep_their_physical_meaning() {
-        let mut bytes = b"# hashlife-binary v1\nB3/S23\0".to_vec();
-        bytes.extend_from_slice(&19_u64.to_le_bytes());
-        bytes.extend_from_slice(&(-11_i64).to_le_bytes());
-        bytes.extend_from_slice(&(-9_i64).to_le_bytes());
-        // A reference to the stored Rotate90 frame places the NW bit at SW.
-        bytes.extend_from_slice(&[1, 1, 3, 2, 0, 0, 0, 1]);
         let mut restored = HashLifeSession::new();
         restored
-            .load_binary_snapshot_reader(Cursor::new(bytes))
+            .load_binary_snapshot_reader(Cursor::new(framed_binary_snapshot_fixture()))
             .or_invariant("framed binary snapshot loads");
         assert_eq!(restored.generation(), 19);
         assert_eq!(
