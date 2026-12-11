@@ -196,6 +196,7 @@ def validate_pair(samples, item, campaign, previous_digest):
     if len(request_pins) != 1:
         raise ValueError("timing, control and memory requests differ")
     pressure_passes = True
+    dispatch_passes = True
     for role, sample in samples.items():
         measurement = sample["measurement"]
         path = measurement["pathReceipt"]
@@ -204,9 +205,9 @@ def validate_pair(samples, item, campaign, previous_digest):
         if type(base) is not int or type(native) is not int or not 0 <= native <= base:
             raise ValueError("invalid base kernel accounting")
         if item["baseDispatch"] == "native" and native < 4:
-            raise ValueError("native base dispatch did not occur")
+            dispatch_passes = False
         if item["baseDispatch"] == "none" and base:
-            raise ValueError("warm control dispatched the base kernel")
+            dispatch_passes = False
         expected_path = campaign["candidatePath"] if role.startswith("candidate") else campaign["baselinePath"]
         if any(path.get(key) is not value for key, value in expected_path.items()):
             raise ValueError("compiled path did not match registration")
@@ -221,7 +222,7 @@ def validate_pair(samples, item, campaign, previous_digest):
             pressure_passes = False
     candidate_upper, _ = audit_bounds(samples["candidate_audit"])
     _, baseline_lower = audit_bounds(samples["baseline_audit"])
-    return digests.pop(), candidate_upper / baseline_lower, pressure_passes
+    return digests.pop(), candidate_upper / baseline_lower, pressure_passes, dispatch_passes
 
 
 def run(args):
@@ -238,6 +239,7 @@ def run(args):
     digests = {}
     max_owned_ratio = 0
     pressure_failures = set()
+    dispatch_failures = set()
     trials = []
     with (out / "pairs.jsonl").open("x") as pair_log:
         for trial in range(TRIALS):
@@ -271,9 +273,13 @@ def run(args):
                     pair_log.write(json.dumps({"trial": trial, "case": name, "pair": pair,
                                                "excluded": pair < WARMUPS, "samples": samples}) + "\n")
                     pair_log.flush()
-                    digest, owned_ratio, pressure_passes = validate_pair(samples, item, campaign, digests.get(name))
+                    digest, owned_ratio, pressure_passes, dispatch_passes = validate_pair(
+                        samples, item, campaign, digests.get(name)
+                    )
                     if not pressure_passes:
                         pressure_failures.add(name)
+                    if not dispatch_passes:
+                        dispatch_failures.add(name)
                     digests[name] = digest
                     max_owned_ratio = max(max_owned_ratio, owned_ratio)
                     control = measured_ratio(samples["control_left"], samples["control_right"])
@@ -294,7 +300,10 @@ def run(args):
         "memoryGatePassed": max_owned_ratio <= MAX_OWNED_RATIO,
         "pressureGatePassed": not pressure_failures,
         "pressureFailures": sorted(pressure_failures),
-        "qualified": timing["qualified"] and max_owned_ratio <= MAX_OWNED_RATIO and not pressure_failures,
+        "dispatchGatePassed": not dispatch_failures,
+        "dispatchFailures": sorted(dispatch_failures),
+        "qualified": timing["qualified"] and max_owned_ratio <= MAX_OWNED_RATIO
+        and not pressure_failures and not dispatch_failures,
     }
     write_json(out / "report.json", report)
     print(json.dumps({key: val for key, val in report.items() if key != "trials"}, indent=2))
