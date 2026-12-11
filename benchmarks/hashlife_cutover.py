@@ -34,6 +34,58 @@ MODES = {
 KEYS = ('warmHit', 'packedParent', 'separator', 'separatorCandidate', 'directCanonical', 'exhaustiveOrientations')
 
 
+H2_BASE_MASK = 0x1008240000
+
+
+def h2_guard_masks():
+    """Independent row-major D4 images of the preregistered sufficient mask."""
+    masks = set()
+    for reflected in (False, True):
+        for rotations in range(4):
+            transformed = 0
+            for y in range(8):
+                for x in range(8):
+                    if not (H2_BASE_MASK >> (y * 8 + x)) & 1:
+                        continue
+                    a, b = (7 - x if reflected else x), y
+                    for _ in range(rotations):
+                        a, b = 7 - b, a
+                    transformed |= 1 << (b * 8 + a)
+            masks.add(transformed)
+    return masks
+
+
+def validate_h2_targets(corpus):
+    masks = h2_guard_masks()
+    if len(masks) != 8:
+        raise ValueError('invalid H2 D4 mask orbit')
+    split_words = []
+    for split in ('selection', 'holdout'):
+        words = set()
+        cases = [case for case in corpus[split] if case['family'] == 'h2-empty']
+        if not cases:
+            raise ValueError(f'missing H2 target cases in {split}')
+        for case in cases:
+            workload = case['workload']
+            if workload['kind'] == 'h2-empty-quadrants':
+                current = workload['tiles']
+            elif workload['kind'] == 'tile-pair':
+                current = [workload['bits_a'], workload['bits_b']]
+                if workload['level'] < 5:
+                    raise ValueError('H2 periodic target must be level at least 5')
+            else:
+                raise ValueError('unsupported H2 target workload')
+            if not current or any(type(word) is not int or word <= 0
+                                  or word >= 1 << 64
+                                  or not any(word & ~mask == 0 for mask in masks)
+                                  for word in current):
+                raise ValueError(f'H2 target outside certificate mask: {case["name"]}')
+            words.update(current)
+        split_words.append(words)
+    if split_words[0] & split_words[1]:
+        raise ValueError('H2 target words overlap selection and holdout')
+
+
 class ProcessBenchmarkError(ValueError):
     pass
 
@@ -100,6 +152,8 @@ def evaluate_holdout(report, registration, corpus, corpus_sha256):
                 and pressure_predicate != 'retained-high-water-at-least-75-percent'):
             errors.append('missing or changed registered pressure predicate')
         modes = report['modes']
+        if 'h2-guard' in modes:
+            validate_h2_targets(corpus)
         if not modes or len(set(modes)) != len(modes):
             raise ValueError('missing or duplicate modes')
         if registration.get('modes') != modes:
@@ -343,6 +397,8 @@ def main():
     baseline_binary = args.baseline_binary.resolve(strict=True) if args.baseline_binary else binary
     corpus_path = args.corpus.resolve(strict=True)
     corpus = json.loads(corpus_path.read_text())
+    if 'h2-guard' in args.modes:
+        validate_h2_targets(corpus)
     if (args.candidate_memory_binary is None) != (args.baseline_memory_binary is None):
         parser.error('both memory binaries are required together')
     candidate_memory_binary = (args.candidate_memory_binary.resolve(strict=True)

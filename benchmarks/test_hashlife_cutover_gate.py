@@ -53,6 +53,32 @@ class QualificationTests(unittest.TestCase):
     def evaluate(self):
         return gate.evaluate_holdout(self.report, self.registration, self.corpus, 'frozen')
 
+    def test_h2_frozen_v2_and_misregistered_v1(self):
+        self.assertEqual(gate.h2_guard_masks(), {
+            0x810240000, 0x1008240000, 0x40810040000, 0x41008040000,
+            0x200810200000, 0x201008200000, 0x240810000000, 0x241008000000,
+        })
+        path = Path(__file__).resolve().parent
+        with (path / 'hashlife_h2_guard_v1.json').open() as handle:
+            with self.assertRaises(ValueError):
+                gate.validate_h2_targets(json.load(handle))
+        with (path / 'hashlife_h2_guard_v2.json').open() as handle:
+            gate.validate_h2_targets(json.load(handle))
+
+    def test_h2_preflight_rejects_uncertified_and_overlapping_words(self):
+        corpus = {'selection': [{'family': 'h2-empty', 'name': 'a',
+                  'workload': {'kind': 'h2-empty-quadrants', 'tiles': [gate.H2_BASE_MASK]}}],
+                  'holdout': [{'family': 'h2-empty', 'name': 'b',
+                  'workload': {'kind': 'h2-empty-quadrants',
+                               'tiles': [gate.H2_BASE_MASK & (gate.H2_BASE_MASK - 1)]}}]}
+        gate.validate_h2_targets(corpus)
+        corpus['holdout'][0]['workload']['tiles'] = [(1 << 64) - 1]
+        with self.assertRaises(ValueError):
+            gate.validate_h2_targets(corpus)
+        corpus['holdout'][0]['workload']['tiles'] = [gate.H2_BASE_MASK]
+        with self.assertRaises(ValueError):
+            gate.validate_h2_targets(corpus)
+
     def test_h2_guard_preserves_production_default_controls(self):
         self.assertEqual(dict(zip(gate.KEYS, gate.MODES['h2-guard'])), {
             'warmHit': False, 'packedParent': True, 'separator': True,
@@ -64,6 +90,10 @@ class QualificationTests(unittest.TestCase):
         self.registration['modes'] = self.report['modes'] = ['h2-guard']
         self.registration['targetFamily'] = {'h2-guard': 'h2-empty'}
         self.corpus['holdout'][0]['family'] = 'h2-empty'
+        self.corpus['holdout'][0]['workload'] = {'kind': 'h2-empty-quadrants', 'tiles': [gate.H2_BASE_MASK]}
+        self.corpus['selection'] = [{'family': 'h2-empty', 'name': 'selection',
+                                     'workload': {'kind': 'h2-empty-quadrants',
+                                                  'tiles': [gate.H2_BASE_MASK & (gate.H2_BASE_MASK - 1)]}}]
         for case in self.report['cases']:
             case['mode'] = 'h2-guard'
             if case['name'] == 'c':
