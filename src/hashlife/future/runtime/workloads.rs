@@ -102,18 +102,30 @@ struct Envelope {
     engine_accounted_inline_upper_bound_bytes: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     solver_logical_allocation_peak_lower_bound_bytes: Option<usize>,
+    // Phase indexes: input grid, session, snapshot serialization, initial
+    // load, round-trip export, reopen, first advance, second advance, GC.
+    // Zero means that phase did not occur in this workload. Peaks and boundary
+    // samples include preexisting process-requested heap, not RSS.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    allocation_phase_requested_peak_bytes: Option<[usize; 9]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    allocation_phase_requested_live_bytes: Option<[usize; 9]>,
     measurement: Measurement,
 }
 
 pub enum AllocationAuditCheckpoint {
     BeforeSolver,
     AfterSolver,
+    #[cfg(feature = "future-memory-audit")]
+    Phase(usize),
 }
 
 pub struct AllocationAuditPeaks {
     pub process_upper_bound: usize,
     pub process_logical_upper_bound: usize,
     pub solver_lower_bound: usize,
+    pub phase_peaks: [usize; 9],
+    pub phase_live: [usize; 9],
 }
 
 pub fn measure_request_json(request: &str) -> Result<String, String> {
@@ -207,6 +219,8 @@ fn measure_request(
         solver_logical_allocation_peak_lower_bound_bytes: peaks
             .as_ref()
             .map(|evidence| evidence.solver_lower_bound),
+        allocation_phase_requested_peak_bytes: peaks.as_ref().map(|evidence| evidence.phase_peaks),
+        allocation_phase_requested_live_bytes: peaks.as_ref().map(|evidence| evidence.phase_live),
         measurement,
     };
     serde_json::to_string(&envelope).map_err(|error| error.to_string())

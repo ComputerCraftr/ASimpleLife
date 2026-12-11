@@ -21,6 +21,9 @@ struct AllocationAudit {
     invalid: AtomicBool,
     logical_live: AtomicUsize,
     logical_peak: AtomicUsize,
+    phase_peak: AtomicUsize,
+    phase_peaks: [AtomicUsize; 9],
+    phase_live: [AtomicUsize; 9],
     preexisting: AtomicUsize,
     in_solver: AtomicBool,
     foreign_allocation: AtomicBool,
@@ -37,6 +40,17 @@ pub(super) fn checkpoint(phase: AllocationAuditCheckpoint) -> Option<AllocationA
             let live = AUDIT.logical_live.load(SeqCst);
             AUDIT.preexisting.store(live, SeqCst);
             AUDIT.logical_peak.store(live, SeqCst);
+            AUDIT.phase_peak.store(live, SeqCst);
+            None
+        }
+        AllocationAuditCheckpoint::Phase(index) => {
+            if index >= AUDIT.phase_peaks.len() || !AUDIT.in_solver.load(SeqCst) {
+                AUDIT.invalid.store(true, SeqCst);
+            } else {
+                let live = AUDIT.logical_live.load(SeqCst);
+                AUDIT.phase_live[index].store(live, SeqCst);
+                AUDIT.phase_peaks[index].store(AUDIT.phase_peak.swap(live, SeqCst), SeqCst);
+            }
             None
         }
         AllocationAuditCheckpoint::AfterSolver => {
@@ -52,6 +66,8 @@ pub(super) fn checkpoint(phase: AllocationAuditCheckpoint) -> Option<AllocationA
                 // At most the bytes live at entry can belong outside this
                 // synchronous solver. Their early releases only lower this bound.
                 solver_lower_bound: confirmed_peak.saturating_sub(AUDIT.preexisting.load(SeqCst)),
+                phase_peaks: std::array::from_fn(|i| AUDIT.phase_peaks[i].load(SeqCst)),
+                phase_live: std::array::from_fn(|i| AUDIT.phase_live[i].load(SeqCst)),
             })
         }
     }
@@ -65,6 +81,9 @@ impl AllocationAudit {
             invalid: AtomicBool::new(false),
             logical_live: AtomicUsize::new(0),
             logical_peak: AtomicUsize::new(0),
+            phase_peak: AtomicUsize::new(0),
+            phase_peaks: [const { AtomicUsize::new(0) }; 9],
+            phase_live: [const { AtomicUsize::new(0) }; 9],
             preexisting: AtomicUsize::new(0),
             in_solver: AtomicBool::new(false),
             foreign_allocation: AtomicBool::new(false),
@@ -97,6 +116,7 @@ impl AllocationAudit {
         let old = self.logical_live.fetch_add(bytes, SeqCst);
         if let Some(next) = old.checked_add(bytes) {
             self.logical_peak.fetch_max(next, SeqCst);
+            self.phase_peak.fetch_max(next, SeqCst);
         } else {
             self.invalid.store(true, Relaxed);
         }

@@ -79,6 +79,8 @@ pub(super) fn measure_session(
     // Inputs and snapshot buffers are created after the memory checkpoint.
     let grid =
         crate::generators::random_soup(i64::from(side), i64::from(side), 35, request.case.seed);
+    #[cfg(feature = "future-memory-audit")]
+    checkpoint(AllocationAuditCheckpoint::Phase(0));
     let hard = allocation_limit(&request.case);
     let defaults = crate::hashlife::HashLifeLimits::default();
     let soft = if operation == "pressure-gc" {
@@ -90,6 +92,8 @@ pub(super) fn measure_session(
         soft_memory_bytes: soft,
         hard_memory_bytes: hard,
     });
+    #[cfg(feature = "future-memory-audit")]
+    checkpoint(AllocationAuditCheckpoint::Phase(1));
     let zero = session.generation() == 0 && session.population_count().is_none();
     let mut retained = session.allocated_bytes();
     session.future_profile(request.profile);
@@ -109,38 +113,54 @@ pub(super) fn measure_session(
     if operation == "snapshot-open" {
         let snapshot = crate::hashlife::snapshot::serialize_grid(&grid)
             .map_err(|error| format!("serialize input: {error}"))?;
+        #[cfg(feature = "future-memory-audit")]
+        checkpoint(AllocationAuditCheckpoint::Phase(2));
         session
             .load_snapshot_string(&snapshot)
             .map_err(|error| format!("snapshot open: {error:?}"))?;
+        #[cfg(feature = "future-memory-audit")]
+        checkpoint(AllocationAuditCheckpoint::Phase(3));
     } else {
         session
             .try_load_grid(&grid)
             .map_err(|error| format!("embed: {error:?}"))?;
+        #[cfg(feature = "future-memory-audit")]
+        checkpoint(AllocationAuditCheckpoint::Phase(3));
         if operation == "snapshot-round-trip" {
             let snapshot = session
                 .export_snapshot_string()
                 .map_err(|error| format!("snapshot export: {error}"))?
                 .ok_or("missing snapshot")?;
+            #[cfg(feature = "future-memory-audit")]
+            checkpoint(AllocationAuditCheckpoint::Phase(4));
             session
                 .load_snapshot_string(&snapshot)
                 .map_err(|error| format!("snapshot reopen: {error:?}"))?;
+            #[cfg(feature = "future-memory-audit")]
+            checkpoint(AllocationAuditCheckpoint::Phase(5));
         }
     }
     retained = retained.max(session.allocated_bytes());
     // The session's persistent run is active after loading; sequential
     // advances and this collection retain one cumulative GC receipt.
     let first = generations / 2;
-    for ticks in [first, generations - first] {
+    for (index, ticks) in [first, generations - first].into_iter().enumerate() {
         if ticks > 0 {
             session
                 .advance_root(ticks)
                 .map_err(|error| format!("advance: {error:?}"))?;
         }
         retained = retained.max(session.allocated_bytes());
+        #[cfg(feature = "future-memory-audit")]
+        checkpoint(AllocationAuditCheckpoint::Phase(6 + index));
+        #[cfg(not(feature = "future-memory-audit"))]
+        let _ = index;
     }
     if operation == "pressure-gc" {
         session.benchmark_finish_active_run();
         retained = retained.max(session.allocated_bytes());
+        #[cfg(feature = "future-memory-audit")]
+        checkpoint(AllocationAuditCheckpoint::Phase(8));
     }
     let elapsed = started.elapsed().as_nanos();
     checkpoint(AllocationAuditCheckpoint::AfterSolver);
