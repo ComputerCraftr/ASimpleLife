@@ -428,6 +428,12 @@ impl NodeColumns {
         segment.remap[old_index & NODE_SEGMENT_MASK] = new_node;
     }
 
+    /// Return a traversal scratch link to its quiescent sentinel.
+    pub(super) fn clear_node_remap(&mut self, node: NodeId) {
+        let (segment, row) = self.location_mut(node.index());
+        segment.remap[row] = NodeId::MAX;
+    }
+
     pub(super) fn remap(&self, old_node: NodeId) -> Option<NodeId> {
         let index = old_node.index();
         if index >= self.capacity() {

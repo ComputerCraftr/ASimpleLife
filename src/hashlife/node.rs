@@ -272,13 +272,18 @@ impl HashLifeEngine {
                     frame.bounds
                 };
                 let current = frame.node;
-                self.publish_optional_cache(
+                if !self.publish_optional_cache(
                     |engine| &engine.result_caches.bounds,
                     |engine| &mut engine.result_caches.bounds,
                     current,
                     ProbeKey::fingerprint(&current),
                     bounds,
-                );
+                ) {
+                    // Partial cached results remain valid. Restart using the
+                    // allocation-free DAG frontier before repeated subtrees
+                    // can unfold when optional memoization is unavailable.
+                    return Some(self.node_bounds_without_cache(node, &mut 0));
+                }
                 stack_len -= 1;
                 if stack_len == 0 {
                     return Some(bounds);
@@ -308,6 +313,120 @@ impl HashLifeEngine {
             stack_len += 1;
         }
         crate::invariant_failure!("bounds traversal produced no result")
+    }
+
+    /// Exact extrema in O(reachable nodes), without allocating or disturbing
+    /// fingerprints. Each frontier contains unique nodes at one level with
+    /// the same chosen coordinate prefix; a node's remap slot links the list.
+    /// GC clears all remap slots at the end of compaction and cannot overlap
+    /// this exclusive engine borrow. Every link below is cleared before return.
+    fn node_bounds_without_cache(&mut self, root: NodeId, work: &mut usize) -> RelativeBounds {
+        let min_x = self.bounds_extreme(root, false, false, work);
+        let min_y = self.bounds_extreme(root, true, false, work);
+        let max_x = self.bounds_extreme(root, false, true, work);
+        let max_y = self.bounds_extreme(root, true, true, work);
+        RelativeBounds {
+            min_x,
+            min_y,
+            max_x,
+            max_y,
+        }
+    }
+
+    fn bounds_extreme(
+        &mut self,
+        root: NodeId,
+        vertical: bool,
+        maximum: bool,
+        work: &mut usize,
+    ) -> Coord {
+        #[cfg(not(test))]
+        let _ = work;
+        debug_assert!(self.node_columns.remap(root).is_none());
+        self.node_columns.set_remap(root.index(), root);
+        let mut frontier = root;
+        let mut coordinate = 0_i64;
+        let mut level = self.node_columns.level(root);
+        while level != 0 {
+            let preferred = usize::from(maximum);
+            let mut preferred_nonempty = false;
+            let mut current = frontier;
+            loop {
+                #[cfg(test)]
+                {
+                    *work = work.saturating_add(1);
+                }
+                for (slot, child) in self.node_columns.quadrants(current).into_iter().enumerate() {
+                    let half = if vertical { slot / 2 } else { slot % 2 };
+                    preferred_nonempty |=
+                        half == preferred && self.node_columns.population(child) != 0;
+                }
+                let next = self
+                    .node_columns
+                    .remap(current)
+                    .or_invariant("bounds frontier link");
+                if next == current {
+                    break;
+                }
+                current = next;
+            }
+            let selected = if preferred_nonempty {
+                preferred
+            } else {
+                1 - preferred
+            };
+            if selected != 0 {
+                coordinate += 1_i64 << (level - 1);
+            }
+            let mut next_frontier = None;
+            current = frontier;
+            loop {
+                #[cfg(test)]
+                {
+                    *work = work.saturating_add(1);
+                }
+                let next = self
+                    .node_columns
+                    .remap(current)
+                    .or_invariant("bounds frontier link");
+                self.node_columns.clear_node_remap(current);
+                for (slot, child) in self.node_columns.quadrants(current).into_iter().enumerate() {
+                    let half = if vertical { slot / 2 } else { slot % 2 };
+                    if half != selected
+                        || self.node_columns.population(child) == 0
+                        || self.node_columns.remap(child).is_some()
+                    {
+                        continue;
+                    }
+                    self.node_columns
+                        .set_remap(child.index(), next_frontier.unwrap_or(child));
+                    next_frontier = Some(child);
+                }
+                if next == current {
+                    break;
+                }
+                current = next;
+            }
+            frontier = next_frontier.or_invariant("live bounds frontier has a child");
+            level -= 1;
+        }
+        let mut current = frontier;
+        loop {
+            #[cfg(test)]
+            {
+                *work = work.saturating_add(1);
+            }
+            let next = self
+                .node_columns
+                .remap(current)
+                .or_invariant("bounds frontier link");
+            self.node_columns.clear_node_remap(current);
+            if next == current {
+                break;
+            }
+            current = next;
+        }
+        coordinate
     }
 
     fn collect_chunks_iterative(
@@ -665,5 +784,95 @@ mod tests {
         );
         assert_eq!(engine.result_caches.shells.len(), 0);
         assert_eq!(engine.result_caches.bounds.len(), 0);
+    }
+    #[test]
+    fn pressured_bounds_visit_shared_dag_linearly_without_arena_damage() {
+        let mut engine = HashLifeEngine::default();
+        let mut a = engine.join(
+            engine.live_leaf,
+            engine.live_leaf,
+            engine.dead_leaf,
+            engine.dead_leaf,
+        );
+        let mut b = engine.join(
+            engine.dead_leaf,
+            engine.dead_leaf,
+            engine.live_leaf,
+            engine.live_leaf,
+        );
+        for _ in 1..18 {
+            let next_a = engine.join(a, b, a, b);
+            let next_b = engine.join(b, a, b, a);
+            a = next_a;
+            b = next_b;
+        }
+        assert_eq!(engine.take_allocation_failure(), None);
+        engine.result_caches.bounds.release_storage();
+        let retained = crate::hashlife::memory::wide_allocated_bytes(engine.allocated_bytes());
+        let fingerprints: Vec<_> = (0..engine.node_count())
+            .map(|i| {
+                let node = NodeId::try_from(i).or_invariant("fixture node index");
+                (
+                    node,
+                    engine.node_columns.fingerprint(node),
+                    engine.node_columns.is_marked(i),
+                )
+            })
+            .collect();
+        engine.begin_allocation_transaction(retained);
+        let mut work = 0;
+        let actual = engine.node_bounds_without_cache(a, &mut work);
+        assert_eq!(
+            actual,
+            RelativeBounds {
+                min_x: 0,
+                min_y: 0,
+                max_x: (1 << 18) - 1,
+                max_y: (1 << 18) - 1,
+            }
+        );
+        assert!(work <= engine.node_count() * 8 + 4, "frontier work {work}");
+        assert_eq!(engine.node_relative_bounds(a), Some(actual));
+        assert_eq!(engine.result_caches.bounds.len(), 0);
+        assert_eq!(engine.take_allocation_failure(), None);
+        for (node, fingerprint, marked) in fingerprints {
+            assert_eq!(engine.node_columns.fingerprint(node), fingerprint);
+            assert_eq!(engine.node_columns.is_marked(node.index()), marked);
+            assert!(engine.node_columns.remap(node).is_none());
+        }
+    }
+    #[test]
+    fn pressured_bounds_frontier_keeps_axis_offsets_exact() {
+        let mut engine = HashLifeEngine::default();
+        let live = engine.live_leaf;
+        let dead = engine.dead_leaf;
+        let corner_nw = engine.join(live, dead, dead, dead);
+        let corner_se = engine.join(dead, dead, dead, live);
+        let empty = engine.join(dead, dead, dead, dead);
+        let root = engine.join(empty, corner_nw, corner_se, empty);
+        assert_eq!(engine.take_allocation_failure(), None);
+        let expected = engine.node_bounds(root, -5, 7);
+        assert_eq!(expected, Some((-4, 7, -3, 10)));
+        engine.result_caches.bounds.release_storage();
+        let retained = crate::hashlife::memory::wide_allocated_bytes(engine.allocated_bytes());
+        engine.begin_allocation_transaction(retained);
+        assert_eq!(engine.node_bounds(root, -5, 7), expected);
+        assert_eq!(engine.result_caches.bounds.len(), 0);
+        assert_eq!(engine.take_allocation_failure(), None);
+        engine.record_retained_root(root);
+        let _unused = engine.join(dead, live, live, live);
+        let previous_epoch = engine.arena_epoch;
+        engine.maybe_garbage_collect_with_budget("budget_pressure", 0);
+        assert!(
+            engine.arena_epoch > previous_epoch,
+            "fixture should compact"
+        );
+        let remapped_root = engine.retained_roots[0];
+        engine.result_caches.bounds.release_storage();
+        let retained = crate::hashlife::memory::wide_allocated_bytes(engine.allocated_bytes());
+        engine.begin_allocation_transaction(retained);
+        assert_eq!(engine.node_bounds(remapped_root, -5, 7), expected);
+        assert_eq!(engine.result_caches.bounds.len(), 0);
+        assert_eq!(engine.take_allocation_failure(), None);
     }
 }
