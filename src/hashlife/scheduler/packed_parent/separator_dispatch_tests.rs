@@ -459,6 +459,13 @@ fn pointed_constraint_nested_wave_precedes_future_and_matches_scalar() {
         .experimental
         .constraint_separator
         .enabled = true;
+    // Keep this a shallow-wave test: the newer four-tick root solver has a
+    // larger budget and would otherwise legitimately finish before the wave.
+    engine
+        .future_state
+        .experimental
+        .constraint_separator
+        .read_limit = super::constraint_separator::Limits::exact().reads;
     let original = build_parent(&mut engine, CHILDREN);
     let rotated = engine.transform_node(original, Symmetry::Rotate90);
     let root = engine.join(original, rotated, rotated, original);
@@ -504,8 +511,10 @@ fn pointed_constraint_nested_wave_precedes_future_and_matches_scalar() {
     assert!(!engine.allocation_failed());
     assert!(
         engine.stats.scheduler.constraint_separator.hits > 0,
-        "eligible subtask must actually run"
+        "eligible subtask must actually run: {:?}",
+        engine.stats.scheduler.constraint_separator
     );
+    assert_eq!(engine.stats.scheduler.constraint_separator.deep_hits, 0);
     for y in 0..16 {
         for x in 0..16 {
             assert_eq!(
