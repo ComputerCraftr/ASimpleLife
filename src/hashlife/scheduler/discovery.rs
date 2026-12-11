@@ -3,85 +3,12 @@ use super::*;
 use crate::RequiredExt;
 
 mod arena;
+mod owners;
 #[cfg(any(test, feature = "experimental-future"))]
 pub(super) mod packed;
+mod schedule;
 
 impl HashLifeEngine {
-    pub(in crate::hashlife::scheduler) fn schedule_recursive_children(
-        &mut self,
-        child_keys: [DiscoveredJumpTask; 4],
-        task_id: usize,
-        state: &mut RecursiveSchedulerState<'_>,
-    ) {
-        let (compacted, unique_count) = self.compact_discovered_jump_tasks(child_keys);
-        let chunk_child_states =
-            self.build_chunk_child_states(compacted, unique_count, state.task_index);
-        for child_state in &chunk_child_states[..unique_count] {
-            if child_state.present {
-                continue;
-            }
-            let compacted_child = child_state.compacted;
-            let child_task = compacted_child.task;
-            let child_key = child_task.key;
-            for _ in 0..compacted_child.duplicate_count {
-                if !push_dependent(
-                    self,
-                    state.dependents,
-                    state.dependent_edges,
-                    child_key,
-                    task_id,
-                ) {
-                    return;
-                }
-                state.tasks[task_id]
-                    .as_mut()
-                    .or_invariant("required value")
-                    .remaining += 1;
-            }
-            if !child_state.blocked && !self.try_push_transient(state.discover, child_task) {
-                return;
-            }
-        }
-    }
-
-    pub(in crate::hashlife::scheduler) fn schedule_step0_children(
-        &mut self,
-        child_nodes: [NodeId; 4],
-        task_id: usize,
-        state: &mut Step0SchedulerState<'_>,
-    ) {
-        let child_keys = self.discovered_jump_tasks_from_nodes(child_nodes, 0);
-        let (compacted, unique_count) = self.compact_discovered_jump_tasks(child_keys);
-        let chunk_child_states =
-            self.build_chunk_child_states(compacted, unique_count, state.task_index);
-        for child_state in &chunk_child_states[..unique_count] {
-            if child_state.present {
-                continue;
-            }
-            let compacted_child = child_state.compacted;
-            let child_task = compacted_child.task;
-            let child_key = child_task.key;
-            for _ in 0..compacted_child.duplicate_count {
-                if !push_dependent(
-                    self,
-                    state.dependents,
-                    state.dependent_edges,
-                    child_key,
-                    task_id,
-                ) {
-                    return;
-                }
-                state.tasks[task_id]
-                    .as_mut()
-                    .or_invariant("required value")
-                    .remaining += 1;
-            }
-            if !child_state.blocked && !self.try_push_transient(state.discover, child_task) {
-                return;
-            }
-        }
-    }
-
     pub(in crate::hashlife::scheduler) fn advance_power_of_two_recursive_impl(
         &mut self,
         root_node: NodeId,
@@ -155,8 +82,7 @@ impl HashLifeEngine {
             canonical_packed: PackedNodeKey::new(0, [NodeId::ZERO; 4]),
         }; DISCOVER_BATCH];
         let mut batch_keys = [CanonicalJumpKey::empty(); DISCOVER_BATCH];
-        #[cfg(any(test, feature = "experimental-future"))]
-        let mut packed_aliases = [None; DISCOVER_BATCH];
+        let mut action_owners = owners::ActionOwners::new();
         let Some(mut phase_one_candidates) =
             self.try_transient_vec::<SimdProvisionalRecord>(SIMD_BATCH_LANES)
         else {
@@ -208,61 +134,41 @@ impl HashLifeEngine {
                 let discovered_present =
                     self.probe_jump_cache_presence_batch(&batch_keys, batch_len);
                 #[cfg(any(test, feature = "experimental-future"))]
-                let packed_handled =
-                    if self.packed_future_discovery_enabled()
-                        && discovered_present[..batch_len]
-                            .iter()
-                            .any(|present| !present)
-                    {
-                        let mut present = discovered_present;
-                        for (lane, task) in batch[..batch_len].iter().enumerate() {
-                            if packed_aliases.iter().flatten().any(
-                                |alias: &packed::PackedWaveAlias| alias.consumer_key() == task.key,
-                            ) {
-                                present[lane] = true;
-                            }
-                        }
-                        let mut handled = match self.probe_packed_discovery_wave(
-                            &batch[..batch_len],
-                            &present[..batch_len],
-                            &mut RecursiveSchedulerState {
-                                discover: &mut discover,
-                                task_index: &mut task_index,
-                                tasks: &mut tasks,
-                                task_keys: &mut task_keys,
-                                dependents: &mut dependents,
-                                dependent_edges: &mut dependent_edges,
-                                ready: &mut ready,
-                            },
-                        ) {
-                            Some(handled) => handled,
-                            None => return self.dead_leaf,
-                        };
-                        self.register_packed_wave_aliases(
-                            &batch[..batch_len],
-                            &present[..batch_len],
-                            &task_index,
-                            &mut handled,
-                            &mut packed_aliases,
-                        );
-                        for lane in 0..batch_len {
-                            handled[lane] |= present[lane] && !discovered_present[lane];
-                        }
-                        handled
-                    } else {
-                        [false; DISCOVER_BATCH]
-                    };
-                for (lane, discovered_task) in batch[..batch_len].iter().enumerate() {
-                    #[cfg(any(test, feature = "experimental-future"))]
-                    if packed_aliases
+                let packed_handled = if self.packed_future_discovery_enabled()
+                    && discovered_present[..batch_len]
                         .iter()
-                        .flatten()
-                        .any(|alias: &packed::PackedWaveAlias| {
-                            alias.consumer_key() == discovered_task.key
-                        })
-                    {
-                        continue;
+                        .any(|present| !present)
+                {
+                    let mut present = discovered_present;
+                    for (lane, task) in batch[..batch_len].iter().enumerate() {
+                        if action_owners.contains_consumer(task.key) {
+                            present[lane] = true;
+                        }
                     }
+                    let mut handled = match self.probe_packed_discovery_wave(
+                        &batch[..batch_len],
+                        &present[..batch_len],
+                        &mut RecursiveSchedulerState {
+                            discover: &mut discover,
+                            task_index: &mut task_index,
+                            tasks: &mut tasks,
+                            task_keys: &mut task_keys,
+                            dependents: &mut dependents,
+                            dependent_edges: &mut dependent_edges,
+                            ready: &mut ready,
+                        },
+                    ) {
+                        Some(handled) => handled,
+                        None => return self.dead_leaf,
+                    };
+                    for lane in 0..batch_len {
+                        handled[lane] |= present[lane] && !discovered_present[lane];
+                    }
+                    handled
+                } else {
+                    [false; DISCOVER_BATCH]
+                };
+                for (lane, discovered_task) in batch[..batch_len].iter().enumerate() {
                     #[cfg(any(test, feature = "experimental-future"))]
                     if packed_handled[lane] {
                         continue;
@@ -273,9 +179,23 @@ impl HashLifeEngine {
                     let discovered_step_exp = canonical_task.step_exp;
                     if discovered_present[lane] {
                         self.stats.scheduler.simd_disabled_fast_exits += 1;
+                        notify_dependents(
+                            self,
+                            &canonical_task,
+                            &mut tasks,
+                            &mut dependents,
+                            &dependent_edges,
+                            &mut ready,
+                        );
+                        if self.allocation_failed() || self.poll_advance_cancellation() {
+                            return self.dead_leaf;
+                        }
                         continue;
                     }
                     if task_index.contains_key(&canonical_task) {
+                        continue;
+                    }
+                    if action_owners.claim(self, canonical_task) {
                         continue;
                     }
 
@@ -457,10 +377,9 @@ impl HashLifeEngine {
                 }
             }
 
-            #[cfg(any(test, feature = "experimental-future"))]
-            if self
-                .resolve_recursive_wave_aliases(
-                    &mut packed_aliases,
+            if action_owners
+                .resolve_recursive(
+                    self,
                     &mut RecursiveSchedulerState {
                         discover: &mut discover,
                         task_index: &mut task_index,
@@ -711,8 +630,7 @@ impl HashLifeEngine {
             canonical_packed: PackedNodeKey::new(0, [NodeId::ZERO; 4]),
         }; DISCOVER_BATCH];
         let mut batch_keys = [CanonicalJumpKey::empty(); DISCOVER_BATCH];
-        #[cfg(any(test, feature = "experimental-future"))]
-        let mut packed_aliases = [None; DISCOVER_BATCH];
+        let mut action_owners = owners::ActionOwners::new();
         let Some(mut provisional_candidates) =
             self.try_transient_vec::<DiscoveredJumpTask>(SIMD_BATCH_LANES)
         else {
@@ -734,62 +652,42 @@ impl HashLifeEngine {
                 let discovered_present =
                     self.probe_jump_cache_presence_batch(&batch_keys, batch_len);
                 #[cfg(any(test, feature = "experimental-future"))]
-                let packed_handled =
-                    if self.packed_future_discovery_enabled()
-                        && discovered_present[..batch_len]
-                            .iter()
-                            .any(|present| !present)
-                    {
-                        let mut present = discovered_present;
-                        for (lane, task) in batch[..batch_len].iter().enumerate() {
-                            if packed_aliases.iter().flatten().any(
-                                |alias: &packed::PackedWaveAlias| alias.consumer_key() == task.key,
-                            ) {
-                                present[lane] = true;
-                            }
+                let packed_handled = if self.packed_future_discovery_enabled()
+                    && discovered_present[..batch_len]
+                        .iter()
+                        .any(|present| !present)
+                {
+                    let mut present = discovered_present;
+                    for (lane, task) in batch[..batch_len].iter().enumerate() {
+                        if action_owners.contains_consumer(task.key) {
+                            present[lane] = true;
                         }
-                        let mut handled = match self.probe_packed_step0_discovery_wave(
-                            &batch[..batch_len],
-                            &present[..batch_len],
-                            &mut Step0SchedulerState {
-                                discover: &mut discover,
-                                task_index: &mut task_index,
-                                tasks: &mut tasks,
-                                task_keys: &mut task_keys,
-                                dependents: &mut dependents,
-                                dependent_edges: &mut dependent_edges,
-                                ready: &mut ready,
-                            },
-                        ) {
-                            Some(handled) => handled,
-                            None => return self.dead_leaf,
-                        };
-                        self.register_packed_wave_aliases(
-                            &batch[..batch_len],
-                            &present[..batch_len],
-                            &task_index,
-                            &mut handled,
-                            &mut packed_aliases,
-                        );
-                        for lane in 0..batch_len {
-                            handled[lane] |= present[lane] && !discovered_present[lane];
-                        }
-                        handled
-                    } else {
-                        [false; DISCOVER_BATCH]
+                    }
+                    let mut handled = match self.probe_packed_step0_discovery_wave(
+                        &batch[..batch_len],
+                        &present[..batch_len],
+                        &mut Step0SchedulerState {
+                            discover: &mut discover,
+                            task_index: &mut task_index,
+                            tasks: &mut tasks,
+                            task_keys: &mut task_keys,
+                            dependents: &mut dependents,
+                            dependent_edges: &mut dependent_edges,
+                            ready: &mut ready,
+                        },
+                    ) {
+                        Some(handled) => handled,
+                        None => return self.dead_leaf,
                     };
+                    for lane in 0..batch_len {
+                        handled[lane] |= present[lane] && !discovered_present[lane];
+                    }
+                    handled
+                } else {
+                    [false; DISCOVER_BATCH]
+                };
                 for (lane, discovered_task) in batch[..batch_len].iter().enumerate() {
                     let canonical_task = discovered_task.key;
-                    #[cfg(any(test, feature = "experimental-future"))]
-                    if packed_aliases
-                        .iter()
-                        .flatten()
-                        .any(|alias: &packed::PackedWaveAlias| {
-                            alias.consumer_key() == canonical_task
-                        })
-                    {
-                        continue;
-                    }
                     #[cfg(any(test, feature = "experimental-future"))]
                     if packed_handled[lane] {
                         continue;
@@ -798,9 +696,23 @@ impl HashLifeEngine {
                     let discovered_population = self.node_columns.population(discovered_node);
                     if discovered_present[lane] {
                         self.stats.scheduler.simd_disabled_fast_exits += 1;
+                        notify_step0_dependents(
+                            self,
+                            canonical_task,
+                            &mut tasks,
+                            &mut dependents,
+                            &dependent_edges,
+                            &mut ready,
+                        );
+                        if self.allocation_failed() || self.poll_advance_cancellation() {
+                            return self.dead_leaf;
+                        }
                         continue;
                     }
                     if task_index.contains_key(&canonical_task) {
+                        continue;
+                    }
+                    if action_owners.claim(self, canonical_task) {
                         continue;
                     }
 
@@ -908,10 +820,9 @@ impl HashLifeEngine {
                 );
             }
 
-            #[cfg(any(test, feature = "experimental-future"))]
-            if self
-                .resolve_step0_wave_aliases(
-                    &mut packed_aliases,
+            if action_owners
+                .resolve_step0(
+                    self,
                     &mut Step0SchedulerState {
                         discover: &mut discover,
                         task_index: &mut task_index,

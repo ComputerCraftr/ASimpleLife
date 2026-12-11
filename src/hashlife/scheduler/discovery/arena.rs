@@ -330,6 +330,18 @@ impl HashLifeEngine {
                     .active_jump_results
                     .get_with_fingerprint(&keys[lane], fingerprints[lane])
                     .is_some();
+            // A certified future result is a completed dependency even when
+            // this structural key has never been published. Pin the exact
+            // entry in the mandatory active table before skipping discovery.
+            if !present[lane]
+                && let Some(entry) = self.lookup_known_future_jump_result(keys[lane])
+            {
+                present[lane] =
+                    self.record_active_jump_result(keys[lane], fingerprints[lane], entry);
+                if present[lane] {
+                    self.stats.scheduler.certified.completed_hits += 1;
+                }
+            }
             hit_count += usize::from(present[lane]);
         }
         self.stats.canonical_fallback.jump_presence_probe_hits += hit_count;

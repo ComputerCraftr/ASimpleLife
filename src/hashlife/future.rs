@@ -41,6 +41,7 @@ mod runner;
 pub(crate) mod runtime;
 use admission::{Admission, AnalysisTicket};
 use orientation::{FutureOrbit, FutureOrientation, FutureRecord};
+pub(in crate::hashlife) use orientation::{KnownFutureAction, KnownFutureActionKey};
 
 const FUTURE_PROOF_MAX_VISITS: usize = 4_096;
 const FUTURE_OPTIONAL_MAX_BYTES: usize = 24 * 1024 * 1024;
@@ -158,6 +159,12 @@ struct FutureJumpResult {
     result_level: u32,
     registry_epoch: u64,
     estimated_scheduler_work: usize,
+}
+
+enum FutureLookup {
+    Cached,
+    KnownChildren,
+    Admitted,
 }
 
 #[derive(Debug)]
@@ -483,6 +490,19 @@ impl HashLifeEngine {
         key: CanonicalJumpKey,
         admit: bool,
     ) -> Option<PackedSymmetryKey> {
+        let policy = if admit {
+            FutureLookup::Admitted
+        } else {
+            FutureLookup::Cached
+        };
+        self.lookup_future_jump_result(key, policy)
+    }
+
+    fn lookup_future_jump_result(
+        &mut self,
+        key: CanonicalJumpKey,
+        policy: FutureLookup,
+    ) -> Option<PackedSymmetryKey> {
         #[cfg(any(test, feature = "experimental-future"))]
         if self.future_state.experimental.structural_only() {
             return None;
@@ -503,10 +523,10 @@ impl HashLifeEngine {
             return None;
         };
         let sampling_before = self.stats.future.analysis_sampling_bypasses;
-        let orientation = if admit {
-            self.admitted_future_orientation(key)
-        } else {
-            self.resolved_future_orientation(key)
+        let orientation = match policy {
+            FutureLookup::Cached => self.resolved_future_orientation(key),
+            FutureLookup::KnownChildren => self.admitted_future_orientation(key, false),
+            FutureLookup::Admitted => self.admitted_future_orientation(key, true),
         };
         let Some(orientation) = orientation else {
             if self.stats.future.analysis_sampling_bypasses == sampling_before {

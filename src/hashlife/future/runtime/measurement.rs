@@ -34,6 +34,12 @@ pub struct Measurement {
 #[serde(default, rename_all = "camelCase")]
 pub struct CutoverCounters {
     pub packed_parent_joins: usize,
+    pub certified_action_owners: usize,
+    pub certified_action_aliases: usize,
+    pub certified_action_resolved_aliases: usize,
+    pub certified_action_capacity_bypasses: usize,
+    pub certified_action_completed_hits: usize,
+    pub overlap_prep_batches: usize,
     pub separator_ticks: usize,
     pub jump_cache_hits: usize,
     pub symmetric_jump_cache_hits: usize,
@@ -89,6 +95,12 @@ pub(in crate::hashlife) fn report(
         scheduler_tasks: engine.stats.scheduler.scheduler_tasks,
         cutover_counters: CutoverCounters {
             packed_parent_joins: engine.stats.scheduler.packed_parent_cold_joins,
+            certified_action_owners: engine.stats.scheduler.certified.owners,
+            certified_action_aliases: engine.stats.scheduler.certified.aliases,
+            certified_action_resolved_aliases: engine.stats.scheduler.certified.resolved_aliases,
+            certified_action_capacity_bypasses: engine.stats.scheduler.certified.capacity_bypasses,
+            certified_action_completed_hits: engine.stats.scheduler.certified.completed_hits,
+            overlap_prep_batches: engine.stats.simd.overlap_prep_batches,
             separator_ticks: engine.stats.scheduler.packed_separator_ticks,
             jump_cache_hits: engine.stats.result_cache.jump_result_cache_hits,
             symmetric_jump_cache_hits: engine.stats.result_cache.symmetric_jump_result_cache_hits,

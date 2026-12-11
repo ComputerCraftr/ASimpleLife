@@ -358,12 +358,22 @@ impl HashLifeEngine {
     pub(super) fn admitted_future_orientation(
         &mut self,
         key: CanonicalJumpKey,
+        resolve_descendants: bool,
     ) -> Option<FutureOrientation> {
         if !self.future_shape_epoch_is_current() {
             return None;
         }
         if let Some(orientation) = self.resolved_future_orientation(key) {
             return Some(orientation);
+        }
+        let ready = key.structural.level > 3
+            && key
+                .structural
+                .children
+                .iter()
+                .all(|child| self.future_state.orientations.get(child).is_some());
+        if !ready && !resolve_descendants {
+            return None;
         }
         if self.future_state.allocated_bytes() >= FUTURE_RETAINED_SOFT_BYTES {
             self.stats.future.economics.admission_bypasses += 1;
@@ -374,24 +384,22 @@ impl HashLifeEngine {
             self.stats.future.economics.credit_bypasses += 1;
             return None;
         }
-        let ready = key.structural.level > 3
-            && key
-                .structural
-                .children
-                .iter()
-                .all(|child| self.future_state.orientations.get(child).is_some());
         if !self.future_state.admission.admit(key, ready) || !self.future_analysis_admitted() {
             self.stats.future.economics.admission_bypasses += 1;
             return None;
         }
-        let shape = self.canonical_caches.shape_intern.get(&key.structural)?;
         let mut budget = FutureProofBudget {
             limit: credits.min(FUTURE_PROOF_MAX_VISITS),
             ..FutureProofBudget::default()
         };
         let retained_before = self.future_state.allocated_bytes();
         let work_before = self.future_state.admission.work_checkpoint();
-        let orbit = self.future_orbit_for_shape(shape, &mut budget);
+        let orbit = if ready {
+            self.future_orbit_from_known_children(key.structural, &mut budget)
+        } else {
+            let shape = self.canonical_caches.shape_intern.get(&key.structural)?;
+            self.future_orbit_for_shape(shape, &mut budget)
+        };
         let retained = self
             .future_state
             .allocated_bytes()
@@ -416,6 +424,51 @@ impl HashLifeEngine {
             self.stats.future.proof_budget_bypasses += 1;
         }
         orbit.map(|orbit| orbit.orientation)
+    }
+
+    /// Scheduler admission never resolves missing descendants. Cached parent
+    /// orbits are cheap; a new shallow orbit requires all four child orbits.
+    pub(in crate::hashlife) fn known_future_action(
+        &mut self,
+        key: CanonicalJumpKey,
+    ) -> Option<KnownFutureAction> {
+        #[cfg(any(test, feature = "experimental-future"))]
+        if self.future_state.experimental.structural_only() {
+            return None;
+        }
+        if self.allocation_failed()
+            || self.future_state.class_count == 0
+            || !self.future_shape_epoch_is_current()
+            || key.structural.level < 3
+            || PositiveJump::power_of_two(key.step_exp, key.structural.level).is_none()
+        {
+            return None;
+        }
+        let orientation = self.admitted_future_orientation(key, false)?;
+        Some(KnownFutureAction {
+            key: KnownFutureActionKey {
+                contract: super::orientation::FutureActionContract::Interface8,
+                class: orientation.class,
+                level: key.structural.level,
+                step_exp: key.step_exp,
+                symmetry_admitted: key.symmetry_admitted,
+                registry_epoch: self.future_state.registry_epoch,
+                shape_epoch: self.future_state.shape_epoch,
+            },
+            to_canonical: orientation.to_canonical,
+            from_canonical: orientation.from_canonical,
+        })
+    }
+
+    /// Probe completed results using cached or shallowly composed classes.
+    pub(in crate::hashlife) fn lookup_known_future_jump_result(
+        &mut self,
+        key: CanonicalJumpKey,
+    ) -> Option<PackedSymmetryKey> {
+        if self.future_state.results.len() == 0 {
+            return None;
+        }
+        self.lookup_future_jump_result(key, FutureLookup::KnownChildren)
     }
 
     pub(super) fn retain_future_ticket(

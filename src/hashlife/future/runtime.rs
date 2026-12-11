@@ -248,26 +248,41 @@ impl HashLifeEngine {
             })
     }
 
-    pub(in crate::hashlife) fn packed_alias(
+    pub(in crate::hashlife) fn known_packed_action(
         &self,
-        producer: CanonicalJumpKey,
-        consumer: CanonicalJumpKey,
-    ) -> Option<Symmetry> {
-        if producer.step_exp != consumer.step_exp
-            || producer.structural.level != consumer.structural.level
-            || !self.future_shape_epoch_is_current()
+        key: CanonicalJumpKey,
+    ) -> Option<KnownFutureAction> {
+        use super::orientation::FutureActionContract;
+
+        if !self.future_shape_epoch_is_current()
+            || !self.packed_future_supports(key)
+            || self.allocation_failed()
         {
             return None;
         }
-        let tickets = &self.future_state.experimental.tickets;
-        let from = tickets[ticket_slot(producer)]
-            .filter(|ticket| ticket.key == producer && !ticket.adapting)?;
-        let to = tickets[ticket_slot(consumer)]
-            .filter(|ticket| ticket.key == consumer && !ticket.adapting)?;
-        (from.frame.id == to.frame.id).then(|| {
-            from.frame
-                .to_canonical
-                .then(to.frame.to_canonical.inverse())
+        PositiveJump::power_of_two(key.step_exp, key.structural.level)?;
+        let state = &self.future_state.experimental;
+        let contract = match state.profile {
+            ExecutionProfile::Candidate => FutureActionContract::PackedH1,
+            ExecutionProfile::CandidateH2 => FutureActionContract::PackedH2,
+            ExecutionProfile::ComposedParentH1 => FutureActionContract::PackedParentH1,
+            ExecutionProfile::ComposedParentH2 => FutureActionContract::PackedParentH2,
+            _ => return None,
+        };
+        let ticket = state.tickets[ticket_slot(key)]
+            .filter(|ticket| ticket.key == key && !ticket.adapting)?;
+        Some(KnownFutureAction {
+            key: KnownFutureActionKey {
+                contract,
+                class: ticket.frame.id,
+                level: key.structural.level,
+                step_exp: key.step_exp,
+                symmetry_admitted: key.symmetry_admitted,
+                registry_epoch: self.future_state.registry_epoch,
+                shape_epoch: self.future_state.shape_epoch,
+            },
+            to_canonical: ticket.frame.to_canonical,
+            from_canonical: ticket.frame.to_canonical.inverse(),
         })
     }
 

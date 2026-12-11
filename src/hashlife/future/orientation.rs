@@ -11,9 +11,265 @@ pub(super) struct FutureOrientation {
     pub(super) stabilizer: u8,
 }
 
+/// Exact action identity, valid only for the captured registry and shape epochs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::hashlife) struct KnownFutureActionKey {
+    pub(super) contract: FutureActionContract,
+    pub(super) class: FutureClass,
+    pub(super) level: u32,
+    pub(super) step_exp: u32,
+    pub(super) symmetry_admitted: bool,
+    pub(super) registry_epoch: u64,
+    pub(super) shape_epoch: u64,
+}
+
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum FutureActionContract {
+    Interface8,
+    #[cfg(any(test, feature = "experimental-future"))]
+    PackedH1,
+    #[cfg(any(test, feature = "experimental-future"))]
+    PackedH2,
+    #[cfg(any(test, feature = "experimental-future"))]
+    PackedParentH1,
+    #[cfg(any(test, feature = "experimental-future"))]
+    PackedParentH2,
+}
+
+impl ProbeKey for KnownFutureActionKey {
+    fn fingerprint(&self) -> u64 {
+        hash_words(
+            0x4143_5449_4f4e_4938,
+            [
+                u64::from(self.contract as u8),
+                u64::from(self.class.0),
+                u64::from(self.level),
+                u64::from(self.step_exp),
+                u64::from(self.symmetry_admitted),
+                self.registry_epoch,
+                self.shape_epoch,
+            ],
+        )
+    }
+}
+
+/// Ephemeral scheduler certificate; frame is intentionally not part of key.
+#[derive(Clone, Copy, Debug)]
+pub(in crate::hashlife) struct KnownFutureAction {
+    pub(super) key: KnownFutureActionKey,
+    pub(super) to_canonical: Symmetry,
+    pub(super) from_canonical: Symmetry,
+}
+
+impl KnownFutureAction {
+    pub(in crate::hashlife) fn key(self) -> KnownFutureActionKey {
+        self.key
+    }
+
+    #[cfg(any(test, feature = "experimental-future"))]
+    pub(in crate::hashlife) fn is_packed(self) -> bool {
+        self.key.contract != FutureActionContract::Interface8
+    }
+
+    /// Transform a completed producer result into the consumer's structural frame.
+    pub(in crate::hashlife) fn transport_to(self, consumer: Self) -> Option<Symmetry> {
+        (self.key == consumer.key).then(|| self.to_canonical.then(consumer.from_canonical))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shallow_known_children_compose_without_descendant_resolution() {
+        let mut engine = HashLifeEngine::default();
+        let child = engine.empty(3);
+        let parent = engine.join(child, child, child, child);
+        let parent_shape = engine.node_columns.identity_ref(parent);
+        let structural = engine.canonical_caches.shapes[parent_shape.index()].key;
+        let jump = CanonicalJumpKey {
+            structural,
+            step_exp: 0,
+            symmetry_admitted: false,
+        };
+        let before = engine.stats.future.economics.orientations_built;
+        let class_count = engine.future_state.class_count;
+        assert!(engine.known_future_action(jump).is_none());
+        assert_eq!(engine.stats.future.economics.orientations_built, before);
+        assert_eq!(engine.future_state.class_count, class_count);
+        assert!(!engine.allocation_failed());
+
+        let child_shape = engine.node_columns.identity_ref(child);
+        engine
+            .future_orbit_for_shape(child_shape, &mut FutureProofBudget::default())
+            .or_invariant("seed child interface");
+        let before = engine.stats.future.economics.orientations_built;
+        let mut budget = FutureProofBudget::default();
+        let shallow = engine
+            .future_orbit_from_known_children(structural, &mut budget)
+            .or_invariant("known children compose");
+        assert_eq!(
+            engine.stats.future.economics.orientations_built, before,
+            "must not invoke structural descendant resolver"
+        );
+        assert!(
+            budget.visits < 64,
+            "shallow composition exceeded fixed work"
+        );
+        let action = engine
+            .known_future_action(jump)
+            .or_invariant("known parent action");
+        assert_eq!(action.transport_to(action), Some(Symmetry::Identity));
+        assert_eq!(action.key().level, 4);
+        engine.future_state.orientations.release_storage();
+        let recomputed = engine
+            .future_orbit_for_shape(parent_shape, &mut FutureProofBudget::default())
+            .or_invariant("independent recursive parent orbit");
+        assert_eq!(shallow.classes, recomputed.classes);
+        assert_eq!(shallow.orientation, recomputed.orientation);
+    }
+
+    #[test]
+    fn known_parent_composes_at_level_five_without_descending() {
+        let mut engine = HashLifeEngine::default();
+        let tile = engine.empty(3);
+        let level4 = engine.empty(4);
+        let level5 = engine.empty(5);
+        let tile_shape = engine.node_columns.identity_ref(tile);
+        let shape4 = engine.node_columns.identity_ref(level4);
+        let shape5 = engine.node_columns.identity_ref(level5);
+        let key4 = engine.canonical_caches.shapes[shape4.index()].key;
+        let key5 = engine.canonical_caches.shapes[shape5.index()].key;
+        let action_key = CanonicalJumpKey {
+            structural: key5,
+            step_exp: 1,
+            symmetry_admitted: false,
+        };
+        let visits = engine.stats.future.economics.orientations_built;
+        assert!(engine.known_future_action(action_key).is_none());
+        assert_eq!(engine.stats.future.economics.orientations_built, visits);
+        engine
+            .future_orbit_for_shape(tile_shape, &mut FutureProofBudget::default())
+            .or_invariant("seed known Interface8 child");
+        engine
+            .future_orbit_from_known_children(key4, &mut FutureProofBudget::default())
+            .or_invariant("compose level four");
+        let before = engine.stats.future.economics.orientations_built;
+        let comparator_before = engine.stats.future.economics.comparator_child_visits;
+        let mut budget = FutureProofBudget::default();
+        let shallow = engine
+            .future_orbit_from_known_children(key5, &mut budget)
+            .or_invariant("compose level five");
+        assert_eq!(engine.stats.future.economics.orientations_built, before);
+        assert_eq!(
+            engine.stats.future.economics.comparator_child_visits,
+            comparator_before
+        );
+        assert!(budget.visits < 64);
+        assert!(engine.known_future_action(action_key).is_some());
+        engine.future_state.orientations.release_storage();
+        let recursive = engine
+            .future_orbit_for_shape(shape5, &mut FutureProofBudget::default())
+            .or_invariant("recursive reference");
+        assert_eq!(shallow.classes, recursive.classes);
+        assert_eq!(shallow.orientation, recursive.orientation);
+    }
+
+    #[test]
+    fn ambiguous_known_prefixes_are_not_interned() {
+        let mut engine = HashLifeEngine::default();
+        let mut budget = FutureProofBudget::default();
+        let zero = engine
+            .intern_future_key(
+                FutureKey::Exact8x8 {
+                    rule: FutureRule::Conway,
+                    current_border: 0,
+                    next_interior: 0,
+                },
+                &mut budget,
+            )
+            .or_invariant("zero");
+        let one = engine
+            .intern_future_key(
+                FutureKey::Exact8x8 {
+                    rule: FutureRule::Conway,
+                    current_border: 1,
+                    next_interior: 0,
+                },
+                &mut budget,
+            )
+            .or_invariant("one");
+        let first = engine
+            .intern_future_key(
+                FutureKey::Parent {
+                    level: 4,
+                    rule: FutureRule::Conway,
+                    children: [zero, zero, zero, one],
+                },
+                &mut budget,
+            )
+            .or_invariant("first");
+        let second = engine
+            .intern_future_key(
+                FutureKey::Parent {
+                    level: 4,
+                    rule: FutureRule::Conway,
+                    children: [zero, zero, one, zero],
+                },
+                &mut budget,
+            )
+            .or_invariant("second");
+        let a = FutureKey::Parent {
+            level: 5,
+            rule: FutureRule::Conway,
+            children: [first; 4],
+        };
+        let b = FutureKey::Parent {
+            level: 5,
+            rule: FutureRule::Conway,
+            children: [second; 4],
+        };
+        let before = engine.future_state.class_count;
+        let comparator_before = engine.stats.future.economics.comparator_child_visits;
+        assert!(
+            engine
+                .intern_known_child_orbit([a, b, a, b, a, b, a, b], &mut budget)
+                .is_none()
+        );
+        assert_eq!(engine.future_state.class_count, before);
+        assert_eq!(
+            engine.stats.future.economics.comparator_child_visits,
+            comparator_before
+        );
+        assert!(!engine.allocation_failed());
+    }
+
+    #[test]
+    fn known_action_rejects_structural_only_and_incompatible_jump() {
+        let mut engine = HashLifeEngine::default();
+        let child = engine.empty(3);
+        let parent = engine.join(child, child, child, child);
+        let shape = engine.node_columns.identity_ref(parent);
+        engine
+            .future_orbit_for_shape(shape, &mut FutureProofBudget::default())
+            .or_invariant("parent orbit");
+        let structural = engine.canonical_caches.shapes[shape.index()].key;
+        let mut jump = CanonicalJumpKey {
+            structural,
+            step_exp: 0,
+            symmetry_admitted: false,
+        };
+        let action = engine
+            .known_future_action(jump)
+            .or_invariant("known action");
+        jump.step_exp = 1;
+        let other = engine.known_future_action(jump).or_invariant("other jump");
+        assert!(action.transport_to(other).is_none());
+        engine.future_state.experimental.profile = runtime::ExecutionProfile::StructuralOnly;
+        assert!(engine.known_future_action(jump).is_none());
+    }
 
     #[test]
     fn denied_orientation_publication_retains_only_accounted_complete_records() {
@@ -390,6 +646,124 @@ impl HashLifeEngine {
             }
             record.members = record.members.saturating_add(1);
         }
+    }
+
+    /// Compose a parent from four already-known child orbits. Compare only
+    /// immediate child class prefixes; ambiguous ties remain unknown rather
+    /// than descending into the child certificates.
+    pub(super) fn future_orbit_from_known_children(
+        &mut self,
+        key: CanonicalStructKey,
+        budget: &mut FutureProofBudget,
+    ) -> Option<FutureOrbit> {
+        if key.level <= 3 || !self.future_shape_epoch_is_current() {
+            return None;
+        }
+        // Only eight four-child keys and their resolved orbits are needed.
+        let scratch =
+            std::mem::size_of::<[FutureOrbit; 4]>() + std::mem::size_of::<[FutureKey; 8]>();
+        if scratch > FUTURE_TRANSIENT_MAX_BYTES
+            || crate::hashlife::memory::wide_allocated_bytes(self.allocated_bytes())
+                .checked_add(self.allocation_transient_reserved)
+                .and_then(|used| used.checked_add(scratch as u128))
+                .is_none_or(|total| total > self.allocation_hard_limit)
+        {
+            return None;
+        }
+        let shape = self.canonical_caches.shape_intern.get(&key)?;
+        let children = key
+            .children
+            .map(|child| self.future_state.orientations.get(&child));
+        let [Some(a), Some(b), Some(c), Some(d)] = children else {
+            return None;
+        };
+        let children = [a, b, c, d];
+        let keys = Symmetry::ALL.map(|symmetry| FutureKey::Parent {
+            level: key.level,
+            rule: FutureRule::Conway,
+            children: symmetry
+                .quadrant_perm()
+                .map(|child| children[child].classes[symmetry as usize]),
+        });
+        self.allocation_transient_reserved += scratch as u128;
+        let orbit = self.intern_known_child_orbit(keys, budget);
+        self.allocation_transient_reserved -= scratch as u128;
+        let orbit = orbit?;
+        self.cache_future_orbit(shape, orbit);
+        Some(orbit)
+    }
+
+    /// Match the ordinary semantic ordering using only immediate records.
+    /// If a prefix tie could require opening a descendant, return unknown
+    /// before interning any parent class.
+    fn intern_known_child_orbit(
+        &mut self,
+        keys: [FutureKey; 8],
+        budget: &mut FutureProofBudget,
+    ) -> Option<FutureOrbit> {
+        let mut winner = 0;
+        for candidate in 1..8 {
+            let (
+                FutureKey::Parent { children: left, .. },
+                FutureKey::Parent {
+                    children: right, ..
+                },
+            ) = (keys[candidate], keys[winner])
+            else {
+                return None;
+            };
+            for (a, b) in left.into_iter().zip(right) {
+                if !budget.visit_child_slots(1) {
+                    return None;
+                }
+                if a == b {
+                    continue;
+                }
+                let a = self.future_state.records.get(usize::try_from(a.0).ok()?)?;
+                let b = self.future_state.records.get(usize::try_from(b.0).ok()?)?;
+                match a.prefix.words.cmp(&b.prefix.words) {
+                    Ordering::Less => {
+                        winner = candidate;
+                        break;
+                    }
+                    Ordering::Greater => break,
+                    Ordering::Equal => return None,
+                }
+            }
+        }
+        let mut orbit = FutureOrbit::EMPTY;
+        for (index, key) in keys.iter().copied().enumerate() {
+            if !budget.visit_child_slots(1) {
+                return None;
+            }
+            if let Some(previous) = keys[..index].iter().position(|prior| *prior == key) {
+                orbit.classes[index] = orbit.classes[previous];
+                self.stats.future.economics.eliminated_candidates += 1;
+            } else {
+                orbit.classes[index] = self.intern_future_key(key, budget)?;
+            }
+        }
+        let class = orbit.classes[winner];
+        let mut aliases = 0_u8;
+        let mut stabilizer = 0_u8;
+        let winner_symmetry = Symmetry::ALL[winner];
+        for symmetry in Symmetry::ALL {
+            if orbit.classes[symmetry as usize] == class {
+                aliases |= 1 << symmetry as usize;
+            }
+            if orbit.classes[winner_symmetry.then(symmetry) as usize] == class {
+                stabilizer |= 1 << symmetry as usize;
+            }
+        }
+        let winner = Symmetry::ALL[usize::try_from(aliases.trailing_zeros()).ok()?];
+        orbit.orientation = FutureOrientation {
+            class,
+            to_canonical: winner,
+            from_canonical: winner.inverse(),
+            aliases,
+            stabilizer,
+        };
+        Some(orbit)
     }
 
     pub(super) fn future_orbit_for_shape(
