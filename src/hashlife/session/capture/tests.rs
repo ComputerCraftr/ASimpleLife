@@ -455,8 +455,8 @@ fn public_distinct_guarded_aliases_reuse_memo() {
     use crate::hashlife::future::POISON_DEEP_KEY;
     use crate::hashlife::future::runtime::ExecutionProfile;
     use crate::hashlife::scheduler::packed_parent::deep_constraint::{
-        POISON_WATCHED_OPEN, WATCH_ALIAS_HITS, WATCH_ALIAS_WORDS, WATCH_DEEP_HITS,
-        WATCH_DEEP_MISSES, WATCH_DEEP_WORDS,
+        POISON_WATCHED_OPEN, WATCH_ALIAS_HITS, WATCH_ALIAS_TRANSPOSE_HITS, WATCH_ALIAS_WORDS,
+        WATCH_DEEP_HITS, WATCH_DEEP_MISSES, WATCH_DEEP_WORDS,
     };
     struct Reset;
     impl Drop for Reset {
@@ -489,6 +489,18 @@ fn public_distinct_guarded_aliases_reuse_memo() {
                 } else {
                     words[(y / 8) * 4 + x / 8] |= bit;
                 }
+            }
+            if alias == 6 {
+                let mut reflected = [0_u64; 16];
+                for y in 0..32_usize {
+                    for x in 0..32_usize {
+                        if words[(y / 8) * 4 + x / 8] & (1_u64 << ((y % 8) * 8 + x % 8)) != 0 {
+                            reflected[(x / 8) * 4 + y / 8] |= 1_u64 << ((x % 8) * 8 + y % 8);
+                        }
+                    }
+                }
+                assert_ne!(reflected, words);
+                words = reflected;
             }
             aliases[alias] = words;
             if alias == 2 {
@@ -565,6 +577,7 @@ fn public_distinct_guarded_aliases_reuse_memo() {
     POISON_WATCHED_OPEN.with(|v| v.set(true));
     WATCH_ALIAS_WORDS.with(|v| v.set(Some(aliases)));
     WATCH_ALIAS_HITS.with(|v| v.set(0));
+    WATCH_ALIAS_TRANSPOSE_HITS.with(|v| v.set(0));
     WATCH_DEEP_WORDS.with(|v| v.set(Some(target)));
     WATCH_DEEP_HITS.with(|v| v.set(0));
     WATCH_DEEP_MISSES.with(|v| v.set(0));
@@ -572,6 +585,7 @@ fn public_distinct_guarded_aliases_reuse_memo() {
     WATCH_DEEP_WORDS.with(|v| v.set(None));
     WATCH_ALIAS_WORDS.with(|v| v.set(None));
     assert!(WATCH_ALIAS_HITS.with(|v| v.get()).count_ones() >= 6);
+    assert_ne!(WATCH_ALIAS_TRANSPOSE_HITS.with(|v| v.get()) & (1 << 6), 0);
     assert_eq!(WATCH_DEEP_HITS.with(|v| v.get()), 1);
     assert_eq!(WATCH_DEEP_MISSES.with(|v| v.get()), 0);
     assert_eq!(session.engine.arena_epoch, epoch);
