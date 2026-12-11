@@ -71,6 +71,9 @@ impl HashLifeEngine {
                     .canonical_fallback
                     .oriented_transform_root_reconstructions += 1;
                 let transformed = self.transform_packed_node_key(packed, combined);
+                if self.allocation_failed() {
+                    return packed;
+                }
                 let oriented_packed = self.packed_root_from_transform_id(transformed);
                 self.publish_optional_cache(
                     |engine| &engine.result_caches.oriented,
@@ -93,6 +96,9 @@ impl HashLifeEngine {
     ) -> NodeId {
         let oriented_packed =
             self.oriented_packed_result(packed, cached_result_symmetry, output_symmetry);
+        if self.allocation_failed() {
+            return self.dead_leaf;
+        }
         self.materialize_packed_node_key(oriented_packed)
     }
 

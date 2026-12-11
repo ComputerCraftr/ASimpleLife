@@ -294,6 +294,47 @@ mod tests {
         );
     }
 
+    #[test]
+    fn binary_import_transform_allocation_failure_preserves_root_and_retries() {
+        let mut source = HashLifeSession::new();
+        source
+            .try_load_grid(&BitGrid::from_cells(&[(0, 0), (1, 0), (0, 1), (1, 1)]))
+            .or_invariant("binary source loads");
+        let mut bytes = Vec::new();
+        assert!(
+            source
+                .write_binary_snapshot(&mut bytes)
+                .or_invariant("binary fixture")
+        );
+        let mut session = HashLifeSession::new();
+        session
+            .try_load_grid(&BitGrid::from_cells(&[(0, 0), (1, 0), (0, 1), (1, 1)]))
+            .or_invariant("original state loads");
+        session.engine.release_optional_cache_storage();
+        session.engine.last_collection.nodes = session.engine.node_count();
+        let limits = session.limits();
+        session.set_limits(HashLifeLimits {
+            hard_memory_bytes: session.allocated_bytes() + 1_024,
+            ..limits
+        });
+        let result = session.load_binary_snapshot_reader(bytes.as_slice());
+        assert!(
+            matches!(
+                result,
+                Err(super::super::super::HashLifeConversionError::AllocationFailed { .. })
+            ),
+            "expected allocation error: {result:?}"
+        );
+        assert_eq!(session.sample_cell(0, 0), Some(true));
+        assert_eq!(session.generation(), 0);
+        session.set_limits(limits);
+        session
+            .load_binary_snapshot_reader(bytes.as_slice())
+            .or_invariant("binary import retry");
+        assert_eq!(session.sample_cell(0, 0), Some(true));
+        assert_eq!(session.population_count(), Some(PopulationCount::Exact(4)));
+    }
+
     fn add_unreachable_patterns(engine: &mut HashLifeEngine) {
         for bits in 1..8_192_u32 {
             let children = std::array::from_fn::<_, 4, _>(|quadrant| {
