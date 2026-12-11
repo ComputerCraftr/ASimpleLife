@@ -11,10 +11,7 @@ fn cli_benchmark_grammar(args: &[String]) -> bool {
     if args.len() == 5 {
         return args[0] == "--headless"
             && args[1] == "--load"
-            && matches!(
-                args[3].as_str(),
-                "--export-binary" | "--export-snapshot" | "--export-rle"
-            )
+            && matches!(args[3].as_str(), "--export-binary" | "--export-rle")
             && std::path::Path::new(&args[2]).is_absolute()
             && std::path::Path::new(&args[4]).is_absolute();
     }

@@ -267,7 +267,7 @@ mod tests {
             .try_load_grid(&BitGrid::from_cells(&[(0, 0), (1, 0), (0, 1), (1, 1)]))
             .or_invariant("authoritative fixture loads");
         let before = session
-            .export_snapshot_string()
+            .export_snapshot_owned()
             .or_invariant("fixture exports");
         session.engine.release_optional_cache_storage();
         session.engine.last_collection.nodes = session.engine.node_count();
@@ -276,7 +276,7 @@ mod tests {
             hard_memory_bytes: session.allocated_bytes() + 1_024,
             ..limits
         });
-        let error = session.load_snapshot_string(before.as_deref().or_invariant("loaded snapshot"));
+        let error = session.load_snapshot_owned(before.as_ref().or_invariant("loaded snapshot"));
         assert!(
             matches!(
                 error,
@@ -287,7 +287,7 @@ mod tests {
         session.set_limits(limits);
         assert_eq!(
             session
-                .export_snapshot_string()
+                .export_snapshot_owned()
                 .or_invariant("retained state exports"),
             before,
             "failed import changed authoritative semantics"
@@ -577,11 +577,14 @@ mod tests {
             session.current_root,
             "grid replacement left the old GC root published"
         );
-        let snapshot =
-            super::super::super::snapshot::serialize_grid(&BitGrid::from_cells(&[(8, 8)]))
-                .or_invariant("replacement snapshot serializes");
+        let mut snapshot = Vec::new();
+        super::super::super::snapshot::serialize_grid_to_writer(
+            &BitGrid::from_cells(&[(8, 8)]),
+            &mut snapshot,
+        )
+        .or_invariant("replacement snapshot serializes");
         session
-            .load_snapshot_string(&snapshot)
+            .load_snapshot_reader(snapshot.as_slice())
             .or_invariant("snapshot replacement loads");
         assert_eq!(
             session.engine.retained_roots.last().copied(),

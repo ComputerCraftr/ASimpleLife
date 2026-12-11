@@ -4,8 +4,8 @@ use crate::hashing::{SPLITMIX64_GAMMA, splitmix64_output};
 use crate::persistence;
 
 pub fn pattern_from_file(path: &str) -> Option<BitGrid> {
-    let s = std::fs::read_to_string(path).ok()?;
-    persistence::deserialize_grid(&s).ok()
+    let file = std::fs::File::open(path).ok()?;
+    persistence::deserialize_grid_from_reader(file).ok()
 }
 
 pub fn pattern_by_name(name: &str) -> Option<BitGrid> {

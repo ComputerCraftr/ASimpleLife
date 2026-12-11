@@ -152,7 +152,7 @@ fn absolute_target_rejects_a_generation_already_passed() {
 fn ordered_saves_write_each_committed_generation() {
     let handle = start_worker(prepared_block(), 1, 1_000);
     let path = std::env::temp_dir().join(format!(
-        "asimplelife-worker-save-{}-4.hls",
+        "asimplelife-worker-save-{}-4.hldb",
         std::process::id()
     ));
     let _ = fs::remove_file(&path);
@@ -286,6 +286,51 @@ fn macrocell_save_preserves_committed_source() {
     assert_eq!(
         loaded.session.hashlife_population_count(),
         Some(crate::hashlife::PopulationCount::Exact(5))
+    );
+    fs::remove_file(source).or_invariant("source cleanup");
+    fs::remove_file(output).or_invariant("output cleanup");
+}
+
+#[test]
+fn legacy_text_source_saves_native_binary() {
+    let source = std::env::temp_dir().join(format!(
+        "asimplelife-legacy-worker-{}.hls",
+        std::process::id()
+    ));
+    let output = std::env::temp_dir().join(format!(
+        "asimplelife-native-worker-{}.hldb",
+        std::process::id()
+    ));
+    fs::write(&source, "# hashlife-snapshot v1\ngeneration 17\norigin -4 4\nroot N0@0\nnodes 1\nnode 1 L@0 L@0 L@0 L@0\n").or_invariant("legacy source");
+    let prepared =
+        crate::tui::source::prepare_file_source(source.to_str().or_invariant("source path"))
+            .or_invariant("prepare legacy source");
+    let handle = start_worker(prepared, 1, 1_000);
+    let _ = handle.commands.send(ControlCommand::Pause);
+    let _ = handle.commands.send(ControlCommand::Save(output.clone()));
+    loop {
+        let event = handle
+            .events
+            .recv_timeout(Duration::from_secs(2))
+            .or_invariant("native save response");
+        match event {
+            WorkerEvent::Saved { generation, .. } => {
+                assert_eq!(generation, 17);
+                break;
+            }
+            WorkerEvent::Error(error) => crate::invariant_failure("native save", &error),
+            _ => {}
+        }
+    }
+    let bytes = fs::read(&output).or_invariant("binary output");
+    assert!(bytes.starts_with(crate::persistence::HASHLIFE_BINARY_MAGIC.as_bytes()));
+    let loaded =
+        crate::tui::source::prepare_file_source(output.to_str().or_invariant("output path"))
+            .or_invariant("reopen native");
+    assert_eq!(loaded.session.hashlife_generation(), 17);
+    assert_eq!(
+        loaded.session.hashlife_population_count(),
+        Some(crate::hashlife::PopulationCount::Exact(4))
     );
     fs::remove_file(source).or_invariant("source cleanup");
     fs::remove_file(output).or_invariant("output cleanup");

@@ -58,9 +58,15 @@ fn binary_benchmark_against_text_dag() {
                         .write_binary_snapshot(root, x, y, 37, &mut bytes)
                         .or_invariant("binary benchmark write");
                 } else {
-                    engine
-                        .write_snapshot(root, x, y, 37, &mut bytes)
-                        .or_invariant("text benchmark write");
+                    crate::hashlife::snapshot::write_legacy_snapshot_fixture(
+                        &mut engine,
+                        root,
+                        x,
+                        y,
+                        37,
+                        &mut bytes,
+                    )
+                    .or_invariant("text benchmark write");
                 }
                 let write_ns = started.elapsed().as_nanos();
                 let peak = engine

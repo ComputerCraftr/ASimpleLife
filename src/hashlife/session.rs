@@ -783,12 +783,12 @@ impl HashLifeSession {
     }
 
     pub fn export_snapshot_string(&mut self) -> Result<Option<String>, HashLifeSnapshotError> {
-        let Some(snapshot) = self.export_snapshot_owned()? else {
+        if self.current_root.is_none() {
             return Ok(None);
-        };
-        String::from_utf8(snapshot.into_bytes())
-            .map(Some)
-            .map_err(|_| HashLifeSnapshotError::new("snapshot writer emitted invalid UTF-8"))
+        }
+        Err(HashLifeSnapshotError::new(
+            "text snapshot export was removed; use binary snapshot bytes",
+        ))
     }
 
     pub fn export_snapshot_owned(
@@ -805,35 +805,7 @@ impl HashLifeSession {
         &mut self,
         writer: &mut impl Write,
     ) -> Result<bool, HashLifeSnapshotError> {
-        let Some(root) = self.current_root else {
-            return Ok(false);
-        };
-        let estimated_bytes = (self.engine.node_count() as u128)
-            .saturating_mul(256)
-            .saturating_add(1_024);
-        self.allocation_gate
-            .check(HashLifeAllocationClass::SnapshotExport, estimated_bytes)
-            .map_err(|_| HashLifeSnapshotError::allocation(estimated_bytes))?;
-        self.engine
-            .begin_allocation_transaction(self.limits.hard_memory_bytes);
-        let exported = self.engine.write_snapshot(
-            root,
-            self.current_origin_x,
-            self.current_origin_y,
-            self.current_generation,
-            writer,
-        );
-        let failure = self.engine.take_allocation_failure();
-        if let Some(failure) = failure {
-            let requested_bytes = match failure {
-                EngineAllocationFailure::Allocation { requested_bytes } => requested_bytes,
-                EngineAllocationFailure::Cancelled
-                | EngineAllocationFailure::NodeIdExhausted
-                | EngineAllocationFailure::CanonicalReferenceExhausted => 0,
-            };
-            return Err(HashLifeSnapshotError::allocation(requested_bytes));
-        }
-        exported.map(|()| true)
+        self.write_binary_snapshot(writer)
     }
 
     pub fn write_binary_snapshot(

@@ -284,16 +284,16 @@ fn measure_pattern(profile: ExecutionProfile, fixture: &str) -> Result<Measureme
     let elapsed = started.elapsed().as_nanos();
     let mut measurement = session.future_measurement(profile, fixture, elapsed, &[])?;
     let snapshot = session
-        .export_snapshot_string()
+        .export_snapshot_owned()
         .map_err(|error| error.to_string())?
         .ok_or("missing result")?;
     let mut reference = crate::life::GameOfLife::new(grid);
     for _ in 0..64 {
         reference.step_with_chunk_changes();
     }
-    // Snapshot text includes generation, so compare exact bounded state cells
+    // The snapshot includes generation, so compare exact bounded state cells
     // through the snapshot decoder outside the measured simulation path.
-    let actual = super::super::snapshot::deserialize_to_grid(&snapshot)
+    let actual = super::super::snapshot::deserialize_from_reader(snapshot.as_bytes())
         .map_err(|error| error.to_string())?;
     if actual != *reference.grid() {
         return Err("exact scalar differential".into());

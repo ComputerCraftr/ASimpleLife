@@ -471,3 +471,52 @@ fn terminal_initialization_failure_without_a_signal_remains_an_error() -> TestRe
     let mut process = TerminalProcess::start(false)?;
     process.finish(1)
 }
+
+#[test]
+fn legacy_snapshot_open_and_native_binary_save() -> TestResult {
+    let dir = std::env::temp_dir().join(format!("asimplelife-pty-native-{}", std::process::id()));
+    std::fs::create_dir_all(&dir)?;
+    let source = dir.join("old.hls");
+    let output = dir.join("new.hldb");
+    std::fs::write(
+        &source,
+        "# hashlife-snapshot v1\ngeneration 17\norigin -4 4\nroot N0@0\nnodes 1\nnode 1 L@0 L@0 L@0 L@0\n",
+    )?;
+    let mut process = TerminalProcess::start_with_size(true, 36, 180)?;
+    process.master.write_all(b" ")?;
+    process.wait_for_text(b"paused")?;
+    process.master.write_all(b"o")?;
+    process.wait_for_text(b"Open>")?;
+    process
+        .master
+        .write_all(source.to_str().ok_or("source path UTF-8")?.as_bytes())?;
+    process.master.write_all(b"\r")?;
+    process.wait_until("legacy source generation", |p| {
+        let screen = p.screen.screen().contents();
+        screen.contains("generation=17") && screen.contains(source.to_string_lossy().as_ref())
+    })?;
+    process.master.write_all(b"\x13")?;
+    process.wait_for_text(b"Save>")?;
+    process.master.write_all(&[0x7f; 10])?;
+    process
+        .master
+        .write_all(output.to_str().ok_or("output path UTF-8")?.as_bytes())?;
+    process.master.write_all(b"\r")?;
+    process.wait_until("binary snapshot saved", |_| output.exists())?;
+    process.master.write_all(b"q")?;
+    process.finish(0)?;
+    let bytes = std::fs::read(&output)?;
+    assert!(bytes.starts_with(a_simple_life::persistence::HASHLIFE_BINARY_MAGIC.as_bytes()));
+    let mut session = a_simple_life::hashlife::HashLifeSession::new();
+    session
+        .load_snapshot_reader(bytes.as_slice())
+        .map_err(|error| format!("binary reload failed: {error:?}"))?;
+    assert_eq!(session.generation(), 17);
+    assert_eq!(session.sample_cell(-4, 4), Some(true));
+    assert_eq!(
+        session.population_count(),
+        Some(a_simple_life::hashlife::PopulationCount::Exact(4))
+    );
+    std::fs::remove_dir_all(dir)?;
+    Ok(())
+}

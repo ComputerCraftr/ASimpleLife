@@ -378,7 +378,7 @@ fn handle_key(key: KeyEvent, worker: &WorkerHandle, state: &mut UiState, config:
     if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('s') {
         state.prompt = Some(Prompt {
             kind: PromptKind::Save,
-            value: "state.hls".to_string(),
+            value: "state.hldb".to_string(),
         });
         return false;
     }

@@ -173,14 +173,31 @@ impl HashLifeSession {
 
     pub fn load_snapshot_reader(
         &mut self,
-        reader: impl Read,
+        mut reader: impl Read,
     ) -> Result<(), HashLifeConversionError> {
+        let mut prefix = [0_u8; crate::persistence::HASHLIFE_BINARY_MAGIC.len()];
+        let mut length = 0;
+        while length < prefix.len() {
+            match reader.read(&mut prefix[length..]) {
+                Ok(0) => break,
+                Ok(read) => length += read,
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(HashLifeConversionError::Snapshot(error.into())),
+            }
+        }
+        let binary = prefix[..length] == *crate::persistence::HASHLIFE_BINARY_MAGIC.as_bytes();
+        let replay = Cursor::new(prefix)
+            .take(u64::try_from(length).or_invariant("prefix length"))
+            .chain(reader);
+        if binary {
+            return self.load_binary_snapshot_reader(replay);
+        }
         self.collect_before_allocation();
         let available = self
             .limits
             .hard_memory_bytes
             .saturating_sub(self.allocated_bytes());
-        let snapshot = super::super::snapshot::read_snapshot_with_limit(reader, available)
+        let snapshot = super::super::snapshot::read_snapshot_with_limit(replay, available)
             .map_err(|error| match error.allocation_bytes() {
                 Some(requested_bytes) => {
                     HashLifeConversionError::AllocationFailed { requested_bytes }
@@ -498,12 +515,12 @@ mod tests {
                     "physical source frame {frame}"
                 );
                 let snapshot = source
-                    .export_snapshot_string()
+                    .export_snapshot_owned()
                     .or_invariant("snapshot exports")
                     .or_invariant("fixture snapshot exists");
                 let mut restored = HashLifeSession::new();
                 restored
-                    .load_snapshot_string(&snapshot)
+                    .load_snapshot_owned(&snapshot)
                     .or_invariant("snapshot imports");
                 assert_eq!(
                     restored.sample_grid().or_invariant("restored samples"),
@@ -563,14 +580,14 @@ mod tests {
         let original = source.sample_grid().or_invariant("fixture samples");
         let expected = crate::life::step_grid(&crate::life::step_grid(&original));
         let snapshot = source
-            .export_snapshot_string()
+            .export_snapshot_owned()
             .or_invariant("snapshot exports")
             .or_invariant("loaded state has a snapshot");
 
         let mut restored = HashLifeSession::new();
         restored.engine.future_state.experimental.h2_empty_guard = true;
         restored
-            .load_snapshot_string(&snapshot)
+            .load_snapshot_owned(&snapshot)
             .or_invariant("snapshot loads");
         assert_eq!(
             restored
@@ -598,7 +615,7 @@ mod tests {
             .try_load_grid(&BitGrid::from_cells(&[(0, 0)]))
             .or_invariant("baseline grid should load");
         let before = session
-            .export_snapshot_string()
+            .export_snapshot_owned()
             .or_invariant("baseline snapshot should export");
 
         let extreme = BitGrid::from_cells(&[(Coord::MIN, 0), (Coord::MAX, 0)]);
@@ -615,7 +632,7 @@ mod tests {
         assert_eq!(session.generation(), 0, "failure changed generation");
         assert_eq!(
             session
-                .export_snapshot_string()
+                .export_snapshot_owned()
                 .or_invariant("authoritative state should remain exportable"),
             before,
             "failure replaced authoritative root"
@@ -629,7 +646,7 @@ mod tests {
             .try_load_grid(&BitGrid::from_cells(&[(0, 0), (1, 0), (2, 0)]))
             .or_invariant("blinker should load");
         let before = session
-            .export_snapshot_string()
+            .export_snapshot_owned()
             .or_invariant("baseline snapshot should export");
         session.configure_allocation_failure(Some(HashLifeAllocationFailure {
             class: HashLifeAllocationClass::ArenaGrowth,
@@ -654,7 +671,7 @@ mod tests {
         assert_eq!(session.generation(), 0);
         assert_eq!(
             session
-                .export_snapshot_string()
+                .export_snapshot_owned()
                 .or_invariant("failed session should remain exportable"),
             before,
             "failed recursive growth replaced the authoritative root"

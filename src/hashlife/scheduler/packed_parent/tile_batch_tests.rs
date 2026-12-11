@@ -96,9 +96,15 @@ fn packed_tile_snapshot_roundtrips_after_compaction() {
     let root = engine.retained_roots[0];
     assert_cells(&engine, root, words[0]);
     let mut snapshot = Vec::new();
-    engine
-        .write_snapshot(root, -17, 23, 42, &mut snapshot)
-        .or_invariant("snapshot exports");
+    crate::hashlife::snapshot::write_legacy_snapshot_fixture(
+        &mut engine,
+        root,
+        -17,
+        23,
+        42,
+        &mut snapshot,
+    )
+    .or_invariant("snapshot exports");
     let mut session = HashLifeSession::new();
     let text = std::str::from_utf8(&snapshot).or_invariant("snapshot is UTF-8");
     session

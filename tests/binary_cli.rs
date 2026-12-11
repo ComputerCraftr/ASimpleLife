@@ -52,34 +52,10 @@ fn cli_binary_roundtrip_and_rejection() {
         .arg("--export-snapshot")
         .arg(&text)
         .output()
-        .or_invariant("text DAG export");
-    assert!(
-        text_export.status.success(),
-        "{}",
-        String::from_utf8_lossy(&text_export.stderr)
-    );
-    assert!(
-        fs::read(&text)
-            .or_invariant("text DAG")
-            .starts_with(b"# hashlife-snapshot v1\n")
-    );
-    let text_read = Command::new(exe)
-        .arg("--headless")
-        .arg("--load")
-        .arg(&text)
-        .arg("--export-rle")
-        .arg(&output)
-        .output()
-        .or_invariant("text DAG import");
-    assert!(
-        text_read.status.success(),
-        "{}",
-        String::from_utf8_lossy(&text_read.stderr)
-    );
-    assert_eq!(
-        fs::read_to_string(&output).or_invariant("text roundtrip"),
-        "#CXRLE Pos=-3,4 Gen=17\nx = 3, y = 3, rule = B3/S23\nbo$2bo$3o!\n"
-    );
+        .or_invariant("retired text DAG export");
+    assert!(!text_export.status.success());
+    assert!(String::from_utf8_lossy(&text_export.stderr).contains("use --export-binary"));
+    assert!(!text.exists());
     fs::write(&binary, b"# hashlife-binary v2\n").or_invariant("unsupported version");
     let bad = Command::new(exe)
         .arg("--headless")
@@ -94,5 +70,52 @@ fn cli_binary_roundtrip_and_rejection() {
         fs::read_to_string(&output).or_invariant("retained XRLE"),
         "#CXRLE Pos=-3,4 Gen=17\nx = 3, y = 3, rule = B3/S23\nbo$2bo$3o!\n"
     );
+    fs::remove_dir_all(dir).or_invariant("cleanup");
+}
+
+#[test]
+fn legacy_text_snapshot_loads_and_saves_as_binary() {
+    let dir =
+        std::env::temp_dir().join(format!("asimplelife-legacy-native-{}", std::process::id()));
+    fs::create_dir_all(&dir).or_invariant("fixture directory");
+    let legacy = dir.join("old.hls");
+    let binary = dir.join("new.hldb");
+    let output = dir.join("new.rle");
+    fs::write(&legacy, "# hashlife-snapshot v1\ngeneration 17\norigin -4 4\nroot N0@0\nnodes 1\nnode 1 L@0 L@0 L@0 L@0\n").or_invariant("legacy fixture");
+    let exe = env!("CARGO_BIN_EXE_a_simple_life");
+    let result = Command::new(exe)
+        .arg("--headless")
+        .arg("--load")
+        .arg(&legacy)
+        .arg("--export-binary")
+        .arg(&binary)
+        .output()
+        .or_invariant("save binary");
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert!(
+        fs::read(&binary)
+            .or_invariant("binary")
+            .starts_with(b"# hashlife-binary v1\n")
+    );
+    let result = Command::new(exe)
+        .arg("--headless")
+        .arg("--load")
+        .arg(&binary)
+        .arg("--export-rle")
+        .arg(&output)
+        .output()
+        .or_invariant("read binary");
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let text = fs::read_to_string(&output).or_invariant("XRLE");
+    assert!(text.starts_with("#CXRLE Pos=-4,4 Gen=17\n"));
+    assert!(text.ends_with("2o$2o!\n"));
     fs::remove_dir_all(dir).or_invariant("cleanup");
 }

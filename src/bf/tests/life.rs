@@ -13,7 +13,7 @@ use crate::bf::{BfIr, PhysicalBfInstr, RailGroup, expand_distribute_to_primitive
 use crate::generators::pattern_from_file;
 use crate::life::step_grid;
 use crate::persistence::{
-    HASHLIFE_SNAPSHOT_MAGIC, LIFE_GRID_MAGIC, deserialize_grid, deserialize_life_grid,
+    HASHLIFE_BINARY_MAGIC, LIFE_GRID_MAGIC, deserialize_grid_from_reader, deserialize_life_grid,
 };
 use crate::{RequiredErrorExt, RequiredExt};
 use std::fs;
@@ -117,9 +117,9 @@ fn life_scaffold_layout_can_be_serialized_as_hashlife_snapshot() {
     let circuit =
         compile_to_life_circuit(&parse_and_opt("+."), life_opts()).or_invariant("required value");
     let serialized = serialize_life_circuit_hashlife(&circuit);
-    assert!(serialized.starts_with(HASHLIFE_SNAPSHOT_MAGIC));
+    assert!(serialized.starts_with(HASHLIFE_BINARY_MAGIC.as_bytes()));
     assert_eq!(
-        deserialize_grid(&serialized).or_invariant("required value"),
+        deserialize_grid_from_reader(serialized.as_slice()).or_invariant("required value"),
         circuit.compiled_grid()
     );
 }

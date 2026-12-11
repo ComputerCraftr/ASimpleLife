@@ -111,12 +111,13 @@ pub(super) fn measure_session(
         );
     }
     if operation == "snapshot-open" {
-        let snapshot = crate::hashlife::snapshot::serialize_grid(&grid)
+        let mut snapshot = Vec::new();
+        crate::hashlife::snapshot::serialize_grid_to_writer(&grid, &mut snapshot)
             .map_err(|error| format!("serialize input: {error}"))?;
         #[cfg(feature = "future-memory-audit")]
         checkpoint(AllocationAuditCheckpoint::Phase(2));
         session
-            .load_snapshot_string(&snapshot)
+            .load_snapshot_reader(snapshot.as_slice())
             .map_err(|error| format!("snapshot open: {error:?}"))?;
         #[cfg(feature = "future-memory-audit")]
         checkpoint(AllocationAuditCheckpoint::Phase(3));
@@ -128,13 +129,13 @@ pub(super) fn measure_session(
         checkpoint(AllocationAuditCheckpoint::Phase(3));
         if operation == "snapshot-round-trip" {
             let snapshot = session
-                .export_snapshot_string()
+                .export_snapshot_owned()
                 .map_err(|error| format!("snapshot export: {error}"))?
                 .ok_or("missing snapshot")?;
             #[cfg(feature = "future-memory-audit")]
             checkpoint(AllocationAuditCheckpoint::Phase(4));
             session
-                .load_snapshot_string(&snapshot)
+                .load_snapshot_owned(&snapshot)
                 .map_err(|error| format!("snapshot reopen: {error:?}"))?;
             #[cfg(feature = "future-memory-audit")]
             checkpoint(AllocationAuditCheckpoint::Phase(5));

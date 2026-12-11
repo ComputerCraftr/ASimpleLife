@@ -38,6 +38,7 @@ pub use life_backend::{
     HashLifeProgramSessionError, LifePortSample, LifeProgramSession, LifeProgramSessionError,
     LifeProgramValidationError, MacroTimingSpec, PlacedLifeMachine, RailGroup, RoutedRail,
     compile_to_life_circuit, serialize_life_circuit, serialize_life_circuit_hashlife,
+    serialize_life_circuit_hashlife_binary,
 };
 pub use life_macro_library::{
     LifeMacroInstance, LifeMacroKind, LifeMacroOrientation, LifeMacroPort, LifeMacroTemplate,

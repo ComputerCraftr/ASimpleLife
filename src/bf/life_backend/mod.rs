@@ -520,7 +520,9 @@ mod session;
 pub use hashlife_session::{HashLifeProgramSession, HashLifeProgramSessionError};
 #[cfg(test)]
 use layout::build_placed_machine;
-pub use serialize::{serialize_life_circuit, serialize_life_circuit_hashlife};
+pub use serialize::{
+    serialize_life_circuit, serialize_life_circuit_hashlife, serialize_life_circuit_hashlife_binary,
+};
 #[cfg(test)]
 pub(crate) use serialize::{serialize_life_scaffold, serialize_life_scaffold_hashlife};
 pub use session::{

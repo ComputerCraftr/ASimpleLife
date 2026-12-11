@@ -153,9 +153,9 @@ The application accepts Conway RLE, XRLE, Golly Macrocell, and three versioned n
 
 - `# life-grid v1` stores explicit live coordinates.
 - `# hashlife-snapshot v1` stores generation, origin, root, and topological DAG
-  records without expanding the complete state into cells.
+  records without expanding the complete state into cells. This legacy format is read-only.
 - `# hashlife-binary v1` writes the reachable DAG as binary records and packs
-  uniform regions directly. Binary writes are opt-in.
+  uniform regions directly. Native saves write this format.
 
 Use `--load` or the TUI's open command for these formats.
 XRLE preserves its `#CXRLE Pos` and `Gen` fields. RLE support covers Conway
@@ -163,8 +163,7 @@ B3/S23 and its `23/3` spelling, up to 16 MiB and 8,388,608 live cells. The first
 line is limited to 256 bytes. Invalid files leave the current session in place.
 
 Use `--export-rle output.rle` or save to a `.rle` filename in the TUI for XRLE.
-Use `--export-binary output.hldb` or save to a `.hldb` filename for the binary
-snapshot. Use `--export-snapshot output.hls` for the native text DAG and `--export-macrocell output.mc` for Golly Macrocell. The TUI selects Macrocell for `.mc` and uses the native text snapshot for other filenames.
+Use `--export-binary output.hldb` for a native snapshot or `--export-macrocell output.mc` for Golly Macrocell. The TUI saves binary by default and selects Macrocell for `.mc`. Legacy `.hls` files remain readable; text snapshot export has been retired.
 Full-grid XRLE export has extraction limits and writes an empty state as a
 1×1 empty box. Two-state Conway `[M2]` Macrocell files open directly as
 a shared DAG, with their generation and Golly's centered coordinate

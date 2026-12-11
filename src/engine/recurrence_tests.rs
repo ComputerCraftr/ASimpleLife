@@ -137,7 +137,7 @@ fn clipped_extraction_cannot_replace_the_authoritative_universe() {
     let mut session = SimulationSession::new();
     let certificate = glider_certificate(&mut session);
     let before = session
-        .export_hashlife_snapshot()
+        .export_hashlife_snapshot_owned()
         .or_invariant("snapshot before rejected conversion");
     let revision = session.state_revision;
     for policy in [
@@ -159,7 +159,7 @@ fn clipped_extraction_cannot_replace_the_authoritative_universe() {
         assert_eq!(session.recurrence_lineage(), certificate.lineage());
         assert_eq!(
             session
-                .export_hashlife_snapshot()
+                .export_hashlife_snapshot_owned()
                 .or_invariant("snapshot after rejected conversion"),
             before
         );

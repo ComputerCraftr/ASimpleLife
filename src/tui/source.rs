@@ -285,14 +285,14 @@ mod tests {
             .or_invariant("saved block should advance");
         let snapshot = saved
             .session
-            .export_hashlife_snapshot()
+            .export_hashlife_snapshot_owned()
             .or_invariant("snapshot should export")
             .or_invariant("prepared source should be loaded");
         let path = std::env::temp_dir().join(format!(
             "asimplelife-tui-source-{}-100.hls",
             std::process::id()
         ));
-        fs::write(&path, snapshot).or_invariant("snapshot fixture should write");
+        fs::write(&path, snapshot.as_bytes()).or_invariant("snapshot fixture should write");
         let config = Config {
             load: Some(
                 path.to_str()

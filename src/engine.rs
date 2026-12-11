@@ -362,7 +362,7 @@ impl SimulationSession {
         match &self.authority {
             SimulationAuthority::HashLife => self.hashlife_session.write_binary_snapshot(writer),
             SimulationAuthority::Cell { grid, generation } => {
-                let mut session = crate::hashlife::HashLifeSession::new();
+                let mut session = HashLifeSession::with_limits(self.hashlife_session.limits());
                 session
                     .try_load_grid_at_generation(grid, *generation)
                     .map_err(|error| {
@@ -412,14 +412,12 @@ impl SimulationSession {
     pub fn export_hashlife_snapshot(
         &mut self,
     ) -> Result<Option<String>, crate::hashlife::HashLifeSnapshotError> {
-        let Some(snapshot) = self.export_hashlife_snapshot_owned()? else {
+        if matches!(self.authority, SimulationAuthority::Unloaded) {
             return Ok(None);
-        };
-        String::from_utf8(snapshot.into_bytes())
-            .map(Some)
-            .map_err(|_| {
-                crate::hashlife::HashLifeSnapshotError::new("snapshot writer emitted invalid UTF-8")
-            })
+        }
+        Err(crate::hashlife::HashLifeSnapshotError::new(
+            "text snapshot export was removed; use binary snapshot bytes",
+        ))
     }
 
     pub fn export_hashlife_snapshot_owned(
@@ -441,22 +439,7 @@ impl SimulationSession {
         &mut self,
         writer: &mut impl Write,
     ) -> Result<bool, crate::hashlife::HashLifeSnapshotError> {
-        match &self.authority {
-            SimulationAuthority::Unloaded => Ok(false),
-            SimulationAuthority::HashLife => self.hashlife_session.write_snapshot(writer),
-            SimulationAuthority::Cell { grid, generation } => {
-                let mut snapshot_session =
-                    HashLifeSession::with_limits(self.hashlife_session.limits());
-                snapshot_session
-                    .try_load_grid_at_generation(grid, *generation)
-                    .map_err(|error| {
-                        crate::hashlife::HashLifeSnapshotError::new(format!(
-                            "snapshot cell conversion failed: {error:?}"
-                        ))
-                    })?;
-                snapshot_session.write_snapshot(writer)
-            }
-        }
+        self.write_hashlife_binary(writer)
     }
 
     pub fn hashlife_generation(&self) -> u64 {

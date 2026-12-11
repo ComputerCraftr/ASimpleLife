@@ -163,6 +163,7 @@ impl SnapshotChildRef {
     }
 }
 
+#[cfg(test)]
 fn write_child_ref(out: &mut impl Write, child: SnapshotChildRef) -> std::io::Result<()> {
     match child.node {
         SnapshotNodeRef::DeadLeaf => out.write_all(b"D")?,
@@ -172,6 +173,7 @@ fn write_child_ref(out: &mut impl Write, child: SnapshotChildRef) -> std::io::Re
     write!(out, "@{}", child.symmetry as u8)
 }
 
+#[cfg(test)]
 fn write_snapshot(
     snapshot: &ParsedHashLifeSnapshot,
     out: &mut impl Write,
@@ -612,35 +614,6 @@ impl HashLifeEngine {
             .or_invariant("snapshot traversal produced no root"))
     }
 
-    pub(super) fn write_snapshot(
-        &mut self,
-        root: NodeId,
-        origin_x: Coord,
-        origin_y: Coord,
-        generation: u64,
-        writer: &mut impl Write,
-    ) -> Result<(), HashLifeSnapshotError> {
-        let capacity = self.node_count().max(2);
-        let Some(mut canonical_indices) = self.try_transient_probe_table(capacity) else {
-            return Err(HashLifeSnapshotError::allocation(capacity as u128));
-        };
-        let Some(mut nodes) = self.try_transient_vec(capacity) else {
-            return Err(HashLifeSnapshotError::allocation(capacity as u128));
-        };
-        let root_ref =
-            self.snapshot_child_ref_for_node(root, &mut canonical_indices, &mut nodes, None)?;
-        write_snapshot(
-            &ParsedHashLifeSnapshot {
-                generation,
-                origin_x,
-                origin_y,
-                root: root_ref,
-                nodes,
-            },
-            writer,
-        )
-    }
-
     fn import_snapshot_child_ref(
         &mut self,
         child: SnapshotChildRef,
@@ -731,14 +704,40 @@ impl HashLifeEngine {
     }
 }
 
-pub fn serialize_grid(grid: &BitGrid) -> Result<String, HashLifeSnapshotError> {
-    let mut session = HashLifeSession::new();
-    session.try_load_grid(grid).map_err(|error| {
-        HashLifeSnapshotError::new(format!("snapshot grid conversion failed: {error:?}"))
-    })?;
-    session.export_snapshot_string().and_then(|snapshot| {
-        snapshot.ok_or_else(|| HashLifeSnapshotError::new("snapshot grid was not loaded"))
-    })
+#[cfg(test)]
+pub(super) fn write_legacy_snapshot_fixture(
+    engine: &mut HashLifeEngine,
+    root: NodeId,
+    origin_x: Coord,
+    origin_y: Coord,
+    generation: u64,
+    writer: &mut impl Write,
+) -> Result<(), HashLifeSnapshotError> {
+    let capacity = engine.node_count().max(2);
+    let Some(mut canonical_indices) = engine.try_transient_probe_table(capacity) else {
+        return Err(HashLifeSnapshotError::allocation(capacity as u128));
+    };
+    let Some(mut nodes) = engine.try_transient_vec(capacity) else {
+        return Err(HashLifeSnapshotError::allocation(capacity as u128));
+    };
+    let root_ref =
+        engine.snapshot_child_ref_for_node(root, &mut canonical_indices, &mut nodes, None)?;
+    write_snapshot(
+        &ParsedHashLifeSnapshot {
+            generation,
+            origin_x,
+            origin_y,
+            root: root_ref,
+            nodes,
+        },
+        writer,
+    )
+}
+
+pub fn serialize_grid(_grid: &BitGrid) -> Result<String, HashLifeSnapshotError> {
+    Err(HashLifeSnapshotError::new(
+        "text snapshot export was removed; use binary snapshot bytes",
+    ))
 }
 
 pub fn serialize_grid_to_writer(
@@ -791,12 +790,23 @@ mod tests {
     use super::*;
     use crate::RequiredErrorExt;
 
+    fn legacy_fixture(grid: &BitGrid) -> String {
+        let mut engine = HashLifeEngine::default();
+        let (root, x, y) = engine
+            .try_embed_grid_state(grid)
+            .or_invariant("legacy fixture embeds");
+        let mut bytes = Vec::new();
+        write_legacy_snapshot_fixture(&mut engine, root, x, y, 0, &mut bytes)
+            .or_invariant("legacy fixture writes");
+        String::from_utf8(bytes).or_invariant("legacy fixture UTF-8")
+    }
+
     #[test]
     fn deep_sparse_snapshot_is_topological_and_roundtrips() {
         let distant = 1_i64 << 40;
         let grid = BitGrid::from_cells(&[(0, 0), (distant, distant)]);
 
-        let serialized = serialize_grid(&grid).or_invariant("snapshot should serialize");
+        let serialized = legacy_fixture(&grid);
         let snapshot = deserialize_snapshot(&serialized).or_invariant("snapshot should parse");
         assert!(
             snapshot
@@ -819,8 +829,7 @@ mod tests {
 
     #[test]
     fn snapshot_rejects_unrepresentable_level_before_reconstruction() {
-        let serialized = serialize_grid(&BitGrid::from_cells(&[(0, 0), (1, 1)]))
-            .or_invariant("snapshot should serialize");
+        let serialized = legacy_fixture(&BitGrid::from_cells(&[(0, 0), (1, 1)]));
         let mut replaced = false;
         let malformed = serialized
             .lines()
@@ -868,8 +877,7 @@ mod tests {
 
     #[test]
     fn snapshot_rejects_root_endpoint_overflow_before_engine_mutation() {
-        let serialized = serialize_grid(&BitGrid::from_cells(&[(0, 0), (1, 1)]))
-            .or_invariant("snapshot should serialize");
+        let serialized = legacy_fixture(&BitGrid::from_cells(&[(0, 0), (1, 1)]));
         let malformed = serialized
             .lines()
             .map(|line| {
@@ -891,7 +899,7 @@ mod tests {
             ]))
             .or_invariant("authoritative fixture should load");
         let snapshot_before = session
-            .export_snapshot_string()
+            .export_snapshot_owned()
             .or_invariant("authoritative fixture should serialize");
 
         let error = session
@@ -908,7 +916,7 @@ mod tests {
         );
         assert_eq!(
             session
-                .export_snapshot_string()
+                .export_snapshot_owned()
                 .or_invariant("authoritative fixture should remain serializable"),
             snapshot_before,
             "invalid external geometry changed the authoritative session"
@@ -934,7 +942,7 @@ mod tests {
         }));
 
         let error = session
-            .export_snapshot_string()
+            .export_snapshot_owned()
             .error_or_invariant("injected snapshot allocation should fail");
 
         assert!(

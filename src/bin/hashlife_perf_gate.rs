@@ -200,10 +200,10 @@ fn validate_nonperiodic_decomposition(
     })?;
 
     let primary_snapshot = primary
-        .export_snapshot_string()?
+        .export_snapshot_owned()?
         .ok_or_else(|| std::io::Error::other("primary corpus session was unexpectedly empty"))?;
     let alternate_snapshot = alternate
-        .export_snapshot_string()?
+        .export_snapshot_owned()?
         .ok_or_else(|| std::io::Error::other("alternate corpus session was unexpectedly empty"))?;
     if primary_snapshot != alternate_snapshot {
         return Err(std::io::Error::other(format!(

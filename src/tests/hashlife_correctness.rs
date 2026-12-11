@@ -314,7 +314,7 @@ fn hashlife_snapshot_roundtrips_session_state() {
         .or_invariant("snapshot fixture should complete");
 
     let snapshot = session
-        .export_snapshot_string()
+        .export_snapshot_owned()
         .or_invariant("snapshot export should succeed")
         .or_invariant("loaded session should export a snapshot");
     let expected_generation = session.generation();
@@ -328,7 +328,7 @@ fn hashlife_snapshot_roundtrips_session_state() {
 
     let mut restored = HashLifeSession::new();
     restored
-        .load_snapshot_string(&snapshot)
+        .load_snapshot_owned(&snapshot)
         .or_invariant("snapshot should reload");
 
     assert_eq!(
@@ -428,7 +428,7 @@ fn hashlife_snapshot_persists_deep_run_resume() {
         .advance_root(GEN_DEEP_DIAGNOSTIC / 3)
         .or_invariant("checkpoint prefix should complete");
     let snapshot = uninterrupted
-        .export_snapshot_string()
+        .export_snapshot_owned()
         .or_invariant("snapshot export should succeed")
         .or_invariant("deep run should export a snapshot");
 
@@ -442,7 +442,7 @@ fn hashlife_snapshot_persists_deep_run_resume() {
 
     let mut resumed = HashLifeSession::new();
     resumed
-        .load_snapshot_string(&snapshot)
+        .load_snapshot_owned(&snapshot)
         .or_invariant("snapshot should reload");
     resumed
         .advance_root(GEN_RESUME_DELTA)
@@ -480,10 +480,10 @@ fn hashlife_snapshot_export_is_deterministic_for_same_session() {
         .or_invariant("imported snapshot should advance");
 
     let first = session
-        .export_snapshot_string()
+        .export_snapshot_owned()
         .or_invariant("loaded session should export a snapshot");
     let second = session
-        .export_snapshot_string()
+        .export_snapshot_owned()
         .or_invariant("repeated export should succeed");
     assert_eq!(first, second, "snapshot export should be deterministic");
 }

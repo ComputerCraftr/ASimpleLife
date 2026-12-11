@@ -1,6 +1,6 @@
 # Binary DAG snapshot version 1
 
-This opt-in format stores one complete B3/S23 universe as a shared quadtree. It does not expand the universe into individual live cells. The world origin and generation are preserved; the existing text snapshot remains the default.
+This native format stores one complete B3/S23 universe as a shared quadtree. It does not expand the universe into individual live cells. The world origin and generation are preserved; legacy text snapshots remain readable.
 
 All integers are little-endian. The file begins with ASCII `# hashlife-binary v1` and a newline, then the six ASCII bytes `B3/S23` followed by a zero byte, a `u64` generation and two signed `i64` coordinates for the root origin. Records follow in postorder; each node record receives the next zero-based index. The final record identifies the root, and no bytes may follow it.
 

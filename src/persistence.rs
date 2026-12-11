@@ -181,8 +181,9 @@ pub fn serialize_grid(
         PersistenceFormat::Rle | PersistenceFormat::HashLifeBinary => Err(PersistenceError::new(
             "binary and RLE export require a session",
         )),
-        PersistenceFormat::HashLifeSnapshot => hashlife::serialize_grid_snapshot(grid)
-            .map_err(|error| PersistenceError::new(error.to_string())),
+        PersistenceFormat::HashLifeSnapshot => Err(PersistenceError::new(
+            "text snapshot export was removed; use binary snapshot bytes",
+        )),
     }
 }
 
@@ -196,13 +197,14 @@ pub fn serialize_grid_to_writer(
         PersistenceFormat::Macrocell => {
             Err(PersistenceError::new("Macrocell export is unsupported"))
         }
-        PersistenceFormat::Rle | PersistenceFormat::HashLifeBinary => Err(PersistenceError::new(
-            "binary and RLE export require a session",
-        )),
-        PersistenceFormat::HashLifeSnapshot => {
+        PersistenceFormat::Rle => Err(PersistenceError::new("RLE export requires a session")),
+        PersistenceFormat::HashLifeBinary => {
             hashlife::serialize_grid_snapshot_to_writer(grid, writer)
                 .map_err(|error| PersistenceError::new(error.to_string()))
         }
+        PersistenceFormat::HashLifeSnapshot => Err(PersistenceError::new(
+            "text snapshot export was removed; use binary snapshot bytes",
+        )),
     }
 }
 
@@ -333,48 +335,36 @@ mod tests {
         assert!(err.to_string().contains("unrecognized life grid header"));
     }
 
+    const LEGACY_TEXT: &str = "# hashlife-snapshot v1\ngeneration 17\norigin -4 4\nroot N0@0\nnodes 1\nnode 1 L@0 L@0 L@0 L@0\n";
+
     #[test]
-    fn detects_both_persistence_formats() {
+    fn detects_legacy_and_reads_legacy_grid() {
         assert_eq!(
-            detect_format(&serialize_life_grid(&BitGrid::from_cells(&[(0, 0)])))
-                .or_invariant("required value"),
-            PersistenceFormat::LifeGrid
-        );
-        assert_eq!(
-            detect_format(
-                &hashlife::serialize_grid_snapshot(
-                    &pattern_by_name("glider").or_invariant("required value"),
-                )
-                .or_invariant("HashLife snapshot should serialize"),
-            )
-            .or_invariant("required value"),
+            detect_format(LEGACY_TEXT).or_invariant("legacy format"),
             PersistenceFormat::HashLifeSnapshot
         );
-    }
-
-    #[test]
-    fn auto_deserialize_accepts_hashlife_snapshot() {
-        let grid = pattern_by_name("glider").or_invariant("required value");
-        let serialized = hashlife::serialize_grid_snapshot(&grid)
-            .or_invariant("HashLife snapshot should serialize");
         assert_eq!(
-            deserialize_grid(&serialized).or_invariant("required value"),
-            grid
+            deserialize_grid(LEGACY_TEXT).or_invariant("legacy grid"),
+            BitGrid::from_cells(&[(-4, 4), (-3, 4), (-4, 5), (-3, 5)])
         );
     }
 
     #[test]
-    fn streaming_hashlife_persistence_retains_v1_format() {
+    fn binary_writer_roundtrips_and_text_writers_fail_explicitly() {
         let grid = pattern_by_name("glider").or_invariant("glider fixture");
         let mut encoded = Vec::new();
-        serialize_grid_to_writer(&grid, PersistenceFormat::HashLifeSnapshot, &mut encoded)
-            .or_invariant("streaming HashLife persistence should write");
-
-        assert!(encoded.starts_with(HASHLIFE_SNAPSHOT_MAGIC.as_bytes()));
+        serialize_grid_to_writer(&grid, PersistenceFormat::HashLifeBinary, &mut encoded)
+            .or_invariant("binary persistence should write");
+        assert!(encoded.starts_with(HASHLIFE_BINARY_MAGIC.as_bytes()));
         assert_eq!(
             deserialize_grid_from_reader(Cursor::new(encoded))
-                .or_invariant("streaming HashLife persistence should read"),
+                .or_invariant("binary persistence should read"),
             grid
+        );
+        assert!(serialize_grid(&grid, PersistenceFormat::HashLifeSnapshot).is_err());
+        assert!(
+            serialize_grid_to_writer(&grid, PersistenceFormat::HashLifeSnapshot, &mut Vec::new())
+                .is_err()
         );
     }
 }

@@ -24,7 +24,6 @@ pub struct Config {
     pub bf: Option<String>,
     pub export_rle: Option<String>,
     pub export_binary: Option<String>,
-    pub export_snapshot: Option<String>,
     pub export_macrocell: Option<String>,
 }
 
@@ -54,7 +53,6 @@ impl Default for Config {
             bf: None,
             export_rle: None,
             export_binary: None,
-            export_snapshot: None,
             export_macrocell: None,
         }
     }
@@ -157,7 +155,9 @@ where
                 config.export_macrocell = Some(next_string(&mut args, "--export-macrocell")?)
             }
             "--export-snapshot" => {
-                config.export_snapshot = Some(next_string(&mut args, "--export-snapshot")?)
+                return Err(CliAction::Error(
+                    "text snapshot export was removed; use --export-binary <file>".into(),
+                ));
             }
             "--export-binary" => {
                 config.export_binary = Some(next_string(&mut args, "--export-binary")?)
@@ -250,7 +250,6 @@ where
 fn validate(config: Config) -> Result<Config, CliAction> {
     if usize::from(config.export_rle.is_some())
         + usize::from(config.export_binary.is_some())
-        + usize::from(config.export_snapshot.is_some())
         + usize::from(config.export_macrocell.is_some())
         > 1
     {
@@ -258,7 +257,6 @@ fn validate(config: Config) -> Result<Config, CliAction> {
     }
     if (config.export_rle.is_some()
         || config.export_binary.is_some()
-        || config.export_snapshot.is_some()
         || config.export_macrocell.is_some())
         && (config.run_mode == RunMode::Tui || config.classify_only)
     {
@@ -370,7 +368,6 @@ pub fn print_help() {
     println!("  --headless         force finite noninteractive rendering");
     println!("  --load <file>      load RLE, XRLE, Golly Macrocell, or a native file");
     println!("  --export-macrocell <file>  export the prepared state as Golly Macrocell");
-    println!("  --export-snapshot <file>  export the prepared state as a text DAG and exit");
     println!("  --export-binary <file>  export the prepared state as a binary DAG and exit");
     println!("  --export-rle <file>  export the prepared state as XRLE and exit");
     println!("  --bf <src|file>    compile Brainfuck into a Life universe");

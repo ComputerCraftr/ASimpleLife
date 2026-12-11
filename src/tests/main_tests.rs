@@ -45,7 +45,6 @@ fn initial_grid_uses_named_pattern() {
         bf: None,
         export_rle: None,
         export_binary: None,
-        export_snapshot: None,
         export_macrocell: None,
     };
 
@@ -77,7 +76,6 @@ fn initial_grid_random_soup_respects_config_dimensions() {
         bf: None,
         export_rle: None,
         export_binary: None,
-        export_snapshot: None,
         export_macrocell: None,
     };
 
@@ -384,13 +382,13 @@ fn simulation_session_grid_hashlife_snapshot_roundtrip_preserves_loaded_grid() {
         .try_load_hashlife_state(&grid)
         .or_invariant("test HashLife state should load");
     let snapshot = session
-        .export_hashlife_snapshot()
+        .export_hashlife_snapshot_owned()
         .or_invariant("snapshot export should succeed")
         .or_invariant("loaded grid should export a HashLife snapshot");
 
     let mut restored = SimulationSession::new();
     restored
-        .load_hashlife_snapshot(&snapshot)
+        .load_hashlife_snapshot_owned(&snapshot)
         .or_invariant("exported snapshot should reload");
     let restored_grid = restored
         .sample_hashlife_state_grid(GridExtractionPolicy::FullGridIfUnder {
@@ -470,13 +468,13 @@ fn bf_life_scaffold_grid_hashlife_snapshot_roundtrip_preserves_layout_grid() {
         .try_load_hashlife_state(&grid)
         .or_invariant("test HashLife state should load");
     let snapshot = session
-        .export_hashlife_snapshot()
+        .export_hashlife_snapshot_owned()
         .or_invariant("snapshot export should succeed")
         .or_invariant("compiled BF circuit grid should export as a HashLife snapshot");
 
     let mut restored = SimulationSession::new();
     restored
-        .load_hashlife_snapshot(&snapshot)
+        .load_hashlife_snapshot_owned(&snapshot)
         .or_invariant("BF circuit snapshot should reload");
     let restored_grid = restored
         .sample_hashlife_state_grid(GridExtractionPolicy::FullGridIfUnder {

@@ -179,14 +179,15 @@ fn immutable_compiled_life_program_serialization_uses_only_life_cells() {
     assert!(port.0 > bounds.max_x() && port.1 > bounds.max_y());
 
     let life = crate::bf::serialize_life_circuit(&program).or_invariant("Life serialization");
-    let snapshot =
-        crate::bf::serialize_life_circuit_hashlife(&program).or_invariant("HashLife serialization");
+    let snapshot = crate::bf::serialize_life_circuit_hashlife_binary(&program)
+        .or_invariant("HashLife serialization");
     assert_eq!(
         deserialize_life_grid(&life).or_invariant("serialized Life grid"),
         grid
     );
     assert_eq!(
-        deserialize_grid(&snapshot).or_invariant("serialized HashLife grid"),
+        crate::persistence::deserialize_grid_from_reader(snapshot.as_slice())
+            .or_invariant("serialized HashLife grid"),
         grid
     );
 }

@@ -886,9 +886,15 @@ fn shared_d4_orbits_preflight_rebuilds_framed_root_without_allocation() {
     engine.record_retained_root(root);
     let expected_cells = occurrence_cells(&engine, root);
     let mut before_snapshot = Vec::new();
-    engine
-        .write_snapshot(root, 0, 0, 7, &mut before_snapshot)
-        .or_invariant("framed snapshot before compaction");
+    crate::hashlife::snapshot::write_legacy_snapshot_fixture(
+        &mut engine,
+        root,
+        0,
+        0,
+        7,
+        &mut before_snapshot,
+    )
+    .or_invariant("framed snapshot before compaction");
     // Leave physical rows unreachable so pressure collection must repack.
     for bit in 0..128 {
         let _ = super::super::scheduler::packed_parent::tile_node(&mut engine, bit, 8);
@@ -927,9 +933,15 @@ fn shared_d4_orbits_preflight_rebuilds_framed_root_without_allocation() {
     assert_eq!(occurrence_cells(&engine, root), expected_cells);
     engine.begin_allocation_transaction(u128::MAX);
     let mut after_snapshot = Vec::new();
-    engine
-        .write_snapshot(root, 0, 0, 7, &mut after_snapshot)
-        .or_invariant("framed snapshot after compaction");
+    crate::hashlife::snapshot::write_legacy_snapshot_fixture(
+        &mut engine,
+        root,
+        0,
+        0,
+        7,
+        &mut after_snapshot,
+    )
+    .or_invariant("framed snapshot after compaction");
     let mut before = HashLifeSession::new();
     before
         .load_snapshot_string(std::str::from_utf8(&before_snapshot).or_invariant("snapshot UTF-8"))

@@ -33,7 +33,6 @@ fn main() {
     };
     if config.export_rle.is_none()
         && config.export_binary.is_none()
-        && config.export_snapshot.is_none()
         && config.export_macrocell.is_none()
         && tui::should_run_tui(&config)
     {
@@ -51,7 +50,6 @@ fn main() {
         || config.classify_only
         || config.export_rle.is_some()
         || config.export_binary.is_some()
-        || config.export_snapshot.is_some()
         || config.export_macrocell.is_some()
     {
         if let Err(error) = tui::run_headless_source(&config) {

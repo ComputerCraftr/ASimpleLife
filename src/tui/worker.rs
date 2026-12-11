@@ -743,10 +743,19 @@ fn save_committed_snapshot(
     let macrocell = path
         .extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("mc"));
-    let binary = path
+    let rle = path
         .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("hldb"));
-    if macrocell || binary {
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("rle"));
+    let legacy = path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("hls"));
+    if legacy {
+        let _ = events.send(WorkerEvent::Error(
+            "text snapshot export was removed; use a .hldb filename".into(),
+        ));
+        return;
+    }
+    if !rle {
         let result = super::source::write_atomic_cancellable(&path, stop_requested, |writer| {
             let written = if macrocell {
                 state.simulation.write_hashlife_macrocell(writer)
@@ -769,30 +778,13 @@ fn save_committed_snapshot(
         }
         return;
     }
-    let mut bytes = Vec::new();
-    let rle = path
-        .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("rle"));
-    let written = if rle {
-        super::source::encode_session_rle(&mut state.simulation)
-            .map(|text| {
-                bytes = text.into_bytes();
-                true
-            })
-            .map_err(|error| error.to_string())
-    } else {
-        state
-            .simulation
-            .write_hashlife_snapshot(&mut bytes)
-            .map_err(|error| error.to_string())
-    };
-    match written {
-        Ok(true) => {
+    match super::source::encode_session_rle(&mut state.simulation) {
+        Ok(text) => {
             state.status = format!("saving committed generation {generation}");
             let sender = events.clone();
             match thread::Builder::new()
                 .name("snapshot-save".to_string())
-                .spawn(move || match write_atomic(&path, &bytes) {
+                .spawn(move || match write_atomic(&path, text.as_bytes()) {
                     Ok(()) => {
                         let _ = sender.send(WorkerEvent::Saved { path, generation });
                     }
@@ -806,10 +798,6 @@ fn save_committed_snapshot(
                     let _ = events.send(WorkerEvent::Error(state.status.clone()));
                 }
             }
-        }
-        Ok(false) => {
-            state.status = "save failed: no loaded state".to_string();
-            let _ = events.send(WorkerEvent::Error(state.status.clone()));
         }
         Err(error) => {
             state.status = format!("save failed: {error}");
