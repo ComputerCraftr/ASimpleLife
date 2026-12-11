@@ -57,12 +57,17 @@ struct Controls {
     separator_candidate: bool,
     direct_canonical: bool,
     exhaustive_orientations: bool,
+    #[serde(default)]
+    h2_empty_guard: Option<bool>,
 }
 
 impl Controls {
     fn apply(self, engine: &mut HashLifeEngine) {
         let state = &mut engine.future_state.experimental;
         state.exact_warm_hit = self.warm_hit;
+        if let Some(enabled) = self.h2_empty_guard {
+            state.h2_empty_guard = enabled;
+        }
         state.direct_canonical_probe = self.direct_canonical;
         state.exhaustive_orientations = self.exhaustive_orientations;
         state.exact_parent_join_h1 = self.packed_parent;
@@ -294,6 +299,9 @@ fn measure_grid(
     let zero = session.generation() == 0 && session.population_count().is_none();
     session.future_profile(request.profile);
     if let Some(controls) = request.controls {
+        if let Some(enabled) = controls.h2_empty_guard {
+            session.set_h2_empty_guard(enabled);
+        }
         session.future_cutover_controls(
             controls.warm_hit,
             controls.packed_parent,

@@ -43,6 +43,8 @@ use admission::{Admission, AnalysisTicket};
 use orientation::{FutureOrbit, FutureOrientation, FutureRecord};
 pub(in crate::hashlife) use orientation::{KnownFutureAction, KnownFutureActionKey};
 
+pub(in crate::hashlife) const DEFAULT_H2_EMPTY_GUARD: bool = false;
+
 const FUTURE_PROOF_MAX_VISITS: usize = 4_096;
 const FUTURE_OPTIONAL_MAX_BYTES: usize = 24 * 1024 * 1024;
 const FUTURE_RETAINED_SOFT_BYTES: usize = 18 * 1024 * 1024;
@@ -185,6 +187,18 @@ pub(super) struct FutureState {
 }
 
 impl FutureState {
+    #[inline]
+    pub(in crate::hashlife) fn h2_guard_enabled(&self) -> bool {
+        #[cfg(any(test, feature = "experimental-future"))]
+        {
+            self.experimental.h2_empty_guard
+        }
+        #[cfg(not(any(test, feature = "experimental-future")))]
+        {
+            DEFAULT_H2_EMPTY_GUARD
+        }
+    }
+
     pub(super) fn new(shape_epoch: u64) -> Self {
         Self {
             registry_epoch: 0,

@@ -3,6 +3,7 @@ use super::*;
 use crate::RequiredExt;
 
 mod arena;
+mod h2_empty;
 mod owners;
 #[cfg(any(test, feature = "experimental-future"))]
 pub(super) mod packed;
@@ -24,6 +25,11 @@ impl HashLifeEngine {
         root_node: NodeId,
         root_step_exp: u32,
     ) -> NodeId {
+        if self.future_state.h2_guard_enabled()
+            && let Some(result) = self.try_h2_empty_crop(root_node, root_step_exp)
+        {
+            return result;
+        }
         let root_key = (root_node, root_step_exp);
         if let Some(result) = self.cached_jump_result(root_key) {
             if self.poll_advance_cancellation() {
@@ -131,8 +137,17 @@ impl HashLifeEngine {
                 let mut base_tasks = [batch[0]; SIMD_BATCH_LANES];
                 let mut base_nodes = [self.dead_leaf; SIMD_BATCH_LANES];
                 let mut base_count = 0;
-                let discovered_present =
+                let mut discovered_present =
                     self.probe_jump_cache_presence_batch(&batch_keys, batch_len);
+                if self.future_state.h2_guard_enabled()
+                    && !self.complete_h2_empty_wave(
+                        &batch[..batch_len],
+                        &mut discovered_present[..batch_len],
+                        &task_index,
+                    )
+                {
+                    return self.dead_leaf;
+                }
                 #[cfg(any(test, feature = "experimental-future"))]
                 let packed_handled = if self.packed_future_discovery_enabled()
                     && discovered_present[..batch_len]

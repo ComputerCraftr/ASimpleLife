@@ -29,6 +29,11 @@ impl HashLifeSession {
     }
 
     #[cfg(any(test, feature = "experimental-future"))]
+    pub(crate) fn set_h2_empty_guard(&mut self, enabled: bool) {
+        self.engine.future_state.experimental.h2_empty_guard = enabled;
+    }
+
+    #[cfg(any(test, feature = "experimental-future"))]
     pub(crate) fn future_cutover_controls(
         &mut self,
         warm_hit: bool,

@@ -23,6 +23,7 @@ pub(crate) struct ResultCacheStats {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct SchedulerTraversalStats {
     pub(crate) certified: CertifiedActionStats,
+    pub(crate) h2_guard: H2GuardStats,
     pub(crate) packed_parent_cold_joins: usize,
     pub(crate) closed_action_guards: usize,
     pub(crate) closed_action_hits: usize,
@@ -42,6 +43,15 @@ pub(crate) struct SchedulerTraversalStats {
     pub(crate) phase2_ready_max: usize,
     pub(crate) cache_probe_batches: usize,
     pub(crate) scheduler_probe_batches: usize,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct H2GuardStats {
+    pub(crate) attempts: usize,
+    pub(crate) hits: usize,
+    pub(crate) wave_hits: usize,
+    pub(crate) shape_checks: usize,
+    pub(crate) table_builds: usize,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
