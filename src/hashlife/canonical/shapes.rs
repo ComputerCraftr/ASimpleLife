@@ -32,45 +32,37 @@ impl HashLifeEngine {
 
     fn compare_canonical_shapes(
         &self,
-        left: CanonicalNodeRef,
-        right: CanonicalNodeRef,
+        mut left: CanonicalNodeRef,
+        mut right: CanonicalNodeRef,
     ) -> std::cmp::Ordering {
-        const MAX_COMPARE_STACK: usize = 128;
-        let mut stack = [(left, right, 0_usize); MAX_COMPARE_STACK];
-        let mut stack_len = 1;
-        while stack_len != 0 {
-            stack_len -= 1;
-            let (left, right, child_index) = stack[stack_len];
-            if left == right {
-                continue;
-            }
-            let left_key = self.canonical_caches.shapes[left.index()].key;
-            let right_key = self.canonical_caches.shapes[right.index()].key;
-            let ordering = left_key.level.cmp(&right_key.level);
-            if ordering != std::cmp::Ordering::Equal {
+        use std::cmp::Ordering;
+
+        while left != right {
+            let left_meta = self.canonical_caches.shapes[left.index()];
+            let right_meta = self.canonical_caches.shapes[right.index()];
+            let ordering = left_meta.key.level.cmp(&right_meta.key.level);
+            if ordering != Ordering::Equal {
                 return ordering;
             }
-            if left_key.level == 0 {
-                return left_key.children[0].raw().cmp(&right_key.children[0].raw());
+            let ordering = left_meta.prefix.words.cmp(&right_meta.prefix.words);
+            if ordering != Ordering::Equal {
+                return ordering;
             }
-            if child_index == 4 {
-                continue;
-            }
-            if stack_len + 2 > stack.len() {
-                crate::invariant_failure!(
-                    "validated canonical comparison depth exceeded workspace"
-                );
-            }
-            stack[stack_len] = (left, right, child_index + 1);
-            stack_len += 1;
-            let left_child = left_key.children[child_index];
-            let right_child = right_key.children[child_index];
-            if left_child != right_child {
-                stack[stack_len] = (left_child, right_child, 0);
-                stack_len += 1;
-            }
+            // Interning gives equal oriented contents the same handle in
+            // this epoch. The first unequal quadrant decides the whole
+            // Morton order, so there are no remaining siblings to revisit.
+            let Some((left_child, right_child)) = left_meta
+                .key
+                .children
+                .into_iter()
+                .zip(right_meta.key.children)
+                .find(|(a, b)| a != b)
+            else {
+                return Ordering::Equal;
+            };
+            (left, right) = (left_child, right_child);
         }
-        std::cmp::Ordering::Equal
+        Ordering::Equal
     }
 
     pub(in crate::hashlife) fn compare_canonical_keys(
@@ -295,6 +287,20 @@ impl HashLifeEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn structural_key_equality_does_not_use_fingerprints() {
+        let dead = CanonicalStructKey::leaf(false);
+        let live = CanonicalStructKey::leaf(true);
+        let changed_hint = CanonicalStructKey {
+            fingerprint: live.fingerprint,
+            ..dead
+        };
+        assert_eq!(dead, changed_hint);
+        assert!(dead.equality_receipt(&changed_hint).equal);
+        assert_ne!(live, changed_hint);
+        assert!(!live.equality_receipt(&changed_hint).equal);
+    }
 
     #[test]
     fn stale_orientation_record_cannot_alias_reused_shape_id() {

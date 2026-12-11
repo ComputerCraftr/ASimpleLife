@@ -138,12 +138,20 @@ impl CanonicalJumpKey {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug)]
 struct CanonicalStructKey {
     level: u32,
     children: [CanonicalNodeRef; 4],
     fingerprint: StructuralFingerprint,
 }
+
+impl PartialEq for CanonicalStructKey {
+    fn eq(&self, other: &Self) -> bool {
+        canonical_struct_key_eq(*self, *other).0
+    }
+}
+
+impl Eq for CanonicalStructKey {}
 
 impl CanonicalStructKey {
     fn leaf(alive: bool) -> Self {
@@ -382,8 +390,8 @@ impl ProbeKey for CanonicalStructKey {
     }
 
     fn equality_receipt(&self, other: &Self) -> ProbeKeyEqualityReceipt {
-        let (equal, comparisons, word_loads) = canonical_struct_key_eq(*self, *other);
-        fixed_key_equality_with_loads(equal, comparisons, word_loads)
+        let (equal, comparisons) = canonical_struct_key_eq(*self, *other);
+        fixed_key_equality(equal, comparisons)
     }
 }
 
@@ -496,26 +504,17 @@ impl ProbeKey for CanonicalJumpKey {
         if self.symmetry_admitted != other.symmetry_admitted {
             return fixed_key_equality(false, 2);
         }
-        let (equal, structural_comparisons, word_loads) =
+        let (equal, structural_comparisons) =
             canonical_struct_key_eq(self.structural, other.structural);
-        fixed_key_equality_with_loads(equal, structural_comparisons + 2, word_loads)
+        fixed_key_equality(equal, structural_comparisons + 2)
     }
 }
 
 fn fixed_key_equality(equal: bool, comparisons: u128) -> ProbeKeyEqualityReceipt {
-    fixed_key_equality_with_loads(equal, comparisons, 0)
-}
-
-fn fixed_key_equality_with_loads(
-    equal: bool,
-    comparisons: u128,
-    word_loads: u128,
-) -> ProbeKeyEqualityReceipt {
     ProbeKeyEqualityReceipt {
         equal,
         primitives: ProbePrimitiveReceipt {
             logical_compare: comparisons,
-            word_load_64: word_loads,
             ..ProbePrimitiveReceipt::default()
         },
         complete: true,
@@ -545,28 +544,8 @@ fn packed_node_key_eq(left: PackedNodeKey, right: PackedNodeKey) -> (bool, u128)
     level_and_four_children_eq(left.level, left.children, right.level, right.children)
 }
 
-fn canonical_struct_key_eq(
-    left: CanonicalStructKey,
-    right: CanonicalStructKey,
-) -> (bool, u128, u128) {
-    let (children_equal, comparisons) =
-        level_and_four_children_eq(left.level, left.children, right.level, right.children);
-    if !children_equal {
-        return (false, comparisons, 0);
-    }
-    let mut comparisons = comparisons;
-    for (left, right) in left
-        .fingerprint
-        .words()
-        .into_iter()
-        .zip(right.fingerprint.words())
-    {
-        comparisons += 1;
-        if left != right {
-            return (false, comparisons, (comparisons - 5) * 2);
-        }
-    }
-    (true, 7, 4)
+fn canonical_struct_key_eq(left: CanonicalStructKey, right: CanonicalStructKey) -> (bool, u128) {
+    level_and_four_children_eq(left.level, left.children, right.level, right.children)
 }
 
 impl Symmetry {
