@@ -139,6 +139,15 @@ original pressure cases fell below the floor and the baseline hit its memory
 cap in the fourth. The result leaves authoritative D4 opt-in.
 [Original corpus](../benchmarks/hashlife_d4_native_v1.json)
 
+After optional-cache reclamation fixed the space denial, the exact `b3d893a`
+build completed all 70 measured pairs in the original corpus. Results matched.
+The median repeated-query time fell 12.4%, cold acquisition fell 1.3%, and the
+largest conservative owned-memory ratio was 1.0423. Three original cases
+still missed the registered pressure floor. On the same build, the six
+supplemental cases all met the floor, matched their digests, and improved by
+8.2–10.4%, with a maximum conservative owned-memory ratio of 0.9882. Both
+reports are under `target/future-measurements/d4-post-repair-b3d893a/`.
+
 ## Optional arena reclamation
 
 The `resumable-gc` feature polls one bounded marking slice at a committed

@@ -54,11 +54,11 @@ checked results. See the [Rust test driver](../../tests/isabelle_watchdog.rs) an
 the [importer and its trusted boundary](TYPED_IMPORT_README.md).
 
 On December 11, 2026, a fresh Isabelle2026 build checked all three sessions on
-Apple Silicon at revision `efdf0e4`. The one-job, four-thread build took
-70.975 seconds under the watchdog. The largest sampled Poly/ML heap was
-1,755,316,224 bytes. The nine Rust source hashes, 38 theorem references, per-session heap
+Apple Silicon at revision `b3d893a`. The one-job, four-thread build took
+75.211 seconds under the watchdog. The largest sampled Poly/ML heap was
+2,056,257,536 bytes. The nine Rust source hashes, 44 theorem references, per-session heap
 samples, and authenticated cleanup report are recorded in
-`target/future-measurements/integrated-efdf0e4/isabelle-acceptance.json`.
+`target/future-measurements/integrated-b3d893a/isabelle-acceptance.json`.
 The bounded first-hit request has a separate Rust correctness and timing
 record. [First-hit scope](../../docs/future-recurrence.md#experimental-bounded-first-hit-demand)
 
