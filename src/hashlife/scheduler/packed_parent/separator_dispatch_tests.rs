@@ -113,6 +113,9 @@ fn guarded_separator_timing_child() -> Result<(), String> {
     let Ok(mode) = std::env::var("ASIMPLELIFE_SEPARATOR_TIMING") else {
         return Ok(());
     };
+    if mode == "memo-direct" || mode == "memo-on" {
+        return guarded_memo_timing(&mode);
+    }
     let separator_enabled = match mode.as_str() {
         "ordinary" => false,
         "separator" => true,
@@ -205,6 +208,99 @@ fn guarded_separator_timing_child() -> Result<(), String> {
     println!(
         "packed-separator-timing {}",
         serde_json::json!({ "mode": mode, "samples": samples })
+    );
+    Ok(())
+}
+
+// Opt-in fresh-process diagnostic. Both modes acquire the same full sources;
+// direct mode only discards the experimental slot before the second request.
+fn guarded_memo_timing(mode: &str) -> Result<(), String> {
+    const RUNS: usize = 32;
+    let mut elapsed = 0_u128;
+    let mut digest = 0xcbf2_9ce4_8422_2325_u64;
+    let mut hits = 0_usize;
+    let mut peak = 0_u128;
+    let mut reference_crop = None;
+    for _ in 0..RUNS {
+        let started = Instant::now();
+        let mut engine = HashLifeEngine::default();
+        engine.future_state.experimental.h2_empty_guard = false;
+        engine.future_state.experimental.exact_separator_join = false;
+        engine.future_state.experimental.exact_parent_join_h1 = false;
+        engine
+            .future_state
+            .experimental
+            .constraint_separator
+            .enabled = true;
+        engine.begin_allocation_transaction(u128::MAX);
+        let mut words = [0_u64; 16];
+        for i in [0, 8, 13, 21, 22, 23, 27, 31, 35, 37, 43, 56, 60, 76] {
+            let x = 11 + i % 9;
+            let y = 11 + i / 9;
+            words[(y / 8) * 4 + x / 8] |= 1_u64 << ((y % 8) * 8 + x % 8);
+        }
+        let make = |engine: &mut HashLifeEngine, tiles: [u64; 16]| {
+            let tiles = tiles.map(|bits| tile_node(engine, bits, 8));
+            let q: [NodeId; 4] = std::array::from_fn(|i| {
+                let x = (i % 2) * 2;
+                let y = (i / 2) * 2;
+                engine.join(
+                    tiles[y * 4 + x],
+                    tiles[y * 4 + x + 1],
+                    tiles[(y + 1) * 4 + x],
+                    tiles[(y + 1) * 4 + x + 1],
+                )
+            });
+            engine.join(q[0], q[1], q[2], q[3])
+        };
+        let a = make(&mut engine, words);
+        for (x, y) in [(11_usize, 11_usize), (19, 11)] {
+            words[(y / 8) * 4 + x / 8] &= !(1_u64 << ((y % 8) * 8 + x % 8));
+        }
+        let b = make(&mut engine, words);
+        let first = engine.advance_pow2(a, 2);
+        if mode == "memo-direct" {
+            engine
+                .future_state
+                .experimental
+                .constraint_separator
+                .deep_memo = None;
+        }
+        let second = engine.advance_pow2(b, 2);
+        elapsed += started.elapsed().as_nanos();
+        if first != second || engine.take_allocation_failure().is_some() {
+            return Err("memo diagnostic produced an invalid crop".into());
+        }
+        let mut crop = [0_u64; 4];
+        for y in 0..16 {
+            for x in 0..16 {
+                let alive = engine.node_cell_alive(second, 0, 0, x, y);
+                digest = (digest ^ u64::from(alive)).wrapping_mul(0x100_0000_01b3);
+                let x = usize::try_from(x).or_invariant("crop x");
+                let y = usize::try_from(y).or_invariant("crop y");
+                crop[(y / 8) * 2 + x / 8] |= u64::from(alive) << ((y % 8) * 8 + x % 8);
+            }
+        }
+        if let Some(expected) = reference_crop {
+            if crop != expected {
+                return Err("memo diagnostic crop changed between runs".into());
+            }
+        } else {
+            reference_crop = Some(crop);
+        }
+        hits += engine.stats.scheduler.constraint_separator.deep_memo_hits;
+        peak = peak.max(
+            engine
+                .allocation_lifetime_snapshot()
+                .sampled_owned_peak_bytes,
+        );
+    }
+    if hits != if mode == "memo-on" { RUNS } else { 0 } {
+        return Err("memo diagnostic did not exercise the registered mode".into());
+    }
+    println!(
+        "guarded-memo-timing {}",
+        serde_json::json!({"mode": mode, "runs": RUNS, "elapsedNanos": elapsed, "outputDigest": digest, "cropWords": reference_crop, "memoHits": hits, "sampledOwnedPeakBytes": peak})
     );
     Ok(())
 }
