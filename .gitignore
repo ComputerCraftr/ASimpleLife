@@ -1,6 +1,9 @@
 # Finder metadata
 .DS_Store
 
+# Python benchmark bytecode
+__pycache__/
+
 # Cargo build output
 debug/
 target/
