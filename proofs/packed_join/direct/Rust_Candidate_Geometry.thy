@@ -191,4 +191,44 @@ proof (rule nth_equalityI)
     using nth folded by simp
 qed
 
+definition candidate_moves :: "nat \<Rightarrow> 64 word list \<Rightarrow> 64 word list" where
+  "candidate_moves receiver children = (let wire = rust_candidate_wiring children ! receiver
+    in rust_candidate_neighbors (wire ! 1) (wire ! 2) (wire ! 3))"
+
+lemma candidate_wiring_lengths:
+  "length (rust_candidate_wiring children) = 4"
+  "receiver < 4 \<Longrightarrow> length (rust_candidate_wiring children ! receiver) = 4"
+proof -
+  show "length (rust_candidate_wiring children) = 4" by (simp add: rust_candidate_wiring_def)
+  assume "receiver < 4"
+  then have cases: "receiver = 0 \<or> receiver = 1 \<or> receiver = 2 \<or> receiver = 3" by arith
+  show "length (rust_candidate_wiring children ! receiver) = 4"
+    using cases by (elim disjE; hypsubst; simp add: rust_candidate_wiring_def)
+qed
+
+lemma candidate_moves_length:
+  "length (candidate_moves receiver children) = 7"
+  by (simp add: candidate_moves_def rust_candidate_neighbors_def Let_def)
+
+lemma candidate_moves_union:
+  assumes q: "receiver < 4" and xs: "length xs = 4" and ys: "length ys = 4"
+  shows "candidate_moves receiver (map2 (OR) xs ys) =
+    map2 (OR) (candidate_moves receiver xs) (candidate_moves receiver ys)"
+proof -
+  have row: "rust_candidate_wiring (map2 (OR) xs ys) ! receiver =
+      map2 (OR) (rust_candidate_wiring xs ! receiver) (rust_candidate_wiring ys ! receiver)"
+    using rust_candidate_wiring_union[OF xs ys] q
+    by (simp add: nth_map candidate_wiring_lengths)
+  have l: "length (rust_candidate_wiring xs ! receiver) = 4"
+    "length (rust_candidate_wiring ys ! receiver) = 4"
+    using candidate_wiring_lengths(2)[OF q] by blast+
+  show ?thesis
+    unfolding candidate_moves_def Let_def row
+    using l rust_candidate_neighbors_union[where h="rust_candidate_wiring xs ! receiver ! 1"
+      and h'="rust_candidate_wiring ys ! receiver ! 1" and v="rust_candidate_wiring xs ! receiver ! 2"
+      and v'="rust_candidate_wiring ys ! receiver ! 2" and d="rust_candidate_wiring xs ! receiver ! 3"
+      and d'="rust_candidate_wiring ys ! receiver ! 3"]
+    by (simp add: nth_map)
+qed
+
 end
