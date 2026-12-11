@@ -554,6 +554,7 @@ impl HashLifeEngine {
             let started = std::time::Instant::now();
             pending.complete = self.mark_live_nodes_slice(&mut pending.cursor, GC_SLICE_UNITS);
             self.stats.gc.record_slice_elapsed(started);
+            self.record_reclamation_work(std::mem::take(&mut pending.cursor.work));
         }
         let result = pending.complete.then_some(pending.cursor.live);
         self.pending_mark = Some(pending);

@@ -121,6 +121,47 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "resumable-gc")]
+    #[test]
+    #[ignore = "manual latency and memory measurement"]
+    fn measure_public_mark_poll_latency() {
+        use std::time::Instant;
+
+        let mut session = HashLifeSession::new();
+        session
+            .try_load_grid(&BitGrid::from_cells(&[(0, 0)]))
+            .or_invariant("initial state loads");
+        add_unreachable_patterns(&mut session.engine);
+        let started = Instant::now();
+        let mut nanos = Vec::new();
+        for cycle in 0..20 {
+            let x = (cycle % 2) as i64;
+            session
+                .try_load_grid(&BitGrid::from_cells(&[(x, 0)]))
+                .or_invariant("replacement loads");
+            loop {
+                let before = Instant::now();
+                let done = session.poll_gc_mark().is_some();
+                nanos.push(before.elapsed().as_nanos());
+                assert_eq!(session.sample_cell(x, 0), Some(true));
+                if done {
+                    break;
+                }
+            }
+        }
+        nanos.sort_unstable();
+        let p95 = nanos[(nanos.len() - 1) * 95 / 100];
+        println!(
+            "mark polls={} p95_ns={} max_ns={} total_ns={} engine_bytes={} max_units={}",
+            nanos.len(),
+            p95,
+            nanos[nanos.len() - 1],
+            started.elapsed().as_nanos(),
+            session.allocated_bytes(),
+            session.engine.stats.gc.gc_engine_slice_max_units
+        );
+    }
+
     #[test]
     fn replacement_publishes_the_new_gc_root_for_grid_and_snapshot_loads() {
         let mut session = HashLifeSession::new();
