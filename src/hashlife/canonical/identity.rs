@@ -141,6 +141,23 @@ impl HashLifeEngine {
         nodes: &[NodeId; N],
         active_lanes: usize,
     ) -> [CanonicalNodeProbe; N] {
+        self.canonicalize_packed_nodes_batch_impl::<N, true>(nodes, active_lanes)
+    }
+
+    // Jump probes use the structural-key fingerprint, not this packed fingerprint.
+    #[cfg(any(test, feature = "experimental-future"))]
+    pub(in crate::hashlife) fn canonicalize_jump_node_without_packed_fingerprint(
+        &mut self,
+        node: NodeId,
+    ) -> CanonicalNodeProbe {
+        self.canonicalize_packed_nodes_batch_impl::<1, false>(&[node], 1)[0]
+    }
+
+    fn canonicalize_packed_nodes_batch_impl<const N: usize, const PACKED_FINGERPRINT: bool>(
+        &mut self,
+        nodes: &[NodeId; N],
+        active_lanes: usize,
+    ) -> [CanonicalNodeProbe; N] {
         let mut canonical = [CanonicalNodeProbe {
             node: CanonicalNodeIdentity {
                 packed: PackedNodeKey::new(0, [NodeId::ZERO; 4]),
@@ -177,7 +194,9 @@ impl HashLifeEngine {
                 let used_cached_fingerprint = cached.symmetry == Symmetry::Identity;
                 canonical[lane] = CanonicalNodeProbe {
                     node: cached,
-                    fingerprint: if used_cached_fingerprint {
+                    fingerprint: if !PACKED_FINGERPRINT {
+                        0
+                    } else if used_cached_fingerprint {
                         self.node_columns.fingerprint(node)
                     } else {
                         cached.packed.fingerprint()
@@ -223,6 +242,14 @@ impl HashLifeEngine {
     }
 
     pub(super) fn materialize_packed_node_key_internal(&mut self, packed: PackedNodeKey) -> NodeId {
+        self.future_state.admission.record_phase_work(
+            crate::hashlife::work::WorkPhase::Adaptation,
+            crate::hashlife::work::PrimitiveWorkV1 {
+                logical_compare: 1 + u128::from(packed.level == 0),
+                word_load_64: 1,
+                ..crate::hashlife::work::PrimitiveWorkV1::default()
+            },
+        );
         if packed.level == 0 {
             return if packed.children[0] == NodeId::ZERO {
                 self.dead_leaf
@@ -242,7 +269,11 @@ impl HashLifeEngine {
         &mut self,
         packed: PackedNodeKey,
     ) -> NodeId {
-        if let Some(node) = self.result_caches.materialized_packed.get(&packed) {
+        let (cached, receipt) = self.result_caches.materialized_packed.get_metered(&packed);
+        self.future_state
+            .admission
+            .record_probe_receipt(crate::hashlife::work::WorkPhase::Adaptation, receipt);
+        if let Some(node) = cached {
             return node;
         }
         self.stats.transform.packed_cache_result_materializations += 1;

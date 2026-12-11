@@ -13,6 +13,11 @@ mod storage;
 mod tests;
 mod toolchain;
 
+#[cfg(test)]
+pub(crate) use process::run as run_isolated_process;
+#[cfg(test)]
+pub(crate) use storage::Workspace as IsolatedProcessWorkspace;
+
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 const SCHEMA: u32 = 1;
 

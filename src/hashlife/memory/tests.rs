@@ -1,0 +1,375 @@
+use super::*;
+use crate::RequiredExt;
+use crate::hashlife::future::promotion::WorkPhaseV1;
+
+#[test]
+fn optional_cache_growth_respects_limit_after_transaction_ends() {
+    let mut engine = HashLifeEngine::default();
+    engine.result_caches.bounds.release_storage();
+    let retained = wide_allocated_bytes(engine.allocated_bytes());
+    engine.begin_allocation_transaction(retained);
+    assert_eq!(engine.take_allocation_failure(), None);
+    assert!(!engine.publish_optional_cache(
+        |engine| &engine.result_caches.bounds,
+        |engine| &mut engine.result_caches.bounds,
+        engine.live_leaf,
+        ProbeKey::fingerprint(&engine.live_leaf),
+        super::super::RelativeBounds {
+            min_x: 0,
+            min_y: 0,
+            max_x: 0,
+            max_y: 0
+        },
+    ));
+    assert_eq!(wide_allocated_bytes(engine.allocated_bytes()), retained);
+    assert_eq!(engine.take_allocation_failure(), None);
+}
+
+#[test]
+fn mandatory_node_batch_preflight_rejects_before_any_capacity_changes() {
+    let mut engine = HashLifeEngine::default();
+    let additional = engine
+        .node_columns
+        .capacity()
+        .checked_sub(engine.node_columns.len())
+        .and_then(|remaining| remaining.checked_add(1))
+        .or_invariant("fixture node batch should fit usize");
+    let shape = engine
+        .mandatory_shape_batch_reservation(additional)
+        .or_invariant("fixture shape reservation should be representable");
+    let arena_bytes = engine.node_columns.growth_reservation_bytes_for(additional);
+    let intern_bytes = engine
+        .intern
+        .reservation_bytes(additional)
+        .or_invariant("fixture intern reservation should be representable");
+    let combined = shape
+        .bytes
+        .checked_add(arena_bytes)
+        .and_then(|bytes| bytes.checked_add(intern_bytes))
+        .or_invariant("fixture aggregate reservation should be representable");
+    assert!(shape.bytes != 0, "shape reservation must require growth");
+    assert!(
+        arena_bytes != 0,
+        "node arena reservation must require growth"
+    );
+    assert!(combined > shape.bytes);
+
+    let retained = wide_allocated_bytes(engine.allocated_bytes());
+    let capacities_before = (
+        engine.node_columns.capacity(),
+        engine.node_columns.allocated_bytes(),
+        engine.intern.capacity(),
+        engine.intern.allocated_bytes(),
+        engine.canonical_caches.shape_intern.capacity(),
+        engine.canonical_caches.shape_intern.allocated_bytes(),
+        engine.canonical_caches.shapes.capacity(),
+        engine.allocated_bytes(),
+    );
+    engine.begin_allocation_transaction(retained + shape.bytes);
+    let work_before_denied = engine.future_state.admission.work_snapshot();
+    assert!(
+        !engine.prepare_mandatory_node_batch_growth(additional),
+        "shape growth alone fits, but the joint mandatory reservation must not"
+    );
+    assert_eq!(
+        (
+            engine.node_columns.capacity(),
+            engine.node_columns.allocated_bytes(),
+            engine.intern.capacity(),
+            engine.intern.allocated_bytes(),
+            engine.canonical_caches.shape_intern.capacity(),
+            engine.canonical_caches.shape_intern.allocated_bytes(),
+            engine.canonical_caches.shapes.capacity(),
+            engine.allocated_bytes(),
+        ),
+        capacities_before,
+        "a preflight denial must not mutate any retained capacity"
+    );
+    let work_after_denied = engine.future_state.admission.work_snapshot();
+    assert_eq!(
+        work_after_denied
+            .phase(WorkPhaseV1::OrdinaryExecution)
+            .allocation,
+        work_before_denied
+            .phase(WorkPhaseV1::OrdinaryExecution)
+            .allocation,
+        "mandatory preflight denial must not report allocator API attempts"
+    );
+    assert_eq!(
+        engine.take_allocation_failure(),
+        Some(EngineAllocationFailure::Allocation {
+            requested_bytes: combined
+        })
+    );
+
+    engine.begin_allocation_transaction(retained + combined);
+    let work_before = engine.future_state.admission.work_snapshot();
+    assert!(engine.prepare_mandatory_node_batch_growth(additional));
+    let work_after = engine.future_state.admission.work_snapshot();
+    assert_eq!(engine.take_allocation_failure(), None);
+    assert!(engine.node_columns.capacity() >= engine.node_columns.len() + additional);
+    assert!(engine.canonical_caches.shapes.capacity() >= additional);
+    assert!(
+        work_after
+            .phase(WorkPhaseV1::OrdinaryExecution)
+            .allocation
+            .allocations
+            > work_before
+                .phase(WorkPhaseV1::OrdinaryExecution)
+                .allocation
+                .allocations,
+        "segment Vec allocator API receipts were not recorded"
+    );
+    assert!(
+        work_after
+            .phase(WorkPhaseV1::OrdinaryExecution)
+            .primitives
+            .init_word
+            > work_before
+                .phase(WorkPhaseV1::OrdinaryExecution)
+                .primitives
+                .init_word,
+        "segment zero-initialization receipts were not recorded"
+    );
+}
+
+#[test]
+fn mandatory_node_batch_allows_zero_allocation_below_retained_limit() {
+    let mut engine = HashLifeEngine::default();
+    let shape = engine
+        .mandatory_shape_batch_reservation(1)
+        .or_invariant("fixture shape reservation should be representable");
+    let arena_bytes = engine.node_columns.growth_reservation_bytes_for(1);
+    let intern_bytes = engine
+        .intern
+        .reservation_bytes(1)
+        .or_invariant("fixture intern reservation should be representable");
+    assert_eq!((shape.bytes, arena_bytes, intern_bytes), (0, 0, 0));
+
+    let retained = wide_allocated_bytes(engine.allocated_bytes());
+    engine.begin_allocation_transaction(retained.saturating_sub(1));
+    assert!(engine.prepare_mandatory_node_batch_growth(1));
+    assert_eq!(engine.take_allocation_failure(), None);
+}
+
+#[test]
+fn transient_vector_growth_checks_replacement_peak_before_mutating() {
+    let mut engine = HashLifeEngine::default();
+    let retained = wide_allocated_bytes(engine.allocated_bytes());
+    engine.begin_allocation_transaction(retained + 16);
+    let mut values = engine
+        .try_transient_vec::<u8>(8)
+        .or_invariant("initial buffer fits");
+    values.extend_from_slice(&[3; 8]);
+    assert!(
+        !engine.try_push_transient(&mut values, 9),
+        "replacement needs old 8 plus new 16 bytes, not just the growth delta"
+    );
+    assert_eq!(values, [3; 8]);
+    assert_eq!(engine.allocation_transient_reserved, 8);
+    assert!(engine.take_allocation_failure().is_some());
+}
+
+#[test]
+fn transient_rehash_releases_the_replaced_table_charge() {
+    let mut engine = HashLifeEngine::default();
+    engine.begin_allocation_transaction(u128::MAX);
+    let mut table = engine
+        .try_transient_probe_table::<u64, u64>(1)
+        .or_invariant("initial scratch table should allocate");
+    let original_bytes = table.allocated_bytes();
+    for key in 0..100_u64 {
+        assert!(engine.try_insert_transient_table(&mut table, key, key * 2));
+        assert_eq!(
+            engine.allocation_transient_reserved,
+            wide_allocated_bytes(table.allocated_bytes()),
+            "rehash kept a freed table charged after key {key}"
+        );
+    }
+    assert!(table.allocated_bytes() > original_bytes);
+    assert_eq!(engine.take_allocation_failure(), None);
+}
+
+#[test]
+fn replacement_reservation_does_not_charge_retained_bytes_twice() {
+    let mut budget = HashLifeMemoryBudget::new(1_000);
+    budget.sync_retained(600);
+    let reserved = budget.reserve_candidate(350);
+    assert!(reserved.is_ok(), "candidate should fit once: {reserved:?}");
+    budget.commit_replacement(600, 350, 350);
+    assert_eq!(budget.retained(), 350);
+    assert_eq!(budget.peak(), 950);
+}
+
+#[test]
+fn accounting_keeps_reservation_bounds_separate_from_observed_capacity() {
+    let mut budget = HashLifeMemoryBudget::new(1_000);
+    budget.sync_retained(100);
+    budget
+        .reserve_candidate(400)
+        .or_invariant("test candidate should fit");
+    let pending = budget.accounting();
+    assert_eq!(pending.sampled_retained_peak_bytes, 100);
+    assert_eq!(pending.reservation_bound_peak_bytes, 500);
+    assert!(!pending.lifetime_coverage_complete);
+
+    budget.release_candidate(400);
+    budget.sync_retained(150);
+    budget.sync_retained(50);
+    let after_failure_and_release = budget.accounting();
+    assert_eq!(after_failure_and_release.sampled_retained_bytes, 50);
+    assert_eq!(after_failure_and_release.sampled_retained_peak_bytes, 150);
+    assert_eq!(after_failure_and_release.reservation_bound_peak_bytes, 500);
+
+    assert!(budget.reserve_candidate(1_000).is_err());
+    assert_eq!(budget.accounting(), after_failure_and_release);
+}
+
+#[test]
+fn scoped_capacity_tracks_actual_growth_and_cleans_up_after_denial() {
+    let mut engine = HashLifeEngine::default();
+    let initial = engine.allocation_lifetime_snapshot();
+    assert_eq!(
+        initial.sampled_owned_bytes,
+        wide_allocated_bytes(engine.allocated_bytes())
+    );
+    assert!(initial.sampled_owned_peak_bytes >= initial.sampled_owned_bytes);
+    assert!(!initial.lifetime_coverage_complete);
+    engine.begin_allocation_transaction(u128::MAX);
+    engine.with_transient_allocation_scope(|engine| {
+        let mut values = engine
+            .try_transient_vec::<u8>(8)
+            .or_invariant("scratch vector should allocate");
+        let old = values.capacity() as u128;
+        values.resize(values.capacity(), 0);
+        assert!(engine.try_push_transient(&mut values, 1));
+        let new = values.capacity() as u128;
+        let grown = engine.allocation_lifetime_snapshot();
+        assert_eq!(grown.scoped_transient_bytes, new);
+        assert!(grown.replacement_bound_peak_bytes >= grown.sampled_owned_bytes + old + new);
+        engine.with_transient_allocation_scope(|engine| {
+            let inner = engine
+                .try_transient_vec::<u64>(4)
+                .or_invariant("nested scratch vector should allocate");
+            assert_eq!(
+                engine.allocation_lifetime.scoped_transient_bytes,
+                new + (inner.capacity() * 8) as u128
+            );
+        });
+        assert_eq!(engine.allocation_lifetime.scoped_transient_bytes, new);
+        engine.allocation_hard_limit = 0;
+        assert!(engine.try_transient_vec::<u8>(1).is_none());
+        assert_eq!(engine.allocation_lifetime.scoped_transient_bytes, new);
+    });
+    let after = engine.allocation_lifetime_snapshot();
+    assert_eq!(after.scoped_transient_bytes, 0);
+    assert!(after.scoped_total_peak_bytes > initial.sampled_owned_bytes);
+    assert!(engine.take_allocation_failure().is_some());
+}
+
+#[test]
+fn scoped_table_replacement_tracks_capacity_not_reservation() {
+    let mut engine = HashLifeEngine::default();
+    engine.begin_allocation_transaction(u128::MAX);
+    engine.with_transient_allocation_scope(|engine| {
+        let mut table = engine
+            .try_transient_probe_table::<u64, u64>(1)
+            .or_invariant("scratch table should allocate");
+        for key in 0..100 {
+            assert!(engine.try_insert_transient_table(&mut table, key, key));
+            assert_eq!(
+                engine.allocation_lifetime.scoped_transient_bytes,
+                table.allocated_bytes() as u128
+            );
+        }
+        assert!(
+            engine.allocation_lifetime.replacement_bound_peak_bytes
+                > engine.allocation_lifetime.sampled_owned_bytes + table.allocated_bytes() as u128
+        );
+    });
+    assert_eq!(engine.allocation_lifetime.scoped_transient_bytes, 0);
+    assert_eq!(engine.take_allocation_failure(), None);
+}
+
+#[test]
+fn arena_growth_records_construction_bound_and_retained_capacity() {
+    let mut engine = HashLifeEngine::default();
+    let before = engine.allocation_lifetime_snapshot();
+    let additional = engine.node_columns.capacity() - engine.node_columns.len() + 1;
+    engine.begin_allocation_transaction(u128::MAX);
+    assert!(engine.prepare_mandatory_node_batch_growth(additional));
+    let after = engine.allocation_lifetime_snapshot();
+    assert_eq!(
+        after.sampled_owned_bytes,
+        wide_allocated_bytes(engine.allocated_bytes())
+    );
+    assert!(after.sampled_owned_bytes > before.sampled_owned_bytes);
+    assert!(after.replacement_bound_peak_bytes >= after.sampled_owned_bytes);
+    assert!(after.reservation_bound_peak_bytes >= before.sampled_owned_bytes);
+    assert_eq!(engine.take_allocation_failure(), None);
+}
+
+#[test]
+fn retained_release_updates_current_sample_without_erasing_peak() {
+    let mut engine = HashLifeEngine::default();
+    engine.begin_allocation_transaction(u128::MAX);
+    assert!(engine.publish_optional_cache(
+        |engine| &engine.result_caches.bounds,
+        |engine| &mut engine.result_caches.bounds,
+        engine.live_leaf,
+        ProbeKey::fingerprint(&engine.live_leaf),
+        super::super::RelativeBounds {
+            min_x: 0,
+            min_y: 0,
+            max_x: 0,
+            max_y: 0
+        },
+    ));
+    let before_release = engine.allocation_lifetime_snapshot();
+    assert!(engine.result_caches.bounds.allocated_bytes() > 0);
+    engine.result_caches.bounds.release_storage();
+    let after_release = engine.allocation_lifetime_snapshot();
+    assert!(after_release.sampled_owned_bytes < before_release.sampled_owned_bytes);
+    assert!(after_release.sampled_owned_peak_bytes >= before_release.sampled_owned_bytes);
+    assert_eq!(engine.take_allocation_failure(), None);
+}
+
+#[test]
+fn checked_allocator_boundaries_reject_unrepresentable_values() {
+    assert_eq!(
+        checked_alloc_bytes(u128::MAX),
+        Err(AllocationBoundaryError::ByteCountOverflow)
+    );
+    assert_eq!(
+        checked_capacity::<u64>(u128::MAX),
+        Err(AllocationBoundaryError::CapacityOverflow)
+    );
+}
+
+#[test]
+fn empty_level_growth_preflights_and_records_retained_replacement() {
+    let mut engine = HashLifeEngine::default();
+    let capacity = engine.empty_by_level.capacity();
+    while engine.empty_by_level.len() < capacity {
+        engine.empty_by_level.push(engine.dead_leaf);
+    }
+    let before = wide_allocated_bytes(engine.allocated_bytes());
+    engine.begin_allocation_transaction(before);
+    assert!(!engine.reserve_empty_level_slot());
+    assert_eq!(engine.empty_by_level.capacity(), capacity);
+    assert!(matches!(
+        engine.take_allocation_failure(),
+        Some(EngineAllocationFailure::Allocation { .. })
+    ));
+
+    engine.begin_allocation_transaction(u128::MAX);
+    assert!(engine.reserve_empty_level_slot());
+    let new = (engine.empty_by_level.capacity() as u128) * size_of::<NodeId>() as u128;
+    let lifetime = engine.allocation_lifetime_snapshot();
+    assert!(engine.empty_by_level.capacity() > capacity);
+    assert!(lifetime.replacement_bound_peak_bytes >= before + new);
+    let requested = (capacity * 2).max(4) as u128 * size_of::<NodeId>() as u128;
+    assert!(lifetime.reservation_bound_peak_bytes >= before + requested);
+    assert_eq!(engine.take_allocation_failure(), None);
+    assert!(!lifetime.lifetime_coverage_complete);
+}

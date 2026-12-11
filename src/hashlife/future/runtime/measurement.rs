@@ -1,0 +1,289 @@
+use super::*;
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Measurement {
+    pub profile: ExecutionProfile,
+    pub fixture: String,
+    pub exact_digest: String,
+    pub generation: u64,
+    pub elapsed_nanos: u128,
+    pub allocated_bytes: u128,
+    pub scheduler_tasks: usize,
+    #[serde(flatten, default)]
+    pub cutover_counters: CutoverCounters,
+    pub native_lanes: usize,
+    pub future_hits: usize,
+    pub candidate_hits: usize,
+    pub candidate_classes: usize,
+    pub candidate_merges: usize,
+    pub candidate_unavailable: usize,
+    pub candidate_operations: usize,
+    pub packed_native_lanes: usize,
+    pub packed_scalar_lanes: usize,
+    pub candidate_peak_bytes: usize,
+    pub proved_family_members: usize,
+    pub full_grid_materializations: usize,
+    pub work: serde_json::Value,
+    pub promotion_eligible: bool,
+    pub candidate_trace: CandidateTrace,
+    pub memory_evidence: MemoryEvidence,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct CutoverCounters {
+    pub packed_parent_joins: usize,
+    pub separator_ticks: usize,
+    pub jump_cache_hits: usize,
+    pub symmetric_jump_cache_hits: usize,
+    pub orientation_requests: usize,
+    pub orientation_eliminations: usize,
+    pub orientation_cache_hits: usize,
+    pub d4_candidate_requests: usize,
+    pub d4_duplicate_candidates: usize,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MemoryEvidence {
+    pub sampled_owned_peak_bytes: u128,
+    pub scoped_total_peak_bytes: u128,
+    pub replacement_bound_peak_bytes: u128,
+    pub reservation_bound_peak_bytes: u128,
+    pub lifetime_coverage_complete: bool,
+}
+
+pub fn measure(profile: ExecutionProfile, fixture: &str) -> Result<Measurement, String> {
+    match fixture {
+        "block" | "glider" => measure_pattern(profile, fixture),
+        "interface-pair" | "dense-border-pair" | "live-residual-pair" => {
+            measure_pair(profile, fixture)
+        }
+        _ => Err(format!("unknown future workload: {fixture}")),
+    }
+}
+
+pub(in crate::hashlife) fn report(
+    engine: &HashLifeEngine,
+    profile: ExecutionProfile,
+    fixture: &str,
+    generation: u64,
+    elapsed_nanos: u128,
+    exact: &[u8],
+) -> Result<Measurement, String> {
+    use sha2::{Digest, Sha256};
+    let state = &engine.future_state.experimental;
+    let lifetime = engine.allocation_lifetime;
+    let owned_bytes = engine.allocated_bytes() as u128;
+    Ok(Measurement {
+        profile,
+        fixture: fixture.to_owned(),
+        generation,
+        elapsed_nanos,
+        exact_digest: Sha256::digest(exact)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect(),
+        allocated_bytes: owned_bytes,
+        scheduler_tasks: engine.stats.scheduler.scheduler_tasks,
+        cutover_counters: CutoverCounters {
+            packed_parent_joins: engine.stats.scheduler.packed_parent_cold_joins,
+            separator_ticks: engine.stats.scheduler.packed_separator_ticks,
+            jump_cache_hits: engine.stats.result_cache.jump_result_cache_hits,
+            symmetric_jump_cache_hits: engine.stats.result_cache.symmetric_jump_result_cache_hits,
+            orientation_requests: engine.stats.transform.orientation_requests,
+            orientation_eliminations: engine.stats.transform.orientation_quotient_eliminations,
+            orientation_cache_hits: engine.stats.transform.orientation_cache_hits,
+            d4_candidate_requests: engine.stats.transform.d4_candidate_requests,
+            d4_duplicate_candidates: engine.stats.transform.d4_duplicate_candidates,
+        },
+        native_lanes: engine.stats.simd.kernel.native_avx2_lanes
+            + engine.stats.simd.kernel.native_neon_lanes,
+        future_hits: engine.stats.future.saved_jump_lookups,
+        candidate_hits: state.hits,
+        candidate_classes: state.registry.records.len(),
+        candidate_merges: state.merges,
+        candidate_operations: state.operations,
+        packed_native_lanes: state.native_lanes,
+        packed_scalar_lanes: state.scalar_lanes,
+        candidate_peak_bytes: state.peak_bytes,
+        proved_family_members: 0,
+        candidate_unavailable: state.unavailable,
+        full_grid_materializations: engine
+            .stats
+            .materialization
+            .session_full_grid_materializations,
+        work: serde_json::to_value(engine.future_state.admission.work_snapshot())
+            .map_err(|error| error.to_string())?,
+        // No evidence is promoted while ordinary/probe/adaptation coverage is
+        // incomplete. Decision dispatch counts are not WorkCostV1 primitives.
+        promotion_eligible: false,
+        candidate_trace: state.trace,
+        memory_evidence: MemoryEvidence {
+            sampled_owned_peak_bytes: lifetime.sampled_owned_peak_bytes.max(owned_bytes),
+            scoped_total_peak_bytes: lifetime.scoped_total_peak_bytes,
+            replacement_bound_peak_bytes: lifetime.replacement_bound_peak_bytes,
+            reservation_bound_peak_bytes: lifetime.reservation_bound_peak_bytes,
+            lifetime_coverage_complete: lifetime.lifetime_coverage_complete,
+        },
+    })
+}
+
+fn measure_pattern(profile: ExecutionProfile, fixture: &str) -> Result<Measurement, String> {
+    let started = std::time::Instant::now();
+    let grid = crate::generators::pattern_by_name(fixture).ok_or("unknown pattern")?;
+    let mut session = HashLifeSession::default();
+    session.future_profile(profile);
+    session
+        .try_load_grid(&grid)
+        .map_err(|error| format!("embed failed: {error:?}"))?;
+    session
+        .advance_root(64)
+        .map_err(|error| format!("advance failed: {error:?}"))?;
+    let elapsed = started.elapsed().as_nanos();
+    let mut measurement = session.future_measurement(profile, fixture, elapsed, &[])?;
+    let snapshot = session
+        .export_snapshot_string()
+        .map_err(|error| error.to_string())?
+        .ok_or("missing result")?;
+    let mut reference = crate::life::GameOfLife::new(grid);
+    for _ in 0..64 {
+        reference.step_with_chunk_changes();
+    }
+    // Snapshot text includes generation, so compare exact bounded state cells
+    // through the snapshot decoder outside the measured simulation path.
+    let actual = super::super::snapshot::deserialize_to_grid(&snapshot)
+        .map_err(|error| error.to_string())?;
+    if actual != *reference.grid() {
+        return Err("exact scalar differential".into());
+    }
+    measurement.exact_digest = workloads::digest(snapshot.as_bytes());
+    Ok(measurement)
+}
+
+fn measure_pair(profile: ExecutionProfile, fixture: &str) -> Result<Measurement, String> {
+    let started = std::time::Instant::now();
+    let mut engine = HashLifeEngine::default();
+    engine.future_state.experimental.profile = profile;
+    let block = (1 << 18) | (1 << 19) | (1 << 26) | (1 << 27);
+    let inputs = if fixture == "live-residual-pair" {
+        let source = 0x0000_1818_00FF_FFFF;
+        [source, source ^ (1 << 11)]
+    } else if fixture == "dense-border-pair" {
+        [u64::MAX, u64::MAX ^ (1 << 11)]
+    } else {
+        [block, block | (1 << 45)]
+    };
+    let mut results = [engine.dead_leaf; 2];
+    for (input, result) in inputs.into_iter().zip(&mut results) {
+        let root = tile_node(&mut engine, input, 8);
+        *result = engine.advance_pow2(root, 0);
+        if engine.allocation_failed() {
+            return Err("mandatory allocation failed".into());
+        }
+    }
+    let elapsed = started.elapsed().as_nanos();
+    // Independent validation is mandatory, but not part of simulation timing.
+    let mut outputs = [0_u64; 2];
+    for ((input, result), output) in inputs.into_iter().zip(results).zip(&mut outputs) {
+        *output = tile_bits(&engine, result, 4)?;
+        if *output != scalar_center(input) {
+            return Err("exact centered scalar differential".into());
+        }
+    }
+    let exact: Vec<_> = outputs.into_iter().flat_map(u64::to_le_bytes).collect();
+    report(&engine, profile, fixture, 1, elapsed, &exact)
+}
+
+pub(in crate::hashlife) use crate::hashlife::scheduler::packed_parent::tile_node;
+
+pub(super) fn tile_bits(
+    engine: &HashLifeEngine,
+    node: NodeId,
+    width: usize,
+) -> Result<u64, String> {
+    if width > 8
+        || !width.is_power_of_two()
+        || engine.node_columns.level(node) != width.trailing_zeros()
+    {
+        return Err("invalid bounded tile observation".into());
+    }
+    let mut bits = 0;
+    for y in 0..width {
+        for x in 0..width {
+            let mut leaf = node;
+            let mut half = width / 2;
+            while half != 0 {
+                let quadrant = usize::from(y & half != 0) * 2 + usize::from(x & half != 0);
+                leaf = engine.node_columns.packed_key(leaf).children[quadrant];
+                half /= 2;
+            }
+            bits |= u64::from(engine.node_columns.population(leaf) != 0) << (y * width + x);
+        }
+    }
+    Ok(bits)
+}
+
+pub(super) fn scalar_center(bits: u64) -> u64 {
+    let mut result = 0;
+    for y in 2..6 {
+        for x in 2..6 {
+            let mut neighbors = 0;
+            for ny in y - 1..=y + 1 {
+                for nx in x - 1..=x + 1 {
+                    if (nx, ny) != (x, y) {
+                        neighbors += (bits >> (ny * 8 + nx)) & 1;
+                    }
+                }
+            }
+            let live = (bits >> (y * 8 + x)) & 1 != 0;
+            result |=
+                u64::from(neighbors == 3 || (live && neighbors == 2)) << ((y - 2) * 4 + x - 2);
+        }
+    }
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cutover_counters_keep_flat_json_and_accept_older_receipts() -> Result<(), String> {
+        let measurement = report(
+            &HashLifeEngine::default(),
+            ExecutionProfile::Interface8,
+            "serialization",
+            0,
+            0,
+            &[],
+        )?;
+        let mut json = serde_json::to_value(measurement).map_err(|error| error.to_string())?;
+        let current: Measurement =
+            serde_json::from_value(json.clone()).map_err(|error| error.to_string())?;
+        assert_eq!(current.cutover_counters, CutoverCounters::default());
+        let object = json.as_object_mut().ok_or("measurement is not an object")?;
+        let fields = [
+            "packedParentJoins",
+            "separatorTicks",
+            "jumpCacheHits",
+            "symmetricJumpCacheHits",
+            "orientationRequests",
+            "orientationEliminations",
+            "orientationCacheHits",
+            "d4CandidateRequests",
+            "d4DuplicateCandidates",
+        ];
+        for field in fields {
+            assert_eq!(object.remove(field), Some(serde_json::json!(0)), "{field}");
+        }
+        assert!(!object.contains_key("cutoverCounters"));
+        let decoded: Measurement =
+            serde_json::from_value(json.clone()).map_err(|error| error.to_string())?;
+        assert_eq!(decoded.cutover_counters, CutoverCounters::default());
+        json["unexpectedField"] = serde_json::json!(true);
+        assert!(serde_json::from_value::<Measurement>(json).is_err());
+        Ok(())
+    }
+}

@@ -45,6 +45,15 @@ impl HashLifeEngine {
     ) {
         use crate::hashlife::kernels::contracts::KernelOperation;
 
+        let phase = match accounting.operation {
+            Some(KernelOperation::D4Candidate | KernelOperation::D4SemanticPrefix) => {
+                crate::hashlife::work::WorkPhase::D4Canonicalization
+            }
+            _ => crate::hashlife::work::WorkPhase::OrdinaryExecution,
+        };
+        self.future_state
+            .admission
+            .record_phase_work(phase, accounting.primitive_work);
         let stats = &mut self.stats.simd.kernel;
         stats.candidate_lanes += accounting.candidate_lanes;
         stats.portable_vector_lanes += accounting.portable_vector_lanes;

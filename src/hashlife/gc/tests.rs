@@ -1,0 +1,533 @@
+use super::*;
+use crate::hashlife::PopulationStat;
+
+#[test]
+fn mark_cursor_resumes_through_clear_roots_and_nodes() {
+    let mut engine = HashLifeEngine::default();
+    let root = engine.join(
+        engine.live_leaf,
+        engine.dead_leaf,
+        engine.live_leaf,
+        engine.live_leaf,
+    );
+    engine.record_retained_root(root);
+    let expected = engine.mark_live_nodes();
+    let expected_marks: Vec<_> = (0..engine.node_count())
+        .map(|index| engine.node_columns.is_marked(index))
+        .collect();
+    let mut cursor = MarkCursor {
+        clear_word: 0,
+        root: 0,
+        next_node: engine.node_count(),
+        live: 0,
+        work: PrimitiveWorkV1::default(),
+    };
+    let mut slices = 0;
+    while !engine.mark_live_nodes_slice(&mut cursor, 5) {
+        slices += 1;
+        assert!(slices < 1000, "marking failed to make progress");
+    }
+    assert!(slices > 1);
+    assert_eq!(cursor.live, expected);
+    assert_eq!(
+        (0..engine.node_count())
+            .map(|index| engine.node_columns.is_marked(index))
+            .collect::<Vec<_>>(),
+        expected_marks
+    );
+}
+
+#[test]
+fn pressure_releases_optional_storage_before_marking() {
+    let mut engine = HashLifeEngine::default();
+    let root = engine.join(
+        engine.live_leaf,
+        engine.dead_leaf,
+        engine.live_leaf,
+        engine.dead_leaf,
+    );
+    engine.record_retained_root(root);
+    engine
+        .result_caches
+        .bounds
+        .try_reserve(16_384)
+        .or_invariant("cache fixture reserves space");
+    let hard_limit = engine.allocated_bytes() as u128;
+    let mark_batches = engine.stats.gc.gc_mark_batches;
+    let epoch = engine.arena_epoch;
+    engine.maybe_garbage_collect_with_budget("budget_pressure", hard_limit);
+    assert_eq!(engine.stats.gc.gc_reason, "pressure_cache_release");
+    assert_eq!(engine.stats.gc.gc_mark_batches, mark_batches);
+    assert_eq!(engine.arena_epoch, epoch);
+    assert_eq!(engine.retained_roots, [root]);
+    assert_eq!(engine.result_caches.bounds.allocated_bytes(), 0);
+}
+
+#[test]
+fn multi_segment_collection_matches_reachable_reference() {
+    let mut engine = HashLifeEngine::default();
+    let a = engine.join(
+        engine.live_leaf,
+        engine.dead_leaf,
+        engine.live_leaf,
+        engine.dead_leaf,
+    );
+    let b = engine.join(
+        engine.dead_leaf,
+        engine.live_leaf,
+        engine.dead_leaf,
+        engine.live_leaf,
+    );
+    let root = engine.join(a, b, b, a);
+    engine.record_retained_root(root);
+    for _ in 0..super::super::arena::NODE_SEGMENT_LEN * 2 {
+        engine
+            .node_columns
+            .try_reserve_nodes_with_receipt(1)
+            .0
+            .or_invariant("test arena segment allocation failed");
+        engine.push_node(
+            0,
+            PopulationStat::exact(0),
+            NodeId::ZERO,
+            NodeId::ZERO,
+            NodeId::ZERO,
+            NodeId::ZERO,
+        );
+    }
+
+    let mut reachable = vec![false; engine.node_count()];
+    let mut pending = vec![root, engine.dead_leaf, engine.live_leaf];
+    pending.extend(engine.empty_by_level.iter().copied());
+    while let Some(node) = pending.pop() {
+        if std::mem::replace(&mut reachable[node.index()], true) {
+            continue;
+        }
+        if engine.node_columns.level(node) != 0 {
+            pending.extend(engine.node_columns.quadrants(node));
+        }
+    }
+    let expected_live = reachable.iter().filter(|&&live| live).count();
+    let bits = |engine: &HashLifeEngine, root: NodeId| {
+        engine.node_columns.quadrants(root).map(|child| {
+            engine
+                .node_columns
+                .quadrants(child)
+                .map(|leaf| engine.node_columns.population(leaf))
+        })
+    };
+    let expected_bits = bits(&engine, root);
+    let segments_before = engine.node_columns.segment_count();
+    engine.maybe_garbage_collect_with_budget("budget_pressure", 0);
+    let root = engine.retained_roots[0];
+    assert_eq!(engine.stats.gc.gc_reason, "compacted");
+    assert_eq!(engine.node_count(), expected_live);
+    assert_eq!(bits(&engine, root), expected_bits);
+    assert!(engine.node_columns.segment_count() < segments_before);
+    assert!(engine.stats.gc.gc_engine_slice_count > 1);
+    assert!(engine.stats.gc.gc_engine_slice_max_units <= GC_SLICE_UNITS);
+    assert!(engine.stats.gc.gc_cache_slice_count > 0);
+    assert!(engine.stats.gc.gc_cache_slice_max_units <= GC_SLICE_UNITS);
+    eprintln!(
+        "gc elapsed_ns={} engine_slices={} max_engine_slice_units={} cache_slices={} max_cache_slice_units={} max_slice_elapsed_ns={}",
+        engine.stats.gc.gc_elapsed_ns,
+        engine.stats.gc.gc_engine_slice_count,
+        engine.stats.gc.gc_engine_slice_max_units,
+        engine.stats.gc.gc_cache_slice_count,
+        engine.stats.gc.gc_cache_slice_max_units,
+        engine.stats.gc.gc_slice_max_elapsed_ns,
+    );
+}
+
+#[test]
+fn cache_retention_contributes_slice_measurements() {
+    let mut engine = HashLifeEngine::default();
+    engine
+        .result_caches
+        .bounds
+        .try_reserve(10_000)
+        .or_invariant("cache fixture reserves");
+    engine.result_caches.bounds.insert(
+        engine.dead_leaf,
+        super::super::RelativeBounds {
+            min_x: 0,
+            min_y: 0,
+            max_x: 0,
+            max_y: 0,
+        },
+    );
+    engine.mark_live_nodes();
+    let before = engine.stats.gc.gc_cache_slice_count;
+    engine.filter_caches_to_live_nodes();
+    assert!(engine.stats.gc.gc_cache_slice_count > before + 1);
+    assert!(engine.stats.gc.gc_cache_slice_max_units <= GC_SLICE_UNITS);
+    assert!(engine.result_caches.bounds.get(&engine.dead_leaf).is_some());
+}
+use crate::hashlife::future::promotion::WorkPhaseV1;
+
+#[test]
+fn pressure_repack_is_allocation_free_and_preserves_structural_uniqueness() {
+    let mut engine = HashLifeEngine::default();
+    let d = engine.dead_leaf;
+    let l = engine.live_leaf;
+    engine.join(d, l, d, l); // Unreachable structure below normal GC thresholds.
+    let retained = engine.join(l, l, d, l);
+    engine.record_retained_root(retained);
+    let children = [CanonicalNodeRef::LIVE; 4];
+    let shape = engine.canonical_parent_key(1, children);
+    engine.intern_canonical_shape(shape); // Shape-only historical identity.
+    engine.release_packed_transform_state();
+    let bytes = engine.allocated_bytes();
+    let epoch = engine.arena_epoch;
+    engine.allocation_hard_limit = bytes as u128;
+
+    engine.maybe_garbage_collect_with_budget("budget_pressure", bytes as u128);
+
+    assert_eq!(
+        engine.arena_epoch,
+        epoch + 1,
+        "small dead DAG was stranded by size thresholds"
+    );
+    assert!(
+        engine.allocated_bytes() <= bytes,
+        "repacking allocated new storage"
+    );
+    assert!(
+        engine.transform_state.nodes.is_empty(),
+        "GC eagerly recreated transform leaves"
+    );
+    assert_eq!(engine.take_allocation_failure(), None);
+    assert_eq!(engine.node_count(), 3);
+    assert_eq!(
+        engine.canonical_caches.shapes.len(),
+        3,
+        "historical shapes survived epoch rebuild"
+    );
+    let root = engine.retained_roots[0];
+    let children = engine.node_columns.quadrants(root);
+    let identity = engine.node_columns.identity_ref(root);
+    for _ in 0..8 {
+        assert_eq!(
+            engine.join(children[0], children[1], children[2], children[3]),
+            root,
+            "exact structure received a duplicate node after index rebuild"
+        );
+        let key = engine.canonical_parent_key(
+            1,
+            children.map(|child| engine.node_columns.identity_ref(child)),
+        );
+        assert_eq!(
+            engine.intern_canonical_shape(key),
+            identity,
+            "exact structure received a duplicate canonical identity after rebuild"
+        );
+    }
+    assert_eq!(engine.node_count(), 3);
+    assert_eq!(engine.canonical_caches.shapes.len(), 3);
+}
+
+#[test]
+fn root_publication_and_transient_cleanup_do_not_allocate() {
+    let mut engine = HashLifeEngine::default();
+    let capacity = engine.retained_roots.capacity();
+    for root in [engine.live_leaf, engine.dead_leaf, engine.live_leaf] {
+        engine.record_retained_root(root);
+        assert_eq!(engine.retained_roots.as_slice(), &[root]);
+        assert_eq!(
+            engine.retained_roots.capacity(),
+            capacity,
+            "root replacement grew storage"
+        );
+    }
+    engine.result_caches.bounds.insert(
+        engine.live_leaf,
+        super::super::RelativeBounds {
+            min_x: 0,
+            min_y: 0,
+            max_x: 0,
+            max_y: 0,
+        },
+    );
+    engine.release_packed_transform_state();
+    let bytes = engine.allocated_bytes();
+    engine.clear_transient_state(false);
+    assert_eq!(engine.result_caches.bounds.len(), 0);
+    assert_eq!(
+        engine.allocated_bytes(),
+        bytes,
+        "cleanup seeded transform storage"
+    );
+    assert!(engine.transform_state.nodes.is_empty());
+}
+
+#[test]
+fn shell_and_bounds_entries_contribute_to_gc_pressure() {
+    let mut engine = HashLifeEngine::default();
+    let baseline = engine.transient_cache_pressure_entries();
+    let shell_key = super::super::ShellKey {
+        node: engine.dead_leaf,
+        target_level: 1,
+    };
+    engine
+        .result_caches
+        .shells
+        .insert(shell_key, engine.dead_leaf);
+    engine.result_caches.bounds.insert(
+        engine.live_leaf,
+        super::super::RelativeBounds {
+            min_x: 0,
+            min_y: 0,
+            max_x: 0,
+            max_y: 0,
+        },
+    );
+
+    assert_eq!(
+        engine.transient_cache_pressure_entries(),
+        baseline + 2,
+        "shell and bounds allocations must both increase GC pressure accounting"
+    );
+}
+
+#[test]
+fn garbage_collection_skips_non_safepoint_scheduler_state() {
+    let mut engine = HashLifeEngine::default();
+    let node_count = engine.node_count();
+    engine.scheduler_active = true;
+
+    engine.maybe_garbage_collect_with_budget("active", u128::MAX);
+
+    assert_eq!(engine.node_count(), node_count);
+    assert_eq!(engine.stats.gc.gc_runs, 0);
+    assert_eq!(engine.stats.gc.gc_skips, 1);
+    assert_eq!(engine.stats.gc.gc_reason, "scheduler_active");
+}
+
+#[test]
+fn garbage_collection_skips_active_allocation_transaction() {
+    let mut engine = HashLifeEngine::default();
+    let node_count = engine.node_count();
+    engine.begin_allocation_transaction(u128::MAX);
+
+    engine.maybe_garbage_collect_with_budget("active", u128::MAX);
+
+    assert_eq!(engine.node_count(), node_count);
+    assert_eq!(engine.stats.gc.gc_runs, 0);
+    assert_eq!(engine.stats.gc.gc_skips, 1);
+    assert_eq!(engine.stats.gc.gc_reason, "transaction_active");
+    assert!(engine.take_allocation_failure().is_none());
+}
+
+#[test]
+fn repack_does_not_start_without_mandatory_index_capacity() {
+    let mut engine = HashLifeEngine::default();
+    for _ in 0..super::super::arena::NODE_SEGMENT_LEN {
+        engine
+            .node_columns
+            .try_reserve_nodes_with_receipt(1)
+            .0
+            .or_invariant("test arena segment allocation failed");
+        engine.push_node(
+            0,
+            PopulationStat::exact(0),
+            NodeId::ZERO,
+            NodeId::ZERO,
+            NodeId::ZERO,
+            NodeId::ZERO,
+        );
+    }
+    engine.record_retained_root(engine.dead_leaf);
+    engine.canonical_caches.shape_intern.release_storage();
+    let nodes_before = engine.node_count();
+    let epoch_before = engine.arena_epoch;
+
+    engine.maybe_garbage_collect_with_budget("root_changed", u128::MAX);
+
+    assert_eq!(engine.node_count(), nodes_before);
+    assert_eq!(engine.arena_epoch, epoch_before);
+    assert_eq!(engine.stats.gc.nodes_after_compact, nodes_before);
+}
+
+#[test]
+fn quiescent_repack_reuses_arena_capacity_without_second_arena() {
+    let mut engine = HashLifeEngine::default();
+    for _ in 0..super::super::arena::NODE_SEGMENT_LEN * 4 {
+        engine
+            .node_columns
+            .try_reserve_nodes_with_receipt(1)
+            .0
+            .or_invariant("test arena segment allocation failed");
+        engine.push_node(
+            0,
+            PopulationStat::exact(0),
+            NodeId::ZERO,
+            NodeId::ZERO,
+            NodeId::ZERO,
+            NodeId::ZERO,
+        );
+    }
+    let capacity_before = engine.node_columns.capacity();
+    let segments_before = engine.node_columns.segment_count();
+    let bytes_before = engine.allocated_bytes();
+    let epoch_before = engine.arena_epoch;
+    let work_before = engine.future_state.admission.work_snapshot();
+
+    let live = engine.mark_live_nodes();
+    engine.compact_marked_nodes();
+    let work_after = engine.future_state.admission.work_snapshot();
+
+    assert_eq!(
+        live, 2,
+        "only canonical dead/live leaves should remain reachable"
+    );
+    assert_eq!(engine.node_count(), 2);
+    assert!(segments_before >= 4, "fixture did not span enough segments");
+    assert_eq!(
+        engine.node_columns.segment_count(),
+        1,
+        "dead tail segments were not physically released"
+    );
+    assert!(
+        engine.node_columns.capacity() <= capacity_before,
+        "quiescent compaction must not grow segmented arena capacity"
+    );
+    assert!(
+        engine.allocated_bytes() <= bytes_before,
+        "in-place repacking unexpectedly grew retained storage: before={bytes_before} after={}",
+        engine.allocated_bytes()
+    );
+    assert_eq!(engine.arena_epoch, epoch_before + 1);
+    assert!(matches!(
+        (
+            work_before.phase(WorkPhaseV1::Reclamation).scalar_equivalent_total(),
+            work_after.phase(WorkPhaseV1::Reclamation).scalar_equivalent_total(),
+        ),
+        (Ok(before), Ok(after)) if after > before
+    ));
+    assert_eq!(
+        work_after.phase(WorkPhaseV1::Reclamation).allocation,
+        work_before.phase(WorkPhaseV1::Reclamation).allocation,
+        "in-place repack must not report allocator attempts"
+    );
+    let resumed = engine.join(
+        engine.dead_leaf,
+        engine.live_leaf,
+        engine.live_leaf,
+        engine.dead_leaf,
+    );
+    assert!(
+        engine.live_leaf.precedes(resumed),
+        "mandatory interning did not resume from reclaimed segment capacity"
+    );
+    for parent in 0..engine.node_count() {
+        let parent = NodeId::try_from(parent).or_invariant("test node id");
+        if engine.node_columns.level(parent) != 0 {
+            assert!(
+                engine
+                    .node_columns
+                    .quadrants(parent)
+                    .into_iter()
+                    .all(|child| child.precedes(parent)),
+                "repacked parent {parent:?} violates child-before-parent topology"
+            );
+        }
+    }
+}
+
+#[test]
+fn active_mark_and_filter_preserve_all_owned_capacities() {
+    let mut engine = HashLifeEngine::default();
+    engine.record_retained_root(engine.dead_leaf);
+    let bytes_before = engine.allocated_bytes();
+
+    engine.mark_live_nodes();
+    engine.filter_caches_to_live_nodes();
+    engine.reset_packed_transform_state();
+
+    assert_eq!(
+        engine.allocated_bytes(),
+        bytes_before,
+        "active mark/filter changed owned capacity"
+    );
+}
+
+#[test]
+fn mandatory_node_growth_is_rejected_before_publication_at_hard_limit() {
+    let mut engine = HashLifeEngine::default();
+    while engine.node_count() < engine.node_columns.capacity() {
+        let id = NodeId::try_from(engine.node_count()).or_invariant("test node id");
+        engine.push_node(0, PopulationStat::exact(0), id, id, id, id);
+    }
+    let nodes_before = engine.node_count();
+    engine.begin_allocation_transaction(super::super::memory::wide_allocated_bytes(
+        engine.allocated_bytes(),
+    ));
+
+    let result = engine.join(
+        engine.dead_leaf,
+        engine.live_leaf,
+        engine.live_leaf,
+        engine.dead_leaf,
+    );
+
+    assert_eq!(
+        result, engine.dead_leaf,
+        "failed join must remain unpublished"
+    );
+    assert_eq!(engine.node_count(), nodes_before);
+    assert!(
+        engine.take_allocation_failure().is_some(),
+        "mandatory growth rejection was not propagated to the transaction"
+    );
+}
+
+#[test]
+fn scheduler_workspace_is_rejected_before_allocation_at_hard_limit() {
+    let mut engine = HashLifeEngine::default();
+    let quadrant = engine.join(
+        engine.live_leaf,
+        engine.dead_leaf,
+        engine.dead_leaf,
+        engine.dead_leaf,
+    );
+    let root = engine.join(quadrant, quadrant, quadrant, quadrant);
+    let retained = super::super::memory::wide_allocated_bytes(engine.allocated_bytes());
+    engine.begin_allocation_transaction(retained);
+
+    let result = engine.advance_pow2(root, 0);
+
+    assert_eq!(result, engine.dead_leaf);
+    assert_eq!(
+        super::super::memory::wide_allocated_bytes(engine.allocated_bytes()),
+        retained,
+        "scheduler failure allocated outside the preflighted transaction"
+    );
+    assert!(
+        engine.take_allocation_failure().is_some(),
+        "scheduler workspace growth bypassed the active hard limit"
+    );
+    assert!(!engine.scheduler_active);
+}
+
+#[test]
+fn hard_pressure_releases_transform_backing_storage_and_reinitializes_lazily() {
+    let mut engine = HashLifeEngine::default();
+    engine.transform_state.nodes.reserve(16_384);
+    engine.transform_state.materialized.reserve(16_384);
+    engine.transform_state.packed_roots.reserve(16_384);
+    let bytes_before = engine.allocated_bytes();
+
+    engine.release_optional_cache_storage();
+
+    let bytes_after = engine.allocated_bytes();
+    assert!(
+        bytes_after < bytes_before,
+        "hard-pressure release retained transform capacity: before={bytes_before} after={bytes_after}"
+    );
+    let leaf = super::super::PackedNodeKey::new(0, [super::super::NodeId::ZERO; 4]);
+    assert_eq!(
+        engine.transform_packed_node_key(leaf, crate::symmetry::D4Symmetry::Identity),
+        super::super::PackedTransformId::ZERO,
+        "released transform state did not reinitialize its canonical leaves"
+    );
+}

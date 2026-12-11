@@ -83,6 +83,9 @@ impl HashLifeEngine {
         ready: &mut Vec<usize>,
     ) {
         self.insert_jump_result((discovered.source_node, discovered.key.step_exp), result);
+        if self.allocation_failed() {
+            return;
+        }
         notify_dependents(
             self,
             &discovered.key,

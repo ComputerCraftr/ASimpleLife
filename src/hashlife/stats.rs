@@ -22,6 +22,10 @@ pub(crate) struct ResultCacheStats {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct SchedulerTraversalStats {
+    pub(crate) packed_parent_cold_joins: usize,
+    pub(crate) packed_separator_inputs: usize,
+    pub(crate) packed_separator_ticks: usize,
+    pub(crate) packed_separator_port_probe_bound: usize,
     pub(crate) builder_frames: usize,
     pub(crate) builder_partitions: usize,
     pub(crate) builder_max_stack: usize,
@@ -143,6 +147,16 @@ pub(crate) struct GcStats {
     pub(crate) gc_reason: &'static str,
     pub(crate) gc_mark_batches: usize,
     pub(crate) gc_remap_batches: usize,
+    /// Wall time spent inside completed collection calls, including yields.
+    pub(crate) gc_elapsed_ns: u128,
+    /// Logical units in explicitly measured reclamation slices.
+    pub(crate) gc_engine_slice_count: usize,
+    pub(crate) gc_engine_slice_max_units: usize,
+    pub(crate) gc_cache_slice_count: usize,
+    pub(crate) gc_cache_slice_max_units: usize,
+    /// Largest observed slice wall time, including scheduler interruptions and
+    /// any deallocation inside that slice. Total time includes all phases.
+    pub(crate) gc_slice_max_elapsed_ns: u128,
     pub(crate) gc_transient_pressure_entries_before: usize,
     pub(crate) gc_canonical_cache_entries_before: usize,
     pub(crate) gc_skipped_with_transient_growth: usize,
@@ -189,6 +203,30 @@ pub(crate) struct MaterializationStats {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct FutureEconomicsStats {
+    pub(crate) admission_bypasses: usize,
+    pub(crate) credit_bypasses: usize,
+    pub(crate) analysis_work: usize,
+    pub(crate) orientation_hits: usize,
+    pub(crate) orientations_built: usize,
+    pub(crate) eliminated_candidates: usize,
+    pub(crate) comparator_child_visits: usize,
+    pub(crate) adapter_work: usize,
+    pub(crate) adapter_failures: usize,
+    pub(crate) useful_entries_lost: usize,
+    pub(crate) ticket_publications: usize,
+    pub(crate) publication_without_analysis: usize,
+    pub(crate) estimated_scheduler_work_avoided: usize,
+    pub(crate) analysis_retained_bytes: usize,
+    pub(crate) canonical_interfaces: usize,
+    pub(crate) additional_interface_members: usize,
+    pub(crate) prefix_candidate_lanes: usize,
+    pub(crate) native_prefix_lanes: usize,
+    pub(crate) native_exact_winner_lanes: usize,
+    pub(crate) scalar_prefix_lanes: usize,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct FutureStats {
     pub(crate) class_lookups: usize,
     pub(crate) class_hits: usize,
@@ -206,11 +244,11 @@ pub(crate) struct FutureStats {
     pub(crate) publication_bypasses: usize,
     pub(crate) ineligible_publications: usize,
     pub(crate) analysis_sampling_bypasses: usize,
-    pub(crate) sampling_publication_bypasses: usize,
     pub(crate) analysis_cooldowns: usize,
     pub(crate) saved_jump_lookups: usize,
     pub(crate) registry_resets: usize,
     pub(crate) weak_results_dropped: usize,
+    pub(crate) economics: FutureEconomicsStats,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

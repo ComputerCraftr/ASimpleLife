@@ -11,7 +11,7 @@ impl HashLifeEngine {
         provisional_candidate_keys: &mut Vec<DiscoveredJumpTask>,
         state: &mut Step0SchedulerState<'_>,
     ) {
-        if provisional_candidate_keys.is_empty() {
+        if provisional_candidate_keys.is_empty() || self.allocation_failed() {
             return;
         }
 
@@ -29,6 +29,9 @@ impl HashLifeEngine {
         let batch_result = self.evaluate_simd_batch(&packed);
         for (lane, &provisional) in provisional_candidates[..active].iter().enumerate() {
             self.schedule_step0_provisional_task(provisional, batch_result.lanes[lane], state);
+            if self.allocation_failed() {
+                return;
+            }
         }
     }
 
@@ -45,6 +48,9 @@ impl HashLifeEngine {
             }
         ));
         let children = self.build_step0_combined_children(&provisional, lane_result);
+        if self.allocation_failed() {
+            return;
+        }
         let task_id = state.tasks.len();
         if !self.try_insert_transient_table(state.task_index, provisional.cache_key, task_id)
             || !self.try_push_transient(
@@ -89,7 +95,7 @@ impl HashLifeEngine {
         provisional_candidates: &mut Vec<SimdProvisionalRecord>,
         state: &mut RecursiveSchedulerState<'_>,
     ) {
-        if provisional_candidates.is_empty() {
+        if provisional_candidates.is_empty() || self.allocation_failed() {
             return;
         }
 
@@ -168,6 +174,9 @@ impl HashLifeEngine {
         let resolved_1 = self.resolve_join_intents_staged(intents[1]);
         let resolved_2 = self.resolve_join_intents_staged(intents[2]);
         let resolved_3 = self.resolve_join_intents_staged(intents[3]);
+        if self.allocation_failed() {
+            return;
+        }
         for lane in 0..active {
             let provisional = lanes[lane].provisional;
             let empty_child = self.empty(provisional.level - 1);
@@ -214,6 +223,9 @@ impl HashLifeEngine {
             });
             let next_child_keys = self.discovered_jump_tasks_from_nodes(next_children, next_exp);
             self.schedule_recursive_children(next_child_keys, task_id, state);
+            if self.allocation_failed() {
+                return;
+            }
             if state.tasks[task_id]
                 .as_ref()
                 .or_invariant("required value")
@@ -299,6 +311,9 @@ impl HashLifeEngine {
             };
         }
         let resolved = self.resolve_join_intents_staged(intents);
+        if self.allocation_failed() {
+            return;
+        }
         for (lane, (lane_state, provisional)) in lanes
             .iter_mut()
             .zip(provisional_candidates.iter())
@@ -324,9 +339,15 @@ impl HashLifeEngine {
         }
         provisional_candidates.clear();
         self.canonicalize_phase2_commit_lanes(&mut lanes[..active]);
+        if self.allocation_failed() {
+            return;
+        }
         for lane in &lanes[..active] {
             let fingerprint = lane.key.fingerprint();
             self.record_and_publish_jump_entry(lane.key, fingerprint, lane.canonical_entry);
+            if self.allocation_failed() {
+                return;
+            }
             notify_dependents(
                 self,
                 &lane.key,
@@ -335,6 +356,9 @@ impl HashLifeEngine {
                 state.dependent_edges,
                 state.ready,
             );
+            if self.allocation_failed() {
+                return;
+            }
         }
         self.stats.scheduler.scheduler_ready_max = self
             .stats

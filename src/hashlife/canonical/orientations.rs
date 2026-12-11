@@ -258,6 +258,10 @@ impl HashLifeEngine {
         shape: CanonicalNodeRef,
         requested: u8,
     ) -> Option<OrientationRecord> {
+        #[cfg(any(test, feature = "experimental-future"))]
+        if self.future_state.experimental.exhaustive_orientations {
+            return self.resolve_shape_orientations_exhaustive(shape, requested);
+        }
         self.resolve_shape_orientations_with_quotient_limit(shape, requested, QUOTIENT_WORK_LIMIT)
     }
 
@@ -370,11 +374,72 @@ impl HashLifeEngine {
         Some(aggregate)
     }
 
+    #[cfg(any(test, feature = "experimental-future"))]
+    fn resolve_shape_orientations_exhaustive(
+        &mut self,
+        shape: CanonicalNodeRef,
+        requested: u8,
+    ) -> Option<OrientationRecord> {
+        if self.allocation_failed() {
+            return None;
+        }
+        let mut result = OrientationRecord {
+            registry_epoch: self.canonical_caches.shape_epoch,
+            resolved: 0,
+            references: [shape; 8],
+        };
+        for symmetry in Symmetry::ALL {
+            if requested & bit(symmetry) != 0 {
+                result.merge(self.resolve_one_shape_orientation_scalar(shape, symmetry)?);
+            }
+        }
+        Some(result)
+    }
+
+    #[cfg(any(test, feature = "experimental-future"))]
+    fn prepare_exhaustive_orientation_frame(
+        &mut self,
+        shape: CanonicalNodeRef,
+        requested: Symmetry,
+    ) -> ScalarFramePreparation {
+        self.stats.transform.orientation_requests += 1;
+        let mut record = self
+            .canonical_caches
+            .symmetry_refs
+            .get(&shape)
+            .filter(|cached| cached.registry_epoch == self.canonical_caches.shape_epoch)
+            .unwrap_or(OrientationRecord {
+                registry_epoch: self.canonical_caches.shape_epoch,
+                resolved: 0,
+                references: [shape; 8],
+            });
+        if record.resolved & bit(requested) != 0 {
+            self.stats.transform.orientation_cache_hits += 1;
+            return ScalarFramePreparation::Complete(record);
+        }
+        self.stats.transform.orientation_uncached_requests += 1;
+        if self.canonical_caches.shapes[shape.index()].key.level == 0 {
+            record.insert(requested, shape);
+            return ScalarFramePreparation::Complete(record);
+        }
+        ScalarFramePreparation::Pending(ScalarOrientationFrame {
+            shape,
+            requested,
+            proof: requested,
+            record,
+            ..ScalarOrientationFrame::EMPTY
+        })
+    }
+
     fn prepare_scalar_orientation_frame(
         &mut self,
         shape: CanonicalNodeRef,
         requested: Symmetry,
     ) -> ScalarFramePreparation {
+        #[cfg(any(test, feature = "experimental-future"))]
+        if self.future_state.experimental.exhaustive_orientations {
+            return self.prepare_exhaustive_orientation_frame(shape, requested);
+        }
         let quotient = self.orientation_frame(shape, bit(requested));
         if quotient.needed == 0 {
             return ScalarFramePreparation::Complete(quotient.record);
@@ -472,6 +537,11 @@ impl HashLifeEngine {
         frame
             .record
             .insert(frame.requested, frame.record.reference(frame.proof));
+        #[cfg(any(test, feature = "experimental-future"))]
+        if self.future_state.experimental.exhaustive_orientations {
+            self.publish_orientation_record(frame.shape, frame.record);
+            return Some(frame.record);
+        }
         self.commit_proven_stabilizer(frame.shape, &mut frame.record);
         self.publish_orientation_record(frame.shape, frame.record);
         Some(frame.record)

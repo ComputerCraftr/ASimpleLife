@@ -8,7 +8,9 @@ use crate::hashing::{
     hash_u64_words_with_level, hash_u64_words_with_level_batch, hash_words, mix64,
     structural_leaf_fingerprint, structural_node_fingerprint,
 };
-use crate::probe_table::{ProbeKey, ProbeMode, ProbeTable};
+use crate::probe_table::{
+    ProbeKey, ProbeKeyEqualityReceipt, ProbeMode, ProbePrimitiveReceipt, ProbeTable,
+};
 use crate::simd_layout::{
     AlignedU32Batch, AlignedU64WordBatch4, AlignedU64WordBatch9, SIMD_BATCH_LANES,
 };
@@ -37,6 +39,17 @@ mod signature;
 mod simd;
 mod snapshot;
 mod stats;
+mod work;
+#[cfg(feature = "future-memory-audit")]
+#[doc(hidden)]
+pub use future::runtime::{
+    AllocationAuditCheckpoint, AllocationAuditPeaks, measure_request_json_with_allocation_bound,
+};
+#[cfg(feature = "experimental-future")]
+#[doc(hidden)]
+pub use future::runtime::{
+    ExecutionProfile, Measurement, measure as measure_future_workload, measure_request_json,
+};
 #[cfg(test)]
 mod test_probes;
 
@@ -356,11 +369,21 @@ impl ProbeKey for PackedNodeKey {
     fn fingerprint(&self) -> u64 {
         hash_packed_node_fingerprint(self.level, self.children.map(u64::from))
     }
+
+    fn equality_receipt(&self, other: &Self) -> ProbeKeyEqualityReceipt {
+        let (equal, comparisons) = packed_node_key_eq(*self, *other);
+        fixed_key_equality(equal, comparisons)
+    }
 }
 
 impl ProbeKey for CanonicalStructKey {
     fn fingerprint(&self) -> u64 {
         self.fingerprint.probe_hash()
+    }
+
+    fn equality_receipt(&self, other: &Self) -> ProbeKeyEqualityReceipt {
+        let (equal, comparisons, word_loads) = canonical_struct_key_eq(*self, *other);
+        fixed_key_equality_with_loads(equal, comparisons, word_loads)
     }
 }
 
@@ -381,11 +404,25 @@ impl ProbeKey for PackedSymmetryKey {
             [self.packed.fingerprint(), self.symmetry.fingerprint_code()],
         )
     }
+
+    fn equality_receipt(&self, other: &Self) -> ProbeKeyEqualityReceipt {
+        let (packed_equal, comparisons) = packed_node_key_eq(self.packed, other.packed);
+        if !packed_equal {
+            return fixed_key_equality(false, comparisons);
+        }
+        fixed_key_equality(self.symmetry == other.symmetry, comparisons + 1)
+    }
 }
 
 impl ProbeKey for PackedTransformShapeKey {
     fn fingerprint(&self) -> u64 {
         hash_u64_words_with_level(self.level, self.children.map(u64::from))
+    }
+
+    fn equality_receipt(&self, other: &Self) -> ProbeKeyEqualityReceipt {
+        let (equal, comparisons) =
+            level_and_four_children_eq(self.level, self.children, other.level, other.children);
+        fixed_key_equality(equal, comparisons)
     }
 }
 
@@ -396,17 +433,32 @@ impl ProbeKey for JumpQuery {
             [u64::from(self.node), u64::from(self.step_exp)],
         )
     }
+
+    fn equality_receipt(&self, other: &Self) -> ProbeKeyEqualityReceipt {
+        if self.node != other.node {
+            return fixed_key_equality(false, 1);
+        }
+        fixed_key_equality(self.step_exp == other.step_exp, 2)
+    }
 }
 
 impl ProbeKey for NodeId {
     fn fingerprint(&self) -> u64 {
         mix64(u64::from(*self))
     }
+
+    fn equality_receipt(&self, other: &Self) -> ProbeKeyEqualityReceipt {
+        fixed_key_equality(self == other, 1)
+    }
 }
 
 impl ProbeKey for CanonicalShapeId {
     fn fingerprint(&self) -> u64 {
         hash_words(0x5359_4D4D_4554_5259, [u64::from(*self)])
+    }
+
+    fn equality_receipt(&self, other: &Self) -> ProbeKeyEqualityReceipt {
+        fixed_key_equality(self == other, 1)
     }
 }
 
@@ -416,6 +468,13 @@ impl ProbeKey for ShellKey {
             0x5348_454C_4C5F_4B45,
             [u64::from(self.node), u64::from(self.target_level)],
         )
+    }
+
+    fn equality_receipt(&self, other: &Self) -> ProbeKeyEqualityReceipt {
+        if self.node != other.node {
+            return fixed_key_equality(false, 1);
+        }
+        fixed_key_equality(self.target_level == other.target_level, 2)
     }
 }
 
@@ -429,6 +488,85 @@ impl ProbeKey for CanonicalJumpKey {
             fingerprint
         }
     }
+
+    fn equality_receipt(&self, other: &Self) -> ProbeKeyEqualityReceipt {
+        if self.step_exp != other.step_exp {
+            return fixed_key_equality(false, 1);
+        }
+        if self.symmetry_admitted != other.symmetry_admitted {
+            return fixed_key_equality(false, 2);
+        }
+        let (equal, structural_comparisons, word_loads) =
+            canonical_struct_key_eq(self.structural, other.structural);
+        fixed_key_equality_with_loads(equal, structural_comparisons + 2, word_loads)
+    }
+}
+
+fn fixed_key_equality(equal: bool, comparisons: u128) -> ProbeKeyEqualityReceipt {
+    fixed_key_equality_with_loads(equal, comparisons, 0)
+}
+
+fn fixed_key_equality_with_loads(
+    equal: bool,
+    comparisons: u128,
+    word_loads: u128,
+) -> ProbeKeyEqualityReceipt {
+    ProbeKeyEqualityReceipt {
+        equal,
+        primitives: ProbePrimitiveReceipt {
+            logical_compare: comparisons,
+            word_load_64: word_loads,
+            ..ProbePrimitiveReceipt::default()
+        },
+        complete: true,
+    }
+}
+
+fn level_and_four_children_eq<T: Copy + Eq>(
+    left_level: u32,
+    left_children: [T; 4],
+    right_level: u32,
+    right_children: [T; 4],
+) -> (bool, u128) {
+    if left_level != right_level {
+        return (false, 1);
+    }
+    let mut comparisons = 1;
+    for (left, right) in left_children.into_iter().zip(right_children) {
+        comparisons += 1;
+        if left != right {
+            return (false, comparisons);
+        }
+    }
+    (true, 5)
+}
+
+fn packed_node_key_eq(left: PackedNodeKey, right: PackedNodeKey) -> (bool, u128) {
+    level_and_four_children_eq(left.level, left.children, right.level, right.children)
+}
+
+fn canonical_struct_key_eq(
+    left: CanonicalStructKey,
+    right: CanonicalStructKey,
+) -> (bool, u128, u128) {
+    let (children_equal, comparisons) =
+        level_and_four_children_eq(left.level, left.children, right.level, right.children);
+    if !children_equal {
+        return (false, comparisons, 0);
+    }
+    let mut comparisons = comparisons;
+    for (left, right) in left
+        .fingerprint
+        .words()
+        .into_iter()
+        .zip(right.fingerprint.words())
+    {
+        comparisons += 1;
+        if left != right {
+            return (false, comparisons, (comparisons - 5) * 2);
+        }
+    }
+    (true, 7, 4)
 }
 
 impl Symmetry {
@@ -537,11 +675,12 @@ pub struct HashLifeEngine {
     dead_leaf: NodeId,
     live_leaf: NodeId,
     arena_epoch: u64,
-    last_gc_nodes: usize,
+    last_collection: gc::LastCollection,
     scheduler_active: bool,
     allocation_transaction_active: bool,
     allocation_hard_limit: u128,
     allocation_transient_reserved: u128,
+    allocation_lifetime: memory::EngineAllocationLifetime,
     allocation_failure: Option<EngineAllocationFailure>,
     advance_cancellation: Option<[std::sync::Arc<std::sync::atomic::AtomicBool>; 2]>,
     id_capacity: EngineIdCapacity,
@@ -611,11 +750,12 @@ impl Default for HashLifeEngine {
             dead_leaf: NodeId::ZERO,
             live_leaf: NodeId::ZERO,
             arena_epoch: 0,
-            last_gc_nodes: 0,
+            last_collection: gc::LastCollection::default(),
             scheduler_active: false,
             allocation_transaction_active: false,
             allocation_hard_limit: u128::MAX,
             allocation_transient_reserved: 0,
+            allocation_lifetime: memory::EngineAllocationLifetime::default(),
             allocation_failure: None,
             advance_cancellation: None,
             id_capacity: EngineIdCapacity::FULL,
@@ -624,7 +764,8 @@ impl Default for HashLifeEngine {
             stats: HashLifeStats::default(),
         };
         oracle.initialize_runtime_state();
-        oracle.last_gc_nodes = oracle.node_count();
+        oracle.sample_allocation_lifetime();
+        oracle.last_collection.nodes = oracle.node_count();
         oracle
     }
 }

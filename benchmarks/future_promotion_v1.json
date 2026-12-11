@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "contract": "future-promotion-v1",
+  "costModel": "work-cost-v1",
+  "evidenceStatus": "incomplete",
+  "measuredRunsPerFamily": 7,
+  "excludedWarmupRuns": 1,
+  "selectionSha256": "b9b9fce7c91034b5496cd88a44886dd3d0058687178fb676677ef2a75009ec9f",
+  "holdoutSha256": "3b229e67930b87045fadfa4c354a5c04ed13c39668790211cec0e447bf9659b4",
+  "expectedCorpus": {
+    "selection": [
+      { "name": "selection-reuse-dense-leaf-h1", "family": "reuse-dense-interface", "seed": 4097, "workload": { "kind": "tile-family", "base": 18446744073709551615, "variable_bits": 10205666933351424, "max_members": 128, "level": 3, "exponent": 0 } },
+      { "name": "selection-reuse-live-leaf-h1", "family": "reuse-live-residual", "seed": 4098, "workload": { "kind": "tile-family", "base": 26491375058943, "variable_bits": 9216, "max_members": 4, "level": 3, "exponent": 0 } },
+      { "name": "selection-reuse-dense-leaf-h2", "family": "reuse-dense-interface", "seed": 4102, "workload": { "kind": "tile-family", "base": 18446744073709551615, "variable_bits": 10205666933351424, "max_members": 128, "level": 3, "exponent": 1 } },
+      { "name": "selection-reuse-live-leaf-h2", "family": "reuse-live-residual", "seed": 4103, "workload": { "kind": "tile-family", "base": 26491375058943, "variable_bits": 9216, "max_members": 4, "level": 3, "exponent": 1 } },
+      { "name": "selection-reuse-dense-parent-h1", "family": "reuse-dense-interface", "seed": 4104, "workload": { "kind": "tile-family", "base": 18446744073709551615, "variable_bits": 10205666933351424, "max_members": 128, "level": 4, "exponent": 0 } },
+      { "name": "selection-reuse-live-parent-h1", "family": "reuse-live-residual", "seed": 4105, "workload": { "kind": "tile-family", "base": 26491375058943, "variable_bits": 9216, "max_members": 4, "level": 4, "exponent": 0 } },
+      { "name": "selection-reuse-dense-parent-h2", "family": "reuse-dense-interface", "seed": 4106, "workload": { "kind": "tile-family", "base": 18446744073709551615, "variable_bits": 10205666933351424, "max_members": 128, "level": 4, "exponent": 1 } },
+      { "name": "selection-reuse-live-parent-h2", "family": "reuse-live-residual", "seed": 4107, "workload": { "kind": "tile-family", "base": 26491375058943, "variable_bits": 9216, "max_members": 4, "level": 4, "exponent": 1 } },
+      { "name": "selection-cold-gun", "family": "cold", "seed": 4099, "workload": { "kind": "pattern", "name": "gosper_glider_gun", "generations": 128 } },
+      { "name": "selection-soup-32", "family": "soups", "seed": 4100, "workload": { "kind": "seeded-soup", "side": 32, "generations": 128 } },
+      { "name": "selection-near-pressure", "family": "near-pressure", "seed": 4101, "allocationHardLimitBytes": 3600000, "workload": { "kind": "tile-pair", "bits_a": 81985529216486895, "bits_b": 1089357896855742840, "level": 8, "exponent": 6, "repetitions": 4096 } }
+    ],
+    "holdout": [
+      { "name": "holdout-reuse-dense-leaf-h1", "family": "reuse-dense-interface", "seed": 16380, "workload": { "kind": "tile-family", "base": 18446744073709551608, "variable_bits": 10205666933219328, "max_members": 64, "level": 3, "exponent": 0 } },
+      { "name": "holdout-reuse-live-leaf-h1", "family": "reuse-live-residual", "seed": 16381, "workload": { "kind": "tile-family", "base": 6622856347647, "variable_bits": 9216, "max_members": 4, "level": 3, "exponent": 0 } },
+      { "name": "holdout-reuse-dense-leaf-h2", "family": "reuse-dense-interface", "seed": 16382, "workload": { "kind": "tile-family", "base": 18446744073709551608, "variable_bits": 10205666933219328, "max_members": 64, "level": 3, "exponent": 1 } },
+      { "name": "holdout-reuse-live-leaf-h2", "family": "reuse-live-residual", "seed": 16383, "workload": { "kind": "tile-family", "base": 6622856347647, "variable_bits": 9216, "max_members": 4, "level": 3, "exponent": 1 } },
+      { "name": "holdout-reuse-dense-parent-h1", "family": "reuse-dense-interface", "seed": 16384, "workload": { "kind": "tile-family", "base": 18446744073709551608, "variable_bits": 10205666933219328, "max_members": 64, "level": 4, "exponent": 0 } },
+      { "name": "holdout-reuse-live-parent-h1", "family": "reuse-live-residual", "seed": 16385, "workload": { "kind": "tile-family", "base": 6622856347647, "variable_bits": 9216, "max_members": 4, "level": 4, "exponent": 0 } },
+      { "name": "holdout-reuse-dense-parent-h2", "family": "reuse-dense-interface", "seed": 16386, "workload": { "kind": "tile-family", "base": 18446744073709551608, "variable_bits": 10205666933219328, "max_members": 64, "level": 4, "exponent": 1 } },
+      { "name": "holdout-reuse-live-parent-h2", "family": "reuse-live-residual", "seed": 16387, "workload": { "kind": "tile-family", "base": 6622856347647, "variable_bits": 9216, "max_members": 4, "level": 4, "exponent": 1 } },
+      { "name": "holdout-cold-r-pentomino", "family": "cold", "seed": 16388, "workload": { "kind": "pattern", "name": "r_pentomino", "generations": 257 } },
+      { "name": "holdout-soup-48", "family": "soups", "seed": 16388, "workload": { "kind": "seeded-soup", "side": 48, "generations": 256 } },
+      { "name": "holdout-near-pressure", "family": "near-pressure", "seed": 16389, "allocationHardLimitBytes": 500000, "workload": { "kind": "tile-pair", "bits_a": 17298308644996116495, "bits_b": 1148435428713435120, "level": 8, "exponent": 6, "repetitions": 8192 } }
+    ]
+  },
+  "approvedBuckets": []
+}

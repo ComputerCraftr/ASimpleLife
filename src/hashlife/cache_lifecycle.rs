@@ -1,22 +1,49 @@
+use super::gc::GC_SLICE_UNITS;
 use super::{
     CanonicalCaches, CanonicalShapeMeta, NodeId, PackedNodeKey, PackedTransformNode, ResultCaches,
     TransformState,
 };
-use crate::probe_table::ProbeTable;
+use crate::probe_table::{ProbeTable, SliceReport};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum CacheStorageLifecycle {
     RetainCapacity,
+    Reclaim,
     ReleaseStorage,
 }
 
 impl CacheStorageLifecycle {
-    fn apply<K: Copy + Eq, V: Copy>(self, table: &mut ProbeTable<K, V>) {
+    pub(super) fn apply<K: Copy + Eq, V: Copy>(self, table: &mut ProbeTable<K, V>) -> SliceReport {
         match self {
-            Self::RetainCapacity => table.reset(),
-            Self::ReleaseStorage => table.release_storage(),
+            Self::RetainCapacity => {
+                table.reset();
+                SliceReport::default()
+            }
+            Self::Reclaim => clear_reclamation_table(table),
+            Self::ReleaseStorage => {
+                table.release_storage();
+                SliceReport::default()
+            }
         }
     }
+}
+
+pub(super) fn clear_reclamation_table<K: Copy + Eq, V: Copy>(
+    table: &mut ProbeTable<K, V>,
+) -> SliceReport {
+    let mut cursor = 0;
+    let mut report = SliceReport::default();
+    loop {
+        let mut budget = GC_SLICE_UNITS;
+        let started = std::time::Instant::now();
+        let done = table.clear_slice(&mut cursor, &mut budget);
+        report.observe(GC_SLICE_UNITS - budget, started.elapsed().as_nanos());
+        if done {
+            break;
+        }
+        std::thread::yield_now();
+    }
+    report
 }
 
 impl ResultCaches {
@@ -44,7 +71,7 @@ impl ResultCaches {
             + bounds.allocated_bytes()
     }
 
-    pub(super) fn apply_lifecycle(&mut self, lifecycle: CacheStorageLifecycle) {
+    pub(super) fn apply_lifecycle(&mut self, lifecycle: CacheStorageLifecycle) -> SliceReport {
         let Self {
             jump,
             root,
@@ -57,15 +84,17 @@ impl ResultCaches {
             bounds,
         } = self;
 
-        lifecycle.apply(jump);
-        lifecycle.apply(root);
-        lifecycle.apply(overlap);
-        lifecycle.apply(oriented);
-        lifecycle.apply(materialized_packed);
-        lifecycle.apply(structural_fast_path);
-        lifecycle.apply(packed_structural_fast_path);
-        lifecycle.apply(shells);
-        lifecycle.apply(bounds);
+        let mut report = SliceReport::default();
+        report.merge(lifecycle.apply(jump));
+        report.merge(lifecycle.apply(root));
+        report.merge(lifecycle.apply(overlap));
+        report.merge(lifecycle.apply(oriented));
+        report.merge(lifecycle.apply(materialized_packed));
+        report.merge(lifecycle.apply(structural_fast_path));
+        report.merge(lifecycle.apply(packed_structural_fast_path));
+        report.merge(lifecycle.apply(shells));
+        report.merge(lifecycle.apply(bounds));
+        report
     }
 }
 
@@ -100,7 +129,11 @@ impl CanonicalCaches {
             + symmetry_refs.allocated_bytes()
     }
 
-    pub(super) fn apply_lifecycle(&mut self, lifecycle: CacheStorageLifecycle, preserve_hot: bool) {
+    pub(super) fn apply_lifecycle(
+        &mut self,
+        lifecycle: CacheStorageLifecycle,
+        preserve_hot: bool,
+    ) -> SliceReport {
         // Mandatory shape registry state and budgets survive optional cache lifecycle changes.
         let Self {
             shape_epoch: _,
@@ -119,16 +152,18 @@ impl CanonicalCaches {
             symmetry_refs,
         } = self;
 
-        lifecycle.apply(node);
-        lifecycle.apply(packed);
-        lifecycle.apply(oriented);
-        lifecycle.apply(direct_parent);
-        lifecycle.apply(symmetry_refs);
+        let mut report = SliceReport::default();
+        report.merge(lifecycle.apply(node));
+        report.merge(lifecycle.apply(packed));
+        report.merge(lifecycle.apply(oriented));
+        report.merge(lifecycle.apply(direct_parent));
+        report.merge(lifecycle.apply(symmetry_refs));
         if !preserve_hot {
-            lifecycle.apply(hot_packed);
-            lifecycle.apply(hot_oriented);
-            lifecycle.apply(hot_direct_parent);
+            report.merge(lifecycle.apply(hot_packed));
+            report.merge(lifecycle.apply(hot_oriented));
+            report.merge(lifecycle.apply(hot_direct_parent));
         }
+        report
     }
 }
 

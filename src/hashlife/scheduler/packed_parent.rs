@@ -1,0 +1,310 @@
+//! Guarded exact parent joins. No exterior is needed for the admitted crops.
+use super::*;
+
+mod separator;
+#[cfg(any(test, feature = "experimental-future"))]
+mod separator_candidate;
+#[cfg(test)]
+mod separator_dispatch_tests;
+#[cfg(test)]
+mod validation;
+
+/// NW, NE, SW, SE row-major 4x4 words to a row-major centered 4x4 successor.
+fn packed_parent_tile(children: [u16; 4]) -> u64 {
+    let mut tile = 0_u64;
+    for y in 0..4 {
+        let shift = y * 4;
+        tile |= u64::from((children[0] >> shift) & 15) << (y * 8);
+        tile |= u64::from((children[1] >> shift) & 15) << (y * 8 + 4);
+        tile |= u64::from((children[2] >> shift) & 15) << ((y + 4) * 8);
+        tile |= u64::from((children[3] >> shift) & 15) << ((y + 4) * 8 + 4);
+    }
+    tile
+}
+
+/// The outer state and saturated local counts need exterior contributions
+/// before they can determine the terminal boundary.
+pub(super) fn packed_parent_h1_observation(
+    children: [u16; 4],
+) -> crate::hashlife::kernels::H1Signature {
+    crate::hashlife::kernels::scalar_h1(packed_parent_tile(children))
+}
+
+pub(super) fn packed_parent_h1(children: [u16; 4]) -> u16 {
+    let interior = packed_parent_h1_observation(children).interior;
+    let mut crop = 0_u16;
+    for y in 0..4 {
+        let nibble = ((interior >> ((y + 2) * 8 + 2)) & 15) as u16;
+        crop |= nibble << (y * 4);
+    }
+    crop
+}
+
+pub(in crate::hashlife) fn tile_node(
+    engine: &mut HashLifeEngine,
+    bits: u64,
+    width: usize,
+) -> NodeId {
+    let mut rows = [engine.dead_leaf; 64];
+    for (index, node) in rows[..width * width].iter_mut().enumerate() {
+        if bits & (1 << index) != 0 {
+            *node = engine.live_leaf;
+        }
+    }
+    let mut side = width;
+    while side > 1 {
+        let next = side / 2;
+        for y in 0..next {
+            for x in 0..next {
+                let offset = 2 * y * side + 2 * x;
+                rows[y * next + x] = engine.join(
+                    rows[offset],
+                    rows[offset + 1],
+                    rows[offset + side],
+                    rows[offset + side + 1],
+                );
+            }
+        }
+        side = next;
+    }
+    rows[0]
+}
+
+impl HashLifeEngine {
+    pub(in crate::hashlife::scheduler) fn dispatch_packed_parent_h1(
+        &mut self,
+        node: NodeId,
+        step_exp: u32,
+    ) -> Option<NodeId> {
+        #[cfg(test)]
+        super::discovery::packed::PACKED_PARENT_ATTEMPTS.with(|count| count.set(count.get() + 1));
+        self.try_packed_parent_h1(node, step_exp)
+    }
+
+    fn try_packed_parent_h1(&mut self, node: NodeId, step_exp: u32) -> Option<NodeId> {
+        #[cfg(not(any(test, feature = "experimental-future")))]
+        let (ordered, packed) = super::DEFAULT_EXACT_JOINS;
+        #[cfg(any(test, feature = "experimental-future"))]
+        let (ordered, packed) = (
+            self.future_state.experimental.exact_separator_join,
+            self.future_state.experimental.exact_parent_join_h1,
+        );
+        if ordered && step_exp <= 1 && self.node_columns.level(node) == 4 {
+            return self.try_exact_separator_parent(node, if step_exp == 0 { 1 } else { 2 });
+        }
+        if !packed || self.node_columns.level(node) != 3 || step_exp != 0 {
+            return None;
+        }
+        let children = self.node_columns.quadrants(node);
+        let inputs = children.map(|child| self.level2_to_4x4_mask(child));
+        let crop = packed_parent_h1(inputs);
+        if self.poll_advance_cancellation() {
+            return Some(self.dead_leaf);
+        }
+        let leaves = [self.dead_leaf, self.live_leaf];
+        let mut quadrants = [self.dead_leaf; 4];
+        for (q, out) in quadrants.iter_mut().enumerate() {
+            let x = (q % 2) * 2;
+            let y = (q / 2) * 2;
+            let at =
+                |dx: usize, dy: usize| leaves[usize::from((crop >> ((y + dy) * 4 + x + dx)) & 1)];
+            *out = self.join(at(0, 0), at(1, 0), at(0, 1), at(1, 1));
+            if self.allocation_failed() {
+                return Some(self.dead_leaf);
+            }
+        }
+        let result = self.join(quadrants[0], quadrants[1], quadrants[2], quadrants[3]);
+        if self.poll_advance_cancellation() {
+            return Some(self.dead_leaf);
+        }
+        Some(result)
+    }
+
+    fn try_exact_separator_parent(&mut self, node: NodeId, ticks: u8) -> Option<NodeId> {
+        if self.poll_advance_cancellation() {
+            return Some(self.dead_leaf);
+        }
+        let words = self.node_columns.quadrants(node).map(|child| {
+            packed_parent_tile(
+                self.node_columns
+                    .quadrants(child)
+                    .map(|grandchild| self.level2_to_4x4_mask(grandchild)),
+            )
+        });
+        let stats = &mut self.stats.scheduler;
+        stats.packed_separator_inputs = stats.packed_separator_inputs.saturating_add(words.len());
+        #[cfg(any(test, feature = "experimental-future"))]
+        let crop = if self.future_state.experimental.exact_separator_candidate {
+            separator_candidate::separator_center_16_candidate(words, ticks)?
+        } else {
+            separator::separator_center_16(words, ticks)?
+        };
+        #[cfg(not(any(test, feature = "experimental-future")))]
+        let crop = separator::separator_center_16(words, ticks)?;
+        let stats = &mut self.stats.scheduler;
+        stats.packed_separator_ticks = stats
+            .packed_separator_ticks
+            .saturating_add(usize::from(ticks));
+        let port_bound =
+            words.len() * usize::from(ticks) * separator::SEPARATOR_PORT_PROBES_PER_TILE_BOUND;
+        stats.packed_separator_port_probe_bound = stats
+            .packed_separator_port_probe_bound
+            .saturating_add(port_bound);
+        if self.poll_advance_cancellation() {
+            return Some(self.dead_leaf);
+        }
+        let result = tile_node(self, crop, 8);
+        if self.poll_advance_cancellation() {
+            return Some(self.dead_leaf);
+        }
+        Some(result)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hashlife::future::runtime::tile_node;
+
+    pub(super) fn fixture_engine(packed: bool) -> HashLifeEngine {
+        let mut engine = HashLifeEngine::default();
+        engine.future_state.experimental.exact_separator_join = false;
+        engine.future_state.experimental.exact_parent_join_h1 = packed;
+        engine.future_state.experimental.direct_canonical_probe = packed;
+        engine
+    }
+
+    fn inputs(bits: u64) -> [u16; 4] {
+        let mut result = [0; 4];
+        for y in 0..8 {
+            for x in 0..8 {
+                let q = (y / 4) * 2 + x / 4;
+                result[q] |= (((bits >> (y * 8 + x)) & 1) as u16) << ((y % 4) * 4 + x % 4);
+            }
+        }
+        result
+    }
+
+    pub(super) fn reference(bits: u64) -> u16 {
+        let mut result = 0;
+        for y in 2..6_i32 {
+            for x in 2..6_i32 {
+                let mut count = 0;
+                for dy in -1..=1 {
+                    for dx in -1..=1 {
+                        if dx != 0 || dy != 0 {
+                            count += (bits >> ((y + dy) * 8 + x + dx)) & 1;
+                        }
+                    }
+                }
+                let alive = (bits >> (y * 8 + x)) & 1;
+                if count == 3 || (count == 2 && alive != 0) {
+                    result |= 1 << ((y - 2) * 4 + x - 2);
+                }
+            }
+        }
+        result
+    }
+
+    fn transform(bits: u64, rotation: usize, reflect: bool) -> u64 {
+        let mut output = 0;
+        for y in 0..8 {
+            for x in 0..8 {
+                let (mut xx, mut yy) = (if reflect { 7 - x } else { x }, y);
+                for _ in 0..rotation {
+                    (xx, yy) = (7 - yy, xx);
+                }
+                output |= ((bits >> (y * 8 + x)) & 1) << (yy * 8 + xx);
+            }
+        }
+        output
+    }
+
+    #[test]
+    fn packed_parent_matches_scalar_across_seams_and_corners() {
+        let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
+        for i in 0..20000 {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            let bits = if i < 64 { 1_u64 << i } else { seed };
+            assert_eq!(
+                packed_parent_h1(inputs(bits)),
+                reference(bits),
+                "tile {bits:016x}"
+            );
+        }
+    }
+
+    #[test]
+    fn guard_rejects_other_contexts() {
+        let mut engine = fixture_engine(false);
+        let empty = engine.empty(3);
+        assert!(engine.try_packed_parent_h1(empty, 0).is_none());
+        engine.future_state.experimental.profile =
+            crate::hashlife::future::runtime::ExecutionProfile::ComposedParentH1;
+        assert!(engine.try_packed_parent_h1(empty, 0).is_none());
+        engine.future_state.experimental.exact_parent_join_h1 = true;
+        assert!(engine.try_packed_parent_h1(empty, 1).is_none());
+        let smaller = engine.empty(2);
+        assert!(engine.try_packed_parent_h1(smaller, 0).is_none());
+        assert!(engine.try_packed_parent_h1(empty, 0).is_some());
+        assert_eq!(engine.stats.scheduler.packed_parent_cold_joins, 0);
+    }
+
+    #[test]
+    fn emitted_boundary_requires_exterior_but_center_does_not() {
+        let children = [0; 4];
+        let signature = packed_parent_h1_observation(children);
+        let mut outside = [false; 100];
+        for y in 3..=5 {
+            outside[y * 10] = true;
+        }
+        let mut boundary = 0_u64;
+        for y in 0..8 {
+            for x in 0..8 {
+                if x != 0 && x != 7 && y != 0 && y != 7 {
+                    continue;
+                }
+                let bit = 1_u64 << (y * 8 + x);
+                let local = usize::from(signature.counts[0] & bit != 0)
+                    + 2 * usize::from(signature.counts[1] & bit != 0)
+                    + 4 * usize::from(signature.counts[2] & bit != 0);
+                let mut count = local;
+                for dy in 0..3 {
+                    for dx in 0..3 {
+                        let (xx, yy) = (x + dx, y + dy);
+                        if (xx == 0 || xx == 9 || yy == 0 || yy == 9) && outside[yy * 10 + xx] {
+                            count += 1;
+                        }
+                    }
+                }
+                if count == 3 || (count == 2 && signature.outer & bit != 0) {
+                    boundary |= bit;
+                }
+            }
+        }
+        assert_ne!(boundary, 0);
+        assert_eq!(boundary & (1 << (3 * 8)), 1 << (3 * 8));
+        assert_eq!(packed_parent_h1(children), 0);
+        assert_eq!(signature.interior, 0);
+    }
+
+    #[test]
+    fn cold_publication_and_warm_reuse_match_ordinary_all_frames() {
+        for reflect in [false, true] {
+            for rotation in 0..4 {
+                let bits = transform(0xa51b_738e_49c2_3f80, rotation, reflect);
+                let mut engine = fixture_engine(true);
+                let root = tile_node(&mut engine, bits, 8);
+                let expected = tile_node(&mut engine, u64::from(reference(bits)), 4);
+                let actual = engine.advance_one_generation_centered(root);
+                assert_eq!(actual, expected);
+                assert!(!engine.allocation_failed());
+                assert_eq!(engine.stats.scheduler.packed_parent_cold_joins, 1);
+                assert_eq!(engine.advance_one_generation_centered(root), expected);
+                assert_eq!(engine.stats.scheduler.packed_parent_cold_joins, 1);
+            }
+        }
+    }
+}

@@ -1,7 +1,12 @@
-use std::collections::TryReserveError;
 use std::mem::MaybeUninit;
 
 use crate::RequiredExt;
+
+mod accounting;
+mod reclamation;
+pub(crate) use accounting::{ProbeKeyEqualityReceipt, ProbePrimitiveReceipt, ProbeWorkReceipt};
+use accounting::{arithmetic, boolean, compare, control_compare, init_word, load64};
+pub(crate) use reclamation::{ProbeInsertCursor, SliceReport};
 
 const GROUP_WIDTH: usize = 16;
 const EMPTY: u8 = 0x80;
@@ -14,6 +19,7 @@ pub(crate) enum ProbeReserveError {
     CapacityOverflow,
     Allocation,
     Full,
+    WorkLimitExceeded,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,6 +32,14 @@ pub(crate) enum ProbeMode {
 
 pub(crate) trait ProbeKey: Copy + Eq {
     fn fingerprint(&self) -> u64;
+
+    fn equality_receipt(&self, other: &Self) -> ProbeKeyEqualityReceipt {
+        ProbeKeyEqualityReceipt {
+            equal: self == other,
+            primitives: ProbePrimitiveReceipt::default(),
+            complete: false,
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -121,6 +135,17 @@ impl<K: Copy + Eq, V: Copy> Clone for ProbeTable<K, V> {
 }
 
 impl<K: Copy + Eq, V: Copy> ProbeTable<K, V> {
+    #[cfg(any(test, feature = "experimental-future"))]
+    pub(crate) const fn empty(mode: ProbeMode) -> Self {
+        Self {
+            mode,
+            controls: Vec::new(),
+            entries: Vec::new(),
+            len: 0,
+            deleted: 0,
+        }
+    }
+
     pub(crate) fn new(mode: ProbeMode) -> Self {
         Self::with_capacity(mode, GROUP_WIDTH)
     }
@@ -133,24 +158,58 @@ impl<K: Copy + Eq, V: Copy> ProbeTable<K, V> {
         mode: ProbeMode,
         capacity: usize,
     ) -> Result<Self, ProbeReserveError> {
-        let slots = slots_for_capacity_checked(capacity)?;
+        Self::try_with_capacity_metered(mode, capacity).0
+    }
+
+    pub(crate) fn try_with_capacity_metered(
+        mode: ProbeMode,
+        capacity: usize,
+    ) -> (Result<Self, ProbeReserveError>, ProbeWorkReceipt) {
+        let mut receipt = ProbeWorkReceipt::default();
+        let slots = match slots_for_capacity_checked(capacity) {
+            Ok(slots) => slots,
+            Err(error) => return (Err(error), receipt),
+        };
         let mut controls = Vec::new();
-        controls
-            .try_reserve_exact(slots / GROUP_WIDTH)
-            .map_err(|_: TryReserveError| ProbeReserveError::Allocation)?;
+        receipt.allocator_calls += 1;
+        if controls.try_reserve_exact(slots / GROUP_WIDTH).is_err() {
+            return (Err(ProbeReserveError::Allocation), receipt);
+        }
+        receipt.allocated_bytes =
+            (controls.capacity() * std::mem::size_of::<ControlGroup>()) as u128;
+        if let Err(error) = validate_owned_capacity(controls.capacity(), slots / GROUP_WIDTH) {
+            return (Err(error), receipt);
+        }
         controls.resize(slots / GROUP_WIDTH, ControlGroup::EMPTY);
+        receipt.add(init_word, words_for_bytes(slots));
         let mut entries = Vec::new();
-        entries
-            .try_reserve_exact(slots)
-            .map_err(|_: TryReserveError| ProbeReserveError::Allocation)?;
+        receipt.allocator_calls += 1;
+        if entries.try_reserve_exact(slots).is_err() {
+            return (Err(ProbeReserveError::Allocation), receipt);
+        }
+        receipt.allocated_bytes = receipt
+            .allocated_bytes
+            .checked_add(
+                (entries.capacity() * std::mem::size_of::<MaybeUninit<Entry<K, V>>>()) as u128,
+            )
+            .unwrap_or_else(|| {
+                receipt.overflowed = true;
+                u128::MAX
+            });
+        if let Err(error) = validate_owned_capacity(entries.capacity(), slots) {
+            return (Err(error), receipt);
+        }
         entries.resize(slots, MaybeUninit::uninit());
-        Ok(Self {
-            mode,
-            controls,
-            entries,
-            len: 0,
-            deleted: 0,
-        })
+        (
+            Ok(Self {
+                mode,
+                controls,
+                entries,
+                len: 0,
+                deleted: 0,
+            }),
+            receipt,
+        )
     }
 
     pub(crate) fn allocation_bytes_for_capacity(
@@ -222,6 +281,56 @@ impl<K: Copy + Eq, V: Copy> ProbeTable<K, V> {
         Ok(())
     }
 
+    pub(crate) fn try_reserve_metered(
+        &mut self,
+        additional: usize,
+    ) -> (Result<(), ProbeReserveError>, ProbeWorkReceipt) {
+        let mut receipt = ProbeWorkReceipt::default();
+        let rehash_slots = match self.rehash_slots_for(additional) {
+            Ok(slots) => slots,
+            Err(error) => return (Err(error), receipt),
+        };
+        if let Some(rehash_slots) = rehash_slots
+            && let Err(error) = self.try_rehash_metered(rehash_slots, &mut receipt)
+        {
+            return (Err(error), receipt);
+        }
+        (Ok(()), receipt)
+    }
+
+    #[cfg_attr(
+        not(any(test, feature = "experimental-future")),
+        allow(
+            dead_code,
+            reason = "bounded decision-table growth is active only for experimental future runs"
+        )
+    )]
+    #[cfg(any(test, feature = "experimental-future"))]
+    #[cfg_attr(
+        not(test),
+        allow(dead_code, reason = "used by the experimental packed registry")
+    )]
+    pub(crate) fn try_reserve_metered_bounded(
+        &mut self,
+        additional: usize,
+        max_primitives: u128,
+    ) -> (Result<(), ProbeReserveError>, ProbeWorkReceipt) {
+        let mut receipt = ProbeWorkReceipt {
+            key_equality_complete: false,
+            ..ProbeWorkReceipt::default()
+        };
+        let rehash_slots = match self.rehash_slots_for(additional) {
+            Ok(slots) => slots,
+            Err(error) => return (Err(error), receipt),
+        };
+        let Some(rehash_slots) = rehash_slots else {
+            return (Ok(()), receipt);
+        };
+        let result = self.try_rehash_metered_bounded(rehash_slots, max_primitives, &mut receipt);
+        (result, receipt)
+    }
+
+    #[inline]
     pub(crate) fn get_with_fingerprint(&self, key: &K, fingerprint: u64) -> Option<V> {
         if self.controls.is_empty() {
             return None;
@@ -247,6 +356,57 @@ impl<K: Copy + Eq, V: Copy> ProbeTable<K, V> {
             group = (group + 1) & (self.controls.len() - 1);
         }
         None
+    }
+
+    #[inline]
+    fn get_with_fingerprint_core(
+        &self,
+        key: &K,
+        fingerprint: u64,
+        mut keys_equal: impl FnMut(&K, &K, &mut ProbeWorkReceipt) -> bool,
+    ) -> (Option<V>, ProbeWorkReceipt) {
+        let mut receipt = ProbeWorkReceipt::default();
+        if self.controls.is_empty() {
+            return (None, receipt);
+        }
+        receipt.add(arithmetic, 2);
+        receipt.add(boolean, 2);
+        let tag = tag(fingerprint);
+        let mut group = group_index(fingerprint, self.controls.len());
+
+        for _ in 0..self.controls.len() {
+            let controls = self.controls[group];
+            receipt.add(control_compare, GROUP_WIDTH as u128);
+            let mut candidates = controls.matching(tag);
+            loop {
+                receipt.add(compare, 1);
+                if candidates == 0 {
+                    break;
+                }
+                receipt.add(arithmetic, 3);
+                let lane = candidates.trailing_zeros() as usize;
+                let index = group * GROUP_WIDTH + lane;
+                let entry = self.entry(index);
+                receipt.add(load64, 1);
+                receipt.add(compare, 1);
+                receipt.add(boolean, 1);
+                if entry.fingerprint == fingerprint && keys_equal(&entry.key, key, &mut receipt) {
+                    return (Some(entry.value), receipt);
+                }
+                receipt.add(arithmetic, 1);
+                receipt.add(boolean, 1);
+                candidates &= candidates - 1;
+            }
+            receipt.add(control_compare, GROUP_WIDTH as u128);
+            receipt.add(compare, 1);
+            if controls.matching(EMPTY) != 0 {
+                return (None, receipt);
+            }
+            receipt.add(arithmetic, 2);
+            receipt.add(boolean, 1);
+            group = (group + 1) & (self.controls.len() - 1);
+        }
+        (None, receipt)
     }
 
     pub(crate) fn get_many_with_fingerprints<const N: usize>(
@@ -394,40 +554,6 @@ impl<K: Copy + Eq, V: Copy> ProbeTable<K, V> {
         Some(value)
     }
 
-    pub(crate) fn retain(&mut self, mut keep: impl FnMut(K, V) -> bool) -> bool {
-        if self.mode == ProbeMode::AppendOnly {
-            return false;
-        }
-        for index in 0..self.entries.len() {
-            if !is_full(self.control(index)) {
-                continue;
-            }
-            let entry = *self.entry(index);
-            if !keep(entry.key, entry.value) {
-                self.set_control(index, DELETED);
-                self.len -= 1;
-                self.deleted += 1;
-            }
-        }
-        true
-    }
-
-    /// GC-only filtering for mandatory append-only indexes. Removed slots become
-    /// reusable tombstones, but no allocation or key movement occurs.
-    pub(crate) fn retain_for_gc(&mut self, mut keep: impl FnMut(K, V) -> bool) {
-        for index in 0..self.entries.len() {
-            if !is_full(self.control(index)) {
-                continue;
-            }
-            let entry = *self.entry(index);
-            if !keep(entry.key, entry.value) {
-                self.set_control(index, DELETED);
-                self.len -= 1;
-                self.deleted += 1;
-            }
-        }
-    }
-
     /// Iterates in physical bucket order, which is deliberately not stable.
     /// Callers requiring deterministic output must impose semantic ordering.
     pub(crate) fn iter(&self) -> impl Iterator<Item = (K, V)> + '_ {
@@ -529,6 +655,23 @@ impl<K: Copy + Eq, V: Copy> ProbeTable<K, V> {
         Ok(None)
     }
 
+    fn insert_known_unique_no_grow(&mut self, entry: Entry<K, V>) -> Result<(), ProbeReserveError> {
+        let expected_tag = tag(entry.fingerprint);
+        let mut group = group_index(entry.fingerprint, self.controls.len());
+        for _ in 0..self.controls.len() {
+            let empty = self.controls[group].matching(EMPTY);
+            if empty != 0 {
+                let index = group * GROUP_WIDTH + empty.trailing_zeros() as usize;
+                self.entries[index].write(entry);
+                self.set_control(index, expected_tag);
+                self.len += 1;
+                return Ok(());
+            }
+            group = (group + 1) & (self.controls.len() - 1);
+        }
+        Err(ProbeReserveError::Full)
+    }
+
     fn write_entry(&mut self, index: usize, entry: Entry<K, V>, control: u8) {
         if self.control(index) == DELETED {
             self.deleted -= 1;
@@ -536,6 +679,68 @@ impl<K: Copy + Eq, V: Copy> ProbeTable<K, V> {
         self.entries[index].write(entry);
         self.set_control(index, control);
         self.len += 1;
+    }
+
+    fn try_rehash_metered(
+        &mut self,
+        slots: usize,
+        receipt: &mut ProbeWorkReceipt,
+    ) -> Result<(), ProbeReserveError> {
+        self.try_rehash_metered_bounded(slots, u128::MAX, receipt)
+    }
+
+    fn try_rehash_metered_bounded(
+        &mut self,
+        slots: usize,
+        max_primitives: u128,
+        receipt: &mut ProbeWorkReceipt,
+    ) -> Result<(), ProbeReserveError> {
+        let capacity = slots
+            .checked_mul(MAX_LOAD_NUMERATOR)
+            .ok_or(ProbeReserveError::CapacityOverflow)?
+            / MAX_LOAD_DENOMINATOR;
+        let initialization = ProbePrimitiveReceipt {
+            init_word: words_for_bytes(slots),
+            ..ProbePrimitiveReceipt::default()
+        };
+        let mut remaining = max_primitives;
+        if !accounting::fits_budget(initialization, remaining) {
+            return Err(ProbeReserveError::WorkLimitExceeded);
+        }
+        let (rebuilt, allocation) = Self::try_with_capacity_metered(self.mode, capacity);
+        let allocation_work = accounting::consume_actual(allocation.primitives, &mut remaining);
+        receipt.merge(allocation);
+        allocation_work?;
+        let mut rebuilt = rebuilt?;
+        for index in 0..self.entries.len() {
+            // Empty and deleted slots consume traversal work too.
+            accounting::charge_bounded(
+                receipt,
+                &mut remaining,
+                ProbePrimitiveReceipt {
+                    logical_scalar_arithmetic: 3,
+                    logical_boolean: 1,
+                    logical_compare: 2,
+                    word_load_64: 1,
+                    ..ProbePrimitiveReceipt::default()
+                },
+            )?;
+            if !is_full(self.control(index)) {
+                continue;
+            }
+            accounting::charge_bounded(
+                receipt,
+                &mut remaining,
+                ProbePrimitiveReceipt {
+                    copy_word: words_for_bytes(std::mem::size_of::<Entry<K, V>>()),
+                    ..ProbePrimitiveReceipt::default()
+                },
+            )?;
+            let entry = *self.entry(index);
+            rebuilt.insert_known_unique_metered_bounded(entry, &mut remaining, receipt)?;
+        }
+        *self = rebuilt;
+        Ok(())
     }
 
     fn try_rehash(&mut self, slots: usize) -> Result<(), ProbeReserveError> {
@@ -549,7 +754,7 @@ impl<K: Copy + Eq, V: Copy> ProbeTable<K, V> {
                 continue;
             }
             let entry = *self.entry(index);
-            rebuilt.insert_no_grow(entry.key, entry.fingerprint, entry.value)?;
+            rebuilt.insert_known_unique_no_grow(entry)?;
         }
         *self = rebuilt;
         Ok(())
@@ -603,8 +808,25 @@ impl<K: Copy + Eq, V: Copy> ProbeTable<K, V> {
 }
 
 impl<K: ProbeKey, V: Copy> ProbeTable<K, V> {
+    #[inline]
     pub(crate) fn get(&self, key: &K) -> Option<V> {
         self.get_with_fingerprint(key, key.fingerprint())
+    }
+
+    #[inline]
+    pub(crate) fn get_metered(&self, key: &K) -> (Option<V>, ProbeWorkReceipt) {
+        self.get_with_fingerprint_metered(key, key.fingerprint())
+    }
+
+    #[inline]
+    pub(crate) fn get_with_fingerprint_metered(
+        &self,
+        key: &K,
+        fingerprint: u64,
+    ) -> (Option<V>, ProbeWorkReceipt) {
+        self.get_with_fingerprint_core(key, fingerprint, |left, right, receipt| {
+            receipt.record_key_equality(left.equality_receipt(right))
+        })
     }
 
     pub(crate) fn contains_key(&self, key: &K) -> bool {
@@ -655,6 +877,20 @@ fn table_allocation_bytes<K, V>(slots: usize) -> Result<u128, ProbeReserveError>
             .ok_or(ProbeReserveError::CapacityOverflow)?,
     )
     .map_err(|_| ProbeReserveError::CapacityOverflow)
+}
+
+fn words_for_bytes(bytes: usize) -> u128 {
+    (bytes as u128).div_ceil(8)
+}
+
+fn validate_owned_capacity(actual: usize, reserved: usize) -> Result<(), ProbeReserveError> {
+    // reserve_exact may still grant excess capacity. Reject it while private,
+    // before a caller could publish storage larger than its accounting reserve.
+    if actual == reserved {
+        Ok(())
+    } else {
+        Err(ProbeReserveError::Allocation)
+    }
 }
 
 #[inline]

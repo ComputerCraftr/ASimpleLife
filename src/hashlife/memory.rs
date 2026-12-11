@@ -3,6 +3,9 @@ use std::mem::size_of;
 use super::{CanonicalNodeRef, HashLifeEngine, NodeId, PackedTransformId};
 use crate::probe_table::{ProbeKey, ProbeMode, ProbeTable};
 
+mod lifetime;
+pub(crate) use lifetime::EngineAllocationLifetime;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum EngineAllocationFailure {
     Cancelled,
@@ -47,8 +50,11 @@ impl HashLifeEngine {
         operation: impl FnOnce(&mut Self) -> T,
     ) -> T {
         let enclosing_reserved = self.allocation_transient_reserved;
+        let enclosing_transient = self.allocation_lifetime.scoped_transient_bytes;
         let result = operation(self);
         self.allocation_transient_reserved = enclosing_reserved;
+        self.allocation_lifetime.scoped_transient_bytes = enclosing_transient;
+        self.sample_allocation_lifetime();
         result
     }
 
@@ -59,6 +65,8 @@ impl HashLifeEngine {
         );
         self.allocation_hard_limit = hard_limit;
         self.allocation_transient_reserved = 0;
+        self.allocation_lifetime.scoped_transient_bytes = 0;
+        self.sample_allocation_lifetime();
         self.allocation_failure = None;
         self.allocation_transaction_active = true;
     }
@@ -66,6 +74,8 @@ impl HashLifeEngine {
     pub(super) fn take_allocation_failure(&mut self) -> Option<EngineAllocationFailure> {
         self.allocation_transaction_active = false;
         self.allocation_transient_reserved = 0;
+        self.allocation_lifetime.scoped_transient_bytes = 0;
+        self.sample_allocation_lifetime();
         self.allocation_failure.take()
     }
 
@@ -77,7 +87,47 @@ impl HashLifeEngine {
         self.allocation_failure.is_some()
     }
 
+    /// Reserve retained empty-root storage before any push can grow the Vec.
+    pub(super) fn reserve_empty_level_slot(&mut self) -> bool {
+        if self.allocation_failed() {
+            return false;
+        }
+        let len = self.empty_by_level.len();
+        let old_capacity = self.empty_by_level.capacity();
+        if len < old_capacity {
+            return true;
+        }
+        let Some(required) = len.checked_add(1) else {
+            return self.reject_allocation(u128::MAX);
+        };
+        let target = required.max(old_capacity.saturating_mul(2)).max(4);
+        let Some(candidate) = validated_vec_capacity_bytes::<NodeId>(target) else {
+            return self.reject_allocation(u128::MAX);
+        };
+        let before = wide_allocated_bytes(self.allocated_bytes());
+        if before
+            .checked_add(self.allocation_transient_reserved)
+            .and_then(|used| used.checked_add(candidate))
+            .is_none_or(|projected| projected > self.allocation_hard_limit)
+        {
+            return self.reject_allocation(candidate);
+        }
+        self.record_reservation_bound(candidate);
+        self.record_known_allocator_attempt(candidate);
+        let result = self.empty_by_level.try_reserve_exact(target - len);
+        let old = (old_capacity as u128) * size_of::<NodeId>() as u128;
+        let new = (self.empty_by_level.capacity() as u128) * size_of::<NodeId>() as u128;
+        self.record_retained_replacement(before, old, new);
+        if result.is_err() {
+            return self.reject_allocation(candidate);
+        }
+        true
+    }
+
     pub(super) fn reserve_transient_bytes(&mut self, bytes: u128) -> bool {
+        if self.allocation_failed() {
+            return false;
+        }
         let retained = wide_allocated_bytes(self.allocated_bytes());
         let Some(projected) = retained
             .checked_add(self.allocation_transient_reserved)
@@ -88,11 +138,15 @@ impl HashLifeEngine {
         if projected > self.allocation_hard_limit {
             return self.reject_allocation(bytes);
         }
+        self.record_reservation_bound(bytes);
         self.allocation_transient_reserved += bytes;
         true
     }
 
     pub(super) fn reserve_optional_transient_bytes(&mut self, bytes: u128) -> bool {
+        if self.allocation_failed() {
+            return false;
+        }
         let retained = wide_allocated_bytes(self.allocated_bytes());
         let Some(projected) = retained
             .checked_add(self.allocation_transient_reserved)
@@ -103,6 +157,7 @@ impl HashLifeEngine {
         if projected > self.allocation_hard_limit {
             return false;
         }
+        self.record_reservation_bound(bytes);
         self.allocation_transient_reserved += bytes;
         true
     }
@@ -116,11 +171,19 @@ impl HashLifeEngine {
             return None;
         }
         let mut values = Vec::new();
-        if values.try_reserve_exact(capacity).is_err() {
+        if let Some(requested) = validated_vec_capacity_bytes::<T>(capacity) {
+            self.record_known_allocator_attempt(requested);
+        }
+        let result = values.try_reserve_exact(capacity);
+        if result.is_err() {
             self.allocation_transient_reserved -= bytes;
             self.reject_allocation(bytes);
             return None;
         }
+        self.record_transient_replacement(
+            0,
+            (values.capacity() as u128).saturating_mul(size_of::<T>() as u128),
+        );
         Some(values)
     }
 
@@ -132,22 +195,33 @@ impl HashLifeEngine {
             return true;
         }
         let target = required.max(values.capacity().saturating_mul(2)).max(8);
-        let old_bytes = (values.capacity() as u128) * (size_of::<T>() as u128);
+        let old_bytes = (values.capacity() as u128).saturating_mul(size_of::<T>() as u128);
         let Some(bytes) = (target as u128).checked_mul(size_of::<T>() as u128) else {
             return self.reject_allocation(u128::MAX);
         };
         if !self.reserve_transient_bytes(bytes) {
             return false;
         }
-        if values.try_reserve_exact(target - values.len()).is_err() {
+        if let Some(requested) = validated_vec_capacity_bytes::<T>(target) {
+            self.record_known_allocator_attempt(requested);
+        }
+        let result = values.try_reserve_exact(target - values.len());
+        if result.is_err() {
             self.allocation_transient_reserved -= bytes;
             return self.reject_allocation(bytes);
         }
+        // A reserve may extend in place or reallocate; without allocator-level
+        // hooks neither the attempt count nor copied words are observable here.
         self.allocation_transient_reserved -= old_bytes;
+        let actual_bytes = (values.capacity() as u128).saturating_mul(size_of::<T>() as u128);
+        self.record_transient_replacement(old_bytes, actual_bytes);
         true
     }
 
     pub(super) fn try_push_transient<T>(&mut self, values: &mut Vec<T>, value: T) -> bool {
+        if self.allocation_failed() {
+            return false;
+        }
         if !self.try_reserve_transient_vec(values, 1) {
             return false;
         }
@@ -169,8 +243,13 @@ impl HashLifeEngine {
         if !self.reserve_transient_bytes(bytes) {
             return None;
         }
-        match ProbeTable::try_with_capacity(ProbeMode::Scratch, capacity) {
-            Ok(table) => Some(table),
+        let (table, receipt) = ProbeTable::try_with_capacity_metered(ProbeMode::Scratch, capacity);
+        self.record_probe_table_receipt(receipt);
+        match table {
+            Ok(table) => {
+                self.record_transient_replacement(0, wide_allocated_bytes(table.allocated_bytes()));
+                Some(table)
+            }
             Err(_) => {
                 self.allocation_transient_reserved -= bytes;
                 self.reject_allocation(bytes);
@@ -185,6 +264,9 @@ impl HashLifeEngine {
         key: K,
         value: V,
     ) -> bool {
+        if self.allocation_failed() {
+            return false;
+        }
         let fingerprint = key.fingerprint();
         let bytes = match table.reservation_bytes_for_insert_with_fingerprint(&key, fingerprint) {
             Ok(bytes) => bytes,
@@ -194,10 +276,29 @@ impl HashLifeEngine {
             return false;
         }
         let old_bytes = wide_allocated_bytes(table.allocated_bytes());
-        let result = table.try_insert_with_fingerprint(key, fingerprint, value);
+        if bytes != 0 {
+            let (reserved, receipt) = table.try_reserve_metered(1);
+            self.record_probe_table_receipt(receipt);
+            if reserved.is_err() {
+                self.allocation_transient_reserved -= bytes;
+                return self.reject_allocation(bytes.max(1));
+            }
+        }
+        let result = if cfg!(any(test, feature = "experimental-future")) {
+            let (result, receipt) =
+                table.try_insert_with_fingerprint_metered(key, fingerprint, value);
+            self.record_probe_table_receipt(receipt);
+            result
+        } else {
+            table.try_insert_with_fingerprint(key, fingerprint, value)
+        };
         if bytes != 0 {
             self.allocation_transient_reserved -= bytes + old_bytes;
             self.allocation_transient_reserved += wide_allocated_bytes(table.allocated_bytes());
+            self.record_transient_replacement(
+                old_bytes,
+                wide_allocated_bytes(table.allocated_bytes()),
+            );
         }
         if result.is_err() {
             return self.reject_allocation(bytes.max(1));
@@ -232,10 +333,19 @@ impl HashLifeEngine {
             if !permitted {
                 return false;
             }
+            self.record_reservation_bound(required_bytes);
+            let before = wide_allocated_bytes(self.allocated_bytes());
+            let old = wide_allocated_bytes(table(self).allocated_bytes());
+            let (reserved, receipt) = table_mut(self).try_reserve_metered(1);
+            self.record_probe_table_receipt(receipt);
+            let new = wide_allocated_bytes(table(self).allocated_bytes());
+            self.record_retained_replacement(before, old, new);
+            if reserved.is_err() {
+                return false;
+            }
         }
-        let inserted = table_mut(self)
-            .try_insert_with_fingerprint(key, fingerprint, value)
-            .is_ok();
+        let result = table_mut(self).try_insert_with_fingerprint(key, fingerprint, value);
+        let inserted = result.is_ok();
         if !inserted {
             return false;
         }
@@ -243,6 +353,7 @@ impl HashLifeEngine {
             && wide_allocated_bytes(self.allocated_bytes()) > self.allocation_hard_limit
         {
             table_mut(self).release_storage();
+            self.sample_allocation_lifetime();
             return false;
         }
         true
@@ -254,6 +365,9 @@ impl HashLifeEngine {
         fingerprint: u64,
         value: super::PackedSymmetryKey,
     ) -> bool {
+        if self.allocation_failed() {
+            return false;
+        }
         let required_bytes = match self
             .active_jump_results
             .reservation_bytes_for_insert_with_fingerprint(&key, fingerprint)
@@ -270,12 +384,21 @@ impl HashLifeEngine {
             if !permitted {
                 return self.reject_allocation(required_bytes);
             }
+            self.record_reservation_bound(required_bytes);
+            let before = wide_allocated_bytes(self.allocated_bytes());
+            let old = wide_allocated_bytes(self.active_jump_results.allocated_bytes());
+            let (reserved, receipt) = self.active_jump_results.try_reserve_metered(1);
+            self.record_probe_table_receipt(receipt);
+            let new = wide_allocated_bytes(self.active_jump_results.allocated_bytes());
+            self.record_retained_replacement(before, old, new);
+            if reserved.is_err() {
+                return self.reject_allocation(required_bytes.max(1));
+            }
         }
-        if self
+        let result = self
             .active_jump_results
-            .try_insert_with_fingerprint(key, fingerprint, value)
-            .is_err()
-        {
+            .try_insert_with_fingerprint(key, fingerprint, value);
+        if result.is_err() {
             return self.reject_allocation(required_bytes.max(1));
         }
         true
@@ -327,20 +450,52 @@ impl HashLifeEngine {
         {
             return self.reject_allocation(candidate);
         }
-        if self
-            .canonical_caches
-            .shape_intern
-            .try_reserve(additional)
-            .is_err()
-            || (shape.metadata_extra != 0
-                && self
-                    .canonical_caches
-                    .shapes
-                    .try_reserve_exact(shape.metadata_extra)
-                    .is_err())
-            || self.intern.try_reserve(additional).is_err()
-            || self.node_columns.try_reserve_nodes(additional).is_err()
-        {
+        self.record_reservation_bound(candidate);
+        let before = wide_allocated_bytes(self.allocated_bytes());
+        let old = wide_allocated_bytes(self.canonical_caches.shape_intern.allocated_bytes());
+        let shape_intern_result = self.canonical_caches.shape_intern.try_reserve(additional);
+        let new = wide_allocated_bytes(self.canonical_caches.shape_intern.allocated_bytes());
+        self.record_retained_replacement(before, old, new);
+        if shape_intern_result.is_err() {
+            return self.reject_allocation(candidate);
+        }
+
+        let before = wide_allocated_bytes(self.allocated_bytes());
+        let old = (self.canonical_caches.shapes.capacity() as u128)
+            * size_of::<super::CanonicalShapeMeta>() as u128;
+        let metadata_result = if shape.metadata_extra == 0 {
+            Ok(())
+        } else {
+            self.canonical_caches
+                .shapes
+                .try_reserve_exact(shape.metadata_extra)
+        };
+        let new = (self.canonical_caches.shapes.capacity() as u128)
+            * size_of::<super::CanonicalShapeMeta>() as u128;
+        self.record_retained_replacement(before, old, new);
+        if metadata_result.is_err() {
+            return self.reject_allocation(candidate);
+        }
+
+        let before = wide_allocated_bytes(self.allocated_bytes());
+        let old = wide_allocated_bytes(self.intern.allocated_bytes());
+        let intern_result = self.intern.try_reserve(additional);
+        let new = wide_allocated_bytes(self.intern.allocated_bytes());
+        self.record_retained_replacement(before, old, new);
+        if intern_result.is_err() {
+            return self.reject_allocation(candidate);
+        }
+
+        let arena_start = wide_allocated_bytes(self.allocated_bytes())
+            .saturating_add(self.allocation_lifetime.scoped_transient_bytes);
+        let (arena_result, receipt) = self.node_columns.try_reserve_nodes_with_receipt(additional);
+        self.allocation_lifetime.replacement_bound_peak_bytes = self
+            .allocation_lifetime
+            .replacement_bound_peak_bytes
+            .max(arena_start.saturating_add(receipt.peak_extra_bytes));
+        self.record_node_allocation_receipt(receipt);
+        self.sample_allocation_lifetime();
+        if arena_result.is_err() {
             return self.reject_allocation(candidate);
         }
         true
@@ -365,18 +520,32 @@ impl HashLifeEngine {
             .checked_add(self.allocation_transient_reserved)
             .and_then(|used| used.checked_add(reservation.bytes))
             .is_none_or(|projected| projected > self.allocation_hard_limit)
-            || self
-                .canonical_caches
-                .shape_intern
-                .try_reserve(additional)
-                .is_err()
-            || (reservation.metadata_extra != 0
-                && self
-                    .canonical_caches
-                    .shapes
-                    .try_reserve_exact(reservation.metadata_extra)
-                    .is_err())
         {
+            return self.reject_allocation(reservation.bytes);
+        }
+        self.record_reservation_bound(reservation.bytes);
+        let before = wide_allocated_bytes(self.allocated_bytes());
+        let old = wide_allocated_bytes(self.canonical_caches.shape_intern.allocated_bytes());
+        let table_result = self.canonical_caches.shape_intern.try_reserve(additional);
+        let new = wide_allocated_bytes(self.canonical_caches.shape_intern.allocated_bytes());
+        self.record_retained_replacement(before, old, new);
+        if table_result.is_err() {
+            return self.reject_allocation(reservation.bytes);
+        }
+        let before = wide_allocated_bytes(self.allocated_bytes());
+        let old = (self.canonical_caches.shapes.capacity() as u128)
+            * size_of::<super::CanonicalShapeMeta>() as u128;
+        let metadata_result = if reservation.metadata_extra == 0 {
+            Ok(())
+        } else {
+            self.canonical_caches
+                .shapes
+                .try_reserve_exact(reservation.metadata_extra)
+        };
+        let new = (self.canonical_caches.shapes.capacity() as u128)
+            * size_of::<super::CanonicalShapeMeta>() as u128;
+        self.record_retained_replacement(before, old, new);
+        if metadata_result.is_err() {
             return self.reject_allocation(reservation.bytes);
         }
         true
@@ -489,23 +658,49 @@ impl HashLifeEngine {
         {
             return self.reject_allocation(candidate);
         }
-        if self
+        self.record_reservation_bound(candidate);
+        let before = wide_allocated_bytes(self.allocated_bytes());
+        let old = (self.transform_state.nodes.capacity() as u128)
+            * size_of::<super::PackedTransformNode>() as u128;
+        let nodes_result = self.transform_state.nodes.try_reserve_exact(nodes.0);
+        let new = (self.transform_state.nodes.capacity() as u128)
+            * size_of::<super::PackedTransformNode>() as u128;
+        self.record_retained_replacement(before, old, new);
+        if nodes_result.is_err() {
+            return self.reject_allocation(candidate);
+        }
+        let before = wide_allocated_bytes(self.allocated_bytes());
+        let old = (self.transform_state.materialized.capacity() as u128)
+            * size_of::<Option<NodeId>>() as u128;
+        let materialized_result = self
             .transform_state
-            .nodes
-            .try_reserve_exact(nodes.0)
-            .is_err()
-            || self
-                .transform_state
-                .materialized
-                .try_reserve_exact(materialized.0)
-                .is_err()
-            || self
-                .transform_state
-                .packed_roots
-                .try_reserve_exact(packed_roots.0)
-                .is_err()
-            || self.transform_state.intern.try_reserve(additional).is_err()
-        {
+            .materialized
+            .try_reserve_exact(materialized.0);
+        let new = (self.transform_state.materialized.capacity() as u128)
+            * size_of::<Option<NodeId>>() as u128;
+        self.record_retained_replacement(before, old, new);
+        if materialized_result.is_err() {
+            return self.reject_allocation(candidate);
+        }
+        let before = wide_allocated_bytes(self.allocated_bytes());
+        let old = (self.transform_state.packed_roots.capacity() as u128)
+            * size_of::<Option<super::PackedNodeKey>>() as u128;
+        let roots_result = self
+            .transform_state
+            .packed_roots
+            .try_reserve_exact(packed_roots.0);
+        let new = (self.transform_state.packed_roots.capacity() as u128)
+            * size_of::<Option<super::PackedNodeKey>>() as u128;
+        self.record_retained_replacement(before, old, new);
+        if roots_result.is_err() {
+            return self.reject_allocation(candidate);
+        }
+        let before = wide_allocated_bytes(self.allocated_bytes());
+        let old = wide_allocated_bytes(self.transform_state.intern.allocated_bytes());
+        let intern_result = self.transform_state.intern.try_reserve(additional);
+        let new = wide_allocated_bytes(self.transform_state.intern.allocated_bytes());
+        self.record_retained_replacement(before, old, new);
+        if intern_result.is_err() {
             return self.reject_allocation(candidate);
         }
         true
@@ -525,6 +720,14 @@ impl HashLifeEngine {
         self.allocation_failure = Some(EngineAllocationFailure::CanonicalReferenceExhausted);
         false
     }
+}
+
+fn validated_vec_capacity_bytes<T>(elements: usize) -> Option<u128> {
+    if size_of::<T>() == 0 || elements == 0 {
+        return None;
+    }
+    let bytes = (elements as u128).checked_mul(size_of::<T>() as u128)?;
+    (bytes <= isize::MAX as u128).then_some(bytes)
 }
 
 fn vector_growth<T>(len: usize, capacity: usize, additional: usize) -> Option<(usize, u128)> {
@@ -649,6 +852,7 @@ pub(crate) struct HashLifeMemoryBudget {
     transient: u128,
     reserved: u128,
     peak: u128,
+    retained_peak: u128,
     hard_limit: u128,
 }
 
@@ -659,12 +863,14 @@ impl HashLifeMemoryBudget {
             transient: 0,
             reserved: 0,
             peak: 0,
+            retained_peak: 0,
             hard_limit,
         }
     }
 
     pub(crate) fn sync_retained(&mut self, retained: u128) {
         self.retained = retained;
+        self.retained_peak = self.retained_peak.max(retained);
         self.record_peak();
     }
 
@@ -702,7 +908,17 @@ impl HashLifeMemoryBudget {
     pub(crate) fn commit_replacement(&mut self, old: u128, new: u128, reservation: u128) {
         self.reserved = self.reserved.saturating_sub(reservation);
         self.retained = self.retained.saturating_sub(old).saturating_add(new);
+        self.retained_peak = self.retained_peak.max(self.retained);
         self.record_peak();
+    }
+
+    pub(crate) const fn accounting(self) -> HashLifeMemoryAccounting {
+        HashLifeMemoryAccounting {
+            sampled_retained_bytes: self.retained,
+            sampled_retained_peak_bytes: self.retained_peak,
+            reservation_bound_peak_bytes: self.peak,
+            lifetime_coverage_complete: false,
+        }
     }
 
     #[cfg(test)]
@@ -724,200 +940,19 @@ impl HashLifeMemoryBudget {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::RequiredExt;
-
-    #[test]
-    fn persistent_vector_reservation_covers_replacement_and_spare_capacity() {
-        assert_eq!(vector_growth::<u64>(6, 8, 3), Some((10, 128)));
-        assert_eq!(vector_growth::<u64>(8, 8, 1), Some((8, 128)));
-        assert_eq!(vector_growth::<u64>(6, 8, 2), Some((0, 0)));
-        let mut values = vec![0_u64; 8];
-        values.truncate(6);
-        let (additional, bytes) = vector_growth::<u64>(values.len(), values.capacity(), 3)
-            .or_invariant("bounded fixture should fit");
-        values
-            .try_reserve_exact(additional)
-            .or_invariant("fixture should reserve");
-        assert_eq!(values.capacity(), 16);
-        assert_eq!(bytes, values.capacity() as u128 * size_of::<u64>() as u128);
-    }
-
-    #[test]
-    fn optional_cache_growth_respects_limit_after_transaction_ends() {
-        let mut engine = HashLifeEngine::default();
-        engine.result_caches.bounds.release_storage();
-        let retained = wide_allocated_bytes(engine.allocated_bytes());
-        engine.begin_allocation_transaction(retained);
-        assert_eq!(engine.take_allocation_failure(), None);
-        assert!(!engine.publish_optional_cache(
-            |engine| &engine.result_caches.bounds,
-            |engine| &mut engine.result_caches.bounds,
-            engine.live_leaf,
-            ProbeKey::fingerprint(&engine.live_leaf),
-            super::super::RelativeBounds {
-                min_x: 0,
-                min_y: 0,
-                max_x: 0,
-                max_y: 0
-            },
-        ));
-        assert_eq!(wide_allocated_bytes(engine.allocated_bytes()), retained);
-        assert_eq!(engine.take_allocation_failure(), None);
-    }
-
-    #[test]
-    fn mandatory_node_batch_preflight_rejects_before_any_capacity_changes() {
-        let mut engine = HashLifeEngine::default();
-        let additional = engine
-            .node_columns
-            .capacity()
-            .checked_sub(engine.node_columns.len())
-            .and_then(|remaining| remaining.checked_add(1))
-            .or_invariant("fixture node batch should fit usize");
-        let shape = engine
-            .mandatory_shape_batch_reservation(additional)
-            .or_invariant("fixture shape reservation should be representable");
-        let arena_bytes = engine.node_columns.growth_reservation_bytes_for(additional);
-        let intern_bytes = engine
-            .intern
-            .reservation_bytes(additional)
-            .or_invariant("fixture intern reservation should be representable");
-        let combined = shape
-            .bytes
-            .checked_add(arena_bytes)
-            .and_then(|bytes| bytes.checked_add(intern_bytes))
-            .or_invariant("fixture aggregate reservation should be representable");
-        assert!(shape.bytes != 0, "shape reservation must require growth");
-        assert!(
-            arena_bytes != 0,
-            "node arena reservation must require growth"
-        );
-        assert!(combined > shape.bytes);
-
-        let retained = wide_allocated_bytes(engine.allocated_bytes());
-        let capacities_before = (
-            engine.node_columns.capacity(),
-            engine.node_columns.allocated_bytes(),
-            engine.intern.capacity(),
-            engine.intern.allocated_bytes(),
-            engine.canonical_caches.shape_intern.capacity(),
-            engine.canonical_caches.shape_intern.allocated_bytes(),
-            engine.canonical_caches.shapes.capacity(),
-            engine.allocated_bytes(),
-        );
-        engine.begin_allocation_transaction(retained + shape.bytes);
-        assert!(
-            !engine.prepare_mandatory_node_batch_growth(additional),
-            "shape growth alone fits, but the joint mandatory reservation must not"
-        );
-        assert_eq!(
-            (
-                engine.node_columns.capacity(),
-                engine.node_columns.allocated_bytes(),
-                engine.intern.capacity(),
-                engine.intern.allocated_bytes(),
-                engine.canonical_caches.shape_intern.capacity(),
-                engine.canonical_caches.shape_intern.allocated_bytes(),
-                engine.canonical_caches.shapes.capacity(),
-                engine.allocated_bytes(),
-            ),
-            capacities_before,
-            "a preflight denial must not mutate any retained capacity"
-        );
-        assert_eq!(
-            engine.take_allocation_failure(),
-            Some(EngineAllocationFailure::Allocation {
-                requested_bytes: combined
-            })
-        );
-
-        engine.begin_allocation_transaction(retained + combined);
-        assert!(engine.prepare_mandatory_node_batch_growth(additional));
-        assert_eq!(engine.take_allocation_failure(), None);
-        assert!(engine.node_columns.capacity() >= engine.node_columns.len() + additional);
-        assert!(engine.canonical_caches.shapes.capacity() >= additional);
-    }
-
-    #[test]
-    fn mandatory_node_batch_allows_zero_allocation_below_retained_limit() {
-        let mut engine = HashLifeEngine::default();
-        let shape = engine
-            .mandatory_shape_batch_reservation(1)
-            .or_invariant("fixture shape reservation should be representable");
-        let arena_bytes = engine.node_columns.growth_reservation_bytes_for(1);
-        let intern_bytes = engine
-            .intern
-            .reservation_bytes(1)
-            .or_invariant("fixture intern reservation should be representable");
-        assert_eq!((shape.bytes, arena_bytes, intern_bytes), (0, 0, 0));
-
-        let retained = wide_allocated_bytes(engine.allocated_bytes());
-        engine.begin_allocation_transaction(retained.saturating_sub(1));
-        assert!(engine.prepare_mandatory_node_batch_growth(1));
-        assert_eq!(engine.take_allocation_failure(), None);
-    }
-
-    #[test]
-    fn transient_vector_growth_checks_replacement_peak_before_mutating() {
-        let mut engine = HashLifeEngine::default();
-        let retained = wide_allocated_bytes(engine.allocated_bytes());
-        engine.begin_allocation_transaction(retained + 16);
-        let mut values = engine
-            .try_transient_vec::<u8>(8)
-            .or_invariant("initial buffer fits");
-        values.extend_from_slice(&[3; 8]);
-        assert!(
-            !engine.try_push_transient(&mut values, 9),
-            "replacement needs old 8 plus new 16 bytes, not just the growth delta"
-        );
-        assert_eq!(values, [3; 8]);
-        assert_eq!(engine.allocation_transient_reserved, 8);
-        assert!(engine.take_allocation_failure().is_some());
-    }
-
-    #[test]
-    fn transient_rehash_releases_the_replaced_table_charge() {
-        let mut engine = HashLifeEngine::default();
-        engine.begin_allocation_transaction(u128::MAX);
-        let mut table = engine
-            .try_transient_probe_table::<u64, u64>(1)
-            .or_invariant("initial scratch table should allocate");
-        let original_bytes = table.allocated_bytes();
-        for key in 0..100_u64 {
-            assert!(engine.try_insert_transient_table(&mut table, key, key * 2));
-            assert_eq!(
-                engine.allocation_transient_reserved,
-                wide_allocated_bytes(table.allocated_bytes()),
-                "rehash kept a freed table charged after key {key}"
-            );
-        }
-        assert!(table.allocated_bytes() > original_bytes);
-        assert_eq!(engine.take_allocation_failure(), None);
-    }
-
-    #[test]
-    fn replacement_reservation_does_not_charge_retained_bytes_twice() {
-        let mut budget = HashLifeMemoryBudget::new(1_000);
-        budget.sync_retained(600);
-        let reserved = budget.reserve_candidate(350);
-        assert!(reserved.is_ok(), "candidate should fit once: {reserved:?}");
-        budget.commit_replacement(600, 350, 350);
-        assert_eq!(budget.retained(), 350);
-        assert_eq!(budget.peak(), 950);
-    }
-
-    #[test]
-    fn checked_allocator_boundaries_reject_unrepresentable_values() {
-        assert_eq!(
-            checked_alloc_bytes(u128::MAX),
-            Err(AllocationBoundaryError::ByteCountOverflow)
-        );
-        assert_eq!(
-            checked_capacity::<u64>(u128::MAX),
-            Err(AllocationBoundaryError::CapacityOverflow)
-        );
-    }
+/// Session-level samples and budget estimates, not allocator or RSS measurements.
+/// Reservation bounds may include estimates and are not observed live capacity.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct HashLifeMemoryAccounting {
+    pub(crate) sampled_retained_bytes: u128,
+    pub(crate) sampled_retained_peak_bytes: u128,
+    pub(crate) reservation_bound_peak_bytes: u128,
+    pub(crate) lifetime_coverage_complete: bool,
 }
+
+#[cfg(test)]
+#[path = "memory_tests.rs"]
+mod allocation_tests;
+
+#[cfg(test)]
+mod tests;

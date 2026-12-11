@@ -26,21 +26,70 @@ struct NodeSegment {
     remap: Box<[NodeId]>,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct NodeAllocationReceipt {
+    pub(super) attempts: u128,
+    pub(super) bytes: u128,
+    pub(super) initialized_words: u128,
+    /// Extra capacity while constructing headers and segments, including a
+    /// logical old/new header overlap. Partial segments are included on error.
+    pub(super) peak_extra_bytes: u128,
+    current_extra_bytes: u128,
+}
+
+impl NodeAllocationReceipt {
+    fn record_vec_growth_attempt<T>(&mut self, required_capacity: usize, additional: usize) {
+        let Some(capacity_bytes) = (required_capacity as u128).checked_mul(size_of::<T>() as u128)
+        else {
+            return;
+        };
+        if size_of::<T>() == 0 || additional == 0 || capacity_bytes > isize::MAX as u128 {
+            return;
+        }
+        let Some(bytes) = (additional as u128).checked_mul(size_of::<T>() as u128) else {
+            return;
+        };
+        self.attempts = self.attempts.saturating_add(1);
+        self.bytes = self.bytes.saturating_add(bytes);
+    }
+
+    fn record_vec_attempt<T>(&mut self, elements: usize) {
+        let Some(bytes) = elements
+            .checked_mul(size_of::<T>())
+            .filter(|bytes| *bytes <= usize::try_from(isize::MAX).unwrap_or(0))
+        else {
+            return;
+        };
+        if size_of::<T>() == 0 || elements == 0 {
+            return;
+        }
+        self.attempts = self.attempts.saturating_add(1);
+        self.bytes = self.bytes.saturating_add(bytes as u128);
+    }
+
+    fn record_initialized<T>(&mut self, elements: usize) {
+        let bytes = (elements as u128).saturating_mul(size_of::<T>() as u128);
+        self.initialized_words = self
+            .initialized_words
+            .saturating_add(bytes.div_ceil(size_of::<u64>() as u128));
+    }
+}
+
 impl NodeSegment {
-    fn try_new() -> Result<Self, TryReserveError> {
+    fn try_new(receipt: &mut NodeAllocationReceipt) -> Result<Self, TryReserveError> {
         Ok(Self {
-            levels: zeroed_boxed_slice()?,
-            population_los: zeroed_boxed_slice()?,
-            population_his: zeroed_boxed_slice()?,
-            population_saturation: zeroed_boxed_slice()?,
-            nws: zeroed_boxed_slice()?,
-            nes: zeroed_boxed_slice()?,
-            sws: zeroed_boxed_slice()?,
-            ses: zeroed_boxed_slice()?,
-            fingerprints: zeroed_boxed_slice()?,
-            identity_refs: zeroed_boxed_slice()?,
-            mark_words: zeroed_boxed_len(NODE_SEGMENT_LEN / 64, 0)?,
-            remap: zeroed_boxed_len(NODE_SEGMENT_LEN, NodeId::MAX)?,
+            levels: zeroed_boxed_slice(receipt)?,
+            population_los: zeroed_boxed_slice(receipt)?,
+            population_his: zeroed_boxed_slice(receipt)?,
+            population_saturation: zeroed_boxed_slice(receipt)?,
+            nws: zeroed_boxed_slice(receipt)?,
+            nes: zeroed_boxed_slice(receipt)?,
+            sws: zeroed_boxed_slice(receipt)?,
+            ses: zeroed_boxed_slice(receipt)?,
+            fingerprints: zeroed_boxed_slice(receipt)?,
+            identity_refs: zeroed_boxed_slice(receipt)?,
+            mark_words: zeroed_boxed_len(NODE_SEGMENT_LEN / 64, 0, receipt)?,
+            remap: zeroed_boxed_len(NODE_SEGMENT_LEN, NodeId::MAX, receipt)?,
         })
     }
 
@@ -55,15 +104,31 @@ impl NodeSegment {
     }
 }
 
-fn zeroed_boxed_slice<T: Copy + Default>() -> Result<Box<[T]>, TryReserveError> {
-    zeroed_boxed_len(NODE_SEGMENT_LEN, T::default())
+fn zeroed_boxed_slice<T: Copy + Default>(
+    receipt: &mut NodeAllocationReceipt,
+) -> Result<Box<[T]>, TryReserveError> {
+    zeroed_boxed_len(NODE_SEGMENT_LEN, T::default(), receipt)
 }
 
-fn zeroed_boxed_len<T: Copy>(len: usize, value: T) -> Result<Box<[T]>, TryReserveError> {
+fn zeroed_boxed_len<T: Copy>(
+    len: usize,
+    value: T,
+    receipt: &mut NodeAllocationReceipt,
+) -> Result<Box<[T]>, TryReserveError> {
     let mut values = Vec::new();
+    receipt.record_vec_attempt::<T>(len);
     values.try_reserve_exact(len)?;
+    let capacity_bytes = (values.capacity() as u128).saturating_mul(size_of::<T>() as u128);
+    let boxed_bytes = (len as u128).saturating_mul(size_of::<T>() as u128);
+    receipt.current_extra_bytes = receipt.current_extra_bytes.saturating_add(capacity_bytes);
+    receipt.peak_extra_bytes = receipt.peak_extra_bytes.max(receipt.current_extra_bytes);
     values.resize(len, value);
-    Ok(values.into_boxed_slice())
+    receipt.record_initialized::<T>(len);
+    let values = values.into_boxed_slice();
+    receipt.current_extra_bytes = receipt
+        .current_extra_bytes
+        .saturating_sub(capacity_bytes.saturating_sub(boxed_bytes));
+    Ok(values)
 }
 
 #[derive(Debug, Default)]
@@ -107,17 +172,41 @@ impl NodeColumns {
             + self.segments.capacity() * size_of::<NodeSegment>()
     }
 
-    pub(super) fn try_reserve_nodes(&mut self, additional: usize) -> Result<(), TryReserveError> {
+    pub(super) fn try_reserve_nodes_with_receipt(
+        &mut self,
+        additional: usize,
+    ) -> (Result<(), TryReserveError>, NodeAllocationReceipt) {
+        let mut receipt = NodeAllocationReceipt::default();
         let required = self.len.saturating_add(additional);
         if required <= self.capacity() {
-            return Ok(());
+            return (Ok(()), receipt);
         }
         let missing_segments = (required - self.capacity()).div_ceil(NODE_SEGMENT_LEN);
-        self.segments.try_reserve_exact(missing_segments)?;
-        for _ in 0..missing_segments {
-            self.segments.push(NodeSegment::try_new()?);
+        if self.segments.len().saturating_add(missing_segments) > self.segments.capacity() {
+            receipt.record_vec_growth_attempt::<NodeSegment>(
+                self.segments.len().saturating_add(missing_segments),
+                missing_segments,
+            );
         }
-        Ok(())
+        let old_header_bytes =
+            (self.segments.capacity() as u128).saturating_mul(size_of::<NodeSegment>() as u128);
+        if let Err(error) = self.segments.try_reserve_exact(missing_segments) {
+            return (Err(error), receipt);
+        }
+        let new_header_bytes =
+            (self.segments.capacity() as u128).saturating_mul(size_of::<NodeSegment>() as u128);
+        if new_header_bytes != old_header_bytes {
+            receipt.peak_extra_bytes = new_header_bytes;
+            receipt.current_extra_bytes = new_header_bytes.saturating_sub(old_header_bytes);
+        }
+        for _ in 0..missing_segments {
+            let segment = match NodeSegment::try_new(&mut receipt) {
+                Ok(segment) => segment,
+                Err(error) => return (Err(error), receipt),
+            };
+            self.segments.push(segment);
+        }
+        (Ok(()), receipt)
     }
 
     pub(super) fn push(
@@ -261,14 +350,27 @@ impl NodeColumns {
         self.len = len;
     }
 
-    pub(super) fn release_tail_segments(&mut self) {
-        self.segments.truncate(self.len.div_ceil(NODE_SEGMENT_LEN));
+    pub(super) fn release_tail_segments_slice(&mut self, budget: &mut usize) -> bool {
+        let keep = self.len.div_ceil(NODE_SEGMENT_LEN);
+        while self.segments.len() > keep && *budget > 0 {
+            self.segments.pop();
+            *budget -= 1;
+        }
+        self.segments.len() == keep
     }
 
-    pub(super) fn clear_marks(&mut self) {
-        for segment in &mut self.segments {
-            segment.mark_words.fill(0);
+    /// Clear mark words from `cursor`, charging one unit per word.
+    pub(super) fn clear_marks_slice(&mut self, cursor: &mut usize, budget: &mut usize) -> bool {
+        let words_per_segment = NODE_SEGMENT_LEN / 64;
+        let total = self.segments.len() * words_per_segment;
+        while *cursor < total && *budget > 0 {
+            let segment = *cursor / words_per_segment;
+            let word = *cursor % words_per_segment;
+            self.segments[segment].mark_words[word] = 0;
+            *cursor += 1;
+            *budget -= 1;
         }
+        *cursor == total
     }
 
     pub(super) fn mark(&mut self, node: NodeId) {
@@ -290,23 +392,35 @@ impl NodeColumns {
         (segment.mark_words[row / 64] & (1_u64 << (row % 64))) != 0
     }
 
-    pub(super) fn marked_count(&self) -> usize {
-        self.segments
-            .iter()
-            .map(|segment| {
-                segment
-                    .mark_words
-                    .iter()
-                    .map(|word| word.count_ones() as usize)
-                    .sum::<usize>()
-            })
-            .sum()
+    pub(super) fn count_marks_slice(
+        &self,
+        cursor: &mut usize,
+        count: &mut usize,
+        budget: &mut usize,
+    ) -> bool {
+        let words_per_segment = NODE_SEGMENT_LEN / 64;
+        let total = self.segments.len() * words_per_segment;
+        while *cursor < total && *budget > 0 {
+            let segment = *cursor / words_per_segment;
+            let word = *cursor % words_per_segment;
+            *count += self.segments[segment].mark_words[word].count_ones() as usize;
+            *cursor += 1;
+            *budget -= 1;
+        }
+        *cursor == total
     }
 
-    pub(super) fn clear_remap(&mut self) {
-        for segment in &mut self.segments {
-            segment.remap.fill(NodeId::MAX);
+    pub(super) fn clear_remap_slice(&mut self, cursor: &mut usize, budget: &mut usize) -> bool {
+        let total = self.capacity();
+        while *cursor < total && *budget > 0 {
+            let segment = *cursor >> NODE_SEGMENT_SHIFT;
+            let row = *cursor & NODE_SEGMENT_MASK;
+            let count = (NODE_SEGMENT_LEN - row).min(*budget);
+            self.segments[segment].remap[row..row + count].fill(NodeId::MAX);
+            *cursor += count;
+            *budget -= count;
         }
+        *cursor == total
     }
 
     pub(super) fn set_remap(&mut self, old_index: usize, new_node: NodeId) {
@@ -349,9 +463,24 @@ fn node_id(index: usize) -> NodeId {
 mod tests {
     use super::*;
 
+    #[test]
+    fn partial_segment_receipt_survives_a_later_allocation_failure() {
+        let mut receipt = NodeAllocationReceipt::default();
+        let first = zeroed_boxed_len(16, 0_u64, &mut receipt)
+            .or_invariant("first test column should allocate");
+        let second = zeroed_boxed_len(8, 0_u32, &mut receipt)
+            .or_invariant("second test column should allocate");
+        let expected = (first.len() * size_of::<u64>() + second.len() * size_of::<u32>()) as u128;
+        assert_eq!(receipt.current_extra_bytes, expected);
+        assert!(zeroed_boxed_len(usize::MAX, 0_u64, &mut receipt).is_err());
+        drop((first, second));
+        assert!(receipt.peak_extra_bytes >= expected);
+    }
+
     fn push_leaf(columns: &mut NodeColumns, alive: bool) {
         columns
-            .try_reserve_nodes(1)
+            .try_reserve_nodes_with_receipt(1)
+            .0
             .or_invariant("test segment allocation failed");
         let id = node_id(columns.len());
         columns.push(
@@ -387,11 +516,70 @@ mod tests {
         let bytes_before = columns.allocated_bytes();
 
         columns.set_len_after_compaction(2);
-        columns.release_tail_segments();
+        let mut budget = usize::MAX;
+        assert!(columns.release_tail_segments_slice(&mut budget));
 
         assert_eq!(columns.segment_count(), 1);
         assert!(columns.allocated_bytes() < bytes_before);
         push_leaf(&mut columns, true);
         assert_eq!(columns.population(node_id(2)), 1);
+    }
+
+    #[test]
+    fn reclamation_cursors_honor_small_budgets() {
+        let mut columns = NodeColumns::default();
+        for _ in 0..=NODE_SEGMENT_LEN {
+            push_leaf(&mut columns, false);
+        }
+        columns.mark(node_id(0));
+        columns.mark(node_id(NODE_SEGMENT_LEN));
+        columns.set_remap(0, node_id(7));
+        columns.set_remap(NODE_SEGMENT_LEN, node_id(8));
+
+        let mut position = 0;
+        let mut count = 0;
+        loop {
+            let before = position;
+            let mut budget = 3;
+            let done = columns.count_marks_slice(&mut position, &mut count, &mut budget);
+            assert!(position - before <= 3);
+            if done {
+                break;
+            }
+        }
+        assert_eq!(count, 2);
+
+        position = 0;
+        loop {
+            let before = position;
+            let mut budget = 3;
+            let done = columns.clear_marks_slice(&mut position, &mut budget);
+            assert!(position - before <= 3);
+            if done {
+                break;
+            }
+        }
+        assert!(!columns.is_marked(0));
+        assert!(!columns.is_marked(NODE_SEGMENT_LEN));
+
+        position = 0;
+        loop {
+            let before = position;
+            let mut budget = 3;
+            let done = columns.clear_remap_slice(&mut position, &mut budget);
+            assert!(position - before <= 3);
+            if done {
+                break;
+            }
+        }
+        assert_eq!(columns.remap(node_id(0)), None);
+        assert_eq!(columns.remap(node_id(NODE_SEGMENT_LEN)), None);
+
+        columns.set_len_after_compaction(1);
+        let mut budget = 0;
+        assert!(!columns.release_tail_segments_slice(&mut budget));
+        budget = 1;
+        assert!(columns.release_tail_segments_slice(&mut budget));
+        assert_eq!(columns.segment_count(), 1);
     }
 }

@@ -1,4 +1,7 @@
 use super::*;
+use crate::hashlife::cache_lifecycle::clear_reclamation_table;
+use crate::hashlife::gc::GC_SLICE_UNITS;
+use crate::hashlife::work::WorkPhase;
 
 impl HashLifeEngine {
     pub(in crate::hashlife) fn canonical_parent_key(
@@ -129,32 +132,110 @@ impl HashLifeEngine {
         id
     }
 
-    pub(in crate::hashlife) fn rebuild_canonical_shapes(&mut self) {
+    pub(in crate::hashlife) fn rebuild_canonical_shapes_sliced(&mut self) {
         self.prepare_future_for_shape_rebuild();
-        self.canonical_caches.shape_epoch = self
+        let next_epoch = self
             .canonical_caches
             .shape_epoch
             .checked_add(1)
             .or_invariant("canonical shape registry epoch overflow");
-        self.canonical_caches.shape_intern.clear();
+        let slices = clear_reclamation_table(&mut self.canonical_caches.shape_intern);
+        self.stats.gc.record_cache_slices(slices);
         self.canonical_caches.shapes.clear();
-        self.canonical_caches.symmetry_refs.clear();
-        let dead_shape = self.intern_canonical_shape(CanonicalStructKey::leaf(false));
-        let live_shape = self.intern_canonical_shape(CanonicalStructKey::leaf(true));
+        let slices = clear_reclamation_table(&mut self.canonical_caches.symmetry_refs);
+        self.stats.gc.record_cache_slices(slices);
+        let mut budget = GC_SLICE_UNITS;
+        let mut started = std::time::Instant::now();
+        let dead_shape =
+            self.rebuild_shape(CanonicalStructKey::leaf(false), &mut budget, &mut started);
+        let live_shape =
+            self.rebuild_shape(CanonicalStructKey::leaf(true), &mut budget, &mut started);
         debug_assert_eq!(
             (dead_shape, live_shape),
             (CanonicalShapeId::DEAD, CanonicalShapeId::LIVE)
         );
         for index in 0..self.node_columns.len() {
+            if budget < 32 {
+                self.record_gc_engine_slice(GC_SLICE_UNITS, budget);
+                self.stats.gc.record_slice_elapsed(started);
+                std::thread::yield_now();
+                budget = GC_SLICE_UNITS;
+                started = std::time::Instant::now();
+            }
+            budget -= 32;
             let node =
                 NodeId::try_from(index).or_invariant("HashLife node arena exceeded u32 capacity");
-            let identity_ref = self.build_node_identity_ref(
-                self.node_columns.level(node),
-                self.node_columns.quadrants(node),
-                self.node_columns.population(node),
-            );
+            let level = self.node_columns.level(node);
+            let identity_ref = if level == 0 {
+                if self.node_columns.population(node) == 0 {
+                    dead_shape
+                } else {
+                    live_shape
+                }
+            } else {
+                let children = self
+                    .node_columns
+                    .quadrants(node)
+                    .map(|child| self.node_columns.identity_ref(child));
+                self.rebuild_shape(
+                    self.canonical_parent_key(level, children),
+                    &mut budget,
+                    &mut started,
+                )
+            };
             self.node_columns.set_identity_ref(node, identity_ref);
         }
+        self.record_gc_engine_slice(GC_SLICE_UNITS, budget);
+        self.stats.gc.record_slice_elapsed(started);
+        self.canonical_caches.shape_epoch = next_epoch;
+    }
+
+    fn rebuild_shape(
+        &mut self,
+        key: CanonicalStructKey,
+        budget: &mut usize,
+        started: &mut std::time::Instant,
+    ) -> CanonicalNodeRef {
+        let candidate = CanonicalNodeRef::try_from(self.canonical_caches.shapes.len())
+            .or_invariant("prevalidated canonical reference capacity");
+        let mut insertion = self
+            .canonical_caches
+            .shape_intern
+            .begin_insert_slice(key, key.fingerprint(), candidate)
+            .or_invariant("prevalidated shape table has storage");
+        let existing = loop {
+            if let Some(existing) = self
+                .canonical_caches
+                .shape_intern
+                .insert_slice(&mut insertion, budget)
+                .or_invariant("prevalidated shape table has capacity")
+            {
+                break existing;
+            }
+            self.record_gc_engine_slice(GC_SLICE_UNITS, *budget);
+            self.stats.gc.record_slice_elapsed(*started);
+            std::thread::yield_now();
+            *budget = GC_SLICE_UNITS;
+            *started = std::time::Instant::now();
+        };
+        self.future_state
+            .admission
+            .record_probe_receipt(WorkPhase::Reclamation, insertion.take_receipt());
+        if let Some(existing) = existing {
+            return existing;
+        }
+        assert!(
+            self.canonical_caches.shapes.len() < self.canonical_caches.shapes.capacity()
+                && self.canonical_caches.shapes.len() < self.id_capacity.canonical_count,
+            "prevalidated shape metadata capacity changed during rebuilding"
+        );
+        let prefix = self.canonical_key_prefix(key);
+        self.canonical_caches.shapes.push(CanonicalShapeMeta {
+            key,
+            prefix,
+            stabilizer: if key.level == 0 { u8::MAX } else { 1 },
+        });
+        candidate
     }
 
     pub(in crate::hashlife) fn build_node_identity_ref(
@@ -225,7 +306,7 @@ mod tests {
             .or_invariant("old orientation orbit must resolve");
         let epoch = engine.canonical_caches.shape_epoch;
 
-        engine.rebuild_canonical_shapes();
+        engine.rebuild_canonical_shapes_sliced();
         assert_eq!(engine.canonical_caches.shape_epoch, epoch + 1);
         assert_eq!(engine.canonical_caches.symmetry_refs.len(), 0);
         assert_eq!(
@@ -370,7 +451,7 @@ mod tests {
         engine
             .canonical_caches
             .shape_intern
-            .retain_for_gc(|key, _| key != removed_key);
+            .retain_for_gc_observed(|key, _| key != removed_key);
         assert!(
             engine
                 .canonical_caches

@@ -1,5 +1,6 @@
 use super::*;
 use crate::RequiredExt;
+use crate::hashlife::cache_lifecycle::CacheStorageLifecycle;
 
 #[derive(Clone, Copy)]
 struct TransformFrame {
@@ -28,15 +29,29 @@ impl HashLifeEngine {
     }
 
     pub(in crate::hashlife) fn clear_packed_transform_state(&mut self) {
+        self.clear_packed_transform_tables(CacheStorageLifecycle::RetainCapacity);
+    }
+
+    pub(in crate::hashlife) fn clear_packed_transform_state_sliced(&mut self) {
+        let report = self.clear_packed_transform_tables(CacheStorageLifecycle::Reclaim);
+        self.stats.gc.record_cache_slices(report);
+    }
+
+    fn clear_packed_transform_tables(
+        &mut self,
+        lifecycle: CacheStorageLifecycle,
+    ) -> crate::probe_table::SliceReport {
+        let mut report = crate::probe_table::SliceReport::default();
         #[cfg(test)]
         {
-            self.transform_state.cache.clear();
+            report.merge(lifecycle.apply(&mut self.transform_state.cache));
         }
-        self.transform_state.canonical_cache.reset();
-        self.transform_state.intern.reset();
+        report.merge(lifecycle.apply(&mut self.transform_state.canonical_cache));
+        report.merge(lifecycle.apply(&mut self.transform_state.intern));
         self.transform_state.nodes.clear();
         self.transform_state.materialized.clear();
         self.transform_state.packed_roots.clear();
+        report
     }
 
     pub(in crate::hashlife) fn reset_packed_transform_state(&mut self) {
@@ -437,6 +452,13 @@ impl HashLifeEngine {
     ) -> CanonicalJumpProbe {
         let symmetry_admitted = self.record_symmetry_gate_decision(key.0);
         let (node, _packed_fingerprint, used_cached_fingerprint) = if symmetry_admitted {
+            #[cfg(any(test, feature = "experimental-future"))]
+            let canonical = if self.future_state.experimental.direct_canonical_probe {
+                self.canonicalize_jump_node_without_packed_fingerprint(key.0)
+            } else {
+                self.canonicalize_packed_node(key.0)
+            };
+            #[cfg(not(any(test, feature = "experimental-future")))]
             let canonical = self.canonicalize_packed_node(key.0);
             (
                 canonical.node,

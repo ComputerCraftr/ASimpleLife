@@ -89,10 +89,8 @@ pub(super) fn base_transition(
 ) -> ([u8; SIMD_BATCH_LANES], KernelAccounting) {
     // SAFETY: Advanced SIMD is mandatory for supported AArch64 targets.
     let result = unsafe { base_transition_kernel(neighborhoods, active_lanes) };
-    (
-        result,
-        KernelAccounting::neon(KernelOperation::BaseTransition, active_lanes),
-    )
+    let accounting = KernelAccounting::neon(KernelOperation::BaseTransition, active_lanes);
+    (result, accounting)
 }
 
 #[cfg(target_arch = "aarch64")]
@@ -430,4 +428,56 @@ unsafe fn output_nonzero_masks(
         result[output] = mask & active_mask;
     }
     result
+}
+
+#[cfg(all(target_arch = "aarch64", any(test, feature = "experimental-future")))]
+pub(super) fn future_h1(tiles: &[u64; 8], active: usize) -> [super::H1Signature; 8] {
+    // SAFETY: the caller checks the CPU feature (NEON is mandatory on AArch64).
+    unsafe { future_h1_kernel(tiles, active) }
+}
+
+#[cfg(all(target_arch = "aarch64", any(test, feature = "experimental-future")))]
+#[target_feature(enable = "neon")]
+unsafe fn h1_andnot(a: uint64x2_t, b: uint64x2_t) -> uint64x2_t {
+    vbicq_u64(b, a)
+}
+
+#[cfg(all(target_arch = "aarch64", any(test, feature = "experimental-future")))]
+#[target_feature(enable = "neon")]
+unsafe fn future_h1_kernel(tiles: &[u64; 8], active: usize) -> [super::H1Signature; 8] {
+    let mut output = [super::H1Signature::default(); 8];
+    for offset in (0..active).step_by(2) {
+        // SAFETY: fixed batch capacity leaves room for every full vector load.
+        let x = unsafe { vld1q_u64(tiles[offset..].as_ptr()) };
+        // SAFETY: the function is only called on AArch64 with NEON available.
+        let vectors = unsafe {
+            h1_vectors!(
+                x,
+                vdupq_n_u64(0),
+                vdupq_n_u64(0xff81_8181_8181_81ffu64),
+                vdupq_n_u64(0xfefe_fefe_fefe_fefeu64),
+                vdupq_n_u64(0x7f7f_7f7f_7f7f_7f7fu64),
+                vandq_u64,
+                vorrq_u64,
+                veorq_u64,
+                h1_andnot,
+                vshlq_n_u64,
+                vshrq_n_u64
+            )
+        };
+        for (field, value) in vectors.into_iter().enumerate() {
+            let mut words = [0_u64; 2];
+            // SAFETY: words has exactly one vector's capacity.
+            unsafe { vst1q_u64(words.as_mut_ptr(), value) };
+            for lane in 0..2.min(active - offset) {
+                let out = &mut output[offset + lane];
+                match field {
+                    0 => out.outer = words[lane],
+                    1..=3 => out.counts[field - 1] = words[lane],
+                    _ => out.interior = words[lane],
+                }
+            }
+        }
+    }
+    output
 }

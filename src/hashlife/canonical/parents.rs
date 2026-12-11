@@ -63,6 +63,10 @@ impl HashLifeEngine {
         packed: PackedNodeKey,
         base_symmetry: Symmetry,
     ) -> Option<([CanonicalStructKey; 8], u8)> {
+        #[cfg(any(test, feature = "experimental-future"))]
+        if self.future_state.experimental.exhaustive_orientations {
+            return self.exhaustive_d4_candidates(packed, base_symmetry);
+        }
         let shapes = packed
             .children
             .map(|child| self.node_columns.identity_ref(child));
@@ -165,6 +169,37 @@ impl HashLifeEngine {
         self.stats.transform.d4_duplicate_candidates += Symmetry::ALL.len() - unique;
         self.stats.transform.d4_unique_candidates += unique;
         Some((classes.map(|lane| keys[lane]), representatives))
+    }
+
+    #[cfg(any(test, feature = "experimental-future"))]
+    fn exhaustive_d4_candidates(
+        &mut self,
+        packed: PackedNodeKey,
+        base_symmetry: Symmetry,
+    ) -> Option<([CanonicalStructKey; 8], u8)> {
+        let shapes = packed
+            .children
+            .map(|child| self.node_columns.identity_ref(child));
+        let mut candidates = [CanonicalStructKey::leaf(false); 8];
+        for (index, symmetry) in Symmetry::ALL.into_iter().enumerate() {
+            let effective = base_symmetry.then(symmetry);
+            let mut children = [CanonicalShapeId::DEAD; 4];
+            for (output, source) in effective.quadrant_perm().into_iter().enumerate() {
+                children[output] = self
+                    .resolve_shape_orientations(shapes[source], 1 << (effective as u8))?
+                    .reference(effective);
+            }
+            candidates[index] = self.canonical_parent_key(packed.level, children);
+        }
+        let unique = candidates
+            .iter()
+            .enumerate()
+            .filter(|(index, candidate)| !candidates[..*index].contains(candidate))
+            .count();
+        self.stats.transform.d4_candidate_requests += 8;
+        self.stats.transform.d4_unique_candidates += unique;
+        self.stats.transform.d4_duplicate_candidates += 8 - unique;
+        Some((candidates, u8::MAX))
     }
 
     fn exact_candidate_mask(

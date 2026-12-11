@@ -11,14 +11,41 @@
 //! The result table is queried only by jump operations. `step_exp == 0` means
 //! one generation in HashLife, never a zero-time identity query. Structural
 //! and D4 caches are always probed first. A cached result remains in the
-//! canonical input frame; `PackedSymmetryKey::symmetry` and the caller's
-//! inverse input symmetry restore the original orientation. Its packed level
+//! behavioral canonical input frame, independently of structural D4;
+//! composed packed-result metadata restores the caller's frame. Its packed level
 //! records the normal one-level centered crop explicitly.
 
+use super::cache_lifecycle::clear_reclamation_table;
 use super::*;
 
+mod admission;
+#[cfg(test)]
+mod decision;
+#[cfg(test)]
+mod measurement_output;
+mod orientation;
+#[cfg(any(test, feature = "experimental-future"))]
+mod packed_h2;
+#[cfg(any(test, feature = "experimental-future"))]
+#[cfg_attr(
+    not(test),
+    allow(
+        dead_code,
+        reason = "Offline evidence validation shares the experimental measurement vocabulary."
+    )
+)]
+pub(in crate::hashlife) mod promotion;
+#[cfg(test)]
+mod runner;
+#[cfg(any(test, feature = "experimental-future"))]
+pub(crate) mod runtime;
+use admission::{Admission, AnalysisTicket};
+use orientation::{FutureOrbit, FutureOrientation, FutureRecord};
+
 const FUTURE_PROOF_MAX_VISITS: usize = 4_096;
-const FUTURE_OPTIONAL_MAX_BYTES: usize = 32 * 1024 * 1024;
+const FUTURE_OPTIONAL_MAX_BYTES: usize = 24 * 1024 * 1024;
+const FUTURE_RETAINED_SOFT_BYTES: usize = 18 * 1024 * 1024;
+const FUTURE_TRANSIENT_MAX_BYTES: usize = 8 * 1024 * 1024;
 const FUTURE_MISS_SAMPLE: usize = 32;
 const FUTURE_MISS_COOLDOWN: usize = 512;
 const FUTURE_HASH_DOMAIN: u64 = 0x4655_5455_5245_434C;
@@ -49,11 +76,6 @@ impl FutureRule {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum FutureKey {
-    Exact {
-        level: u32,
-        rule: FutureRule,
-        shape: CanonicalShapeId,
-    },
     Exact8x8 {
         rule: FutureRule,
         current_border: u64,
@@ -69,10 +91,6 @@ enum FutureKey {
 impl ProbeKey for FutureKey {
     fn fingerprint(&self) -> u64 {
         match *self {
-            Self::Exact { level, rule, shape } => hash_words(
-                FUTURE_HASH_DOMAIN,
-                [0, u64::from(level), rule.code(), u64::from(shape)],
-            ),
             Self::Exact8x8 {
                 rule,
                 current_border,
@@ -106,7 +124,6 @@ struct FutureResultKey {
     class: FutureClass,
     jump: PositiveJump,
     source_level: u32,
-    symmetry_admitted: bool,
 }
 
 impl ProbeKey for FutureResultKey {
@@ -117,7 +134,6 @@ impl ProbeKey for FutureResultKey {
                 u64::from(self.class.0),
                 u64::from(self.jump.step_exp),
                 u64::from(self.source_level),
-                u64::from(self.symmetry_admitted),
             ],
         )
     }
@@ -141,6 +157,7 @@ struct FutureJumpResult {
     entry: PackedSymmetryKey,
     result_level: u32,
     registry_epoch: u64,
+    estimated_scheduler_work: usize,
 }
 
 #[derive(Debug)]
@@ -149,10 +166,15 @@ pub(super) struct FutureState {
     shape_epoch: u64,
     class_intern: ProbeTable<FutureKey, FutureClass>,
     class_count: usize,
-    shape_classes: ProbeTable<CanonicalShapeId, FutureClass>,
     results: ProbeTable<FutureResultKey, FutureJumpResult>,
     analyzed_misses: usize,
     analysis_cooldown: usize,
+    records: Vec<FutureRecord>,
+    orientations: ProbeTable<CanonicalShapeId, FutureOrbit>,
+    pub(in crate::hashlife) admission: Admission,
+    tickets: [Option<AnalysisTicket>; 256],
+    #[cfg(any(test, feature = "experimental-future"))]
+    pub(in crate::hashlife) experimental: runtime::ExperimentalState,
 }
 
 impl FutureState {
@@ -162,17 +184,37 @@ impl FutureState {
             shape_epoch,
             class_intern: ProbeTable::new(ProbeMode::AppendOnly),
             class_count: 0,
-            shape_classes: ProbeTable::new(ProbeMode::RebuildOnGc),
             results: ProbeTable::new(ProbeMode::RebuildOnGc),
             analyzed_misses: 0,
             analysis_cooldown: 0,
+            records: Vec::new(),
+            orientations: ProbeTable::new(ProbeMode::RebuildOnGc),
+            admission: Admission::default(),
+            tickets: [None; 256],
+            #[cfg(any(test, feature = "experimental-future"))]
+            experimental: runtime::ExperimentalState::default(),
         }
     }
 
     pub(super) fn allocated_bytes(&self) -> usize {
         self.class_intern.allocated_bytes()
-            + self.shape_classes.allocated_bytes()
             + self.results.allocated_bytes()
+            + self.orientations.allocated_bytes()
+            + self.records.capacity() * std::mem::size_of::<FutureRecord>()
+            + self.admission.allocated_bytes()
+            + std::mem::size_of_val(&self.tickets)
+            + self.experimental_bytes()
+    }
+
+    fn experimental_bytes(&self) -> usize {
+        #[cfg(any(test, feature = "experimental-future"))]
+        {
+            self.experimental.allocated_bytes()
+        }
+        #[cfg(not(any(test, feature = "experimental-future")))]
+        {
+            0
+        }
     }
 
     pub(super) fn result_len(&self) -> usize {
@@ -180,29 +222,19 @@ impl FutureState {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug)]
 struct FutureProofBudget {
     visits: usize,
     exhausted: bool,
+    limit: usize,
 }
 
-#[derive(Clone, Copy, Debug)]
-struct FutureProofFrame {
-    shape: CanonicalShapeId,
-    key: CanonicalStructKey,
-    children: [FutureClass; 4],
-    next_child: usize,
-    entered: bool,
-}
-
-impl FutureProofFrame {
-    fn new(shape: CanonicalShapeId) -> Self {
+impl Default for FutureProofBudget {
+    fn default() -> Self {
         Self {
-            shape,
-            key: CanonicalStructKey::leaf(false),
-            children: [FutureClass(0); 4],
-            next_child: 0,
-            entered: false,
+            visits: 0,
+            exhausted: false,
+            limit: FUTURE_PROOF_MAX_VISITS,
         }
     }
 }
@@ -213,7 +245,7 @@ impl FutureProofBudget {
             self.exhausted = true;
             return false;
         };
-        if total > FUTURE_PROOF_MAX_VISITS {
+        if total > self.limit {
             self.exhausted = true;
             return false;
         }
@@ -238,19 +270,28 @@ impl HashLifeEngine {
             .checked_add(1)
             .or_invariant("FutureClass registry epoch overflow");
         self.future_state.shape_epoch = shape_epoch;
+        #[cfg(any(test, feature = "experimental-future"))]
+        self.future_state.experimental.invalidate();
         self.stats.future.registry_resets += 1;
+        self.stats.future.economics.useful_entries_lost += self.future_state.results.len();
+        self.future_state.tickets.fill(None);
         self.future_state.analyzed_misses = 0;
         self.future_state.analysis_cooldown = 0;
         if release_storage {
             self.future_state.class_intern.release_storage();
             self.future_state.class_count = 0;
-            self.future_state.shape_classes.release_storage();
             self.future_state.results.release_storage();
+            self.future_state.orientations.release_storage();
+            self.future_state.records = Vec::new();
         } else {
-            self.future_state.class_intern.clear();
+            let slices = clear_reclamation_table(&mut self.future_state.class_intern);
+            self.stats.gc.record_cache_slices(slices);
             self.future_state.class_count = 0;
-            self.future_state.shape_classes.reset();
-            self.future_state.results.reset();
+            let slices = clear_reclamation_table(&mut self.future_state.results);
+            self.stats.gc.record_cache_slices(slices);
+            let slices = clear_reclamation_table(&mut self.future_state.orientations);
+            self.stats.gc.record_cache_slices(slices);
+            self.future_state.records.clear();
         }
     }
 
@@ -271,17 +312,36 @@ impl HashLifeEngine {
 
     pub(super) fn clear_future_results(&mut self) {
         self.future_state.results.reset();
+        #[cfg(any(test, feature = "experimental-future"))]
+        self.future_state.experimental.clear_results();
+        self.clear_future_tickets();
+    }
+
+    pub(super) fn clear_future_tickets(&mut self) {
+        self.future_state.tickets.fill(None);
+        #[cfg(any(test, feature = "experimental-future"))]
+        self.future_state.experimental.clear_tickets();
     }
 
     pub(super) fn filter_future_results_to_live_nodes(&mut self) {
         let before = self.future_state.results.len();
         let columns = &self.node_columns;
         let epoch = self.future_state.registry_epoch;
-        self.future_state.results.retain(|_, result| {
+        let (_, receipt, slices) = self.future_state.results.retain_observed(|_, result| {
             result.registry_epoch == epoch
                 && super::gc::packed_node_is_live_for_cache(result.entry.packed, columns)
         });
+        self.future_state
+            .admission
+            .record_probe_receipt(super::work::WorkPhase::Reclamation, receipt);
+        self.stats.gc.record_cache_slices(slices);
         self.stats.future.weak_results_dropped += before - self.future_state.results.len();
+        #[cfg(any(test, feature = "experimental-future"))]
+        let slices = self.future_state.experimental.filter_results(|entry| {
+            super::gc::packed_node_is_live_for_cache(entry.packed, columns)
+        });
+        #[cfg(any(test, feature = "experimental-future"))]
+        self.stats.gc.record_cache_slices(slices);
     }
 
     fn future_optional_growth_permitted(&self, required_bytes: u128) -> bool {
@@ -316,14 +376,28 @@ impl HashLifeEngine {
         }
     }
 
-    fn intern_future_key(&mut self, key: FutureKey) -> Option<FutureClass> {
+    fn intern_future_key(
+        &mut self,
+        key: FutureKey,
+        budget: &mut FutureProofBudget,
+    ) -> Option<FutureClass> {
+        self.stats.future.class_lookups += 1;
         let fingerprint = key.fingerprint();
         if let Some(class) = self
             .future_state
             .class_intern
             .get_with_fingerprint(&key, fingerprint)
         {
+            self.stats.future.class_hits += 1;
             return Some(class);
+        }
+        self.stats.future.class_misses += 1;
+        let prefix_work = match key {
+            FutureKey::Exact8x8 { .. } => 84,
+            FutureKey::Parent { .. } => 4,
+        };
+        if !budget.visit_child_slots(prefix_work) {
+            return None;
         }
         let class = FutureClass::from_index(self.future_state.class_count)?;
         let next_class_count = self.future_state.class_count.checked_add(1)?;
@@ -332,9 +406,32 @@ impl HashLifeEngine {
             .class_intern
             .reservation_bytes_for_insert_with_fingerprint(&key, fingerprint)
             .ok()?;
-        if !self.future_optional_growth_permitted(table_bytes) {
+        let record_growth =
+            if self.future_state.records.len() == self.future_state.records.capacity() {
+                self.future_state.records.len().max(64)
+            } else {
+                0
+            };
+        let record_bytes = if record_growth != 0 {
+            // Vec replacement may coexist with the old allocation. The ledger
+            // already includes old capacity; reserve the full new allocation.
+            (self.future_state.records.len().checked_add(record_growth)? as u128)
+                .checked_mul(std::mem::size_of::<FutureRecord>() as u128)?
+        } else {
+            0
+        };
+        if self.future_state.allocated_bytes() >= FUTURE_RETAINED_SOFT_BYTES
+            || !self.future_optional_growth_permitted(table_bytes.checked_add(record_bytes)?)
+        {
             return None;
         }
+        if record_bytes != 0 {
+            self.future_state
+                .records
+                .try_reserve_exact(record_growth)
+                .ok()?;
+        }
+        let record = self.future_record(key)?;
         if self
             .future_state
             .class_intern
@@ -344,142 +441,9 @@ impl HashLifeEngine {
             return None;
         }
         self.future_state.class_count = next_class_count;
+        self.future_state.records.push(record);
         self.stats.future.classes_interned += 1;
         Some(class)
-    }
-
-    fn cache_future_shape_class(&mut self, shape: CanonicalShapeId, class: FutureClass) {
-        let fingerprint = shape.fingerprint();
-        let Ok(bytes) = self
-            .future_state
-            .shape_classes
-            .reservation_bytes_for_insert_with_fingerprint(&shape, fingerprint)
-        else {
-            return;
-        };
-        if !self.future_optional_growth_permitted(bytes) {
-            return;
-        }
-        let _ =
-            self.future_state
-                .shape_classes
-                .try_insert_with_fingerprint(shape, fingerprint, class);
-    }
-
-    fn future_class_for_shape(
-        &mut self,
-        shape: CanonicalShapeId,
-        budget: &mut FutureProofBudget,
-    ) -> Option<FutureClass> {
-        const MAX_PROOF_DEPTH: usize = 128;
-        let mut stack: [FutureProofFrame; MAX_PROOF_DEPTH] =
-            std::array::from_fn(|_| FutureProofFrame::new(CanonicalShapeId::DEAD));
-        stack[0] = FutureProofFrame::new(shape);
-        let mut stack_len = 1;
-        loop {
-            let frame_index = stack_len - 1;
-            if !stack[frame_index].entered {
-                let frame_shape = stack[frame_index].shape;
-                self.stats.future.class_lookups += 1;
-                if let Some(class) = self.future_state.shape_classes.get(&frame_shape) {
-                    self.stats.future.class_hits += 1;
-                    stack_len -= 1;
-                    if stack_len == 0 {
-                        return Some(class);
-                    }
-                    let parent = &mut stack[stack_len - 1];
-                    parent.children[parent.next_child] = class;
-                    parent.next_child += 1;
-                    continue;
-                }
-                self.stats.future.class_misses += 1;
-                let metadata = *self.canonical_caches.shapes.get(frame_shape.index())?;
-                stack[frame_index].key = metadata.key;
-                stack[frame_index].entered = true;
-                let terminal_key = match metadata.key.level {
-                    0..=2 => Some(FutureKey::Exact {
-                        level: metadata.key.level,
-                        rule: FutureRule::Conway,
-                        shape: frame_shape,
-                    }),
-                    3 => {
-                        let current = self.canonical_shape_bits_8x8(frame_shape, budget)?;
-                        let (current_border, next_interior) = exact_8x8_signature(current);
-                        Some(FutureKey::Exact8x8 {
-                            rule: FutureRule::Conway,
-                            current_border,
-                            next_interior,
-                        })
-                    }
-                    _ => None,
-                };
-                if let Some(key) = terminal_key {
-                    let class = self.intern_future_key(key)?;
-                    self.cache_future_shape_class(frame_shape, class);
-                    stack_len -= 1;
-                    if stack_len == 0 {
-                        return Some(class);
-                    }
-                    let parent = &mut stack[stack_len - 1];
-                    parent.children[parent.next_child] = class;
-                    parent.next_child += 1;
-                }
-                continue;
-            }
-
-            if stack[frame_index].next_child < 4 {
-                if !budget.visit_child_slots(1) {
-                    return None;
-                }
-                if stack_len == stack.len() {
-                    self.stats.future.proof_budget_bypasses += 1;
-                    return None;
-                }
-                let child = stack[frame_index].key.children[stack[frame_index].next_child];
-                stack[stack_len] = FutureProofFrame::new(child);
-                stack_len += 1;
-                continue;
-            }
-
-            let frame = stack[frame_index];
-            let class = self.intern_future_key(FutureKey::Parent {
-                level: frame.key.level,
-                rule: FutureRule::Conway,
-                children: frame.children,
-            })?;
-            self.cache_future_shape_class(frame.shape, class);
-            stack_len -= 1;
-            if stack_len == 0 {
-                return Some(class);
-            }
-            let parent = &mut stack[stack_len - 1];
-            parent.children[parent.next_child] = class;
-            parent.next_child += 1;
-        }
-    }
-
-    fn future_class_for_structural(
-        &mut self,
-        structural: CanonicalStructKey,
-    ) -> Option<FutureClass> {
-        if !self.future_shape_epoch_is_current() {
-            self.stats.future.proof_bypasses += 1;
-            return None;
-        }
-        let Some(shape) = self.canonical_caches.shape_intern.get(&structural) else {
-            self.stats.future.proof_bypasses += 1;
-            return None;
-        };
-        let mut budget = FutureProofBudget::default();
-        let class = self.future_class_for_shape(shape, &mut budget);
-        self.stats.future.proof_visits += budget.visits;
-        if budget.exhausted {
-            self.stats.future.proof_budget_bypasses += 1;
-        }
-        if class.is_none() {
-            self.stats.future.proof_bypasses += 1;
-        }
-        class
     }
 
     fn canonical_shape_bits_8x8(
@@ -514,10 +478,15 @@ impl HashLifeEngine {
         Some(bits)
     }
 
-    pub(in crate::hashlife) fn lookup_future_jump_result(
+    pub(in crate::hashlife) fn lookup_future_jump_result_with_admission(
         &mut self,
         key: CanonicalJumpKey,
+        admit: bool,
     ) -> Option<PackedSymmetryKey> {
+        #[cfg(any(test, feature = "experimental-future"))]
+        if self.future_state.experimental.structural_only() {
+            return None;
+        }
         self.stats.future.result_lookups += 1;
         if self.allocation_failed() {
             self.stats.future.result_bypasses += 1;
@@ -533,23 +502,23 @@ impl HashLifeEngine {
             self.stats.future.result_bypasses += 1;
             return None;
         };
-        if !self.future_analysis_admitted() {
-            return None;
-        }
-        if self.future_state.results.len() == 0 {
-            self.stats.future.result_misses += 1;
-            self.record_future_analysis_miss();
-            return None;
-        }
-        let Some(class) = self.future_class_for_structural(key.structural) else {
-            self.stats.future.result_bypasses += 1;
+        let sampling_before = self.stats.future.analysis_sampling_bypasses;
+        let orientation = if admit {
+            self.admitted_future_orientation(key)
+        } else {
+            self.resolved_future_orientation(key)
+        };
+        let Some(orientation) = orientation else {
+            if self.stats.future.analysis_sampling_bypasses == sampling_before {
+                self.stats.future.result_bypasses += 1;
+            }
             return None;
         };
+        self.retain_future_ticket(key, orientation);
         let result_key = FutureResultKey {
-            class,
+            class: orientation.class,
             jump,
             source_level: key.structural.level,
-            symmetry_admitted: key.symmetry_admitted,
         };
         let Some(result) = self.future_state.results.get(&result_key) else {
             self.stats.future.result_misses += 1;
@@ -563,8 +532,15 @@ impl HashLifeEngine {
             return None;
         }
         self.future_state.analyzed_misses = 0;
+        self.future_state.admission.productive(key);
         self.stats.future.result_hits += 1;
-        Some(result.entry)
+        self.mark_future_candidate_hit(key, result.estimated_scheduler_work);
+        // The packed entry stays unchanged: compose the two input frames into
+        // its interpretation rather than rotating any structural DAG here.
+        Some(PackedSymmetryKey {
+            packed: result.entry.packed,
+            symmetry: orientation.to_canonical.then(result.entry.symmetry),
+        })
     }
 
     pub(in crate::hashlife) fn publish_future_jump_entry(
@@ -572,7 +548,11 @@ impl HashLifeEngine {
         key: CanonicalJumpKey,
         entry: PackedSymmetryKey,
     ) {
-        if self.allocation_failed() {
+        #[cfg(any(test, feature = "experimental-future"))]
+        if self.future_state.experimental.structural_only() {
+            return;
+        }
+        if self.allocation_failed() || !self.future_shape_epoch_is_current() {
             self.stats.future.publication_bypasses += 1;
             return;
         }
@@ -587,28 +567,41 @@ impl HashLifeEngine {
             self.stats.future.publication_bypasses += 1;
             return;
         };
-        if self.future_state.analysis_cooldown != 0 {
-            self.stats.future.sampling_publication_bypasses += 1;
-            return;
-        }
         if entry.packed.level != result_level {
             self.stats.future.publication_bypasses += 1;
             return;
         }
-        let Some(class) = self.future_class_for_structural(key.structural) else {
+        let ticket = self.take_future_ticket(key);
+        if ticket.is_some() {
+            self.stats.future.economics.ticket_publications += 1;
+        }
+        let estimated_scheduler_work = ticket.map_or(0, |ticket| {
+            self.stats
+                .scheduler
+                .scheduler_tasks
+                .saturating_sub(ticket.scheduler_start)
+        });
+        let Some(orientation) = ticket
+            .map(|ticket| ticket.orientation)
+            .or_else(|| self.resolved_future_orientation(key))
+        else {
+            self.stats.future.economics.publication_without_analysis += 1;
             self.stats.future.publication_bypasses += 1;
             return;
         };
         let result_key = FutureResultKey {
-            class,
+            class: orientation.class,
             jump,
             source_level: key.structural.level,
-            symmetry_admitted: key.symmetry_admitted,
         };
         let value = FutureJumpResult {
-            entry,
+            entry: PackedSymmetryKey {
+                packed: entry.packed,
+                symmetry: orientation.from_canonical.then(entry.symmetry),
+            },
             result_level,
             registry_epoch: self.future_state.registry_epoch,
+            estimated_scheduler_work,
         };
         let fingerprint = result_key.fingerprint();
         let Ok(bytes) = self

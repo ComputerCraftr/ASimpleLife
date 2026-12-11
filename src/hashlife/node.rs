@@ -111,7 +111,7 @@ impl HashLifeEngine {
         results
     }
 
-    fn level2_to_4x4_mask(&self, node: NodeId) -> u16 {
+    pub(super) fn level2_to_4x4_mask(&self, node: NodeId) -> u16 {
         let [nw_node, ne_node, sw_node, se_node] = self.node_columns.quadrants(node);
         self.level1_to_4x4_mask(nw_node, 0, 0)
             | self.level1_to_4x4_mask(ne_node, 2, 0)
@@ -439,6 +439,9 @@ impl HashLifeEngine {
 
     pub(super) fn empty(&mut self, level: u32) -> NodeId {
         while self.empty_by_level.len() <= level as usize {
+            if !self.reserve_empty_level_slot() {
+                return self.dead_leaf;
+            }
             let child = *self.empty_by_level.last().or_invariant("required value");
             let node = self.join(child, child, child, child);
             if self.allocation_failed() {

@@ -2,7 +2,13 @@ use super::*;
 
 mod deps;
 mod discovery;
+#[cfg(test)]
+mod failure_tests;
 mod flush;
+pub(in crate::hashlife) mod packed_parent;
+
+// (ordered separator, packed H1)
+pub(in crate::hashlife) const DEFAULT_EXACT_JOINS: (bool, bool) = (false, false);
 
 pub(super) struct RecursiveSchedulerState<'a> {
     pub(super) discover: &'a mut Vec<DiscoveredJumpTask>,
@@ -42,6 +48,48 @@ impl HashLifeEngine {
 mod tests {
     use super::*;
     use crate::RequiredExt;
+
+    #[test]
+    fn dependent_lookup_records_observed_probe_work() {
+        let mut engine = HashLifeEngine::default();
+        let mut table =
+            ProbeTable::try_with_capacity(ProbeMode::Scratch, 8).or_invariant("table allocation");
+        let mut edges = Vec::new();
+        let key = CanonicalJumpKey {
+            structural: CanonicalStructKey::synthetic(2, [CanonicalShapeId::from_raw(0); 4]),
+            step_exp: 0,
+            symmetry_admitted: false,
+        };
+        let before = engine.future_state.admission.work_snapshot();
+        assert!(deps::push_dependent(
+            &mut engine,
+            &mut table,
+            &mut edges,
+            key,
+            0
+        ));
+        assert!(deps::push_dependent(
+            &mut engine,
+            &mut table,
+            &mut edges,
+            key,
+            1
+        ));
+        assert_eq!(edges[1].next, 0);
+        let after = engine.future_state.admission.work_snapshot();
+        let phase = crate::hashlife::future::promotion::WorkPhaseV1::OrdinaryExecution;
+        assert!(
+            after
+                .phase(phase)
+                .scalar_equivalent_total()
+                .or_invariant("work total fits")
+                > before
+                    .phase(phase)
+                    .scalar_equivalent_total()
+                    .or_invariant("work total fits")
+        );
+        assert!(!after.is_complete());
+    }
 
     #[test]
     fn transient_scheduler_vector_growth_fails_before_mutation() {

@@ -1,5 +1,5 @@
 use super::*;
-use crate::RequiredExt;
+use crate::hashlife::work::{PrimitiveWorkV1, WorkPhase};
 
 #[derive(Clone, Copy)]
 struct PackedCanonicalInputRecord {
@@ -15,10 +15,15 @@ impl HashLifeEngine {
         fingerprint: u64,
         entry: PackedSymmetryKey,
     ) {
+        if self.allocation_failed() {
+            return;
+        }
         if !self.record_active_jump_result(key, fingerprint, entry) {
             return;
         }
         self.publish_future_jump_entry(key, entry);
+        #[cfg(any(test, feature = "experimental-future"))]
+        self.publish_parametric_jump_entry(key, entry);
         self.publish_optional_cache(
             |engine| &engine.result_caches.jump,
             |engine| &mut engine.result_caches.jump,
@@ -36,6 +41,14 @@ impl HashLifeEngine {
         output_symmetry: Symmetry,
     ) -> PackedNodeKey {
         let combined = cached_result_symmetry.inverse().then(output_symmetry);
+        self.future_state.admission.record_phase_work(
+            WorkPhase::Adaptation,
+            PrimitiveWorkV1 {
+                logical_compare: 1,
+                word_load_64: 2,
+                ..PrimitiveWorkV1::default()
+            },
+        );
         if combined == Symmetry::Identity {
             packed
         } else {
@@ -44,7 +57,11 @@ impl HashLifeEngine {
                 symmetry: combined,
             };
             self.stats.result_cache.oriented_result_cache_lookups += 1;
-            if let Some(oriented_packed) = self.result_caches.oriented.get(&cache_key) {
+            let (cached, receipt) = self.result_caches.oriented.get_metered(&cache_key);
+            self.future_state
+                .admission
+                .record_probe_receipt(WorkPhase::Adaptation, receipt);
+            if let Some(oriented_packed) = cached {
                 self.stats.result_cache.oriented_result_cache_hits += 1;
                 oriented_packed
             } else {
@@ -277,23 +294,65 @@ impl HashLifeEngine {
     }
 
     pub(in crate::hashlife) fn cached_jump_result(&mut self, key: (NodeId, u32)) -> Option<NodeId> {
+        if self.allocation_failed() {
+            return None;
+        }
         let jump_probe = self.canonical_jump_probe(key);
+        if self.allocation_failed() {
+            return None;
+        }
         self.record_fingerprint_probe(jump_probe.used_cached_fingerprint, 1);
         let inverse = jump_probe.node.symmetry.inverse();
         self.stats.result_cache.jump_result_cache_lookups += 1;
-        let retained_result = self
+        let (retained_result, receipt) = self
             .result_caches
             .jump
-            .get_with_fingerprint(&jump_probe.key, jump_probe.fingerprint);
-        let exact_result = retained_result.or_else(|| {
-            self.active_jump_results
-                .get_with_fingerprint(&jump_probe.key, jump_probe.fingerprint)
-        });
+            .get_with_fingerprint_metered(&jump_probe.key, jump_probe.fingerprint);
+        self.future_state
+            .admission
+            .record_probe_receipt(WorkPhase::AdmissionProbing, receipt);
+        let exact_result = if retained_result.is_some() {
+            retained_result
+        } else {
+            let (active, receipt) = self
+                .active_jump_results
+                .get_with_fingerprint_metered(&jump_probe.key, jump_probe.fingerprint);
+            self.future_state
+                .admission
+                .record_probe_receipt(WorkPhase::AdmissionProbing, receipt);
+            active
+        };
+        #[cfg(any(test, feature = "experimental-future"))]
+        if self.future_state.experimental.exact_warm_hit
+            && let Some(result) = exact_result
+        {
+            if retained_result.is_some() {
+                self.stats.result_cache.jump_result_cache_hits += 1;
+            }
+            if jump_probe.node.symmetry != Symmetry::Identity {
+                self.stats.result_cache.symmetric_jump_result_cache_hits += 1;
+            }
+            let materialized =
+                self.materialize_oriented_packed_result(result.packed, result.symmetry, inverse);
+            return (!self.allocation_failed()).then_some(materialized);
+        }
         let future_hit = exact_result.is_none();
         let result = if let Some(result) = exact_result {
             result
         } else {
-            self.lookup_future_jump_result(jump_probe.key)?
+            #[cfg(any(test, feature = "experimental-future"))]
+            let packed_eligible = self.packed_future_supports(jump_probe.key);
+            #[cfg(not(any(test, feature = "experimental-future")))]
+            let packed_eligible = false;
+            let result =
+                self.lookup_future_jump_result_with_admission(jump_probe.key, !packed_eligible);
+            #[cfg(any(test, feature = "experimental-future"))]
+            let result = result.or_else(|| {
+                packed_eligible
+                    .then(|| self.lookup_parametric_jump_result(jump_probe.key))
+                    .flatten()
+            });
+            result?
         };
         if retained_result.is_some() {
             self.stats.result_cache.jump_result_cache_hits += 1;
@@ -301,9 +360,41 @@ impl HashLifeEngine {
         if jump_probe.node.symmetry != Symmetry::Identity {
             self.stats.result_cache.symmetric_jump_result_cache_hits += 1;
         }
-        let materialized =
-            self.materialize_oriented_packed_result(result.packed, result.symmetry, inverse);
+        let adapter_before = (
+            self.node_count(),
+            self.stats.transform.packed_recursive_transform_hits,
+            self.stats.transform.packed_recursive_transform_misses,
+        );
+        let materialized = {
+            let _adaptation_phase = future_hit.then(|| {
+                self.future_state
+                    .admission
+                    .work_phase_scope(WorkPhase::Adaptation)
+            });
+            self.materialize_oriented_packed_result(result.packed, result.symmetry, inverse)
+        };
+        #[cfg(any(test, feature = "experimental-future"))]
+        self.finish_parametric_adapter(jump_probe.key, !self.allocation_failed());
+        if future_hit {
+            let adapter_work = 1
+                + self.node_count().saturating_sub(adapter_before.0)
+                + self
+                    .stats
+                    .transform
+                    .packed_recursive_transform_hits
+                    .saturating_sub(adapter_before.1)
+                + self
+                    .stats
+                    .transform
+                    .packed_recursive_transform_misses
+                    .saturating_sub(adapter_before.2);
+            self.stats.future.economics.adapter_work += adapter_work;
+            self.finish_future_adapter(jump_probe.key, adapter_work, !self.allocation_failed());
+        }
         if self.allocation_failed() {
+            if future_hit {
+                self.stats.future.economics.adapter_failures += 1;
+            }
             return None;
         }
         if future_hit {
@@ -313,7 +404,13 @@ impl HashLifeEngine {
     }
 
     pub(in crate::hashlife) fn insert_jump_result(&mut self, key: (NodeId, u32), result: NodeId) {
+        if self.allocation_failed() {
+            return;
+        }
         let jump_probe = self.canonical_jump_probe(key);
+        if self.allocation_failed() {
+            return;
+        }
         self.record_fingerprint_probe(jump_probe.used_cached_fingerprint, 1);
         let canonical_result = self.canonicalize_result_under_input_symmetry(
             result,
@@ -335,6 +432,9 @@ impl HashLifeEngine {
         key: CanonicalJumpKey,
         result: NodeId,
     ) {
+        if self.allocation_failed() {
+            return;
+        }
         let packed = self.node_columns.packed_key(result);
         let entry = if key.symmetry_admitted {
             self.canonical_packed_result_entry(PackedSymmetryKey {
@@ -352,8 +452,11 @@ impl HashLifeEngine {
     }
 
     pub(in crate::hashlife) fn jump_result(&mut self, key: (NodeId, u32)) -> NodeId {
-        self.cached_jump_result(key)
-            .or_invariant("missing HashLife jump result")
+        match self.cached_jump_result(key) {
+            Some(result) => result,
+            None if self.allocation_failed() => self.dead_leaf,
+            None => crate::invariant_failure!("missing HashLife jump result"),
+        }
     }
 }
 

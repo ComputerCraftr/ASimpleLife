@@ -163,7 +163,7 @@ impl HashLifeEngine {
     ) -> [NodeId; N] {
         debug_assert!(active_lanes <= N);
         let mut results = [NodeId::ZERO; N];
-        if active_lanes == 0 {
+        if active_lanes == 0 || self.allocation_failed() {
             return results;
         }
         let mut unique_queries = [UniqueJumpQueryRecord {
@@ -188,6 +188,9 @@ impl HashLifeEngine {
                 lane_to_unique[lane] = index;
             } else {
                 let jump_probe = self.canonical_jump_probe((query.node, query.step_exp));
+                if self.allocation_failed() {
+                    return results;
+                }
                 self.record_fingerprint_probe(jump_probe.used_cached_fingerprint, 1);
                 lane_to_unique[lane] = unique_count;
                 unique_queries[unique_count] = UniqueJumpQueryRecord {
@@ -279,6 +282,9 @@ impl HashLifeEngine {
                 Symmetry::Identity,
                 oriented.symmetry,
             );
+            if self.allocation_failed() {
+                return results;
+            }
         }
         for lane in 0..active_lanes {
             results[lane] = oriented_results[unique_to_oriented[lane_to_unique[lane]]].node;
@@ -292,7 +298,7 @@ impl HashLifeEngine {
         active_lanes: usize,
         out: &mut Vec<SimdProvisionalRecord>,
     ) {
-        if active_lanes == 0 {
+        if active_lanes == 0 || self.allocation_failed() {
             return;
         }
         let mut queries = [JumpQuery {
@@ -341,6 +347,9 @@ impl HashLifeEngine {
             };
         }
         let query_results = self.jump_result_query_batch(queries, active_lanes * 9);
+        if self.allocation_failed() {
+            return;
+        }
         for (lane, ready) in ready_lanes[..active_lanes].iter().enumerate() {
             let base = lane * 9;
             let input_nodes = [
@@ -378,7 +387,7 @@ impl HashLifeEngine {
         active_lanes: usize,
         out: &mut Vec<SimdProvisionalRecord>,
     ) {
-        if active_lanes == 0 {
+        if active_lanes == 0 || self.allocation_failed() {
             return;
         }
         let mut queries = [JumpQuery {
@@ -407,6 +416,9 @@ impl HashLifeEngine {
             };
         }
         let query_results = self.jump_result_query_batch(queries, active_lanes * 4);
+        if self.allocation_failed() {
+            return;
+        }
         for (lane, ready) in ready_lanes[..active_lanes].iter().enumerate() {
             let base = lane * 4;
             let input_nodes = [
@@ -439,5 +451,58 @@ impl HashLifeEngine {
         step_exp: u32,
     ) -> [NodeId; N] {
         self.jump_result_query_batch(nodes.map(|node| JumpQuery { node, step_exp }), N)
+    }
+}
+
+#[cfg(test)]
+mod failure_tests {
+    use super::*;
+
+    #[test]
+    fn failed_dependency_does_not_probe_unpublished_grouped_results() {
+        let mut engine = HashLifeEngine::default();
+        let source = engine.empty(3);
+        let probe = engine.canonical_jump_probe((source, 1));
+        engine.begin_allocation_transaction(u128::MAX);
+        // A mandatory child allocation failed before it could publish a result.
+        // Smaller scratch allocations would still fit while the batch unwinds.
+        assert!(!engine.reserve_transient_bytes(u128::MAX));
+        let failure = engine.allocation_failure;
+        let before = engine.stats.result_cache.jump_result_cache_lookups;
+        let ready = Phase2ReadyLane {
+            key: probe.key,
+            next_exp: 1,
+            inputs: [source; 4],
+        };
+        let mut output = Vec::with_capacity(SIMD_BATCH_LANES);
+        engine.build_phase2_provisional_records_batch(&[ready; SIMD_BATCH_LANES], 1, &mut output);
+        let phase_one = Phase1ReadyLane {
+            task_id: 0,
+            key: probe.key,
+            next_exp: 1,
+            inputs: [source; 9],
+        };
+        engine.build_phase1_provisional_records_batch(
+            &[phase_one; SIMD_BATCH_LANES],
+            1,
+            &mut output,
+        );
+        assert!(
+            output.is_empty(),
+            "unpublished dependency values became ready work"
+        );
+        assert_eq!(engine.stats.result_cache.jump_result_cache_lookups, before);
+        assert_eq!(engine.jump_result_batch([source; 4], 1), [NodeId::ZERO; 4]);
+        let entries = engine.active_jump_results.len();
+        engine.insert_jump_result((source, 1), engine.dead_leaf);
+        assert_eq!(engine.active_jump_results.len(), entries);
+        assert_eq!(engine.take_allocation_failure(), failure);
+
+        // Clearing only the failed transaction allows exact work to be retried.
+        engine.begin_allocation_transaction(u128::MAX);
+        let expected = engine.empty(2);
+        engine.insert_jump_result((source, 1), expected);
+        assert_eq!(engine.jump_result_batch([source; 4], 1), [expected; 4]);
+        assert_eq!(engine.take_allocation_failure(), None);
     }
 }

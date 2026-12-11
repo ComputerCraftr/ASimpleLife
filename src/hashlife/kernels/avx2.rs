@@ -90,10 +90,8 @@ pub(super) fn base_transition(
 ) -> ([u8; SIMD_BATCH_LANES], KernelAccounting) {
     // SAFETY: the caller reaches this module only after AVX2 runtime detection.
     let result = unsafe { base_transition_kernel(neighborhoods, active_lanes) };
-    (
-        result,
-        KernelAccounting::avx2(KernelOperation::BaseTransition, active_lanes),
-    )
+    let accounting = KernelAccounting::avx2(KernelOperation::BaseTransition, active_lanes);
+    (result, accounting)
 }
 
 #[cfg(target_arch = "x86_64")]
@@ -447,4 +445,47 @@ unsafe fn output_nonzero_masks(
         result[output] = mask & active_mask;
     }
     result
+}
+
+#[cfg(all(target_arch = "x86_64", any(test, feature = "experimental-future")))]
+pub(super) fn future_h1(tiles: &[u64; 8], active: usize) -> [super::H1Signature; 8] {
+    // SAFETY: the caller checks the CPU feature (NEON is mandatory on AArch64).
+    unsafe { future_h1_kernel(tiles, active) }
+}
+
+#[cfg(all(target_arch = "x86_64", any(test, feature = "experimental-future")))]
+#[target_feature(enable = "avx2")]
+unsafe fn future_h1_kernel(tiles: &[u64; 8], active: usize) -> [super::H1Signature; 8] {
+    let mut output = [super::H1Signature::default(); 8];
+    for offset in (0..active).step_by(4) {
+        // SAFETY: fixed batch capacity leaves room for every full vector load.
+        let x = unsafe { _mm256_loadu_si256(tiles[offset..].as_ptr().cast()) };
+        let vectors = h1_vectors!(
+            x,
+            _mm256_setzero_si256(),
+            _mm256_set1_epi64x(i64::from_ne_bytes(0xff81_8181_8181_81ff_u64.to_ne_bytes())),
+            _mm256_set1_epi64x(i64::from_ne_bytes(0xfefe_fefe_fefe_fefe_u64.to_ne_bytes())),
+            _mm256_set1_epi64x(0x7f7f_7f7f_7f7f_7f7f),
+            _mm256_and_si256,
+            _mm256_or_si256,
+            _mm256_xor_si256,
+            _mm256_andnot_si256,
+            _mm256_slli_epi64,
+            _mm256_srli_epi64
+        );
+        for (field, value) in vectors.into_iter().enumerate() {
+            let mut words = [0_u64; 4];
+            // SAFETY: words has exactly one vector's capacity.
+            unsafe { _mm256_storeu_si256(words.as_mut_ptr().cast(), value) };
+            for lane in 0..4.min(active - offset) {
+                let out = &mut output[offset + lane];
+                match field {
+                    0 => out.outer = words[lane],
+                    1..=3 => out.counts[field - 1] = words[lane],
+                    _ => out.interior = words[lane],
+                }
+            }
+        }
+    }
+    output
 }

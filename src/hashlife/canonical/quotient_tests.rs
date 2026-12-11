@@ -317,3 +317,28 @@ fn recursively_asymmetric_8x8_has_exact_quotient_winner_and_inverse() {
         assert_eq!(result.node.symmetry, winner, "base={base:?}");
     }
 }
+
+#[test]
+fn exhaustive_orientation_reference_matches_quotient_in_all_frames() {
+    for bits in [0_u16, 0x0660, 0x9009, 0x0173, 0x926d, u16::MAX] {
+        for base in Symmetry::ALL {
+            let mut engine = HashLifeEngine::default();
+            let node = node_from_4x4_bits(&mut engine, bits);
+            let packed = engine.node_columns.packed_key(node);
+            engine.future_state.experimental.exhaustive_orientations = true;
+            let before = engine.stats.transform.d4_candidate_requests;
+            let (expected_symmetry, expected_entry, expected_candidates) =
+                engine.scan_canonical_transform_winner(packed, base, false);
+            assert_eq!(engine.stats.transform.d4_candidate_requests - before, 8);
+            engine.future_state.experimental.exhaustive_orientations = false;
+            let (actual_symmetry, actual_entry, actual_candidates) =
+                engine.scan_canonical_transform_winner(packed, base, false);
+            assert_eq!(actual_symmetry, expected_symmetry);
+            assert_eq!(actual_entry.structural, expected_entry.structural);
+            assert_eq!(actual_entry.aliases, expected_entry.aliases);
+            assert_eq!(actual_entry.stabilizer, expected_entry.stabilizer);
+            assert_eq!(actual_candidates, expected_candidates);
+            assert_eq!(engine.take_allocation_failure(), None);
+        }
+    }
+}

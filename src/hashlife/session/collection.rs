@@ -32,7 +32,7 @@ mod tests {
             .export_snapshot_string()
             .or_invariant("fixture exports");
         session.engine.release_optional_cache_storage();
-        session.engine.last_gc_nodes = session.engine.node_count();
+        session.engine.last_collection.nodes = session.engine.node_count();
         let limits = session.limits();
         session.set_limits(HashLifeLimits {
             hard_memory_bytes: session.allocated_bytes() + 1_024,
@@ -119,7 +119,7 @@ mod tests {
         session
             .try_load_grid(&BitGrid::from_cells(&[(0, 0)]))
             .or_invariant("fixture loads");
-        session.engine.last_gc_nodes = session.engine.node_count();
+        session.engine.last_collection.nodes = session.engine.node_count();
         session
             .engine
             .result_caches
@@ -176,6 +176,55 @@ mod tests {
                 Some(true),
                 "repacking changed block at ({x},{y})"
             );
+        }
+    }
+
+    #[test]
+    fn lowered_limit_retries_reclamation_after_mark_only_collection() {
+        let block = BitGrid::from_cells(&[(0, 0), (1, 0), (0, 1), (1, 1)]);
+        let mut session = HashLifeSession::new();
+        session.try_load_grid(&block).or_invariant("block loads");
+        add_unreachable_patterns(&mut session.engine);
+        let root_before = session.current_root.or_invariant("root is loaded");
+
+        // A temporary lack of mandatory index capacity prevents the first
+        // collection from repacking even though the arena has dead segments.
+        session
+            .engine
+            .canonical_caches
+            .shape_intern
+            .release_storage();
+        session
+            .engine
+            .maybe_garbage_collect_with_budget("root_changed", u128::MAX);
+        assert_eq!(session.engine.stats.gc.gc_reason, "root_changed_mark_only");
+        assert!(session.engine.last_collection.needs_repack);
+        assert_eq!(session.current_root, Some(root_before));
+        let live_nodes = session.engine.stats.gc.nodes_after_mark;
+        session
+            .engine
+            .canonical_caches
+            .shape_intern
+            .try_reserve(live_nodes)
+            .or_invariant("mandatory shape index capacity restored");
+
+        let retained_before = session.allocated_bytes();
+        let segments_before = session.engine.node_columns.segment_count();
+        let epoch_before = session.engine.arena_epoch;
+        session.set_limits(HashLifeLimits {
+            soft_memory_bytes: retained_before / 2,
+            hard_memory_bytes: retained_before - 1,
+        });
+        let result = session
+            .advance_root(1)
+            .or_invariant("pressure retries compaction");
+        assert_eq!(result.completed_generations, 1);
+        assert!(session.engine.arena_epoch > epoch_before);
+        assert!(session.engine.node_columns.segment_count() < segments_before);
+        assert!(session.allocated_bytes() <= session.limits().hard_memory_bytes);
+        assert_eq!(session.population_count(), Some(PopulationCount::Exact(4)));
+        for (x, y) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+            assert_eq!(session.sample_cell(x, y), Some(true));
         }
     }
 

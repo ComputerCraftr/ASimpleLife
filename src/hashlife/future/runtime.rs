@@ -1,0 +1,719 @@
+//! Experimental result reuse. No runtime policy can enable this in default builds.
+use super::*;
+use crate::hashlife::work::{PrimitiveWorkV1, WorkPhase};
+use serde::{Deserialize, Serialize};
+
+mod h1;
+mod h2;
+mod registry;
+mod workloads;
+
+pub use workloads::measure_request_json;
+#[cfg(feature = "future-memory-audit")]
+pub use workloads::{
+    AllocationAuditCheckpoint, AllocationAuditPeaks, measure_request_json_with_allocation_bound,
+};
+
+const RESULT_SLOTS: usize = 128;
+#[cfg(test)]
+pub(crate) const FIXTURES: &[&str] = &[
+    "block",
+    "glider",
+    "interface-pair",
+    "dense-border-pair",
+    "live-residual-pair",
+];
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ExecutionProfile {
+    StructuralOnly,
+    #[default]
+    Interface8,
+    #[serde(rename = "packed-h1", alias = "candidate")]
+    Candidate,
+    #[serde(rename = "packed-h2", alias = "candidate-h2")]
+    CandidateH2,
+    #[serde(rename = "packed-parent-h1", alias = "composed-parent-h1")]
+    ComposedParentH1,
+    #[serde(rename = "packed-parent-h2", alias = "composed-parent-h2")]
+    ComposedParentH2,
+}
+
+impl ExecutionProfile {
+    #[cfg(feature = "experimental-future")]
+    pub fn from_name(name: &str) -> Result<Self, String> {
+        serde_json::from_value(serde_json::Value::String(name.to_owned()))
+            .map_err(|error| error.to_string())
+    }
+
+    fn candidate_geometry(self) -> Option<(u32, u32)> {
+        match self {
+            Self::Candidate => Some((3, 1)),
+            Self::CandidateH2 => Some((3, 2)),
+            Self::ComposedParentH1 => Some((4, 1)),
+            Self::ComposedParentH2 => Some((4, 2)),
+            Self::StructuralOnly | Self::Interface8 => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CandidateTrace {
+    digest: u64,
+    events: u64,
+    exhausted: bool,
+}
+
+impl CandidateTrace {
+    fn record(&mut self, key: CanonicalJumpKey, outcome: u8) {
+        let Some(events) = self.events.checked_add(1) else {
+            self.exhausted = true;
+            return;
+        };
+        self.events = events;
+        self.digest = crate::hashing::hash_words(
+            self.digest,
+            [
+                key.structural.fingerprint(),
+                u64::from(key.structural.level),
+                u64::from(key.step_exp),
+                u64::from(outcome),
+            ],
+        );
+    }
+}
+
+use registry::{ClassRecord, ClassSignature, Frame, Registry};
+
+const MAX_LANES: usize = 8;
+// Includes extraction, the lane circuit, eight D4 representatives and bounded
+// class probing. This admission charge is independent of the chosen ISA.
+const H1_CREDIT: usize = 1_280;
+
+#[derive(Clone, Copy, Debug)]
+struct CandidateTicket {
+    key: CanonicalJumpKey,
+    frame: Frame,
+    adapting: bool,
+}
+
+#[derive(Debug)]
+pub(in crate::hashlife) struct ExperimentalState {
+    pub(in crate::hashlife) profile: ExecutionProfile,
+    pub(in crate::hashlife) exact_parent_join_h1: bool,
+    pub(in crate::hashlife) exact_separator_join: bool,
+    pub(in crate::hashlife) exact_separator_candidate: bool,
+    pub(in crate::hashlife) exact_warm_hit: bool,
+    pub(in crate::hashlife) direct_canonical_probe: bool,
+    pub(in crate::hashlife) exhaustive_orientations: bool,
+    registry: Registry,
+    tickets: [Option<CandidateTicket>; RESULT_SLOTS],
+    inputs: [Option<(CanonicalStructKey, Frame)>; RESULT_SLOTS],
+    last_leaf: Option<[CanonicalShapeId; 4]>,
+    pub(super) hits: usize,
+    pub(super) unavailable: usize,
+    operations: usize,
+    merges: usize,
+    peak_bytes: usize,
+    native_lanes: usize,
+    scalar_lanes: usize,
+    candidate_limit: usize,
+    trace: CandidateTrace,
+}
+
+impl Default for ExperimentalState {
+    fn default() -> Self {
+        Self {
+            profile: ExecutionProfile::Interface8,
+            exact_parent_join_h1: crate::hashlife::scheduler::DEFAULT_EXACT_JOINS.1,
+            exact_separator_join: crate::hashlife::scheduler::DEFAULT_EXACT_JOINS.0,
+            exact_separator_candidate: false,
+            exact_warm_hit: false,
+            direct_canonical_probe: false,
+            exhaustive_orientations: false,
+            registry: Registry::default(),
+            tickets: [None; RESULT_SLOTS],
+            inputs: [None; RESULT_SLOTS],
+            last_leaf: None,
+            hits: 0,
+            unavailable: 0,
+            operations: 0,
+            merges: 0,
+            peak_bytes: 0,
+            native_lanes: 0,
+            scalar_lanes: 0,
+            candidate_limit: FUTURE_OPTIONAL_MAX_BYTES,
+            trace: CandidateTrace::default(),
+        }
+    }
+}
+
+impl ExperimentalState {
+    pub(super) fn allocated_bytes(&self) -> usize {
+        let topology = self.profile.candidate_geometry().map_or(0, |(_, horizon)| {
+            if horizon == 2 {
+                packed_h2::bounds().topology_bytes
+            } else {
+                0
+            }
+        });
+        std::mem::size_of::<Self>() + self.registry.allocated_bytes() + topology
+    }
+
+    pub(super) fn structural_only(&self) -> bool {
+        self.profile == ExecutionProfile::StructuralOnly
+    }
+
+    pub(in crate::hashlife) fn invalidate(&mut self) {
+        self.clear_tickets();
+        self.inputs.fill(None);
+        self.last_leaf = None;
+        self.registry = Registry::default();
+    }
+
+    pub(super) fn clear_results(&mut self) {
+        self.filter_results(|_| false);
+        self.clear_tickets();
+    }
+
+    pub(super) fn clear_tickets(&mut self) {
+        self.tickets.fill(None);
+    }
+
+    pub(super) fn filter_results(
+        &mut self,
+        mut live: impl FnMut(PackedSymmetryKey) -> bool,
+    ) -> crate::probe_table::SliceReport {
+        const RECORDS_PER_SLICE: usize = crate::hashlife::gc::GC_SLICE_UNITS / 3;
+        let mut report = crate::probe_table::SliceReport::default();
+        for (slice, records) in self
+            .registry
+            .records
+            .chunks_mut(RECORDS_PER_SLICE)
+            .enumerate()
+        {
+            if slice != 0 {
+                std::thread::yield_now();
+            }
+            let started = std::time::Instant::now();
+            let units = records.len() * 3;
+            for record in records {
+                for slot in &mut record.results {
+                    if slot.is_some_and(|result| !live(result)) {
+                        *slot = None;
+                    }
+                }
+            }
+            report.observe(units, started.elapsed().as_nanos());
+        }
+        report
+    }
+
+    fn input_slot(&self, key: CanonicalStructKey) -> Option<(usize, Option<Frame>)> {
+        let home = usize::from(key.fingerprint().to_le_bytes()[0]) % RESULT_SLOTS;
+        for offset in 0..RESULT_SLOTS {
+            let slot = (home + offset) % RESULT_SLOTS;
+            match self.inputs[slot] {
+                Some((stored, frame)) if stored == key => return Some((slot, Some(frame))),
+                None => return Some((slot, None)),
+                _ => {}
+            }
+        }
+        None
+    }
+}
+
+fn ticket_slot(key: CanonicalJumpKey) -> usize {
+    usize::from(key.fingerprint().to_le_bytes()[0]) % RESULT_SLOTS
+}
+
+impl HashLifeEngine {
+    pub(in crate::hashlife) fn packed_future_discovery_enabled(&self) -> bool {
+        self.future_state
+            .experimental
+            .profile
+            .candidate_geometry()
+            .is_some()
+    }
+
+    pub(in crate::hashlife) fn packed_future_supports(&self, key: CanonicalJumpKey) -> bool {
+        self.future_state
+            .experimental
+            .profile
+            .candidate_geometry()
+            .is_some_and(|(level, horizon)| {
+                (3..=level).contains(&key.structural.level) && (horizon == 1 || key.step_exp != 0)
+            })
+    }
+
+    pub(in crate::hashlife) fn packed_alias(
+        &self,
+        producer: CanonicalJumpKey,
+        consumer: CanonicalJumpKey,
+    ) -> Option<Symmetry> {
+        if producer.step_exp != consumer.step_exp
+            || producer.structural.level != consumer.structural.level
+            || !self.future_shape_epoch_is_current()
+        {
+            return None;
+        }
+        let tickets = &self.future_state.experimental.tickets;
+        let from = tickets[ticket_slot(producer)]
+            .filter(|ticket| ticket.key == producer && !ticket.adapting)?;
+        let to = tickets[ticket_slot(consumer)]
+            .filter(|ticket| ticket.key == consumer && !ticket.adapting)?;
+        (from.frame.id == to.frame.id).then(|| {
+            from.frame
+                .to_canonical
+                .then(to.frame.to_canonical.inverse())
+        })
+    }
+
+    pub(in crate::hashlife) fn lookup_parametric_jump_result(
+        &mut self,
+        key: CanonicalJumpKey,
+    ) -> Option<PackedSymmetryKey> {
+        let mut values = [None];
+        self.probe_packed_discovery_batch(&[key], &mut values);
+        values[0]
+    }
+
+    pub(in crate::hashlife) fn probe_packed_discovery_batch(
+        &mut self,
+        keys: &[CanonicalJumpKey],
+        results: &mut [Option<PackedSymmetryKey>],
+    ) {
+        debug_assert_eq!(keys.len(), results.len());
+        let enabled = self.packed_future_discovery_enabled();
+        self.future_state.admission.record_phase_work(
+            WorkPhase::AdmissionProbing,
+            PrimitiveWorkV1 {
+                logical_compare: 1,
+                ..PrimitiveWorkV1::default()
+            },
+        );
+        if !enabled || self.allocation_failed() || !self.future_shape_epoch_is_current() {
+            return;
+        }
+        for (keys, results) in keys.chunks(MAX_LANES).zip(results.chunks_mut(MAX_LANES)) {
+            self.probe_packed_chunk(keys, results);
+        }
+    }
+
+    fn probe_packed_chunk(
+        &mut self,
+        keys: &[CanonicalJumpKey],
+        results: &mut [Option<PackedSymmetryKey>],
+    ) {
+        let Some((level, horizon)) = self.future_state.experimental.profile.candidate_geometry()
+        else {
+            return;
+        };
+        let mut pending = [None; MAX_LANES];
+        let mut tiles = [0; MAX_LANES];
+        let mut count = 0;
+        for (lane, (&key, result)) in keys.iter().zip(results.iter_mut()).enumerate() {
+            if !matches!(key.structural.level, 3 | 4)
+                || key.structural.level > level
+                || (horizon == 2 && key.step_exp == 0)
+                || PositiveJump::power_of_two(key.step_exp, key.structural.level).is_none()
+            {
+                continue;
+            }
+            if keys[..lane].contains(&key) {
+                continue;
+            }
+            let Some((_, frame)) = self.future_state.experimental.input_slot(key.structural) else {
+                continue;
+            };
+            if let Some(frame) = frame {
+                *result = self.packed_result(key, frame, level);
+                continue;
+            }
+            let retained = self.future_state.allocated_bytes();
+            if retained >= FUTURE_RETAINED_SOFT_BYTES
+                || self.future_state.experimental.registry.allocated_bytes()
+                    >= self.future_state.experimental.candidate_limit
+            {
+                self.note_packed_unavailable(key);
+                continue;
+            }
+            if key.structural.level == 4 {
+                if let Some(frame) = self.resolve_packed_parent(key, horizon) {
+                    *result = self.packed_result(key, frame, level);
+                } else {
+                    self.note_packed_unavailable(key);
+                }
+                continue;
+            }
+            let neighboring = self
+                .future_state
+                .experimental
+                .last_leaf
+                .is_some_and(|children| {
+                    children
+                        .iter()
+                        .zip(key.structural.children)
+                        .filter(|(a, b)| **a == *b)
+                        .count()
+                        >= 3
+                });
+            if !self.future_state.admission.admit(key, neighboring) {
+                continue;
+            }
+            if horizon == 2 {
+                if let Some(frame) = self.resolve_packed_h2(key) {
+                    *result = self.packed_result(key, frame, level);
+                } else {
+                    self.note_packed_unavailable(key);
+                }
+                continue;
+            }
+            if !self.debit_packed(key, H1_CREDIT) {
+                self.note_packed_unavailable(key);
+                continue;
+            }
+            let Some(shape) = self.canonical_caches.shape_intern.get(&key.structural) else {
+                continue;
+            };
+            let Some(bits) =
+                self.canonical_shape_bits_8x8(shape, &mut FutureProofBudget::default())
+            else {
+                continue;
+            };
+            pending[count] = Some(lane);
+            tiles[count] = bits;
+            count += 1;
+        }
+        if count == 0 {
+            return;
+        }
+        let (signatures, work) = kernels::KernelSet::selected().future_h1(&tiles, count);
+        self.future_state
+            .admission
+            .record_phase_work(WorkPhase::DerivationComposition, work.primitive_work);
+        let state = &mut self.future_state.experimental;
+        state.native_lanes += work.native_avx2_lanes + work.native_neon_lanes;
+        state.scalar_lanes += work.scalar_lanes;
+        for (pending, signature) in pending.into_iter().zip(signatures).take(count) {
+            let Some(lane) = pending else { continue };
+            let key = keys[lane];
+            let (signature, to_canonical, stabilizer) =
+                registry::canonical_h1(h1::words(signature));
+            let signature = ClassSignature::H1(signature);
+            if let Some(frame) =
+                self.publish_packed_class(key, signature, to_canonical, stabilizer, None)
+            {
+                results[lane] = self.packed_result(key, frame, level);
+            } else {
+                self.note_packed_unavailable(key);
+            }
+        }
+    }
+
+    fn debit_packed(&mut self, key: CanonicalJumpKey, bound: usize) -> bool {
+        let admission = &mut self.future_state.admission;
+        if admission.available() < bound {
+            return false;
+        }
+        // The bounded charge is admission debt, not a WorkCostV1 receipt.
+        admission.finish_charged(key, bound as u128, 0, false);
+        self.future_state.experimental.operations += bound;
+        true
+    }
+
+    fn note_packed_unavailable(&mut self, key: CanonicalJumpKey) {
+        let state = &mut self.future_state.experimental;
+        state.unavailable += 1;
+        state.trace.record(key, 2);
+    }
+
+    fn resolve_packed_parent(&mut self, key: CanonicalJumpKey, horizon: u32) -> Option<Frame> {
+        let children = self.future_state.experimental.registry.parent_children(
+            &self.future_state.experimental,
+            &self.canonical_caches.shapes,
+            key.structural.children,
+        )?;
+        let bound = if horizon == 1 {
+            H1_CREDIT * 2
+        } else {
+            h2::parent_credit()?
+        };
+        if !self.future_state.admission.admit(key, true) {
+            return None;
+        }
+        self.with_transient_allocation_scope(|engine| {
+            if horizon == 2
+                && !engine
+                    .reserve_optional_transient_bytes(packed_h2::bounds().scratch_bytes as u128)
+            {
+                return None;
+            }
+            if !engine.debit_packed(key, bound) {
+                return None;
+            }
+            let (children, to_canonical, stabilizer) = engine
+                .future_state
+                .experimental
+                .registry
+                .canonical_parent(children)?;
+            engine.publish_packed_class(
+                key,
+                ClassSignature::Parent(children),
+                to_canonical,
+                stabilizer,
+                None,
+            )
+        })
+    }
+
+    fn publish_packed_class(
+        &mut self,
+        key: CanonicalJumpKey,
+        signature: ClassSignature,
+        to_canonical: Symmetry,
+        stabilizer: u8,
+        candidate_h2: Option<packed_h2::PackedH2>,
+    ) -> Option<Frame> {
+        let (input_slot, existing) = self.future_state.experimental.input_slot(key.structural)?;
+        if let Some(frame) = existing {
+            return Some(frame);
+        }
+        let fingerprint = signature.fingerprint();
+        let registry = &self.future_state.experimental.registry;
+        let head = registry
+            .index
+            .get_with_fingerprint(&fingerprint, fingerprint);
+        let (id, merged) = if let Some(id) =
+            registry.find(head, signature, stabilizer, candidate_h2.as_ref())?
+        {
+            (id, true)
+        } else {
+            let id = FutureClass::from_index(registry.records.len())?;
+            let grow_by = if registry.records.len() == registry.records.capacity() {
+                registry.records.len().clamp(4, 32)
+            } else {
+                0
+            };
+            let vector_bytes = if grow_by == 0 {
+                0
+            } else {
+                (registry.records.len().checked_add(grow_by)? as u128)
+                    .checked_mul(std::mem::size_of::<ClassRecord>() as u128)?
+            };
+            let index_bytes = registry
+                .index
+                .reservation_bytes_for_insert_with_fingerprint(&fingerprint, fingerprint)
+                .ok()?;
+            let grow_h2 = if candidate_h2.is_some() && registry.h2.len() == registry.h2.capacity() {
+                registry.h2.len().clamp(2, 8)
+            } else {
+                0
+            };
+            let h2_bytes = if grow_h2 != 0 {
+                (registry.h2.len().checked_add(grow_h2)? as u128)
+                    .checked_mul(std::mem::size_of::<packed_h2::PackedH2>() as u128)?
+            } else {
+                0
+            };
+            let requested = vector_bytes
+                .checked_add(index_bytes)?
+                .checked_add(h2_bytes)?;
+            if (registry.allocated_bytes() as u128).checked_add(requested)?
+                > self.future_state.experimental.candidate_limit as u128
+                || !self.future_optional_growth_permitted(requested)
+            {
+                return None;
+            }
+            if index_bytes != 0 {
+                let allowance = self.future_state.admission.available().min(8_192);
+                let (reserved, receipt) = self
+                    .future_state
+                    .experimental
+                    .registry
+                    .index
+                    .try_reserve_metered_bounded(1, allowance as u128);
+                self.future_state
+                    .admission
+                    .record_probe_receipt(WorkPhase::DerivationComposition, receipt);
+                let work = PrimitiveWorkV1::from(receipt.primitives).checked_total()?;
+                self.future_state
+                    .admission
+                    .finish_charged(key, work, 0, reserved.is_err());
+                reserved.ok()?;
+            }
+            let registry = &mut self.future_state.experimental.registry;
+            let admission = &mut self.future_state.admission;
+            let records = packed_replacement(&registry.records, grow_by, admission)?;
+            let payloads = packed_replacement(&registry.h2, grow_h2, admission)?;
+            registry
+                .index
+                .try_insert_with_fingerprint(fingerprint, fingerprint, id)
+                .ok()?;
+            install_packed_replacement(&mut registry.records, records, admission);
+            install_packed_replacement(&mut registry.h2, payloads, admission);
+            if let Some(payload) = candidate_h2 {
+                registry.h2.push(payload);
+            }
+            registry.records.push(ClassRecord {
+                signature,
+                stabilizer,
+                next: head,
+                results: [None; 3],
+            });
+            self.sample_allocation_lifetime();
+            (id, false)
+        };
+        let state = &mut self.future_state.experimental;
+        let frame = Frame { id, to_canonical };
+        state.inputs[input_slot] = Some((key.structural, frame));
+        state.merges += usize::from(merged);
+        state.peak_bytes = state.peak_bytes.max(state.registry.allocated_bytes());
+        if key.structural.level == 3 {
+            state.last_leaf = Some(key.structural.children);
+        }
+        Some(frame)
+    }
+
+    fn packed_result(
+        &mut self,
+        key: CanonicalJumpKey,
+        frame: Frame,
+        result_level: u32,
+    ) -> Option<PackedSymmetryKey> {
+        let state = &mut self.future_state.experimental;
+        if key.structural.level != result_level {
+            return None;
+        }
+        let record = state.registry.record(frame.id)?;
+        let exponent = usize::try_from(key.step_exp).ok()?;
+        let result = record.results.get(exponent).copied().flatten();
+        state.tickets[ticket_slot(key)] = Some(CandidateTicket {
+            key,
+            frame,
+            adapting: result.is_some(),
+        });
+        state.trace.record(key, u8::from(result.is_some()));
+        result.map(|result| PackedSymmetryKey {
+            packed: result.packed,
+            symmetry: frame.to_canonical.then(result.symmetry),
+        })
+    }
+
+    pub(in crate::hashlife) fn finish_parametric_adapter(
+        &mut self,
+        key: CanonicalJumpKey,
+        succeeded: bool,
+    ) {
+        if !self.packed_future_discovery_enabled() {
+            return;
+        }
+        let state = &mut self.future_state.experimental;
+        let ticket = &mut state.tickets[ticket_slot(key)];
+        if ticket.is_some_and(|ticket| ticket.key == key && ticket.adapting) {
+            *ticket = None;
+            if succeeded {
+                state.hits += 1;
+                state.trace.record(key, 3);
+            } else {
+                state.unavailable += 1;
+                state.trace.record(key, 4);
+            }
+            self.future_state.admission.record_phase_work(
+                WorkPhase::Adaptation,
+                PrimitiveWorkV1 {
+                    init_word: 1,
+                    logical_compare: 2,
+                    ..PrimitiveWorkV1::default()
+                },
+            );
+        }
+    }
+
+    pub(in crate::hashlife) fn record_packed_alias_completion(&mut self, key: CanonicalJumpKey) {
+        let state = &mut self.future_state.experimental;
+        state.hits += 1;
+        state.trace.record(key, 5);
+    }
+
+    pub(in crate::hashlife) fn publish_parametric_jump_entry(
+        &mut self,
+        key: CanonicalJumpKey,
+        entry: PackedSymmetryKey,
+    ) {
+        if !self.packed_future_discovery_enabled()
+            || self.allocation_failed()
+            || !self.future_shape_epoch_is_current()
+            || entry.packed.level.checked_add(1) != Some(key.structural.level)
+        {
+            return;
+        }
+        let state = &mut self.future_state.experimental;
+        let slot = &mut state.tickets[ticket_slot(key)];
+        let Some(ticket) = slot.filter(|ticket| ticket.key == key && !ticket.adapting) else {
+            return;
+        };
+        *slot = None;
+        let Ok(exponent) = usize::try_from(key.step_exp) else {
+            return;
+        };
+        if let Some(record) = state.registry.record_mut(ticket.frame.id)
+            && let Some(result) = record.results.get_mut(exponent)
+        {
+            result.get_or_insert(PackedSymmetryKey {
+                packed: entry.packed,
+                symmetry: ticket.frame.to_canonical.inverse().then(entry.symmetry),
+            });
+        }
+    }
+}
+
+fn packed_replacement<T>(
+    values: &[T],
+    additional: usize,
+    admission: &mut Admission,
+) -> Option<Option<Vec<T>>> {
+    if additional == 0 {
+        return Some(None);
+    }
+    let capacity = values.len().checked_add(additional)?;
+    let mut replacement = Vec::new();
+    let result = replacement.try_reserve_exact(capacity);
+    let bytes = (replacement.capacity() as u128) * (std::mem::size_of::<T>() as u128);
+    admission.record_phase_allocation(WorkPhase::DerivationComposition, 1, bytes);
+    result.ok()?;
+    (replacement.capacity() == capacity).then_some(Some(replacement))
+}
+
+fn install_packed_replacement<T>(
+    values: &mut Vec<T>,
+    replacement: Option<Vec<T>>,
+    admission: &mut Admission,
+) {
+    if let Some(mut replacement) = replacement {
+        debug_assert!(replacement.capacity() >= values.len());
+        let bytes = (values.len() as u128) * (std::mem::size_of::<T>() as u128);
+        replacement.append(values);
+        *values = replacement;
+        admission.record_phase_work(
+            WorkPhase::DerivationComposition,
+            PrimitiveWorkV1 {
+                copy_word: bytes.div_ceil(8),
+                ..PrimitiveWorkV1::default()
+            },
+        );
+    }
+}
+
+mod measurement;
+#[cfg(test)]
+pub use measurement::MemoryEvidence;
+pub(in crate::hashlife) use measurement::report;
+#[cfg(test)]
+pub(in crate::hashlife) use measurement::tile_node;
+pub use measurement::{Measurement, measure};
+#[cfg(test)]
+#[path = "runtime/tests.rs"]
+mod tests;

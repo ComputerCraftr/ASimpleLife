@@ -1,14 +1,390 @@
 use std::cell::Cell;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::RequiredExt;
 
-use super::{ControlGroup, Entry, ProbeKey, ProbeMode, ProbeReserveError, ProbeTable, tag};
+use super::{
+    ControlGroup, Entry, ProbeKey, ProbeKeyEqualityReceipt, ProbeMode, ProbePrimitiveReceipt,
+    ProbeReserveError, ProbeTable, tag,
+};
+
+#[test]
+fn sliced_rebuild_resumes_across_colliding_groups() {
+    let mut table = ProbeTable::with_capacity(ProbeMode::AppendOnly, 128);
+    let mut reference = ProbeTable::with_capacity(ProbeMode::AppendOnly, 128);
+    for key in 0_u64..80 {
+        let mut cursor = table
+            .begin_insert_slice(key, 0, key + 1)
+            .or_invariant("reserved table");
+        loop {
+            let mut budget = 16;
+            let result = table
+                .insert_slice(&mut cursor, &mut budget)
+                .or_invariant("table has space");
+            assert_eq!(budget, 0);
+            if let Some(previous) = result {
+                assert_eq!(previous, None);
+                break;
+            }
+        }
+        let (inserted, expected_receipt) =
+            reference.try_insert_with_fingerprint_metered(key, 0, key + 1);
+        assert_eq!(inserted, Ok(None));
+        assert_eq!(cursor.take_receipt(), expected_receipt);
+    }
+    for key in 0..80 {
+        assert_eq!(table.get_with_fingerprint(&key, 0), Some(key + 1));
+    }
+    let mut cursor = table
+        .begin_insert_slice(79, 0, 999)
+        .or_invariant("reserved table");
+    let previous = loop {
+        let mut budget = 16;
+        if let Some(previous) = table
+            .insert_slice(&mut cursor, &mut budget)
+            .or_invariant("table has space")
+        {
+            break previous;
+        }
+    };
+    assert_eq!(previous, Some(80));
+    assert_eq!(table.get_with_fingerprint(&79, 0), Some(80));
+    let mut cursor = 0;
+    loop {
+        let mut budget = 16;
+        if table.clear_slice(&mut cursor, &mut budget) {
+            break;
+        }
+        assert_eq!(budget, 0);
+    }
+    assert_eq!(table.len(), 0);
+    assert_eq!(table.get_with_fingerprint(&79, 0), None);
+}
+
+#[test]
+fn reclamation_retain_crosses_slice_boundaries() {
+    let mut table = ProbeTable::with_capacity(ProbeMode::Mutable, 5000);
+    for key in 0_u64..5000 {
+        table.try_insert(key, key + 1).or_invariant("fixture fits");
+    }
+    let (retained, receipt, _) = table.retain_observed(|key, _| key % 3 == 0);
+    assert!(retained);
+    assert!(receipt.primitives.control_byte_compare > 4096);
+    for key in 0_u64..5000 {
+        assert_eq!(table.get(&key), (key % 3 == 0).then_some(key + 1));
+    }
+}
+
+#[test]
+fn empty_table_reserves_on_first_insert() {
+    const EMPTY: ProbeTable<u64, u64> = ProbeTable::empty(ProbeMode::Scratch);
+    let mut table = EMPTY;
+    assert_eq!(table.capacity(), 0);
+    assert_eq!(table.allocated_bytes(), 0);
+    assert!(
+        table
+            .reservation_bytes(1)
+            .or_invariant("first reservation fits")
+            > 0
+    );
+    assert_eq!(table.try_insert(7, 11), Ok(None));
+    assert_eq!(table.get(&7), Some(11));
+    assert_eq!(table.reservation_bytes(1), Ok(0));
+}
+
+#[test]
+fn metered_mutations_follow_table_state_and_report_predicate_gaps() {
+    let mut table = ProbeTable::empty(ProbeMode::Scratch);
+    let (result, inserted) =
+        table.try_insert_with_fingerprint_metered(7_u64, 7_u64.fingerprint(), 11_u64);
+    assert_eq!(result, Ok(None));
+    assert!(inserted.allocator_calls > 0);
+    let (result, replaced) = table.try_insert_with_fingerprint_metered(7, 7_u64.fingerprint(), 12);
+    assert_eq!(result, Ok(Some(11)));
+    assert!(replaced.full_key_confirmations > 0);
+    assert!(replaced.key_equality_complete);
+    let (result, missing) = table.remove_metered(&8);
+    assert_eq!(result, None);
+    assert!(missing.primitives.control_byte_compare > 0);
+    let (result, removed) = table.remove_metered(&7);
+    assert_eq!(result, Some(12));
+    assert!(removed.full_key_confirmations > 0);
+    assert_eq!(
+        table
+            .try_insert_with_fingerprint_metered(9, 9_u64.fingerprint(), 13)
+            .0,
+        Ok(None)
+    );
+    let (retained, receipt, _) = table.retain_observed(|_, _| false);
+    assert!(retained);
+    assert!(!receipt.key_equality_complete);
+    assert_eq!(table.len(), 0);
+}
+
+#[test]
+fn metered_mutations_match_unmetered_under_rehash_and_tombstones() {
+    let mut metered = ProbeTable::empty(ProbeMode::Scratch);
+    let mut reference = ProbeTable::empty(ProbeMode::Scratch);
+    for step in 0_u64..500 {
+        let key = (step * 37) % 73;
+        if step % 3 == 0 {
+            assert_eq!(metered.remove_metered(&key).0, reference.remove(&key));
+        } else {
+            assert_eq!(
+                metered
+                    .try_insert_with_fingerprint_metered(key, key.fingerprint(), step)
+                    .0,
+                reference.try_insert(key, step)
+            );
+        }
+        for query in 0..73 {
+            assert_eq!(metered.get(&query), reference.get(&query));
+        }
+    }
+}
 
 impl ProbeKey for u64 {
     fn fingerprint(&self) -> u64 {
         crate::hashing::mix64(*self)
     }
+
+    fn equality_receipt(&self, other: &Self) -> ProbeKeyEqualityReceipt {
+        ProbeKeyEqualityReceipt {
+            equal: self == other,
+            primitives: ProbePrimitiveReceipt {
+                logical_compare: 1,
+                word_load_64: 2,
+                ..ProbePrimitiveReceipt::default()
+            },
+            complete: true,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct UnknownEqualityKey(u64);
+
+impl ProbeKey for UnknownEqualityKey {
+    fn fingerprint(&self) -> u64 {
+        self.0
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct FastPathKey(u64);
+
+static FAST_PATH_RECEIPTS: AtomicUsize = AtomicUsize::new(0);
+thread_local! {
+    static REHASH_KEY_COMPARISONS: Cell<usize> = const { Cell::new(0) };
+}
+
+impl ProbeKey for FastPathKey {
+    fn fingerprint(&self) -> u64 {
+        self.0
+    }
+
+    fn equality_receipt(&self, _other: &Self) -> ProbeKeyEqualityReceipt {
+        FAST_PATH_RECEIPTS.fetch_add(1, Ordering::Relaxed);
+        ProbeKeyEqualityReceipt {
+            equal: false,
+            primitives: ProbePrimitiveReceipt::default(),
+            complete: false,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+struct RehashKey(u64);
+
+impl PartialEq for RehashKey {
+    fn eq(&self, other: &Self) -> bool {
+        REHASH_KEY_COMPARISONS.set(REHASH_KEY_COMPARISONS.get() + 1);
+        self.0 == other.0
+    }
+}
+
+impl Eq for RehashKey {}
+
+#[test]
+fn metered_construction_reports_owned_vec_calls_and_initialization() {
+    let (table, receipt) =
+        ProbeTable::<u64, u64>::try_with_capacity_metered(ProbeMode::Scratch, 17);
+    let table = table.or_invariant("metered construction should succeed");
+
+    assert_eq!(receipt.allocator_calls, 2);
+    assert_eq!(receipt.allocated_bytes, table.allocated_bytes() as u128);
+    assert_eq!(
+        receipt.primitives.init_word,
+        super::words_for_bytes(table.controls.len() * std::mem::size_of::<ControlGroup>())
+    );
+    assert!(!receipt.overflowed);
+}
+
+#[test]
+fn metered_probe_separates_control_lanes_and_full_key_cost() {
+    let mut table = ProbeTable::with_capacity(ProbeMode::Scratch, 1);
+    table.insert_with_fingerprint(9_u64, 7, 11_u64);
+
+    let (value, receipt) = table.get_with_fingerprint_metered(&9, 7);
+    assert_eq!(value, Some(11));
+    assert_eq!(receipt.primitives.control_byte_compare, 16);
+    assert_eq!(receipt.full_key_confirmations, 1);
+    assert_eq!(receipt.primitives.logical_compare, 3);
+    assert_eq!(receipt.primitives.word_load_64, 3);
+    assert!(receipt.key_equality_complete);
+    assert!(!receipt.overflowed);
+}
+
+#[test]
+fn metered_probe_does_not_invent_full_key_work_after_fingerprint_mismatch() {
+    let mut table = ProbeTable::with_capacity(ProbeMode::Scratch, 1);
+    let stored_fingerprint = 7_u64;
+    let queried_fingerprint = stored_fingerprint | (1 << 8);
+    table.insert_with_fingerprint(9_u64, stored_fingerprint, 11_u64);
+
+    let (value, receipt) = table.get_with_fingerprint_metered(&9, queried_fingerprint);
+    assert_eq!(value, None);
+    assert_eq!(
+        super::tag(stored_fingerprint),
+        super::tag(queried_fingerprint)
+    );
+    assert_eq!(receipt.full_key_confirmations, 0);
+    assert_eq!(receipt.primitives.control_byte_compare, 32);
+    assert!(receipt.key_equality_complete);
+}
+
+#[test]
+fn metered_probe_marks_default_key_equality_unknown() {
+    let mut table = ProbeTable::with_capacity(ProbeMode::Scratch, 1);
+    table.insert(UnknownEqualityKey(9), 11_u64);
+
+    let (value, receipt) = table.get_metered(&UnknownEqualityKey(9));
+    assert_eq!(value, Some(11));
+    assert_eq!(receipt.full_key_confirmations, 1);
+    assert!(!receipt.key_equality_complete);
+    assert_eq!(receipt.primitives.logical_compare, 2);
+}
+
+#[test]
+fn metered_growth_reports_new_vecs_rehash_copies_and_insert_probes() {
+    let mut table = ProbeTable::with_capacity(ProbeMode::Scratch, 1);
+    for key in 0..table.capacity() {
+        let key = u64::try_from(key).or_invariant("test key exceeds u64");
+        table.insert(key, key);
+    }
+    let copied_entries = table.len();
+
+    let (result, receipt) = table.try_reserve_metered(1);
+    result.or_invariant("metered growth should succeed");
+    assert_eq!(receipt.allocator_calls, 2);
+    assert_eq!(receipt.allocated_bytes, table.allocated_bytes() as u128);
+    assert_eq!(
+        receipt.primitives.copy_word,
+        copied_entries as u128
+            * super::words_for_bytes(std::mem::size_of::<super::Entry<u64, u64>>())
+    );
+    assert!(receipt.primitives.control_byte_compare > 0);
+    assert!(!receipt.overflowed);
+}
+
+#[test]
+fn bounded_collision_rehash_uses_known_unique_empty_search() {
+    let mut table = ProbeTable::with_capacity(ProbeMode::Scratch, 20);
+    for key in 0..table.capacity() {
+        let key = u64::try_from(key).or_invariant("test key exceeds u64");
+        table.insert_with_fingerprint(RehashKey(key), 0, key);
+    }
+    let copied = table.len();
+    REHASH_KEY_COMPARISONS.set(0);
+
+    let (result, receipt) = table.try_reserve_metered_bounded(1, 4_096);
+
+    result.or_invariant("bounded collision rehash should fit its incremental budget");
+    assert_eq!(REHASH_KEY_COMPARISONS.get(), 0);
+    assert_eq!(receipt.full_key_confirmations, 0);
+    assert!(!receipt.key_equality_complete);
+    assert_eq!(
+        receipt.primitives.copy_word,
+        copied as u128 * super::words_for_bytes(std::mem::size_of::<Entry<RehashKey, u64>>())
+    );
+    assert!(receipt.primitives.control_byte_compare > 16 * copied as u128);
+}
+
+#[test]
+fn private_table_capacity_must_match_its_accounting_reservation() {
+    assert_eq!(super::validate_owned_capacity(32, 32), Ok(()));
+    for actual in [0, 31, 33, usize::MAX] {
+        assert_eq!(
+            super::validate_owned_capacity(actual, 32),
+            Err(ProbeReserveError::Allocation)
+        );
+    }
+}
+
+#[test]
+fn bounded_rehash_budget_failure_is_transactional_and_reports_partial_work() {
+    let mut table = ProbeTable::with_capacity(ProbeMode::Scratch, 1);
+    for key in 0..table.capacity() {
+        let key = u64::try_from(key).or_invariant("test key exceeds u64");
+        table.insert_with_fingerprint(RehashKey(key), 0, key + 100);
+    }
+    let bytes_before = table.allocated_bytes();
+    let capacity_before = table.capacity();
+    let len_before = table.len();
+
+    let (denied, empty_receipt) = table.try_reserve_metered_bounded(1, 0);
+    assert_eq!(denied, Err(ProbeReserveError::WorkLimitExceeded));
+    assert_eq!(empty_receipt.allocator_calls, 0);
+    assert_eq!(empty_receipt.allocated_bytes, 0);
+    assert_eq!(table.allocated_bytes(), bytes_before);
+
+    let slots = table
+        .rehash_slots_for(1)
+        .or_invariant("bounded rehash slot calculation")
+        .or_invariant("full table should require growth");
+    let entry_words = super::words_for_bytes(std::mem::size_of::<Entry<RehashKey, u64>>());
+    let source_slot_work = 7;
+    let first_entry_budget =
+        super::words_for_bytes(slots) + source_slot_work + 24 + 2 * entry_words;
+    REHASH_KEY_COMPARISONS.set(0);
+    let (denied, receipt) = table.try_reserve_metered_bounded(1, first_entry_budget);
+
+    assert_eq!(denied, Err(ProbeReserveError::WorkLimitExceeded));
+    assert_eq!(REHASH_KEY_COMPARISONS.get(), 0);
+    assert_eq!(receipt.allocator_calls, 2);
+    assert!(receipt.allocated_bytes > 0);
+    assert_eq!(receipt.primitives.copy_word, entry_words);
+    assert_eq!(
+        receipt.primitives.init_word,
+        super::words_for_bytes(slots) + entry_words
+    );
+    assert_eq!(table.allocated_bytes(), bytes_before);
+    assert_eq!(table.capacity(), capacity_before);
+    assert_eq!(table.len(), len_before);
+    for key in 0..len_before {
+        let key = u64::try_from(key).or_invariant("test key exceeds u64");
+        assert_eq!(
+            table.get_with_fingerprint(&RehashKey(key), 0),
+            Some(key + 100)
+        );
+    }
+}
+
+#[test]
+fn metered_probe_receipts_are_values_and_preserve_sync() {
+    fn assert_sync<T: Sync>() {}
+    assert_sync::<ProbeTable<u64, u64>>();
+    assert_sync::<super::ProbeWorkReceipt>();
+}
+
+#[test]
+fn unmetered_get_and_insert_do_not_execute_receipt_contracts() {
+    FAST_PATH_RECEIPTS.store(0, Ordering::Relaxed);
+    let mut table = ProbeTable::with_capacity(ProbeMode::Scratch, 1);
+    assert_eq!(table.insert(FastPathKey(5), 9_u64), None);
+    assert_eq!(table.get(&FastPathKey(5)), Some(9));
+    assert_eq!(FAST_PATH_RECEIPTS.load(Ordering::Relaxed), 0);
 }
 
 #[test]
@@ -232,7 +608,7 @@ fn gc_filter_keeps_probe_storage_and_removes_dead_entries_in_place() {
         table.insert(key, key * 3);
     }
     let bytes_before = table.allocated_bytes();
-    table.retain(|key, _| key % 3 == 0);
+    table.retain_observed(|key, _| key % 3 == 0);
     assert_eq!(table.len(), 32);
     assert_eq!(table.allocated_bytes(), bytes_before);
     for key in 0..96_u64 {
@@ -249,7 +625,7 @@ fn append_only_gc_tombstones_are_reused_without_rehash_allocation() {
         table.insert(key, key);
     }
     let bytes_before = table.allocated_bytes();
-    table.retain_for_gc(|key, _| key % 2 == 0);
+    table.retain_for_gc_observed(|key, _| key % 2 == 0);
 
     for key in 0..initial_capacity / 2 {
         let key = u64::try_from(initial_capacity + key).or_invariant("test key exceeds u64");
@@ -282,7 +658,7 @@ fn rebuild_on_gc_filters_and_purges_without_losing_entries() {
     for key in 0..500_u64 {
         table.insert(key, key + 1);
     }
-    table.retain(|key, _| key % 3 == 0);
+    table.retain_observed(|key, _| key % 3 == 0);
     assert_eq!(table.len(), 167);
     for key in 0..500_u64 {
         assert_eq!(table.get(&key), (key % 3 == 0).then_some(key + 1));
@@ -334,7 +710,7 @@ fn append_only_rejects_removal_without_mutation() {
 fn append_only_rejects_filtered_rebuild_without_mutation() {
     let mut table = ProbeTable::<u64, u64>::new(ProbeMode::AppendOnly);
     table.insert(1, 2);
-    assert!(!table.retain(|_, _| false));
+    assert!(!table.retain_observed(|_, _| false).0);
     assert_eq!(table.get(&1), Some(2));
 }
 

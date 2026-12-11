@@ -18,6 +18,7 @@ pub(crate) mod capture;
 mod collection;
 mod conversion;
 mod inspection;
+mod measurement;
 mod recurrence;
 
 const MAX_COORD_STEP_EXP: u32 = MAX_COORD_ROOT_LEVEL - 2;
@@ -573,6 +574,8 @@ impl HashLifeSession {
         requested_delta: u64,
     ) -> Option<HashLifeAdvanceError> {
         self.engine.poll_advance_cancellation();
+        let retained = self.allocated_bytes();
+        self.memory_budget.sync_retained(retained);
         let failure = self.engine.take_allocation_failure()?;
         let (root, origin_x, origin_y, generation, centered) = saved;
         self.restore_segment_state(root, origin_x, origin_y, generation, centered);

@@ -28,18 +28,25 @@ impl HashLifeEngine {
     ) -> Option<NodeId> {
         let allocated = super::memory::wide_allocated_bytes(self.allocated_bytes());
         let near_hard_limit = allocated >= hard_memory_bytes.saturating_sub(hard_memory_bytes / 5);
-        let changed = self.node_count() != self.last_gc_nodes
+        let changed = self.node_count() != self.last_collection.nodes
             || self.retained_roots.last().copied() != current_root
+            || self.last_collection.needs_repack
             || self.canonical_caches.shapes.len() > self.node_count();
         if near_hard_limit && !changed && self.at_gc_safepoint() {
             // Cache-only pressure needs no repeated graph traversal or epoch change.
+            let started = std::time::Instant::now();
             self.release_optional_cache_storage();
+            if super::memory::wide_allocated_bytes(self.allocated_bytes()) < allocated {
+                self.stats.gc.gc_runs += 1;
+                self.stats.gc.gc_reason = "pressure_cache_release";
+                self.stats.gc.gc_elapsed_ns += started.elapsed().as_nanos();
+            }
             return current_root;
         }
         let urgent = near_hard_limit && (changed || allocated > hard_memory_bytes);
         let active_gc_needed = urgent
             || (allocated >= soft_memory_bytes
-                && should_run_active_hashlife_gc(self.node_count(), self.last_gc_nodes));
+                && should_run_active_hashlife_gc(self.node_count(), self.last_collection.nodes));
         if !active_gc_needed {
             return current_root;
         }
@@ -66,7 +73,7 @@ impl HashLifeEngine {
         if self.node_columns.population(node) == 0 {
             return self.empty(self.node_columns.level(node) - 1);
         }
-        self.active_jump_results.reset();
+        self.clear_active_jump_workspace();
         self.scheduler_active = true;
         let result = if step_exp == 0 {
             self.advance_one_generation_centered(node)
@@ -74,8 +81,13 @@ impl HashLifeEngine {
             self.advance_power_of_two_recursive(node, step_exp)
         };
         self.scheduler_active = false;
-        self.active_jump_results.reset();
+        self.clear_active_jump_workspace();
         result
+    }
+
+    fn clear_active_jump_workspace(&mut self) {
+        self.active_jump_results.reset();
+        self.clear_future_tickets();
     }
 }
 

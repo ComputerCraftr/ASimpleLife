@@ -1,5 +1,24 @@
 use super::*;
 
+#[path = "economics_tests.rs"]
+mod economics;
+#[path = "frame_tests.rs"]
+mod frames;
+
+fn class_for_structural(
+    engine: &mut HashLifeEngine,
+    key: CanonicalStructKey,
+) -> Option<FutureClass> {
+    let shape = engine.canonical_caches.shape_intern.get(&key)?;
+    if key.level < 3 {
+        None
+    } else {
+        engine
+            .future_orbit_for_shape(shape, &mut FutureProofBudget::default())
+            .map(|orbit| orbit.orientation.class)
+    }
+}
+
 fn node_from_4x4_bits(engine: &mut HashLifeEngine, bits: u16) -> NodeId {
     let quadrants: [NodeId; 4] = std::array::from_fn(|quadrant| {
         let origin_x = (quadrant % 2) * 2;
@@ -40,9 +59,7 @@ fn node_from_8x8_bits(engine: &mut HashLifeEngine, bits: u64) -> NodeId {
 
 fn shape_class(engine: &mut HashLifeEngine, node: NodeId) -> FutureClass {
     let structural = engine.canonical_jump_probe((node, 0)).key.structural;
-    engine
-        .future_class_for_structural(structural)
-        .or_invariant("test FutureClass proof")
+    class_for_structural(engine, structural).or_invariant("test FutureClass proof")
 }
 
 fn conway_center(pattern: u16) -> bool {
@@ -161,16 +178,15 @@ fn publication_preserves_a_nonidentity_stored_output_frame() {
         engine.result_caches.jump.reset();
         engine.active_jump_results.reset();
         let result = engine.transform_node(base_result, symmetry);
+        assert_eq!(engine.cached_jump_result((source, 0)), None);
         engine.insert_jump_result((source, 0), result);
         let probe = engine.canonical_jump_probe((source, 0));
-        let class = engine
-            .future_class_for_structural(probe.key.structural)
+        let class = class_for_structural(&mut engine, probe.key.structural)
             .or_invariant("stored-output FutureClass");
         let result_key = FutureResultKey {
             class,
             jump: PositiveJump::power_of_two(0, 3).or_invariant("positive test jump"),
             source_level: 3,
-            symmetry_admitted: probe.key.symmetry_admitted,
         };
         let stored = engine
             .future_state
@@ -190,7 +206,10 @@ fn publication_preserves_a_nonidentity_stored_output_frame() {
 
 #[test]
 fn future_hit_materialization_failure_is_flagged_without_a_second_probe() {
+    use crate::hashlife::future::promotion::WorkPhaseV1;
+
     let mut engine = HashLifeEngine::default();
+    engine.future_state.experimental.exact_parent_join_h1 = false;
     let source = node_from_8x8_bits(
         &mut engine,
         (1_u64 << 18) | (1_u64 << 26) | (1_u64 << 34) | (1_u64 << 35),
@@ -201,8 +220,7 @@ fn future_hit_materialization_failure_is_flagged_without_a_second_probe() {
         "future-hit failure fixture must seed a completed result"
     );
     let probe = engine.canonical_jump_probe((source, 0));
-    let class = engine
-        .future_class_for_structural(probe.key.structural)
+    let class = class_for_structural(&mut engine, probe.key.structural)
         .or_invariant("future-hit failure class");
 
     let live = engine.join(
@@ -222,7 +240,6 @@ fn future_hit_materialization_failure_is_flagged_without_a_second_probe() {
         jump: PositiveJump::power_of_two(0, probe.key.structural.level)
             .or_invariant("future-hit failure jump"),
         source_level: probe.key.structural.level,
-        symmetry_admitted: probe.key.symmetry_admitted,
     };
     engine
         .future_state
@@ -237,6 +254,7 @@ fn future_hit_materialization_failure_is_flagged_without_a_second_probe() {
                 },
                 result_level: 2,
                 registry_epoch: engine.future_state.registry_epoch,
+                estimated_scheduler_work: 0,
             },
         )
         .or_invariant("install future-hit failure fixture");
@@ -247,12 +265,29 @@ fn future_hit_materialization_failure_is_flagged_without_a_second_probe() {
     let retained = crate::hashlife::memory::wide_allocated_bytes(engine.allocated_bytes());
     engine.begin_allocation_transaction(retained);
     let lookups_before = engine.stats.future.result_lookups;
+    let work_before = engine.future_state.admission.work_snapshot();
 
     assert_eq!(
         engine.advance_one_generation_centered(source),
         engine.dead_leaf
     );
+    let work_after = engine.future_state.admission.work_snapshot();
     assert!(engine.allocation_failed());
+    assert_eq!(
+        work_after.phase(WorkPhaseV1::OrdinaryExecution),
+        work_before.phase(WorkPhaseV1::OrdinaryExecution),
+        "failed future adaptation must not mint ordinary admission credit"
+    );
+    assert!(
+        work_after
+            .phase(WorkPhaseV1::Adaptation)
+            .scalar_equivalent_total()
+            .or_invariant("failed adaptation work should fit")
+            > work_before
+                .phase(WorkPhaseV1::Adaptation)
+                .scalar_equivalent_total()
+                .or_invariant("prior adaptation work should fit")
+    );
     assert_eq!(
         engine.stats.future.result_lookups,
         lookups_before + 1,
@@ -300,10 +335,10 @@ fn below_level_three_is_exact_at_generation_zero() {
         engine.node_columns.identity_ref(empty),
         engine.node_columns.identity_ref(live)
     );
-    assert_ne!(
-        shape_class(&mut engine, empty),
-        shape_class(&mut engine, live)
-    );
+    let empty_key = engine.canonical_jump_probe((empty, 0)).key.structural;
+    let live_key = engine.canonical_jump_probe((live, 0)).key.structural;
+    assert!(class_for_structural(&mut engine, empty_key).is_none());
+    assert!(class_for_structural(&mut engine, live_key).is_none());
     assert_eq!(engine.future_state.results.len(), 0);
 }
 
@@ -328,7 +363,10 @@ fn below_level_three_successor_cache_attempts_are_ineligible_without_class_work(
 
 #[test]
 fn nonstructural_result_reuse_skips_real_scheduler_work() {
+    use crate::hashlife::future::promotion::WorkPhaseV1;
+
     let mut engine = HashLifeEngine::with_symmetry_gate_for_tests(0, 0);
+    engine.future_state.experimental.exact_parent_join_h1 = false;
     let block = (1_u64 << (2 * 8 + 2))
         | (1_u64 << (2 * 8 + 3))
         | (1_u64 << (3 * 8 + 2))
@@ -344,13 +382,43 @@ fn nonstructural_result_reuse_skips_real_scheduler_work() {
         shape_class(&mut engine, equivalent)
     );
 
+    let ordinary_before_successor = engine.future_state.admission.work_snapshot();
     let expected = engine.advance_one_generation_centered(source);
+    let ordinary_after_successor = engine.future_state.admission.work_snapshot();
+    assert!(
+        ordinary_after_successor
+            .phase(WorkPhaseV1::OrdinaryExecution)
+            .scalar_equivalent_total()
+            .or_invariant("ordinary successor work should fit")
+            > ordinary_before_successor
+                .phase(WorkPhaseV1::OrdinaryExecution)
+                .scalar_equivalent_total()
+                .or_invariant("prior ordinary work should fit"),
+        "a normal successor must remain eligible to mint admission credit"
+    );
     let tasks_before = engine.stats.scheduler.scheduler_tasks;
     let candidates_before = engine.stats.simd.kernel.candidate_lanes;
     let saves_before = engine.stats.future.saved_jump_lookups;
+    let work_before_reuse = engine.future_state.admission.work_snapshot();
     let actual = engine.advance_one_generation_centered(equivalent);
+    let work_after_reuse = engine.future_state.admission.work_snapshot();
 
     assert_eq!(actual, expected);
+    assert_eq!(
+        work_after_reuse.phase(WorkPhaseV1::OrdinaryExecution),
+        work_before_reuse.phase(WorkPhaseV1::OrdinaryExecution),
+        "successful future adaptation must not mint ordinary admission credit"
+    );
+    assert!(
+        work_after_reuse
+            .phase(WorkPhaseV1::Adaptation)
+            .scalar_equivalent_total()
+            .or_invariant("successful adaptation work should fit")
+            > work_before_reuse
+                .phase(WorkPhaseV1::Adaptation)
+                .scalar_equivalent_total()
+                .or_invariant("prior adaptation work should fit")
+    );
     assert_eq!(engine.node_columns.level(actual), 2);
     assert_eq!(engine.stats.scheduler.scheduler_tasks, tasks_before);
     assert_eq!(engine.stats.simd.kernel.candidate_lanes, candidates_before);
@@ -419,15 +487,15 @@ fn future_hit_restores_original_orientation() {
 
 #[test]
 fn colliding_fingerprints_do_not_alias_future_keys() {
-    let left = FutureKey::Exact {
-        level: 1,
+    let left = FutureKey::Exact8x8 {
         rule: FutureRule::Conway,
-        shape: CanonicalShapeId::DEAD,
+        current_border: 0,
+        next_interior: 1,
     };
-    let right = FutureKey::Exact {
-        level: 2,
+    let right = FutureKey::Exact8x8 {
         rule: FutureRule::Conway,
-        shape: CanonicalShapeId::LIVE,
+        current_border: 1,
+        next_interior: 0,
     };
     let mut table = ProbeTable::new(ProbeMode::AppendOnly);
     table
@@ -449,7 +517,7 @@ fn pressure_bypass_does_not_report_mandatory_failure() {
     let retained = crate::hashlife::memory::wide_allocated_bytes(engine.allocated_bytes());
     engine.begin_allocation_transaction(retained);
 
-    assert_eq!(engine.future_class_for_structural(structural), None);
+    assert_eq!(class_for_structural(&mut engine, structural), None);
     assert_eq!(engine.take_allocation_failure(), None);
 }
 
@@ -458,8 +526,7 @@ fn failed_future_materialization_never_returns_a_sentinel_as_some() {
     let mut engine = HashLifeEngine::with_symmetry_gate_for_tests(0, 0);
     let source = node_from_8x8_bits(&mut engine, 1_u64 << 27);
     let probe = engine.canonical_jump_probe((source, 0));
-    let class = engine
-        .future_class_for_structural(probe.key.structural)
+    let class = class_for_structural(&mut engine, probe.key.structural)
         .or_invariant("materialization-failure FutureClass");
     let dead = engine.dead_leaf;
     let live = engine.live_leaf;
@@ -479,7 +546,6 @@ fn failed_future_materialization_never_returns_a_sentinel_as_some() {
         class,
         jump: PositiveJump::power_of_two(0, 3).or_invariant("positive test jump"),
         source_level: 3,
-        symmetry_admitted: false,
     };
     engine
         .future_state
@@ -493,6 +559,7 @@ fn failed_future_materialization_never_returns_a_sentinel_as_some() {
                 },
                 result_level: 2,
                 registry_epoch: engine.future_state.registry_epoch,
+                estimated_scheduler_work: 0,
             },
         )
         .or_invariant("Future result fixture publication");
@@ -510,14 +577,15 @@ fn registry_epoch_clears_every_dependent_cache() {
     let mut engine = HashLifeEngine::with_symmetry_gate_for_tests(0, 0);
     let source = engine.empty(3);
     let result = engine.empty(2);
+    assert_eq!(engine.cached_jump_result((source, 0)), None);
     engine.insert_jump_result((source, 0), result);
     assert_ne!(engine.future_state.results.len(), 0);
     assert_ne!(engine.future_state.class_count, 0);
     let epoch = engine.future_state.registry_epoch;
 
-    engine.rebuild_canonical_shapes();
+    engine.rebuild_canonical_shapes_sliced();
     let structural = engine.canonical_jump_probe((source, 0)).key.structural;
-    let _ = engine.future_class_for_structural(structural);
+    let _ = class_for_structural(&mut engine, structural);
 
     assert_eq!(engine.future_state.registry_epoch, epoch + 1);
     assert_eq!(engine.future_state.results.len(), 0);
@@ -528,6 +596,7 @@ fn mark_only_gc_filters_weak_future_result_ids_without_rooting_them() {
     let mut engine = HashLifeEngine::with_symmetry_gate_for_tests(0, 0);
     let source = engine.empty(3);
     let weak_result = node_from_4x4_bits(&mut engine, 0x0362);
+    assert_eq!(engine.cached_jump_result((source, 0)), None);
     engine.insert_jump_result((source, 0), weak_result);
     assert_eq!(engine.future_state.results.len(), 1);
     let class_count = engine.future_state.class_count;

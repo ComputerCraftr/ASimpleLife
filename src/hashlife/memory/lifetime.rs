@@ -1,0 +1,121 @@
+use super::{HashLifeEngine, wide_allocated_bytes};
+use crate::hashlife::arena::NodeAllocationReceipt;
+use crate::hashlife::work::{PrimitiveWorkV1, WorkPhase};
+use crate::probe_table::ProbeWorkReceipt;
+
+const TRACK_ENGINE_LIFETIMES: bool = cfg!(any(test, feature = "experimental-future"));
+
+/// Logical accounting for instrumented engine paths, not allocator/RSS telemetry.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct EngineAllocationLifetime {
+    pub(crate) sampled_owned_bytes: u128,
+    pub(crate) sampled_owned_peak_bytes: u128,
+    /// Capacity acquired through scratch helpers and held until their enclosing scope ends.
+    pub(crate) scoped_transient_bytes: u128,
+    pub(crate) scoped_total_peak_bytes: u128,
+    /// Old and new capacities assumed simultaneous on successful replacement.
+    pub(crate) replacement_bound_peak_bytes: u128,
+    /// Successful budget preflights, including estimated reservations.
+    pub(crate) reservation_bound_peak_bytes: u128,
+    pub(crate) lifetime_coverage_complete: bool,
+}
+
+impl HashLifeEngine {
+    pub(in crate::hashlife) fn sample_allocation_lifetime(&mut self) {
+        if !TRACK_ENGINE_LIFETIMES {
+            return;
+        }
+        let owned = wide_allocated_bytes(self.allocated_bytes());
+        let accounting = &mut self.allocation_lifetime;
+        accounting.sampled_owned_bytes = owned;
+        accounting.sampled_owned_peak_bytes = accounting.sampled_owned_peak_bytes.max(owned);
+        accounting.scoped_total_peak_bytes = accounting
+            .scoped_total_peak_bytes
+            .max(owned.saturating_add(accounting.scoped_transient_bytes));
+    }
+
+    pub(super) fn record_reservation_bound(&mut self, candidate: u128) {
+        if !TRACK_ENGINE_LIFETIMES {
+            return;
+        }
+        let owned = wide_allocated_bytes(self.allocated_bytes());
+        let projected = owned
+            .saturating_add(self.allocation_transient_reserved)
+            .saturating_add(candidate);
+        self.allocation_lifetime.reservation_bound_peak_bytes = self
+            .allocation_lifetime
+            .reservation_bound_peak_bytes
+            .max(projected);
+    }
+
+    pub(super) fn record_transient_replacement(&mut self, old: u128, new: u128) {
+        if !TRACK_ENGINE_LIFETIMES {
+            return;
+        }
+        self.sample_allocation_lifetime();
+        let accounting = &mut self.allocation_lifetime;
+        let before = accounting
+            .sampled_owned_bytes
+            .saturating_add(accounting.scoped_transient_bytes);
+        accounting.replacement_bound_peak_bytes = accounting
+            .replacement_bound_peak_bytes
+            .max(before.saturating_add(new));
+        accounting.scoped_transient_bytes = accounting
+            .scoped_transient_bytes
+            .saturating_sub(old)
+            .saturating_add(new);
+        self.sample_allocation_lifetime();
+    }
+
+    pub(super) fn record_retained_replacement(&mut self, before: u128, old: u128, new: u128) {
+        if !TRACK_ENGINE_LIFETIMES {
+            return;
+        }
+        if old != new {
+            self.allocation_lifetime.replacement_bound_peak_bytes =
+                self.allocation_lifetime.replacement_bound_peak_bytes.max(
+                    before
+                        .saturating_add(self.allocation_lifetime.scoped_transient_bytes)
+                        .saturating_add(new),
+                );
+        }
+        self.sample_allocation_lifetime();
+    }
+
+    pub(in crate::hashlife) fn allocation_lifetime_snapshot(&mut self) -> EngineAllocationLifetime {
+        self.sample_allocation_lifetime();
+        self.allocation_lifetime
+    }
+
+    pub(super) fn record_known_allocator_attempt(&mut self, bytes: u128) {
+        // This records a logical Vec allocator API call, not a physical malloc.
+        self.future_state
+            .admission
+            .record_phase_allocation(WorkPhase::OrdinaryExecution, 1, bytes);
+    }
+
+    pub(super) fn record_node_allocation_receipt(&mut self, receipt: NodeAllocationReceipt) {
+        if receipt.attempts != 0 {
+            self.future_state.admission.record_phase_allocation(
+                WorkPhase::OrdinaryExecution,
+                receipt.attempts,
+                receipt.bytes,
+            );
+        }
+        if receipt.initialized_words != 0 {
+            self.future_state.admission.record_phase_work(
+                WorkPhase::OrdinaryExecution,
+                PrimitiveWorkV1 {
+                    init_word: receipt.initialized_words,
+                    ..PrimitiveWorkV1::default()
+                },
+            );
+        }
+    }
+
+    pub(super) fn record_probe_table_receipt(&mut self, receipt: ProbeWorkReceipt) {
+        self.future_state
+            .admission
+            .record_probe_receipt(WorkPhase::OrdinaryExecution, receipt);
+    }
+}
