@@ -9,7 +9,7 @@ use crate::classify::{Classification, ClassificationLimits, predict_seed_with_ch
 use crate::memo::Memo;
 
 #[test]
-#[ignore = "exhaustive 5x5 sweep is expensive"]
+#[ignore = "non-release exhaustive sweep: enumerates all 2^25 5x5 patterns"]
 fn exhaustive_all_5x5_patterns_reference_check() {
     let prediction_limits = ClassificationLimits {
         max_generations: 128,

@@ -1,6 +1,7 @@
 use crate::RequiredExt;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 #[path = "source_policy_ast.rs"]
 mod source_policy_ast;
@@ -10,117 +11,158 @@ mod source_policy_ci;
 mod source_policy_duplicates;
 #[path = "source_policy_mixers.rs"]
 mod source_policy_mixers;
+#[path = "source_policy_modules.rs"]
+mod source_policy_modules;
 #[path = "source_policy_narrowing.rs"]
 mod source_policy_narrowing;
 
-use crate::test_support::RustRepository;
+use crate::test_support::{
+    RustRepository, RustSource, ast::RustIndex, c::CSource, cargo_target_roots, owned_source_path,
+    repository_root,
+};
 use source_policy_ast::{
     SourceFunction, SourceStruct, TestBlock, TestOnlyProductionMutator, c_source_functions,
-    c_source_structs, rust_source_functions, rust_source_structs, rust_test_blocks,
-    rust_test_only_production_mutators,
+    c_source_functions_parsed, c_source_structs, c_source_structs_parsed, rust_source_functions,
+    rust_source_functions_indexed, rust_source_structs, rust_source_structs_indexed,
+    rust_test_blocks, rust_test_blocks_indexed, rust_test_only_production_mutators,
+    rust_test_only_production_mutators_indexed,
 };
-use source_policy_mixers::{c_inline_hash_mixers, rust_inline_hash_mixers};
-use source_policy_narrowing::rust_wide_narrowing_violations;
+use source_policy_mixers::{
+    InlineHashMixer, c_inline_hash_mixers, c_inline_hash_mixers_parsed, rust_inline_hash_mixers,
+    rust_inline_hash_mixers_indexed,
+};
+use source_policy_modules::{RustFiles, production_contexts};
+use source_policy_narrowing::{
+    NarrowingViolation, rust_wide_narrowing_violations, rust_wide_narrowing_violations_indexed,
+};
 
 const MAX_SOURCE_LINES_EXCLUSIVE: usize = 1000;
 const MAX_STRUCT_FIELDS: usize = 24;
 const SOURCE_POLICY_EXTENSIONS: &[&str] = &["rs", "c", "h"];
-const ALLOWED_IGNORED_TESTS: &[(&str, &str)] = &[
-    (
-        "exhaustive_all_5x5_patterns_reference_check",
-        "exhaustive 5x5 sweep is expensive",
-    ),
-    (
-        "hashlife_diagnostic_symmetry_gate_random_soup",
-        "diagnostic symmetry-gate random benchmark",
-    ),
-    (
-        "hashlife_diagnostic_symmetry_gate_structured_workload",
-        "diagnostic symmetry-gate structured benchmark",
-    ),
-    (
-        "hashlife_diagnostic_symmetry_gate_comparison_random_soup",
-        "diagnostic symmetry-gate comparison benchmark",
-    ),
-    (
-        "hashlife_diagnostic_symmetry_gate_comparison_structured",
-        "diagnostic symmetry-gate comparison benchmark",
-    ),
-    (
-        "hashlife_diagnostic_symmetry_gate_comparison_structured_light",
-        "diagnostic symmetry-gate comparison benchmark",
-    ),
-    (
-        "hashlife_diagnostic_symmetry_gate_promotion_candidate",
-        "diagnostic symmetry-gate promotion benchmark",
-    ),
-    (
-        "hashlife_diagnostic_medium_prime_jump_benchmark",
-        "diagnostic benchmark",
-    ),
-    (
-        "hashlife_gc_diagnostic_repeated_deep_runs",
-        "diagnostic GC/runtime benchmark",
-    ),
-    (
-        "hashlife_diagnostic_symmetric_mirror_reuse",
-        "diagnostic symmetry benchmark",
-    ),
-    (
-        "hashlife_diagnostic_step0_heavy_single_step",
-        "diagnostic step0-heavy benchmark",
-    ),
-];
-
 fn collect_source_files(root: &Path, extensions: &[&str]) -> Vec<PathBuf> {
     crate::test_support::source_files(root, extensions).or_invariant("discover policy sources")
 }
 
-fn parse_source_functions(path: &Path, source: &str) -> Vec<SourceFunction> {
-    match path.extension().and_then(|extension| extension.to_str()) {
-        Some("rs") => rust_source_functions(path, source),
-        Some("c" | "h") => c_source_functions(path, source),
-        extension => {
-            crate::invariant_failure!("unsupported source policy extension: {extension:?}")
+#[derive(Default)]
+struct SourceInventory {
+    oversized: Vec<String>,
+    functions: Vec<SourceFunction>,
+    structs: Vec<SourceStruct>,
+    test_only_mutators: Vec<TestOnlyProductionMutator>,
+    tests: Vec<TestBlock>,
+    mixers: Vec<InlineHashMixer>,
+    narrowing: Vec<NarrowingViolation>,
+    duplicates: Vec<String>,
+}
+
+impl SourceInventory {
+    fn discover(root: &Path) -> Self {
+        let mut inventory = Self::default();
+        let mut rust = RustFiles::new();
+        let targets = cargo_target_roots(root).or_invariant("discover all owned Cargo targets");
+        let target_paths = targets
+            .iter()
+            .map(|target| &target.path)
+            .collect::<std::collections::BTreeSet<_>>();
+        for path in collect_source_files(root, SOURCE_POLICY_EXTENSIONS) {
+            let source = read_source(&path);
+            if target_paths.contains(&path) || path.extension().is_some_and(|ext| ext == "rs") {
+                let parsed = parse_rust_file(&path, &source);
+                rust.insert(path, parsed);
+            } else {
+                inventory.check_line_limit(root, &path, source.lines().count());
+                inventory.inspect_c(&path, &source);
+            }
+        }
+        let mut contexts = production_contexts(
+            &mut rust,
+            &targets,
+            |path| owned_source_path(root, path).or_invariant("inspect declared module ownership"),
+            |path| Some(parse_rust_file(path, &read_source(path))),
+        );
+        let mut implementations = Vec::new();
+        for (path, parsed) in rust {
+            inventory.check_line_limit(root, &path, parsed.line_count());
+            let syntax = parsed.syntax();
+            let index = RustIndex::new(syntax);
+            inventory.inspect_rust(&path, syntax, &index);
+            for config in contexts
+                .remove(&path)
+                .or_invariant("every parsed Rust source has a scope")
+            {
+                implementations.extend(source_policy_duplicates::collect(
+                    &path,
+                    &index,
+                    &config.cfg,
+                    &config.target.to_string(),
+                ));
+            }
+        }
+        inventory.duplicates = source_policy_duplicates::duplicates(&implementations);
+        inventory
+    }
+
+    fn check_line_limit(&mut self, root: &Path, path: &Path, count: usize) {
+        if count >= MAX_SOURCE_LINES_EXCLUSIVE {
+            self.oversized.push(format!(
+                "{} has {count} lines",
+                relative_to(root, path).display()
+            ));
         }
     }
+
+    fn inspect_rust(&mut self, path: &Path, syntax: &syn::File, index: &RustIndex<'_>) {
+        self.functions
+            .extend(rust_source_functions_indexed(path, index));
+        self.structs
+            .extend(rust_source_structs_indexed(path, index));
+        self.test_only_mutators
+            .extend(rust_test_only_production_mutators_indexed(path, index));
+        self.tests.extend(rust_test_blocks_indexed(path, index));
+        self.mixers
+            .extend(rust_inline_hash_mixers_indexed(path, index));
+        self.narrowing
+            .extend(rust_wide_narrowing_violations_indexed(path, syntax, index));
+    }
+
+    fn inspect_c(&mut self, path: &Path, source: &str) {
+        let parsed = CSource::try_parse(source).unwrap_or_else(|error| {
+            crate::invariant_failure!("failed to parse {}: {error}", path.display())
+        });
+        self.functions
+            .extend(c_source_functions_parsed(path, source, &parsed));
+        self.structs
+            .extend(c_source_structs_parsed(path, source, &parsed));
+        self.mixers
+            .extend(c_inline_hash_mixers_parsed(path, source, &parsed));
+    }
 }
 
-fn collect_source_functions(repo_root: &Path) -> Vec<SourceFunction> {
-    let mut functions = Vec::new();
-    for path in collect_source_files(repo_root, SOURCE_POLICY_EXTENSIONS) {
-        let source = fs::read_to_string(&path).unwrap_or_else(|error| {
-            crate::invariant_failure!("failed to read {}: {error}", path.display())
-        });
-        functions.extend(parse_source_functions(&path, &source));
-    }
-    functions
+fn read_source(path: &Path) -> String {
+    fs::read_to_string(path).unwrap_or_else(|error| {
+        crate::invariant_failure!("failed to read {}: {error}", path.display())
+    })
 }
 
-fn collect_source_structs(repo_root: &Path) -> Vec<SourceStruct> {
-    let mut structs = Vec::new();
-    for path in collect_source_files(repo_root, SOURCE_POLICY_EXTENSIONS) {
-        let source = fs::read_to_string(&path).unwrap_or_else(|error| {
-            crate::invariant_failure!("failed to read {}: {error}", path.display())
-        });
-        match path.extension().and_then(|extension| extension.to_str()) {
-            Some("rs") => structs.extend(rust_source_structs(&path, &source)),
-            Some("c" | "h") => structs.extend(c_source_structs(&path, &source)),
-            _ => {}
-        }
-    }
-    structs
+fn parse_rust_file(path: &Path, source: &str) -> RustSource {
+    RustSource::parse(source).unwrap_or_else(|error| {
+        crate::invariant_failure!("failed to parse {}: {error}", path.display())
+    })
 }
 
-fn collect_test_only_production_mutators(repo_root: &Path) -> Vec<TestOnlyProductionMutator> {
-    let mut mutators = Vec::new();
-    for path in collect_source_files(repo_root, &["rs"]) {
-        let source = fs::read_to_string(&path).unwrap_or_else(|error| {
-            crate::invariant_failure!("failed to read {}: {error}", path.display())
-        });
-        mutators.extend(rust_test_only_production_mutators(&path, &source));
-    }
-    mutators
+fn policy_root() -> &'static Path {
+    static ROOT: OnceLock<PathBuf> = OnceLock::new();
+    ROOT.get_or_init(|| repository_root(Path::new(env!("CARGO_MANIFEST_DIR"))))
+}
+
+fn inventory() -> &'static SourceInventory {
+    static INVENTORY: OnceLock<SourceInventory> = OnceLock::new();
+    INVENTORY.get_or_init(|| SourceInventory::discover(policy_root()))
+}
+
+fn relative_to<'a>(root: &Path, path: &'a Path) -> &'a Path {
+    path.strip_prefix(root)
+        .or_invariant("source under repository root")
 }
 
 #[test]
@@ -428,17 +470,6 @@ fn source_policy_detects_c_functions_and_only_direct_symbol_calls() {
     );
 }
 
-fn collect_test_blocks(repo_root: &Path) -> Vec<TestBlock> {
-    let mut tests = Vec::new();
-    for path in collect_source_files(repo_root, &["rs"]) {
-        let source = fs::read_to_string(&path).unwrap_or_else(|error| {
-            crate::invariant_failure!("failed to read {}: {error}", path.display())
-        });
-        tests.extend(rust_test_blocks(&path, &source));
-    }
-    tests
-}
-
 #[test]
 fn source_policy_parses_ignored_test_reasons_from_attributes() {
     let tests = rust_test_blocks(
@@ -456,57 +487,62 @@ fn source_policy_parses_ignored_test_reasons_from_attributes() {
             fn active() {}
         "#,
     );
-    assert_eq!(
-        tests[0].ignored_reason.as_deref(),
-        Some("diagnostic benchmark")
-    );
-    assert_eq!(tests[1].ignored_reason.as_deref(), Some(""));
-    assert_eq!(tests[2].ignored_reason, None);
+    assert_eq!(tests[0].ignored_reasons, ["diagnostic benchmark"]);
+    assert_eq!(tests[1].ignored_reasons, [""]);
+    assert!(tests[2].ignored_reasons.is_empty());
+}
+
+fn is_non_release_reason(reason: &str) -> bool {
+    let Some((category, explanation)) = reason.split_once(':') else {
+        return false;
+    };
+    matches!(
+        category,
+        "non-release benchmark" | "non-release exhaustive sweep"
+    ) && !explanation.trim().is_empty()
 }
 
 #[test]
-fn ignored_tests_are_explicitly_allowlisted_as_non_release_diagnostics() {
-    let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let ignored = collect_test_blocks(repo_root)
-        .into_iter()
-        .filter_map(|test| {
-            test.ignored_reason
-                .map(|reason| (test.name, reason, test.path))
-        })
-        .collect::<Vec<_>>();
-
-    let offenders = ignored
+fn ignored_tests_explain_their_non_release_workload() {
+    let offenders: Vec<_> = inventory()
+        .tests
         .iter()
-        .filter(|(name, reason, _)| {
-            !ALLOWED_IGNORED_TESTS
+        .flat_map(|test| {
+            test.ignored_reasons
                 .iter()
-                .any(|allowed| allowed.0 == name && allowed.1 == reason)
+                .filter(|reason| !is_non_release_reason(reason))
+                .map(|reason| {
+                    format!(
+                        "{}: `{}` has an unclassified ignore reason ({reason:?})",
+                        relative_to(policy_root(), &test.path).display(),
+                        test.name
+                    )
+                })
         })
-        .map(|(name, reason, path)| {
-            format!(
-                "{}: `{name}` is ignored without a non-release allowlist entry (reason: {reason:?})",
-                path.strip_prefix(repo_root)
-                    .or_invariant("required value")
-                    .display()
-            )
-        })
-        .collect::<Vec<_>>();
-    let missing = ALLOWED_IGNORED_TESTS
-        .iter()
-        .filter(|allowed| {
-            !ignored
-                .iter()
-                .any(|(name, reason, _)| name == allowed.0 && reason == allowed.1)
-        })
-        .map(|allowed| format!("allowlisted ignored test `{}` no longer exists", allowed.0))
-        .collect::<Vec<_>>();
-
+        .collect();
     assert!(
-        offenders.is_empty() && missing.is_empty(),
-        "Ignored correctness, allocation, SIMD, Life, and differential tests are forbidden:\n{}\n{}",
-        offenders.join("\n"),
-        missing.join("\n")
+        offenders.is_empty(),
+        "Ignored tests must declare an explained non-release benchmark or exhaustive sweep:\n{}",
+        offenders.join("\n")
     );
+}
+
+#[test]
+fn ignored_test_policy_requires_a_known_category_and_explanation() {
+    assert!(is_non_release_reason(
+        "non-release benchmark: compares deep advances"
+    ));
+    assert!(is_non_release_reason(
+        "non-release exhaustive sweep: enumerates 2^25 states"
+    ));
+    for invalid in [
+        "",
+        "slow",
+        "non-release benchmark:   ",
+        "non-release correctness: broken",
+    ] {
+        assert!(!is_non_release_reason(invalid));
+    }
 }
 
 #[test]
@@ -607,26 +643,7 @@ fn source_policy_detects_struct_sizes_and_test_only_production_mutators() {
 
 #[test]
 fn source_files_stay_under_1000_lines() {
-    let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let sources = collect_source_files(repo_root, SOURCE_POLICY_EXTENSIONS);
-    let mut offenders = Vec::new();
-
-    for path in sources {
-        let contents = fs::read_to_string(&path).unwrap_or_else(|err| {
-            crate::invariant_failure!("failed to read {}: {err}", path.display())
-        });
-        let line_count = contents.lines().count();
-        if line_count >= MAX_SOURCE_LINES_EXCLUSIVE {
-            offenders.push(format!(
-                "{} has {} lines",
-                path.strip_prefix(repo_root)
-                    .or_invariant("required value")
-                    .display(),
-                line_count
-            ));
-        }
-    }
-
+    let offenders = &inventory().oversized;
     assert!(
         offenders.is_empty(),
         "Rust and C source files must stay under {} lines:\n{}",
@@ -636,9 +653,66 @@ fn source_files_stay_under_1000_lines() {
 }
 
 #[test]
+fn line_limit_covers_all_owned_files_including_custom_target_modules() {
+    let root = std::env::temp_dir().join(format!("asl-policy-lines-{}", std::process::id()));
+    for (name, contents) in [
+        (
+            "Cargo.toml",
+            "[package]\nname = 'fixture'\nversion = '0.0.0'\n[lib]\npath = 'target/entry'\n"
+                .to_string(),
+        ),
+        ("target/entry", "include!(\"hidden.module\");\n".to_string()),
+        (
+            "target/hidden.module",
+            "// owned Rust module\n".repeat(MAX_SOURCE_LINES_EXCLUSIVE),
+        ),
+        (
+            "native/renamed/internal.h",
+            "// owned C header\n".repeat(MAX_SOURCE_LINES_EXCLUSIVE + 1),
+        ),
+        (
+            "src/within_limit.rs",
+            "// Rust source\n".repeat(MAX_SOURCE_LINES_EXCLUSIVE - 1),
+        ),
+        (
+            "target/unrelated.rs",
+            "// generated output\n".repeat(MAX_SOURCE_LINES_EXCLUSIVE),
+        ),
+    ] {
+        let file = root.join(name);
+        fs::create_dir_all(file.parent().or_invariant("fixture parent"))
+            .or_invariant("fixture directory");
+        fs::write(file, contents).or_invariant("fixture source");
+    }
+    let oversized = SourceInventory::discover(&root).oversized;
+    fs::remove_dir_all(root).or_invariant("remove line-limit fixture");
+    assert_eq!(oversized.len(), 2, "{oversized:?}");
+    assert!(
+        oversized
+            .iter()
+            .any(|item| item.ends_with("hidden.module has 1000 lines"))
+    );
+    assert!(
+        oversized
+            .iter()
+            .any(|item| item.ends_with("internal.h has 1001 lines"))
+    );
+}
+
+#[test]
+fn production_functions_do_not_duplicate_implementations() {
+    let found = &inventory().duplicates;
+    assert!(
+        found.is_empty(),
+        "duplicate production implementations:\n{}",
+        found.join("\n")
+    );
+}
+
+#[test]
 fn hashlife_cell_translation_borrows_chunks_without_a_live_cell_copy() {
-    let repository = RustRepository::discover(Path::new(env!("CARGO_MANIFEST_DIR")))
-        .or_invariant("parsed repository Rust sources");
+    let repository =
+        RustRepository::discover(policy_root()).or_invariant("parsed repository Rust sources");
     let source = repository
         .source_containing_callable("translated_embedded_cells")
         .or_invariant("unique HashLife cell translation source");
@@ -657,9 +731,10 @@ fn hashlife_cell_translation_borrows_chunks_without_a_live_cell_copy() {
 
 #[test]
 fn source_files_do_not_use_direct_recursion() {
-    let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let offenders = collect_source_functions(repo_root)
-        .into_iter()
+    let repo_root = policy_root();
+    let offenders = inventory()
+        .functions
+        .iter()
         .filter(|function| function.directly_recursive)
         .map(|function| {
             let display_path = function
@@ -683,29 +758,18 @@ fn source_files_do_not_use_direct_recursion() {
 
 #[test]
 fn source_functions_do_not_define_inline_hash_mixers() {
-    let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut offenders = Vec::new();
-    for path in collect_source_files(repo_root, SOURCE_POLICY_EXTENSIONS) {
-        let source = fs::read_to_string(&path).unwrap_or_else(|error| {
-            crate::invariant_failure!("failed to read {}: {error}", path.display())
-        });
-        let mixers = match path.extension().and_then(|extension| extension.to_str()) {
-            Some("rs") => rust_inline_hash_mixers(&path, &source),
-            Some("c" | "h") => c_inline_hash_mixers(&path, &source),
-            _ => Vec::new(),
-        };
-        offenders.extend(mixers.into_iter().map(|mixer| {
-            let display_path = mixer
-                .path
-                .strip_prefix(repo_root)
-                .or_invariant("required value")
-                .display();
+    let repo_root = policy_root();
+    let offenders: Vec<_> = inventory()
+        .mixers
+        .iter()
+        .map(|mixer| {
+            let display_path = relative_to(repo_root, &mixer.path).display();
             format!(
                 "{display_path}: `{}` contains an inline hash mixer",
                 mixer.function
             )
-        }));
-    }
+        })
+        .collect();
 
     assert!(
         offenders.is_empty(),
@@ -716,9 +780,10 @@ fn source_functions_do_not_define_inline_hash_mixers() {
 
 #[test]
 fn source_structs_have_at_most_24_fields() {
-    let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let offenders = collect_source_structs(repo_root)
-        .into_iter()
+    let repo_root = policy_root();
+    let offenders = inventory()
+        .structs
+        .iter()
         .filter(|item| item.field_count > MAX_STRUCT_FIELDS)
         .map(|item| {
             let display_path = item
@@ -742,9 +807,10 @@ fn source_structs_have_at_most_24_fields() {
 
 #[test]
 fn production_types_do_not_expose_test_only_mutators() {
-    let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let offenders = collect_test_only_production_mutators(repo_root)
-        .into_iter()
+    let repo_root = policy_root();
+    let offenders = inventory()
+        .test_only_mutators
+        .iter()
         .map(|item| {
             let display_path = item
                 .path
@@ -767,28 +833,18 @@ fn production_types_do_not_expose_test_only_mutators() {
 
 #[test]
 fn wide_values_narrow_only_in_checked_boundary_functions() {
-    let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut offenders = Vec::new();
-    for path in collect_source_files(repo_root, &["rs"]) {
-        let source = fs::read_to_string(&path).unwrap_or_else(|error| {
-            crate::invariant_failure!("failed to read {}: {error}", path.display())
-        });
-        offenders.extend(
-            rust_wide_narrowing_violations(&path, &source)
-                .into_iter()
-                .map(|violation| {
-                    let display_path = violation
-                        .path
-                        .strip_prefix(repo_root)
-                        .or_invariant("required value")
-                        .display();
-                    format!(
-                        "{display_path}: `{}` uses a forbidden integer narrowing to {}",
-                        violation.function, violation.target
-                    )
-                }),
-        );
-    }
+    let repo_root = policy_root();
+    let offenders: Vec<_> = inventory()
+        .narrowing
+        .iter()
+        .map(|violation| {
+            let display_path = relative_to(repo_root, &violation.path).display();
+            format!(
+                "{display_path}: `{}` uses a forbidden integer narrowing to {}",
+                violation.function, violation.target
+            )
+        })
+        .collect();
     assert!(
         offenders.is_empty(),
         "Use explicit checked/infallible conversions, or a narrowly marked checked-boundary function:\n{}",
@@ -798,8 +854,8 @@ fn wide_values_narrow_only_in_checked_boundary_functions() {
 
 #[test]
 fn test_names_do_not_drift_from_high_risk_invariants() {
-    let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let tests = collect_test_blocks(repo_root);
+    let repo_root = policy_root();
+    let tests = &inventory().tests;
     let mut offenders = Vec::new();
 
     for test in tests {

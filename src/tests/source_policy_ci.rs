@@ -1,27 +1,23 @@
 use crate::RequiredExt;
-use crate::test_support::{CfgPredicate, RustRepository};
+use crate::test_support::{CfgPredicate, RustRepository, repository_root};
+use serde_json::Value;
 use std::fs;
 use std::path::Path;
 
 #[test]
 fn cargo_targets_force_static_crt_for_musl_and_msvc() {
-    let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let config_path = repo_root.join(".cargo/config.toml");
-    let config = fs::read_to_string(&config_path).unwrap_or_else(|error| {
-        crate::invariant_failure!("failed to read {}: {error}", config_path.display())
-    });
-    let msvc_section = "[target.'cfg(target_env = \"msvc\")']";
-    let start = config.find(msvc_section).unwrap_or_else(|| {
-        crate::invariant_failure!("missing static CRT Cargo section {msvc_section}")
-    });
-    let remainder = &config[start + msvc_section.len()..];
-    let end = remainder.find("\n[").unwrap_or(remainder.len());
+    let repo_root = repository_root(Path::new(env!("CARGO_MANIFEST_DIR")));
+    let config: toml::Table = read_repo_file(&repo_root, ".cargo/config.toml")
+        .parse()
+        .or_invariant("valid Cargo configuration");
     assert!(
-        remainder[..end].contains("target-feature=+crt-static"),
-        "{msvc_section} must enable the static CRT explicitly"
+        cargo_target_flags(&config, "cfg(target_env = \"msvc\")")
+            .or_invariant("MSVC target flags")
+            .contains(&"target-feature=+crt-static"),
+        "the MSVC target must enable the static CRT explicitly"
     );
 
-    let repository = RustRepository::discover(repo_root).or_invariant("parsed repository sources");
+    let repository = RustRepository::discover(&repo_root).or_invariant("parsed repository sources");
     let lib = repository
         .source_containing_macro("compile_error")
         .or_invariant("unique crate compile guard source");
@@ -47,9 +43,7 @@ fn cargo_targets_force_static_crt_for_musl_and_msvc() {
         "the crate must reject non-rustdoc musl or MSVC builds that disable crt-static"
     );
 
-    let workflow: serde_json::Value =
-        yaml_serde::from_str(&read_repo_file(repo_root, ".github/workflows/ci.yml"))
-            .or_invariant("structured CI workflow");
+    let workflow = read_yaml(&repo_root, ".github/workflows/ci.yml");
     let jobs = workflow["jobs"].as_object().or_invariant("CI jobs");
     for (name, job) in jobs {
         let steps = job["steps"].as_array().or_invariant("job steps");
@@ -97,19 +91,76 @@ fn cargo_targets_force_static_crt_for_musl_and_msvc() {
     assert!(jobs.contains_key("miri"));
     assert_eq!(workflow["concurrency"]["cancel-in-progress"], true);
 
-    let rust_setup = read_repo_file(repo_root, ".github/actions/rust-setup/action.yml");
+    let rust_setup = read_yaml(&repo_root, ".github/actions/rust-setup/action.yml");
+    let setup_actions = rust_setup["runs"]["steps"]
+        .as_array()
+        .or_invariant("Rust setup steps")
+        .iter()
+        .filter_map(|step| step["uses"].as_str())
+        .collect::<Vec<_>>();
     assert!(
-        rust_setup.contains("dtolnay/rust-toolchain@stable")
-            && rust_setup.contains("dtolnay/rust-toolchain@nightly")
-            && rust_setup.contains("uses: Swatinem/rust-cache@"),
+        setup_actions.contains(&"dtolnay/rust-toolchain@stable")
+            && setup_actions.contains(&"dtolnay/rust-toolchain@nightly")
+            && setup_actions
+                .iter()
+                .any(|action| action.starts_with("Swatinem/rust-cache@")),
         "the shared Rust setup must own stable, nightly, and cache actions"
     );
 
-    let dependabot = read_repo_file(repo_root, ".github/dependabot.yml");
+    let dependabot = read_yaml(&repo_root, ".github/dependabot.yml");
+    let ecosystems = dependabot["updates"]
+        .as_array()
+        .or_invariant("Dependabot updates")
+        .iter()
+        .filter_map(|update| update["package-ecosystem"].as_str())
+        .collect::<Vec<_>>();
     assert!(
-        dependabot.contains("package-ecosystem: github-actions")
-            && dependabot.contains("package-ecosystem: cargo"),
+        ecosystems.contains(&"github-actions") && ecosystems.contains(&"cargo"),
         "Dependabot must keep both GitHub actions and Cargo dependencies current"
+    );
+}
+
+fn cargo_target_flags<'a>(config: &'a toml::Table, target: &str) -> Option<Vec<&'a str>> {
+    let flags = config.get("target")?.get(target)?.get("rustflags")?;
+    let words: Vec<_> = if let Some(flags) = flags.as_str() {
+        flags.split_ascii_whitespace().collect()
+    } else {
+        flags
+            .as_array()?
+            .iter()
+            .map(toml::Value::as_str)
+            .collect::<Option<_>>()?
+    };
+    let mut flags = words.into_iter();
+    let mut codegen = Vec::new();
+    while let Some(flag) = flags.next() {
+        if flag == "-C" {
+            codegen.push(flags.next()?);
+        } else if let Some(value) = flag.strip_prefix("-C") {
+            codegen.push(value);
+        }
+    }
+    Some(codegen)
+}
+
+#[test]
+fn cargo_target_flags_follow_structured_keys_and_values() {
+    let config: toml::Table = r#"
+        [target.'cfg(target_env = "msvc")']
+        rustflags = ['-C', 'opt-level=1', '-Ctarget-feature=+crt-static']
+        # rustflags = ['-C', 'forged=1']
+        [target.'cfg(target_env = "gnu")']
+        rustflags = '-C target-feature=-crt-static'
+    "#
+    .parse()
+    .or_invariant("valid Cargo fixture");
+    assert_eq!(
+        cargo_target_flags(&config, "cfg(target_env = \"msvc\")"),
+        Some(vec!["opt-level=1", "target-feature=+crt-static"])
+    );
+    assert_eq!(
+        cargo_target_flags(&config, "cfg(target_env = \"gnu\")"),
+        Some(vec!["target-feature=-crt-static"])
     );
 }
 
@@ -128,4 +179,9 @@ fn read_repo_file(repo_root: &Path, relative: &str) -> String {
     fs::read_to_string(&path).unwrap_or_else(|error| {
         crate::invariant_failure!("failed to read {}: {error}", path.display())
     })
+}
+
+fn read_yaml(repo_root: &Path, relative: &str) -> Value {
+    yaml_serde::from_str(&read_repo_file(repo_root, relative))
+        .unwrap_or_else(|error| crate::invariant_failure!("failed to parse {relative}: {error}"))
 }

@@ -2,12 +2,18 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use syn::visit::{self, Visit};
 
+pub(crate) mod ast;
 pub(crate) mod c;
 mod cfg;
 pub(crate) mod compiled_c;
 mod discovery;
 pub(crate) use cfg::attributes_are_test_only;
-pub(crate) use discovery::source_files;
+pub(crate) use discovery::{
+    CargoTarget, CargoTargetKind, cargo_target_roots, owned_source_path, repository_root,
+    source_files,
+};
+
+use ast::RustIndex;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum CfgPredicate {
@@ -20,12 +26,23 @@ pub(crate) enum CfgPredicate {
 
 pub(crate) struct RustSource {
     syntax: syn::File,
+    line_count: usize,
 }
 
 impl RustSource {
     pub(crate) fn parse(source: &str) -> Result<Self, syn::Error> {
-        let normalized = source.replace("\r\n", "\n");
-        syn::parse_file(&normalized).map(|syntax| Self { syntax })
+        syn::parse_file(source).map(|syntax| Self {
+            syntax,
+            line_count: source.lines().count(),
+        })
+    }
+
+    pub(crate) fn line_count(&self) -> usize {
+        self.line_count
+    }
+
+    pub(crate) fn syntax(&self) -> &syn::File {
+        &self.syntax
     }
 
     pub(crate) fn function_is_test_only(&self, function: &str) -> Option<bool> {
@@ -55,12 +72,12 @@ impl RustSource {
     }
 
     fn structs(&self, name: &str) -> Vec<&syn::ItemStruct> {
-        let mut visitor = StructVisitor {
-            name,
-            found: Vec::new(),
-        };
-        visitor.visit_file(&self.syntax);
-        visitor.found
+        RustIndex::new(&self.syntax)
+            .structs
+            .into_iter()
+            .map(|structure| structure.item)
+            .filter(|item| item.ident == name)
+            .collect()
     }
 
     pub(crate) fn method_call_count(&self, method: &str) -> usize {
@@ -119,69 +136,12 @@ impl RustSource {
     }
 
     fn callables(&self, name: &str) -> Vec<(bool, &syn::Block)> {
-        let mut visitor = CallableVisitor {
-            name,
-            found: Vec::new(),
-            test_only: false,
-        };
-        visitor.visit_file(&self.syntax);
-        visitor.found
-    }
-}
-
-struct StructVisitor<'name, 'ast> {
-    name: &'name str,
-    found: Vec<&'ast syn::ItemStruct>,
-}
-
-impl<'ast> Visit<'ast> for StructVisitor<'_, 'ast> {
-    fn visit_item_struct(&mut self, item: &'ast syn::ItemStruct) {
-        if item.ident == self.name {
-            self.found.push(item);
-        }
-        visit::visit_item_struct(self, item);
-    }
-}
-
-struct CallableVisitor<'name, 'ast> {
-    name: &'name str,
-    found: Vec<(bool, &'ast syn::Block)>,
-    test_only: bool,
-}
-
-impl<'ast> Visit<'ast> for CallableVisitor<'_, 'ast> {
-    fn visit_item_fn(&mut self, function: &'ast syn::ItemFn) {
-        let inherited = self.test_only;
-        self.test_only |= attributes_are_test_only(&function.attrs);
-        if function.sig.ident == self.name {
-            self.found.push((self.test_only, &function.block));
-        }
-        visit::visit_item_fn(self, function);
-        self.test_only = inherited;
-    }
-
-    fn visit_impl_item_fn(&mut self, function: &'ast syn::ImplItemFn) {
-        let inherited = self.test_only;
-        self.test_only |= attributes_are_test_only(&function.attrs);
-        if function.sig.ident == self.name {
-            self.found.push((self.test_only, &function.block));
-        }
-        visit::visit_impl_item_fn(self, function);
-        self.test_only = inherited;
-    }
-
-    fn visit_item_mod(&mut self, item: &'ast syn::ItemMod) {
-        let inherited = self.test_only;
-        self.test_only |= attributes_are_test_only(&item.attrs);
-        visit::visit_item_mod(self, item);
-        self.test_only = inherited;
-    }
-
-    fn visit_item_impl(&mut self, item: &'ast syn::ItemImpl) {
-        let inherited = self.test_only;
-        self.test_only |= attributes_are_test_only(&item.attrs);
-        visit::visit_item_impl(self, item);
-        self.test_only = inherited;
+        RustIndex::new(&self.syntax)
+            .callables
+            .into_iter()
+            .filter(|callable| callable.signature.ident == name)
+            .map(|callable| (callable.test_only, callable.block))
+            .collect()
     }
 }
 
@@ -191,7 +151,7 @@ pub(crate) struct RustRepository {
 
 impl RustRepository {
     pub(crate) fn discover(root: &Path) -> Result<Self, String> {
-        let paths = source_files(root, &["rs"])?;
+        let paths = source_files(&repository_root(root), &["rs"])?;
 
         let mut sources = Vec::with_capacity(paths.len());
         for path in paths {

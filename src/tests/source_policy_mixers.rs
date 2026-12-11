@@ -48,47 +48,53 @@ fn contains_rust_shift(expression: &syn::Expr) -> bool {
 }
 
 pub(super) fn rust_inline_hash_mixers(path: &Path, source: &str) -> Vec<InlineHashMixer> {
-    struct Collector<'a> {
-        path: &'a Path,
-        mixers: Vec<InlineHashMixer>,
-    }
-    impl<'ast> Visit<'ast> for Collector<'_> {
-        fn visit_item_fn(&mut self, function: &'ast syn::ItemFn) {
-            self.inspect(function.sig.ident.to_string(), &function.block);
-        }
+    super::source_policy_ast::with_rust_source(path, source, |file| {
+        rust_inline_hash_mixers_parsed(path, file)
+    })
+}
 
-        fn visit_impl_item_fn(&mut self, function: &'ast syn::ImplItemFn) {
-            self.inspect(function.sig.ident.to_string(), &function.block);
-        }
-    }
-    impl Collector<'_> {
-        fn inspect(&mut self, function: String, body: &syn::Block) {
+pub(super) fn rust_inline_hash_mixers_parsed(
+    path: &Path,
+    file: &syn::File,
+) -> Vec<InlineHashMixer> {
+    rust_inline_hash_mixers_indexed(path, &crate::test_support::ast::RustIndex::new(file))
+}
+
+pub(super) fn rust_inline_hash_mixers_indexed(
+    path: &Path,
+    index: &crate::test_support::ast::RustIndex<'_>,
+) -> Vec<InlineHashMixer> {
+    use crate::test_support::ast::CallableKind;
+    index
+        .callables
+        .iter()
+        .filter(|function| {
+            !function.nested_callable
+                && matches!(function.kind, CallableKind::Function | CallableKind::Method)
+        })
+        .filter_map(|function| {
             let mut facts = RustMixerFacts::default();
-            facts.visit_block(body);
-            if facts.inline_xor_shift && facts.wrapping_multiply {
-                self.mixers.push(InlineHashMixer {
-                    path: self.path.to_path_buf(),
-                    function,
-                });
-            }
-        }
-    }
-
-    let file = syn::parse_file(source).unwrap_or_else(|error| {
-        crate::invariant_failure!("failed to parse Rust source {}: {error}", path.display())
-    });
-    let mut collector = Collector {
-        path,
-        mixers: Vec::new(),
-    };
-    collector.visit_file(&file);
-    collector.mixers
+            facts.visit_block(function.block);
+            (facts.inline_xor_shift && facts.wrapping_multiply).then(|| InlineHashMixer {
+                path: path.to_path_buf(),
+                function: function.signature.ident.to_string(),
+            })
+        })
+        .collect()
 }
 
 pub(super) fn c_inline_hash_mixers(path: &Path, source: &str) -> Vec<InlineHashMixer> {
     let syntax = CSource::try_parse(source).unwrap_or_else(|error| {
         crate::invariant_failure!("failed to parse C source {}: {error}", path.display())
     });
+    c_inline_hash_mixers_parsed(path, source, &syntax)
+}
+
+pub(super) fn c_inline_hash_mixers_parsed(
+    path: &Path,
+    source: &str,
+    syntax: &CSource<'_>,
+) -> Vec<InlineHashMixer> {
     let mut mixers = Vec::new();
     let mut pending = vec![syntax.root()];
     while let Some(node) = pending.pop() {
@@ -153,11 +159,7 @@ fn c_expression_contains_shift(node: Node<'_>, source: &[u8]) -> bool {
 }
 
 fn c_binary_operator<'a>(node: Node<'_>, source: &'a [u8]) -> Option<&'a str> {
-    let left = node.child_by_field_name("left")?;
-    let right = node.child_by_field_name("right")?;
-    std::str::from_utf8(&source[left.end_byte()..right.start_byte()])
-        .ok()
-        .map(str::trim)
+    node.child_by_field_name("operator")?.utf8_text(source).ok()
 }
 
 fn first_c_identifier(node: Node<'_>, source: &[u8]) -> Option<String> {

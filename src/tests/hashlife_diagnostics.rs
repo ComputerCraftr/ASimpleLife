@@ -43,7 +43,7 @@ fn run_symmetry_gate_comparison(label: &str, grid: &crate::bitgrid::BitGrid, gen
 }
 
 #[test]
-#[ignore = "diagnostic symmetry-gate random benchmark"]
+#[ignore = "non-release benchmark: symmetry-gate random benchmark"]
 fn hashlife_diagnostic_symmetry_gate_random_soup() {
     let grid = random_soup(
         XL_SOUP_DIM,
@@ -60,7 +60,7 @@ fn hashlife_diagnostic_symmetry_gate_random_soup() {
 }
 
 #[test]
-#[ignore = "diagnostic symmetry-gate structured benchmark"]
+#[ignore = "non-release benchmark: symmetry-gate structured benchmark"]
 fn hashlife_diagnostic_symmetry_gate_structured_workload() {
     let grid = build_hashlife_structured_symmetry_grid();
     let mut oracle = HashLifeEngine::default();
@@ -72,7 +72,7 @@ fn hashlife_diagnostic_symmetry_gate_structured_workload() {
 }
 
 #[test]
-#[ignore = "diagnostic symmetry-gate comparison benchmark"]
+#[ignore = "non-release benchmark: symmetry-gate comparison benchmark"]
 fn hashlife_diagnostic_symmetry_gate_comparison_random_soup() {
     let grid = random_soup(
         XL_SOUP_DIM,
@@ -84,7 +84,7 @@ fn hashlife_diagnostic_symmetry_gate_comparison_random_soup() {
 }
 
 #[test]
-#[ignore = "diagnostic symmetry-gate comparison benchmark"]
+#[ignore = "non-release benchmark: symmetry-gate comparison benchmark"]
 fn hashlife_diagnostic_symmetry_gate_comparison_structured() {
     let grid = build_hashlife_structured_symmetry_grid();
     run_symmetry_gate_comparison(
@@ -95,7 +95,7 @@ fn hashlife_diagnostic_symmetry_gate_comparison_structured() {
 }
 
 #[test]
-#[ignore = "diagnostic symmetry-gate comparison benchmark"]
+#[ignore = "non-release benchmark: symmetry-gate comparison benchmark"]
 fn hashlife_diagnostic_symmetry_gate_comparison_structured_light() {
     let grid = build_hashlife_structured_symmetry_grid();
     run_symmetry_gate_comparison(
@@ -106,7 +106,7 @@ fn hashlife_diagnostic_symmetry_gate_comparison_structured_light() {
 }
 
 #[test]
-#[ignore = "diagnostic symmetry-gate promotion benchmark"]
+#[ignore = "non-release benchmark: symmetry-gate promotion benchmark"]
 fn hashlife_diagnostic_symmetry_gate_promotion_candidate() {
     let random = random_soup(
         XL_SOUP_DIM,
@@ -131,7 +131,7 @@ fn hashlife_diagnostic_symmetry_gate_promotion_candidate() {
 }
 
 #[test]
-#[ignore = "diagnostic benchmark"]
+#[ignore = "non-release benchmark: medium prime jump"]
 fn hashlife_diagnostic_medium_prime_jump_benchmark() {
     let grid = random_soup(
         LARGE_SOUP_DIM,
@@ -148,7 +148,7 @@ fn hashlife_diagnostic_medium_prime_jump_benchmark() {
 }
 
 #[test]
-#[ignore = "diagnostic GC/runtime benchmark"]
+#[ignore = "non-release benchmark: GC/runtime benchmark"]
 fn hashlife_gc_diagnostic_repeated_deep_runs() {
     let grid = pattern_by_name("gosper_glider_gun").or_invariant("required value");
     let mut oracle = HashLifeEngine::default();
@@ -162,7 +162,7 @@ fn hashlife_gc_diagnostic_repeated_deep_runs() {
 }
 
 #[test]
-#[ignore = "diagnostic symmetry benchmark"]
+#[ignore = "non-release benchmark: symmetry benchmark"]
 fn hashlife_diagnostic_symmetric_mirror_reuse() {
     let grid = pattern_by_name("glider").or_invariant("required value");
     let mirrored = mirror_grid_x(&grid);
@@ -176,7 +176,7 @@ fn hashlife_diagnostic_symmetric_mirror_reuse() {
 }
 
 #[test]
-#[ignore = "diagnostic step0-heavy benchmark"]
+#[ignore = "non-release benchmark: step0-heavy benchmark"]
 fn hashlife_diagnostic_step0_heavy_single_step() {
     let grid = build_hashlife_step0_stress_grid();
     let mut oracle = HashLifeEngine::default();

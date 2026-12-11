@@ -16,16 +16,52 @@ pub(super) struct NarrowingViolation {
 }
 
 pub(super) fn rust_wide_narrowing_violations(path: &Path, source: &str) -> Vec<NarrowingViolation> {
-    let file = syn::parse_file(source).unwrap_or_else(|error| {
-        crate::invariant_failure!("failed to parse Rust source {}: {error}", path.display())
-    });
+    super::source_policy_ast::with_rust_source(path, source, |file| {
+        rust_wide_narrowing_violations_parsed(path, file)
+    })
+}
+
+pub(super) fn rust_wide_narrowing_violations_parsed(
+    path: &Path,
+    file: &syn::File,
+) -> Vec<NarrowingViolation> {
+    rust_wide_narrowing_violations_indexed(
+        path,
+        file,
+        &crate::test_support::ast::RustIndex::new(file),
+    )
+}
+
+pub(super) fn rust_wide_narrowing_violations_indexed(
+    path: &Path,
+    file: &syn::File,
+    index: &crate::test_support::ast::RustIndex<'_>,
+) -> Vec<NarrowingViolation> {
+    use crate::test_support::ast::CallableKind;
     let mut visitor = NarrowingVisitor {
         path,
         function: None,
         wide_bindings: HashSet::new(),
         violations: Vec::new(),
     };
-    visitor.visit_file(&file);
+    // This visits non-callable module expressions, skipping indexed function bodies.
+    visitor.visit_file(file);
+    for callable in &index.callables {
+        if callable.kind == CallableKind::TraitMethod
+            || callable.attrs.iter().any(is_checked_narrowing_boundary)
+            || callable
+                .enclosing_attrs
+                .iter()
+                .any(|attrs| attrs.iter().any(is_checked_narrowing_boundary))
+        {
+            continue;
+        }
+        visitor.enter_function(
+            callable.signature.ident.to_string(),
+            &callable.signature.inputs,
+        );
+        visitor.visit_block(callable.block);
+    }
     visitor.violations
 }
 
@@ -76,25 +112,10 @@ impl NarrowingVisitor<'_> {
 }
 
 impl<'ast> Visit<'ast> for NarrowingVisitor<'_> {
-    fn visit_item_fn(&mut self, function: &'ast ItemFn) {
-        if function.attrs.iter().any(is_checked_narrowing_boundary) {
-            return;
-        }
-        self.enter_function(function.sig.ident.to_string(), &function.sig.inputs);
-        visit::visit_block(self, &function.block);
-        self.function = None;
-        self.wide_bindings.clear();
-    }
-
-    fn visit_impl_item_fn(&mut self, function: &'ast ImplItemFn) {
-        if function.attrs.iter().any(is_checked_narrowing_boundary) {
-            return;
-        }
-        self.enter_function(function.sig.ident.to_string(), &function.sig.inputs);
-        visit::visit_block(self, &function.block);
-        self.function = None;
-        self.wide_bindings.clear();
-    }
+    // Each indexed callable is checked independently; nested items cannot
+    // overwrite the enclosing function's binding context.
+    fn visit_item_fn(&mut self, _function: &'ast ItemFn) {}
+    fn visit_impl_item_fn(&mut self, _function: &'ast ImplItemFn) {}
 
     fn visit_local(&mut self, local: &'ast Local) {
         if let Pat::Type(typed) = &local.pat
@@ -190,5 +211,37 @@ fn collect_pat_bindings(pattern: &Pat, bindings: &mut HashSet<String>) {
             Pat::Tuple(tuple) => pending.extend(&tuple.elems),
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nested_functions_do_not_reset_outer_wide_bindings() {
+        let source = r#"
+            fn outer(wide: u128) {
+                fn inner(inner_wide: u128) { let _ = usize::try_from(inner_wide); }
+                let _ = usize::try_from(wide);
+            }
+            const MODULE_VALUE: u64 = 1_u128 as u64;
+        "#;
+        let violations = rust_wide_narrowing_violations(Path::new("fixture.rs"), source);
+        assert!(
+            violations
+                .iter()
+                .any(|v| v.function == "outer" && v.target == "usize")
+        );
+        assert!(
+            violations
+                .iter()
+                .any(|v| v.function == "inner" && v.target == "usize")
+        );
+        assert!(
+            violations
+                .iter()
+                .any(|v| v.function == "<module>" && v.target == "u64")
+        );
     }
 }

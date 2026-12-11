@@ -39,15 +39,23 @@ terminal behavior, generated C, native and scalar kernels, static CRT linkage,
 or targeted Miri runs. Dependency changes should carry the manifest and lockfile
 updates together when the resolution changes.
 
-The [source policies](src/tests/source_shape.rs) check Rust and C structure,
-including the fewer-than-1,000-lines file limit, direct recursion, and checked
-integer narrowing. The duplicate-implementation check compares normalized Rust
-syntax for free functions with the same signature and nontrivial body within a
-top-level Rust subsystem (including its nested modules), or inherent methods on
-the same owner within one directory. It reports exact syntax matches in
-unconditional production bodies with at least three statements. Keep unsafe
-code inside the repository's existing safety boundaries and describe the
-invariant at each unsafe operation.
+The [source policies](src/tests/source_shape.rs) discover Rust and C files
+across the repository, including nested Cargo packages and custom target and
+module paths. One inventory applies the fewer-than-1,000-lines limit to each
+owned file and shares parsed declarations across checks for recursion, structure
+size, integer narrowing, and other rules.
+
+The duplicate check compares nontrivial Rust implementations in each Cargo
+target and inherent methods on the same owner. Renaming parameters or local
+variables with the same scope preserves a match. Types, fields, literal values,
+and qualified paths stay significant. Macros and ambiguous binding patterns
+use exact syntax comparison.
+
+Use an `#[ignore]` reason beginning with `non-release benchmark:` or
+`non-release exhaustive sweep:` for those opt-in workloads and explain the
+reason after the category. The check also reads reasons inside `cfg_attr`.
+Keep unsafe code inside the repository's existing safety boundaries and
+describe the invariant at each unsafe operation.
 
 Use the [proof instructions](proofs/packed_join/README.md) when changing the
 Rust code covered by Isabelle or the importer. The proof instructions specify

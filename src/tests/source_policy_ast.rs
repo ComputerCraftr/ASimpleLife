@@ -70,152 +70,189 @@ impl RustBodyFacts {
 pub(super) struct TestBlock {
     pub(super) path: PathBuf,
     pub(super) name: String,
-    pub(super) ignored_reason: Option<String>,
+    pub(super) ignored_reasons: Vec<String>,
     pub(super) facts: RustBodyFacts,
 }
 
-pub(super) fn rust_source_functions(path: &Path, source: &str) -> Vec<SourceFunction> {
-    let file = syn::parse_file(source).unwrap_or_else(|error| {
+pub(super) fn with_rust_source<T>(path: &Path, source: &str, f: impl FnOnce(&syn::File) -> T) -> T {
+    let source = crate::test_support::RustSource::parse(source).unwrap_or_else(|error| {
         crate::invariant_failure!("failed to parse Rust source {}: {error}", path.display())
     });
-    let inherent_methods = inherent_methods(&file);
-    let mut collector = RustFunctionCollector {
-        path,
-        functions: Vec::new(),
-        impl_owner: None,
-        impl_is_trait: false,
-        active_trait: None,
-        inherent_methods: &inherent_methods,
-    };
-    collector.visit_file(&file);
-    collector.functions
+    f(source.syntax())
+}
+
+pub(super) fn rust_source_functions(path: &Path, source: &str) -> Vec<SourceFunction> {
+    with_rust_source(path, source, |file| {
+        rust_source_functions_parsed(path, file)
+    })
+}
+
+pub(super) fn rust_source_functions_parsed(path: &Path, file: &syn::File) -> Vec<SourceFunction> {
+    rust_source_functions_indexed(path, &crate::test_support::ast::RustIndex::new(file))
+}
+
+pub(super) fn rust_source_functions_indexed(
+    path: &Path,
+    index: &crate::test_support::ast::RustIndex<'_>,
+) -> Vec<SourceFunction> {
+    use crate::test_support::ast::CallableKind;
+    let inherent = index
+        .callables
+        .iter()
+        .filter_map(|function| {
+            let owner = function.owner_impl?;
+            if function.kind != CallableKind::Method || owner.trait_.is_some() {
+                return None;
+            }
+            Some((
+                function
+                    .modules
+                    .iter()
+                    .map(|name| name.to_string())
+                    .collect::<Vec<_>>(),
+                type_name(&owner.self_ty)?,
+                function.signature.ident.to_string(),
+            ))
+        })
+        .collect::<HashSet<_>>();
+    index
+        .callables
+        .iter()
+        .map(|function| {
+            let owner = function
+                .owner_impl
+                .and_then(|item| type_name(&item.self_ty));
+            let trait_path = function
+                .owner_impl
+                .and_then(|item| {
+                    item.trait_
+                        .as_ref()
+                        .map(|(path, _)| rust_path_segments(path))
+                })
+                .or_else(|| {
+                    function
+                        .owner_trait
+                        .map(|item| vec![item.ident.to_string()])
+                });
+            let trait_method = trait_path.is_some();
+            let name = function.signature.ident.to_string();
+            let modules = function
+                .modules
+                .iter()
+                .map(|name| name.to_string())
+                .collect::<Vec<_>>();
+            let delegates_to_inherent = trait_method
+                && owner.as_ref().is_some_and(|owner| {
+                    inherent.contains(&(modules, owner.clone(), name.clone()))
+                });
+            let mut calls = RustSelfCallVisitor {
+                name: &name,
+                module_scope: function.module_scope,
+                is_method: function.kind != CallableKind::Function,
+                impl_owner: owner.as_deref(),
+                active_trait: trait_path.as_deref(),
+                delegates_to_inherent,
+                scopes: vec![signature_bindings(function.signature)],
+                found: false,
+            };
+            calls.visit_block(function.block);
+            let directly_recursive = calls.found;
+            SourceFunction {
+                path: path.to_path_buf(),
+                name,
+                directly_recursive,
+            }
+        })
+        .collect()
 }
 
 pub(super) fn rust_source_structs(path: &Path, source: &str) -> Vec<SourceStruct> {
-    let file = syn::parse_file(source).unwrap_or_else(|error| {
-        crate::invariant_failure!("failed to parse Rust source {}: {error}", path.display())
-    });
-    let mut structs = Vec::new();
-    collect_rust_structs(&file.items, path, &mut structs);
-    structs
+    with_rust_source(path, source, |file| rust_source_structs_parsed(path, file))
 }
 
-fn collect_rust_structs(items: &[syn::Item], path: &Path, structs: &mut Vec<SourceStruct>) {
-    let mut pending = items.iter().collect::<Vec<_>>();
-    while let Some(item) = pending.pop() {
-        match item {
-            syn::Item::Struct(item_struct) => structs.push(SourceStruct {
-                path: path.to_path_buf(),
-                name: item_struct.ident.to_string(),
-                field_count: item_struct.fields.len(),
-            }),
-            syn::Item::Mod(item_mod) => {
-                if let Some((_, nested)) = &item_mod.content {
-                    pending.extend(nested);
-                }
-            }
-            _ => {}
-        }
-    }
+pub(super) fn rust_source_structs_parsed(path: &Path, file: &syn::File) -> Vec<SourceStruct> {
+    rust_source_structs_indexed(path, &crate::test_support::ast::RustIndex::new(file))
+}
+
+pub(super) fn rust_source_structs_indexed(
+    path: &Path,
+    index: &crate::test_support::ast::RustIndex<'_>,
+) -> Vec<SourceStruct> {
+    index
+        .structs
+        .iter()
+        .filter(|entry| entry.module_scope)
+        .map(|entry| SourceStruct {
+            path: path.to_path_buf(),
+            name: entry.item.ident.to_string(),
+            field_count: entry.item.fields.len(),
+        })
+        .collect()
 }
 
 pub(super) fn rust_test_only_production_mutators(
     path: &Path,
     source: &str,
 ) -> Vec<TestOnlyProductionMutator> {
-    let file = syn::parse_file(source).unwrap_or_else(|error| {
-        crate::invariant_failure!("failed to parse Rust source {}: {error}", path.display())
-    });
-    let mut test_only_types = HashSet::new();
-    collect_test_only_types(&file.items, false, &mut test_only_types);
-    let mut mutators = Vec::new();
-    collect_test_only_mutators(&file.items, false, path, &test_only_types, &mut mutators);
-    mutators
+    with_rust_source(path, source, |file| {
+        rust_test_only_production_mutators_parsed(path, file)
+    })
 }
 
-fn collect_test_only_types(
-    items: &[syn::Item],
-    inherited_test_only: bool,
-    test_only_types: &mut HashSet<String>,
-) {
-    let mut pending = items
-        .iter()
-        .map(|item| (item, inherited_test_only))
-        .collect::<Vec<_>>();
-    while let Some((item, inherited_test_only)) = pending.pop() {
-        let test_only = inherited_test_only || attributes_are_test_only(item_attrs(item));
-        match item {
-            syn::Item::Struct(item_struct) if test_only => {
-                test_only_types.insert(item_struct.ident.to_string());
-            }
-            syn::Item::Enum(item_enum) if test_only => {
-                test_only_types.insert(item_enum.ident.to_string());
-            }
-            syn::Item::Union(item_union) if test_only => {
-                test_only_types.insert(item_union.ident.to_string());
-            }
-            syn::Item::Mod(item_mod) => {
-                if let Some((_, nested)) = &item_mod.content {
-                    pending.extend(nested.iter().map(|item| (item, test_only)));
-                }
-            }
-            _ => {}
-        }
-    }
-}
-
-fn collect_test_only_mutators(
-    items: &[syn::Item],
-    inherited_test_only: bool,
+pub(super) fn rust_test_only_production_mutators_parsed(
     path: &Path,
-    test_only_types: &HashSet<String>,
-    mutators: &mut Vec<TestOnlyProductionMutator>,
-) {
-    let mut pending = items
+    file: &syn::File,
+) -> Vec<TestOnlyProductionMutator> {
+    rust_test_only_production_mutators_indexed(
+        path,
+        &crate::test_support::ast::RustIndex::new(file),
+    )
+}
+
+pub(super) fn rust_test_only_production_mutators_indexed(
+    path: &Path,
+    index: &crate::test_support::ast::RustIndex<'_>,
+) -> Vec<TestOnlyProductionMutator> {
+    let test_only_types = index
+        .types
         .iter()
-        .map(|item| (item, inherited_test_only))
-        .collect::<Vec<_>>();
-    while let Some((item, inherited_test_only)) = pending.pop() {
-        let test_only = inherited_test_only || attributes_are_test_only(item_attrs(item));
-        match item {
-            syn::Item::Impl(item_impl) => {
-                let Some(owner) = type_name(&item_impl.self_ty) else {
-                    continue;
-                };
-                if item_impl.trait_.is_some() || test_only_types.contains(&owner) {
-                    continue;
-                }
-                for impl_item in &item_impl.items {
-                    let syn::ImplItem::Fn(method) = impl_item else {
-                        continue;
-                    };
-                    if !test_only
-                        && attributes_are_test_only(&method.attrs)
-                        && method.sig.receiver().is_some_and(|receiver| {
-                            receiver.mutability.is_some()
-                                || matches!(
-                                    receiver.kind,
-                                    syn::ReceiverKind::Reference(_, _, Some(_))
-                                )
-                        })
-                        && body_mutates_self_state(&method.block)
-                    {
-                        mutators.push(TestOnlyProductionMutator {
-                            path: path.to_path_buf(),
-                            owner: owner.clone(),
-                            method: method.sig.ident.to_string(),
-                        });
-                    }
-                }
+        .filter(|item| item.module_scope && item.test_only)
+        .map(|item| item.name.to_string())
+        .collect::<HashSet<_>>();
+    let mut mutators = Vec::new();
+    for implementation in &index.implementations {
+        if !implementation.module_scope
+            || implementation.test_only
+            || implementation.item.trait_.is_some()
+        {
+            continue;
+        }
+        let Some(owner) = type_name(&implementation.item.self_ty) else {
+            continue;
+        };
+        if test_only_types.contains(&owner) {
+            continue;
+        }
+        for item in &implementation.item.items {
+            let syn::ImplItem::Fn(method) = item else {
+                continue;
+            };
+            if attributes_are_test_only(&method.attrs)
+                && method.sig.receiver().is_some_and(|receiver| {
+                    receiver.mutability.is_some()
+                        || matches!(receiver.kind, syn::ReceiverKind::Reference(_, _, Some(_)))
+                })
+                && body_mutates_self_state(&method.block)
+            {
+                mutators.push(TestOnlyProductionMutator {
+                    path: path.to_path_buf(),
+                    owner: owner.clone(),
+                    method: method.sig.ident.to_string(),
+                });
             }
-            syn::Item::Mod(item_mod) => {
-                if let Some((_, nested)) = &item_mod.content {
-                    pending.extend(nested.iter().map(|item| (item, test_only)));
-                }
-            }
-            _ => {}
         }
     }
+    mutators
 }
 
 fn body_mutates_self_state(body: &syn::Block) -> bool {
@@ -261,118 +298,6 @@ fn expression_is_self_state(expression: &Expr) -> bool {
     }
 }
 
-fn item_attrs(item: &syn::Item) -> &[Attribute] {
-    match item {
-        syn::Item::Const(item) => &item.attrs,
-        syn::Item::Enum(item) => &item.attrs,
-        syn::Item::ExternCrate(item) => &item.attrs,
-        syn::Item::Fn(item) => &item.attrs,
-        syn::Item::ForeignMod(item) => &item.attrs,
-        syn::Item::Impl(item) => &item.attrs,
-        syn::Item::Macro(item) => &item.attrs,
-        syn::Item::Mod(item) => &item.attrs,
-        syn::Item::Static(item) => &item.attrs,
-        syn::Item::Struct(item) => &item.attrs,
-        syn::Item::Trait(item) => &item.attrs,
-        syn::Item::TraitAlias(item) => &item.attrs,
-        syn::Item::Type(item) => &item.attrs,
-        syn::Item::Union(item) => &item.attrs,
-        syn::Item::Use(item) => &item.attrs,
-        syn::Item::Verbatim(_) | _ => &[],
-    }
-}
-
-struct RustFunctionCollector<'a> {
-    path: &'a Path,
-    functions: Vec<SourceFunction>,
-    impl_owner: Option<String>,
-    impl_is_trait: bool,
-    active_trait: Option<Vec<String>>,
-    inherent_methods: &'a HashSet<(String, String)>,
-}
-
-impl RustFunctionCollector<'_> {
-    fn add_function(&mut self, function: &ItemFn) {
-        let name = function.sig.ident.to_string();
-        self.add(&name, &function.sig, &function.block, false);
-    }
-
-    fn add_method(&mut self, method: &ImplItemFn) {
-        let name = method.sig.ident.to_string();
-        self.add(&name, &method.sig, &method.block, true);
-    }
-
-    fn add(&mut self, name: &str, signature: &syn::Signature, body: &syn::Block, is_method: bool) {
-        let delegates_to_inherent = self.impl_is_trait
-            && self.impl_owner.as_ref().is_some_and(|owner| {
-                self.inherent_methods
-                    .contains(&(owner.clone(), name.to_string()))
-            });
-        let mut calls = RustSelfCallVisitor {
-            name,
-            is_method,
-            impl_owner: self.impl_owner.as_deref(),
-            active_trait: self.active_trait.as_deref(),
-            delegates_to_inherent,
-            scopes: vec![signature_bindings(signature)],
-            found: false,
-        };
-        calls.visit_block(body);
-        self.functions.push(SourceFunction {
-            path: self.path.to_path_buf(),
-            name: name.to_string(),
-            directly_recursive: calls.found,
-        });
-    }
-}
-
-impl<'ast> Visit<'ast> for RustFunctionCollector<'_> {
-    fn visit_item_fn(&mut self, node: &'ast ItemFn) {
-        self.add_function(node);
-        visit::visit_item_fn(self, node);
-    }
-
-    fn visit_item_impl(&mut self, node: &'ast syn::ItemImpl) {
-        let previous = self.impl_owner.take();
-        let previous_is_trait = self.impl_is_trait;
-        let previous_trait = self.active_trait.take();
-        self.impl_owner = type_name(&node.self_ty);
-        self.impl_is_trait = node.trait_.is_some();
-        self.active_trait = node
-            .trait_
-            .as_ref()
-            .map(|(path, _)| rust_path_segments(path));
-        visit::visit_item_impl(self, node);
-        self.impl_owner = previous;
-        self.impl_is_trait = previous_is_trait;
-        self.active_trait = previous_trait;
-    }
-
-    fn visit_impl_item_fn(&mut self, node: &'ast ImplItemFn) {
-        self.add_method(node);
-        visit::visit_impl_item_fn(self, node);
-    }
-
-    fn visit_trait_item_fn(&mut self, node: &'ast syn::TraitItemFn) {
-        if let Some(body) = &node.default {
-            let name = node.sig.ident.to_string();
-            self.add(&name, &node.sig, body, true);
-        }
-        visit::visit_trait_item_fn(self, node);
-    }
-
-    fn visit_item_trait(&mut self, node: &'ast syn::ItemTrait) {
-        let previous_owner = self.impl_owner.take();
-        let previous_is_trait = self.impl_is_trait;
-        let previous_trait = self.active_trait.replace(vec![node.ident.to_string()]);
-        self.impl_is_trait = true;
-        visit::visit_item_trait(self, node);
-        self.impl_owner = previous_owner;
-        self.impl_is_trait = previous_is_trait;
-        self.active_trait = previous_trait;
-    }
-}
-
 fn type_name(ty: &syn::Type) -> Option<String> {
     let syn::Type::Path(path) = ty else {
         return None;
@@ -390,31 +315,9 @@ fn rust_path_segments(path: &syn::Path) -> Vec<String> {
         .collect()
 }
 
-fn inherent_methods(file: &syn::File) -> HashSet<(String, String)> {
-    struct Collector(HashSet<(String, String)>);
-
-    impl<'ast> Visit<'ast> for Collector {
-        fn visit_item_impl(&mut self, node: &'ast syn::ItemImpl) {
-            if node.trait_.is_none()
-                && let Some(owner) = type_name(&node.self_ty)
-            {
-                for item in &node.items {
-                    if let syn::ImplItem::Fn(method) = item {
-                        self.0.insert((owner.clone(), method.sig.ident.to_string()));
-                    }
-                }
-            }
-            visit::visit_item_impl(self, node);
-        }
-    }
-
-    let mut collector = Collector(HashSet::new());
-    collector.visit_file(file);
-    collector.0
-}
-
 struct RustSelfCallVisitor<'a> {
     name: &'a str,
+    module_scope: bool,
     is_method: bool,
     impl_owner: Option<&'a str>,
     active_trait: Option<&'a [String]>,
@@ -455,6 +358,14 @@ impl RustSelfCallVisitor<'_> {
             return !self.is_method
                 && segments[0].ident == self.name
                 && !self.binding_is_in_scope();
+        }
+        if !self.is_method
+            && self.module_scope
+            && segments.len() == 2
+            && segments[0].ident == "self"
+            && segments[1].ident == self.name
+        {
+            return true;
         }
         if self.is_method
             && segments
@@ -638,7 +549,14 @@ pub(super) fn c_source_functions(path: &Path, source: &str) -> Vec<SourceFunctio
     let syntax = CSource::try_parse(source).unwrap_or_else(|error| {
         crate::invariant_failure!("failed to parse C source {}: {error}", path.display())
     });
+    c_source_functions_parsed(path, source, &syntax)
+}
 
+pub(super) fn c_source_functions_parsed(
+    path: &Path,
+    source: &str,
+    syntax: &CSource<'_>,
+) -> Vec<SourceFunction> {
     let mut functions = Vec::new();
     collect_c_functions(syntax.root(), source.as_bytes(), path, &mut functions);
     functions
@@ -648,7 +566,14 @@ pub(super) fn c_source_structs(path: &Path, source: &str) -> Vec<SourceStruct> {
     let syntax = CSource::try_parse(source).unwrap_or_else(|error| {
         crate::invariant_failure!("failed to parse C source {}: {error}", path.display())
     });
+    c_source_structs_parsed(path, source, &syntax)
+}
 
+pub(super) fn c_source_structs_parsed(
+    path: &Path,
+    source: &str,
+    syntax: &CSource<'_>,
+) -> Vec<SourceStruct> {
     let mut structs = Vec::new();
     let mut pending = vec![syntax.root()];
     while let Some(node) = pending.pop() {
@@ -816,56 +741,77 @@ fn c_parameters_name(declarator: Node<'_>, source: &[u8], name: &str) -> bool {
 }
 
 pub(super) fn rust_test_blocks(path: &Path, source: &str) -> Vec<TestBlock> {
-    let file = syn::parse_file(source).unwrap_or_else(|error| {
-        crate::invariant_failure!("failed to parse Rust tests {}: {error}", path.display())
-    });
-    let mut collector = RustTestCollector {
-        path,
-        tests: Vec::new(),
-    };
-    collector.visit_file(&file);
-    collector.tests
+    with_rust_source(path, source, |file| rust_test_blocks_parsed(path, file))
 }
 
-struct RustTestCollector<'a> {
-    path: &'a Path,
-    tests: Vec<TestBlock>,
+pub(super) fn rust_test_blocks_parsed(path: &Path, file: &syn::File) -> Vec<TestBlock> {
+    let index = crate::test_support::ast::RustIndex::new(file);
+    rust_test_blocks_indexed(path, &index)
 }
 
-impl Visit<'_> for RustTestCollector<'_> {
-    fn visit_item_fn(&mut self, node: &ItemFn) {
-        if node
-            .attrs
-            .iter()
-            .any(|attribute| attribute.path().is_ident("test"))
-        {
+pub(super) fn rust_test_blocks_indexed(
+    path: &Path,
+    index: &crate::test_support::ast::RustIndex<'_>,
+) -> Vec<TestBlock> {
+    index
+        .callables
+        .iter()
+        .filter_map(|function| {
+            if function.kind != crate::test_support::ast::CallableKind::Function {
+                return None;
+            }
+            let (is_test, ignored_reasons) = test_attributes(function.attrs);
+            if !is_test {
+                return None;
+            }
             let mut facts = RustBodyFacts::default();
-            facts.visit_block(&node.block);
-            self.tests.push(TestBlock {
-                path: self.path.to_path_buf(),
-                name: node.sig.ident.to_string(),
-                ignored_reason: node.attrs.iter().find_map(ignore_reason),
+            facts.visit_block(function.block);
+            Some(TestBlock {
+                path: path.to_path_buf(),
+                name: function.signature.ident.to_string(),
+                ignored_reasons,
                 facts,
-            });
-        }
-        visit::visit_item_fn(self, node);
-    }
+            })
+        })
+        .collect()
 }
 
-fn ignore_reason(attribute: &Attribute) -> Option<String> {
-    if !attribute.path().is_ident("ignore") {
-        return None;
+// Conservatively inspect every potentially applied cfg_attr branch, including
+// nested ones, without attempting to evaluate a build's cfg predicates.
+fn test_attributes(attrs: &[Attribute]) -> (bool, Vec<String>) {
+    let mut pending = attrs
+        .iter()
+        .rev()
+        .map(|attribute| attribute.meta.clone())
+        .collect::<Vec<_>>();
+    let mut is_test = false;
+    let mut reasons = Vec::new();
+    while let Some(meta) = pending.pop() {
+        if meta.path().is_ident("test") {
+            is_test = true;
+        } else if meta.path().is_ident("ignore") {
+            let reason = match &meta {
+                syn::Meta::NameValue(value) => match &value.value {
+                    Expr::Lit(literal) => match &literal.lit {
+                        Lit::Str(reason) => reason.value(),
+                        _ => String::new(),
+                    },
+                    _ => String::new(),
+                },
+                _ => String::new(),
+            };
+            reasons.push(reason);
+        } else if let syn::Meta::List(list) = meta
+            && list.path.is_ident("cfg_attr")
+        {
+            match list.parse_args_with(Punctuated::<syn::Meta, Token![,]>::parse_terminated) {
+                Ok(items) => pending.extend(items.into_iter().skip(1).rev()),
+                // Invalid or unrecognized conditional syntax must not hide an ignore.
+                Err(_) => reasons.push(String::new()),
+            }
+        }
     }
-    match &attribute.meta {
-        syn::Meta::NameValue(value) => match &value.value {
-            syn::Expr::Lit(literal) => match &literal.lit {
-                syn::Lit::Str(reason) => Some(reason.value()),
-                _ => Some(String::new()),
-            },
-            _ => Some(String::new()),
-        },
-        _ => Some(String::new()),
-    }
+    (is_test, reasons)
 }
 
 impl RustBodyFacts {
@@ -938,4 +884,51 @@ fn is_call_named(expression: &Expr, expected: &str) -> bool {
     matches!(expression, Expr::Call(call)
         if matches!(call.func.as_ref(), Expr::Path(path)
             if path.path.segments.last().is_some_and(|segment| segment.ident == expected)))
+}
+
+#[cfg(test)]
+mod indexed_tests {
+    use super::*;
+
+    #[test]
+    fn conditional_test_and_all_nested_ignore_reasons_are_reported() {
+        let source = r#"
+            #[test]
+            #[cfg_attr(unix, ignore = "unix reason", cfg_attr(debug_assertions, ignore))]
+            fn conditional() {}
+            #[cfg_attr(any(), cfg_attr(unix, test), ignore = "conditional reason")]
+            fn conditional_test() {}
+            #[test] fn ordinary() {}
+        "#;
+        let tests = rust_test_blocks(Path::new("fixture.rs"), source);
+        assert_eq!(tests.len(), 3);
+        assert_eq!(tests[0].ignored_reasons, ["unix reason", ""]);
+        assert_eq!(tests[1].ignored_reasons, ["conditional reason"]);
+        assert!(tests[2].ignored_reasons.is_empty());
+    }
+
+    #[test]
+    fn same_named_owners_in_different_modules_do_not_hide_recursion() {
+        let source = r#"
+            mod one { struct Widget; impl Widget { fn run(&self) {} } }
+            mod two {
+                struct Widget;
+                trait Run { fn run(&self); }
+                impl Run for Widget { fn run(&self) { Self::run(self); } }
+            }
+            mod three { fn again() { self::again(); } }
+        "#;
+        let functions = rust_source_functions(Path::new("fixture.rs"), source);
+        let runs = functions
+            .iter()
+            .filter(|function| function.name == "run")
+            .map(|function| function.directly_recursive)
+            .collect::<Vec<_>>();
+        assert_eq!(runs, [false, true]);
+        assert!(
+            functions
+                .iter()
+                .any(|function| function.name == "again" && function.directly_recursive)
+        );
+    }
 }
