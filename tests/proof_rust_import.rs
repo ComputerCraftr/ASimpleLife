@@ -6,6 +6,43 @@ use import::{Contract, translate, verify_geometry};
 const SOURCE: &str = include_str!("../src/hashlife/scheduler/packed_parent/separator.rs");
 const H1_SOURCE: &str = include_str!("../src/hashlife/kernels/future.rs");
 const PARENT_SOURCE: &str = include_str!("../src/hashlife/scheduler/packed_parent.rs");
+const H2_SOURCE: &str = include_str!("../src/hashlife/canonical/h2_guard.rs");
+
+#[test]
+fn h2_guard_import_tracks_mask_actions_and_closure() -> Result<(), String> {
+    let original = import::h2_guard::translate(H2_SOURCE)?;
+    assert!(original.contains("rust_h2_leaf_empty"));
+    let formatting = H2_SOURCE.replacen("bits & !mask == 0", "bits /* guard */ & !mask == 0", 1);
+    assert_eq!(original, import::h2_guard::translate(&formatting)?);
+    let renamed = H2_SOURCE
+        .replacen(
+            "fn h2_leaf_empty(bits: u64)",
+            "fn h2_leaf_empty(word: u64)",
+            1,
+        )
+        .replacen(
+            "|mask| bits & !mask == 0",
+            "|candidate| word & !candidate == 0",
+            1,
+        );
+    assert_eq!(original, import::h2_guard::translate(&renamed)?);
+    let mask = H2_SOURCE.replacen("0x10_0824_0000", "0x10_082c_0000", 1);
+    assert_ne!(original, import::h2_guard::translate(&mask)?);
+    let coordinate = H2_SOURCE.replacen("1 => (7 - y, x)", "1 => (6 - y, x)", 1);
+    let changed = import::h2_guard::translate(&coordinate);
+    assert!(changed.is_err() || changed? != original);
+    let closure = H2_SOURCE.replacen("bits & !mask == 0", "bits | !mask == 0", 1);
+    assert!(import::h2_guard::translate(&closure).is_err());
+    let morton = H2_SOURCE.replacen("(y >> 2) & 1", "(y >> 1) & 1", 1);
+    let changed = import::h2_guard::translate(&morton);
+    assert!(changed.is_err() || changed? != original);
+    let unsafe_guard =
+        H2_SOURCE.replacen("fn h2_leaf_empty(bits:", "unsafe fn h2_leaf_empty(bits:", 1);
+    assert!(import::h2_guard::translate(&unsafe_guard).is_err());
+    let moving_closure = H2_SOURCE.replacen(".any(|mask|", ".any(move |mask|", 1);
+    assert!(import::h2_guard::translate(&moving_closure).is_err());
+    Ok(())
+}
 
 #[test]
 fn separator_boundary_expression_import_tracks_source() -> Result<(), String> {
