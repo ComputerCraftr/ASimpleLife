@@ -14,6 +14,10 @@ pub(super) const VALUE_READ_BOUND: usize = 20_000;
 
 #[cfg(test)]
 std::thread_local! {
+    pub(in crate::hashlife) static WATCH_DEEP_WORDS: std::cell::Cell<Option<[u64; 16]>> = const { std::cell::Cell::new(None) };
+    pub(in crate::hashlife) static WATCH_DEEP_HITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub(in crate::hashlife) static POISON_WATCHED_OPEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    pub(in crate::hashlife) static WATCH_DEEP_MISSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     pub(in crate::hashlife) static POISON_DEEP_OPEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
@@ -394,6 +398,12 @@ pub(super) fn solve_with_memo(
         .as_ref()
         .filter(|entry| entry.epoch == current_epoch && entry.words == words)
     {
+        #[cfg(test)]
+        WATCH_DEEP_WORDS.with(|slot| {
+            if slot.get() == Some(binding.words) {
+                WATCH_DEEP_HITS.with(|n| n.set(n.get() + 1));
+            }
+        });
         return Some((
             entry.crop,
             Receipt {
@@ -404,6 +414,14 @@ pub(super) fn solve_with_memo(
             },
         ));
     }
+    #[cfg(test)]
+    WATCH_DEEP_WORDS.with(|slot| {
+        if slot.get() == Some(binding.words) {
+            WATCH_DEEP_MISSES.with(|n| n.set(n.get() + 1));
+            POISON_WATCHED_OPEN
+                .with(|p| assert!(!p.get(), "watched deep grammar opening was poisoned"));
+        }
+    });
     #[cfg(test)]
     POISON_DEEP_OPEN.with(|flag| assert!(!flag.get(), "deep grammar opening was poisoned"));
     let (classes, placements, mut receipt) = grammar(words, placement)?;
