@@ -38,12 +38,14 @@ guard. The [acceptance theory](Rust_Separator_Acceptance.thy) lists the required
 checked results. See the [Rust test driver](../../tests/isabelle_watchdog.rs) and
 the [importer and its trusted boundary](TYPED_IMPORT_README.md).
 
-On December 11, 2026, a fresh Isabelle2026 build at revision `cbc2bc4`
-checked all three sessions on Apple Silicon. The watchdog reported 79.601
-seconds and confirmed cleanup of all 19 registered worker groups. The
-largest sampled Poly/ML heap was 499 MiB. The source hashes, 20 named
-theorems, per-session heap samples, and watchdog status are recorded in
-`target/future-measurements/typed-main-cbc2bc4/isabelle-acceptance.json`.
+On December 11, 2026, a fresh Isabelle2026 build checked all three
+sessions on Apple Silicon at revision `4f63e4d`. The one-job, four-thread
+build took 76.299 seconds under the watchdog. The largest sampled Poly/ML
+heap was 500 MiB. The source hashes, 23 named theorems, per-session heap
+samples, and authenticated cleanup report are recorded in
+`target/future-measurements/typed-main-first-hit-bd14abc/isabelle-acceptance.json`.
+The bounded first-hit request has a separate Rust correctness and timing
+record. [First-hit scope](../../docs/future-recurrence.md#experimental-bounded-first-hit-demand)
 
 The producer contract includes an independent transition model: a request
 installs an owner for an empty action or attaches a consumer without replacing
