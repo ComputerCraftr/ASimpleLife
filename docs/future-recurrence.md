@@ -338,6 +338,20 @@ mask, both ordered residues, both complete 16-state no-hit masks, and the
 first-hit interval and tick. The separately published eight-tick centered
 crop is checked against scalar Life.
 
+The same explicit demand accepts ordered powers of the 12-cycle
+`(0 20 13 17 8 22 3 19 16 15 ∞ 1)` from the checked Golay coordinate
+permutation. A frame lists four consecutive labels from this cycle. The
+authenticated glider sector acts on four channels, so its chart permutation
+is the power modulo four. The receipt also carries both full powers and their
+composition modulo twelve. This retains the three lift sectors for subsequent
+ordered observations. Both intervals must use the encoded representation.
+The physical seam remains the identity seam and the complete 32×32 source
+must match the guarded four-channel sector. The literal reference derives the
+cycle independently from the Möbius map over F23 and evolves all 16 channel
+states. Public tests cover forward and reverse first hits, a nonzero prior,
+wrong seam, malformed chart labels, and marked covector refusal. This
+sector does not install a new shared result cache.
+
 With `throughSector` disabled, this same explicit demand uses independent
 literal source validation and scalar evolution of all 16 sector members.
 The paired diagnostic compares that demand and full crop with the guarded

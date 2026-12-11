@@ -14,6 +14,23 @@ const DIRECTIONS: [(i8, i8); 8] = [
     (-1, 0),
 ];
 
+// One 12-cycle of h(z) = (8z + 15)/(8z + 18) on the projective line
+// over F23. Consecutive entries retain the three-sector lift of a
+// four-channel chart rotation.
+const ENCODED_CYCLE: [u8; 12] = [0, 20, 13, 17, 8, 22, 3, 19, 16, 15, 23, 1];
+
+/// Validate the complete ordered labels and retain their sector. The four
+/// returned indices name the actual guarded glider channels. No physical
+/// adjacency or observer property follows from this decoding.
+pub(super) fn encoded_chart(frame: [u8; 4]) -> Option<(u8, [u8; 4])> {
+    let offset = ENCODED_CYCLE.iter().position(|&label| label == frame[0])?;
+    if !(0..4).all(|i| frame[i] == ENCODED_CYCLE[(offset + i) % 12]) {
+        return None;
+    }
+    let chart = std::array::from_fn(|i| u8::try_from((offset + i) % 4).unwrap_or(u8::MAX));
+    Some((u8::try_from(offset).ok()?, chart))
+}
+
 fn action_direction(action: u8, direction: usize) -> Option<usize> {
     let (mut x, mut y) = *DIRECTIONS.get(direction)?;
     if action >= 8 {
@@ -178,6 +195,25 @@ mod tests {
             assert!(words.binary_search(&permute(*word, &H)).is_ok());
             assert!(words.binary_search(&permute(*word, &G)).is_ok());
         }
+    }
+
+    #[test]
+    fn encoded_chart_retains_the_full_order_twelve_sector() {
+        let mut frame = [0, 20, 13, 17];
+        for offset in 0..12 {
+            let (actual, chart) = super::encoded_chart(frame).or_invariant("encoded frame");
+            assert_eq!(usize::from(actual), offset);
+            assert_eq!(
+                chart,
+                std::array::from_fn(|i| u8::try_from((offset + i) % 4).or_invariant("channel"))
+            );
+            frame = frame.map(|label| H[usize::from(label)]);
+        }
+        assert_eq!(frame, [0, 20, 13, 17]);
+        let mut bad = frame;
+        bad.swap(1, 2);
+        assert!(super::encoded_chart(bad).is_none());
+        assert!(!check_seam_24(&H, true, 0, 20));
     }
 
     #[test]

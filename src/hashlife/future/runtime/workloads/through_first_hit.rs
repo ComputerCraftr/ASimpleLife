@@ -6,7 +6,65 @@ use crate::hashlife::scheduler::packed_parent::through_glider::{Demand, FirstHit
 const PORTS: [(usize, usize); 4] = [(8, 8), (19, 8), (19, 19), (8, 19)];
 const GLIDER: [(usize, usize); 5] = [(1, 0), (2, 1), (0, 2), (1, 2), (2, 2)];
 
+// Independent projective arithmetic checks the supplied chart labels instead
+// of sharing the production cycle table or its decoder.
+fn literal_encoded_frame(frame: [u8; 4]) -> Option<(u8, [u8; 4])> {
+    fn h(value: u8) -> Option<u8> {
+        if value == 23 {
+            return Some(1);
+        }
+        if value >= 23 {
+            return None;
+        }
+        let numerator = (8 * u16::from(value) + 15) % 23;
+        let denominator = (8 * u16::from(value) + 18) % 23;
+        if denominator == 0 {
+            return Some(23);
+        }
+        let inverse = (1..23_u16).find(|candidate| denominator * candidate % 23 == 1)?;
+        u8::try_from(numerator * inverse % 23).ok()
+    }
+
+    let mut value = 0;
+    let mut offset = None;
+    for i in 0..12 {
+        if value == frame[0] {
+            offset = Some(i);
+            break;
+        }
+        value = h(value)?;
+    }
+    let offset = offset?;
+    for label in frame {
+        if label != value {
+            return None;
+        }
+        value = h(value)?;
+    }
+    Some((
+        u8::try_from(offset).ok()?,
+        std::array::from_fn(|i| u8::try_from((offset + i) % 4).unwrap_or(u8::MAX)),
+    ))
+}
+
+fn literal_chart_frame(frame: [u8; 4]) -> Option<[u8; 4]> {
+    let valid_chart = (0..4).any(|rotation| {
+        frame == std::array::from_fn(|i| u8::try_from((i + rotation) % 4).unwrap_or(u8::MAX))
+            || frame
+                == std::array::from_fn(|i| u8::try_from((rotation + 4 - i) % 4).unwrap_or(u8::MAX))
+    });
+    if valid_chart {
+        Some(frame)
+    } else {
+        literal_encoded_frame(frame).map(|(_, chart)| chart)
+    }
+}
+
 fn literal_authenticate(words: [u64; 16], demand: Demand) -> Option<u8> {
+    let encoded = demand.frames.map(literal_encoded_frame);
+    if encoded[0].is_some() != encoded[1].is_some() {
+        return None;
+    }
     if demand.physical_seam != [0, 1, 2, 3]
         || !(2..=256).contains(&demand.modulus)
         || !demand.modulus.is_power_of_two()
@@ -22,16 +80,11 @@ fn literal_authenticate(words: [u64; 16], demand: Demand) -> Option<u8> {
     {
         return None;
     }
-    let valid_chart = |frame: [u8; 4]| {
-        (0..4).any(|rotation| {
-            frame == std::array::from_fn(|i| u8::try_from((i + rotation) % 4).unwrap_or(u8::MAX))
-                || frame
-                    == std::array::from_fn(|i| {
-                        u8::try_from((rotation + 4 - i) % 4).unwrap_or(u8::MAX)
-                    })
-        })
-    };
-    if !demand.frames.into_iter().all(valid_chart) {
+    if demand
+        .frames
+        .into_iter()
+        .any(|frame| literal_chart_frame(frame).is_none())
+    {
         return None;
     }
     for mask in 0_u8..16 {
@@ -56,6 +109,10 @@ fn literal_authenticate(words: [u64; 16], demand: Demand) -> Option<u8> {
 // Independent baseline: physically evolve every sector member and derive
 // both ordered observations and both complete no-hit restrictions.
 fn literal_reference(source_mask: u8, demand: Demand) -> Result<FirstHit, String> {
+    let frames = [
+        literal_chart_frame(demand.frames[0]).ok_or("invalid first encoded frame")?,
+        literal_chart_frame(demand.frames[1]).ok_or("invalid second encoded frame")?,
+    ];
     let mut no_hit_masks = [0_u16; 2];
     let mut selected = None;
     for mask in 0_u8..16 {
@@ -100,7 +157,7 @@ fn literal_reference(source_mask: u8, demand: Demand) -> Result<FirstHit, String
                 labels = physical;
             }
             let before = labels;
-            labels = std::array::from_fn(|i| before[usize::from(demand.frames[interval][i])]);
+            labels = std::array::from_fn(|i| before[usize::from(frames[interval][i])]);
             let observation: i32 = labels
                 .iter()
                 .zip(demand.covector)
@@ -128,6 +185,10 @@ fn literal_reference(source_mask: u8, demand: Demand) -> Result<FirstHit, String
             .iter()
             .position(|&v| v != 0)
             .and_then(|i| u8::try_from(i).ok()),
+        encoded_powers: match demand.frames.map(literal_encoded_frame) {
+            [Some((a, _)), Some((b, _))] => Some([a, b, (a + b) % 12]),
+            _ => None,
+        },
     })
 }
 
@@ -232,6 +293,9 @@ pub(super) fn measure(
         observed.extend(value.to_le_bytes());
     }
     observed.push(hit.first_hit.unwrap_or(u8::MAX));
+    if let Some(powers) = hit.encoded_powers {
+        observed.extend(powers);
+    }
     let mut measurement = report(
         &engine,
         request.profile,
@@ -245,7 +309,7 @@ pub(super) fn measure(
         .work
         .as_object_mut()
         .ok_or("work receipt must be an object")?;
-    work.insert("throughFirstHit".into(), serde_json::json!({"sourceMask":hit.source_mask,"values":hit.values,"noHitMasks":hit.no_hit_masks,"firstHit":hit.first_hit,"firstHitTick":hit.first_hit.map(|i| (u16::from(i) + 1) * 4),"intervals":2,"physicalSeam":"identity","chartFrames":demand.frames,"covector":demand.covector,"modulus":demand.modulus,"prior":demand.prior}));
+    work.insert("throughFirstHit".into(), serde_json::json!({"sourceMask":hit.source_mask,"values":hit.values,"noHitMasks":hit.no_hit_masks,"firstHit":hit.first_hit,"firstHitTick":hit.first_hit.map(|i| (u16::from(i) + 1) * 4),"intervals":2,"physicalSeam":"identity","chartFrames":demand.frames,"encodedPowers":hit.encoded_powers,"covector":demand.covector,"modulus":demand.modulus,"prior":demand.prior}));
     work.insert("throughFirstHitTimedWork".into(), serde_json::json!({"chartIntervalEvaluations": if sector_enabled { 34 } else { 0 }, "literalScalarTicks": if sector_enabled { 0 } else { 128 }, "candidateSector": sector_enabled }));
     Ok((measurement, zero, retained))
 }
@@ -333,6 +397,90 @@ mod tests {
             request["case"]["workload"]["words"] = serde_json::json!(invalid_words);
             assert!(measure_request_json(&request.to_string()).is_err());
             request["case"]["workload"]["words"] = serde_json::json!(words);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn public_encoded_chart_preserves_life_and_ordered_first_hits() -> Result<(), String> {
+        struct Reset;
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                ARM_THROUGH_DEMAND_POISON.with(|v| v.set(false));
+                POISON_DEEP_KEY.with(|v| v.set(None));
+                POISON_DEEP_OPEN.with(|v| v.set(false));
+            }
+        }
+        let mut words = [0_u64; 16];
+        for (dx, dy) in GLIDER {
+            let (x, y) = (8 + dx, 8 + dy);
+            words[(y / 8) * 4 + x / 8] |= 1_u64 << ((y % 8) * 8 + x % 8);
+        }
+        let frames = [[20, 13, 17, 8], [17, 8, 22, 3]];
+        let mut request = serde_json::json!({
+            "schemaVersion":1,"profile":"interface8","warmPrefix":false,
+            "case":{"name":"encoded-chart","family":"experimental","seed":0,"workload":{
+                "kind":"through-first-hit","words":words,"frames":frames,
+                "covector":[1,-1,0,0],"modulus":4,"prior":1,"physical_seam":[0,1,2,3]}},
+            "controls":{"warmHit":false,"packedParent":false,"separator":false,"separatorCandidate":false,
+                "directCanonical":false,"exhaustiveOrientations":false,"h2EmptyGuard":false,
+                "constraintSeparator":true,"throughSector":true}
+        });
+        let reset = Reset;
+        ARM_THROUGH_DEMAND_POISON.with(|v| v.set(true));
+        let forward: serde_json::Value =
+            serde_json::from_str(&measure_request_json(&request.to_string())?)
+                .map_err(|e| e.to_string())?;
+        assert!(DEEP_TARGET_THROUGH.with(|v| v.get()));
+        let observation = &forward["measurement"]["work"]["throughFirstHit"];
+        assert_eq!(observation["values"], serde_json::json!([1, 2]));
+        assert_eq!(observation["firstHit"], 0);
+        assert_eq!(observation["chartFrames"], serde_json::json!(frames));
+        assert_eq!(observation["encodedPowers"], serde_json::json!([1, 3, 4]));
+        request["case"]["workload"]["frames"] = serde_json::json!([frames[1], frames[0]]);
+        let reverse: serde_json::Value =
+            serde_json::from_str(&measure_request_json(&request.to_string())?)
+                .map_err(|e| e.to_string())?;
+        assert_eq!(
+            reverse["measurement"]["work"]["throughFirstHit"]["values"],
+            serde_json::json!([0, 1])
+        );
+        assert_eq!(
+            reverse["measurement"]["work"]["throughFirstHit"]["firstHit"],
+            1
+        );
+        assert_eq!(
+            reverse["measurement"]["work"]["throughFirstHit"]["encodedPowers"],
+            serde_json::json!([3, 1, 4])
+        );
+        drop(reset);
+        request["case"]["workload"]["frames"] = serde_json::json!(frames);
+        request["controls"]["throughSector"] = serde_json::json!(false);
+        let reference: serde_json::Value =
+            serde_json::from_str(&measure_request_json(&request.to_string())?)
+                .map_err(|e| e.to_string())?;
+        assert_eq!(
+            forward["measurement"]["exactDigest"],
+            reference["measurement"]["exactDigest"]
+        );
+        assert_eq!(
+            observation,
+            &reference["measurement"]["work"]["throughFirstHit"]
+        );
+        for enabled in [false, true] {
+            request["controls"]["throughSector"] = serde_json::json!(enabled);
+            request["case"]["workload"]["physical_seam"] = serde_json::json!([1, 0, 2, 3]);
+            assert!(measure_request_json(&request.to_string()).is_err());
+            request["case"]["workload"]["physical_seam"] = serde_json::json!([0, 1, 2, 3]);
+            request["case"]["workload"]["frames"] = serde_json::json!([[20, 17, 13, 8], frames[1]]);
+            assert!(measure_request_json(&request.to_string()).is_err());
+            request["case"]["workload"]["frames"] = serde_json::json!(frames);
+            request["case"]["workload"]["frames"] = serde_json::json!([[0, 1, 2, 3], frames[1]]);
+            assert!(measure_request_json(&request.to_string()).is_err());
+            request["case"]["workload"]["frames"] = serde_json::json!(frames);
+            request["case"]["workload"]["covector"] = serde_json::json!([1, 0, 0, 0]);
+            assert!(measure_request_json(&request.to_string()).is_err());
+            request["case"]["workload"]["covector"] = serde_json::json!([1, -1, 0, 0]);
         }
         Ok(())
     }

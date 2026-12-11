@@ -8,7 +8,9 @@ pub(in crate::hashlife) const GLIDER: [(usize, usize); 5] =
     [(1, 0), (2, 1), (0, 2), (1, 2), (2, 2)];
 
 /// Explicit two-interval difference observation. Frames relabel the four
-/// chart coordinates; they do not rotate the physical Life source.
+/// chart coordinates; they do not rotate the physical Life source. A pair of
+/// encoded frames carries ordered powers of the same 12-cycle. Each power
+/// maps to its four-channel rotation and retains its full sector in the result.
 #[derive(Clone, Copy, Debug)]
 pub(in crate::hashlife) struct Demand {
     pub(in crate::hashlife) frames: [[u8; 4]; 2],
@@ -24,6 +26,8 @@ pub(in crate::hashlife) struct FirstHit {
     pub(in crate::hashlife) values: [u16; 2],
     pub(in crate::hashlife) no_hit_masks: [u16; 2],
     pub(in crate::hashlife) first_hit: Option<u8>,
+    /// Ordered powers and their composition in the twelve-sector encoding.
+    pub(in crate::hashlife) encoded_powers: Option<[u8; 3]>,
 }
 
 fn chart_is_dihedral(frame: [u8; 4]) -> bool {
@@ -33,11 +37,19 @@ fn chart_is_dihedral(frame: [u8; 4]) -> bool {
     })
 }
 
-fn trace(mask: u8, demand: Demand) -> [u16; 2] {
+fn chart_frame(frame: [u8; 4]) -> Option<[u8; 4]> {
+    if chart_is_dihedral(frame) {
+        Some(frame)
+    } else {
+        super::port_transport::encoded_chart(frame).map(|(_, chart)| chart)
+    }
+}
+
+fn trace(mask: u8, demand: Demand, frames: [[u8; 4]; 2]) -> [u16; 2] {
     let mut labels = std::array::from_fn::<_, 4, _>(|i| u16::from((mask >> i) & 1));
     let mut prior = i32::from(demand.prior);
     std::array::from_fn(|interval| {
-        labels = std::array::from_fn(|i| labels[usize::from(demand.frames[interval][i])]);
+        labels = std::array::from_fn(|i| labels[usize::from(frames[interval][i])]);
         let observation: i32 = labels
             .iter()
             .zip(demand.covector)
@@ -52,6 +64,10 @@ fn trace(mask: u8, demand: Demand) -> [u16; 2] {
 /// any successor construction. Unsupported physical seams and marked
 /// observers outside the difference-covector sector refuse.
 pub(in crate::hashlife) fn authenticate_demand(words: [u64; 16], demand: Demand) -> Option<u8> {
+    let encoded = demand.frames.map(super::port_transport::encoded_chart);
+    if encoded[0].is_some() != encoded[1].is_some() {
+        return None;
+    }
     if demand.physical_seam != [0, 1, 2, 3]
         || demand.modulus < 2
         || demand.modulus > 256
@@ -61,7 +77,7 @@ pub(in crate::hashlife) fn authenticate_demand(words: [u64; 16], demand: Demand)
         || demand
             .frames
             .into_iter()
-            .any(|frame| !chart_is_dihedral(frame))
+            .any(|frame| chart_frame(frame).is_none())
         || demand
             .covector
             .iter()
@@ -77,10 +93,14 @@ pub(in crate::hashlife) fn authenticate_demand(words: [u64; 16], demand: Demand)
 
 pub(super) fn first_hit(words: [u64; 16], demand: Demand) -> Option<FirstHit> {
     let source_mask = authenticate_demand(words, demand)?;
-    let values = trace(source_mask, demand);
+    let frames = [
+        chart_frame(demand.frames[0])?,
+        chart_frame(demand.frames[1])?,
+    ];
+    let values = trace(source_mask, demand, frames);
     let mut no_hit_masks = [0_u16; 2];
     for mask in 0_u8..16 {
-        let candidate = trace(mask, demand);
+        let candidate = trace(mask, demand, frames);
         if candidate[0] == 0 {
             no_hit_masks[0] |= 1_u16 << mask;
             if candidate[1] == 0 {
@@ -96,6 +116,10 @@ pub(super) fn first_hit(words: [u64; 16], demand: Demand) -> Option<FirstHit> {
             .iter()
             .position(|&v| v != 0)
             .and_then(|v| u8::try_from(v).ok()),
+        encoded_powers: match demand.frames.map(super::port_transport::encoded_chart) {
+            [Some((a, _)), Some((b, _))] => Some([a, b, (a + b) % 12]),
+            _ => None,
+        },
     })
 }
 
@@ -336,6 +360,74 @@ mod tests {
                             .iter()
                             .position(|&v| v != 0)
                             .and_then(|i| u8::try_from(i).ok())
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn encoded_channels_preserve_ordered_observations_and_sector() {
+        let cycle = [0_u8, 20, 13, 17, 8, 22, 3, 19, 16, 15, 23, 1];
+        for first in 0..12 {
+            for second in 0..12 {
+                let encoded =
+                    [first, second].map(|offset| std::array::from_fn(|i| cycle[(offset + i) % 12]));
+                let plain = [first, second].map(|offset| {
+                    std::array::from_fn(|i| u8::try_from((offset + i) % 4).or_invariant("chart"))
+                });
+                for mask in 0_u8..16 {
+                    let mut words = [0_u64; 16];
+                    for (i, (px, py)) in PORTS.into_iter().enumerate() {
+                        if mask & (1 << i) != 0 {
+                            for (x, y) in GLIDER {
+                                put(&mut words, 4, px + x, py + y);
+                            }
+                        }
+                    }
+                    let demand = Demand {
+                        frames: encoded,
+                        covector: [1, -1, 0, 0],
+                        modulus: 4,
+                        prior: 1,
+                        physical_seam: [0, 1, 2, 3],
+                    };
+                    let mut reference = demand;
+                    reference.frames = plain;
+                    let hit = first_hit(words, demand).or_invariant("encoded hit");
+                    let expected = first_hit(words, reference).or_invariant("physical chart hit");
+                    assert_eq!(
+                        (hit.source_mask, hit.values, hit.no_hit_masks, hit.first_hit),
+                        (
+                            expected.source_mask,
+                            expected.values,
+                            expected.no_hit_masks,
+                            expected.first_hit
+                        )
+                    );
+                    assert_eq!(
+                        hit.encoded_powers,
+                        Some([
+                            u8::try_from(first).or_invariant("first offset"),
+                            u8::try_from(second).or_invariant("second offset"),
+                            u8::try_from((first + second) % 12).or_invariant("composition"),
+                        ])
+                    );
+                    assert_eq!(
+                        usize::from(
+                            super::super::port_transport::encoded_chart(encoded[0])
+                                .or_invariant("retained first sector")
+                                .0
+                        ),
+                        first
+                    );
+                    assert_eq!(
+                        usize::from(
+                            super::super::port_transport::encoded_chart(encoded[1])
+                                .or_invariant("retained second sector")
+                                .0
+                        ),
+                        second
                     );
                 }
             }
