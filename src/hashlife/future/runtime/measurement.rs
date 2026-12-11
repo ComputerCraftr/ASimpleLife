@@ -56,6 +56,7 @@ pub struct CutoverCounters {
     pub d4_candidate_requests: usize,
     pub d4_duplicate_candidates: usize,
     pub path_receipt: CutoverPathReceipt,
+    pub constraint_receipt: ConstraintReceipt,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
@@ -76,6 +77,34 @@ pub struct CutoverPathReceipt {
     pub h2_empty_guard_enabled: bool,
     pub packed_parent_enabled: bool,
     pub separator_enabled: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+pub struct ConstraintReceipt {
+    pub attempts: usize,
+    pub hits: usize,
+    pub refusals: usize,
+    pub variables: usize,
+    pub life_factors: usize,
+    pub seam_factors: usize,
+    pub propagated: usize,
+    pub variable_reads: usize,
+    pub storage_bytes: usize,
+    pub deep_attempts: usize,
+    pub deep_hits: usize,
+    pub demand_source_variables: usize,
+    pub demand_factors: usize,
+    pub demand_max_width: usize,
+    pub demand_reads: usize,
+    pub successor_factors: usize,
+    pub successor_reads: usize,
+    pub reused_nonempty: usize,
+    pub transports: usize,
+    pub last_derivative: i8,
+    pub normalized_pairs: usize,
+    pub deep_memo_hits: usize,
+    pub deep_transposed_hits: usize,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -175,6 +204,34 @@ pub(in crate::hashlife) fn report(
                 h2_empty_guard_enabled: engine.future_state.h2_guard_enabled(),
                 packed_parent_enabled: state.exact_parent_join_h1,
                 separator_enabled: state.exact_separator_join,
+            },
+            constraint_receipt: {
+                let stats = engine.stats.scheduler.constraint_separator;
+                ConstraintReceipt {
+                    attempts: stats.attempts,
+                    hits: stats.hits,
+                    refusals: stats.refusals,
+                    variables: stats.variables,
+                    life_factors: stats.life_factors,
+                    seam_factors: stats.seam_factors,
+                    propagated: stats.propagated,
+                    variable_reads: stats.variable_reads,
+                    storage_bytes: stats.storage_bytes,
+                    deep_attempts: stats.deep_attempts,
+                    deep_hits: stats.deep_hits,
+                    demand_source_variables: stats.demand_source_variables,
+                    demand_factors: stats.demand_factors,
+                    demand_max_width: stats.demand_max_width,
+                    demand_reads: stats.demand_reads,
+                    successor_factors: stats.successor_factors,
+                    successor_reads: stats.successor_reads,
+                    reused_nonempty: stats.reused_nonempty,
+                    transports: stats.transports,
+                    last_derivative: stats.last_derivative,
+                    normalized_pairs: stats.normalized_pairs,
+                    deep_memo_hits: stats.deep_memo_hits,
+                    deep_transposed_hits: stats.deep_transposed_hits,
+                }
             },
         },
         native_lanes: engine.stats.simd.kernel.native_avx2_lanes
@@ -368,6 +425,7 @@ mod tests {
                 .is_some_and(serde_json::Value::is_object)
         );
         object.remove("pathReceipt");
+        assert!(object.remove("constraintReceipt").is_some());
         let decoded: Measurement =
             serde_json::from_value(json.clone()).map_err(|error| error.to_string())?;
         assert_eq!(decoded.cutover_counters, CutoverCounters::default());

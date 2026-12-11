@@ -402,6 +402,32 @@ impl HashLifeEngine {
             active
         };
         #[cfg(any(test, feature = "experimental-future"))]
+        if exact_result.is_none()
+            && self.future_state.experimental.constraint_separator.enabled
+            && key.1 == 1
+            && self.node_columns.level(key.0) == 4
+            && let Some(result) = self.try_constraint_separator_parent(key.0)
+        {
+            self.insert_jump_result(key, result);
+            if !self.allocation_failed() {
+                self.stats.scheduler.packed_parent_cold_joins += 1;
+            }
+            return Some(result);
+        }
+        #[cfg(any(test, feature = "experimental-future"))]
+        if exact_result.is_none()
+            && self.future_state.experimental.constraint_separator.enabled
+            && key.1 == 2
+            && self.node_columns.level(key.0) == 5
+            && let Some(result) = self.try_deep_constraint_parent(key.0)
+        {
+            self.insert_jump_result(key, result);
+            if !self.allocation_failed() {
+                self.stats.scheduler.packed_parent_cold_joins += 1;
+            }
+            return Some(result);
+        }
+        #[cfg(any(test, feature = "experimental-future"))]
         if self.future_state.experimental.exact_warm_hit
             && let Some(result) = exact_result
         {

@@ -35,6 +35,15 @@ impl HashLifeSession {
     }
 
     #[cfg(any(test, feature = "experimental-future"))]
+    pub(crate) fn set_constraint_separator(&mut self, enabled: bool) {
+        self.engine
+            .future_state
+            .experimental
+            .constraint_separator
+            .enabled = enabled;
+    }
+
+    #[cfg(any(test, feature = "experimental-future"))]
     pub(crate) fn set_h2_empty_guard(&mut self, enabled: bool) {
         self.engine.future_state.experimental.h2_empty_guard = enabled;
     }
