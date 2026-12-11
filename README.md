@@ -145,8 +145,9 @@ patterns do not imply a universal completion-time guarantee for arbitrary seeds.
 
 The opt-in `resumable-gc` feature polls marking in bounded slices at committed
 session boundaries. It can reuse filtered dead slots after checking their
-position and generation. Cache filtering, slot publication, and physical
-compaction still run synchronously.
+position and generation. An opt-in continuation can also release unused
+trailing segments one slice at a time. The synchronous collector handles
+moving compaction and hard-limit fallback.
 [Collector scope and measurements](docs/future-recurrence.md#optional-arena-reclamation)
 
 The application accepts Conway RLE, XRLE, Golly Macrocell, and three versioned native formats:

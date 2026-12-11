@@ -6,6 +6,7 @@ text \<open>The full build requires the scalar source contracts, including guard
 composition and the action on the resulting center.\<close>
 
 thm rust_candidate_onehot_external_count
+    rust_candidate_add_refines_circuit
     rust_occurrence_transform_valid
     rust_occurrence_transform_malformed
     rust_occurrence_normalized_malformed

@@ -6,9 +6,11 @@ result is independent of cells outside the 16×16 input. They also check the
 packed one-step parent join. Scheduler behavior and the experimental
 seven-mask separator are outside these source-linked correctness theorems.
 The candidate's Rust-derived wiring has a checked incidence theorem for every
-one-hot source and receiver coordinate. The remaining chain must lift the
-wiring to arbitrary source words and verify the actual saturating fold, joined
-step, and centered crop. [Candidate geometry](direct/Rust_Candidate_Geometry.thy)
+one-hot source and receiver coordinate. Isabelle also checks one imported
+word update in its saturating counter. The remaining chain must lift the
+wiring to arbitrary source words and verify the joined step and centered crop.
+[Candidate geometry](direct/Rust_Candidate_Geometry.thy) ·
+[Candidate counter update](direct/Rust_Candidate_Fold.thy)
 
 `Packed_Join`, `Boundary_Context`, `Separator_Circuit`, and
 `Separator_Geometry` specify the B3/S23 rule, bit-plane arithmetic,

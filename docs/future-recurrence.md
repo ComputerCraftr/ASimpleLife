@@ -125,6 +125,20 @@ worktree under `target/d4-pressure-supplement-v4/`; the first supplement is
 under `target/d4-pressure-supplement-v3/`. Neither replaces the frozen corpus
 or its original gate.
 
+The independent 40×40 pressure supplement at `8db5a23` used two training
+seeds to choose 128 generations, then replayed six disjoint holdouts. Every
+arm reached 25,309,364 to 28,772,484 sampled owned bytes under the 32 MiB cap.
+All 42 measured pairs matched results. Per-case median time fell by 8.2–9.9%,
+and the maximum conservative candidate-to-baseline owned-memory ratio was
+0.9882. Raw results are under `target/future-measurements/d4-pressure-holdout-v5/`.
+
+The same four binaries replayed the original native frozen holdout. The
+repeated-query family improved 12.1% and the cold family rose 2.8%. Peak
+conservative owned memory across complete cases rose at most 4.2%. Three
+original pressure cases fell below the floor and the baseline hit its memory
+cap in the fourth. The result leaves authoritative D4 opt-in.
+[Original corpus](../benchmarks/hashlife_d4_native_v1.json)
+
 ## Optional arena reclamation
 
 The `resumable-gc` feature polls one bounded marking slice at a committed
