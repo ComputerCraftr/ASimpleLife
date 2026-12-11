@@ -642,3 +642,65 @@ fn d4_coordinate_import_tracks_arms_and_rejects_unsupported_arithmetic() -> Resu
     assert!(import::d4_coordinates::import_coordinates(&invalid).is_err());
     Ok(())
 }
+
+#[test]
+fn d4_normalization_interprets_actual_bounded_source() -> Result<(), String> {
+    let source = include_str!("../src/hashlife/canonical/d4_occurrence.rs");
+    let symmetry = include_str!("../src/symmetry.rs");
+    let hashlife = include_str!("../src/hashlife.rs");
+    let canonical = include_str!("../src/hashlife/canonical/mod.rs");
+    import::d4_normalization::verify_module_links(hashlife, canonical)?;
+    let disabled = canonical.replacen("#[cfg(feature = \"authoritative-d4\")]\n#[allow(dead_code)] // Staged owner primitives; engine wiring follows.\nmod d4_occurrence;", "mod d4_occurrence;", 1);
+    assert_ne!(disabled, canonical);
+    assert!(import::d4_normalization::verify_module_links(hashlife, &disabled).is_err());
+    let all = import::d4_composition::import_all(symmetry)?;
+    let composition = import::d4_composition::import_composition(symmetry)?;
+    let table = import::d4_normalization::import_normalization(source, symmetry)?;
+    assert!(
+        import::d4_normalization::render_normalization(source, symmetry)?
+            .contains("rust_d4_normalized_table")
+    );
+    for (mask, row) in table.iter().enumerate() {
+        let valid = mask & 1 != 0
+            && (0..8).all(|a| {
+                (0..8).all(|b| {
+                    mask & (1 << a) == 0
+                        || mask & (1 << b) == 0
+                        || mask & (1 << composition[usize::from(all[a])][usize::from(all[b])]) != 0
+                })
+            });
+        for (frame, &actual) in row.iter().enumerate() {
+            let expected = if valid {
+                (0..8)
+                    .filter(|h| mask & (1 << h) != 0)
+                    .map(|h| composition[usize::from(all[frame])][usize::from(all[h])])
+                    .min()
+                    .ok_or("empty subgroup")?
+            } else {
+                255
+            };
+            assert_eq!(actual, expected, "mask={mask} frame={frame}");
+        }
+    }
+    let changed = source.replacen("let mut best = INVALID_FRAME;", "let mut best = 0_u8;", 1);
+    assert_ne!(changed, source);
+    assert_ne!(
+        table,
+        import::d4_normalization::import_normalization(&changed, symmetry)?
+    );
+    let renamed = source.replace("mask", "renamed_mask");
+    assert_eq!(
+        table,
+        import::d4_normalization::import_normalization(&renamed, symmetry)?
+    );
+    let changed_bound = source.replacen("while mask < 256", "while mask < 255", 1);
+    assert_ne!(changed_bound, source);
+    assert_ne!(
+        table,
+        import::d4_normalization::import_normalization(&changed_bound, symmetry)?
+    );
+    let unsupported = source.replacen("b += 1;", "b *= 1;", 1);
+    assert_ne!(unsupported, source);
+    assert!(import::d4_normalization::import_normalization(&unsupported, symmetry).is_err());
+    Ok(())
+}

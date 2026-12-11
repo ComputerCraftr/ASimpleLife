@@ -43,3 +43,15 @@ source-derived coordinate match agrees with the independent action for bounded
 64-bit coordinates. This result does not prove occurrence encoding or
 stabilizer normalization, nor does it certify GC epochs or a Life
 seam action. Those require additional source-linked obligations.
+
+The D4 normalization-table importer executes the supported bounded Rust AST
+with checked boolean, `u8`, and 64-bit `usize` operations and mutable fixed
+arrays. It registers the occurrence and canonical-module donors and validates
+the module chain to the pinned symmetry implementation. Isabelle compares all
+256 masks and eight frames against a separately defined finite closure and
+least-representative specification. This exhaustive finite certificate uses
+Isabelle's `eval` mechanism, as do existing finite word certificates in this
+proof. The bounded AST interpreter and Isabelle finite-evaluation mechanism are
+part of this result's trusted boundary. The `Occurrence::normalized` and
+`Occurrence::transform` methods themselves, GC epochs, and scheduler or Life
+transport are not established by this table theorem.
