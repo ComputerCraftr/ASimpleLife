@@ -373,3 +373,48 @@ fn empty_level_growth_preflights_and_records_retained_replacement() {
     assert_eq!(engine.take_allocation_failure(), None);
     assert!(!lifetime.lifetime_coverage_complete);
 }
+
+#[test]
+fn mandatory_shape_growth_releases_only_optional_canonical_storage() {
+    let mut engine = HashLifeEngine::default();
+    let live = engine.live_leaf;
+    let dead = engine.dead_leaf;
+    let root = engine.join(live, dead, live, dead);
+    let identity = engine.node_columns.identity_ref(root);
+    engine
+        .canonical_caches
+        .node
+        .try_reserve(4_096)
+        .or_invariant("optional table setup");
+    engine
+        .active_jump_results
+        .try_reserve(32)
+        .or_invariant("active table setup");
+    let active = engine.active_jump_results.allocated_bytes();
+    let transform = engine.transform_state.allocated_bytes();
+    let shape_epoch = engine.canonical_caches.shape_epoch;
+    let shape_count = engine.canonical_caches.shapes.len();
+    let required = engine
+        .mandatory_shape_batch_reservation(128)
+        .or_invariant("shape reservation")
+        .bytes;
+    assert!(required > 0);
+    let cap = wide_allocated_bytes(engine.allocated_bytes()) + required - 1;
+
+    engine.begin_allocation_transaction(cap);
+    engine.scheduler_active = true;
+    assert!(engine.prepare_mandatory_shape_batch_growth(128));
+    engine.scheduler_active = false;
+
+    assert_eq!(engine.take_allocation_failure(), None);
+    assert_eq!(engine.canonical_caches.node.allocated_bytes(), 0);
+    assert_eq!(engine.active_jump_results.allocated_bytes(), active);
+    assert_eq!(engine.transform_state.allocated_bytes(), transform);
+    assert_eq!(engine.canonical_caches.shape_epoch, shape_epoch);
+    assert_eq!(engine.canonical_caches.shapes.len(), shape_count);
+    assert_eq!(engine.node_columns.identity_ref(root), identity);
+    assert!(engine.node_cell_alive(root, 0, 0, 0, 0));
+    assert!(!engine.node_cell_alive(root, 0, 0, 1, 0));
+    assert!(wide_allocated_bytes(engine.allocated_bytes()) <= cap);
+    assert!(engine.allocation_lifetime.reservation_bound_peak_bytes <= cap);
+}
