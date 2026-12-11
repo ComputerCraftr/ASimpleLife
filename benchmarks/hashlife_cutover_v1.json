@@ -1,0 +1,463 @@
+{
+  "schemaVersion": 1,
+  "warmups": 1,
+  "measuredPairs": 7,
+  "selection": [
+    {
+      "name": "selection-l3-e0-cold",
+      "family": "cold",
+      "seed": 81985529216486895,
+      "workload": {
+        "kind": "tile-pair",
+        "bits_a": 81985529216486895,
+        "bits_b": 18364758544493064720,
+        "level": 3,
+        "exponent": 0,
+        "repetitions": 1
+      }
+    },
+    {
+      "name": "selection-l3-e0-warm",
+      "family": "warm",
+      "seed": 81985529216486895,
+      "workload": {
+        "kind": "tile-pair",
+        "bits_a": 81985529216486895,
+        "bits_b": 18364758544493064720,
+        "level": 3,
+        "exponent": 0,
+        "repetitions": 1024
+      }
+    },
+    {
+      "name": "selection-l4-e0-cold",
+      "family": "cold",
+      "seed": 81985529216486895,
+      "workload": {
+        "kind": "tile-pair",
+        "bits_a": 81985529216486895,
+        "bits_b": 18364758544493064720,
+        "level": 4,
+        "exponent": 0,
+        "repetitions": 1
+      }
+    },
+    {
+      "name": "selection-l4-e0-warm",
+      "family": "warm",
+      "seed": 81985529216486895,
+      "workload": {
+        "kind": "tile-pair",
+        "bits_a": 81985529216486895,
+        "bits_b": 18364758544493064720,
+        "level": 4,
+        "exponent": 0,
+        "repetitions": 1024
+      }
+    },
+    {
+      "name": "selection-l4-e1-cold",
+      "family": "cold",
+      "seed": 81985529216486895,
+      "workload": {
+        "kind": "tile-pair",
+        "bits_a": 81985529216486895,
+        "bits_b": 18364758544493064720,
+        "level": 4,
+        "exponent": 1,
+        "repetitions": 1
+      }
+    },
+    {
+      "name": "selection-l4-e1-warm",
+      "family": "warm",
+      "seed": 81985529216486895,
+      "workload": {
+        "kind": "tile-pair",
+        "bits_a": 81985529216486895,
+        "bits_b": 18364758544493064720,
+        "level": 4,
+        "exponent": 1,
+        "repetitions": 1024
+      }
+    },
+    {
+      "name": "selection-soup",
+      "family": "soup",
+      "seed": 71,
+      "workload": {
+        "kind": "seeded-soup",
+        "side": 32,
+        "generations": 128
+      }
+    },
+    {
+      "name": "selection-pattern",
+      "family": "pattern",
+      "seed": 1,
+      "workload": {
+        "kind": "pattern",
+        "name": "gosper_glider_gun",
+        "generations": 128
+      }
+    },
+    {
+      "name": "selection-pressure",
+      "family": "near-pressure",
+      "seed": 71,
+      "workload": {
+        "kind": "tile-pair",
+        "bits_a": 81985529216486895,
+        "bits_b": 18364758544493064720,
+        "level": 8,
+        "exponent": 6,
+        "repetitions": 128
+      },
+      "allocationHardLimitBytes": 3600000
+    },
+    {
+      "name": "selection-d4-0-0",
+      "family": "warm",
+      "seed": 81985529216486895,
+      "workload": {
+        "kind": "tile-pair",
+        "bits_a": 81985529216486895,
+        "bits_b": 81985529216486895,
+        "level": 4,
+        "exponent": 1,
+        "repetitions": 1024
+      }
+    },
+    {
+      "name": "selection-d4-0-1",
+      "family": "warm",
+      "seed": 17351430385368345343,
+      "workload": {
+        "kind": "tile-pair",
+        "bits_a": 81985529216486895,
+        "bits_b": 17351430385368345343,
+        "level": 4,
+        "exponent": 1,
+        "repetitions": 1024
+      }
+    },
+    {
+      "name": "selection-d4-0-2",
+      "family": "warm",
+      "seed": 17848844570815808640,
+      "workload": {
+        "kind": "tile-pair",
+        "bits_a": 81985529216486895,
+        "bits_b": 17848844570815808640,
+        "level": 4,
+        "exponent": 1,
+        "repetitions": 1024
+      }
+    },
+    {
+      "name": "selection-d4-0-3",
+      "family": "warm",
+      "seed": 18398667992215139087,
+      "workload": {
+        "kind": "tile-pair",
+        "bits_a": 81985529216486895,
+        "bits_b": 18398667992215139087,
+        "level": 4,
+        "exponent": 1,
+        "repetitions": 1024
+      }
+    },
+    {
+      "name": "selection-d4-1-0",
+      "family": "warm",
+      "seed": 9278720243462943735,
+      "workload": {
+        "kind": "tile-pair",
+        "bits_a": 81985529216486895,
+        "bits_b": 9278720243462943735,
+        "level": 4,
+        "exponent": 1,
+        "repetitions": 1024
+      }
+    },
+    {
+      "name": "selection-d4-1-1",
+      "family": "warm",
+      "seed": 18422762556887846128,
+      "workload": {
+        "kind": "tile-pair",
+        "bits_a": 81985529216486895,
+        "bits_b": 18422762556887846128,
+        "level": 4,
+        "exponent": 1,
+        "repetitions": 1024
+      }
+    },
+    {
+      "name": "selection-d4-1-2",
+      "family": "warm",
+      "seed": 17279655951921914625,
+      "workload": {
+        "kind": "tile-pair",
+        "bits_a": 81985529216486895,
+        "bits_b": 17279655951921914625,
+        "level": 4,
+        "exponent": 1,
+        "repetitions": 1024
+      }
+    },
+    {
+      "name": "selection-d4-1-3",
+      "family": "warm",
+      "seed": 1095312593124546047,
+      "workload": {
+        "kind": "tile-pair",
+        "bits_a": 81985529216486895,
+        "bits_b": 1095312593124546047,
+        "level": 4,
+        "exponent": 1,
+        "repetitions": 1024
+      }
+    },
+    {
+      "name": "selection-session-pressure",
+      "family": "session-pressure",
+      "seed": 11097,
+      "allocationHardLimitBytes": 32000000,
+      "workload": {
+        "kind": "seeded-soup",
+        "side": 32,
+        "generations": 128
+      }
+    }
+  ],
+  "holdout": [
+    {
+      "name": "holdout-l3-e0-cold",
+      "family": "cold",
+      "seed": 1470604556028845295,
+      "workload": {
+        "kind": "tile-pair",
+        "bits_a": 1470604556028845295,
+        "bits_b": 11749932628968446925,
+        "level": 3,
+        "exponent": 0,
+        "repetitions": 1
+      }
+    },
+    {
+      "name": "holdout-l3-e0-warm",
+      "family": "warm",
+      "seed": 1470604556028845295,
+      "workload": {
+        "kind": "tile-pair",
+        "bits_a": 1470604556028845295,
+        "bits_b": 11749932628968446925,
+        "level": 3,
+        "exponent": 0,
+        "repetitions": 1024
+      }
+    },
+    {
+      "name": "holdout-l4-e0-cold",
+      "family": "cold",
+      "seed": 1470604556028845295,
+      "workload": {
+        "kind": "tile-pair",
+        "bits_a": 1470604556028845295,
+        "bits_b": 11749932628968446925,
+        "level": 4,
+        "exponent": 0,
+        "repetitions": 1
+      }
+    },
+    {
+      "name": "holdout-l4-e0-warm",
+      "family": "warm",
+      "seed": 1470604556028845295,
+      "workload": {
+        "kind": "tile-pair",
+        "bits_a": 1470604556028845295,
+        "bits_b": 11749932628968446925,
+        "level": 4,
+        "exponent": 0,
+        "repetitions": 1024
+      }
+    },
+    {
+      "name": "holdout-l4-e1-cold",
+      "family": "cold",
+      "seed": 1470604556028845295,
+      "workload": {
+        "kind": "tile-pair",
+        "bits_a": 1470604556028845295,
+        "bits_b": 11749932628968446925,
+        "level": 4,
+        "exponent": 1,
+        "repetitions": 1
+      }
+    },
+    {
+      "name": "holdout-l4-e1-warm",
+      "family": "warm",
+      "seed": 1470604556028845295,
+      "workload": {
+        "kind": "tile-pair",
+        "bits_a": 1470604556028845295,
+        "bits_b": 11749932628968446925,
+        "level": 4,
+        "exponent": 1,
+        "repetitions": 1024
+      }
+    },
+    {
+      "name": "holdout-soup",
+      "family": "soup",
+      "seed": 491,
+      "workload": {
+        "kind": "seeded-soup",
+        "side": 48,
+        "generations": 128
+      }
+    },
+    {
+      "name": "holdout-pattern",
+      "family": "pattern",
+      "seed": 1,
+      "workload": {
+        "kind": "pattern",
+        "name": "r_pentomino",
+        "generations": 257
+      }
+    },
+    {
+      "name": "holdout-pressure",
+      "family": "near-pressure",
+      "seed": 71,
+      "workload": {
+        "kind": "tile-pair",
+        "bits_a": 1470604556028845295,
+        "bits_b": 11749932628968446925,
+        "level": 8,
+        "exponent": 6,
+        "repetitions": 128
+      },
+      "allocationHardLimitBytes": 500000
+    },
+    {
+      "name": "holdout-d4-0-0",
+      "family": "warm",
+      "seed": 1470604556028845295,
+      "workload": {
+        "kind": "tile-pair",
+        "bits_a": 1470604556028845295,
+        "bits_b": 1470604556028845295,
+        "level": 4,
+        "exponent": 1,
+        "repetitions": 1024
+      }
+    },
+    {
+      "name": "holdout-d4-0-1",
+      "family": "warm",
+      "seed": 14164566648796329148,
+      "workload": {
+        "kind": "tile-pair",
+        "bits_a": 1470604556028845295,
+        "bits_b": 14164566648796329148,
+        "level": 4,
+        "exponent": 1,
+        "repetitions": 1024
+      }
+    },
+    {
+      "name": "holdout-d4-0-2",
+      "family": "warm",
+      "seed": 17814503905493849640,
+      "workload": {
+        "kind": "tile-pair",
+        "bits_a": 1470604556028845295,
+        "bits_b": 17814503905493849640,
+        "level": 4,
+        "exponent": 1,
+        "repetitions": 1024
+      }
+    },
+    {
+      "name": "holdout-d4-0-3",
+      "family": "warm",
+      "seed": 4408350410551937315,
+      "workload": {
+        "kind": "tile-pair",
+        "bits_a": 1470604556028845295,
+        "bits_b": 4408350410551937315,
+        "level": 4,
+        "exponent": 1,
+        "repetitions": 1024
+      }
+    },
+    {
+      "name": "holdout-d4-1-0",
+      "family": "warm",
+      "seed": 2888713574649444855,
+      "workload": {
+        "kind": "tile-pair",
+        "bits_a": 1470604556028845295,
+        "bits_b": 2888713574649444855,
+        "level": 4,
+        "exponent": 1,
+        "repetitions": 1024
+      }
+    },
+    {
+      "name": "holdout-d4-1-1",
+      "family": "warm",
+      "seed": 13597732775353815748,
+      "workload": {
+        "kind": "tile-pair",
+        "bits_a": 1470604556028845295,
+        "bits_b": 13597732775353815748,
+        "level": 4,
+        "exponent": 1,
+        "repetitions": 1024
+      }
+    },
+    {
+      "name": "holdout-d4-1-2",
+      "family": "warm",
+      "seed": 17265722724322600980,
+      "workload": {
+        "kind": "tile-pair",
+        "bits_a": 1470604556028845295,
+        "bits_b": 17265722724322600980,
+        "level": 4,
+        "exponent": 1,
+        "repetitions": 1024
+      }
+    },
+    {
+      "name": "holdout-d4-1-3",
+      "family": "warm",
+      "seed": 2542675109477035325,
+      "workload": {
+        "kind": "tile-pair",
+        "bits_a": 1470604556028845295,
+        "bits_b": 2542675109477035325,
+        "level": 4,
+        "exponent": 1,
+        "repetitions": 1024
+      }
+    },
+    {
+      "name": "holdout-session-pressure",
+      "family": "session-pressure",
+      "seed": 9182,
+      "allocationHardLimitBytes": 72000000,
+      "workload": {
+        "kind": "seeded-soup",
+        "side": 48,
+        "generations": 128
+      }
+    }
+  ]
+}
