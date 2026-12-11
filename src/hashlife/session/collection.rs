@@ -1,9 +1,13 @@
 use super::*;
 
+#[cfg(all(test, feature = "resumable-gc"))]
+mod shape_tests;
 #[cfg(feature = "resumable-gc")]
 mod tail;
 #[cfg(feature = "resumable-gc")]
 mod tail_advance;
+#[cfg(feature = "resumable-gc")]
+pub use crate::hashlife::gc::shape_mark::HashLifeShapeMarkPoll;
 #[cfg(feature = "resumable-gc")]
 pub use tail::{HashLifeOwnedTailReclamation, HashLifeTailPoll, HashLifeTailReclamation};
 #[cfg(feature = "resumable-gc")]
@@ -79,6 +83,20 @@ impl HashLifeSession {
     #[cfg(feature = "resumable-gc")]
     pub fn poll_gc_mark(&mut self) -> Option<usize> {
         self.engine.poll_incremental_mark()
+    }
+
+    /// Poll one bounded canonical-shape reachability slice against the current
+    /// committed root. The result is observational and publishes no free IDs.
+    #[cfg(feature = "resumable-gc")]
+    pub fn poll_gc_shape_mark(&mut self) -> HashLifeShapeMarkPoll {
+        if self.engine.retained_roots.first().copied() != self.current_root {
+            return HashLifeShapeMarkPoll::Unavailable;
+        }
+        let result = self
+            .engine
+            .poll_incremental_shape_mark(self.limits.hard_memory_bytes);
+        self.memory_budget.sync_retained(self.allocated_bytes());
+        result
     }
 
     /// Advance one mark slice and report trailing arena segments containing no

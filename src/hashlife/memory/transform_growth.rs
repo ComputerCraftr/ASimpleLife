@@ -18,6 +18,17 @@ pub(super) enum GrowthMode {
     Exact,
 }
 
+#[cfg(not(feature = "resumable-gc"))]
+fn growth<T>(
+    len: usize,
+    capacity: usize,
+    additional: usize,
+    _mode: GrowthMode,
+) -> Option<(usize, u128)> {
+    vector_growth::<T>(len, capacity, additional)
+}
+
+#[cfg(feature = "resumable-gc")]
 fn growth<T>(
     len: usize,
     capacity: usize,
@@ -84,11 +95,10 @@ impl HashLifeEngine {
                 packed_roots.1.checked_sub(packed_old)?
             };
             let after_packed = node_delta.checked_add(packed_delta)?;
-            let bytes = nodes
+            nodes
                 .1
                 .max(node_delta.checked_add(packed_roots.1)?)
-                .max(after_packed.checked_add(intern)?);
-            bytes
+                .max(after_packed.checked_add(intern)?)
         };
         Some(TransformGrowth {
             nodes,

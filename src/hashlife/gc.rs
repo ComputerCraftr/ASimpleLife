@@ -12,6 +12,8 @@ use crate::probe_table::{ProbeInsertCursor, SliceReport};
 pub(super) mod quiescent;
 #[cfg(feature = "resumable-gc")]
 mod root_walk;
+#[cfg(feature = "resumable-gc")]
+pub(super) mod shape_mark;
 pub(super) const GC_SLICE_UNITS: usize = 4096;
 
 #[derive(Debug, Default)]
@@ -20,6 +22,8 @@ pub(super) struct LastCollection {
     pub(super) needs_repack: bool,
     #[cfg(feature = "resumable-gc")]
     pub(super) pending_mark: Option<PendingMark>,
+    #[cfg(feature = "resumable-gc")]
+    pub(super) pending_shape_mark: Option<shape_mark::ShapeMarkCursor>,
     #[cfg(feature = "resumable-gc")]
     pub(super) pending_cache_reclamation: Option<quiescent::CacheReclamation>,
     #[cfg(feature = "resumable-gc")]
@@ -33,6 +37,8 @@ impl LastCollection {
             needs_repack,
             #[cfg(feature = "resumable-gc")]
             pending_mark: None,
+            #[cfg(feature = "resumable-gc")]
+            pending_shape_mark: None,
             #[cfg(feature = "resumable-gc")]
             pending_cache_reclamation: None,
             #[cfg(feature = "resumable-gc")]
@@ -55,11 +61,13 @@ struct MarkCursor {
 }
 
 #[cfg(feature = "resumable-gc")]
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct MarkSnapshot {
     epoch: u64,
     nodes: usize,
     empty_levels: usize,
+    shape_epoch: u64,
+    shape_count: usize,
     slot_revision: u64,
     retained_root: Option<(NodeId, u32)>,
 }
@@ -546,6 +554,8 @@ impl HashLifeEngine {
             epoch: self.arena_epoch,
             nodes: self.node_count(),
             empty_levels: self.empty_by_level.len(),
+            shape_epoch: self.canonical_caches.shape_epoch,
+            shape_count: self.canonical_caches.shapes.len(),
             slot_revision: self.node_columns.slot_revision(),
             retained_root: self
                 .retained_roots

@@ -28,6 +28,9 @@ impl Default for RootWalk {
 
 impl HashLifeEngine {
     pub(in crate::hashlife) fn invalidate_incremental_mark_authority(&mut self) {
+        if self.last_collection.pending_shape_mark.take().is_some() {
+            self.sample_allocation_lifetime();
+        }
         if let Some(pending) = self.last_collection.pending_mark.take() {
             self.record_reclamation_work(pending.cursor.work);
         }

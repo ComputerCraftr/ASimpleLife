@@ -63,8 +63,8 @@ pub use population::PopulationCount;
 pub use session::HashLifeSession;
 #[cfg(feature = "resumable-gc")]
 pub use session::{
-    HashLifeAdvancePoll, HashLifeOwnedAdvance, HashLifeOwnedTailReclamation, HashLifeTailPoll,
-    HashLifeTailReclamation,
+    HashLifeAdvancePoll, HashLifeOwnedAdvance, HashLifeOwnedTailReclamation, HashLifeShapeMarkPoll,
+    HashLifeTailPoll, HashLifeTailReclamation,
 };
 pub(crate) use session_types::HashLifeMaterializationError;
 pub use session_types::{
@@ -786,7 +786,16 @@ impl HashLifeEngine {
     }
 
     fn allocated_bytes(&self) -> usize {
-        self.node_columns.allocated_bytes()
+        #[cfg(feature = "resumable-gc")]
+        let shape_mark_bytes = self
+            .last_collection
+            .pending_shape_mark
+            .as_ref()
+            .map_or(0, |mark| mark.allocated_bytes());
+        #[cfg(not(feature = "resumable-gc"))]
+        let shape_mark_bytes = 0;
+        shape_mark_bytes
+            + self.node_columns.allocated_bytes()
             + self.intern.allocated_bytes()
             + self.result_caches.allocated_bytes()
             + self.active_jump_results.allocated_bytes()
