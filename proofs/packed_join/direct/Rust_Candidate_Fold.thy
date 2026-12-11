@@ -102,6 +102,66 @@ proof -
   finally show ?thesis .
 qed
 
+lemma rust_candidate_tile_matches_separator_if_external_counts_match:
+  fixes tile h v d :: "64 word" and ports :: "8 word list"
+  assumes length: "length ports = 36"
+    and binary: "\<And>p. p \<in> set ports \<Longrightarrow> unat p \<le> 1"
+    and counts: "\<And>x y. x < 8 \<Longrightarrow> y < 8 \<Longrightarrow> square_border 8 (x,y) \<Longrightarrow>
+      unat (rust_separator_port_counts ports ! (y * 8 + x)) =
+        length (filter (\<lambda>w. bit w (y * 8 + x)) (rust_candidate_neighbors h v d))"
+  shows "rust_separator_step_8 tile 1 ports = Some (rust_candidate_tile tile h v d)"
+proof -
+  let ?counts = "rust_separator_port_counts ports"
+  have admissible: "admissible_external_counts ?counts"
+    by (rule imported_port_counts_admissible[OF length binary])
+  have origin: "square_border 8 (0,0)" by (simp add: square_border_def)
+  obtain bits_out where stepped: "rust_separator_step_counts tile 1 ?counts = Some bits_out"
+    using imported_count_step_boundary_cell[OF admissible, where x=0 and y=0 and tile=tile]
+      origin by auto
+  have no_large: "\<not> (\<exists>p\<in>set ports. unat p > 1)"
+  proof
+    assume "\<exists>p\<in>set ports. unat p > 1"
+    then obtain p where member: "p \<in> set ports" and large: "unat p > 1" by blast
+    have "unat p \<le> 1" by (rule binary[OF member])
+    with large show False by arith
+  qed
+  have step: "rust_separator_step_8 tile 1 ports = Some bits_out"
+    using stepped length no_large by (simp add: rust_separator_step_8_def)
+  have point: "bit bits_out (y * 8 + x) = bit (rust_candidate_tile tile h v d) (y * 8 + x)"
+    if xy: "x < 8" "y < 8" for x y
+  proof (cases "square_border 8 (x,y)")
+    case True
+    obtain selected where selected: "rust_separator_step_counts tile 1 ?counts = Some selected"
+      "bit selected (y * 8 + x) = life_rule (finite_tile_grid tile (int x,int y))
+        ([finite_tile_grid tile (int x - 1,int y), finite_tile_grid tile (int x + 1,int y),
+          finite_tile_grid tile (int x,int y - 1), finite_tile_grid tile (int x,int y + 1),
+          finite_tile_grid tile (int x - 1,int y - 1), finite_tile_grid tile (int x - 1,int y + 1),
+          finite_tile_grid tile (int x + 1,int y - 1), finite_tile_grid tile (int x + 1,int y + 1)] @
+         replicate (unat (?counts ! (y * 8 + x))) True)"
+      using imported_count_step_boundary_cell[OF admissible xy True, where tile=tile] by blast
+    show ?thesis using selected stepped counts[OF xy True]
+      rust_candidate_tile_boundary_cell[OF xy True, where tile=tile and h=h and v=v and d=d] by simp
+  next
+    case False
+    obtain selected where selected: "rust_separator_step_counts tile 1 ?counts = Some selected"
+      "bit selected (y * 8 + x) = synchronous_step (finite_tile_grid tile) (int x,int y)"
+      using imported_count_step_interior_cell[OF admissible xy False, where tile=tile] by blast
+    show ?thesis using selected stepped
+      rust_candidate_tile_interior_cell[OF xy False, where tile=tile and h=h and v=v and d=d] by simp
+  qed
+  have equal: "bits_out = rust_candidate_tile tile h v d"
+  proof (rule bit_eqI)
+    fix i assume possible: "possible_bit TYPE(64 word) i"
+    have range: "i < 64" using possible by simp
+    have x: "i mod 8 < 8" by simp
+    have y: "i div 8 < 8" using range by arith
+    have i: "i div 8 * 8 + i mod 8 = i" by simp
+    show "bit bits_out i = bit (rust_candidate_tile tile h v d) i"
+      using point[OF x y] i by simp
+  qed
+  show ?thesis using step equal by simp
+qed
+
 lemma rust_candidate_joined_step_length:
   "length (rust_candidate_joined_step children) = 4"
   by (simp add: rust_candidate_joined_step_def rust_candidate_wiring_def)
