@@ -144,6 +144,22 @@ fn completed_mark_is_invalidated_by_unchanged_intern_hit() {
 
 #[cfg(feature = "resumable-gc")]
 #[test]
+fn completed_mark_is_invalidated_by_unchanged_shell_cache_hit() {
+    let mut engine = HashLifeEngine::default();
+    let shell = engine.centered_shell(engine.live_leaf);
+    let count = engine.node_count();
+    while engine.poll_incremental_mark().is_none() {}
+    assert!(!engine.node_columns.is_marked(shell.index()));
+    assert_eq!(engine.centered_shell(engine.live_leaf), shell);
+    assert_eq!(engine.node_count(), count);
+    assert!(engine.last_collection.pending_mark.is_none());
+    engine.record_retained_root(shell);
+    while engine.poll_incremental_mark().is_none() {}
+    assert!(engine.node_columns.is_marked(shell.index()));
+}
+
+#[cfg(feature = "resumable-gc")]
+#[test]
 fn incremental_mark_discards_progress_during_allocation_transaction() {
     let mut engine = HashLifeEngine::default();
     let root = engine.join(
