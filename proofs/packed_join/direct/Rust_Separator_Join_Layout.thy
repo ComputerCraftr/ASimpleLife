@@ -1,8 +1,47 @@
 theory Rust_Separator_Join_Layout
-  imports Rust_Separator_Core
+  imports Rust_Separator_Core Rust_Separator_Port_Counts Rust_Candidate_Geometry "HOL-Library.Multiset"
 begin
 
 unbundle bit_operations_syntax
+
+
+text \<open>Labels identify an exact source quadrant and a bit lane. The ring
+coordinates are shifted by one before testing the parent bounds, so no
+negative natural subtraction is performed for outside-parent positions.\<close>
+
+definition candidate_external_labels :: "nat \<Rightarrow> nat \<Rightarrow> (nat \<times> nat) list" where
+  "candidate_external_labels receiver lane =
+    filter (\<lambda>(source, source_lane). candidate_external_neighbour receiver lane source source_lane)
+      (concat (map (\<lambda>source. map (Pair source) [0..<64]) [0..<4]))"
+
+definition joined_ring_inside :: "nat \<Rightarrow> nat \<times> nat \<Rightarrow> bool" where
+  "joined_ring_inside receiver p \<longleftrightarrow>
+    (let x = (receiver mod 2) * 8 + fst p;
+         y = (receiver div 2) * 8 + snd p
+     in 1 \<le> x \<and> x \<le> 16 \<and> 1 \<le> y \<and> y \<le> 16)"
+
+definition joined_ring_label :: "nat \<Rightarrow> nat \<times> nat \<Rightarrow> nat \<times> nat" where
+  "joined_ring_label receiver p =
+    (let x = (receiver mod 2) * 8 + fst p - 1;
+         y = (receiver div 2) * 8 + snd p - 1
+     in ((y div 8) * 2 + x div 8, (y mod 8) * 8 + x mod 8))"
+
+definition joined_ring_labels :: "nat \<Rightarrow> nat \<Rightarrow> (nat \<times> nat) list" where
+  "joined_ring_labels receiver lane =
+    map (joined_ring_label receiver)
+      (filter (joined_ring_inside receiver)
+        (exterior_ring_neighbours (lane mod 8) (lane div 8)))"
+
+lemma candidate_joined_ring_labels_certificate:
+  "list_all (\<lambda>receiver. list_all (\<lambda>lane.
+    mset (candidate_external_labels receiver lane) = mset (joined_ring_labels receiver lane))
+    [0..<64]) [0..<4]"
+  by eval
+
+lemma candidate_joined_ring_labels_mset:
+  assumes "receiver < 4" "lane < 64"
+  shows "mset (candidate_external_labels receiver lane) = mset (joined_ring_labels receiver lane)"
+  using candidate_joined_ring_labels_certificate assms by (auto simp: list_all_iff)
 
 lemma rust_join_dispatches_all_original_children:
   assumes len: "length children = 4"
@@ -193,6 +232,68 @@ proof -
     (int ((quadrant mod 2) * 8 + x), int ((quadrant div 2) * 8 + y))"
     by (simp add: synchronous_step_def algebra_simps)
   finally show ?thesis .
+qed
+
+lemma joined_ring_port_bit:
+  assumes border: "square_border 10 p"
+  shows "bit (map (rust_joined_port children receiver) [0..<36] ! border_index 10 p) 0 =
+    (joined_ring_inside receiver p \<and>
+      (case joined_ring_label receiver p of (source, lane) \<Rightarrow> bit (children ! source) lane))"
+proof -
+  let ?gx = "(receiver mod 2) * 8 + fst p"
+  let ?gy = "(receiver div 2) * 8 + snd p"
+  obtain px py where coords: "p = (px, py)" by (cases p) auto
+  have border_xy: "square_border 10 (px, py)" using border coords by simp
+  have index: "border_index 10 p < 36"
+    and position: "border_port 10 (border_index 10 p) = p"
+    using border_index_bijection[of 10 px py] border_xy coords by simp_all
+  have within: "parent_box (int ?gx - 1, int ?gy - 1) = joined_ring_inside receiver p"
+    by (auto simp: parent_box_def joined_ring_inside_def Let_def; arith)
+  have natcoord: "nat (int g - 1) = g - 1" for g :: nat
+    by (simp add: nat_diff_distrib')
+  have grid: "packed_parent_grid children (int ?gx - 1, int ?gy - 1) =
+    (joined_ring_inside receiver p \<and>
+      (case joined_ring_label receiver p of (source, lane) \<Rightarrow> bit (children ! source) lane))"
+    by (simp only: packed_parent_grid_def within natcoord joined_ring_label_def Let_def fst_conv snd_conv split_conv)
+  have port: "rust_joined_port children receiver (border_index 10 p) =
+    (if packed_parent_grid children (int ?gx - 1, int ?gy - 1) then 1 else 0)"
+    using rust_joined_port_reads_parent[OF index, where children=children and quadrant=receiver]
+    by (simp only: position Let_def)
+  have selected: "map (rust_joined_port children receiver) [0..<36] ! border_index 10 p =
+      rust_joined_port children receiver (border_index 10 p)"
+    using index by simp
+  have bit_choice: "bit (if live then 1 else 0 :: 8 word) 0 = live" for live
+    by (cases live) simp_all
+  show ?thesis by (simp only: selected port bit_choice grid)
+qed
+
+theorem candidate_external_labels_match_joined_ring:
+  assumes receiver: "receiver < 4" and lane: "lane < 64"
+  shows "length (filter (\<lambda>(source, source_lane). bit (children ! source) source_lane)
+      (candidate_external_labels receiver lane)) =
+    external_ring_count (map (rust_joined_port children receiver) [0..<36])
+      (lane mod 8) (lane div 8)"
+proof -
+  let ?live = "\<lambda>(source, source_lane). bit (children ! source) source_lane"
+  let ?ring = "exterior_ring_neighbours (lane mod 8) (lane div 8)"
+  have ring_border: "p \<in> set ?ring \<Longrightarrow> square_border 10 p" for p
+    by (simp only: exterior_ring_neighbours_def set_filter mem_Collect_eq; blast)
+  have labels: "length (filter ?live (candidate_external_labels receiver lane)) =
+      length (filter ?live (joined_ring_labels receiver lane))"
+    using arg_cong[OF candidate_joined_ring_labels_mset[OF receiver lane],
+      where f="\<lambda>M. size (filter_mset ?live M)"]
+    by (simp only: mset_filter[symmetric] size_mset)
+  have ring_filter:
+    "filter (\<lambda>p. bit (map (rust_joined_port children receiver) [0..<36] ! border_index 10 p) 0) ?ring =
+     filter (\<lambda>p. joined_ring_inside receiver p \<and> ?live (joined_ring_label receiver p)) ?ring"
+  proof (rule filter_cong[OF refl])
+    fix p assume member: "p \<in> set ?ring"
+    show "bit (map (rust_joined_port children receiver) [0..<36] ! border_index 10 p) 0 =
+      (joined_ring_inside receiver p \<and> ?live (joined_ring_label receiver p))"
+      by (rule joined_ring_port_bit[OF ring_border[OF member]])
+  qed
+  show ?thesis
+    using labels by (simp add: external_ring_count_def ring_filter joined_ring_labels_def filter_map comp_def filter_filter)
 qed
 
 end
