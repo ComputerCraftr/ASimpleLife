@@ -114,4 +114,24 @@ theorem rust_candidate_contributions_injective:
   shows "distinct (candidate_contribution_sources receiver lane)"
   using rust_candidate_contributions_injective_certificate assms by (auto simp: list_all_iff)
 
+lemma candidate_nth_fold_union:
+  assumes seed: "length seed = 4" and pieces: "\<And>piece. piece \<in> set pieces \<Longrightarrow> length piece = 4"
+    and index: "i < 4"
+  shows "foldl (map2 (OR)) seed pieces ! i = foldl (OR) (seed ! i) (map (\<lambda>piece. piece ! i) pieces)"
+  using seed pieces
+proof (induction pieces arbitrary: seed)
+  case Nil
+  then show ?case by simp
+next
+  case (Cons piece rest)
+  have plen: "length piece = 4" by (rule Cons.prems(2)) simp
+  have rest: "\<And>p. p \<in> set rest \<Longrightarrow> length p = 4"
+    by (rule Cons.prems(2)) simp
+  have next_len: "length (map2 (OR) seed piece) = 4"
+    using Cons.prems(1) plen by simp
+  have nth_eq: "map2 (OR) seed piece ! i = (seed ! i) OR (piece ! i)"
+    using Cons.prems(1) plen index by (simp add: nth_map)
+  show ?case using Cons.IH[OF next_len rest] nth_eq by simp
+qed
+
 end
