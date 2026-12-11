@@ -105,6 +105,7 @@ pub struct ConstraintReceipt {
     pub normalized_pairs: usize,
     pub deep_memo_hits: usize,
     pub deep_transposed_hits: usize,
+    pub through_sector_hits: usize,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -231,6 +232,7 @@ pub(in crate::hashlife) fn report(
                     normalized_pairs: stats.normalized_pairs,
                     deep_memo_hits: stats.deep_memo_hits,
                     deep_transposed_hits: stats.deep_transposed_hits,
+                    through_sector_hits: stats.through_sector_hits,
                 }
             },
         },

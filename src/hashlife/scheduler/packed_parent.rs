@@ -15,6 +15,8 @@ mod separator;
 mod separator_candidate;
 #[cfg(test)]
 mod separator_dispatch_tests;
+#[cfg(any(test, feature = "experimental-future"))]
+mod through_glider;
 #[cfg(test)]
 mod validation;
 
@@ -278,18 +280,40 @@ impl HashLifeEngine {
             .experimental
             .constraint_separator
             .read_limit;
-        let Some((crop, receipt)) = deep_constraint::solve_with_memo(
-            binding,
-            node,
-            epoch,
-            deep_constraint::GuardedPlacement::identity(),
-            read_limit,
-            &mut self
-                .future_state
-                .experimental
-                .constraint_separator
-                .deep_memo,
-        ) else {
+        let through = self
+            .future_state
+            .experimental
+            .constraint_separator
+            .through_sector
+            && binding.level == 5;
+        let selected = if through {
+            through_glider::solve(words).map(|(crop, _)| {
+                (
+                    crop,
+                    deep_constraint::Receipt {
+                        through_hit: true,
+                        ..deep_constraint::Receipt::default()
+                    },
+                )
+            })
+        } else {
+            None
+        };
+        let selected = selected.or_else(|| {
+            deep_constraint::solve_with_memo(
+                binding,
+                node,
+                epoch,
+                deep_constraint::GuardedPlacement::identity(),
+                read_limit,
+                &mut self
+                    .future_state
+                    .experimental
+                    .constraint_separator
+                    .deep_memo,
+            )
+        });
+        let Some((crop, receipt)) = selected else {
             self.stats.scheduler.constraint_separator.refusals += 1;
             return None;
         };
@@ -312,6 +336,8 @@ impl HashLifeEngine {
             let solved = self.canonical_jump_probe((node, 2)).key;
             if solved == target {
                 crate::hashlife::future::DEEP_TARGET_SOLVED.with(|slot| slot.set(true));
+                crate::hashlife::future::DEEP_TARGET_THROUGH
+                    .with(|slot| slot.set(receipt.through_hit));
                 crate::hashlife::future::DEEP_TARGET_NORMALIZED
                     .with(|slot| slot.set(receipt.normalized_pair));
             }
@@ -330,6 +356,7 @@ impl HashLifeEngine {
         stats.normalized_pairs += usize::from(receipt.normalized_pair);
         stats.deep_memo_hits += usize::from(receipt.memo_hit);
         stats.deep_transposed_hits += usize::from(receipt.transposed_hit);
+        stats.through_sector_hits += usize::from(receipt.through_hit);
         Some(result)
     }
 
