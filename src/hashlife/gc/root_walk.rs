@@ -27,6 +27,12 @@ impl Default for RootWalk {
 }
 
 impl HashLifeEngine {
+    pub(in crate::hashlife) fn invalidate_incremental_mark_authority(&mut self) {
+        if let Some(pending) = self.last_collection.pending_mark.take() {
+            self.record_reclamation_work(pending.cursor.work);
+        }
+    }
+
     pub(super) fn publish_reusable_slots(&mut self) {
         let slices = clear_reclamation_table(&mut self.active_jump_results);
         self.stats.gc.record_cache_slices(slices);
