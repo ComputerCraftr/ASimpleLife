@@ -536,4 +536,91 @@ proof -
   show ?thesis using indexed selected candidate_live_incidence_count[OF q lane, where P="?live"] by simp
 qed
 
+lemma candidate_contribution_length:
+  assumes q: "receiver < 4" and lane: "lane < 64" and s: "source < 4" and k: "source_lane < 64"
+  shows "length (candidate_onehot_contributions receiver lane source source_lane) =
+    (if candidate_external_neighbour receiver lane source source_lane then 1 else 0)"
+proof -
+  let ?wire = "rust_candidate_wiring (candidate_onehot source source_lane) ! receiver"
+  let ?neighbors = "rust_candidate_neighbors (?wire ! 1) (?wire ! 2) (?wire ! 3)"
+  let ?pairs = "zip [0..<7] ?neighbors"
+  have len: "length ?neighbors = 7" by (simp add: rust_candidate_neighbors_def)
+  have snd: "map snd ?pairs = ?neighbors" using len by simp
+  have filtered: "filter (\<lambda>word. bit word lane) (map snd ?pairs) =
+    map snd (filter (\<lambda>(index,word). bit word lane) ?pairs)"
+    by (simp add: filter_map comp_def case_prod_unfold)
+  have "length (candidate_onehot_contributions receiver lane source source_lane) =
+    candidate_onehot_count receiver lane source source_lane"
+    using snd filtered by (simp add: candidate_onehot_contributions_def candidate_onehot_count_def Let_def)
+  then show ?thesis using rust_candidate_onehot_external_count[OF q lane s k] by simp
+qed
+
+lemma candidate_length_filter_concat_map:
+  "length (filter P (concat (map f xs))) = sum_list (map (\<lambda>x. length (filter P (f x))) xs)"
+  by (induction xs) simp_all
+
+lemma candidate_length_filter_as_sum:
+  "length (filter P xs) = sum_list (map (\<lambda>x. if P x then 1 else 0) xs)"
+  by (induction xs) simp_all
+
+lemma candidate_filter_constant_length:
+  "length (filter (\<lambda>_. b) xs) = (if b then length xs else 0)"
+  by (cases b) simp_all
+
+lemma candidate_sum_concat_map:
+  "sum_list (map f (concat (map g xs))) = sum_list (map (\<lambda>x. sum_list (map f (g x))) xs)"
+  for f :: "'a \<Rightarrow> nat"
+  by (induction xs) simp_all
+
+lemma candidate_tagged_filter_count:
+  "length (filter (\<lambda>(s,j). P s) (map (Pair source) xs)) = (if P source then length xs else 0)"
+  by (cases "P source") (simp_all add: filter_map)
+
+lemma candidate_live_incidence_matches_external_labels:
+  assumes q: "receiver < 4" and lane: "lane < 64"
+  shows "length (filter (\<lambda>(source,index). bit (children ! fst source) (snd source))
+      (candidate_incidence receiver lane)) =
+    length (filter (\<lambda>(source,source_lane). bit (children ! source) source_lane \<and>
+      candidate_external_neighbour receiver lane source source_lane)
+      (concat (map (\<lambda>source. map (Pair source) [0..<64]) [0..<4])))"
+proof -
+  have contribution: "length (candidate_onehot_contributions receiver lane source source_lane) =
+    (if candidate_external_neighbour receiver lane source source_lane then 1 else 0)"
+    if "source < 4" "source_lane < 64" for source source_lane
+    by (rule candidate_contribution_length[OF q lane that])
+  have incidence: "length (filter (\<lambda>(source,index). bit (children ! fst source) (snd source))
+      (candidate_incidence receiver lane)) =
+    sum_list (map (\<lambda>source. sum_list (map (\<lambda>source_lane.
+      if bit (children ! source) source_lane then length (candidate_onehot_contributions receiver lane source source_lane) else 0)
+      [0..<64])) [0..<4])"
+    unfolding candidate_incidence_def
+    by (simp add: candidate_length_filter_concat_map candidate_tagged_filter_count
+      candidate_filter_constant_length comp_def case_prod_unfold)
+  have labels: "length (filter (\<lambda>(source,source_lane). bit (children ! source) source_lane \<and>
+      candidate_external_neighbour receiver lane source source_lane)
+      (concat (map (\<lambda>source. map (Pair source) [0..<64]) [0..<4]))) =
+    sum_list (map (\<lambda>source. sum_list (map (\<lambda>source_lane.
+      if bit (children ! source) source_lane \<and> candidate_external_neighbour receiver lane source source_lane then 1 else 0)
+      [0..<64])) [0..<4])"
+    by (simp add: candidate_length_filter_concat_map candidate_length_filter_as_sum candidate_sum_concat_map filter_map comp_def case_prod_unfold)
+  have each: "(if bit (children ! source) source_lane then length (candidate_onehot_contributions receiver lane source source_lane) else 0) =
+    (if bit (children ! source) source_lane \<and> candidate_external_neighbour receiver lane source source_lane then 1 else 0)"
+    if "source < 4" "source_lane < 64" for source source_lane
+    using contribution[OF that] by simp
+  have inner: "sum_list (map (\<lambda>source_lane. if bit (children ! source) source_lane then
+      length (candidate_onehot_contributions receiver lane source source_lane) else 0) [0..<64]) =
+    sum_list (map (\<lambda>source_lane. if bit (children ! source) source_lane \<and>
+      candidate_external_neighbour receiver lane source source_lane then 1 else 0) [0..<64])"
+    if "source < 4" for source
+    by (rule arg_cong[where f=sum_list]; rule map_cong[OF refl]; use that in \<open>simp add: each\<close>)
+  have sums: "sum_list (map (\<lambda>source. sum_list (map (\<lambda>source_lane.
+      if bit (children ! source) source_lane then length (candidate_onehot_contributions receiver lane source source_lane) else 0)
+      [0..<64])) [0..<4]) =
+    sum_list (map (\<lambda>source. sum_list (map (\<lambda>source_lane.
+      if bit (children ! source) source_lane \<and> candidate_external_neighbour receiver lane source source_lane then 1 else 0)
+      [0..<64])) [0..<4])"
+    by (rule arg_cong[where f=sum_list]; rule map_cong[OF refl]; simp add: inner)
+  show ?thesis using incidence labels sums by simp
+qed
+
 end
