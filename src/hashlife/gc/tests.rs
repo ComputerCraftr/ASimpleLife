@@ -38,6 +38,53 @@ fn mark_cursor_resumes_through_clear_roots_and_nodes() {
 }
 
 #[test]
+fn mark_session_yields_and_cancellation_restarts_from_current_roots() {
+    let mut engine = HashLifeEngine::default();
+    let old_root = engine.join(
+        engine.live_leaf,
+        engine.dead_leaf,
+        engine.live_leaf,
+        engine.live_leaf,
+    );
+    let new_root = engine.join(
+        engine.dead_leaf,
+        engine.live_leaf,
+        engine.dead_leaf,
+        engine.dead_leaf,
+    );
+    engine.record_retained_root(old_root);
+    {
+        let mut session = engine.begin_mark_session();
+        assert_eq!(session.poll(5), None);
+        // Cancellation releases the exclusive borrow without publishing marks.
+    }
+    engine.record_retained_root(new_root);
+    let expected = engine.mark_live_nodes();
+    let expected_marks: Vec<_> = (0..engine.node_count())
+        .map(|index| engine.node_columns.is_marked(index))
+        .collect();
+    let mut session = engine.begin_mark_session();
+    let mut polls = 0;
+    let actual = loop {
+        polls += 1;
+        if let Some(live) = session.poll(5) {
+            break live;
+        }
+        assert!(polls < 1000);
+    };
+    assert!(polls > 1);
+    assert_eq!(session.poll(5), Some(actual));
+    drop(session);
+    assert_eq!(actual, expected);
+    assert_eq!(
+        (0..engine.node_count())
+            .map(|index| engine.node_columns.is_marked(index))
+            .collect::<Vec<_>>(),
+        expected_marks
+    );
+}
+
+#[test]
 fn pressure_releases_optional_storage_before_marking() {
     let mut engine = HashLifeEngine::default();
     let root = engine.join(

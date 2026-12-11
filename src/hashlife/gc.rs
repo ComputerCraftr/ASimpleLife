@@ -25,6 +25,33 @@ struct MarkCursor {
     work: PrimitiveWorkV1,
 }
 
+/// An exclusive marking pass. The borrow keeps roots and arena topology stable
+/// across polls; dropping an incomplete pass is safe because a new pass clears
+/// all mark bits before visiting roots.
+struct MarkSession<'a> {
+    engine: &'a mut HashLifeEngine,
+    cursor: MarkCursor,
+    complete: bool,
+}
+
+impl MarkSession<'_> {
+    fn poll(&mut self, budget: usize) -> Option<usize> {
+        if self.complete {
+            return Some(self.cursor.live);
+        }
+        let started = std::time::Instant::now();
+        self.complete = self.engine.mark_live_nodes_slice(&mut self.cursor, budget);
+        self.engine.stats.gc.record_slice_elapsed(started);
+        self.complete.then_some(self.cursor.live)
+    }
+}
+
+impl Drop for MarkSession<'_> {
+    fn drop(&mut self) {
+        self.engine.record_reclamation_work(self.cursor.work);
+    }
+}
+
 struct RepackCursor {
     next_node: usize,
     live: usize,
@@ -429,8 +456,8 @@ impl HashLifeEngine {
         self.filter_future_results_to_live_nodes();
     }
 
-    pub(super) fn mark_live_nodes(&mut self) -> usize {
-        let mut cursor = MarkCursor {
+    fn begin_mark_session(&mut self) -> MarkSession<'_> {
+        let cursor = MarkCursor {
             clear_word: 0,
             root: 0,
             next_node: self.node_count(),
@@ -440,17 +467,20 @@ impl HashLifeEngine {
                 ..PrimitiveWorkV1::default()
             },
         };
-        loop {
-            let started = std::time::Instant::now();
-            let done = self.mark_live_nodes_slice(&mut cursor, GC_SLICE_UNITS);
-            self.stats.gc.record_slice_elapsed(started);
-            if done {
-                break;
-            }
-            std::thread::yield_now();
+        MarkSession {
+            engine: self,
+            cursor,
+            complete: false,
         }
-        self.record_reclamation_work(cursor.work);
-        cursor.live
+    }
+
+    pub(super) fn mark_live_nodes(&mut self) -> usize {
+        let mut session = self.begin_mark_session();
+        loop {
+            if let Some(live) = session.poll(GC_SLICE_UNITS) {
+                return live;
+            }
+        }
     }
 
     fn mark_live_nodes_slice(&mut self, cursor: &mut MarkCursor, mut budget: usize) -> bool {
