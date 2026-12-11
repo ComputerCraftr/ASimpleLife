@@ -16,6 +16,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 mod cancellation;
 pub(crate) mod capture;
 mod collection;
+#[cfg(feature = "resumable-gc")]
+pub use collection::HashLifeTailReclamation;
 mod conversion;
 mod inspection;
 mod macrocell;

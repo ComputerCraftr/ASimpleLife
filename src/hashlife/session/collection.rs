@@ -1,5 +1,10 @@
 use super::*;
 
+#[cfg(feature = "resumable-gc")]
+mod tail;
+#[cfg(feature = "resumable-gc")]
+pub use tail::HashLifeTailReclamation;
+
 impl HashLifeSession {
     pub fn execution_stats(&self) -> HashLifeExecutionStats {
         let materialization = self.engine.stats.materialization;
@@ -78,6 +83,14 @@ impl HashLifeSession {
     #[cfg(feature = "resumable-gc")]
     pub fn poll_gc_dead_tail_segments(&mut self) -> Option<usize> {
         self.engine.poll_incremental_dead_tail()
+    }
+
+    /// Begin exclusive, nonmoving reclamation of a completed marked dead tail.
+    /// The guard holds the session borrow across polls. Dropping it cancels
+    /// remaining work; an already published cutoff remains valid.
+    #[cfg(feature = "resumable-gc")]
+    pub fn begin_gc_dead_tail_reclamation(&mut self) -> Option<HashLifeTailReclamation<'_>> {
+        tail::begin(self)
     }
 
     /// Reclaim only at a committed boundary, before a transaction reserves new storage.

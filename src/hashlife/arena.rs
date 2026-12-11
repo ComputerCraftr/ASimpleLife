@@ -299,6 +299,11 @@ impl NodeColumns {
         self.slot_revision
     }
 
+    #[cfg(feature = "resumable-gc")]
+    pub(super) fn has_free_slots(&self) -> bool {
+        self.free_slots != 0
+    }
+
     /// Publish dead slots only after all weak indexes have been filtered.
     #[cfg(feature = "resumable-gc")]
     pub(super) fn publish_free_slots_slice(

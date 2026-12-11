@@ -555,53 +555,6 @@ impl HashLifeEngine {
         }
     }
 
-    /// Advance marking only at a quiescent boundary. Node records are immutable
-    /// between compactions; arena size, epoch and published roots therefore
-    /// identify the graph being marked. A changed graph restarts the pass.
-    #[cfg(feature = "resumable-gc")]
-    pub(super) fn poll_incremental_mark(&mut self) -> Option<usize> {
-        if !self.at_gc_safepoint() || self.retained_roots.len() > 1 {
-            if let Some(pending) = self.last_collection.pending_mark.take() {
-                self.record_reclamation_work(pending.cursor.work);
-            }
-            return None;
-        }
-        let snapshot = self.mark_snapshot();
-        let mut pending = match self.last_collection.pending_mark.take() {
-            Some(pending) if pending.snapshot == snapshot => pending,
-            stale => {
-                if let Some(stale) = stale {
-                    self.record_reclamation_work(stale.cursor.work);
-                }
-                PendingMark {
-                    snapshot,
-                    cursor: self.new_mark_cursor(),
-                    complete: false,
-                }
-            }
-        };
-        if !pending.complete {
-            let started = std::time::Instant::now();
-            pending.complete = self.mark_live_nodes_slice(&mut pending.cursor, GC_SLICE_UNITS);
-            self.stats.gc.record_slice_elapsed(started);
-            self.record_reclamation_work(std::mem::take(&mut pending.cursor.work));
-        }
-        let result = pending.complete.then_some(pending.cursor.live);
-        self.last_collection.pending_mark = Some(pending);
-        result
-    }
-
-    /// Count complete trailing segments with no marked nodes. This is only a
-    /// candidate until all weak indexes have been filtered under ownership.
-    #[cfg(feature = "resumable-gc")]
-    pub(super) fn poll_incremental_dead_tail(&mut self) -> Option<usize> {
-        self.poll_incremental_mark()?;
-        let pending = self.last_collection.pending_mark.as_ref()?;
-        let keep = pending.cursor.highest_live / super::arena::NODE_SEGMENT_LEN + 1;
-        let used = self.node_count().div_ceil(super::arena::NODE_SEGMENT_LEN);
-        Some(used.saturating_sub(keep))
-    }
-
     fn mark_live_nodes_slice(&mut self, cursor: &mut MarkCursor, budget: usize) -> bool {
         #[cfg(feature = "resumable-gc")]
         if !cursor.walk.fallback {
