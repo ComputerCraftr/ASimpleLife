@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use syn::{BinOp, Expr, Item, Lit, Pat, Stmt, UnOp};
 
 #[derive(Clone)]
-enum Value {
+pub(super) enum Value {
     Number(u64),
     Word(String),
     Children,
@@ -28,7 +28,7 @@ fn number(value: Value) -> Result<u64, String> {
     }
 }
 
-fn word(value: Value) -> Result<String, String> {
+pub(super) fn word(value: Value) -> Result<String, String> {
     match value {
         Value::Word(term) => Ok(term),
         Value::Number(n) => Ok(format!("({n} :: 64 word)")),
@@ -130,7 +130,7 @@ fn expression(expr: &Expr, env: &BTreeMap<String, (Value, bool)>) -> Result<Valu
     )
 }
 
-fn binding(pat: &Pat) -> Result<(String, bool), String> {
+pub(super) fn binding(pat: &Pat) -> Result<(String, bool), String> {
     match pat {
         Pat::Ident(p) if p.attrs.is_empty() && p.by_ref.is_none() && p.subpat.is_none() => {
             Ok((p.ident.to_string(), p.mutability.is_some()))
@@ -139,7 +139,10 @@ fn binding(pat: &Pat) -> Result<(String, bool), String> {
     }
 }
 
-fn statement(stmt: &Stmt, env: &mut BTreeMap<String, (Value, bool)>) -> Result<(), String> {
+pub(super) fn statement(
+    stmt: &Stmt,
+    env: &mut BTreeMap<String, (Value, bool)>,
+) -> Result<(), String> {
     match stmt {
         Stmt::Local(local) if local.attrs.is_empty() => {
             let (name, mutable) = binding(&local.pat)?;

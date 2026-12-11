@@ -12,11 +12,31 @@ pub mod d4_normalization;
 pub mod d4_occurrence_access;
 pub mod d4_occurrence_methods;
 pub mod d4_occurrence_new;
+pub mod encoded_port;
+pub mod faq_circuit;
+#[allow(
+    dead_code,
+    reason = "Checked by the shared proof driver and a dedicated import test"
+)]
+pub mod gc_mark;
 pub mod h1;
 pub mod h2_guard;
 pub mod join;
 pub mod joined_full;
+#[allow(
+    dead_code,
+    reason = "Checked by the shared proof driver and a dedicated import test"
+)]
+pub mod monge;
+#[allow(
+    dead_code,
+    reason = "Checked by the shared proof driver and a dedicated import test"
+)]
+pub mod monge_schedule;
 pub mod parent;
+pub mod sat_crop;
+pub mod sat_phases;
+pub mod sat_scalar;
 pub mod separator;
 
 use syn::{BinOp, Expr, FnArg, Item, ItemFn, Lit, Pat, ReturnType, Stmt, Type};

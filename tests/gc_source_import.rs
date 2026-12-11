@@ -1,0 +1,56 @@
+#[path = "proof_rust_import/gc_mark.rs"]
+mod gc_mark;
+
+const ARENA: &str = include_str!("../src/hashlife/arena.rs");
+const GC: &str = include_str!("../src/hashlife/gc.rs");
+
+#[test]
+fn mark_clear_import_uses_checked_out_source_and_rejects_mutations() -> Result<(), String> {
+    let term = gc_mark::render_gc_mark(ARENA, GC)?;
+    assert!(term.contains("rust_gc_slice_units = 4096"));
+    assert!(term.contains("cursor div 64"));
+    for mutant in [
+        ARENA.replacen(
+            "self.segments[segment].mark_words[word] = 0;\n            *cursor += 1;\n            *budget -= 1;",
+            "self.segments[segment].mark_words[word] = 0;\n            *cursor += 1;\n            *budget -= 2;",
+            1,
+        ),
+        ARENA.replacen(
+            "*cursor < total && *budget > 0",
+            "*cursor <= total && *budget > 0",
+            1,
+        ),
+        ARENA.replacen(
+            "self.segments[segment].mark_words[word] = 0;",
+            "self.segments[segment].mark_words[word] = 1;",
+            1,
+        ),
+    ] {
+        assert_ne!(mutant, ARENA);
+        assert!(gc_mark::render_gc_mark(&mutant, GC).is_err());
+    }
+    let changed = GC.replacen(
+        "const GC_SLICE_UNITS: usize = 4096;",
+        "const GC_SLICE_UNITS: usize = 2048;",
+        1,
+    );
+    assert_ne!(changed, GC);
+    assert!(gc_mark::render_gc_mark(ARENA, &changed)?.contains("rust_gc_slice_units = 2048"));
+    Ok(())
+}
+
+#[test]
+fn emit_gc_mark_import_when_requested() -> Result<(), String> {
+    let Some(path) = std::env::var_os("ASL_GC_IMPORT_OUTPUT") else {
+        return Ok(());
+    };
+    let path = std::path::PathBuf::from(path);
+    if !path.is_absolute() {
+        return Err("GC output must be absolute".into());
+    }
+    let term = gc_mark::render_gc_mark(ARENA, GC)?;
+    let theory = format!(
+        "theory Rust_GC_Import\n  imports \"Packed_Word.Word_Base\"\nbegin\n\n{term}\nend\n"
+    );
+    std::fs::write(path, theory).map_err(|e| e.to_string())
+}

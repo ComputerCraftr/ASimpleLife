@@ -21,7 +21,7 @@ enum ProofMode {
     Typed,
 }
 
-const DONORS: [(&str, &str); 9] = [
+const DONORS: [(&str, &str); 17] = [
     (
         "separator.rs",
         "src/hashlife/scheduler/packed_parent/separator.rs",
@@ -43,6 +43,32 @@ const DONORS: [(&str, &str); 9] = [
         "packed_parent.rs",
         "src/hashlife/scheduler/packed_parent.rs",
     ),
+    (
+        "port_transport.rs",
+        "src/hashlife/scheduler/packed_parent/port_transport.rs",
+    ),
+    (
+        "through_glider.rs",
+        "src/hashlife/scheduler/packed_parent/through_glider.rs",
+    ),
+    (
+        "monge.rs",
+        "src/hashlife/scheduler/packed_parent/deep_constraint/monge.rs",
+    ),
+    (
+        "monge_four_tick.rs",
+        "src/hashlife/scheduler/packed_parent/deep_constraint/monge_four_tick.rs",
+    ),
+    (
+        "faq_four_tick.rs",
+        "src/hashlife/scheduler/packed_parent/faq_four_tick.rs",
+    ),
+    (
+        "closed_action.rs",
+        "src/hashlife/scheduler/packed_parent/closed_action.rs",
+    ),
+    ("arena.rs", "src/hashlife/arena.rs"),
+    ("gc.rs", "src/hashlife/gc.rs"),
 ];
 
 pub(super) fn run() -> Result<()> {
@@ -111,6 +137,8 @@ pub(super) fn run() -> Result<()> {
             "quick_and_dirty=false",
             "-o",
             "skip_proofs=false",
+            "-o",
+            "process_output_tail=0",
             "-v",
             "-d",
         ])
@@ -150,6 +178,15 @@ pub(super) fn run() -> Result<()> {
             output.join(format!("{phase}.stdout")).display()
         )
         .into());
+    }
+    verify_live_donors(&root, &output.join("typed-session/sources"))
+}
+
+fn verify_live_donors(root: &Path, sources: &Path) -> Result<()> {
+    for (name, relative) in DONORS {
+        if fs::read(root.join(relative))? != fs::read(sources.join(name))? {
+            return Err(format!("Rust donor changed during proof build: {relative}").into());
+        }
     }
     Ok(())
 }
@@ -214,6 +251,14 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         canonical,
         candidate,
         parent,
+        ports,
+        glider,
+        monge,
+        monge_four,
+        faq,
+        sat,
+        arena,
+        gc,
     ] = contents.as_slice()
     else {
         return Err("missing Rust donor".into());
@@ -232,13 +277,26 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
     let candidate_geometry = rust_import::candidate_geometry::translate(candidate)?;
     let candidate_fold = rust_import::candidate_fold::translate(candidate)?;
     let candidate_center = rust_import::candidate_center::translate(candidate)?;
+    let sector_definitions = [
+        rust_import::encoded_port::render_decoder(ports, parent)?,
+        rust_import::encoded_port::render_glider_positions(glider, parent)?,
+        rust_import::monge::lane_definition(monge_four)?,
+        rust_import::monge_schedule::schedule_definition(monge)?,
+        rust_import::monge_schedule::scanner_definition(monge)?,
+        rust_import::faq_circuit::translate(faq)?,
+        rust_import::sat_phases::translate(sat)?,
+        rust_import::sat_scalar::translate(sat)?,
+        rust_import::sat_crop::translate(sat)?,
+        rust_import::gc_mark::render_gc_mark(arena, gc)?,
+    ]
+    .join("\n");
     let insertion = generated
         .rfind("\nend\n")
         .ok_or("generated Rust theory has no end")?;
     generated.insert_str(
         insertion,
         &format!(
-            "\n{h2_definition}\n{d4_definition}\n{d4_codes}\n{d4_coordinates}\n{d4_normalization}\n{d4_new}\n{d4_access}\n{d4_methods}\n{candidate_geometry}\n{candidate_fold}\n{candidate_center}"
+            "\n{h2_definition}\n{d4_definition}\n{d4_codes}\n{d4_coordinates}\n{d4_normalization}\n{d4_new}\n{d4_access}\n{d4_methods}\n{candidate_geometry}\n{candidate_fold}\n{candidate_center}\n{sector_definitions}"
         ),
     );
     let (imports, body) = generated

@@ -2,7 +2,22 @@
 use std::collections::BTreeMap;
 use syn::{BinOp, Expr, Item, Pat, Stmt, UnOp};
 
-fn expression(expr: &Expr, env: &BTreeMap<String, String>) -> Result<String, String> {
+pub(super) fn expression(expr: &Expr, env: &BTreeMap<String, String>) -> Result<String, String> {
+    expression_impl(expr, env, true)
+}
+
+pub(super) fn expression_no_fields(
+    expr: &Expr,
+    env: &BTreeMap<String, String>,
+) -> Result<String, String> {
+    expression_impl(expr, env, false)
+}
+
+fn expression_impl(
+    expr: &Expr,
+    env: &BTreeMap<String, String>,
+    allow_fields: bool,
+) -> Result<String, String> {
     super::lower_expression(
         expr,
         |node| match node {
@@ -17,7 +32,8 @@ fn expression(expr: &Expr, env: &BTreeMap<String, String>) -> Result<String, Str
                 Ok(vec![])
             }
             Expr::Field(f)
-                if f.attrs.is_empty()
+                if allow_fields
+                    && f.attrs.is_empty()
                     && matches!(f.base.as_ref(), Expr::Path(p) if p.attrs.is_empty() && p.qself.is_none() && p.path.is_ident("h1")) =>
             {
                 Ok(vec![])

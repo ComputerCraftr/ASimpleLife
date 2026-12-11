@@ -4,7 +4,11 @@ use std::collections::BTreeMap;
 use syn::visit::{self, Visit};
 use syn::{BinOp, Expr, Item, Lit, Pat, Stmt};
 
-fn expression(expr: &Expr, vars: &BTreeMap<String, u64>, width: u32) -> Result<u64, String> {
+pub(super) fn expression(
+    expr: &Expr,
+    vars: &BTreeMap<String, u64>,
+    width: u32,
+) -> Result<u64, String> {
     super::lower_expression(
         expr,
         |e| match e {
@@ -56,6 +60,13 @@ fn expression(expr: &Expr, vars: &BTreeMap<String, u64>, width: u32) -> Result<u
                     BinOp::Sub(_) => x.checked_sub(y),
                     BinOp::Mul(_) => x.checked_mul(y),
                     BinOp::BitAnd(_) => Some(x & y),
+                    BinOp::BitOr(_) => Some(x | y),
+                    BinOp::Div(_) => x.checked_div(y),
+                    BinOp::Rem(_) => x.checked_rem(y),
+                    BinOp::Shl(_) => u32::try_from(y)
+                        .ok()
+                        .filter(|n| *n < width)
+                        .and_then(|n| x.checked_shl(n)),
                     BinOp::Shr(_) => u32::try_from(y)
                         .ok()
                         .filter(|n| *n < width)
