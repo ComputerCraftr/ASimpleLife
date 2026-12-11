@@ -607,13 +607,13 @@ impl HashLifeEngine {
     }
 
     pub(super) fn join(&mut self, nw: NodeId, ne: NodeId, sw: NodeId, se: NodeId) -> NodeId {
-        #[cfg(feature = "resumable-gc")]
-        self.invalidate_incremental_mark_authority();
         let level = self.node_columns.level(nw) + 1;
         self.intern_parent(PackedNodeKey::new(level, [nw, ne, sw, se]))
     }
 
     fn intern_parent(&mut self, key: PackedNodeKey) -> NodeId {
+        #[cfg(feature = "resumable-gc")]
+        self.invalidate_incremental_mark_authority();
         if let Some(existing) = self.intern.get(&key) {
             return existing;
         }

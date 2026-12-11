@@ -120,6 +120,22 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "resumable-gc")]
+    #[test]
+    fn packed_leaf_intern_hit_invalidates_completed_mark() {
+        let mut engine = HashLifeEngine::default();
+        let existing = engine.intern_level_one_mask(0b1001);
+        let count = engine.node_count();
+        while engine.poll_incremental_mark().is_none() {}
+        assert!(!engine.node_columns.is_marked(existing.index()));
+        assert_eq!(engine.intern_level_one_mask(0b1001), existing);
+        assert_eq!(engine.node_count(), count);
+        assert!(engine.last_collection.pending_mark.is_none());
+        engine.record_retained_root(existing);
+        while engine.poll_incremental_mark().is_none() {}
+        assert!(engine.node_columns.is_marked(existing.index()));
+    }
+
     #[test]
     fn packed_leaves_drive_the_public_scheduler_and_leave_guard_hits_alone() {
         let seed = BitGrid::from_cells(&[
