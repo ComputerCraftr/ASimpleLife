@@ -284,6 +284,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::monge_schedule::schedule_definition(monge)?,
         rust_import::monge_schedule::scanner_definition(monge)?,
         rust_import::faq_circuit::translate(faq)?,
+        rust_import::faq_trace::translate(faq)?,
         rust_import::sat_phases::translate(sat)?,
         rust_import::sat_scalar::translate(sat)?,
         rust_import::sat_crop::translate(sat)?,

@@ -14,6 +14,7 @@ pub mod d4_occurrence_methods;
 pub mod d4_occurrence_new;
 pub mod encoded_port;
 pub mod faq_circuit;
+pub mod faq_trace;
 #[allow(
     dead_code,
     reason = "Checked by the shared proof driver and a dedicated import test"

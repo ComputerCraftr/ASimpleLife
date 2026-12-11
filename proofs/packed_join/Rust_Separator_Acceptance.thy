@@ -1,12 +1,13 @@
 theory Rust_Separator_Acceptance
   imports Rust_Separator_Proof Rust_Encoded_Cycle Rust_Monge_Lane Rust_Monge_Schedule
-    Rust_Faq_Circuit Rust_Sat_Phases Rust_GC_Mark
+    Rust_Faq_Circuit Rust_Faq_Trace Rust_Sat_Phases Rust_GC_Mark
 begin
 
 text \<open>The full build requires the scalar source contracts, including guarded
 composition and the action on the resulting center.\<close>
 
-rust_checked rust_candidate_joined_step_matches_ordered
+rust_checked rust_faq_trace_matches_ordered_reference rust_faq_trace_order_witness
+    rust_candidate_joined_step_matches_ordered
     rust_candidate_center_refines
     rust_candidate_crop_input_bounds
     rust_candidate_center_rejects_unsupported
