@@ -339,27 +339,13 @@ mod tests {
     fn h2_snapshot_round_trip_recomputes_facts_and_preserves_alignment() {
         let mut source = HashLifeSession::new();
         source.engine.future_state.experimental.h2_empty_guard = true;
-        let points = [(2, 2), (3, 3), (4, 4)];
-        let quadrants = std::array::from_fn::<_, 4, _>(|q| {
-            let sub = std::array::from_fn::<_, 4, _>(|p| {
-                let leaves = std::array::from_fn::<_, 4, _>(|i| {
-                    let x = (q % 2) * 4 + (p % 2) * 2 + i % 2;
-                    let y = (q / 2) * 4 + (p / 2) * 2 + i / 2;
-                    if points.contains(&(x, y)) {
-                        source.engine.live_leaf
-                    } else {
-                        source.engine.dead_leaf
-                    }
-                });
-                source
-                    .engine
-                    .join(leaves[0], leaves[1], leaves[2], leaves[3])
-            });
-            source.engine.join(sub[0], sub[1], sub[2], sub[3])
-        });
-        let root = source
-            .engine
-            .join(quadrants[0], quadrants[1], quadrants[2], quadrants[3]);
+        let word = (1 << 18) | (1 << 27) | (1 << 36);
+        let tile =
+            crate::hashlife::scheduler::packed_parent::tile_node(&mut source.engine, word, 8);
+        let empty = source.engine.empty(3);
+        // Span both outer quadrants. The session's centered expansion then
+        // shifts by whole 8-cell tiles and preserves the certified alignment.
+        let root = source.engine.join(tile, empty, empty, tile);
         source.current_root = Some(root);
         source.current_origin_x = -17;
         source.current_origin_y = 23;
