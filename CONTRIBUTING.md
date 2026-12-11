@@ -1,0 +1,63 @@
+# Contributor standards
+
+Start by explaining what changes for someone using the program and how to try
+it. Put implementation details, proof scope, and benchmark results after that
+explanation. Link to the relevant command, source file, or recorded result.
+
+## Give each change a clear commit
+
+- Use a Conventional Commit subject, such as `fix(tui): keep focus after resize`,
+  `perf(classifier): reuse component discovery`, or `docs: explain proof scope`.
+  Use a short imperative summary and a scope when it helps locate the change.
+  [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/)
+- Keep independently reviewable fixes in separate commits. Put relevant test,
+  proof, and benchmark results in the commit body. State which inputs or
+  platforms were covered.
+- Check `git status --short --branch` and `git log --oneline @{upstream}..HEAD`
+  before handing off a branch with an upstream. Record the final commit IDs so
+  someone can distinguish committed work from local edits.
+- When sharing a Codex worktree, attach the checkout to the chat and record
+  its path, branch, and commit. Use `git worktree list` to confirm the path.
+  Before retiring it, confirm that useful changes are integrated or saved in
+  a named recovery ref. Keep Finder metadata, build outputs, and raw validation
+  logs out of commits. See [.gitignore](.gitignore).
+
+## Run the checks that cover the change
+
+Run these from the repository root for Rust changes.
+
+```sh
+cargo fmt --all -- --check
+cargo check --locked --workspace --all-targets --all-features
+cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+cargo test --locked --workspace --all-features --release
+```
+
+The [CI workflow](.github/workflows/ci.yml) covers macOS, Linux, and Windows.
+Use the [test build inventory](docs/test-build-inventory.md) to find checks for
+terminal behavior, generated C, native and scalar kernels, static CRT linkage,
+or targeted Miri runs. Dependency changes should carry the manifest and lockfile
+updates together when the resolution changes.
+
+The [source policies](src/tests/source_shape.rs) check Rust and C structure,
+including the fewer-than-1,000-lines file limit, direct recursion, and checked
+integer narrowing. Keep unsafe code inside the repository's existing safety
+boundaries and describe the invariant at each unsafe operation.
+
+Use the [proof instructions](proofs/packed_join/README.md) when changing the
+Rust code covered by Isabelle or the importer. The proof instructions specify
+the source revision, toolchain, and limits to record. Use the [benchmark
+instructions](docs/future-recurrence.md) when changing HashLife performance
+defaults. Record the compared revisions, workloads, result checks, and host.
+The absolute HashLife performance gate applies to the designated Apple M2
+runner.
+
+## Maintain documentation links
+
+- Use repository-relative links for checked-in files. Link directly to a
+  primary source for an external standard, release, or tool reference.
+- Give commands with their working directory, required tools, and the result a
+  reader should expect. Check a command after moving the files it uses.
+- Mark dated measurements and proof receipts with the revision they cover.
+  Keep machine-local logs under `target/`. Link to checked-in instructions or
+  a tracked record so the documentation works in a fresh checkout.

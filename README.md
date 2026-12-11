@@ -1,15 +1,42 @@
 # ASimpleLife
 
-Conway's Game of Life with a terminal UI, sparse cell stepping, HashLife
-generation jumps, optional classification, and Brainfuck-to-C compilers.
-Simulation, classification, and compiler performance measurements are separate
-tools; a classifier prediction is not a substitute for evolving the universe.
+ASimpleLife lets you watch Conway's Game of Life in your terminal. Each square
+is either alive or dead. At each tick, every square updates at the same time
+using its eight neighbors. A live square survives with two or three live
+neighbors, and a dead square comes alive with exactly three.
 
-## Build And Run
+Start with a built-in pattern, pause it, and step forward to see how it changes.
+You can save the board and reopen it later. For long runs, HashLife remembers
+what happened in repeated regions so it can sometimes jump ahead. The optional
+classifier describes behavior such as dying out, repeating, or appearing to
+grow. The repository also includes a separate Brainfuck-to-C compiler.
 
-Use current stable Rust with Cargo (Rust 2024 edition). A C compiler is needed
-for the Tree-sitter C grammar and generated-C tests; sanitizer tests additionally
-need a compiler with ASan/UBSan support. Nightly is needed only for Miri.
+## Quick start
+
+With stable Rust and Cargo installed, run this from the repository root.
+
+```sh
+cargo run --locked --release --bin a_simple_life -- --tui --pattern glider
+```
+
+Press `Space` to pause, `.` to advance one tick, `?` for help, or `q` to quit.
+See [interactive controls](#interactive-session) for opening and saving files.
+
+## Where to go next
+
+| If you want to | Start here |
+| --- | --- |
+| Build, run, save, or classify a pattern | [Build and run](#build-and-run), [persistence](#hashlife-and-persistence), and [classification](#optional-classification) |
+| Contribute a change or check it locally | [Contributor standards](CONTRIBUTING.md) and [CI coverage](docs/test-build-inventory.md) |
+| Understand how and when the engine skips ahead | [Future recurrence and benchmark evidence](docs/future-recurrence.md) |
+| See what Isabelle checks against the Rust source | [Packed join proofs](proofs/packed_join/README.md) |
+| Check dependency history or Brainfuck circuit status | [Dependency validation](docs/dependency-upgrade-status.md) and [circuit assets](assets/bf_life/README.md) |
+
+## Build and run
+
+The project uses the Rust 2024 edition. Building the Tree-sitter C grammar and
+running generated-C tests require a C compiler. Sanitizer tests need ASan/UBSan
+support. The Miri checks use nightly Rust.
 
 ```sh
 cargo build --release --locked
@@ -48,7 +75,7 @@ can drop stale frames without dropping exact advance commands.
 
 | Key | Action |
 | --- | --- |
-| `Space` | Pause or resume |
+| `Space` | Pause, resume, or interrupt a pending exact advance and stay paused |
 | `.` | Advance exactly one generation |
 | `f` / `g` | Enter a relative delta / absolute generation target |
 | `[` / `]` | Halve / double continuous generation quantum, capped at `2^63` |
@@ -121,16 +148,19 @@ Two versioned text formats are supported:
 - `# hashlife-snapshot v1` stores generation, origin, root, and topological DAG
   records without expanding the complete state into cells.
 
-TUI saves capture committed state, then write a sibling temporary file before
-rename. Direct snapshot loads restore HashLife state; input validation checks
-geometry, levels, references, and resource limits. Snapshots are simulation-only:
-they do not preserve viewport settings, classifier reports, or BF decoding context.
+TUI saves capture committed state, write to temporary storage in the destination
+directory, and rename the completed snapshot into place. Opening a file uses the
+same file handle to identify and read it. Life-grid records can contain up to
+4,096 bytes, including the line ending. Direct snapshot loads restore HashLife
+state after checking geometry, levels, references, and resource limits. Snapshots
+preserve the simulation and its generation. Viewport, classifier, and Brainfuck
+decoding settings are session data.
 
 ## Optional Classification
 
 ```sh
-cargo run --release --bin a_simple_life -- --pattern pulsar --classify --max-generations 512
-cargo run --release --bin classify_bench -- --families smallbox --cases-per-family 2 --seed 42 --json
+cargo run --locked --release --bin a_simple_life -- --pattern pulsar --classify --max-generations 512
+cargo run --locked --release --bin classify_bench -- --families mover,ash --cases-per-family 2 --seed 42 --json
 ```
 
 The report API separates exact outcomes (extinct, still life, oscillator,
@@ -153,7 +183,8 @@ The benchmark checks exact predictions by replaying the original seed one
 generation at a time through the claimed event. For unresolved and heuristic
 predictions, the reference engine continues from the predictor checkpoint.
 Mismatches and inconclusive cases fail the strict benchmark. Use `--diagnostic`
-to inspect those cases.
+to inspect those cases. The example above runs four seeded cases. The `smallbox`
+family enumerates all 4,095 nonempty 4×3 seeds.
 
 ## Brainfuck Compilers
 
@@ -214,21 +245,22 @@ cargo +nightly miri test --lib bf::coefficient_kernels::tests -- --test-threads=
 cargo run --release --bin hashlife_perf_gate
 ```
 
-The unified CI workflow covers current macOS/Linux/Windows runners, static
+The [CI workflow](.github/workflows/ci.yml) covers macOS, Linux, and Windows, static
 musl/MSVC CRT checks, native and forced-scalar kernels, generated-C sanitizers,
 AST source policies, strict Clippy, and targeted nightly Miri. Release builds
 unwind rather than abort. Cargo config enables MSVC static CRT; musl's target
 default is static, and crate guards reject disabling either contract.
 
-The versioned HashLife performance corpus checks work and state invariants.
+The [versioned HashLife performance corpus](benchmarks/hashlife_corpus_v1.json)
+checks work and state invariants.
 Its five-second / 1-GiB gate applies only on the designated Apple M2 runner, not
 all machines or arbitrary inputs. Empty pattern-filter matches fail. Native
 coverage counters cannot be satisfied by scalar work.
 
-Cargo.lock records reproducible resolutions. Dependabot checks Cargo and GitHub
-Actions weekly, including major updates for review. Direct dependencies track
-current stable releases, not prereleases; upstream transitive constraints may
-retain older versions. Source tests do not freeze exact action patch versions.
+[Cargo.lock](Cargo.lock) records the versions used for locked builds.
+[Dependabot](.github/dependabot.yml) checks Cargo and GitHub Actions weekly,
+including major updates for review. See [dependency validation](docs/dependency-upgrade-status.md)
+for the dated upgrade record.
 
 Rust source contracts use Syn and C contracts use Tree-sitter, with shared
 repository discovery rather than per-module source-path lists. Generated-C tests
@@ -238,6 +270,14 @@ conditional template defaults, and `cfg_attr` scope have regression fixtures.
 Template includes remain owned by the emitters; tests do not depend on the
 process working directory to load them. These syntax checks do not replace
 generated-C compilation or runtime differential tests.
+
+### Implementation entry points
+
+Use the [simulation session](src/engine.rs) for advancement and state ownership,
+the [TUI event loop](src/tui/ui.rs) and [worker](src/tui/worker.rs) for interactive
+control, and [persistence](src/persistence.rs) for file formats.
+[Classification](src/classify.rs) and [its benchmark](src/benchmark.rs) have
+separate entry points.
 
 ### Generated-C Test Work
 
