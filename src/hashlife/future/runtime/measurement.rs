@@ -82,6 +82,7 @@ pub struct ConstraintReceipt {
     pub transports: usize,
     pub last_derivative: i8,
     pub normalized_pairs: usize,
+    pub deep_memo_hits: usize,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -174,6 +175,7 @@ pub(in crate::hashlife) fn report(
                     transports: stats.transports,
                     last_derivative: stats.last_derivative,
                     normalized_pairs: stats.normalized_pairs,
+                    deep_memo_hits: stats.deep_memo_hits,
                 }
             },
         },

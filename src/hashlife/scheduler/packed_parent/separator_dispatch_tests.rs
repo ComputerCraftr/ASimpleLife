@@ -523,11 +523,13 @@ fn deep_constraint_nested_wave_precedes_target_future_and_matches_scalar() {
 
 #[test]
 fn isolated_pair_normalization_runs_for_two_distinct_source_nodes() {
+    use super::deep_constraint::POISON_DEEP_OPEN;
     use crate::hashlife::future::{DEEP_TARGET_SOLVED, POISON_DEEP_KEY};
     struct PoisonGuard;
     impl Drop for PoisonGuard {
         fn drop(&mut self) {
             POISON_DEEP_KEY.with(|slot| slot.set(None));
+            POISON_DEEP_OPEN.with(|slot| slot.set(false));
         }
     }
     let mut engine = HashLifeEngine::default();
@@ -572,13 +574,19 @@ fn isolated_pair_normalization_runs_for_two_distinct_source_nodes() {
     POISON_DEEP_KEY.with(|slot| slot.set(Some(key)));
     let actual_a = engine.advance_pow2(a, 2);
     assert!(DEEP_TARGET_SOLVED.with(|slot| slot.get()));
-    drop(guard);
     assert_eq!(
         engine.stats.scheduler.constraint_separator.normalized_pairs,
         1
     );
+    POISON_DEEP_KEY.with(|slot| slot.set(None));
+    POISON_DEEP_OPEN.with(|slot| slot.set(true));
     let actual_b = engine.advance_pow2(b, 2);
+    drop(guard);
     assert_eq!(actual_a, actual_b);
+    assert_eq!(
+        engine.stats.scheduler.constraint_separator.deep_memo_hits,
+        1
+    );
     assert!(!engine.allocation_failed());
     for (source, expected) in [(a, original_words), (b, words)] {
         for y in 0..32 {

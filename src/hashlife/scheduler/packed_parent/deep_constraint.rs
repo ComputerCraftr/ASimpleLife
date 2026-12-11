@@ -12,6 +12,24 @@ const OBSERVER: usize = 15 * SIDE + 15;
 const SOURCE_BIT: usize = 15 * SIDE + 15;
 pub(super) const VALUE_READ_BOUND: usize = 20_000;
 
+#[cfg(test)]
+std::thread_local! {
+    pub(in crate::hashlife) static POISON_DEEP_OPEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// One bounded, full-source/full-crop entry; contains no arena handles.
+/// Every lookup first checks the implicit contract: level 5, exponent 2,
+/// standard Life, forward time, identity seam and the fixed observer.
+/// Entries are pure values and remain valid if later output materialization
+/// is cancelled or denied; epoch mismatch prevents reuse across arena GC.
+#[derive(Clone, Copy, Debug)]
+pub(in crate::hashlife) struct Memo {
+    epoch: u64,
+    words: [u64; 16],
+    crop: [u64; 4],
+    derivative: i8,
+}
+
 /// Exact source identity and geometry; placement metadata is kept separately.
 #[derive(Clone, Copy)]
 pub(super) struct SourceBinding {
@@ -67,6 +85,7 @@ pub(super) struct Receipt {
     pub(super) readout_f0: u8,
     pub(super) readout_f1: u8,
     pub(super) normalized_pair: bool,
+    pub(super) memo_hit: bool,
 }
 
 // Remove two isolated source corners only after checking their complete
@@ -140,12 +159,9 @@ fn inverse(action: u8) -> Option<u8> {
     })
 }
 
-fn grammar(
-    words: [u64; 16],
-    placement: GuardedPlacement,
-) -> Option<([u64; 16], [Placement; 16], Receipt)> {
+fn valid_placement(placement: GuardedPlacement) -> bool {
     if placement.birth_mask != 1 << 3 || placement.survival_mask != ((1 << 2) | (1 << 3)) {
-        return None;
+        return false;
     }
     // The solver currently binds only the original, untransformed physical
     // source and observer. Other geometric actions need a separate proof of
@@ -158,6 +174,21 @@ fn grammar(
             .enumerate()
             .any(|(i, &label)| usize::from(label) != i)
     {
+        return false;
+    }
+    port_transport::check_seam_24(
+        &placement.seam,
+        placement.forward_time,
+        placement.observer_from,
+        placement.observer_to,
+    )
+}
+
+fn grammar(
+    words: [u64; 16],
+    placement: GuardedPlacement,
+) -> Option<([u64; 16], [Placement; 16], Receipt)> {
+    if !valid_placement(placement) {
         return None;
     }
     let mut classes = [0_u64; 16];
@@ -317,12 +348,31 @@ fn derivative(source: &[u8; CELLS], receipt: &mut Receipt) -> Option<i8> {
 
 /// Four ticks, fixed 32×32 source; returns four ordered 8×8 crop tiles.
 /// The source words are exact structural observations supplied by the caller.
+#[cfg(test)]
 pub(super) fn solve(
     binding: SourceBinding,
     current_owner: NodeId,
     current_epoch: u64,
     placement: GuardedPlacement,
     read_limit: usize,
+) -> Option<([u64; 4], Receipt)> {
+    solve_with_memo(
+        binding,
+        current_owner,
+        current_epoch,
+        placement,
+        read_limit,
+        &mut None,
+    )
+}
+
+pub(super) fn solve_with_memo(
+    binding: SourceBinding,
+    current_owner: NodeId,
+    current_epoch: u64,
+    placement: GuardedPlacement,
+    read_limit: usize,
+    memo: &mut Option<Memo>,
 ) -> Option<([u64; 4], Receipt)> {
     if binding.owner != current_owner
         || binding.epoch != current_epoch
@@ -336,7 +386,26 @@ pub(super) fn solve(
     if read_limit < VALUE_READ_BOUND {
         return None;
     }
+    if !valid_placement(placement) {
+        return None;
+    }
     let (words, normalized_pair) = normalize_isolated_pair(binding.words);
+    if let Some(entry) = memo
+        .as_ref()
+        .filter(|entry| entry.epoch == current_epoch && entry.words == words)
+    {
+        return Some((
+            entry.crop,
+            Receipt {
+                normalized_pair,
+                memo_hit: true,
+                derivative: entry.derivative,
+                ..Receipt::default()
+            },
+        ));
+    }
+    #[cfg(test)]
+    POISON_DEEP_OPEN.with(|flag| assert!(!flag.get(), "deep grammar opening was poisoned"));
     let (classes, placements, mut receipt) = grammar(words, placement)?;
     receipt.normalized_pair = normalized_pair;
     let source = read_world(&classes, &placements)?;
@@ -363,6 +432,12 @@ pub(super) fn solve(
             crop[q] |= u64::from(previous[(y + 8) * SIDE + x + 8]) << ((y % 8) * 8 + x % 8);
         }
     }
+    *memo = Some(Memo {
+        epoch: current_epoch,
+        words,
+        crop,
+        derivative: receipt.derivative,
+    });
     Some((crop, receipt))
 }
 
@@ -409,6 +484,167 @@ pub(super) mod tests {
             }
             let (normalized, changed) = normalize_isolated_pair(words);
             assert!(changed);
+            for (first_words, second_words) in [(words, normalized), (normalized, words)] {
+                let mut memo = None;
+                let mut binding = SourceBinding {
+                    owner: NodeId::ZERO,
+                    epoch: 7,
+                    level: 5,
+                    exponent: 2,
+                    words: first_words,
+                };
+                let first = solve_with_memo(
+                    binding,
+                    NodeId::ZERO,
+                    7,
+                    GuardedPlacement::identity(),
+                    VALUE_READ_BOUND,
+                    &mut memo,
+                );
+                binding.words = second_words;
+                let second = solve_with_memo(
+                    binding,
+                    NodeId::ZERO,
+                    7,
+                    GuardedPlacement::identity(),
+                    VALUE_READ_BOUND,
+                    &mut memo,
+                );
+                assert_eq!(first.is_some(), second.is_some());
+                if let (Some((left, first_receipt)), Some((right, second_receipt))) =
+                    (first, second)
+                {
+                    assert!(!first_receipt.memo_hit);
+                    assert!(second_receipt.memo_hit);
+                    assert_eq!(left, right);
+                } else {
+                    assert!(memo.is_none());
+                }
+            }
+            if [0, 3, 5, 10, 16, 19].contains(&context) {
+                let mut memo = None;
+                let mut binding = SourceBinding {
+                    owner: NodeId::ZERO,
+                    epoch: 7,
+                    level: 5,
+                    exponent: 2,
+                    words,
+                };
+                let (first, first_receipt) = solve_with_memo(
+                    binding,
+                    NodeId::ZERO,
+                    7,
+                    GuardedPlacement::identity(),
+                    VALUE_READ_BOUND,
+                    &mut memo,
+                )
+                .or_invariant("donor admission");
+                assert!(!first_receipt.memo_hit);
+                binding.words = normalized;
+                let (second, second_receipt) = solve_with_memo(
+                    binding,
+                    NodeId::ZERO,
+                    7,
+                    GuardedPlacement::identity(),
+                    VALUE_READ_BOUND,
+                    &mut memo,
+                )
+                .or_invariant("normalized donor");
+                assert!(second_receipt.memo_hit);
+                assert_eq!(first, second);
+                let mut opposed = GuardedPlacement::identity();
+                opposed.seam.swap(0, 1);
+                assert!(
+                    solve_with_memo(
+                        binding,
+                        NodeId::ZERO,
+                        7,
+                        opposed,
+                        VALUE_READ_BOUND,
+                        &mut memo
+                    )
+                    .is_none()
+                );
+                let mut backward = GuardedPlacement::identity();
+                backward.forward_time = false;
+                let mut observer = GuardedPlacement::identity();
+                observer.observer_to = 1;
+                let mut observer_outside = GuardedPlacement::identity();
+                observer_outside.observer_from = 24;
+                let mut rule = GuardedPlacement::identity();
+                rule.birth_mask ^= 1;
+                let mut survival = GuardedPlacement::identity();
+                survival.survival_mask ^= 1;
+                let mut duplicate = GuardedPlacement::identity();
+                duplicate.seam[1] = 0;
+                let mut outside = GuardedPlacement::identity();
+                outside.seam[0] = 24;
+                for invalid in [
+                    backward,
+                    observer,
+                    observer_outside,
+                    rule,
+                    survival,
+                    duplicate,
+                    outside,
+                ] {
+                    assert!(
+                        solve_with_memo(
+                            binding,
+                            NodeId::ZERO,
+                            7,
+                            invalid,
+                            VALUE_READ_BOUND,
+                            &mut memo
+                        )
+                        .is_none()
+                    );
+                }
+                assert!(
+                    solve_with_memo(
+                        binding,
+                        NodeId::from(true),
+                        7,
+                        GuardedPlacement::identity(),
+                        VALUE_READ_BOUND,
+                        &mut memo
+                    )
+                    .is_none()
+                );
+                assert!(
+                    solve_with_memo(
+                        binding,
+                        NodeId::ZERO,
+                        8,
+                        GuardedPlacement::identity(),
+                        VALUE_READ_BOUND,
+                        &mut memo
+                    )
+                    .is_none()
+                );
+                assert!(
+                    solve_with_memo(
+                        binding,
+                        NodeId::ZERO,
+                        7,
+                        GuardedPlacement::identity(),
+                        VALUE_READ_BOUND - 1,
+                        &mut memo
+                    )
+                    .is_none()
+                );
+                binding.epoch = 8;
+                let (_, stale_receipt) = solve_with_memo(
+                    binding,
+                    NodeId::ZERO,
+                    8,
+                    GuardedPlacement::identity(),
+                    VALUE_READ_BOUND,
+                    &mut memo,
+                )
+                .or_invariant("epoch miss");
+                assert!(!stale_receipt.memo_hit);
+            }
             for marked in 0..2 {
                 let board = |tiles: [u64; 16]| -> [u8; CELLS] {
                     std::array::from_fn(|i| {
@@ -433,6 +669,13 @@ pub(super) mod tests {
             set(&mut bad, 13, 12);
             assert!(!normalize_isolated_pair(bad).1);
             assert_eq!(normalize_isolated_pair(bad).0, bad);
+            let mut bad_normalized = normalized;
+            set(&mut bad_normalized, 13, 11);
+            set(&mut bad_normalized, 13, 12);
+            assert_ne!(
+                normalize_isolated_pair(bad).0,
+                normalize_isolated_pair(bad_normalized).0
+            );
         }
     }
 

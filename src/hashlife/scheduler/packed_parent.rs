@@ -5,7 +5,7 @@ mod closed_action;
 #[cfg(any(test, feature = "experimental-future"))]
 mod constraint_separator;
 #[cfg(any(test, feature = "experimental-future"))]
-mod deep_constraint;
+pub(in crate::hashlife) mod deep_constraint;
 #[cfg(any(test, feature = "experimental-future"))]
 mod port_transport;
 mod separator;
@@ -210,15 +210,22 @@ impl HashLifeEngine {
             exponent: 2,
             words,
         };
-        let Some((crop, receipt)) = deep_constraint::solve(
+        let read_limit = self
+            .future_state
+            .experimental
+            .constraint_separator
+            .read_limit;
+        let Some((crop, receipt)) = deep_constraint::solve_with_memo(
             binding,
             node,
             epoch,
             deep_constraint::GuardedPlacement::identity(),
-            self.future_state
+            read_limit,
+            &mut self
+                .future_state
                 .experimental
                 .constraint_separator
-                .read_limit,
+                .deep_memo,
         ) else {
             self.stats.scheduler.constraint_separator.refusals += 1;
             return None;
@@ -258,6 +265,7 @@ impl HashLifeEngine {
         stats.transports += receipt.transports;
         stats.last_derivative = receipt.derivative;
         stats.normalized_pairs += usize::from(receipt.normalized_pair);
+        stats.deep_memo_hits += usize::from(receipt.memo_hit);
         Some(result)
     }
 
