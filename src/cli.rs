@@ -253,6 +253,11 @@ fn validate(config: Config) -> Result<Config, CliAction> {
             "--classify and --tui are mutually exclusive; use c inside the TUI".to_string(),
         ));
     }
+    if i64::try_from(config.width).is_err() || i64::try_from(config.height).is_err() {
+        return Err(CliAction::Error(
+            "viewport dimensions exceed the Life coordinate range".into(),
+        ));
+    }
     if config.width == 0 {
         return Err(CliAction::Error(
             "--width must be greater than zero".to_string(),
@@ -285,8 +290,14 @@ fn validate(config: Config) -> Result<Config, CliAction> {
     if explicit_sources == 0
         && config.pattern != "random"
         && pattern_by_name(&config.pattern).is_none()
-        && !std::path::Path::new(&config.pattern).exists()
     {
+        let path = std::path::Path::new(&config.pattern);
+        if path.exists() || path.components().count() > 1 || path.extension().is_some() {
+            return Err(CliAction::Error(format!(
+                "--pattern accepts named seeds; use --load {:?} to open a file",
+                config.pattern
+            )));
+        }
         return Err(CliAction::Error(format!(
             "unknown pattern: {}",
             config.pattern

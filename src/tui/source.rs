@@ -60,7 +60,7 @@ pub fn prepare_named_source(name: &str, config: &Config) -> Result<PreparedSourc
             .map_err(|_| "configured width exceeds the Life coordinate domain".to_string())?;
         let height = crate::bitgrid::Coord::try_from(config.height)
             .map_err(|_| "configured height exceeds the Life coordinate domain".to_string())?;
-        random_soup(width, height, 30, config.seed)
+        random_soup(width.saturating_mul(2) / 3, height, 37, config.seed)
     } else {
         pattern_by_name(name).ok_or_else(|| format!("unknown Life seed {name:?}"))?
     };
@@ -207,6 +207,28 @@ mod tests {
         fs::remove_file(path).or_invariant("remove test pipe");
         let error = result.or_invariant("open must not wait for a writer");
         assert!(error.is_some_and(|error| error.contains("must be a regular file")));
+    }
+
+    #[test]
+    fn random_named_seed_matches_startup() {
+        let config = Config {
+            pattern: "random".into(),
+            seed: 17,
+            width: 48,
+            height: 24,
+            ..Config::default()
+        };
+        let expected = initial_grid(&config);
+        let mut prepared = prepare_named_source("random", &config).or_invariant("random seed");
+        let actual = prepared
+            .session
+            .sample_hashlife_state_grid(crate::hashlife::GridExtractionPolicy::FullGridIfUnder {
+                max_population: 100_000,
+                max_chunks: 100_000,
+                max_bounds_span: 100_000,
+            })
+            .or_invariant("sample random seed");
+        assert_eq!(actual, expected);
     }
 
     #[test]

@@ -44,6 +44,8 @@ cargo run --release --bin a_simple_life -- --pattern r_pentomino
 cargo run --release --bin a_simple_life -- --pattern random --seed 42
 ```
 
+Use `--pattern` for a named seed and `--load` for a file. In the TUI, `n` chooses a named seed and `o` opens a file; the current universe stays active until the replacement is ready. Esc discards a pending result, though a file read may finish in the background. The `random` seed uses the same dimensions, density, and `--seed` at startup and in the TUI.
+
 Attached stdin and stdout with no explicit `--steps` start an unlimited TUI.
 `--headless` selects finite mode, as does `--steps` in automatic mode. Explicit
 `--tui` overrides automatic mode selection, including an explicit frame count.
