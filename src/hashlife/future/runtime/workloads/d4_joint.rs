@@ -114,6 +114,9 @@ pub(super) fn measure_session(
         let mut snapshot = Vec::new();
         crate::hashlife::snapshot::serialize_grid_to_writer(&grid, &mut snapshot)
             .map_err(|error| format!("serialize input: {error}"))?;
+        if !snapshot.starts_with(crate::persistence::HASHLIFE_BINARY_MAGIC.as_bytes()) {
+            return Err("snapshot input did not use native binary format".into());
+        }
         #[cfg(feature = "future-memory-audit")]
         checkpoint(AllocationAuditCheckpoint::Phase(2));
         session
@@ -132,6 +135,12 @@ pub(super) fn measure_session(
                 .export_snapshot_owned()
                 .map_err(|error| format!("snapshot export: {error}"))?
                 .ok_or("missing snapshot")?;
+            if !snapshot
+                .as_bytes()
+                .starts_with(crate::persistence::HASHLIFE_BINARY_MAGIC.as_bytes())
+            {
+                return Err("snapshot export did not use native binary format".into());
+            }
             #[cfg(feature = "future-memory-audit")]
             checkpoint(AllocationAuditCheckpoint::Phase(4));
             session
