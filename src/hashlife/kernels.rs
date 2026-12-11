@@ -52,6 +52,7 @@ macro_rules! h1_vectors {
 }
 
 mod accounting;
+#[cfg(any(test, feature = "authoritative-d4"))]
 #[allow(unsafe_code)]
 pub(super) mod d4_tile;
 mod future;
