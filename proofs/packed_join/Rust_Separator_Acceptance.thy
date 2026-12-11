@@ -5,7 +5,8 @@ begin
 text \<open>The full build requires the scalar source contracts, including guarded
 composition and the action on the resulting center.\<close>
 
-thm rust_occurrence_orbit_accessor
+thm rust_occurrence_constructor_accessor_roundtrip
+    rust_occurrence_orbit_accessor
     rust_occurrence_frame_accessor
     rust_occurrence_new_refines
     d4_valid_masks_have_inverses
