@@ -24,6 +24,8 @@ struct NodeSegment {
     identity_refs: Box<[CanonicalNodeRef]>,
     mark_words: Box<[u64]>,
     remap: Box<[NodeId]>,
+    #[cfg(feature = "resumable-gc")]
+    generations: Box<[u32]>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -90,17 +92,22 @@ impl NodeSegment {
             identity_refs: zeroed_boxed_slice(receipt)?,
             mark_words: zeroed_boxed_len(NODE_SEGMENT_LEN / 64, 0, receipt)?,
             remap: zeroed_boxed_len(NODE_SEGMENT_LEN, NodeId::MAX, receipt)?,
+            #[cfg(feature = "resumable-gc")]
+            generations: zeroed_boxed_slice(receipt)?,
         })
     }
 
     const fn allocated_bytes() -> usize {
-        NODE_SEGMENT_LEN
+        let bytes = NODE_SEGMENT_LEN
             * (size_of::<u8>() * 2
                 + size_of::<u64>() * 3
                 + size_of::<NodeId>() * 4
                 + size_of::<CanonicalNodeRef>()
                 + size_of::<NodeId>())
-            + NODE_SEGMENT_LEN / 64 * size_of::<u64>()
+            + NODE_SEGMENT_LEN / 64 * size_of::<u64>();
+        #[cfg(feature = "resumable-gc")]
+        let bytes = bytes + NODE_SEGMENT_LEN * size_of::<u32>();
+        bytes
     }
 }
 
@@ -239,6 +246,16 @@ impl NodeColumns {
             hash_u64_words_with_level(level, [nw, ne, sw, se].map(u64::from))
         };
         segment.identity_refs[row] = identity_ref;
+        #[cfg(feature = "resumable-gc")]
+        {
+            segment.generations[row] = 1;
+        }
+    }
+
+    #[cfg(feature = "resumable-gc")]
+    pub(super) fn slot_generation(&self, node: NodeId) -> u32 {
+        let (segment, row) = self.location(node.index());
+        segment.generations[row]
     }
 
     pub(super) fn level(&self, node: NodeId) -> u32 {
@@ -498,6 +515,33 @@ mod tests {
             } else {
                 CanonicalNodeRef::DEAD
             },
+        );
+    }
+
+    #[cfg(feature = "resumable-gc")]
+    #[test]
+    fn slot_generations_are_initialized_and_counted_across_segments() {
+        let mut columns = NodeColumns::default();
+        for index in 0..=NODE_SEGMENT_LEN {
+            push_leaf(&mut columns, index % 2 != 0);
+        }
+        assert_eq!(columns.slot_generation(node_id(0)), 1);
+        assert_eq!(columns.slot_generation(node_id(NODE_SEGMENT_LEN)), 1);
+        let generation_bytes = NODE_SEGMENT_LEN * size_of::<u32>();
+        let segment_bytes_without_generations = NODE_SEGMENT_LEN
+            * (size_of::<u8>() * 2
+                + size_of::<u64>() * 3
+                + size_of::<NodeId>() * 5
+                + size_of::<CanonicalNodeRef>())
+            + NODE_SEGMENT_LEN / 64 * size_of::<u64>();
+        assert_eq!(
+            NodeSegment::allocated_bytes(),
+            segment_bytes_without_generations + generation_bytes
+        );
+        assert_eq!(
+            columns.allocated_bytes(),
+            2 * NodeSegment::allocated_bytes()
+                + columns.segments.capacity() * size_of::<NodeSegment>()
         );
     }
 

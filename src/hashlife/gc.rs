@@ -37,7 +37,7 @@ struct MarkSnapshot {
     epoch: u64,
     nodes: usize,
     empty_levels: usize,
-    retained_root: Option<NodeId>,
+    retained_root: Option<(NodeId, u32)>,
 }
 
 #[cfg(feature = "resumable-gc")]
@@ -528,7 +528,11 @@ impl HashLifeEngine {
             epoch: self.arena_epoch,
             nodes: self.node_count(),
             empty_levels: self.empty_by_level.len(),
-            retained_root: self.retained_roots.first().copied(),
+            retained_root: self
+                .retained_roots
+                .first()
+                .copied()
+                .map(|root| (root, self.node_columns.slot_generation(root))),
         }
     }
 
