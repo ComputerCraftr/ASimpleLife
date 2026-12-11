@@ -76,6 +76,13 @@ impl HashLifeEngine {
             if present[lane] || state.task_index.contains_key(&task.key) {
                 continue;
             }
+            #[cfg(test)]
+            crate::hashlife::future::POISON_FUTURE_ACQUISITION.with(|poison| {
+                assert!(
+                    !poison.get() || task.key.structural.level != 4 || task.key.step_exp != 1,
+                    "eligible packed future acquisition was poisoned"
+                );
+            });
             if keys[..count].contains(&task.key) {
                 handled[lane] = true;
                 continue;

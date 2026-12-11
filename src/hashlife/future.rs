@@ -39,6 +39,11 @@ pub(in crate::hashlife) mod promotion;
 mod runner;
 #[cfg(any(test, feature = "experimental-future"))]
 pub(crate) mod runtime;
+#[cfg(test)]
+std::thread_local! {
+    pub(in crate::hashlife) static POISON_FUTURE_ACQUISITION: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 use admission::{Admission, AnalysisTicket};
 use orientation::{FutureOrbit, FutureOrientation, FutureRecord};
 pub(in crate::hashlife) use orientation::{KnownFutureAction, KnownFutureActionKey};
@@ -504,6 +509,13 @@ impl HashLifeEngine {
         key: CanonicalJumpKey,
         admit: bool,
     ) -> Option<PackedSymmetryKey> {
+        #[cfg(test)]
+        POISON_FUTURE_ACQUISITION.with(|poison| {
+            assert!(
+                !poison.get() || key.structural.level != 4 || key.step_exp != 1,
+                "eligible future acquisition was poisoned"
+            );
+        });
         let policy = if admit {
             FutureLookup::Admitted
         } else {

@@ -2,6 +2,8 @@
 use super::*;
 
 mod closed_action;
+#[cfg(any(test, feature = "experimental-future"))]
+mod constraint_separator;
 mod separator;
 #[cfg(any(test, feature = "experimental-future"))]
 mod separator_candidate;
@@ -90,6 +92,14 @@ impl HashLifeEngine {
             self.future_state.experimental.exact_separator_join,
             self.future_state.experimental.exact_parent_join_h1,
         );
+        #[cfg(any(test, feature = "experimental-future"))]
+        if self.future_state.experimental.constraint_separator.enabled
+            && step_exp == 1
+            && self.node_columns.level(node) == 4
+            && let Some(result) = self.try_constraint_separator_parent(node)
+        {
+            return Some(result);
+        }
         if step_exp == 2
             && self.node_columns.level(node) == 4
             && (1..=16).contains(&self.node_columns.population(node))
@@ -150,6 +160,52 @@ impl HashLifeEngine {
         if self.poll_advance_cancellation() {
             return Some(self.dead_leaf);
         }
+        Some(result)
+    }
+
+    #[cfg(any(test, feature = "experimental-future"))]
+    pub(in crate::hashlife) fn try_constraint_separator_parent(
+        &mut self,
+        node: NodeId,
+    ) -> Option<NodeId> {
+        if self.poll_advance_cancellation() {
+            return Some(self.dead_leaf);
+        }
+        let mut limits = constraint_separator::Limits::exact();
+        limits.reads = limits.reads.min(
+            self.future_state
+                .experimental
+                .constraint_separator
+                .read_limit,
+        );
+        self.stats.scheduler.constraint_separator.attempts += 1;
+        if limits.reads < constraint_separator::Limits::exact().reads {
+            self.stats.scheduler.constraint_separator.refusals += 1;
+            return None;
+        }
+        let words = self.packed_parent_words(node);
+        let (crop, receipt) = match constraint_separator::solve(words, &[], limits) {
+            Ok(solved) => solved,
+            Err(_) => {
+                self.stats.scheduler.constraint_separator.refusals += 1;
+                return None;
+            }
+        };
+        let stats = &mut self.stats.scheduler.constraint_separator;
+        stats.variables = stats.variables.saturating_add(receipt.variables);
+        stats.life_factors = stats.life_factors.saturating_add(receipt.life_factors);
+        stats.seam_factors = stats.seam_factors.saturating_add(receipt.seam_factors);
+        stats.propagated = stats.propagated.saturating_add(receipt.propagated);
+        stats.variable_reads = stats.variable_reads.saturating_add(receipt.variable_reads);
+        stats.storage_bytes = stats.storage_bytes.max(receipt.storage_bytes);
+        if self.poll_advance_cancellation() {
+            return Some(self.dead_leaf);
+        }
+        let result = tile_node(self, crop, 8);
+        if self.allocation_failed() || self.poll_advance_cancellation() {
+            return Some(self.dead_leaf);
+        }
+        self.stats.scheduler.constraint_separator.hits += 1;
         Some(result)
     }
 

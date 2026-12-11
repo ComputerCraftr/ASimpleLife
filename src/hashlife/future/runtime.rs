@@ -99,12 +99,31 @@ struct CandidateTicket {
     adapting: bool,
 }
 
+#[cfg(any(test, feature = "experimental-future"))]
+#[derive(Debug)]
+pub(in crate::hashlife) struct ConstraintSeparatorOptions {
+    pub(in crate::hashlife) enabled: bool,
+    pub(in crate::hashlife) read_limit: usize,
+}
+
+#[cfg(any(test, feature = "experimental-future"))]
+impl Default for ConstraintSeparatorOptions {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            read_limit: usize::MAX,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub(in crate::hashlife) struct ExperimentalState {
     pub(in crate::hashlife) profile: ExecutionProfile,
     pub(in crate::hashlife) exact_parent_join_h1: bool,
     pub(in crate::hashlife) exact_separator_join: bool,
     pub(in crate::hashlife) exact_separator_candidate: bool,
+    #[cfg(any(test, feature = "experimental-future"))]
+    pub(in crate::hashlife) constraint_separator: ConstraintSeparatorOptions,
     pub(in crate::hashlife) exact_warm_hit: bool,
     pub(in crate::hashlife) h2_empty_guard: bool,
     pub(in crate::hashlife) direct_canonical_probe: bool,
@@ -131,6 +150,8 @@ impl Default for ExperimentalState {
             exact_parent_join_h1: crate::hashlife::scheduler::DEFAULT_EXACT_JOINS.1,
             exact_separator_join: crate::hashlife::scheduler::DEFAULT_EXACT_JOINS.0,
             exact_separator_candidate: false,
+            #[cfg(any(test, feature = "experimental-future"))]
+            constraint_separator: ConstraintSeparatorOptions::default(),
             exact_warm_hit: false,
             h2_empty_guard: DEFAULT_H2_EMPTY_GUARD,
             direct_canonical_probe: false,

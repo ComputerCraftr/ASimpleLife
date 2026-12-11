@@ -59,11 +59,16 @@ struct Controls {
     exhaustive_orientations: bool,
     #[serde(default)]
     h2_empty_guard: Option<bool>,
+    #[serde(default)]
+    constraint_separator: Option<bool>,
 }
 
 impl Controls {
     fn apply(self, engine: &mut HashLifeEngine) {
         let state = &mut engine.future_state.experimental;
+        if let Some(enabled) = self.constraint_separator {
+            state.constraint_separator.enabled = enabled;
+        }
         state.exact_warm_hit = self.warm_hit;
         if let Some(enabled) = self.h2_empty_guard {
             state.h2_empty_guard = enabled;
@@ -301,6 +306,9 @@ fn measure_grid(
     if let Some(controls) = request.controls {
         if let Some(enabled) = controls.h2_empty_guard {
             session.set_h2_empty_guard(enabled);
+        }
+        if let Some(enabled) = controls.constraint_separator {
+            session.set_constraint_separator(enabled);
         }
         session.future_cutover_controls(
             controls.warm_hit,

@@ -55,6 +55,21 @@ pub struct CutoverCounters {
     pub orientation_cache_hits: usize,
     pub d4_candidate_requests: usize,
     pub d4_duplicate_candidates: usize,
+    pub constraint_receipt: ConstraintReceipt,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+pub struct ConstraintReceipt {
+    pub attempts: usize,
+    pub hits: usize,
+    pub refusals: usize,
+    pub variables: usize,
+    pub life_factors: usize,
+    pub seam_factors: usize,
+    pub propagated: usize,
+    pub variable_reads: usize,
+    pub storage_bytes: usize,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -123,6 +138,20 @@ pub(in crate::hashlife) fn report(
             orientation_cache_hits: engine.stats.transform.orientation_cache_hits,
             d4_candidate_requests: engine.stats.transform.d4_candidate_requests,
             d4_duplicate_candidates: engine.stats.transform.d4_duplicate_candidates,
+            constraint_receipt: {
+                let stats = engine.stats.scheduler.constraint_separator;
+                ConstraintReceipt {
+                    attempts: stats.attempts,
+                    hits: stats.hits,
+                    refusals: stats.refusals,
+                    variables: stats.variables,
+                    life_factors: stats.life_factors,
+                    seam_factors: stats.seam_factors,
+                    propagated: stats.propagated,
+                    variable_reads: stats.variable_reads,
+                    storage_bytes: stats.storage_bytes,
+                }
+            },
         },
         native_lanes: engine.stats.simd.kernel.native_avx2_lanes
             + engine.stats.simd.kernel.native_neon_lanes,
@@ -305,6 +334,7 @@ mod tests {
             assert_eq!(object.remove(field), Some(serde_json::json!(0)), "{field}");
         }
         assert!(!object.contains_key("cutoverCounters"));
+        assert!(object.remove("constraintReceipt").is_some());
         let decoded: Measurement =
             serde_json::from_value(json.clone()).map_err(|error| error.to_string())?;
         assert_eq!(decoded.cutover_counters, CutoverCounters::default());

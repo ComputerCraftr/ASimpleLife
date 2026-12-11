@@ -1,4 +1,5 @@
 use super::*;
+use crate::RequiredExt;
 use crate::hashlife::future::runtime::{ExecutionProfile, tile_node};
 use std::time::Instant;
 
@@ -206,4 +207,221 @@ fn guarded_separator_timing_child() -> Result<(), String> {
         serde_json::json!({ "mode": mode, "samples": samples })
     );
     Ok(())
+}
+
+#[test]
+fn pointed_constraints_match_independent_life_and_reject_bad_seams() {
+    use super::constraint_separator::{self, Limits, Refusal, SeamClaim};
+    let mut seed = 0x6b71_d032_ba43_c981_u64;
+    for _ in 0..64 {
+        let words = std::array::from_fn(|_| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        });
+        let (crop, receipt) = constraint_separator::solve(words, &[], Limits::exact())
+            .or_invariant("bounded pointed constraint solution");
+        assert_eq!(crop, reference_centre(words, 2));
+        assert_eq!(Some(crop), super::separator::separator_center_16(words, 2));
+        assert_eq!(
+            (
+                receipt.variables,
+                receipt.life_factors,
+                receipt.seam_factors
+            ),
+            (308, 164, 44)
+        );
+        assert_eq!((receipt.propagated, receipt.variable_reads), (164, 1520));
+        assert!(receipt.storage_bytes > 0);
+    }
+    let words = CHILDREN;
+    let value = u8::from(words[0] & (1_u64 << 63) != 0);
+    let mut limits = Limits::exact();
+    limits.factors += 1;
+    limits.reads += 1;
+    let claim = SeamClaim { x: 7, y: 7, value };
+    assert!(constraint_separator::solve(words, &[claim], limits).is_ok());
+    let bad = SeamClaim {
+        value: 1 - value,
+        ..claim
+    };
+    assert!(matches!(
+        constraint_separator::solve(words, &[bad], limits),
+        Err(Refusal::Contradiction)
+    ));
+    let invalid = SeamClaim {
+        x: 6,
+        y: 6,
+        value: 0,
+    };
+    assert!(matches!(
+        constraint_separator::solve(words, &[invalid], limits),
+        Err(Refusal::Malformed)
+    ));
+    for field in 0..4 {
+        let mut insufficient = Limits::exact();
+        match field {
+            0 => insufficient.variables -= 1,
+            1 => insufficient.factors -= 1,
+            2 => insufficient.reads -= 1,
+            _ => insufficient.storage_bytes -= 1,
+        }
+        assert!(matches!(
+            constraint_separator::solve(words, &[], insufficient),
+            Err(Refusal::Budget)
+        ));
+    }
+}
+
+#[test]
+fn pointed_constraint_cold_hit_precedes_poisoned_dependencies_and_budget_refusal_falls_back() {
+    use super::super::discovery::POISON_DEPENDENCY_EXPANSION;
+    use crate::hashlife::future::POISON_FUTURE_ACQUISITION;
+    struct PoisonGuard;
+    impl Drop for PoisonGuard {
+        fn drop(&mut self) {
+            POISON_DEPENDENCY_EXPANSION.with(|flag| flag.set(false));
+            POISON_FUTURE_ACQUISITION.with(|flag| flag.set(false));
+        }
+    }
+    let configure = |engine: &mut HashLifeEngine| {
+        engine.future_state.experimental.profile = ExecutionProfile::StructuralOnly;
+        engine.future_state.experimental.h2_empty_guard = false;
+        engine.future_state.experimental.exact_separator_join = false;
+        engine.future_state.experimental.exact_parent_join_h1 = false;
+        engine
+            .future_state
+            .experimental
+            .constraint_separator
+            .enabled = true;
+    };
+    let mut engine = HashLifeEngine::default();
+    configure(&mut engine);
+    let root = build_parent(&mut engine, CHILDREN);
+    let guard = PoisonGuard;
+    POISON_DEPENDENCY_EXPANSION.with(|flag| flag.set(true));
+    POISON_FUTURE_ACQUISITION.with(|flag| flag.set(true));
+    let actual = engine.advance_pow2(root, 1);
+    assert_eq!(engine.advance_pow2(root, 1), actual);
+    drop(guard);
+    assert!(!engine.allocation_failed());
+    assert_eq!(exact_centre(&engine, actual), reference_centre(CHILDREN, 2));
+    let stats = engine.stats.scheduler.constraint_separator;
+    assert_eq!((stats.attempts, stats.hits, stats.refusals), (1, 1, 0));
+    assert_eq!(
+        (stats.variables, stats.life_factors, stats.seam_factors),
+        (308, 164, 44)
+    );
+    assert_eq!((stats.propagated, stats.variable_reads), (164, 1520));
+    assert!(stats.storage_bytes > 0);
+    assert_eq!(engine.stats.scheduler.scheduler_tasks, 0);
+    assert_eq!(engine.stats.simd.overlap_prep_batches, 0);
+
+    let mut fallback = HashLifeEngine::default();
+    configure(&mut fallback);
+    fallback
+        .future_state
+        .experimental
+        .constraint_separator
+        .read_limit = 1;
+    let root = build_parent(&mut fallback, CHILDREN);
+    let actual = fallback.advance_pow2(root, 1);
+    assert!(!fallback.allocation_failed());
+    assert_eq!(
+        exact_centre(&fallback, actual),
+        reference_centre(CHILDREN, 2)
+    );
+    let stats = fallback.stats.scheduler.constraint_separator;
+    assert!(stats.attempts >= 1);
+    assert_eq!((stats.hits, stats.refusals), (0, stats.attempts));
+    assert_eq!(
+        (stats.variables, stats.propagated, stats.variable_reads),
+        (0, 0, 0)
+    );
+    assert!(fallback.stats.scheduler.scheduler_tasks > 0);
+}
+
+#[test]
+fn pointed_constraint_nested_wave_precedes_future_and_matches_scalar() {
+    use super::super::discovery::POISON_DEPENDENCY_EXPANSION;
+    use crate::hashlife::future::POISON_FUTURE_ACQUISITION;
+    struct PoisonGuard;
+    impl Drop for PoisonGuard {
+        fn drop(&mut self) {
+            POISON_DEPENDENCY_EXPANSION.with(|flag| flag.set(false));
+            POISON_FUTURE_ACQUISITION.with(|flag| flag.set(false));
+        }
+    }
+    let mut engine = HashLifeEngine::default();
+    engine.future_state.experimental.profile = ExecutionProfile::ComposedParentH2;
+    engine.future_state.experimental.h2_empty_guard = false;
+    engine.future_state.experimental.exact_separator_join = false;
+    engine.future_state.experimental.exact_parent_join_h1 = false;
+    engine
+        .future_state
+        .experimental
+        .constraint_separator
+        .enabled = true;
+    let original = build_parent(&mut engine, CHILDREN);
+    let rotated = engine.transform_node(original, Symmetry::Rotate90);
+    let root = engine.join(original, rotated, rotated, original);
+    let mut board: [[bool; 32]; 32] = std::array::from_fn(|y| {
+        std::array::from_fn(|x| {
+            engine.node_cell_alive(
+                root,
+                0,
+                0,
+                i64::try_from(x).or_invariant("bounded x"),
+                i64::try_from(y).or_invariant("bounded y"),
+            )
+        })
+    });
+    for _ in 0..4 {
+        board = std::array::from_fn(|y: usize| {
+            std::array::from_fn(|x: usize| {
+                let mut count = 0;
+                for (ny, row) in board
+                    .iter()
+                    .enumerate()
+                    .take((y + 2).min(32))
+                    .skip(y.saturating_sub(1))
+                {
+                    for (nx, alive) in row
+                        .iter()
+                        .enumerate()
+                        .take((x + 2).min(32))
+                        .skip(x.saturating_sub(1))
+                    {
+                        count += usize::from(*alive && (x != nx || y != ny));
+                    }
+                }
+                count == 3 || (count == 2 && board[y][x])
+            })
+        });
+    }
+    let guard = PoisonGuard;
+    POISON_DEPENDENCY_EXPANSION.with(|flag| flag.set(true));
+    POISON_FUTURE_ACQUISITION.with(|flag| flag.set(true));
+    let actual = engine.advance_pow2(root, 2);
+    drop(guard);
+    assert!(!engine.allocation_failed());
+    assert!(
+        engine.stats.scheduler.constraint_separator.hits > 0,
+        "eligible subtask must actually run"
+    );
+    for y in 0..16 {
+        for x in 0..16 {
+            assert_eq!(
+                engine.node_cell_alive(
+                    actual,
+                    0,
+                    0,
+                    i64::try_from(x).or_invariant("bounded x"),
+                    i64::try_from(y).or_invariant("bounded y")
+                ),
+                board[y + 8][x + 8]
+            );
+        }
+    }
 }
