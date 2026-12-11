@@ -18,6 +18,7 @@ pub(crate) mod capture;
 mod collection;
 mod conversion;
 mod inspection;
+mod macrocell;
 mod measurement;
 mod recurrence;
 

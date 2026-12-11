@@ -740,16 +740,20 @@ fn save_committed_snapshot(
         let _ = save.join();
     }
     let generation = state.simulation.hashlife_generation();
-    if path
+    let macrocell = path
         .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("hldb"))
-    {
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("mc"));
+    let binary = path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("hldb"));
+    if macrocell || binary {
         let result = super::source::write_atomic_cancellable(&path, stop_requested, |writer| {
-            if state
-                .simulation
-                .write_hashlife_binary(writer)
-                .map_err(|error| error.to_string())?
-            {
+            let written = if macrocell {
+                state.simulation.write_hashlife_macrocell(writer)
+            } else {
+                state.simulation.write_hashlife_binary(writer)
+            };
+            if written.map_err(|error| error.to_string())? {
                 Ok(())
             } else {
                 Err("no loaded state".into())

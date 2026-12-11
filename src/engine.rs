@@ -376,6 +376,27 @@ impl SimulationSession {
         }
     }
 
+    pub fn write_hashlife_macrocell(
+        &mut self,
+        writer: &mut dyn Write,
+    ) -> Result<bool, crate::hashlife::HashLifeSnapshotError> {
+        match &self.authority {
+            SimulationAuthority::HashLife => self.hashlife_session.write_macrocell(writer),
+            SimulationAuthority::Cell { grid, generation } => {
+                let mut session = crate::hashlife::HashLifeSession::new();
+                session
+                    .try_load_grid_at_generation(grid, *generation)
+                    .map_err(|error| {
+                        crate::hashlife::HashLifeSnapshotError::new(format!(
+                            "Macrocell conversion failed: {error:?}"
+                        ))
+                    })?;
+                session.write_macrocell(writer)
+            }
+            SimulationAuthority::Unloaded => Ok(false),
+        }
+    }
+
     pub fn load_hashlife_snapshot_owned(
         &mut self,
         snapshot: &crate::hashlife::OwnedHashLifeSnapshot,

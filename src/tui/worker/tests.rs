@@ -243,3 +243,50 @@ fn rle_save_captures_committed_generation() {
     );
     fs::remove_file(path).or_invariant("remove export");
 }
+
+#[test]
+fn macrocell_save_preserves_committed_source() {
+    let source = std::env::temp_dir().join(format!(
+        "asimplelife-macro-worker-source-{}.mc",
+        std::process::id()
+    ));
+    let output = std::env::temp_dir().join(format!(
+        "asimplelife-macro-worker-output-{}.mc",
+        std::process::id()
+    ));
+    fs::write(
+        &source,
+        "[M2]\n#R B3/S23\n#G 17\n$$$......*$.......*$.....***$\n4 0 0 1 0\n",
+    )
+    .or_invariant("macro source");
+    let prepared =
+        crate::tui::source::prepare_file_source(source.to_str().or_invariant("source path"))
+            .or_invariant("prepare macro source");
+    let handle = start_worker(prepared, 1, 1_000);
+    let _ = handle.commands.send(ControlCommand::Pause);
+    let _ = handle.commands.send(ControlCommand::Save(output.clone()));
+    loop {
+        let event = handle
+            .events
+            .recv_timeout(Duration::from_secs(2))
+            .or_invariant("macro save response");
+        match event {
+            WorkerEvent::Saved { generation, .. } => {
+                assert_eq!(generation, 17);
+                break;
+            }
+            WorkerEvent::Error(error) => crate::invariant_failure("Macrocell save", &error),
+            _ => {}
+        }
+    }
+    let loaded =
+        crate::tui::source::prepare_file_source(output.to_str().or_invariant("output path"))
+            .or_invariant("reopen Macrocell");
+    assert_eq!(loaded.session.hashlife_generation(), 17);
+    assert_eq!(
+        loaded.session.hashlife_population_count(),
+        Some(crate::hashlife::PopulationCount::Exact(5))
+    );
+    fs::remove_file(source).or_invariant("source cleanup");
+    fs::remove_file(output).or_invariant("output cleanup");
+}

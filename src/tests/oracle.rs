@@ -746,6 +746,7 @@ fn random_seed_420_billion_target_uses_bounded_constellation_projection() {
         export_rle: None,
         export_binary: None,
         export_snapshot: None,
+        export_macrocell: None,
     };
     let grid = initial_grid(&config);
     let mut simulation = SimulationSession::new();

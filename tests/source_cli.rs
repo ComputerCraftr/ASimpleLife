@@ -69,3 +69,62 @@ fn load_golly_macrocell_at_its_world_origin_and_generation() {
     assert!(exported.ends_with("bo$2bo$3o!\n"));
     fs::remove_dir_all(dir).or_invariant("cleanup");
 }
+
+#[test]
+fn macrocell_export_preserves_center_and_rejects_unaligned_atomically() {
+    let dir = std::env::temp_dir().join(format!("asimplelife-macro-export-{}", std::process::id()));
+    fs::create_dir_all(&dir).or_invariant("fixture directory");
+    let input = dir.join("source.mc");
+    let output = dir.join("output.mc");
+    let xrle = dir.join("readback.rle");
+    fs::write(
+        &input,
+        "[M2]\n#R B3/S23\n#G 17\n$$$......*$.......*$.....***$\n4 0 0 1 0\n",
+    )
+    .or_invariant("source");
+    let exe = env!("CARGO_BIN_EXE_a_simple_life");
+    let result = Command::new(exe)
+        .args(["--headless", "--load"])
+        .arg(&input)
+        .arg("--export-macrocell")
+        .arg(&output)
+        .output()
+        .or_invariant("macro export");
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let result = Command::new(exe)
+        .args(["--headless", "--load"])
+        .arg(&output)
+        .arg("--export-rle")
+        .arg(&xrle)
+        .output()
+        .or_invariant("macro reload");
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let text = fs::read_to_string(&xrle).or_invariant("XRLE");
+    assert!(text.starts_with("#CXRLE Pos=-3,4 Gen=17\n"));
+    assert!(text.ends_with("bo$2bo$3o!\n"));
+    fs::write(
+        &input,
+        "#CXRLE Pos=-3,4 Gen=17\nx=3,y=3,rule=B3/S23\nbob$2bo$3o!\n",
+    )
+    .or_invariant("unaligned source");
+    let previous = fs::read(&output).or_invariant("previous output");
+    let result = Command::new(exe)
+        .args(["--headless", "--load"])
+        .arg(&input)
+        .arg("--export-macrocell")
+        .arg(&output)
+        .output()
+        .or_invariant("unaligned export");
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("whole-quadrant padding"));
+    assert_eq!(fs::read(&output).or_invariant("unchanged output"), previous);
+    fs::remove_dir_all(dir).or_invariant("cleanup");
+}

@@ -13,6 +13,7 @@ const SNAPSHOT_PARSE_SCRATCH_BYTES: u128 = 32 * 1_024;
 
 mod binary;
 mod macrocell;
+mod macrocell_export;
 #[cfg(test)]
 mod resource_tests;
 use binary::{write_binary_node, write_binary_uniform};
