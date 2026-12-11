@@ -1,0 +1,211 @@
+//! Stage the exact Rust donors and build their Isabelle theories with the shared watchdog.
+#[path = "../proof_rust_import/mod.rs"]
+#[allow(
+    dead_code,
+    reason = "The importer integration tests also use its independent evaluator"
+)]
+mod rust_import;
+
+use super::process;
+use sha2::{Digest, Sha256};
+use std::fmt::Write;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+enum ProofMode {
+    Syntax,
+    Typed,
+}
+
+const DONORS: [(&str, &str); 3] = [
+    (
+        "separator.rs",
+        "src/hashlife/scheduler/packed_parent/separator.rs",
+    ),
+    ("scalar_h1.rs", "src/hashlife/kernels/future.rs"),
+    (
+        "packed_parent.rs",
+        "src/hashlife/scheduler/packed_parent.rs",
+    ),
+];
+
+pub(super) fn run() -> Result<()> {
+    let Some(mode) = std::env::var_os("ASL_ISABELLE_PROOF_MODE") else {
+        return Ok(());
+    };
+    let mode = match mode.to_str() {
+        Some("syntax") => ProofMode::Syntax,
+        Some("typed") => ProofMode::Typed,
+        _ => return Err("ASL_ISABELLE_PROOF_MODE must be typed or syntax".into()),
+    };
+    // Cargo runs the test from its package directory. A reused test executable
+    // can carry the build-time manifest path of another worktree.
+    let root = std::env::current_dir()?;
+    let output = match std::env::var_os("ASL_PROOF_OUTPUT") {
+        Some(path) => PathBuf::from(path),
+        None => {
+            let nonce = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+            root.join("target/packed-join-proof")
+                .join(format!("run-{}-{nonce}", std::process::id()))
+        }
+    };
+    if !output.is_absolute() {
+        return Err("ASL_PROOF_OUTPUT must be an absolute directory".into());
+    }
+    fs::create_dir_all(
+        output
+            .parent()
+            .ok_or("proof output must be below a directory")?,
+    )?;
+    fs::create_dir(&output)?;
+    eprintln!("Proof inputs and logs at {}", output.display());
+    let selected = stage(&root, &output, &mode)?;
+    let user_home = output.join("isabelle-user");
+    let settings = user_home.join(".isabelle/Isabelle2026/etc");
+    fs::create_dir_all(&settings)?;
+    fs::write(
+        settings.join("settings"),
+        concat!(
+            "ISABELLE_TOOL_JAVA_OPTIONS=\"-Djava.awt.headless=true -Xms256m -Xmx1g -Xss16m\"\n",
+            "ML_OPTIONS=\"--minheap 500 --maxheap 4096 --enablegcsharing\"\n",
+        ),
+    )?;
+    let isabelle = std::env::var_os("ISABELLE").map_or_else(
+        || {
+            let native = Path::new("/Applications/Isabelle2026.app/bin/isabelle");
+            if native.is_file() {
+                native.to_owned()
+            } else {
+                PathBuf::from("isabelle")
+            }
+        },
+        PathBuf::from,
+    );
+    let mut command = Command::new(isabelle);
+    command
+        .current_dir(&root)
+        .env("USER_HOME", user_home)
+        .args([
+            "build",
+            "-j",
+            "1",
+            "-o",
+            "threads=4",
+            "-o",
+            "quick_and_dirty=false",
+            "-o",
+            "skip_proofs=false",
+            "-v",
+            "-d",
+        ])
+        .arg(root.join("proofs/packed_join"));
+    command.arg("-D").arg(selected);
+    let (mode_name, phase) = match mode {
+        ProofMode::Syntax => ("syntax", "syntax-build"),
+        ProofMode::Typed => ("typed", "typed-build"),
+    };
+    let invocation = format!(
+        "{:?} {:?}",
+        command.get_program(),
+        command.get_args().collect::<Vec<_>>()
+    );
+    let started = Instant::now();
+    let result = process::run_isabelle(
+        &mut command,
+        &output,
+        phase,
+        Duration::from_secs(300),
+        16 * 1024 * 1024,
+    );
+    let outcome = match &result {
+        Ok(result) => format!("status={}\n", result.status),
+        Err(error) => format!("error={error}\n"),
+    };
+    fs::write(
+        output.join(format!("{phase}.status")),
+        format!(
+            "mode={mode_name}\ncommand={invocation}\nthreads=4\njobs=1\njava_max_heap_mib=1024\npoly_max_heap_mib=4096\ndeadline_seconds=300\nelapsed_ms={}\n{outcome}",
+            started.elapsed().as_millis(),
+        ),
+    )?;
+    if !result?.status.success() {
+        return Err(format!(
+            "Isabelle build failed. See {}",
+            output.join(format!("{phase}.stdout")).display()
+        )
+        .into());
+    }
+    Ok(())
+}
+
+fn stage(root: &Path, output: &Path, mode: &ProofMode) -> Result<PathBuf> {
+    let proofs = root.join("proofs/packed_join");
+    let typed = output.join("typed-session");
+    stage_import(root, &proofs, &typed)?;
+    let session = match mode {
+        ProofMode::Syntax => {
+            "session Rust_Source_Syntax = Packed_Word +\n  theories\n    Rust_Import\n"
+        }
+        ProofMode::Typed => {
+            let direct = proofs.join("direct");
+            for theory in fs::read_dir(&direct)? {
+                let theory = theory?;
+                if theory.file_type()?.is_file()
+                    && theory.path().extension().is_some_and(|ext| ext == "thy")
+                {
+                    let destination = typed.join(theory.file_name());
+                    if destination.exists() {
+                        return Err(
+                            format!("duplicate staged theory {}", destination.display()).into()
+                        );
+                    }
+                    fs::copy(theory.path(), destination)?;
+                }
+            }
+            if !typed.join("Rust_Separator_Proof.thy").is_file() {
+                return Err("missing direct proof entry theory Rust_Separator_Proof.thy".into());
+            }
+            let acceptance = "Rust_Separator_Acceptance.thy";
+            fs::copy(proofs.join(acceptance), typed.join(acceptance))?;
+            "session Typed_Rust_Import = Packed_Join +\n  theories\n    Rust_Separator_Acceptance\n"
+        }
+    };
+    fs::write(typed.join("ROOT"), session)?;
+    Ok(typed)
+}
+fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
+    let sources = typed.join("sources");
+    fs::create_dir_all(&sources)?;
+    let mut contents = Vec::with_capacity(DONORS.len());
+    let mut commands = String::new();
+    for (name, relative) in DONORS {
+        let source = fs::read_to_string(root.join(relative))?;
+        fs::write(sources.join(name), &source)?;
+        write!(commands, "rust_file \"sources/{name}\" \"")?;
+        for byte in Sha256::digest(source.as_bytes()) {
+            write!(commands, "{byte:02x}")?;
+        }
+        commands.push_str("\"\n");
+        contents.push(source);
+    }
+    let [separator, h1, parent] = contents.as_slice() else {
+        return Err("missing Rust donor".into());
+    };
+    let generated = rust_import::render_theory(separator, h1, parent)?;
+    let (imports, body) = generated
+        .split_once("\nbegin\n")
+        .ok_or("generated Rust theory has no body")?;
+    fs::copy(
+        proofs.join("Rust_Source_Files.thy"),
+        typed.join("Rust_Source_Files.thy"),
+    )?;
+    fs::write(
+        typed.join("Rust_Import.thy"),
+        format!("{imports} Rust_Source_Files\nbegin\n\n{commands}{body}"),
+    )?;
+    Ok(())
+}

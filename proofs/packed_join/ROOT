@@ -1,0 +1,12 @@
+session Packed_Word in word = HOL +
+  sessions
+    "HOL-Library"
+  theories
+    Word_Base
+
+session Packed_Join = Packed_Word +
+  theories
+    Packed_Join
+    Boundary_Context
+    Separator_Circuit
+    Separator_Geometry

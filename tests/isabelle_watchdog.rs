@@ -6,8 +6,15 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
+#[path = "support/isabelle_proof.rs"]
+mod isabelle_proof;
 #[path = "support/watchdog_process_memory.rs"]
 mod watchdog_process_memory;
+
+#[test]
+fn native_isabelle_proof() -> Result<(), Box<dyn std::error::Error>> {
+    isabelle_proof::run()
+}
 
 /// Standalone entry for benchmark controllers that already own their policy.
 #[test]

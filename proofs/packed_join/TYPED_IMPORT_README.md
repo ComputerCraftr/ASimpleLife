@@ -1,0 +1,31 @@
+# Typed Rust import for packed joins
+
+The frontend in `tests/proof_rust_import/` parses the checked-out scalar H1,
+packed 8×8 parent join, and ordered 16×16 separator donors with `syn`. It
+emits typed HOL words, finite array operations, bounded folds, and explicit
+option propagation for the supported constructs. The Rust driver stages
+immutable donor snapshots and the Isabelle `rust_file` load command checks
+their SHA-256 digests during the theory build. That load command uses
+Isabelle's source-dependency mechanism. [Isabelle/C file command](https://isa-afp.org/browser_info/current/AFP/Isabelle_C/C_Command.html)
+
+The full entry point and proof obligations are in the [proof README](README.md).
+The `syntax` mode checks source dependency registration and HOL definition
+elaboration. The `typed` mode requires the separator correctness results.
+
+The supported Rust target uses 64-bit `usize`, `u64` tile words, `u16` packed
+child words, and `u8` ports, counts, and tick horizons. The port index accepts a
+coordinate on the 10×10 ring. The inverse accepts indices below 36.
+The importer checks concrete finite shift and index domains where it lowers
+bounded arithmetic. The HOL acceptance theory checks the remaining arithmetic
+and indexing bounds for the supported inputs. Rust importer tests cover
+formatting, alpha-renaming, unsupported syntax, and semantic mutations.
+
+The trusted boundary includes `syn`, the typed Rust-to-HOL lowering, the
+admitted Rust primitive operations and declaration bindings, and the compiler.
+The HOL contracts concern scalar kernels and guarded crops. Rust differential
+tests cover scheduler dispatch, allocation, cache publication, and SIMD.
+
+The direct session consumes the generated Rust definitions and the independent
+Life and geometry theories. The full acceptance build requires the separator
+step, ordered join, one- and two-tick crop, packed-parent equivalence, D4
+transport, repeated joins, and arithmetic bounds in a fresh output directory.

@@ -1,0 +1,665 @@
+//! Narrow, fail-closed syntax-directed importer for the separator port geometry.
+
+pub mod center_full;
+pub mod counts_full;
+pub mod crop;
+pub mod h1;
+pub mod join;
+pub mod joined_full;
+pub mod parent;
+pub mod separator;
+
+use syn::{BinOp, Expr, FnArg, Item, ItemFn, Lit, Pat, ReturnType, Stmt, Type};
+
+enum SyntaxTask<'a> {
+    Block(&'a syn::Block),
+    Statement(&'a Stmt),
+    Expression(&'a Expr),
+    Pattern(&'a Pat),
+}
+
+/// Visit the supported statement and expression subset without recursive descent.
+pub(super) fn scan_block<'a>(
+    block: &'a syn::Block,
+    mut expression: impl FnMut(&'a Expr) -> Result<(), String>,
+    mut pattern: impl FnMut(&'a Pat) -> Result<(), String>,
+) -> Result<(), String> {
+    let mut pending = vec![SyntaxTask::Block(block)];
+    let mut visited = 0_usize;
+    while let Some(task) = pending.pop() {
+        visited += 1;
+        if visited > 16_384 || pending.len() > 4_096 {
+            return Err("import syntax exceeds traversal bound".into());
+        }
+        match task {
+            SyntaxTask::Block(block) => {
+                pending.extend(block.stmts.iter().rev().map(SyntaxTask::Statement))
+            }
+            SyntaxTask::Statement(stmt) => match stmt {
+                Stmt::Local(local) => {
+                    if let Some(init) = &local.init {
+                        if let Some((_, branch)) = &init.diverge {
+                            pending.push(SyntaxTask::Expression(branch));
+                        }
+                        pending.push(SyntaxTask::Expression(&init.expr));
+                    }
+                    pending.push(SyntaxTask::Pattern(&local.pat));
+                }
+                Stmt::Expr(expr, _) => pending.push(SyntaxTask::Expression(expr)),
+                _ => return Err("unsupported local item or macro".into()),
+            },
+            SyntaxTask::Pattern(pat) => {
+                pattern(pat)?;
+                match pat {
+                    Pat::Ident(p) => {
+                        if let Some((_, sub)) = &p.subpat {
+                            pending.push(SyntaxTask::Pattern(sub));
+                        }
+                    }
+                    Pat::Tuple(p) => pending.extend(p.elems.iter().rev().map(SyntaxTask::Pattern)),
+                    Pat::Slice(p) => pending.extend(p.elems.iter().rev().map(SyntaxTask::Pattern)),
+                    Pat::Reference(p) => pending.push(SyntaxTask::Pattern(&p.pat)),
+                    Pat::Wild(_) => (),
+                    _ => return Err("unsupported local pattern".into()),
+                }
+            }
+            SyntaxTask::Expression(expr) => {
+                expression(expr)?;
+                match expr {
+                    Expr::Path(_) | Expr::Lit(_) | Expr::Continue(_) => (),
+                    Expr::Paren(e) => pending.push(SyntaxTask::Expression(&e.expr)),
+                    Expr::Unary(e) => pending.push(SyntaxTask::Expression(&e.expr)),
+                    Expr::Reference(e) => pending.push(SyntaxTask::Expression(&e.expr)),
+                    Expr::Try(e) => pending.push(SyntaxTask::Expression(&e.expr)),
+                    Expr::Cast(e) => pending.push(SyntaxTask::Expression(&e.expr)),
+                    Expr::Field(e) => pending.push(SyntaxTask::Expression(&e.base)),
+                    Expr::Binary(e) => {
+                        pending.push(SyntaxTask::Expression(&e.right));
+                        pending.push(SyntaxTask::Expression(&e.left));
+                    }
+                    Expr::Assign(e) => {
+                        pending.push(SyntaxTask::Expression(&e.right));
+                        pending.push(SyntaxTask::Expression(&e.left));
+                    }
+                    Expr::Index(e) => {
+                        pending.push(SyntaxTask::Expression(&e.index));
+                        pending.push(SyntaxTask::Expression(&e.expr));
+                    }
+                    Expr::Call(e) => {
+                        pending.extend(e.args.iter().rev().map(SyntaxTask::Expression));
+                        pending.push(SyntaxTask::Expression(&e.func));
+                    }
+                    Expr::MethodCall(e) => {
+                        pending.extend(e.args.iter().rev().map(SyntaxTask::Expression));
+                        pending.push(SyntaxTask::Expression(&e.receiver));
+                    }
+                    Expr::ForLoop(e) => {
+                        pending.push(SyntaxTask::Block(&e.body));
+                        pending.push(SyntaxTask::Expression(&e.expr));
+                        pending.push(SyntaxTask::Pattern(&e.pat));
+                    }
+                    Expr::If(e) => {
+                        if let Some((_, branch)) = &e.else_branch {
+                            pending.push(SyntaxTask::Expression(branch));
+                        }
+                        pending.push(SyntaxTask::Block(&e.then_branch));
+                        pending.push(SyntaxTask::Expression(&e.cond));
+                    }
+                    Expr::Closure(e) => {
+                        pending.push(SyntaxTask::Expression(&e.body));
+                        pending.extend(e.inputs.iter().rev().map(SyntaxTask::Pattern));
+                    }
+                    Expr::Block(e) => pending.push(SyntaxTask::Block(&e.block)),
+                    Expr::Range(e) => {
+                        if let Some(start) = &e.start {
+                            pending.push(SyntaxTask::Expression(start));
+                        }
+                        if let Some(end) = &e.end {
+                            pending.push(SyntaxTask::Expression(end));
+                        }
+                    }
+                    Expr::Return(e) => {
+                        if let Some(value) = &e.expr {
+                            pending.push(SyntaxTask::Expression(value));
+                        }
+                    }
+                    Expr::Array(e) => {
+                        pending.extend(e.elems.iter().rev().map(SyntaxTask::Expression))
+                    }
+                    Expr::Tuple(e) => {
+                        pending.extend(e.elems.iter().rev().map(SyntaxTask::Expression))
+                    }
+                    Expr::Repeat(e) => {
+                        pending.push(SyntaxTask::Expression(&e.expr));
+                        pending.push(SyntaxTask::Expression(&e.len));
+                    }
+                    _ => return Err("unsupported local expression".into()),
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Lower a bounded expression tree without using the host call stack.
+pub(super) fn lower_expression<'a, T>(
+    root: &'a Expr,
+    children: impl Fn(&'a Expr) -> Result<Vec<&'a Expr>, String>,
+    finish: impl Fn(&'a Expr, Vec<T>) -> Result<T, String>,
+) -> Result<T, String> {
+    let mut pending = vec![(root, false)];
+    let mut values = Vec::new();
+    let mut visited = 0_usize;
+    while let Some((expr, ready)) = pending.pop() {
+        visited += 1;
+        if visited > 16_384 || pending.len() > 4_096 {
+            return Err("import expression exceeds traversal bound".into());
+        }
+        let operands = children(expr)?;
+        if ready {
+            let first = values
+                .len()
+                .checked_sub(operands.len())
+                .ok_or("invalid import stack")?;
+            let args = values.split_off(first);
+            values.push(finish(expr, args)?);
+        } else {
+            pending.push((expr, true));
+            for operand in operands.into_iter().rev() {
+                pending.push((operand, false));
+            }
+        }
+    }
+    if values.len() != 1 {
+        return Err("invalid import result stack".into());
+    }
+    values.pop().ok_or_else(|| "missing import result".into())
+}
+
+/// Render a source-linked Isabelle theory from the exact supplied Rust files.
+pub fn render_theory(
+    separator_source: &str,
+    h1_source: &str,
+    parent_source: &str,
+) -> Result<String, String> {
+    verify_geometry(separator_source)?;
+    let index = translate(separator_source, "port_index", Contract::Perimeter)?;
+    let position = translate(separator_source, "port_position", Contract::PortIndex)?;
+    let h1 = h1::parse(h1_source)?.theory();
+    let parent = parent::translate(parent_source)?;
+    let separator = separator::translate(separator_source)?;
+    let counts = counts_full::translate(separator_source)?;
+    let crop = crop::translate(separator_source)?;
+    let join = join::translate(separator_source)?;
+    let joined = joined_full::translate(separator_source)?;
+    let center = center_full::translate(separator_source)?;
+    Ok(format!(
+        "theory Rust_Import\n  imports \"HOL-Library.Word\"\nbegin\n\nunbundle bit_operations_syntax\n\n{index}\n{position}\n{h1}\n{parent}\n{separator}\n{counts}\n{crop}\n{join}\n{joined}\n{center}\nend\n"
+    ))
+}
+
+#[derive(Clone, Copy)]
+pub enum Contract {
+    Perimeter,
+    PortIndex,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Ty {
+    Word,
+    Bool,
+    Pair,
+}
+
+#[derive(Clone)]
+enum Op {
+    Var(usize),
+    Num(u64),
+    Add,
+    Sub,
+    Eq,
+    Lt,
+    If,
+    Pair,
+}
+
+struct Node {
+    op: Op,
+    args: Vec<usize>,
+    ty: Ty,
+    hol: String,
+}
+
+enum Task<'a> {
+    Visit(&'a Expr),
+    Finish(&'a Expr),
+}
+
+fn block_expr(block: &syn::Block) -> Result<&Expr, String> {
+    match block.stmts.as_slice() {
+        [Stmt::Expr(expr, None)] => Ok(expr),
+        _ => Err("only a single tail expression is supported".into()),
+    }
+}
+
+fn word_type(ty: &Type) -> bool {
+    matches!(ty, Type::Path(p) if p.qself.is_none() && p.path.is_ident("usize"))
+}
+
+fn signature(function: &ItemFn, contract: Contract) -> Result<Vec<String>, String> {
+    let sig = &function.sig;
+    if !function.attrs.is_empty()
+        || sig.constness.is_some()
+        || sig.asyncness.is_some()
+        || !matches!(sig.safety, syn::Safety::Default)
+        || sig.abi.is_some()
+        || sig.variadic.is_some()
+        || !sig.generics.params.is_empty()
+        || sig.generics.where_clause.is_some()
+    {
+        return Err("unsupported function attributes or signature".into());
+    }
+    let count = match contract {
+        Contract::Perimeter => 2,
+        Contract::PortIndex => 1,
+    };
+    if sig.inputs.len() != count {
+        return Err("wrong argument count".into());
+    }
+    let mut names = Vec::new();
+    for arg in &sig.inputs {
+        let FnArg::Typed(arg) = arg else {
+            return Err("receiver unsupported".into());
+        };
+        if !arg.attrs.is_empty() || !word_type(&arg.ty) {
+            return Err("unsupported parameter type".into());
+        }
+        let Pat::Ident(pat) = &*arg.pat else {
+            return Err("unsupported binding".into());
+        };
+        if !pat.attrs.is_empty()
+            || pat.by_ref.is_some()
+            || pat.mutability.is_some()
+            || pat.subpat.is_some()
+        {
+            return Err("unsupported parameter binding".into());
+        }
+        let name = pat.ident.to_string();
+        if names.contains(&name) {
+            return Err("duplicate binding".into());
+        }
+        names.push(name);
+    }
+    let ReturnType::Type(_, ty) = &sig.output else {
+        return Err("missing return type".into());
+    };
+    let valid = match contract {
+        Contract::Perimeter => word_type(ty),
+        Contract::PortIndex => {
+            matches!(&**ty, Type::Tuple(t) if t.elems.len() == 2 && t.elems.iter().all(word_type))
+        }
+    };
+    if !valid {
+        return Err("unsupported return type".into());
+    }
+    Ok(names)
+}
+
+fn children(expr: &Expr) -> Result<Vec<&Expr>, String> {
+    match expr {
+        Expr::Path(e)
+            if e.attrs.is_empty()
+                && e.qself.is_none()
+                && e.path.leading_colon.is_none()
+                && e.path.segments.len() == 1 =>
+        {
+            Ok(vec![])
+        }
+        Expr::Lit(e) if e.attrs.is_empty() => Ok(vec![]),
+        Expr::Paren(e) if e.attrs.is_empty() => Ok(vec![&e.expr]),
+        Expr::Binary(e) if e.attrs.is_empty() => Ok(vec![&e.left, &e.right]),
+        Expr::Tuple(e) if e.attrs.is_empty() && e.elems.len() == 2 => Ok(e.elems.iter().collect()),
+        Expr::If(e) if e.attrs.is_empty() => {
+            let (_, otherwise) = e.else_branch.as_ref().ok_or("if requires else")?;
+            Ok(vec![&e.cond, block_expr(&e.then_branch)?, otherwise])
+        }
+        Expr::Block(e) if e.attrs.is_empty() && e.label.is_none() => {
+            Ok(vec![block_expr(&e.block)?])
+        }
+        _ => Err("unsupported expression or attributes".into()),
+    }
+}
+
+fn build(expr: &Expr, names: &[String]) -> Result<Vec<Node>, String> {
+    let mut tasks = vec![Task::Visit(expr)];
+    let mut values: Vec<usize> = Vec::new();
+    let mut nodes: Vec<Node> = Vec::new();
+    while let Some(task) = tasks.pop() {
+        match task {
+            Task::Visit(e) => {
+                if tasks.len() + nodes.len() > 2048 {
+                    return Err("expression too large".into());
+                }
+                let parts = children(e)?;
+                tasks.push(Task::Finish(e));
+                for part in parts.into_iter().rev() {
+                    tasks.push(Task::Visit(part));
+                }
+            }
+            Task::Finish(e) => {
+                let arity = children(e)?.len();
+                if values.len() < arity {
+                    return Err("invalid lowering stack".into());
+                }
+                let args = values.split_off(values.len() - arity);
+                let mut term_size = 128_usize;
+                for index in &args {
+                    let size = nodes.get(*index).ok_or("missing node")?.hol.len();
+                    term_size = term_size.checked_add(size).ok_or("term size overflow")?;
+                }
+                if term_size > 65536 {
+                    return Err("generated term too large".into());
+                }
+                let get = |i: usize| -> Result<&Node, String> {
+                    nodes
+                        .get(*args.get(i).ok_or("missing operand")?)
+                        .ok_or_else(|| "missing node".into())
+                };
+                let node = match e {
+                    Expr::Paren(_) | Expr::Block(_) => {
+                        values.push(args[0]);
+                        continue;
+                    }
+                    Expr::Path(p) => {
+                        let name = p.path.segments[0].ident.to_string();
+                        if !matches!(p.path.segments[0].arguments, syn::PathArguments::None) {
+                            return Err("path arguments unsupported".into());
+                        }
+                        let index = names
+                            .iter()
+                            .position(|n| *n == name)
+                            .ok_or("unresolved name")?;
+                        Node {
+                            op: Op::Var(index),
+                            args,
+                            ty: Ty::Word,
+                            hol: format!("v{index}"),
+                        }
+                    }
+                    Expr::Lit(l) => {
+                        let Lit::Int(number) = &l.lit else {
+                            return Err("only integer literals supported".into());
+                        };
+                        if !number.suffix().is_empty() && number.suffix() != "usize" {
+                            return Err("unsupported literal type".into());
+                        }
+                        let n = number.base10_parse::<u64>().map_err(|e| e.to_string())?;
+                        Node {
+                            op: Op::Num(n),
+                            args,
+                            ty: Ty::Word,
+                            hol: format!("({n} :: 64 word)"),
+                        }
+                    }
+                    Expr::Binary(b) => {
+                        let left = get(0)?;
+                        let right = get(1)?;
+                        if left.ty != Ty::Word || right.ty != Ty::Word {
+                            return Err("binary operand types".into());
+                        }
+                        let (op, symbol, ty) = match b.op {
+                            BinOp::Add(_) => (Op::Add, "+", Ty::Word),
+                            BinOp::Sub(_) => (Op::Sub, "-", Ty::Word),
+                            BinOp::Eq(_) => (Op::Eq, "=", Ty::Bool),
+                            BinOp::Lt(_) => (Op::Lt, "<", Ty::Bool),
+                            _ => return Err("unsupported binary operator".into()),
+                        };
+                        let hol = format!("({} {symbol} {})", left.hol, right.hol);
+                        Node { op, args, ty, hol }
+                    }
+                    Expr::Tuple(_) => {
+                        let left = get(0)?;
+                        let right = get(1)?;
+                        if left.ty != Ty::Word || right.ty != Ty::Word {
+                            return Err("tuple types".into());
+                        }
+                        let hol = format!("({}, {})", left.hol, right.hol);
+                        Node {
+                            op: Op::Pair,
+                            args,
+                            ty: Ty::Pair,
+                            hol,
+                        }
+                    }
+                    Expr::If(_) => {
+                        let cond = get(0)?;
+                        let yes = get(1)?;
+                        let no = get(2)?;
+                        if cond.ty != Ty::Bool || yes.ty != no.ty {
+                            return Err("if types".into());
+                        }
+                        let hol = format!("(if {} then {} else {})", cond.hol, yes.hol, no.hol);
+                        let ty = yes.ty;
+                        Node {
+                            op: Op::If,
+                            args,
+                            ty,
+                            hol,
+                        }
+                    }
+                    _ => return Err("unsupported lowering".into()),
+                };
+                nodes.push(node);
+                values.push(nodes.len() - 1);
+            }
+        }
+    }
+    if values.len() != 1 || nodes.len() > 4096 {
+        return Err("invalid or oversized expression".into());
+    }
+    Ok(nodes)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Value {
+    Word(u64),
+    Bool(bool),
+    Pair(u64, u64),
+}
+enum Eval {
+    Visit(usize),
+    Finish(usize),
+    Branch(usize),
+}
+
+fn evaluate(nodes: &[Node], vars: &[u64]) -> Result<Value, String> {
+    let root = nodes.len().checked_sub(1).ok_or("empty expression")?;
+    let mut tasks = vec![Eval::Visit(root)];
+    let mut stack: Vec<Value> = Vec::new();
+    while let Some(task) = tasks.pop() {
+        match task {
+            Eval::Visit(i) => {
+                let node = nodes.get(i).ok_or("bad node")?;
+                match node.op {
+                    Op::Var(n) => stack.push(Value::Word(*vars.get(n).ok_or("bad variable")?)),
+                    Op::Num(n) => stack.push(Value::Word(n)),
+                    Op::If => {
+                        tasks.push(Eval::Branch(i));
+                        tasks.push(Eval::Visit(node.args[0]));
+                    }
+                    _ => {
+                        tasks.push(Eval::Finish(i));
+                        for arg in node.args.iter().rev() {
+                            tasks.push(Eval::Visit(*arg));
+                        }
+                    }
+                }
+            }
+            Eval::Branch(i) => {
+                let Some(Value::Bool(condition)) = stack.pop() else {
+                    return Err("bad condition".into());
+                };
+                tasks.push(Eval::Visit(nodes[i].args[if condition { 1 } else { 2 }]));
+            }
+            Eval::Finish(i) => {
+                let Some(Value::Word(b)) = stack.pop() else {
+                    return Err("bad operand".into());
+                };
+                let Some(Value::Word(a)) = stack.pop() else {
+                    return Err("bad operand".into());
+                };
+                let value = match nodes[i].op {
+                    Op::Add => Value::Word(a.checked_add(b).ok_or("addition overflow")?),
+                    Op::Sub => Value::Word(a.checked_sub(b).ok_or("subtraction overflow")?),
+                    Op::Eq => Value::Bool(a == b),
+                    Op::Lt => Value::Bool(a < b),
+                    Op::Pair => Value::Pair(a, b),
+                    _ => return Err("bad operation".into()),
+                };
+                stack.push(value);
+            }
+        }
+    }
+    if stack.len() != 1 {
+        return Err("invalid evaluation stack".into());
+    }
+    stack.pop().ok_or_else(|| "missing result".into())
+}
+
+fn parse_donor(source: &str, name: &str, contract: Contract) -> Result<Vec<Node>, String> {
+    if usize::BITS != 64 {
+        return Err("import requires a 64-bit Rust usize target".into());
+    }
+    if !matches!(
+        (name, contract),
+        ("port_index", Contract::Perimeter) | ("port_position", Contract::PortIndex)
+    ) {
+        return Err("unknown import contract".into());
+    }
+    if source.len() > 1_000_000 {
+        return Err("source too large".into());
+    }
+    let file = syn::parse_file(source).map_err(|e| e.to_string())?;
+    for attr in &file.attrs {
+        if !attr.path().is_ident("doc")
+            || !matches!(&attr.meta, syn::Meta::NameValue(m) if matches!(&m.value, Expr::Lit(e) if matches!(e.lit, Lit::Str(_))))
+        {
+            return Err("unsupported file attribute".into());
+        }
+    }
+    for item in &file.items {
+        match item {
+            Item::Use(u)
+                if known_scalar_import(&u.tree)
+                    && u.attrs.is_empty()
+                    && u.leading_colon.is_none() => {}
+            Item::Use(_) | Item::ExternCrate(_) | Item::Macro(_) | Item::Verbatim(_) => {
+                return Err("unresolved module-level import or macro".into());
+            }
+            Item::Type(x) if x.ident == "usize" => return Err("shadowed primitive".into()),
+            Item::Struct(x) if x.ident == "usize" => return Err("shadowed primitive".into()),
+            Item::Enum(x) if x.ident == "usize" => return Err("shadowed primitive".into()),
+            Item::Union(x) if x.ident == "usize" => return Err("shadowed primitive".into()),
+            Item::Trait(x) if x.ident == "usize" => return Err("shadowed primitive".into()),
+            Item::TraitAlias(x) if x.ident == "usize" => return Err("shadowed primitive".into()),
+            Item::Mod(x) if x.ident == "usize" => return Err("shadowed primitive".into()),
+            Item::ForeignMod(_) => return Err("foreign declarations unsupported".into()),
+            _ => (),
+        }
+    }
+    let mut functions = file.items.iter().filter_map(|item| match item {
+        Item::Fn(f) if f.sig.ident == name => Some(f),
+        _ => None,
+    });
+    let function = functions.next().ok_or("missing donor")?;
+    if functions.next().is_some() {
+        return Err("ambiguous donor".into());
+    }
+    let names = signature(function, contract)?;
+    let nodes = build(block_expr(&function.block)?, &names)?;
+    let root = nodes.last().ok_or("empty body")?;
+    let expected = match contract {
+        Contract::Perimeter => Ty::Word,
+        Contract::PortIndex => Ty::Pair,
+    };
+    if root.ty != expected {
+        return Err("return expression type mismatch".into());
+    }
+    match contract {
+        Contract::PortIndex => {
+            for i in 0..36 {
+                evaluate(&nodes, &[i])?;
+            }
+        }
+        Contract::Perimeter => {
+            for x in 0..10 {
+                for y in 0..10 {
+                    if x == 0 || x == 9 || y == 0 || y == 9 {
+                        evaluate(&nodes, &[x, y])?;
+                    }
+                }
+            }
+        }
+    }
+    Ok(nodes)
+}
+
+pub fn translate(source: &str, name: &str, contract: Contract) -> Result<String, String> {
+    let nodes = parse_donor(source, name, contract)?;
+    let root = nodes.last().ok_or("empty body")?;
+    let (arguments, result, binders) = match contract {
+        Contract::Perimeter => (
+            r"64 word \<Rightarrow> 64 word \<Rightarrow> 64 word",
+            "v0 v1",
+            "0 <= x,y <= 9 and x=0 or x=9 or y=0 or y=9",
+        ),
+        Contract::PortIndex => (
+            r"64 word \<Rightarrow> 64 word \<times> 64 word",
+            "v0",
+            "0 <= index < 36",
+        ),
+    };
+    Ok(format!(
+        "(* source: src/hashlife/scheduler/packed_parent/separator.rs::{name}; contract: {binders}; usize = 64 bits *)\ndefinition rust_{name} :: \"{arguments}\" where\n  \"rust_{name} {result} = {}\"\n",
+        root.hol
+    ))
+}
+
+/// Independent finite geometry oracle; not a substitute for an Isabelle proof.
+pub fn verify_geometry(source: &str) -> Result<(), String> {
+    let index = parse_donor(source, "port_index", Contract::Perimeter)?;
+    let position = parse_donor(source, "port_position", Contract::PortIndex)?;
+    let mut ring = Vec::new();
+    for x in 0_u64..10 {
+        ring.push((x, 0));
+    }
+    for y in 1_u64..10 {
+        ring.push((9, y));
+    }
+    for x in (0_u64..9).rev() {
+        ring.push((x, 9));
+    }
+    for y in (1_u64..9).rev() {
+        ring.push((0, y));
+    }
+    for (i, &(x, y)) in ring.iter().enumerate() {
+        let i = u64::try_from(i).map_err(|e| e.to_string())?;
+        if evaluate(&position, &[i])? != Value::Pair(x, y)
+            || evaluate(&index, &[x, y])? != Value::Word(i)
+        {
+            return Err(format!("geometry differs at port {i}"));
+        }
+    }
+    Ok(())
+}
+
+fn known_scalar_import(tree: &syn::UseTree) -> bool {
+    let mut cursor = tree;
+    for expected in ["crate", "hashlife", "kernels"] {
+        match cursor {
+            syn::UseTree::Path(path) if path.ident == expected => cursor = &path.tree,
+            _ => return false,
+        }
+    }
+    matches!(cursor, syn::UseTree::Name(name) if name.ident == "scalar_h1")
+}

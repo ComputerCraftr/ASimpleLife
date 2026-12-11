@@ -1,0 +1,463 @@
+#[path = "proof_rust_import/mod.rs"]
+mod import;
+
+use import::{Contract, translate, verify_geometry};
+
+const SOURCE: &str = include_str!("../src/hashlife/scheduler/packed_parent/separator.rs");
+const H1_SOURCE: &str = include_str!("../src/hashlife/kernels/future.rs");
+const PARENT_SOURCE: &str = include_str!("../src/hashlife/scheduler/packed_parent.rs");
+
+#[test]
+fn separator_boundary_expression_import_tracks_source() -> Result<(), String> {
+    let original = import::separator::translate(SOURCE)?;
+    assert!(original.contains("definition rust_separator_boundary_result"));
+    assert!(original.contains("definition rust_separator_add_planes"));
+    assert!(original.contains("rust_separator_add_planes a b c lane ="));
+    assert!(original.contains("rust_separator_add_count a b c lane requested ="));
+    assert!(!original.contains("rust_separator_add_planes a b c mask ="));
+    let renamed = SOURCE.replace(
+        "h1.interior | (BORDER",
+        "h1.interior | /* comment */ (BORDER",
+    );
+    assert_eq!(original, import::separator::translate(&renamed)?);
+    let changed = SOURCE.replace("(a | h1.outer)", "(a | h1.interior)");
+    assert_ne!(original, import::separator::translate(&changed)?);
+    let shifted = SOURCE.replace("(a | h1.outer)", "(a << h1.outer)");
+    assert!(import::separator::translate(&shifted).is_err());
+    let shadowed = SOURCE.replacen(
+        "let h1 = scalar_h1(tile);",
+        "let BORDER = 0_u64; let h1 = scalar_h1(tile);",
+        1,
+    );
+    assert!(import::separator::translate(&shadowed).is_err());
+    let imported = format!("use injected::BORDER;\n{SOURCE}");
+    assert!(import::separator::translate(&imported).is_err());
+    let changed_mask = SOURCE.replacen("0xff81_8181_8181_81ff", "0xff81_8181_8181_81fe", 1);
+    assert_ne!(original, import::separator::translate(&changed_mask)?);
+    let changed_counter = SOURCE.replacen("a ^= mask;", "a |= mask;", 1);
+    assert_ne!(original, import::separator::translate(&changed_counter)?);
+    let invalid_counter = SOURCE.replacen("a ^= mask;", "a += mask;", 1);
+    assert!(import::separator::translate(&invalid_counter).is_err());
+    let invalid_loop = SOURCE.replacen("for n in 0..8", "for n in 0..9", 1);
+    assert!(import::separator::translate(&invalid_loop).is_err());
+    let invalid_guard = SOURCE.replacen("if n < count", "if n <= count", 1);
+    assert!(import::separator::translate(&invalid_guard).is_err());
+    Ok(())
+}
+
+#[test]
+fn separator_crop_import_tracks_source() -> Result<(), String> {
+    let original = import::crop::translate(SOURCE)?;
+    assert!(original.contains("definition rust_separator_crop"));
+    let renamed = SOURCE.replace(
+        "let quadrant = (y / 4)",
+        "let /* comment */ quadrant = (y / 4)",
+    );
+    assert_eq!(original, import::crop::translate(&renamed)?);
+    let wrong_nibble = SOURCE.replace("(row * 8 + 4)) & 15", "(row * 8 + 3)) & 15");
+    assert_ne!(original, import::crop::translate(&wrong_nibble)?);
+    let out_of_bounds = SOURCE.replace("children[quadrant + 1]", "children[quadrant + 4]");
+    assert!(import::crop::translate(&out_of_bounds).is_err());
+    let wrong_loop = SOURCE.replacen(
+        "for y in 0..8 {\n        let quadrant",
+        "for y in 0..9 {\n        let quadrant",
+        1,
+    );
+    assert!(import::crop::translate(&wrong_loop).is_err());
+    Ok(())
+}
+
+#[test]
+fn separator_port_assignment_import_tracks_source() -> Result<(), String> {
+    let original = import::join::translate(SOURCE)?;
+    assert!(original.contains("definition rust_separator_port_value"));
+    let formatted = SOURCE.replace(
+        "*port = ((children[source]",
+        "*port = /* comment */ ((children[source]",
+    );
+    assert_eq!(original, import::join::translate(&formatted)?);
+    let mask = SOURCE.replacen("& 1) as u8;", "& 3) as u8;", 1);
+    assert_ne!(original, import::join::translate(&mask)?);
+    let shifted = SOURCE.replacen("children[source] >>", "children[source] <<", 1);
+    assert!(import::join::translate(&shifted).is_err());
+    let wrong_divisor = SOURCE.replacen("(y % 8) * 8", "(y % 0) * 8", 1);
+    assert!(import::join::translate(&wrong_divisor).is_err());
+    Ok(())
+}
+
+#[test]
+fn separator_count_step_import_tracks_source() -> Result<(), String> {
+    let original = import::counts_full::translate(SOURCE)?;
+    assert!(original.contains("definition rust_separator_step_counts"));
+    let comment = SOURCE.replacen(
+        "let count = counts[y * 8 + x];",
+        "let count = /* comment */ counts[y * 8 + x];",
+        1,
+    );
+    assert_eq!(original, import::counts_full::translate(&comment)?);
+    let guard = SOURCE.replacen("if count > 8", "if count > 7", 1);
+    assert_ne!(original, import::counts_full::translate(&guard)?);
+    let index = SOURCE.replacen("counts[y * 8 + x]", "counts[y * 8 + x + 1]", 1);
+    assert!(import::counts_full::translate(&index).is_err());
+    let shift = SOURCE.replacen("1_u64 << (y * 8 + x)", "1_u64 << (y * 8 + x + 1)", 1);
+    assert!(import::counts_full::translate(&shift).is_err());
+    let extra = SOURCE.replacen(
+        "let mask = 1_u64",
+        "let unexpected = 0; let mask = 1_u64",
+        1,
+    );
+    assert!(import::counts_full::translate(&extra).is_err());
+    Ok(())
+}
+
+#[test]
+fn separator_joined_step_import_tracks_source() -> Result<(), String> {
+    let original = import::joined_full::translate(SOURCE)?;
+    assert!(original.contains("definition rust_separator_step_8"));
+    assert!(original.contains("definition rust_joined_step"));
+    let seam = SOURCE.replacen("let gx = ox + px;", "let gx = ox + py;", 1);
+    if let Ok(changed) = import::joined_full::translate(&seam) {
+        assert_ne!(original, changed);
+    }
+    let diagonal = SOURCE.replacen("if dx == 1 && dy == 1", "if dx == 1 && dy == 2", 1);
+    if let Ok(changed) = import::joined_full::translate(&diagonal) {
+        assert_ne!(original, changed);
+    }
+    let invalid_loop = SOURCE.replacen("for dx in 0..3", "for dx in 0..4", 1);
+    assert!(import::joined_full::translate(&invalid_loop).is_err());
+    Ok(())
+}
+
+#[test]
+fn separator_center_import_tracks_source() -> Result<(), String> {
+    let original = import::center_full::translate(SOURCE)?;
+    assert!(original.contains("definition rust_separator_center"));
+    let changed = SOURCE.replacen("ticks != 1 && ticks != 2", "ticks != 1 && ticks != 3", 1);
+    assert_ne!(original, import::center_full::translate(&changed)?);
+    let bad_loop = SOURCE.replacen("for _ in 0..ticks", "for _ in 1..ticks", 1);
+    assert!(import::center_full::translate(&bad_loop).is_err());
+    let missing_try = SOURCE.replacen(
+        "children = joined_step(children)?;",
+        "children = joined_step(children);",
+        1,
+    );
+    assert!(import::center_full::translate(&missing_try).is_err());
+    Ok(())
+}
+
+#[test]
+fn separator_center_accepts_crop_loop_alpha_renaming() -> Result<(), String> {
+    let start = SOURCE
+        .find("pub(super) fn separator_center_16")
+        .ok_or("center function missing")?;
+    let end = SOURCE[start..]
+        .find("#[cfg(test)]")
+        .map(|offset| start + offset)
+        .ok_or("test module missing")?;
+    let renamed = SOURCE[start..end]
+        .replacen("for y in 0..8", "for row_index in 0..8", 1)
+        .replacen("(y / 4) * 2", "(row_index / 4) * 2", 1)
+        .replacen("(y + 4) % 8", "(row_index + 4) % 8", 1)
+        .replacen("<< (y * 8)", "<< (row_index * 8)", 1);
+    let renamed_source = format!("{}{}{}", &SOURCE[..start], renamed, &SOURCE[end..]);
+    assert_eq!(
+        import::render_theory(SOURCE, H1_SOURCE, PARENT_SOURCE)?,
+        import::render_theory(&renamed_source, H1_SOURCE, PARENT_SOURCE)?
+    );
+    Ok(())
+}
+
+#[test]
+fn separator_step_and_join_accept_lexical_alpha_renaming() -> Result<(), String> {
+    let original = import::render_theory(SOURCE, H1_SOURCE, PARENT_SOURCE)?;
+    let step_start = SOURCE
+        .find("pub(super) fn separator_step_8")
+        .ok_or("step missing")?;
+    let step_end = SOURCE[step_start..]
+        .find("fn port_position")
+        .map(|offset| step_start + offset)
+        .ok_or("step end missing")?;
+    let renamed_step = SOURCE[step_start..step_end].replace("dx", "delta_column");
+    let step_source = format!(
+        "{}{}{}",
+        &SOURCE[..step_start],
+        renamed_step,
+        &SOURCE[step_end..]
+    );
+    assert_eq!(
+        original,
+        import::render_theory(&step_source, H1_SOURCE, PARENT_SOURCE)?
+    );
+
+    let join_start = SOURCE.find("fn joined_step").ok_or("joined step missing")?;
+    let join_end = SOURCE[join_start..]
+        .find("/// NW, NE, SW, SE")
+        .map(|offset| join_start + offset)
+        .ok_or("joined step end missing")?;
+    let renamed_join = SOURCE[join_start..join_end].replace("quadrant", "quad_index");
+    let join_source = format!(
+        "{}{}{}",
+        &SOURCE[..join_start],
+        renamed_join,
+        &SOURCE[join_end..]
+    );
+    assert_eq!(
+        original,
+        import::render_theory(&join_source, H1_SOURCE, PARENT_SOURCE)?
+    );
+    Ok(())
+}
+
+#[test]
+fn parent_import_lowers_checked_out_functions() -> Result<(), String> {
+    let theory = import::parent::translate(PARENT_SOURCE)?;
+    assert!(theory.contains("definition rust_parent_tile"));
+    assert!(theory.contains("definition rust_parent_observation"));
+    assert!(theory.contains("definition rust_parent ::"));
+    let renamed = PARENT_SOURCE.replace("let shift =", "let /* comment */ shift =");
+    assert_eq!(theory, import::parent::translate(&renamed)?);
+    let seam_mutant = PARENT_SOURCE.replacen("children[1] >> shift", "children[2] >> shift", 1);
+    assert_ne!(theory, import::parent::translate(&seam_mutant)?);
+    let crop_mutant = PARENT_SOURCE.replacen("(y + 2) * 8 + 2", "(y + 2) * 8 + 3", 1);
+    assert_ne!(theory, import::parent::translate(&crop_mutant)?);
+    for invalid in [
+        PARENT_SOURCE.replacen("children[0] >> shift", "children[4] >> shift", 1),
+        PARENT_SOURCE.replacen("for y in 0..4", "for y in 0..65", 1),
+        PARENT_SOURCE.replacen("(children[0] >> shift)", "(children[0] >> 16)", 1),
+        PARENT_SOURCE.replacen("let mut tile =", "#[cfg(any())] let mut tile =", 1),
+    ] {
+        assert!(import::parent::translate(&invalid).is_err());
+    }
+    Ok(())
+}
+
+fn reference_h1(bits: u64) -> Result<[u64; 5], String> {
+    let mut result = [0_u64; 5];
+    for y in 0_i32..8 {
+        for x in 0_i32..8 {
+            let index = u32::try_from(y * 8 + x).map_err(|e| e.to_string())?;
+            let mask = 1_u64.checked_shl(index).ok_or("cell index")?;
+            let alive = bits & mask != 0;
+            let mut count = 0_u8;
+            for dy in -1_i32..=1 {
+                for dx in -1_i32..=1 {
+                    let nx = x + dx;
+                    let ny = y + dy;
+                    if (dx != 0 || dy != 0) && (0..8).contains(&nx) && (0..8).contains(&ny) {
+                        let shift = u32::try_from(ny * 8 + nx).map_err(|e| e.to_string())?;
+                        if bits & 1_u64.checked_shl(shift).ok_or("neighbor index")? != 0 {
+                            count += 1;
+                        }
+                    }
+                }
+            }
+            if x == 0 || x == 7 || y == 0 || y == 7 {
+                if alive {
+                    result[0] |= mask;
+                }
+                let capped = count.min(4);
+                for bit in 0_u8..3 {
+                    if capped & (1_u8 << bit) != 0 {
+                        result[usize::from(bit) + 1] |= mask;
+                    }
+                }
+            } else if count == 3 || (alive && count == 2) {
+                result[4] |= mask;
+            }
+        }
+    }
+    Ok(result)
+}
+
+#[test]
+fn scalar_h1_parses_and_matches_independent_cell_reference() -> Result<(), String> {
+    let program = import::h1::parse(H1_SOURCE)?;
+    assert!(program.theory().contains("definition rust_scalar_h1"));
+    let mut state = 0x1234_5678_9abc_def0_u64;
+    for bits in [0, u64::MAX, 1, 0x8040_2010_0804_0201]
+        .into_iter()
+        .chain((0..256).map(|_| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state
+        }))
+    {
+        assert_eq!(program.evaluate(bits)?, reference_h1(bits)?);
+    }
+    Ok(())
+}
+
+#[test]
+fn scalar_h1_alpha_renaming_and_semantic_mutants() -> Result<(), String> {
+    let original = import::h1::parse(H1_SOURCE)?;
+    let renamed = H1_SOURCE
+        .replace("bits", "cells")
+        .replace("let left =", "let /*comment*/ left =");
+    assert_eq!(original.theory(), import::h1::parse(&renamed)?.theory());
+    let equivalent = H1_SOURCE.replacen("a ^= n;", "a ^= n | 0_u64;", 1);
+    let equivalent_program = import::h1::parse(&equivalent)?;
+    assert_ne!(original.theory(), equivalent_program.theory());
+    for bits in [0, u64::MAX, 0x1234_5678_9abc_def0] {
+        assert_eq!(original.evaluate(bits)?, equivalent_program.evaluate(bits)?);
+    }
+    let mutant = H1_SOURCE.replacen("a ^= n;", "a |= n;", 1);
+    let changed = import::h1::parse(&mutant)?;
+    assert_ne!(original.theory(), changed.theory());
+    let probes = [u64::MAX, 0x1234_5678_9abc_def0, 0x8181_8181_8181_8181];
+    let mut rejected = false;
+    for bits in probes {
+        if changed.evaluate(bits)? != reference_h1(bits)? {
+            rejected = true;
+        }
+    }
+    assert!(rejected);
+    for mutant in [
+        H1_SOURCE.replacen("bits << 8", "bits << 64", 1),
+        H1_SOURCE.replacen("let left =", "let dead = 1 << 40; let left =", 1),
+        H1_SOURCE.replacen("#[derive(Clone,", "#[derive(Injected, Clone,", 1),
+        format!("use injected::Clone;\n{H1_SOURCE}"),
+        format!("#![allow(unused)]\n{H1_SOURCE}"),
+        format!("type u64 = u32;\n{H1_SOURCE}"),
+    ] {
+        assert!(import::h1::parse(&mutant).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn scalar_h1_cfg_imports_remain_namespace_safe() -> Result<(), String> {
+    let original = import::h1::parse(H1_SOURCE)?.theory();
+    let harmless = format!(
+        "#[cfg(any(test, feature = \"experimental-future\"))]\nuse unrelated::SimdSupport;\n{H1_SOURCE}"
+    );
+    assert_eq!(original, import::h1::parse(&harmless)?.theory());
+
+    for declaration in [
+        "#[cfg(test)] use unrelated::H1Signature;",
+        "#[cfg(test)] use unrelated::BORDER;",
+        "#[cfg(test)] use unrelated::scalar_h1;",
+        "#[cfg(test)] use unrelated::*;",
+        "#[cfg(test)] use unrelated::Value as Alias;",
+        "#[cfg_attr(test, allow(unused_imports))] use unrelated::Value;",
+        "#[allow(unused_imports)] use unrelated::Value;",
+        "#[cfg()] use unrelated::Value;",
+    ] {
+        let mutant = format!("{declaration}\n{H1_SOURCE}");
+        assert!(import::h1::parse(&mutant).is_err(), "{declaration}");
+    }
+    for (before, after) in [
+        ("const BORDER:", "#[cfg(test)] const BORDER:"),
+        (
+            "pub(in crate::hashlife) struct H1Signature",
+            "#[cfg(test)] pub(in crate::hashlife) struct H1Signature",
+        ),
+        (
+            "pub(in crate::hashlife) fn scalar_h1",
+            "#[cfg(test)] pub(in crate::hashlife) fn scalar_h1",
+        ),
+    ] {
+        assert!(H1_SOURCE.contains(before));
+        assert!(import::h1::parse(&H1_SOURCE.replacen(before, after, 1)).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn imports_checked_out_port_geometry() -> Result<(), String> {
+    let index = translate(SOURCE, "port_index", Contract::Perimeter)?;
+    let position = translate(SOURCE, "port_position", Contract::PortIndex)?;
+    assert!(index.contains("definition rust_port_index"));
+    assert!(position.contains("definition rust_port_position"));
+    assert!(position.contains("64 word"));
+    verify_geometry(SOURCE)?;
+    Ok(())
+}
+
+#[test]
+fn formatting_and_alpha_renaming_do_not_change_output() -> Result<(), String> {
+    let original = "fn port_position(index: usize) -> (usize, usize) { if index < 10 { (index, 0) } else { (0, 36 - index) } }";
+    let renamed = "fn port_position( /* comment */ n: usize)->(usize,usize) { if (n < 10) { (n,0) } else { (0,36-n) } }";
+    assert_eq!(
+        translate(original, "port_position", Contract::PortIndex)?,
+        translate(renamed, "port_position", Contract::PortIndex)?
+    );
+    Ok(())
+}
+
+#[test]
+fn equivalent_expression_is_parsed_not_matched() -> Result<(), String> {
+    let a = "fn port_position(i: usize) -> (usize, usize) { (i + 0, 0) }";
+    let b = "fn port_position(i: usize) -> (usize, usize) { (i, 0 + 0) }";
+    assert_ne!(
+        translate(a, "port_position", Contract::PortIndex)?,
+        translate(b, "port_position", Contract::PortIndex)?
+    );
+    Ok(())
+}
+
+#[test]
+fn rejects_unsafe_and_unsupported_expressions() {
+    for body in [
+        "(i - 1, 0)",
+        "(i << 64, 0)",
+        "([0][i], 0)",
+        "(i as u8, 0)",
+        "(unknown(i), 0)",
+        "{ let x = i; (x, 0) }",
+    ] {
+        let src = format!("fn port_position(i: usize) -> (usize, usize) {{ {body} }}");
+        assert!(
+            translate(&src, "port_position", Contract::PortIndex).is_err(),
+            "{body}"
+        );
+    }
+    let attributed = "#![allow(unused)]\nfn port_position(i: usize) -> (usize, usize) { (i, 0) }";
+    assert!(translate(attributed, "port_position", Contract::PortIndex).is_err());
+    let shadowed = "type usize = u8; fn port_position(i: usize) -> (usize, usize) { (i, 0) }";
+    assert!(translate(shadowed, "port_position", Contract::PortIndex).is_err());
+}
+
+#[test]
+fn changed_seam_changes_generated_term() -> Result<(), String> {
+    let a = translate(SOURCE, "port_index", Contract::Perimeter)?;
+    let mutant = SOURCE.replacen("27 - x", "28 - x", 1);
+    let b = translate(&mutant, "port_index", Contract::Perimeter)?;
+    assert_ne!(a, b);
+    assert!(verify_geometry(&mutant).is_err());
+    Ok(())
+}
+
+#[test]
+fn emit_checked_out_theory_when_requested() -> Result<(), String> {
+    if std::env::var_os("ASL_EMIT_RUST_IMPORT").is_none() {
+        return Ok(());
+    }
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let directory = match std::env::var_os("ASL_RUST_IMPORT_OUTPUT") {
+        Some(path) => {
+            let directory = std::path::PathBuf::from(path);
+            if !directory.is_absolute() {
+                return Err("ASL_RUST_IMPORT_OUTPUT must be an absolute directory".into());
+            }
+            directory
+        }
+        None => root.join("target/typed-rust-import"),
+    };
+    std::fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
+    let output = directory.join("Rust_Import.thy");
+    // A failed regeneration must not leave a valid theory from an older donor.
+    std::fs::write(&output, "(* Rust import generation did not complete. *)\n")
+        .map_err(|e| e.to_string())?;
+    let source =
+        std::fs::read_to_string(root.join("src/hashlife/scheduler/packed_parent/separator.rs"))
+            .map_err(|e| e.to_string())?;
+    let h1_source = std::fs::read_to_string(root.join("src/hashlife/kernels/future.rs"))
+        .map_err(|e| e.to_string())?;
+    let parent_source =
+        std::fs::read_to_string(root.join("src/hashlife/scheduler/packed_parent.rs"))
+            .map_err(|e| e.to_string())?;
+    let theory = import::render_theory(&source, &h1_source, &parent_source)?;
+    std::fs::write(output, theory).map_err(|e| e.to_string())?;
+    Ok(())
+}
