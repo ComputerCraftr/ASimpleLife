@@ -1,21 +1,13 @@
 # Packed join proofs
 
-These proofs check that the ordered Rust separator computes the centered 8×8
-Life result after one or two steps from four 8×8 input tiles. The centered
-result is independent of cells outside the 16×16 input. They also check the
-packed one-step parent join. Scheduler behavior and the experimental
-seven-mask separator are outside these source-linked correctness theorems.
-The typed import covers the candidate wiring, saturating fold, tile, joined
-step, tick loop and crop. Isabelle checks where each individual live source
-bit contributes to the neighbor counts and that two source bits cannot merge
-in the same contribution at a receiver. It checks that the wiring preserves
-unions, that a 64-bit input word is the union of its live source bits, and
-that selecting a child commutes with folding these unions. The update and
-crop have separate checked lemmas, as does rejection of unsupported horizons.
-Whole-step equivalence for arbitrary words remains open. The composition
-theorem gives center equivalence once that joined-step result is established.
-[Candidate geometry](direct/Rust_Candidate_Geometry.thy) ·
-[Candidate counter update](direct/Rust_Candidate_Fold.thy)
+These proofs check that the ordered Rust separator and the experimental
+seven-mask scalar separator compute the centered 8×8 Life result after one or
+two steps from four 8×8 input tiles. The centered result is independent of
+cells outside the 16×16 input. They also check the packed one-step parent
+join, crop bounds, unsupported horizons, D4 transport and repeated joins.
+The seven-mask candidate remains an explicit experimental control; these
+source-linked theorems do not establish scheduler dispatch, SIMD, arena or GC
+behavior, or performance qualification.
 
 `Packed_Join`, `Boundary_Context`, `Separator_Circuit`, and
 `Separator_Geometry` specify the B3/S23 rule, bit-plane arithmetic,
@@ -50,7 +42,7 @@ ASL_ISABELLE_PROOF_MODE=typed \
   cargo test --locked --test isabelle_watchdog native_isabelle_proof -- --exact --nocapture
 ```
 
-The build requires the named parent, separator step, ordered join, and centered
+The build requires the named parent, ordered and seven-mask joins, and centered
 crop contracts, including D4 transport, repeated joins, bounds, and the horizon
 guard. The [acceptance theory](Rust_Separator_Acceptance.thy) lists the required
 checked results. See the [Rust test driver](../../tests/isabelle_watchdog.rs) and

@@ -5,7 +5,8 @@ Isabelle can reason about. The build checks that the proof uses the same source
 files that were translated.
 
 The [Rust importer](../../tests/proof_rust_import/) parses the checked-out scalar H1,
-packed 8×8 parent join, and ordered 16×16 separator donors with `syn`. It
+packed 8×8 parent join, ordered 16×16 separator, and experimental seven-mask
+separator donors with `syn`. It
 emits typed HOL words, finite array operations, bounded folds, and explicit
 option propagation for the supported constructs. The Rust driver stages
 immutable donor snapshots and the Isabelle `rust_file` load command checks
@@ -31,8 +32,14 @@ tests cover scheduler dispatch, allocation, cache publication, and SIMD.
 
 The direct session consumes the generated Rust definitions and the independent
 Life and geometry theories. The full acceptance build requires the separator
-step, ordered join, one- and two-tick crop, packed-parent equivalence, D4
-transport, repeated joins, and arithmetic bounds in a fresh output directory.
+step, ordered and seven-mask joins, one- and two-tick crops, packed-parent
+equivalence, D4 transport, repeated joins, and arithmetic bounds in a fresh
+output directory. The seven-mask proof checks the actual scalar wiring,
+saturating fold, horizon guard and crop against the ordered Life result. Its
+finite source-linked wiring certificates cover all one-bit source and receiver
+positions, including contribution injectivity; checked union and counting
+lemmas lift those cases to arbitrary words. This does not certify the runtime
+dispatcher, SIMD kernels, arena, GC or scheduler.
 
 The typed acceptance session also registers the checked-out `src/symmetry.rs`
 and imports the actual 8×8 `then` composition table, the `ALL` ordering,

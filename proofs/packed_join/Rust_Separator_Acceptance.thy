@@ -5,7 +5,13 @@ begin
 text \<open>The full build requires the scalar source contracts, including guarded
 composition and the action on the resulting center.\<close>
 
-thm rust_candidate_onehot_external_count
+thm rust_candidate_joined_step_matches_ordered
+    rust_candidate_center_refines
+    rust_candidate_crop_input_bounds
+    rust_candidate_center_rejects_unsupported
+    rust_candidate_center_d4_transport
+    rust_candidate_repeated_join_congruence
+    rust_candidate_onehot_external_count
     rust_candidate_neighbors_union
     rust_candidate_wiring_union
     rust_candidate_add_refines_circuit

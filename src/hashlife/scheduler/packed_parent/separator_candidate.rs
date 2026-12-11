@@ -1,6 +1,6 @@
 //! Experimental replacement for the joined 16x16 path only.
 //! Dispatched only by an explicit experimental scheduler option.
-//! Not covered by the existing source-linked donor proof.
+//! The source-linked scalar proof covers the joined step and centered crop.
 //! The separate checked explicit-exterior APIs remain in the baseline donor.
 
 use crate::hashlife::kernels::scalar_h1;
