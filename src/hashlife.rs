@@ -803,19 +803,14 @@ impl HashLifeEngine {
         sw: NodeId,
         se: NodeId,
     ) -> NodeId {
-        let node_id = NodeId::try_from(self.node_count())
-            .or_invariant("HashLife node arena exceeded u32 capacity");
-        if level != 0 {
-            debug_assert!(
-                [nw, ne, sw, se]
-                    .into_iter()
-                    .all(|child| child.precedes(node_id)),
-                "HashLife arena topology requires every child id to precede its parent"
-            );
-        }
-        let identity_ref =
-            self.build_node_identity_ref(level, [nw, ne, sw, se], population.value());
-        self.push_node_with_identity(level, population, [nw, ne, sw, se], identity_ref)
+        let children = [nw, ne, sw, se];
+        let identity_ref = self.build_node_identity_ref(level, children, population.value());
+        let reusable = if level == 0 {
+            None
+        } else {
+            self.select_reusable_parent_slot(children)
+        };
+        self.push_node_with_identity(level, population, children, identity_ref, reusable)
     }
 
     fn push_node_with_identity(
@@ -824,26 +819,29 @@ impl HashLifeEngine {
         population: PopulationStat,
         children: [NodeId; 4],
         identity_ref: CanonicalNodeRef,
+        reusable: Option<NodeId>,
     ) -> NodeId {
-        #[cfg(feature = "resumable-gc")]
+        let node_id = reusable.unwrap_or_else(|| {
+            NodeId::try_from(self.node_count())
+                .or_invariant("HashLife node arena exceeded u32 capacity")
+        });
         if level != 0 {
-            let minimum = children
-                .iter()
-                .map(|child| child.index())
-                .max()
-                .unwrap_or(0);
-            if let Some(reused) = self.node_columns.reuse_node_after(
-                minimum,
+            debug_assert!(
+                children.into_iter().all(|child| child.precedes(node_id)),
+                "HashLife arena topology requires every child id to precede its parent"
+            );
+        }
+        #[cfg(feature = "resumable-gc")]
+        if let Some(reused) = reusable {
+            self.node_columns.commit_reusable_node(
+                reused,
                 level,
                 population,
                 children,
                 identity_ref,
-            ) {
-                return reused;
-            }
+            );
+            return reused;
         }
-        let node_id = NodeId::try_from(self.node_count())
-            .or_invariant("HashLife node arena exceeded u32 capacity");
         self.node_columns
             .push(level, population, children, identity_ref);
         node_id
