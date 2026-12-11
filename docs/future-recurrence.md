@@ -107,6 +107,24 @@ floor and the baseline ran out of memory in the fourth. The feature remains
 opt-in. The local raw reports are under
 `target/archived-worktree-evidence/d4-joint-integration/`.
 
+## Optional arena reclamation
+
+The `resumable-gc` feature polls one bounded marking slice at a committed
+session boundary. A completed mark can filter weak cache references before
+dead slots become reusable. Reused slots keep children earlier than parents
+and change their generation so an old checkpoint identity cannot match a
+different state. Full compaction and slot publication are synchronous.
+[Collector implementation](../src/hashlife/gc.rs) ·
+[Session and checkpoint checks](../src/hashlife/session/collection.rs)
+
+The Apple Silicon `c315da8` diagnostic completed seven matching pairs in
+one case that reached 24 MiB of a 32 MiB cap. The paired timing ratio was
+0.987 and sampled owned peaks were 26,541,844 bytes for the baseline and
+26,640,244 bytes for the candidate. The largest individual GC slice took
+7.375 and 55.083 microseconds respectively. A separate full-segment test
+exercised successful slot reuse at an exact allocation limit. The paired
+diagnostic measured overall collection and did not record slot reuse.
+
 ## Experimental Status
 
 The `experimental-future` feature exposes packed H1/H2 leaf and parent

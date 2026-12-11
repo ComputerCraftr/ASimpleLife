@@ -143,6 +143,12 @@ delta. Population APIs distinguish `Exact(u128)` from a saturated lower bound.
 Tracked allocation budgets are not process-RSS guarantees, and compressible
 patterns do not imply a universal completion-time guarantee for arbitrary seeds.
 
+The opt-in `resumable-gc` feature polls marking in bounded slices at committed
+session boundaries. It can reuse filtered dead slots after checking their
+position and generation. Cache filtering, slot publication, and physical
+compaction still run synchronously.
+[Collector scope and measurements](docs/future-recurrence.md#optional-arena-reclamation)
+
 The application accepts Conway RLE and XRLE and three versioned native formats:
 
 - `# life-grid v1` stores explicit live coordinates.
