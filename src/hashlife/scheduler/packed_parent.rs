@@ -6,6 +6,8 @@ mod closed_action;
 mod constraint_separator;
 #[cfg(any(test, feature = "experimental-future"))]
 pub(in crate::hashlife) mod deep_constraint;
+#[cfg(test)]
+mod independent_port_tests;
 #[cfg(any(test, feature = "experimental-future"))]
 mod port_transport;
 mod separator;
