@@ -211,12 +211,50 @@ fn measure_case(
             repetitions,
         } => measure_tiles(
             request,
-            [*bits_a, *bits_b],
+            TileBatch {
+                bits: &[*bits_a, *bits_b],
+                quadrants: None,
+            },
             *level,
             *exponent,
             *repetitions,
             checkpoint,
         ),
+        WorkloadV1::H2EmptyQuadrants {
+            tiles,
+            quadrants,
+            exponent,
+            repetitions,
+        } => {
+            if tiles.len() != quadrants.len()
+                || !(1..=16).contains(&tiles.len())
+                || tiles.contains(&0)
+                || quadrants.iter().any(|&quadrant| quadrant > 3)
+                || tiles
+                    .iter()
+                    .zip(quadrants)
+                    .enumerate()
+                    .any(|(i, (bits, quadrant))| {
+                        tiles[..i]
+                            .iter()
+                            .zip(&quadrants[..i])
+                            .any(|pair| pair == (bits, quadrant))
+                    })
+            {
+                return Err("invalid bounded H2 quadrant workload".into());
+            }
+            measure_tiles(
+                request,
+                TileBatch {
+                    bits: tiles,
+                    quadrants: Some(quadrants),
+                },
+                4,
+                *exponent,
+                *repetitions,
+                checkpoint,
+            )
+        }
         WorkloadV1::TileFamily {
             base,
             variable_bits,
@@ -308,9 +346,22 @@ fn measure_grid(
     Ok((measurement, zero, observed_retained_high_water_bytes))
 }
 
+#[derive(Clone, Copy)]
+struct TileBatch<'a> {
+    bits: &'a [u64],
+    quadrants: Option<&'a [u8]>,
+}
+
+impl TileBatch<'_> {
+    fn quadrant(self, index: usize) -> Option<usize> {
+        self.quadrants
+            .map(|quadrants| usize::from(quadrants[index]))
+    }
+}
+
 fn measure_tiles(
     request: &Request,
-    inputs: [u64; 2],
+    inputs: TileBatch<'_>,
     level: u32,
     exponent: u32,
     repetitions: u32,
@@ -331,22 +382,33 @@ fn measure_tiles(
     if let Some(controls) = request.controls {
         controls.apply(&mut engine);
     }
-    let mut roots = [engine.dead_leaf; 2];
-    for (bits, root) in inputs.into_iter().zip(&mut roots) {
-        *root = tile_node(&mut engine, bits, 8);
+    let mut roots = [engine.dead_leaf; 16];
+    let mut results = [engine.dead_leaf; 16];
+    let count = inputs.bits.len();
+    for (index, (&bits, root)) in inputs.bits.iter().zip(&mut roots).enumerate() {
+        let leaf = tile_node(&mut engine, bits, 8);
+        *root = leaf;
         observed_retained_high_water_bytes =
             observed_retained_high_water_bytes.max(engine.allocated_bytes() as u128);
         for _ in 3..level {
-            *root = engine.join(*root, *root, *root, *root);
+            *root = if let Some(quadrant) = inputs.quadrant(index) {
+                let mut children = [engine.empty(3); 4];
+                children[quadrant] = leaf;
+                engine.join(children[0], children[1], children[2], children[3])
+            } else {
+                engine.join(*root, *root, *root, *root)
+            };
             observed_retained_high_water_bytes =
                 observed_retained_high_water_bytes.max(engine.allocated_bytes() as u128);
         }
+        if engine.allocation_failed() {
+            return Err("mandatory tile acquisition allocation failed".into());
+        }
     }
-    let mut results = [engine.dead_leaf; 2];
     // A requested prefix is measured, not hidden cache warming.
     let queries = repetitions + u32::from(request.warm_prefix);
     for _ in 0..queries {
-        for (root, result) in roots.into_iter().zip(&mut results) {
+        for (&root, result) in roots[..count].iter().zip(&mut results[..count]) {
             *result = engine.advance_pow2(root, exponent);
             observed_retained_high_water_bytes =
                 observed_retained_high_water_bytes.max(engine.allocated_bytes() as u128);
@@ -366,28 +428,36 @@ fn measure_tiles(
         &[],
     )?;
     measurement.exact_digest = digest(&validate_tiles(
-        &engine, &inputs, &results, level, exponent,
+        &engine,
+        inputs,
+        &results[..count],
+        level,
+        exponent,
     )?);
     Ok((measurement, zero, observed_retained_high_water_bytes))
 }
 
 fn validate_tiles(
     engine: &HashLifeEngine,
-    inputs: &[u64],
+    inputs: TileBatch<'_>,
     results: &[NodeId],
     level: u32,
     exponent: u32,
 ) -> Result<Vec<u8>, String> {
-    if inputs.len() != results.len() {
+    if inputs.bits.len() != results.len() {
         return Err("missing tile result".into());
     }
     let side = 1_u32 << level;
     let mut observed = Vec::new();
-    for (&bits, &result) in inputs.iter().zip(results) {
+    for (index, (&bits, &result)) in inputs.bits.iter().zip(results).enumerate() {
+        let quadrant = inputs.quadrant(index);
         let mut grid = BitGrid::empty();
         for y in 0..side {
             for x in 0..side {
-                if bits & (1_u64 << ((y % 8) * 8 + x % 8)) != 0 {
+                let local = (y % 8) * 8 + x % 8;
+                let occupied_quadrant =
+                    quadrant.is_none_or(|q| usize::try_from((y / 8) * 2 + (x / 8)).ok() == Some(q));
+                if occupied_quadrant && bits & (1_u64 << local) != 0 {
                     grid.set(i64::from(x), i64::from(y), true);
                 }
             }
@@ -498,7 +568,10 @@ fn measure_family(
     measurement.proved_family_members = count;
     measurement.exact_digest = digest(&validate_tiles(
         &engine,
-        &inputs[..count],
+        TileBatch {
+            bits: &inputs[..count],
+            quadrants: None,
+        },
         &outputs[..count],
         level,
         exponent,

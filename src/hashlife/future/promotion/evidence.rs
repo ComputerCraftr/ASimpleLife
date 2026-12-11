@@ -55,6 +55,12 @@ pub(crate) enum WorkloadV1 {
         exponent: u32,
         repetitions: u32,
     },
+    H2EmptyQuadrants {
+        tiles: Vec<u64>,
+        quadrants: Vec<u8>,
+        exponent: u32,
+        repetitions: u32,
+    },
     TileFamily {
         base: u64,
         variable_bits: u64,

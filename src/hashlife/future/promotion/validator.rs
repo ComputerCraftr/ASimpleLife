@@ -571,6 +571,8 @@ fn valid_workload(workload: &WorkloadV1) -> bool {
                 && *exponent <= level.saturating_sub(2)
                 && (1..=8192).contains(repetitions)
         }
+        // Compiled guard trials use the exact-join paired gate.
+        WorkloadV1::H2EmptyQuadrants { .. } => false,
         WorkloadV1::TileFamily {
             base,
             variable_bits,
