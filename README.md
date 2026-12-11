@@ -131,7 +131,7 @@ of extracting the whole universe. Manual mode does not recenter each generation.
 
 HashLife saves work by storing repeated parts of the board once and reusing
 completed advances. The default Interface8 future cache can reuse a result in a
-different orientation. The `authoritative-d4` feature adds shared spatial IDs
+different orientation. The opt-in `authoritative-d4` feature adds shared spatial IDs
 for rotations and reflections and carries an orientation for each occurrence.
 Native and scalar paths have separate work counters.
 [HashLife defaults and qualification](docs/future-recurrence.md)
