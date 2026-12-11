@@ -62,6 +62,10 @@ Apple Silicon at revision `b3d893a`. The one-job, four-thread build took
 2,056,257,536 bytes. The nine Rust source hashes, 44 theorem references, per-session heap
 samples, and authenticated cleanup report are recorded in
 `target/future-measurements/integrated-b3d893a/isabelle-acceptance.json`.
+The fresh combined `feaf8c2` run checked the same 44 theorem references and
+nine Rust source pins. The build took 89.992 seconds under the watchdog.
+The largest sampled Poly/ML heap was 2,970,615,808 bytes. Its receipt is under
+`target/future-measurements/faq-ai-mixed-seam/integration-evidence/faq-feaf8c2-final/`.
 The bounded first-hit request has a separate Rust correctness and timing
 record. [First-hit scope](../../docs/future-recurrence.md#experimental-bounded-first-hit-demand)
 

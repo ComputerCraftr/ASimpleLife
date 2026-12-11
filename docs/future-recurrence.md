@@ -148,6 +148,14 @@ supplemental cases all met the floor, matched their digests, and improved by
 8.2–10.4%, with a maximum conservative owned-memory ratio of 0.9882. Both
 reports are under `target/future-measurements/d4-post-repair-b3d893a/`.
 
+The unchanged original corpus also completed on `feaf8c2`, with the direct
+binary writer and the shared allocation fix active. Repeated queries were
+14.2% faster, cold acquisition rose 3.5%, and the conservative owned-memory
+ratio was at most 1.0422. All six supplemental cases reached the pressure
+floor and improved by 8.6–10.5%. The same three original cases stayed below
+the floor, keeping authoritative D4 opt-in. Both replay records are under
+`target/future-measurements/final-d4-feaf8c2/`.
+
 ## Optional arena reclamation
 
 The `resumable-gc` feature polls one bounded marking slice at a committed
@@ -439,6 +447,9 @@ requested-heap-plus-inline ratio was 1.02109. Both actual evolved-root
 pressure cases exceeded 24 MiB of sampled engine-accounted capacity under a
 32 MiB cap in timing and audit arms. The local raw report is
 `target/future-measurements/faq-ai-mixed-seam/v3-joint-replay/holdout-report.json`.
-Those results belong to that replay pin; the later merged source has not been
-rebenchmarked. They do not establish a general simulator speedup, a default
-change, unrestricted FAQ-AI width, or a proof of all Rust separator paths.
+The unchanged held-out cases also passed on the combined `feaf8c2` source.
+The paired ratios were 0.10316 warm, 0.50034 cold, 0.99752 near pressure,
+0.99559 on soups, and 1.02664 for snapshot work. The conservative owned-memory
+ratio was at most 1.02106. These timings apply to the explicit bounded request.
+The final-source report is under
+`target/future-measurements/faq-ai-mixed-seam/v3-final/holdout-report.json`.
