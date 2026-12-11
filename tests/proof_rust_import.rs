@@ -744,3 +744,29 @@ fn d4_occurrence_accessor_lowering_tracks_masks_and_shifts() -> Result<(), Strin
     assert!(import::d4_occurrence_access::render_accessors(&unsupported).is_err());
     Ok(())
 }
+
+#[test]
+fn d4_occurrence_method_lowering_tracks_guards_and_composition() -> Result<(), String> {
+    let source = include_str!("../src/hashlife/canonical/d4_occurrence.rs");
+    let original = import::d4_occurrence_methods::render_methods(source)?;
+    let guard = source.replacen("stabilizer == 1", "stabilizer != 1", 1);
+    assert_ne!(guard, source);
+    assert_ne!(
+        original,
+        import::d4_occurrence_methods::render_methods(&guard)?
+    );
+    let changed = source.replacen("action.then(self.frame())", "self.frame().then(action)", 1);
+    assert_ne!(changed, source);
+    assert_ne!(
+        original,
+        import::d4_occurrence_methods::render_methods(&changed)?
+    );
+    let unsupported = source.replacen(
+        "NORMALIZED_FRAME[usize::from(stabilizer)]",
+        "NORMALIZED_FRAME[usize::from(stabilizer) + 1]",
+        1,
+    );
+    assert_ne!(unsupported, source);
+    assert!(import::d4_occurrence_methods::render_methods(&unsupported).is_err());
+    Ok(())
+}

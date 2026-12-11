@@ -25,10 +25,12 @@ The acceptance theory checks the Rust D4 composition table and coordinate
 transform against independent integer-coordinate actions. It also checks all
 2,048 entries of the source-derived normalization table. Valid masks form
 subgroups, the selected frame is the least representative in its class, and
-malformed masks are rejected. The imported `Occurrence::new` constructor
-packs every admitted orbit and frame exactly and rejects the reserved orbit.
-The normalization and transform methods, arena ownership, and scheduler
-refinement have separate proof obligations.
+malformed masks are rejected. The imported constructor and accessors pack and
+recover every admitted orbit and frame. For constructor-reachable values,
+`normalized` selects the least representative and `transform` composes the
+requested action before normalization. The acceptance theory checks enum
+ordering and fingerprint codes as well. Arena ownership, reclamation epochs,
+and scheduler behavior have separate proof obligations.
 [Composition theorem](direct/Rust_D4_Composition.thy) ·
 [Normalization theorem](direct/Rust_D4_Normalization.thy) ·
 [Importer boundary](TYPED_IMPORT_README.md)

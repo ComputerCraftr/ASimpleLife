@@ -52,19 +52,21 @@ the module chain to the pinned symmetry implementation. Isabelle compares all
 least-representative specification. This exhaustive finite certificate uses
 Isabelle's `eval` mechanism, as do existing finite word certificates in this
 proof. The bounded AST interpreter and Isabelle finite-evaluation mechanism are
-part of this result's trusted boundary. The `Occurrence::normalized` and
-`Occurrence::transform` methods themselves, GC epochs, and scheduler or Life
-transport are not established by this table theorem.
+part of this result's trusted boundary. The table theorem alone does not
+establish occurrence methods, GC epochs, scheduler, or Life transport.
 
 The source-linked occurrence constructor is lowered separately from its Rust
 boolean guard, word conversion, shift, bitwise OR, and `Option` construction.
 Its checked contract covers all 32-bit orbit values and valid frame indices,
-including rejection of the reserved orbit sentinel. It does not yet establish
-the `normalized` or `transform` methods.
+including rejection of the reserved orbit sentinel. Separate source-derived
+method theorems prove valid-mask normalization and ordered action composition,
+and rejection of malformed masks, for values reachable from that constructor.
+They do not certify arena epochs, scheduler liveness, or Life seam transport.
 
 The imported occurrence accessors model the `orbit` checked conversion and
 `frame` array lookup. Their HOL `None` denotes an invariant failure or index
 failure in the Rust method, which panics rather than returning an `Option`.
 The frame theorem proves its index is in range for every raw word; the orbit
-accessor theorem assumes its checked conversion succeeds. A constructor-to-
-accessor round trip and the `normalized` and `transform` methods remain open.
+accessor theorem assumes its checked conversion succeeds. The source-linked
+constructor-to-accessor round trip discharges that bound for every non-sentinel
+orbit and valid frame.
