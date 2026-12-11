@@ -2,6 +2,9 @@
 use std::arch::aarch64::*;
 
 #[cfg(target_arch = "aarch64")]
+use crate::simd_arithmetic::mullo_u64;
+
+#[cfg(target_arch = "aarch64")]
 use super::KernelAccounting;
 #[cfg(target_arch = "aarch64")]
 use super::contracts::{
@@ -134,17 +137,6 @@ unsafe fn fingerprint_kernel(batch: &FingerprintBatch) -> [u64; SIMD_BATCH_LANES
     }
     output[batch.active_lanes..].fill(0);
     output
-}
-
-#[cfg(target_arch = "aarch64")]
-#[target_feature(enable = "neon")]
-fn mullo_u64(left: uint64x2_t, right: uint64x2_t) -> uint64x2_t {
-    let left_low = vmovn_u64(left);
-    let right_low = vmovn_u64(right);
-    let low = vmull_u32(left_low, right_low);
-    let cross_left = vmull_u32(vshrn_n_u64::<32>(left), right_low);
-    let cross_right = vmull_u32(left_low, vshrn_n_u64::<32>(right));
-    vaddq_u64(low, vshlq_n_u64::<32>(vaddq_u64(cross_left, cross_right)))
 }
 
 #[cfg(target_arch = "aarch64")]

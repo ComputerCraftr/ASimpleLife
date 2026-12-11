@@ -2,6 +2,9 @@
 use std::arch::x86_64::*;
 
 #[cfg(target_arch = "x86_64")]
+use crate::simd_arithmetic::mullo_u64;
+
+#[cfg(target_arch = "x86_64")]
 use super::CoefficientKernelAccounting;
 
 #[cfg(target_arch = "x86_64")]
@@ -81,16 +84,4 @@ unsafe fn scale_kernel(
         native_avx2_lanes: output.len(),
         ..CoefficientKernelAccounting::default()
     }
-}
-
-#[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "avx2")]
-fn mullo_u64(left: __m256i, right: __m256i) -> __m256i {
-    let low = _mm256_mul_epu32(left, right);
-    let cross_left = _mm256_mul_epu32(_mm256_srli_epi64::<32>(left), right);
-    let cross_right = _mm256_mul_epu32(left, _mm256_srli_epi64::<32>(right));
-    _mm256_add_epi64(
-        low,
-        _mm256_slli_epi64::<32>(_mm256_add_epi64(cross_left, cross_right)),
-    )
 }

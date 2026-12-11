@@ -2,6 +2,9 @@
 use std::arch::x86_64::*;
 
 #[cfg(target_arch = "x86_64")]
+use crate::simd_arithmetic::mullo_u64 as mullo_epi64;
+
+#[cfg(target_arch = "x86_64")]
 use crate::simd_layout::SIMD_BATCH_LANES;
 
 #[cfg(target_arch = "x86_64")]
@@ -135,18 +138,6 @@ unsafe fn fingerprint_kernel(batch: &FingerprintBatch) -> [u64; SIMD_BATCH_LANES
     }
     output[batch.active_lanes..].fill(0);
     output
-}
-
-#[cfg(target_arch = "x86_64")]
-#[target_feature(enable = "avx2")]
-fn mullo_epi64(left: __m256i, right: __m256i) -> __m256i {
-    let low = _mm256_mul_epu32(left, right);
-    let cross_left = _mm256_mul_epu32(_mm256_srli_epi64::<32>(left), right);
-    let cross_right = _mm256_mul_epu32(left, _mm256_srli_epi64::<32>(right));
-    _mm256_add_epi64(
-        low,
-        _mm256_slli_epi64::<32>(_mm256_add_epi64(cross_left, cross_right)),
-    )
 }
 
 #[cfg(target_arch = "x86_64")]
