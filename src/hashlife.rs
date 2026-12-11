@@ -243,6 +243,7 @@ struct CanonicalShapeMeta {
     key: CanonicalStructKey,
     prefix: SemanticPrefix,
     stabilizer: u8,
+    h2_empty: bool,
 }
 
 #[derive(Clone, Copy, Debug)]

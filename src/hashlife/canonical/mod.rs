@@ -1,5 +1,6 @@
 use super::*;
 
+mod h2_guard;
 mod identity;
 pub(super) mod orientations;
 mod parents;

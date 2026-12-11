@@ -106,10 +106,12 @@ impl HashLifeEngine {
             return CanonicalShapeId::DEAD;
         };
         let prefix = self.canonical_key_prefix(structural);
+        let h2_empty = self.h2_shape_fact(structural, prefix);
         self.canonical_caches.shapes.push(CanonicalShapeMeta {
             key: structural,
             prefix,
             stabilizer: if structural.level == 0 { u8::MAX } else { 1 },
+            h2_empty,
         });
         if self
             .canonical_caches
@@ -147,14 +149,14 @@ impl HashLifeEngine {
             (CanonicalShapeId::DEAD, CanonicalShapeId::LIVE)
         );
         for index in 0..self.node_columns.len() {
-            if budget < 32 {
+            if budget < 48 {
                 self.record_gc_engine_slice(GC_SLICE_UNITS, budget);
                 self.stats.gc.record_slice_elapsed(started);
                 std::thread::yield_now();
                 budget = GC_SLICE_UNITS;
                 started = std::time::Instant::now();
             }
-            budget -= 32;
+            budget -= 48;
             let node =
                 NodeId::try_from(index).or_invariant("HashLife node arena exceeded u32 capacity");
             let level = self.node_columns.level(node);
@@ -222,10 +224,12 @@ impl HashLifeEngine {
             "prevalidated shape metadata capacity changed during rebuilding"
         );
         let prefix = self.canonical_key_prefix(key);
+        let h2_empty = self.h2_shape_fact(key, prefix);
         self.canonical_caches.shapes.push(CanonicalShapeMeta {
             key,
             prefix,
             stabilizer: if key.level == 0 { u8::MAX } else { 1 },
+            h2_empty,
         });
         candidate
     }
