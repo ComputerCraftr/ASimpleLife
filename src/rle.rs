@@ -320,15 +320,18 @@ impl<'a> Stream<'a> {
     }
 
     fn token(&mut self, count: i128, symbol: u8) -> Result<(), String> {
-        let mut number = u64::try_from(count).map_err(|_| "RLE count out of range")?;
+        if !(1..=i128::from(i64::MAX)).contains(&count) {
+            return Err("RLE count out of range".into());
+        }
+        let mut number = count;
         let mut buf = [0_u8; 22];
         let mut start = buf.len() - 1;
         buf[start] = symbol;
         if number != 1 {
             while number != 0 {
                 start -= 1;
-                buf[start] =
-                    b"0123456789"[usize::try_from(number % 10).map_err(|_| "RLE digit")?];
+                let digit = u8::try_from(number % 10).map_err(|_| "RLE digit out of range")?;
+                buf[start] = b'0' + digit;
                 number /= 10;
             }
         }

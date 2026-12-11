@@ -25,11 +25,12 @@ impl HashLifeSession {
                     engine: &self.engine,
                     origin: (self.current_origin_x, self.current_origin_y),
                 };
-                let mut row = min_y - self.current_origin_y;
-                let last_row = max_y - self.current_origin_y;
-                while row <= last_row {
-                    row = rows.write_row(root, (0, 0), size, row, &mut stream)?;
-                }
+                rows.write_rows(
+                    (root, 0, 0, size),
+                    min_y - self.current_origin_y,
+                    max_y - self.current_origin_y,
+                    &mut stream,
+                )?;
             }
         }
         stream.finish()?;
@@ -62,7 +63,7 @@ impl HashLifeSession {
                     engine: &self.engine,
                     origin: (self.current_origin_x, self.current_origin_y),
                 };
-                rows.collect_sparse_cells(root, (0, 0), size, &mut cells);
+                rows.collect_sparse_cells((root, 0, 0, size), &mut cells);
                 cells.sort_unstable_by_key(|&(x, y)| (y, x));
                 cells
                     .into_iter()
@@ -78,84 +79,98 @@ impl HashLifeSession {
     }
 }
 
+type Region = (NodeId, Coord, Coord, Coord);
+
+// A depth-first walk can keep three unvisited siblings at each level.
+const FRONTIER_CAPACITY: usize = 1 + 3 * MAX_COORD_ROOT_LEVEL as usize;
+
 struct RleRows<'a> {
     engine: &'a HashLifeEngine,
     origin: (Coord, Coord),
 }
 
 impl RleRows<'_> {
-    fn collect_sparse_cells(
-        &self,
-        node: NodeId,
-        (x, y): (Coord, Coord),
-        size: Coord,
-        cells: &mut Vec<(Coord, Coord)>,
-    ) {
-        if self.engine.node_columns.population(node) == 0 {
-            return;
-        }
-        if size == 1 {
-            cells.push((x, y));
-            return;
-        }
+    fn quadrants(&self, (node, x, y, size): Region) -> [Region; 4] {
         let half = size / 2;
-        for (slot, child) in self
-            .engine
-            .node_columns
-            .quadrants(node)
-            .into_iter()
-            .enumerate()
-        {
-            let left = x + if slot % 2 == 0 { 0 } else { half };
-            let top = y + if slot < 2 { 0 } else { half };
-            self.collect_sparse_cells(child, (left, top), half, cells);
+        let [nw, ne, sw, se] = self.engine.node_columns.quadrants(node);
+        [
+            (nw, x, y, half),
+            (ne, x + half, y, half),
+            (sw, x, y + half, half),
+            (se, x + half, y + half, half),
+        ]
+    }
+
+    fn collect_sparse_cells(&self, root: Region, cells: &mut Vec<(Coord, Coord)>) {
+        let mut stack = [root; FRONTIER_CAPACITY];
+        let mut len = 1;
+        while len != 0 {
+            len -= 1;
+            let (node, x, y, size) = stack[len];
+            if self.engine.node_columns.population(node) == 0 {
+                continue;
+            }
+            if size == 1 {
+                cells.push((x, y));
+            } else {
+                for child in self.quadrants((node, x, y, size)).into_iter().rev() {
+                    stack[len] = child;
+                    len += 1;
+                }
+            }
         }
     }
 
-    /// Write the intersecting live runs. Return the start of the next region
-    /// that could contain a live row, or MAX if this subtree is exhausted.
-    fn write_row(
+    fn write_rows(
         &self,
-        node: NodeId,
-        (x, y): (Coord, Coord),
-        size: Coord,
-        row: Coord,
+        root: Region,
+        mut row: Coord,
+        last_row: Coord,
         stream: &mut crate::rle::Stream<'_>,
-    ) -> Result<Coord, String> {
-        let population = self.engine.node_columns.population(node);
-        if population == 0 || row >= y + size {
-            return Ok(Coord::MAX);
+    ) -> Result<(), String> {
+        let mut stack = [root; FRONTIER_CAPACITY];
+        while row <= last_row {
+            stack[0] = root;
+            let mut len = 1;
+            let mut next = Coord::MAX;
+            while len != 0 {
+                len -= 1;
+                let (node, x, y, size) = stack[len];
+                let population = self.engine.node_columns.population(node);
+                if population == 0 {
+                    continue;
+                }
+                let span = u128::from(size.unsigned_abs());
+                if population == span * span {
+                    let start = i128::from(self.origin.0) + i128::from(x);
+                    stream.live_span(start, start + i128::from(size), self.origin.1 + row)?;
+                    if row + 1 < y + size {
+                        next = next.min(row + 1);
+                    }
+                    continue;
+                }
+                let [nw, ne, sw, se] = self.quadrants((node, x, y, size));
+                let middle = sw.2;
+                let children = if row < middle {
+                    // Track the first unvisited live vertical band so the outer
+                    // walk jumps over empty rows.
+                    if next > middle
+                        && (self.engine.node_columns.population(sw.0) != 0
+                            || self.engine.node_columns.population(se.0) != 0)
+                    {
+                        next = middle;
+                    }
+                    [ne, nw]
+                } else {
+                    [se, sw]
+                };
+                // The west child is on top so spans are emitted in order.
+                stack[len..len + 2].copy_from_slice(&children);
+                len += 2;
+            }
+            row = next;
         }
-        if row < y {
-            return Ok(y);
-        }
-        let span = u128::from(size.unsigned_abs());
-        if population == span * span {
-            let start = i128::from(self.origin.0) + i128::from(x);
-            stream.live_span(start, start + i128::from(size), self.origin.1 + row)?;
-            return Ok(if row + 1 < y + size {
-                row + 1
-            } else {
-                Coord::MAX
-            });
-        }
-        let half = size / 2;
-        let middle = y + half;
-        let children = self.engine.node_columns.quadrants(node);
-        let bottom = row >= middle;
-        let first = 2 * usize::from(bottom);
-        let top = if bottom { middle } else { y };
-        let west = self.write_row(children[first], (x, top), half, row, stream)?;
-        let east = self.write_row(children[first + 1], (x + half, top), half, row, stream)?;
-        let next = west.min(east);
-        if !bottom
-            && next > middle
-            && (self.engine.node_columns.population(children[2]) != 0
-                || self.engine.node_columns.population(children[3]) != 0)
-        {
-            return Ok(middle);
-        }
-        Ok(next)
+        Ok(())
     }
 }
 
