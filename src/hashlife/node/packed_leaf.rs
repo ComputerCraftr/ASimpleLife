@@ -13,6 +13,22 @@ impl HashLifeEngine {
         (morton & 0xc3c3) | ((morton & 0x0c0c) << 2) | ((morton & 0x3030) >> 2)
     }
 
+    pub(in crate::hashlife) fn packed_level_three_word(&self, node: NodeId) -> u64 {
+        #[cfg(test)]
+        PACKED_ACQUISITIONS.with(|count| count.set(count.get() + 1));
+        let prefix = self.canonical_prefix(self.node_columns.identity_ref(node));
+        debug_assert!(prefix.complete && prefix.bit_len == 64);
+        let morton = prefix.words[0].reverse_bits();
+        // Move address bits [x0,y0,x1,y1,x2,y2] to [x0,x1,x2,y0,y1,y2].
+        let swap = |word: u64, shift: u32, mask: u64| {
+            let moved = (word ^ (word >> shift)) & mask;
+            word ^ moved ^ (moved << shift)
+        };
+        let columns = swap(morton, 2, 0x0c0c_0c0c_0c0c_0c0c);
+        let columns = swap(columns, 8, 0x0000_ff00_0000_ff00);
+        swap(columns, 4, 0x00f0_00f0_00f0_00f0)
+    }
+
     pub(super) fn intern_level_one_mask(&mut self, bits: u8) -> NodeId {
         debug_assert!(bits < 16);
         let leaves = [self.dead_leaf, self.live_leaf];
@@ -90,6 +106,18 @@ mod tests {
         }
         REJECT_COORDINATE_UNPACKING.with(|reject| reject.set(false));
         assert_eq!(engine.take_allocation_failure(), None);
+    }
+
+    #[test]
+    fn packed_level_three_inlet_matches_physical_word_order() {
+        let mut engine = HashLifeEngine::default();
+        let tile_node = crate::hashlife::scheduler::packed_parent::tile_node;
+        let basis = (0..64).map(|bit| 1_u64 << bit);
+        let dense = (0..512_u64).map(|value| value.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+        for word in basis.chain(dense) {
+            let node = tile_node(&mut engine, word, 8);
+            assert_eq!(engine.packed_level_three_word(node), word);
+        }
     }
 
     #[test]

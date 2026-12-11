@@ -224,11 +224,15 @@ impl HashLifeEngine {
             "marked seam opened a packed source"
         );
         self.node_columns.quadrants(node).map(|child| {
-            packed_parent_tile(
+            #[cfg(feature = "packed-leaf")]
+            let word = self.packed_level_three_word(child);
+            #[cfg(not(feature = "packed-leaf"))]
+            let word = packed_parent_tile(
                 self.node_columns
                     .quadrants(child)
                     .map(|grandchild| self.level2_to_4x4_mask(grandchild)),
-            )
+            );
+            word
         })
     }
 
