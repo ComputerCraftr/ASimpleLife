@@ -47,6 +47,22 @@ impl OrbitStore for EngineStore<'_> {
         ))
     }
 
+    fn compare_complete(&self, left: Occurrence, right: Occurrence) -> Option<std::cmp::Ordering> {
+        let left = from_occurrence(left);
+        let right = from_occurrence(right);
+        let left_meta = self.engine.canonical_caches.shapes.get(left.index())?;
+        let right_meta = self.engine.canonical_caches.shapes.get(right.index())?;
+        if left_meta.key.level != right_meta.key.level || left_meta.key.level > 2 {
+            return None;
+        }
+        let a = self.engine.canonical_prefix(left);
+        let b = self.engine.canonical_prefix(right);
+        if !a.complete || !b.complete {
+            return None;
+        }
+        Some(a.words.cmp(&b.words))
+    }
+
     fn intern_step(
         &mut self,
         children: Children,

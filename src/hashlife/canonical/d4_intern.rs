@@ -28,6 +28,10 @@ pub(super) trait OrbitStore {
     // reject stale/out-of-range occurrences or inconsistent levels.
     fn expand(&self, occurrence: Occurrence) -> Option<Expanded<Occurrence>>;
     fn transform(&self, occurrence: Occurrence, action: Symmetry) -> Option<Occurrence>;
+    // Return an exact complete Morton ordering when available in bounded work.
+    fn compare_complete(&self, _left: Occurrence, _right: Occurrence) -> Option<Ordering> {
+        None
+    }
 
     // Implementations retain resumable probe state in `probe` and consume at
     // most `budget` units, including collisions and table growth/rehash work.
@@ -107,6 +111,19 @@ impl<P> ParentCursor<P> {
                 self.child += 1;
                 *budget -= 1;
             } else {
+                if self.compare.is_none() && *budget >= 64 {
+                    // Charge both packed-prefix transforms in this slice.
+                    *budget -= 64;
+                    if let Some(order) = store.compare_complete(left, right) {
+                        if order == Ordering::Less {
+                            self.best = self.candidate;
+                        }
+                        self.child = 4;
+                        self.candidate += 1;
+                        self.child = 0;
+                        continue;
+                    }
+                }
                 let compare = self
                     .compare
                     .get_or_insert_with(|| MortonCompare::new(left, right));

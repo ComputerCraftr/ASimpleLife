@@ -66,7 +66,7 @@ impl HashLifeEngine {
     }
 
     #[cfg(feature = "authoritative-d4")]
-    fn canonical_prefix(&self, mut shape: CanonicalNodeRef) -> SemanticPrefix {
+    pub(super) fn canonical_prefix(&self, mut shape: CanonicalNodeRef) -> SemanticPrefix {
         loop {
             let meta = self.canonical_caches.shapes[shape.index()];
             let frame = shape.frame();
