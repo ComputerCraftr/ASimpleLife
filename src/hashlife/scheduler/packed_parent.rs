@@ -16,7 +16,7 @@ mod separator_candidate;
 #[cfg(test)]
 mod separator_dispatch_tests;
 #[cfg(any(test, feature = "experimental-future"))]
-mod through_glider;
+pub(in crate::hashlife) mod through_glider;
 #[cfg(test)]
 mod validation;
 
@@ -241,6 +241,89 @@ impl HashLifeEngine {
     }
 
     #[cfg(any(test, feature = "experimental-future"))]
+    fn packed_level_five_words(&self, node: NodeId) -> [u64; 16] {
+        let mut words = [0_u64; 16];
+        for (quadrant, child) in self.node_columns.quadrants(node).into_iter().enumerate() {
+            for (local, word) in self.packed_parent_words(child).into_iter().enumerate() {
+                let x = (quadrant % 2) * 2 + local % 2;
+                let y = (quadrant / 2) * 2 + local / 2;
+                words[y * 4 + x] = word;
+            }
+        }
+        words
+    }
+
+    /// Explicit bounded observation demand, acquired from this engine's
+    /// exact source before opening any successor dependency or factor graph.
+    #[cfg(any(test, feature = "experimental-future"))]
+    pub(in crate::hashlife) fn try_through_first_hit(
+        &mut self,
+        node: NodeId,
+        demand: through_glider::Demand,
+    ) -> Option<through_glider::FirstHit> {
+        let options = &self.future_state.experimental.constraint_separator;
+        if !options.enabled
+            || !options.through_sector
+            || options.read_limit < deep_constraint::VALUE_READ_BOUND
+            || self.node_columns.level(node) != 5
+        {
+            return None;
+        }
+        if self.poll_advance_cancellation() {
+            return None;
+        }
+        let epoch = self.arena_epoch;
+        let result = through_glider::first_hit(self.packed_level_five_words(node), demand)?;
+        if self.arena_epoch != epoch || self.poll_advance_cancellation() {
+            return None;
+        }
+        Some(result)
+    }
+
+    #[cfg(any(test, feature = "experimental-future"))]
+    pub(in crate::hashlife) fn try_through_eight_parent(&mut self, node: NodeId) -> Option<NodeId> {
+        let options = &self.future_state.experimental.constraint_separator;
+        if !options.enabled
+            || !options.through_sector
+            || options.read_limit < deep_constraint::VALUE_READ_BOUND
+            || self.node_columns.level(node) != 5
+        {
+            return None;
+        }
+        if self.poll_advance_cancellation() {
+            return Some(self.dead_leaf);
+        }
+        let epoch = self.arena_epoch;
+        let (crop, _) = through_glider::solve(self.packed_level_five_words(node), 8)?;
+        if self.arena_epoch != epoch || self.poll_advance_cancellation() {
+            return Some(self.dead_leaf);
+        }
+        let mut children = [self.dead_leaf; 4];
+        for (out, bits) in children.iter_mut().zip(crop) {
+            *out = tile_node(self, bits, 8);
+            if self.allocation_failed() {
+                return Some(self.dead_leaf);
+            }
+        }
+        let result = self.join(children[0], children[1], children[2], children[3]);
+        if self.allocation_failed() || self.poll_advance_cancellation() {
+            return Some(self.dead_leaf);
+        }
+        #[cfg(test)]
+        if let Some(target) = crate::hashlife::future::POISON_DEEP_KEY.with(|slot| slot.get())
+            && self.canonical_jump_probe((node, 3)).key == target
+        {
+            crate::hashlife::future::DEEP_TARGET_SOLVED.with(|slot| slot.set(true));
+            crate::hashlife::future::DEEP_TARGET_THROUGH.with(|slot| slot.set(true));
+        }
+        self.stats
+            .scheduler
+            .constraint_separator
+            .through_sector_hits += 1;
+        Some(result)
+    }
+
+    #[cfg(any(test, feature = "experimental-future"))]
     pub(in crate::hashlife) fn try_deep_constraint_parent(
         &mut self,
         node: NodeId,
@@ -259,14 +342,7 @@ impl HashLifeEngine {
             self.stats.scheduler.constraint_separator.refusals += 1;
             return None;
         }
-        let mut words = [0_u64; 16];
-        for (quadrant, child) in self.node_columns.quadrants(node).into_iter().enumerate() {
-            for (local, word) in self.packed_parent_words(child).into_iter().enumerate() {
-                let x = (quadrant % 2) * 2 + local % 2;
-                let y = (quadrant / 2) * 2 + local / 2;
-                words[y * 4 + x] = word;
-            }
-        }
+        let words = self.packed_level_five_words(node);
         let epoch = self.arena_epoch;
         let binding = deep_constraint::SourceBinding {
             owner: node,
@@ -287,7 +363,7 @@ impl HashLifeEngine {
             .through_sector
             && binding.level == 5;
         let selected = if through {
-            through_glider::solve(words).map(|(crop, _)| {
+            through_glider::solve(words, 4).map(|(crop, _)| {
                 (
                     crop,
                     deep_constraint::Receipt {

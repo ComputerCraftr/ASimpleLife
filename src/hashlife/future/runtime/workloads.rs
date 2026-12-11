@@ -7,6 +7,7 @@ use std::hash::{BuildHasher, Hasher};
 
 mod d4_joint;
 mod oracle;
+mod through_first_hit;
 
 fn pristine_engine(engine: &HashLifeEngine) -> bool {
     let caches = &engine.result_caches;
@@ -289,6 +290,23 @@ fn measure_case(
             *repetitions,
             checkpoint,
         ),
+        WorkloadV1::ThroughFirstHit {
+            words,
+            frames,
+            covector,
+            modulus,
+            prior,
+            physical_seam,
+        } => {
+            let demand = crate::hashlife::scheduler::packed_parent::through_glider::Demand {
+                frames: *frames,
+                covector: *covector,
+                modulus: *modulus,
+                prior: *prior,
+                physical_seam: *physical_seam,
+            };
+            through_first_hit::measure(request, *words, demand, checkpoint)
+        }
         WorkloadV1::H2EmptyQuadrants {
             tiles,
             quadrants,

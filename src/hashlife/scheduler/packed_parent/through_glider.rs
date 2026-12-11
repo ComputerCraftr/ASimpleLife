@@ -1,19 +1,111 @@
-//! Exact four-channel, four-tick source sector in the centered crop.
+//! Exact four-channel, four- or eight-tick source sector in the centered crop.
 //!
 //! This authenticates all 1024 source cells. It is not a general glider
 //! recognizer or an open-port/first-hit proof.
 
-const PORTS: [(usize, usize); 4] = [(8, 8), (19, 8), (19, 19), (8, 19)];
-const GLIDER: [(usize, usize); 5] = [(1, 0), (2, 1), (0, 2), (1, 2), (2, 2)];
+pub(in crate::hashlife) const PORTS: [(usize, usize); 4] = [(8, 8), (19, 8), (19, 19), (8, 19)];
+pub(in crate::hashlife) const GLIDER: [(usize, usize); 5] =
+    [(1, 0), (2, 1), (0, 2), (1, 2), (2, 2)];
+
+/// Explicit two-interval difference observation. Frames relabel the four
+/// chart coordinates; they do not rotate the physical Life source.
+#[derive(Clone, Copy, Debug)]
+pub(in crate::hashlife) struct Demand {
+    pub(in crate::hashlife) frames: [[u8; 4]; 2],
+    pub(in crate::hashlife) covector: [i16; 4],
+    pub(in crate::hashlife) modulus: u16,
+    pub(in crate::hashlife) prior: u16,
+    pub(in crate::hashlife) physical_seam: [u8; 4],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::hashlife) struct FirstHit {
+    pub(in crate::hashlife) source_mask: u8,
+    pub(in crate::hashlife) values: [u16; 2],
+    pub(in crate::hashlife) no_hit_masks: [u16; 2],
+    pub(in crate::hashlife) first_hit: Option<u8>,
+}
+
+fn chart_is_dihedral(frame: [u8; 4]) -> bool {
+    (0..4_u8).any(|rotation| {
+        (0..4).all(|i| frame[i] == (u8::try_from(i).unwrap_or(u8::MAX) + rotation) % 4)
+            || (0..4).all(|i| frame[i] == (rotation + 4 - u8::try_from(i).unwrap_or(u8::MAX)) % 4)
+    })
+}
+
+fn trace(mask: u8, demand: Demand) -> [u16; 2] {
+    let mut labels = std::array::from_fn::<_, 4, _>(|i| u16::from((mask >> i) & 1));
+    let mut prior = i32::from(demand.prior);
+    std::array::from_fn(|interval| {
+        labels = std::array::from_fn(|i| labels[usize::from(demand.frames[interval][i])]);
+        let observation: i32 = labels
+            .iter()
+            .zip(demand.covector)
+            .map(|(&value, weight)| i32::from(value) * i32::from(weight))
+            .sum();
+        prior = (prior + observation).rem_euclid(i32::from(demand.modulus));
+        u16::try_from(prior).unwrap_or(0)
+    })
+}
+
+/// Authenticate the exact source and bounded two-interval observation before
+/// any successor construction. Unsupported physical seams and marked
+/// observers outside the difference-covector sector refuse.
+pub(in crate::hashlife) fn authenticate_demand(words: [u64; 16], demand: Demand) -> Option<u8> {
+    if demand.physical_seam != [0, 1, 2, 3]
+        || demand.modulus < 2
+        || demand.modulus > 256
+        || !demand.modulus.is_power_of_two()
+        || demand.prior == 0
+        || demand.prior >= demand.modulus
+        || demand
+            .frames
+            .into_iter()
+            .any(|frame| !chart_is_dihedral(frame))
+        || demand
+            .covector
+            .iter()
+            .map(|&v| i32::from(v))
+            .sum::<i32>()
+            .rem_euclid(i32::from(demand.modulus))
+            != 0
+    {
+        return None;
+    }
+    authenticate(words)
+}
+
+pub(super) fn first_hit(words: [u64; 16], demand: Demand) -> Option<FirstHit> {
+    let source_mask = authenticate_demand(words, demand)?;
+    let values = trace(source_mask, demand);
+    let mut no_hit_masks = [0_u16; 2];
+    for mask in 0_u8..16 {
+        let candidate = trace(mask, demand);
+        if candidate[0] == 0 {
+            no_hit_masks[0] |= 1_u16 << mask;
+            if candidate[1] == 0 {
+                no_hit_masks[1] |= 1_u16 << mask;
+            }
+        }
+    }
+    Some(FirstHit {
+        source_mask,
+        values,
+        no_hit_masks,
+        first_hit: values
+            .iter()
+            .position(|&v| v != 0)
+            .and_then(|v| u8::try_from(v).ok()),
+    })
+}
 
 fn put<const N: usize>(tiles: &mut [u64; N], side: usize, x: usize, y: usize) {
     tiles[(y / 8) * side + x / 8] |= 1_u64 << ((y % 8) * 8 + x % 8);
 }
 
 /// Accept exactly the 16 source masks, including the complete dead halo.
-pub(super) fn solve(words: [u64; 16]) -> Option<([u64; 4], u8)> {
+fn authenticate(words: [u64; 16]) -> Option<u8> {
     let mut expected = [0_u64; 16];
-    let mut crop = [0_u64; 4];
     let mut mask = 0_u8;
     for (i, (px, py)) in PORTS.into_iter().enumerate() {
         let marker_x = px + 1;
@@ -24,14 +116,33 @@ pub(super) fn solve(words: [u64; 16]) -> Option<([u64; 4], u8)> {
         mask |= 1 << i;
         for (x, y) in GLIDER {
             put(&mut expected, 4, px + x, py + y);
-            put(&mut crop, 2, px + x + 1 - 8, py + y + 1 - 8);
         }
     }
-    (words == expected).then_some((crop, mask))
+    (words == expected).then_some(mask)
+}
+
+pub(super) fn solve(words: [u64; 16], ticks: u8) -> Option<([u64; 4], u8)> {
+    let shift = match ticks {
+        4 => 1,
+        8 => 2,
+        _ => return None,
+    };
+    let mask = authenticate(words)?;
+    let mut crop = [0_u64; 4];
+    for (i, (px, py)) in PORTS.into_iter().enumerate() {
+        if mask & (1 << i) == 0 {
+            continue;
+        }
+        for (x, y) in GLIDER {
+            put(&mut crop, 2, px + x + shift - 8, py + y + shift - 8);
+        }
+    }
+    Some((crop, mask))
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::{HashLifeEngine, NodeId, tile_node};
     use super::*;
     use crate::RequiredExt;
     use crate::bitgrid::BitGrid;
@@ -53,38 +164,41 @@ mod tests {
                     ));
                 }
             }
-            let (crop, actual_mask) = solve(words).or_invariant("authenticated sector");
-            assert_eq!(actual_mask, mask);
-            let mut grid = BitGrid::from_cells(&cells);
-            for _ in 0..4 {
-                grid = crate::life::step_grid(&grid);
-            }
-            assert_eq!(
-                grid.population(),
-                usize::try_from(mask.count_ones()).or_invariant("mask") * GLIDER.len()
-            );
-            for y in 0..32 {
-                for x in 0..32 {
-                    let in_crop = (8..24).contains(&x) && (8..24).contains(&y);
-                    let expected = if in_crop {
-                        let xx = x - 8;
-                        let yy = y - 8;
-                        crop[(yy / 8) * 2 + xx / 8] & (1_u64 << ((yy % 8) * 8 + xx % 8)) != 0
-                    } else {
-                        false
-                    };
-                    assert_eq!(
-                        grid.get(
-                            i64::try_from(x).or_invariant("x"),
-                            i64::try_from(y).or_invariant("y")
-                        ),
-                        expected
-                    );
+            for ticks in [4, 8] {
+                let (crop, actual_mask) = solve(words, ticks).or_invariant("authenticated sector");
+                assert_eq!(actual_mask, mask);
+                let mut grid = BitGrid::from_cells(&cells);
+                for _ in 0..ticks {
+                    grid = crate::life::step_grid(&grid);
+                }
+                assert_eq!(
+                    grid.population(),
+                    usize::try_from(mask.count_ones()).or_invariant("mask") * GLIDER.len()
+                );
+                for y in 0..32 {
+                    for x in 0..32 {
+                        let in_crop = (8..24).contains(&x) && (8..24).contains(&y);
+                        let expected = if in_crop {
+                            let xx = x - 8;
+                            let yy = y - 8;
+                            crop[(yy / 8) * 2 + xx / 8] & (1_u64 << ((yy % 8) * 8 + xx % 8)) != 0
+                        } else {
+                            false
+                        };
+                        assert_eq!(
+                            grid.get(
+                                i64::try_from(x).or_invariant("x"),
+                                i64::try_from(y).or_invariant("y")
+                            ),
+                            expected
+                        );
+                    }
                 }
             }
             let mut bad = words;
             put(&mut bad, 4, 7, 7);
-            assert!(solve(bad).is_none());
+            assert!(solve(bad, 4).is_none());
+            assert!(solve(bad, 8).is_none());
         }
     }
 
@@ -97,12 +211,218 @@ mod tests {
             for &(x, y) in shape {
                 put(&mut words, 4, 12 + x, 12 + y);
             }
-            assert!(solve(words).is_none());
+            assert!(solve(words, 4).is_none());
         }
         let mut rotated = [0_u64; 16];
         for (x, y) in GLIDER {
             put(&mut rotated, 4, 8 + 2 - y, 8 + x);
         }
-        assert!(solve(rotated).is_none());
+        assert!(solve(rotated, 4).is_none());
+    }
+
+    #[test]
+    fn ordered_demand_restricts_no_hit_and_rejects_unbound_marks() {
+        let mut source = [0_u64; 16];
+        for (x, y) in GLIDER {
+            put(&mut source, 4, 8 + x, 8 + y);
+        }
+        let demand = Demand {
+            frames: [[3, 0, 1, 2], [1, 0, 3, 2]],
+            covector: [1, -1, 0, 0],
+            modulus: 2,
+            prior: 1,
+            physical_seam: [0, 1, 2, 3],
+        };
+        let forward = first_hit(source, demand).or_invariant("source-bound forward demand");
+        let mut reversed = demand;
+        reversed.frames.swap(0, 1);
+        let reverse = first_hit(source, reversed).or_invariant("source-bound reverse demand");
+        assert_eq!(
+            (forward.source_mask, forward.values, forward.first_hit),
+            (1, [0, 1], Some(1))
+        );
+        assert_eq!((reverse.values, reverse.first_hit), ([0, 0], None));
+        assert_ne!(forward.no_hit_masks[1], reverse.no_hit_masks[1]);
+        let mut wrong = demand;
+        wrong.physical_seam.swap(0, 1);
+        assert!(first_hit(source, wrong).is_none());
+        wrong = demand;
+        wrong.covector = [1, 0, 0, 0];
+        assert!(first_hit(source, wrong).is_none());
+        wrong = demand;
+        wrong.prior = 0;
+        assert!(first_hit(source, wrong).is_none());
+        wrong = demand;
+        wrong.frames[0] = [0, 1, 3, 2];
+        assert!(first_hit(source, wrong).is_none());
+        let mut bad = source;
+        put(&mut bad, 4, 7, 7);
+        assert!(first_hit(bad, demand).is_none());
+    }
+
+    #[test]
+    fn all_chart_pairs_match_independent_ordered_no_hit_reference() {
+        let charts: [[u8; 4]; 8] = std::array::from_fn(|i| {
+            std::array::from_fn(|j| {
+                let value = if i < 4 { (j + i) % 4 } else { (i + 4 - j) % 4 };
+                u8::try_from(value).or_invariant("chart")
+            })
+        });
+        let reference = |mask: u8, frames: [[u8; 4]; 2]| {
+            let mut values = [0_u16; 2];
+            let mut labels: [i32; 4] = std::array::from_fn(|i| i32::from((mask >> i) & 1));
+            let mut prior = 1_i32;
+            for step in 0..2 {
+                let old = labels;
+                for i in 0..4 {
+                    labels[i] = old[usize::from(frames[step][i])];
+                }
+                prior = (prior + labels[0] - labels[1]).rem_euclid(4);
+                values[step] = u16::try_from(prior).or_invariant("residue");
+            }
+            values
+        };
+        for left in charts {
+            for right in charts {
+                let frames = [left, right];
+                let demand = Demand {
+                    frames,
+                    covector: [1, -1, 0, 0],
+                    modulus: 4,
+                    prior: 1,
+                    physical_seam: [0, 1, 2, 3],
+                };
+                let mut expected_no_hit = [0_u16; 2];
+                for candidate in 0_u8..16 {
+                    let values = reference(candidate, frames);
+                    if values[0] == 0 {
+                        expected_no_hit[0] |= 1 << candidate;
+                        if values[1] == 0 {
+                            expected_no_hit[1] |= 1 << candidate;
+                        }
+                    }
+                }
+                for mask in 0_u8..16 {
+                    let mut words = [0_u64; 16];
+                    for (i, (px, py)) in PORTS.into_iter().enumerate() {
+                        if mask & (1 << i) != 0 {
+                            for (x, y) in GLIDER {
+                                put(&mut words, 4, px + x, py + y);
+                            }
+                        }
+                    }
+                    let hit = first_hit(words, demand).or_invariant("admitted source");
+                    let expected = reference(mask, frames);
+                    assert_eq!(hit.values, expected);
+                    assert_eq!(hit.no_hit_masks, expected_no_hit);
+                    assert_eq!(
+                        hit.first_hit,
+                        expected
+                            .iter()
+                            .position(|&v| v != 0)
+                            .and_then(|i| u8::try_from(i).ok())
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn eight_tick_source_action_precedes_future_and_matches_scalar() {
+        use super::super::deep_constraint::POISON_DEEP_OPEN;
+        use crate::hashlife::future::{DEEP_TARGET_SOLVED, DEEP_TARGET_THROUGH, POISON_DEEP_KEY};
+        struct Reset;
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                POISON_DEEP_KEY.with(|slot| slot.set(None));
+                POISON_DEEP_OPEN.with(|slot| slot.set(false));
+            }
+        }
+        let mut words = [0_u64; 16];
+        let mut cells = Vec::new();
+        for (px, py) in PORTS {
+            for (x, y) in GLIDER {
+                put(&mut words, 4, px + x, py + y);
+                cells.push((
+                    i64::try_from(px + x).or_invariant("x"),
+                    i64::try_from(py + y).or_invariant("y"),
+                ));
+            }
+        }
+        let mut expected = BitGrid::from_cells(&cells);
+        for _ in 0..8 {
+            expected = crate::life::step_grid(&expected);
+        }
+        let mut engine = HashLifeEngine {
+            symmetry_gate_override: Some((0, 0)),
+            ..HashLifeEngine::default()
+        };
+        engine.future_state.experimental.h2_empty_guard = false;
+        engine
+            .future_state
+            .experimental
+            .constraint_separator
+            .enabled = true;
+        engine
+            .future_state
+            .experimental
+            .constraint_separator
+            .through_sector = true;
+        let tiles = words.map(|bits| tile_node(&mut engine, bits, 8));
+        let children: [NodeId; 4] = std::array::from_fn(|i| {
+            let x = (i % 2) * 2;
+            let y = (i / 2) * 2;
+            engine.join(
+                tiles[y * 4 + x],
+                tiles[y * 4 + x + 1],
+                tiles[(y + 1) * 4 + x],
+                tiles[(y + 1) * 4 + x + 1],
+            )
+        });
+        let root = engine.join(children[0], children[1], children[2], children[3]);
+        let key = engine.canonical_jump_probe((root, 3)).key;
+        let reset = Reset;
+        DEEP_TARGET_SOLVED.with(|slot| slot.set(false));
+        DEEP_TARGET_THROUGH.with(|slot| slot.set(false));
+        POISON_DEEP_KEY.with(|slot| slot.set(Some(key)));
+        POISON_DEEP_OPEN.with(|slot| slot.set(true));
+        let demand = Demand {
+            frames: [[3, 0, 1, 2], [1, 0, 3, 2]],
+            covector: [1, -1, 0, 0],
+            modulus: 2,
+            prior: 1,
+            physical_seam: [0, 1, 2, 3],
+        };
+        let hit = engine
+            .try_through_first_hit(root, demand)
+            .or_invariant("source-bound demand");
+        assert_eq!(
+            (hit.source_mask, hit.values, hit.first_hit),
+            (15, [1, 1], Some(0))
+        );
+        engine.advance_cancellation = Some([
+            std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
+            std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        ]);
+        assert!(engine.try_through_first_hit(root, demand).is_none());
+        assert_eq!(
+            engine.take_allocation_failure(),
+            Some(super::super::EngineAllocationFailure::Cancelled)
+        );
+        engine.advance_cancellation = None;
+        engine.begin_allocation_transaction(u128::MAX);
+        assert_eq!(engine.try_through_first_hit(root, demand), Some(hit));
+        let actual = engine.advance_pow2(root, 3);
+        drop(reset);
+        assert!(DEEP_TARGET_SOLVED.with(|slot| slot.get()));
+        assert!(DEEP_TARGET_THROUGH.with(|slot| slot.get()));
+        for y in 0..16 {
+            for x in 0..16 {
+                assert_eq!(
+                    engine.node_cell_alive(actual, 0, 0, x, y),
+                    expected.get(x + 8, y + 8)
+                );
+            }
+        }
     }
 }

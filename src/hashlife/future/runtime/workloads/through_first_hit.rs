@@ -1,0 +1,279 @@
+//! Explicit experimental two-interval observation on the guarded sector.
+use super::*;
+use crate::hashlife::scheduler::packed_parent::through_glider::{
+    self, Demand, FirstHit, GLIDER, PORTS,
+};
+
+// Independent baseline: physically evolve every sector member and derive
+// both ordered observations and both complete no-hit restrictions.
+fn literal_reference(source_mask: u8, demand: Demand) -> Result<FirstHit, String> {
+    let mut no_hit_masks = [0_u16; 2];
+    let mut selected = None;
+    for mask in 0_u8..16 {
+        let mut cells = Vec::new();
+        for (i, (px, py)) in PORTS.into_iter().enumerate() {
+            if mask & (1 << i) != 0 {
+                for (x, y) in GLIDER {
+                    cells.push((
+                        i64::try_from(px + x).map_err(|_| "x")?,
+                        i64::try_from(py + y).map_err(|_| "y")?,
+                    ));
+                }
+            }
+        }
+        let mut grid = BitGrid::from_cells(&cells);
+        let mut labels = [0_i32; 4];
+        let mut values = [0_u16; 2];
+        let mut prior = i32::from(demand.prior);
+        for interval in 0..2 {
+            grid = oracle::evolve(grid, 4)?;
+            let shift = interval + 1;
+            let physical: [i32; 4] = std::array::from_fn(|i| {
+                let (px, py) = PORTS[i];
+                i32::from(GLIDER.into_iter().all(|(x, y)| {
+                    grid.get(
+                        i64::try_from(px + x + shift).unwrap_or(-1),
+                        i64::try_from(py + y + shift).unwrap_or(-1),
+                    )
+                }))
+            });
+            let actual_mask = physical
+                .iter()
+                .enumerate()
+                .fold(0_u8, |m, (i, &v)| m | (u8::try_from(v).unwrap_or(0) << i));
+            if actual_mask != mask
+                || grid.population()
+                    != usize::try_from(mask.count_ones()).unwrap_or(usize::MAX) * GLIDER.len()
+            {
+                return Err("literal channel re-entry failed".into());
+            }
+            if interval == 0 {
+                labels = physical;
+            }
+            let before = labels;
+            labels = std::array::from_fn(|i| before[usize::from(demand.frames[interval][i])]);
+            let observation: i32 = labels
+                .iter()
+                .zip(demand.covector)
+                .map(|(&v, w)| v * i32::from(w))
+                .sum();
+            prior = (prior + observation).rem_euclid(i32::from(demand.modulus));
+            values[interval] = u16::try_from(prior).map_err(|_| "invalid residue")?;
+        }
+        if values[0] == 0 {
+            no_hit_masks[0] |= 1 << mask;
+            if values[1] == 0 {
+                no_hit_masks[1] |= 1 << mask;
+            }
+        }
+        if mask == source_mask {
+            selected = Some(values);
+        }
+    }
+    let values = selected.ok_or("source mask missing")?;
+    Ok(FirstHit {
+        source_mask,
+        values,
+        no_hit_masks,
+        first_hit: values
+            .iter()
+            .position(|&v| v != 0)
+            .and_then(|i| u8::try_from(i).ok()),
+    })
+}
+
+pub(super) fn measure(
+    request: &Request,
+    words: [u64; 16],
+    demand: Demand,
+    checkpoint: &mut dyn FnMut(AllocationAuditCheckpoint),
+) -> Result<(Measurement, bool, u128), String> {
+    if request.warm_prefix {
+        return Err("first-hit demand does not support a warm prefix".into());
+    }
+    checkpoint(AllocationAuditCheckpoint::BeforeSolver);
+    let started = std::time::Instant::now();
+    let mut engine = HashLifeEngine {
+        allocation_hard_limit: allocation_limit(&request.case),
+        ..HashLifeEngine::default()
+    };
+    let zero = pristine_engine(&engine);
+    engine.future_state.experimental.profile = request.profile;
+    if let Some(controls) = request.controls {
+        controls.apply(&mut engine);
+    }
+    let tiles = words.map(|bits| tile_node(&mut engine, bits, 8));
+    let quadrants: [NodeId; 4] = std::array::from_fn(|i| {
+        let x = (i % 2) * 2;
+        let y = (i / 2) * 2;
+        engine.join(
+            tiles[y * 4 + x],
+            tiles[y * 4 + x + 1],
+            tiles[(y + 1) * 4 + x],
+            tiles[(y + 1) * 4 + x + 1],
+        )
+    });
+    let source = engine.join(quadrants[0], quadrants[1], quadrants[2], quadrants[3]);
+    if engine.allocation_failed() {
+        return Err("first-hit source acquisition failed".into());
+    }
+    #[cfg(test)]
+    if crate::hashlife::future::ARM_THROUGH_DEMAND_POISON.with(|slot| slot.get()) {
+        let key = engine.canonical_jump_probe((source, 3)).key;
+        crate::hashlife::future::POISON_DEEP_KEY.with(|slot| slot.set(Some(key)));
+        crate::hashlife::future::DEEP_TARGET_THROUGH.with(|slot| slot.set(false));
+        crate::hashlife::scheduler::packed_parent::deep_constraint::POISON_DEEP_OPEN
+            .with(|slot| slot.set(true));
+    }
+    let epoch = engine.arena_epoch;
+    let source_mask = through_glider::authenticate_demand(words, demand)
+        .ok_or("first-hit source or demand refused")?;
+    let sector_enabled = engine
+        .future_state
+        .experimental
+        .constraint_separator
+        .through_sector;
+    let hit = if sector_enabled {
+        engine
+            .try_through_first_hit(source, demand)
+            .ok_or("first-hit source or demand refused")?
+    } else {
+        literal_reference(source_mask, demand)?
+    };
+    let result = engine.advance_pow2(source, 3);
+    if engine.allocation_failed() || engine.arena_epoch != epoch {
+        return Err("first-hit crop failed or source epoch changed".into());
+    }
+    let elapsed = started.elapsed().as_nanos();
+    let retained = engine.allocated_bytes() as u128;
+    checkpoint(AllocationAuditCheckpoint::AfterSolver);
+
+    let mut grid = BitGrid::empty();
+    for y in 0..32 {
+        for x in 0..32 {
+            if words[(y / 8) * 4 + x / 8] & (1_u64 << ((y % 8) * 8 + x % 8)) != 0 {
+                grid.set(
+                    i64::try_from(x).map_err(|_| "x")?,
+                    i64::try_from(y).map_err(|_| "y")?,
+                    true,
+                );
+            }
+        }
+    }
+    let expected = oracle::evolve(grid, 8)?;
+    if literal_reference(source_mask, demand)? != hit {
+        return Err("first-hit literal differential".into());
+    }
+    let mut observed = Vec::new();
+    for y in 0..16 {
+        for x in 0..16 {
+            let x = i64::from(x);
+            let y = i64::from(y);
+            let actual = engine.node_cell_alive(result, 0, 0, x, y);
+            if actual != expected.get(x + 8, y + 8) {
+                return Err("first-hit crop scalar mismatch".into());
+            }
+            observed.push(u8::from(actual));
+        }
+    }
+    observed.push(hit.source_mask);
+    for value in hit.values.into_iter().chain(hit.no_hit_masks) {
+        observed.extend(value.to_le_bytes());
+    }
+    observed.push(hit.first_hit.unwrap_or(u8::MAX));
+    let mut measurement = report(
+        &engine,
+        request.profile,
+        &request.case.name,
+        8,
+        elapsed,
+        &[],
+    )?;
+    measurement.exact_digest = digest(&observed);
+    let work = measurement
+        .work
+        .as_object_mut()
+        .ok_or("work receipt must be an object")?;
+    work.insert("throughFirstHit".into(), serde_json::json!({"sourceMask":hit.source_mask,"values":hit.values,"noHitMasks":hit.no_hit_masks,"firstHit":hit.first_hit,"firstHitTick":hit.first_hit.map(|i| (u16::from(i) + 1) * 4),"intervals":2,"physicalSeam":"identity","chartFrames":demand.frames,"covector":demand.covector,"modulus":demand.modulus,"prior":demand.prior}));
+    Ok((measurement, zero, retained))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hashlife::future::{
+        ARM_THROUGH_DEMAND_POISON, DEEP_TARGET_THROUGH, POISON_DEEP_KEY,
+    };
+    use crate::hashlife::scheduler::packed_parent::deep_constraint::POISON_DEEP_OPEN;
+
+    #[test]
+    fn public_first_hit_request_keeps_order_and_poisoned_source_closed() -> Result<(), String> {
+        struct Reset;
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                ARM_THROUGH_DEMAND_POISON.with(|v| v.set(false));
+                POISON_DEEP_KEY.with(|v| v.set(None));
+                POISON_DEEP_OPEN.with(|v| v.set(false));
+            }
+        }
+        let mut words = [0_u64; 16];
+        for (dx, dy) in [(1_usize, 0_usize), (2, 1), (0, 2), (1, 2), (2, 2)] {
+            let x = 8 + dx;
+            let y = 8 + dy;
+            words[(y / 8) * 4 + x / 8] |= 1_u64 << ((y % 8) * 8 + x % 8);
+        }
+        let mut request = serde_json::json!({
+            "schemaVersion":1,"profile":"interface8","warmPrefix":false,
+            "case":{"name":"first-hit-control","family":"experimental","seed":0,"workload":{
+                "kind":"through-first-hit","words":words,"frames":[[3,0,1,2],[1,0,3,2]],
+                "covector":[1,-1,0,0],"modulus":2,"prior":1,"physical_seam":[0,1,2,3]}},
+            "controls":{"warmHit":false,"packedParent":false,"separator":false,"separatorCandidate":false,
+                "directCanonical":false,"exhaustiveOrientations":false,"h2EmptyGuard":false,
+                "constraintSeparator":true,"throughSector":true}
+        });
+        let reset = Reset;
+        ARM_THROUGH_DEMAND_POISON.with(|v| v.set(true));
+        let forward: serde_json::Value =
+            serde_json::from_str(&measure_request_json(&request.to_string())?)
+                .map_err(|e| e.to_string())?;
+        assert!(DEEP_TARGET_THROUGH.with(|v| v.get()));
+        let observation = &forward["measurement"]["work"]["throughFirstHit"];
+        assert_eq!(observation["sourceMask"], 1);
+        assert_eq!(observation["values"], serde_json::json!([0, 1]));
+        assert_eq!(observation["firstHit"], 1);
+        request["case"]["workload"]["frames"] = serde_json::json!([[1, 0, 3, 2], [3, 0, 1, 2]]);
+        let reverse: serde_json::Value =
+            serde_json::from_str(&measure_request_json(&request.to_string())?)
+                .map_err(|e| e.to_string())?;
+        assert_eq!(
+            reverse["measurement"]["work"]["throughFirstHit"]["values"],
+            serde_json::json!([0, 0])
+        );
+        assert!(reverse["measurement"]["work"]["throughFirstHit"]["firstHit"].is_null());
+        assert_eq!(
+            forward["measurement"]["constraintReceipt"]["throughSectorHits"],
+            1
+        );
+        drop(reset);
+        request["case"]["workload"]["frames"] = serde_json::json!([[3, 0, 1, 2], [1, 0, 3, 2]]);
+        request["controls"]["throughSector"] = serde_json::json!(false);
+        let baseline: serde_json::Value =
+            serde_json::from_str(&measure_request_json(&request.to_string())?)
+                .map_err(|e| e.to_string())?;
+        assert_eq!(
+            forward["measurement"]["exactDigest"],
+            baseline["measurement"]["exactDigest"]
+        );
+        assert_eq!(
+            observation,
+            &baseline["measurement"]["work"]["throughFirstHit"]
+        );
+        request["controls"]["throughSector"] = serde_json::json!(true);
+        request["case"]["workload"]["physical_seam"] = serde_json::json!([1, 0, 2, 3]);
+        assert!(measure_request_json(&request.to_string()).is_err());
+        request["case"]["workload"]["physical_seam"] = serde_json::json!([0, 1, 2, 3]);
+        request["case"]["workload"]["covector"] = serde_json::json!([1, 0, 0, 0]);
+        assert!(measure_request_json(&request.to_string()).is_err());
+        Ok(())
+    }
+}
