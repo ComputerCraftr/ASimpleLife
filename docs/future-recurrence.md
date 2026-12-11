@@ -179,6 +179,14 @@ preserved the world anchor during resize, and observed 5,320,704 bytes of
 physical tail release in a fresh run. The test trace made the pending phase
 observable. The unthrottled collection timings above use a separate run.
 
+The grouped retaining cursor at `2ecdee9` reduced the median guarded collection
+from 529.4 to 412.9 μs across seven fresh pairs in the original near-cap case.
+It needed 865 polls instead of 1,051 and released the same 5,320,704 bytes.
+The conservative owned peak rose by 32 bytes when both full inline sizes
+were included. Exact cells and snapshots matched. The scattered control
+improved total time but increased its 95th-percentile poll from 459 to 584 ns.
+Raw results are under `target/future-measurements/gc-probe-cross-2ecdee9/`.
+
 The Apple Silicon `c315da8` diagnostic completed seven matching pairs in
 one case that reached 24 MiB of a 32 MiB cap. The paired timing ratio was
 0.987 and sampled owned peaks were 26,541,844 bytes for the baseline and
