@@ -73,6 +73,14 @@ pub(crate) enum WorkloadV1 {
         side: u32,
         generations: u64,
     },
+    ThroughFirstHit {
+        words: [u64; 16],
+        frames: [[u8; 4]; 2],
+        covector: [i16; 4],
+        modulus: u16,
+        prior: u16,
+        physical_seam: [u8; 4],
+    },
     TileFamily {
         base: u64,
         variable_bits: u64,

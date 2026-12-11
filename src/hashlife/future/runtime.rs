@@ -105,6 +105,7 @@ struct CandidateTicket {
 pub(in crate::hashlife) struct ConstraintSeparatorOptions {
     pub(in crate::hashlife) enabled: bool,
     pub(in crate::hashlife) read_limit: usize,
+    pub(in crate::hashlife) through_sector: bool,
     pub(in crate::hashlife) deep_memo:
         Option<crate::hashlife::scheduler::packed_parent::deep_constraint::Memo>,
 }
@@ -115,6 +116,7 @@ impl Default for ConstraintSeparatorOptions {
         Self {
             enabled: false,
             read_limit: usize::MAX,
+            through_sector: false,
             deep_memo: None,
         }
     }

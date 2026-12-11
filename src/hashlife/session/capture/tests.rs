@@ -142,7 +142,7 @@ fn public_session_advance_solves_poisoned_deep_occurrence() {
         0,
         0,
     ];
-    assert_public_deep_target(WORDS, None);
+    assert_public_deep_target(WORDS, None, false);
 }
 
 #[test]
@@ -160,18 +160,76 @@ fn public_session_normalizes_only_actual_guarded_target() {
                 words[(y / 8) * 4 + x / 8] |= 1_u64 << ((y % 8) * 8 + x % 8);
             }
         }
-        assert_public_deep_target(words, Some(valid_halo));
+        assert_public_deep_target(words, Some(valid_halo), false);
     }
 }
 
-fn assert_public_deep_target(words: [u64; 16], expected_normalization: Option<bool>) {
+#[test]
+fn public_session_uses_authenticated_four_glider_sector() {
+    let mut words = [0_u64; 16];
+    for (px, py) in [(8_usize, 8_usize), (19, 8), (19, 19), (8, 19)] {
+        for (dx, dy) in [(1, 0), (2, 1), (0, 2), (1, 2), (2, 2)] {
+            let x = px + dx;
+            let y = py + dy;
+            words[(y / 8) * 4 + x / 8] |= 1_u64 << ((y % 8) * 8 + x % 8);
+        }
+    }
+    assert_public_deep_target(words, None, true);
+}
+
+#[test]
+fn public_session_rejects_nonchannel_sector_and_falls_back() {
     use crate::hashlife::future::runtime::ExecutionProfile;
-    use crate::hashlife::future::{DEEP_TARGET_NORMALIZED, DEEP_TARGET_SOLVED, POISON_DEEP_KEY};
+    for cells in [
+        vec![(1, 0), (3, 1), (0, 2), (1, 2), (4, 2), (5, 2), (6, 2)],
+        vec![(1, 0), (2, 0), (0, 1), (1, 1), (1, 2)],
+    ] {
+        let grid = BitGrid::from_cells(&cells);
+        let mut expected = grid.clone();
+        for _ in 0..4 {
+            expected = crate::life::step_grid(&expected);
+        }
+        let mut session = HashLifeSession::new();
+        session.future_profile(ExecutionProfile::ComposedParentH2);
+        session.set_h2_empty_guard(false);
+        session.set_constraint_separator(true);
+        session.set_through_sector(true);
+        session
+            .try_load_grid(&grid)
+            .or_invariant("public source load");
+        session.advance_root(4).or_invariant("ordinary fallback");
+        assert_eq!(
+            session
+                .engine
+                .stats
+                .scheduler
+                .constraint_separator
+                .through_sector_hits,
+            0
+        );
+        assert_eq!(extract(&mut session), expected);
+    }
+}
+
+fn assert_public_deep_target(
+    words: [u64; 16],
+    expected_normalization: Option<bool>,
+    through: bool,
+) {
+    use crate::hashlife::future::runtime::ExecutionProfile;
+    use crate::hashlife::future::{
+        DEEP_TARGET_NORMALIZED, DEEP_TARGET_SOLVED, DEEP_TARGET_THROUGH, POISON_DEEP_KEY,
+    };
+    use crate::hashlife::scheduler::packed_parent::deep_constraint::{
+        POISON_WATCHED_OPEN, WATCH_DEEP_WORDS,
+    };
 
     struct PoisonGuard;
     impl Drop for PoisonGuard {
         fn drop(&mut self) {
             POISON_DEEP_KEY.with(|slot| slot.set(None));
+            POISON_WATCHED_OPEN.with(|slot| slot.set(false));
+            WATCH_DEEP_WORDS.with(|slot| slot.set(None));
         }
     }
     let mut cells = Vec::new();
@@ -196,7 +254,7 @@ fn assert_public_deep_target(words: [u64; 16], expected_normalization: Option<bo
         expected = crate::life::step_grid(&expected);
     }
     let mut session = HashLifeSession::new();
-    if expected_normalization.is_some() {
+    if expected_normalization.is_some() || through {
         // The physical guard fixture must poison only the selected frame.
         session.engine.symmetry_gate_override = Some((0, 0));
     }
@@ -204,6 +262,7 @@ fn assert_public_deep_target(words: [u64; 16], expected_normalization: Option<bo
     session.set_h2_empty_guard(false);
     session.future_cutover_controls(false, false, false, false, false, false);
     session.set_constraint_separator(true);
+    session.set_through_sector(through);
     session
         .try_load_grid(&source_grid)
         .or_invariant("public source load");
@@ -234,8 +293,13 @@ fn assert_public_deep_target(words: [u64; 16], expected_normalization: Option<bo
     let key = session.engine.canonical_jump_probe((target, 2)).key;
     let guard = PoisonGuard;
     DEEP_TARGET_SOLVED.with(|slot| slot.set(false));
+    DEEP_TARGET_THROUGH.with(|slot| slot.set(false));
     DEEP_TARGET_NORMALIZED.with(|slot| slot.set(false));
     POISON_DEEP_KEY.with(|slot| slot.set(Some(key)));
+    if through {
+        WATCH_DEEP_WORDS.with(|slot| slot.set(Some(words)));
+        POISON_WATCHED_OPEN.with(|slot| slot.set(true));
+    }
     session
         .advance_root(32)
         .or_invariant("public exact 32-tick advance");
@@ -244,6 +308,7 @@ fn assert_public_deep_target(words: [u64; 16], expected_normalization: Option<bo
         DEEP_TARGET_SOLVED.with(|slot| slot.get()),
         "exact poisoned target must be solved"
     );
+    assert_eq!(DEEP_TARGET_THROUGH.with(|slot| slot.get()), through);
     if let Some(normalized) = expected_normalization {
         assert_eq!(DEEP_TARGET_NORMALIZED.with(|slot| slot.get()), normalized);
     }

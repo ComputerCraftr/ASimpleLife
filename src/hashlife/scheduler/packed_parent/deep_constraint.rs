@@ -96,6 +96,7 @@ pub(super) struct Receipt {
     pub(super) normalized_pair: bool,
     pub(super) memo_hit: bool,
     pub(super) transposed_hit: bool,
+    pub(super) through_hit: bool,
 }
 
 pub(super) fn transpose_words<const N: usize>(words: [u64; N], tiles_per_side: usize) -> [u64; N] {

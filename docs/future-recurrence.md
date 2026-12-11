@@ -330,3 +330,23 @@ The multi-segment reclamation test reports total synchronous collection time,
 engine and cache slice counts, maximum units, and maximum observed slice
 duration. Total time includes allocator calls and yields. The collector
 holds its arena and indexes exclusively until publication.
+
+## Experimental bounded first-hit demand
+
+The opt-in `through-first-hit` measurement request covers exactly two
+four-tick intervals of the authenticated 32×32 four-channel glider sector.
+It requires the identity physical seam, a nonzero affine prior, and a marked
+covector whose coefficients sum to zero modulo the requested power of two.
+The two supplied dihedral frames relabel chart coordinates; they do not
+rotate the physical Life source. The receipt retains the original source
+mask, both ordered residues, both complete 16-state no-hit masks, and the
+first-hit interval and tick. The separately published eight-tick centered
+crop is checked against scalar Life.
+
+With `throughSector` disabled, this same explicit demand uses independent
+literal source validation and scalar evolution of all 16 sector members.
+The paired diagnostic compares that demand and full crop with the guarded
+sector, including acquisition in both arms. It covers one small family and
+does not qualify a general simulator speedup, a pressure limit, a physical
+seam transport, or an XOR-complement quotient at higher moduli. The sector
+and the separate packed-parity experiment remain disabled by default.

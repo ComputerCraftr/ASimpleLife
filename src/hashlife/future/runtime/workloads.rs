@@ -7,6 +7,7 @@ use std::hash::{BuildHasher, Hasher};
 
 mod d4_joint;
 mod oracle;
+mod through_first_hit;
 
 fn pristine_engine(engine: &HashLifeEngine) -> bool {
     let caches = &engine.result_caches;
@@ -64,6 +65,8 @@ struct Controls {
     h2_empty_guard: Option<bool>,
     #[serde(default)]
     constraint_separator: Option<bool>,
+    #[serde(default)]
+    through_sector: Option<bool>,
 }
 
 impl Controls {
@@ -71,6 +74,9 @@ impl Controls {
         let state = &mut engine.future_state.experimental;
         if let Some(enabled) = self.constraint_separator {
             state.constraint_separator.enabled = enabled;
+        }
+        if let Some(enabled) = self.through_sector {
+            state.constraint_separator.through_sector = enabled;
         }
         state.exact_warm_hit = self.warm_hit;
         if let Some(enabled) = self.h2_empty_guard {
@@ -284,6 +290,23 @@ fn measure_case(
             *repetitions,
             checkpoint,
         ),
+        WorkloadV1::ThroughFirstHit {
+            words,
+            frames,
+            covector,
+            modulus,
+            prior,
+            physical_seam,
+        } => {
+            let demand = crate::hashlife::scheduler::packed_parent::through_glider::Demand {
+                frames: *frames,
+                covector: *covector,
+                modulus: *modulus,
+                prior: *prior,
+                physical_seam: *physical_seam,
+            };
+            through_first_hit::measure(request, *words, demand, checkpoint)
+        }
         WorkloadV1::H2EmptyQuadrants {
             tiles,
             quadrants,
@@ -383,6 +406,9 @@ fn measure_grid(
         }
         if let Some(enabled) = controls.constraint_separator {
             session.set_constraint_separator(enabled);
+        }
+        if let Some(enabled) = controls.through_sector {
+            session.set_through_sector(enabled);
         }
         session.future_cutover_controls(
             controls.warm_hit,
