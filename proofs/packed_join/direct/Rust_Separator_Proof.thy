@@ -1,6 +1,6 @@
 theory Rust_Separator_Proof
   imports Rust_Packed_Parent Rust_Producer_Transport H2_Source_Bridge H2_Base_Certificate
-    Rust_D4_Composition Rust_D4_Normalization Rust_Candidate_Fold
+    Rust_D4_Composition Rust_D4_Normalization Rust_Candidate_Join
 begin
 
 thm rust_h2_guard_certificate
