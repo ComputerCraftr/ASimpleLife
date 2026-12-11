@@ -11,14 +11,18 @@ impl HashLifeEngine {
     ) -> bool {
         for (task, ready) in batch.iter().zip(present) {
             if *ready
-                || task.key.step_exp != 1
-                || self.node_columns.level(task.source_node) != 4
                 || task_index.contains_key(&task.key)
                 || action_owners.contains_consumer(task.key)
             {
                 continue;
             }
-            let Some(result) = self.try_constraint_separator_parent(task.source_node) else {
+            let level = self.node_columns.level(task.source_node);
+            let result = match (level, task.key.step_exp) {
+                (4, 1) => self.try_constraint_separator_parent(task.source_node),
+                (5, 2) => self.try_deep_constraint_parent(task.source_node),
+                _ => None,
+            };
+            let Some(result) = result else {
                 continue;
             };
             if self.allocation_failed() || self.poll_advance_cancellation() {

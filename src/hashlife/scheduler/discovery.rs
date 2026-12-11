@@ -247,6 +247,14 @@ impl HashLifeEngine {
                             "eligible wave dependency expansion was poisoned"
                         );
                     });
+                    #[cfg(test)]
+                    crate::hashlife::future::POISON_DEEP_KEY.with(|poison| {
+                        assert_ne!(
+                            poison.get(),
+                            Some(canonical_task),
+                            "deep dependency expansion was poisoned"
+                        )
+                    });
                     let discovered_population = self.node_columns.population(discovered_node);
                     assert!(discovered_level >= 2);
 

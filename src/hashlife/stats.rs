@@ -59,6 +59,17 @@ pub(crate) struct ConstraintSeparatorStats {
     pub(crate) propagated: usize,
     pub(crate) variable_reads: usize,
     pub(crate) storage_bytes: usize,
+    pub(crate) deep_attempts: usize,
+    pub(crate) deep_hits: usize,
+    pub(crate) demand_source_variables: usize,
+    pub(crate) demand_factors: usize,
+    pub(crate) demand_max_width: usize,
+    pub(crate) demand_reads: usize,
+    pub(crate) successor_factors: usize,
+    pub(crate) successor_reads: usize,
+    pub(crate) reused_nonempty: usize,
+    pub(crate) transports: usize,
+    pub(crate) last_derivative: i8,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -42,6 +42,8 @@ pub(crate) mod runtime;
 #[cfg(test)]
 std::thread_local! {
     pub(in crate::hashlife) static POISON_FUTURE_ACQUISITION: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    pub(in crate::hashlife) static POISON_DEEP_KEY: std::cell::Cell<Option<CanonicalJumpKey>> = const { std::cell::Cell::new(None) };
+    pub(in crate::hashlife) static DEEP_TARGET_SOLVED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 use admission::{Admission, AnalysisTicket};
@@ -515,6 +517,14 @@ impl HashLifeEngine {
                 !poison.get() || key.structural.level != 4 || key.step_exp != 1,
                 "eligible future acquisition was poisoned"
             );
+        });
+        #[cfg(test)]
+        POISON_DEEP_KEY.with(|poison| {
+            assert_ne!(
+                poison.get(),
+                Some(key),
+                "deep future acquisition was poisoned"
+            )
         });
         let policy = if admit {
             FutureLookup::Admitted

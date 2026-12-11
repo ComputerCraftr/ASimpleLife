@@ -425,3 +425,98 @@ fn pointed_constraint_nested_wave_precedes_future_and_matches_scalar() {
         }
     }
 }
+
+#[test]
+fn deep_constraint_nested_wave_precedes_target_future_and_matches_scalar() {
+    use crate::hashlife::future::{DEEP_TARGET_SOLVED, POISON_DEEP_KEY};
+    struct PoisonGuard;
+    impl Drop for PoisonGuard {
+        fn drop(&mut self) {
+            POISON_DEEP_KEY.with(|key| key.set(None));
+        }
+    }
+    let mut engine = HashLifeEngine::default();
+    engine.future_state.experimental.profile = ExecutionProfile::ComposedParentH2;
+    engine.future_state.experimental.h2_empty_guard = false;
+    engine.future_state.experimental.exact_separator_join = false;
+    engine.future_state.experimental.exact_parent_join_h1 = false;
+    engine
+        .future_state
+        .experimental
+        .constraint_separator
+        .enabled = true;
+    let words = super::deep_constraint::tests::BLINKER_WORDS;
+    let tiles = words.map(|bits| tile_node(&mut engine, bits, 8));
+    let quadrants: [NodeId; 4] = std::array::from_fn(|i| {
+        let x = (i % 2) * 2;
+        let y = (i / 2) * 2;
+        engine.join(
+            tiles[y * 4 + x],
+            tiles[y * 4 + x + 1],
+            tiles[(y + 1) * 4 + x],
+            tiles[(y + 1) * 4 + x + 1],
+        )
+    });
+    let source = engine.join(quadrants[0], quadrants[1], quadrants[2], quadrants[3]);
+    let root = engine.join(source, source, source, source);
+    let key = engine.canonical_jump_probe((source, 2)).key;
+    let mut board: [[bool; 64]; 64] = std::array::from_fn(|y| {
+        std::array::from_fn(|x| {
+            engine.node_cell_alive(
+                root,
+                0,
+                0,
+                i64::try_from(x).or_invariant("x"),
+                i64::try_from(y).or_invariant("y"),
+            )
+        })
+    });
+    for _ in 0..8 {
+        board = std::array::from_fn(|y: usize| {
+            std::array::from_fn(|x: usize| {
+                let mut count = 0;
+                for (ny, row) in board
+                    .iter()
+                    .enumerate()
+                    .take((y + 2).min(64))
+                    .skip(y.saturating_sub(1))
+                {
+                    for (nx, alive) in row
+                        .iter()
+                        .enumerate()
+                        .take((x + 2).min(64))
+                        .skip(x.saturating_sub(1))
+                    {
+                        count += usize::from(*alive && (x != nx || y != ny));
+                    }
+                }
+                count == 3 || (count == 2 && board[y][x])
+            })
+        });
+    }
+    let guard = PoisonGuard;
+    DEEP_TARGET_SOLVED.with(|slot| slot.set(false));
+    POISON_DEEP_KEY.with(|slot| slot.set(Some(key)));
+    let actual = engine.advance_pow2(root, 3);
+    drop(guard);
+    assert!(!engine.allocation_failed());
+    assert!(engine.stats.scheduler.constraint_separator.deep_hits > 0);
+    assert!(
+        DEEP_TARGET_SOLVED.with(|slot| slot.get()),
+        "the poisoned target must be solved"
+    );
+    for y in 0..32 {
+        for x in 0..32 {
+            assert_eq!(
+                engine.node_cell_alive(
+                    actual,
+                    0,
+                    0,
+                    i64::try_from(x).or_invariant("x"),
+                    i64::try_from(y).or_invariant("y")
+                ),
+                board[y + 16][x + 16]
+            );
+        }
+    }
+}

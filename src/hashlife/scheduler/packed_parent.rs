@@ -4,6 +4,10 @@ use super::*;
 mod closed_action;
 #[cfg(any(test, feature = "experimental-future"))]
 mod constraint_separator;
+#[cfg(any(test, feature = "experimental-future"))]
+mod deep_constraint;
+#[cfg(any(test, feature = "experimental-future"))]
+mod port_transport;
 mod separator;
 #[cfg(any(test, feature = "experimental-future"))]
 mod separator_candidate;
@@ -100,6 +104,14 @@ impl HashLifeEngine {
         {
             return Some(result);
         }
+        #[cfg(any(test, feature = "experimental-future"))]
+        if self.future_state.experimental.constraint_separator.enabled
+            && step_exp == 2
+            && self.node_columns.level(node) == 5
+            && let Some(result) = self.try_deep_constraint_parent(node)
+        {
+            return Some(result);
+        }
         if step_exp == 2
             && self.node_columns.level(node) == 4
             && (1..=16).contains(&self.node_columns.population(node))
@@ -160,6 +172,89 @@ impl HashLifeEngine {
         if self.poll_advance_cancellation() {
             return Some(self.dead_leaf);
         }
+        Some(result)
+    }
+
+    #[cfg(any(test, feature = "experimental-future"))]
+    pub(in crate::hashlife) fn try_deep_constraint_parent(
+        &mut self,
+        node: NodeId,
+    ) -> Option<NodeId> {
+        if self.poll_advance_cancellation() {
+            return Some(self.dead_leaf);
+        }
+        self.stats.scheduler.constraint_separator.deep_attempts += 1;
+        if self
+            .future_state
+            .experimental
+            .constraint_separator
+            .read_limit
+            < deep_constraint::VALUE_READ_BOUND
+        {
+            self.stats.scheduler.constraint_separator.refusals += 1;
+            return None;
+        }
+        let mut words = [0_u64; 16];
+        for (quadrant, child) in self.node_columns.quadrants(node).into_iter().enumerate() {
+            for (local, word) in self.packed_parent_words(child).into_iter().enumerate() {
+                let x = (quadrant % 2) * 2 + local % 2;
+                let y = (quadrant / 2) * 2 + local / 2;
+                words[y * 4 + x] = word;
+            }
+        }
+        let epoch = self.arena_epoch;
+        let binding = deep_constraint::SourceBinding {
+            owner: node,
+            epoch,
+            level: self.node_columns.level(node),
+            exponent: 2,
+            words,
+        };
+        let Some((crop, receipt)) = deep_constraint::solve(
+            binding,
+            node,
+            epoch,
+            deep_constraint::GuardedPlacement::identity(),
+            self.future_state
+                .experimental
+                .constraint_separator
+                .read_limit,
+        ) else {
+            self.stats.scheduler.constraint_separator.refusals += 1;
+            return None;
+        };
+        if self.arena_epoch != epoch || self.poll_advance_cancellation() {
+            return Some(self.dead_leaf);
+        }
+        let mut children = [self.dead_leaf; 4];
+        for (out, bits) in children.iter_mut().zip(crop) {
+            *out = tile_node(self, bits, 8);
+            if self.allocation_failed() {
+                return Some(self.dead_leaf);
+            }
+        }
+        let result = self.join(children[0], children[1], children[2], children[3]);
+        if self.allocation_failed() || self.poll_advance_cancellation() {
+            return Some(self.dead_leaf);
+        }
+        #[cfg(test)]
+        if let Some(target) = crate::hashlife::future::POISON_DEEP_KEY.with(|slot| slot.get()) {
+            let solved = self.canonical_jump_probe((node, 2)).key;
+            if solved == target {
+                crate::hashlife::future::DEEP_TARGET_SOLVED.with(|slot| slot.set(true));
+            }
+        }
+        let stats = &mut self.stats.scheduler.constraint_separator;
+        stats.deep_hits += 1;
+        stats.demand_source_variables += receipt.source_variables;
+        stats.demand_factors += receipt.demand_factors;
+        stats.demand_max_width = stats.demand_max_width.max(receipt.max_demand_width);
+        stats.demand_reads += receipt.demand_reads;
+        stats.successor_factors += receipt.successor_factors;
+        stats.successor_reads += receipt.successor_reads;
+        stats.reused_nonempty += receipt.reused_nonempty;
+        stats.transports += receipt.transports;
+        stats.last_derivative = receipt.derivative;
         Some(result)
     }
 

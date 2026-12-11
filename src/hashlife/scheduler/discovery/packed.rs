@@ -83,6 +83,14 @@ impl HashLifeEngine {
                     "eligible packed future acquisition was poisoned"
                 );
             });
+            #[cfg(test)]
+            crate::hashlife::future::POISON_DEEP_KEY.with(|poison| {
+                assert_ne!(
+                    poison.get(),
+                    Some(task.key),
+                    "deep packed future acquisition was poisoned"
+                )
+            });
             if keys[..count].contains(&task.key) {
                 handled[lane] = true;
                 continue;
