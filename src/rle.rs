@@ -8,6 +8,11 @@ pub struct RlePattern {
 }
 
 pub fn parse_rle(text: &str) -> Result<RlePattern, String> {
+    parse_rle_with_cell_limit(text, MAX_PATTERN_CELLS)
+}
+
+pub(crate) fn parse_rle_with_cell_limit(text: &str, max_cells: u64) -> Result<RlePattern, String> {
+    let max_cells = max_cells.min(MAX_PATTERN_CELLS);
     if text.len() > MAX_RLE_BYTES {
         return Err("RLE input exceeds byte limit".into());
     }
@@ -156,8 +161,8 @@ pub fn parse_rle(text: &str) -> Result<RlePattern, String> {
                         .map_err(|_| "RLE live-cell count exceeds u64".to_owned())?
                         .checked_add(count)
                         .ok_or_else(|| "RLE live-cell count overflow".to_owned())?;
-                    if expanded > MAX_PATTERN_CELLS {
-                        return Err(format!("RLE live-cell count exceeds {MAX_PATTERN_CELLS}"));
+                    if expanded > max_cells {
+                        return Err(format!("RLE live-cell count exceeds {max_cells}"));
                     }
                     let live_y =
                         i64::try_from(y).map_err(|_| "RLE y coordinate exceeds i64".to_owned())?;

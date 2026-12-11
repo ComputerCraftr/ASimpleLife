@@ -19,17 +19,21 @@ pub(super) enum OutputMode {
     EmitCSuper,
     EmitLife,
     EmitLifeHashLife,
+    EmitLifeRegister,
+    ReadLifeRegister,
 }
 
 fn print_help() {
     println!(
-        "usage: bf_life [--emit-ir|--emit-c|--emit-c-super|--emit-life|--emit-life-hashlife] [opts] [-- <src>|<file>]"
+        "usage: bf_life [--emit-ir|--emit-c|--emit-c-super|--emit-life|--emit-life-hashlife|--emit-life-register|--read-life-register] [opts] [-- <src>|<file>]"
     );
     println!("  --emit-ir      print parsed and optimized IR (default)");
     println!("  --emit-c       emit a C translation");
     println!("  --emit-c-super emit the symbolic-memo C backend");
     println!("  --emit-life    unavailable until the emitted grid independently executes BF");
     println!("  --emit-life-hashlife unavailable until the emitted grid independently executes BF");
+    println!("  --emit-life-register compile up to three increments and one output to XRLE");
+    println!("  --read-life-register read evolved XRLE in the generation 3–5 window");
     println!("opts: --cell-bits N  --io char|number  --signed-cells true|false");
     println!("ir opts: --emit-ir-format text|json  --emit-ir-section parsed|optimized|both");
     println!("         --emit-ir-max-lines N  --emit-ir-max-depth N  --emit-ir-no-elide");
@@ -50,6 +54,22 @@ pub fn run() {
         }
     };
 
+    if matches!(mode, OutputMode::ReadLifeRegister) {
+        let result = crate::rle::parse_rle_with_cell_limit(&src, 4096).and_then(|pattern| {
+            let grid = crate::bitgrid::BitGrid::from_cells(&pattern.cells);
+            super::read_life_register(&grid, pattern.generation)
+        });
+        match result {
+            Ok(Some(value)) => println!("{value}"),
+            Ok(None) => println!("waiting"),
+            Err(error) => {
+                eprintln!("error: {error}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
+
     let parsed = match Parser::new(&src).parse() {
         Ok(p) => p,
         Err(e) => {
@@ -57,6 +77,22 @@ pub fn run() {
             std::process::exit(1);
         }
     };
+
+    if matches!(mode, OutputMode::EmitLifeRegister) {
+        let emitted = super::compile_life_register(&parsed, opts)
+            .and_then(|grid| crate::rle::encode(&grid, 0));
+        match emitted {
+            Ok(output) => {
+                println!("#C {} ready=3..5", super::LIFE_REGISTER_SCHEMA);
+                print!("{output}");
+            }
+            Err(error) => {
+                eprintln!("error: {error}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
 
     if matches!(mode, OutputMode::EmitIr) {
         let optimized = optimize_with_opts(parsed.clone(), opts);
@@ -70,7 +106,9 @@ pub fn run() {
 
     let optimized = optimize_with_opts(parsed, opts);
     match mode {
-        OutputMode::EmitIr => crate::invariant_failure!(),
+        OutputMode::EmitIr | OutputMode::EmitLifeRegister | OutputMode::ReadLifeRegister => {
+            crate::invariant_failure!()
+        }
         OutputMode::EmitC => print!("{}", emit_c(&optimized, opts)),
         OutputMode::EmitCSuper => print!("{}", emit_c_super(&optimized, opts)),
         OutputMode::EmitLife | OutputMode::EmitLifeHashLife => {
@@ -121,6 +159,14 @@ pub(super) fn read_input(
                 mode = OutputMode::EmitLife;
                 rest = &rest[1..];
             }
+            "--emit-life-register" => {
+                mode = OutputMode::EmitLifeRegister;
+                rest = &rest[1..];
+            }
+            "--read-life-register" => {
+                mode = OutputMode::ReadLifeRegister;
+                rest = &rest[1..];
+            }
             "--emit-life-hashlife" => {
                 mode = OutputMode::EmitLifeHashLife;
                 rest = &rest[1..];
@@ -130,6 +176,13 @@ pub(super) fn read_input(
     }
 
     let (opts, ir_opts, rest) = parse_cli_opts(rest)?;
+
+    if matches!(
+        mode,
+        OutputMode::EmitLifeRegister | OutputMode::ReadLifeRegister
+    ) {
+        return Ok((mode, opts, ir_opts, read_register_input(rest)?));
+    }
 
     if rest.is_empty() {
         let mut buf = String::new();
@@ -151,6 +204,42 @@ pub(super) fn read_input(
         return Ok((mode, opts, ir_opts, arg.clone()));
     }
     Ok((mode, opts, ir_opts, rest.join(" ")))
+}
+
+const MAX_REGISTER_INPUT_BYTES: usize = 16 * 1024;
+
+fn read_bounded_register_source(reader: impl Read) -> Result<String, String> {
+    let mut input = String::new();
+    reader
+        .take(16_385)
+        .read_to_string(&mut input)
+        .map_err(|error| format!("failed to read Life register input: {error}"))?;
+    if input.len() > MAX_REGISTER_INPUT_BYTES {
+        return Err("Life register input exceeds 16384 bytes".into());
+    }
+    Ok(input)
+}
+
+fn read_register_input(args: &[String]) -> Result<String, String> {
+    if args.is_empty() {
+        return read_bounded_register_source(io::stdin().lock());
+    }
+    if args.len() == 1 && args[0] != "--" && std::path::Path::new(&args[0]).exists() {
+        let file = std::fs::File::open(&args[0])
+            .map_err(|error| format!("failed to open '{}': {error}", args[0]))?;
+        return read_bounded_register_source(file);
+    }
+    let words = if args[0] == "--" { &args[1..] } else { args };
+    let bytes = words
+        .iter()
+        .try_fold(0_usize, |total, word| {
+            total.checked_add(word.len())?.checked_add(1)
+        })
+        .ok_or("Life register input exceeds 16384 bytes")?;
+    if bytes.saturating_sub(1) > MAX_REGISTER_INPUT_BYTES {
+        return Err("Life register input exceeds 16384 bytes".into());
+    }
+    Ok(words.join(" "))
 }
 
 #[cfg(test)]
@@ -316,4 +405,20 @@ fn parse_cli_opts(args: &[String]) -> Result<(CodegenOpts, IrRenderOpts, &[Strin
         }
     }
     Ok((opts, ir_opts, &args[i..]))
+}
+
+#[cfg(test)]
+#[test]
+fn life_register_stream_limits_cover_standard_input() {
+    let limit = MAX_REGISTER_INPUT_BYTES;
+    let allowed = vec![b'+'; limit];
+    assert_eq!(
+        read_bounded_register_source(allowed.as_slice()).map(|source| source.len()),
+        Ok(limit)
+    );
+    let oversized = vec![b'+'; limit + 1];
+    assert_eq!(
+        read_bounded_register_source(oversized.as_slice()),
+        Err("Life register input exceeds 16384 bytes".into())
+    );
 }

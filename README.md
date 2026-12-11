@@ -250,6 +250,17 @@ boundary; those diagnostics are separate from BF payload output.
 
 ### BF-to-Life Status
 
+The experimental `bf_life --emit-life-register -- '+++.'` emits an XRLE
+board for a bounded sector containing at most three `+` instructions followed
+by one `.`. Each increment places one input cell in each of two Life counting
+circuits. The output is available in eight fixed register cells while a separate
+ready cell is live at generations 3 through 5. The `--read-life-register` command
+reads an evolved XRLE with its `Gen` metadata and prints the byte. This versioned
+readout expires after generation 5. The reader observes supplied cells at the
+fixed coordinates and does not authenticate their provenance. The board and
+ready pulse evolve entirely
+under B3/S23, and the standard simulator can open the XRLE.
+
 `--emit-life`, `--emit-life-hashlife`, application `--bf`, and the TUI BF dialog
 fail closed with `ExecutableCircuitUnavailable` after supported-option checks.
 No verified executable asset library is vendored. Shared analysis, immutable
