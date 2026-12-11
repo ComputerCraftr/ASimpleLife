@@ -2,6 +2,8 @@ theory Rust_D4_Normalization
   imports Rust_D4_Composition
 begin
 
+unbundle bit_operations_syntax
+
 text \<open>The source-interpreted table is compared with a finite subgroup and
 least-representative specification. This does not yet import the occurrence
 methods or establish epoch, scheduler, or Life action properties.\<close>
@@ -137,5 +139,15 @@ proof -
   then show "r \<le> rust_d4_composition_table ! f ! h"
     using d4_fold_min_bounded[of "rust_d4_composition_table ! f ! h" ?products 255] repr by simp
 qed
+
+
+theorem rust_occurrence_new_refines:
+  fixes orbit :: "32 word" and frame :: nat
+  assumes "frame < 8"
+  shows "rust_occurrence_new orbit frame =
+    (if orbit = 4294967295 then None
+     else Some ((push_bit 3 (ucast orbit)) OR (of_nat frame :: 64 word)))"
+  using rust_d4_source_codes_agree(2)[OF assms]
+  by (simp add: rust_occurrence_new_def)
 
 end
