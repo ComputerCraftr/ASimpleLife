@@ -11,6 +11,10 @@ mod isabelle_proof;
 #[path = "support/watchdog_process_memory.rs"]
 mod watchdog_process_memory;
 
+#[cfg(target_os = "macos")]
+#[path = "support/cli_benchmark_guard.rs"]
+mod cli_benchmark_guard;
+
 #[test]
 fn native_isabelle_proof() -> Result<(), Box<dyn std::error::Error>> {
     isabelle_proof::run()
@@ -31,6 +35,7 @@ fn supervise_requested_command() -> Result<(), Box<dyn std::error::Error>> {
         output_directory: PathBuf,
         timeout_millis: u64,
         stdout_limit: usize,
+        program_sha256: Option<String>,
     }
     let request_path = PathBuf::from(request);
     if !request_path.is_absolute() {
@@ -43,14 +48,38 @@ fn supervise_requested_command() -> Result<(), Box<dyn std::error::Error>> {
     {
         return Err("watchdog paths must be absolute".into());
     }
-    if cfg!(target_os = "macos") {
+    #[cfg(target_os = "macos")]
+    let request = {
+        let mut request = request;
         let resolved = std::fs::canonicalize(&request.program)?;
-        if resolved.file_name().and_then(|name| name.to_str()) != Some("future_measure") {
-            return Err(
-                "Darwin supervision admits the non-detaching benchmark executable only".into(),
-            );
+        match resolved.file_name().and_then(|name| name.to_str()) {
+            Some("future_measure") => {}
+            Some("a_simple_life") => {
+                let checked = cli_benchmark_guard::validate_cli_benchmark(
+                    &resolved,
+                    &request.args,
+                    &request.cwd,
+                    &request.output_directory,
+                    request.program_sha256.as_deref(),
+                    request.timeout_millis,
+                    request.stdout_limit,
+                )?;
+                request.program = checked.program;
+                request.args = checked.args;
+                request.cwd = checked.cwd;
+                request.output_directory = checked.output_directory;
+            }
+            _ => {
+                return Err(
+                    "Darwin supervision admits only approved non-detaching benchmark executables"
+                        .into(),
+                );
+            }
         }
-    }
+        request
+    };
+    #[cfg(not(target_os = "macos"))]
+    let _ = &request.program_sha256;
     #[cfg(target_os = "macos")]
     let mut command = {
         let mut command = Command::new("/usr/bin/sandbox-exec");
@@ -62,6 +91,7 @@ fn supervise_requested_command() -> Result<(), Box<dyn std::error::Error>> {
     let mut command = Command::new(request.program);
     command.args(request.args).current_dir(request.cwd);
     std::fs::create_dir_all(&request.output_directory)?;
+    let started = std::time::Instant::now();
     let result = process::run(
         &mut command,
         &request.output_directory,
@@ -69,9 +99,11 @@ fn supervise_requested_command() -> Result<(), Box<dyn std::error::Error>> {
         Duration::from_millis(request.timeout_millis),
         request.stdout_limit,
     );
+    let elapsed_nanos = u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX);
     let summary = match &result {
         Ok(output) => {
             serde_json::json!({
+                "elapsedNanos": elapsed_nanos,
                 "status": output.status.code(),
                 "success": output.status.success(),
                 "observedChildPeakRssBytes": watchdog_process_memory::observed_child_peak_rss_bytes(),

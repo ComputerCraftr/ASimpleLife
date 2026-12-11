@@ -45,6 +45,7 @@ fn initial_grid_uses_named_pattern() {
         bf: None,
         export_rle: None,
         export_binary: None,
+        export_snapshot: None,
     };
 
     let grid = initial_grid(&config);
@@ -75,6 +76,7 @@ fn initial_grid_random_soup_respects_config_dimensions() {
         bf: None,
         export_rle: None,
         export_binary: None,
+        export_snapshot: None,
     };
 
     let grid = initial_grid(&config);

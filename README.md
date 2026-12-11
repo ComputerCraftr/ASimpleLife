@@ -164,7 +164,8 @@ line is limited to 256 bytes. Invalid files leave the current session in place.
 
 Use `--export-rle output.rle` or save to a `.rle` filename in the TUI for XRLE.
 Use `--export-binary output.hldb` or save to a `.hldb` filename for the binary
-snapshot. The TUI uses the native text snapshot for other filenames.
+snapshot. Use `--export-snapshot output.hls` for the native text DAG. The TUI
+uses the native text snapshot for other filenames.
 Full-grid XRLE export has extraction limits and writes an empty state as a
 1×1 empty box. Macrocell, Life 1.06, and plaintext are outside the supported
 formats. Pass a file path to `--load` and a named seed to `--pattern`.
