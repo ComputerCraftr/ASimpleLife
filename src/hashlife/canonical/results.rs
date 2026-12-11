@@ -293,9 +293,88 @@ impl HashLifeEngine {
         }
     }
 
+    #[cfg(feature = "authoritative-d4")]
+    fn owned_representative_action(&self, occurrence: CanonicalNodeRef) -> Symmetry {
+        let frame = occurrence.frame();
+        if frame == Symmetry::Identity {
+            return Symmetry::Identity;
+        }
+        let stabilizer = self.canonical_caches.shapes[occurrence.index()].stabilizer;
+        let inverse = frame.inverse();
+        if stabilizer == 1 {
+            return inverse;
+        }
+        Symmetry::ALL
+            .into_iter()
+            .filter(|action| stabilizer & (1 << action.fingerprint_code()) != 0)
+            .map(|fixed| inverse.then(fixed))
+            .min()
+            .or_invariant("stabilizer contains identity")
+    }
+
+    /// The authoritative occurrence already identifies the exact Morton
+    /// representative. Only bypass canonicalization when an exact entry is
+    /// present; misses continue through ordinary admission and cache backfill.
+    #[cfg(feature = "authoritative-d4")]
+    fn try_owned_exact_jump_hit(&mut self, request: (NodeId, u32)) -> Option<Option<NodeId>> {
+        if !self.should_symmetry_canonicalize_jump_node(request.0) {
+            return None;
+        }
+        let occurrence = self.node_columns.identity_ref(request.0);
+        let structural = self.canonical_caches.shapes[occurrence.index()].key;
+        let key = CanonicalJumpKey {
+            structural,
+            step_exp: request.1,
+            symmetry_admitted: true,
+        };
+        let fingerprint = key.fingerprint();
+        let (retained, retained_work) = self
+            .result_caches
+            .jump
+            .get_with_fingerprint_metered(&key, fingerprint);
+        self.future_state
+            .admission
+            .record_probe_receipt(WorkPhase::AdmissionProbing, retained_work);
+        let result = if let Some(found) = retained {
+            Some(found)
+        } else {
+            let (active, active_work) = self
+                .active_jump_results
+                .get_with_fingerprint_metered(&key, fingerprint);
+            self.future_state
+                .admission
+                .record_probe_receipt(WorkPhase::AdmissionProbing, active_work);
+            active
+        }?;
+        let symmetry = self.owned_representative_action(occurrence);
+        self.record_symmetry_gate_decision(request.0);
+        self.record_fingerprint_probe(symmetry == Symmetry::Identity, 1);
+        self.stats.result_cache.jump_result_cache_lookups += 1;
+        if retained.is_some() {
+            self.stats.result_cache.jump_result_cache_hits += 1;
+        }
+        if symmetry != Symmetry::Identity {
+            self.stats.result_cache.symmetric_jump_result_cache_hits += 1;
+        }
+        let materialized = self.materialize_oriented_packed_result(
+            result.packed,
+            result.symmetry,
+            symmetry.inverse(),
+        );
+        #[cfg(any(test, feature = "experimental-future"))]
+        if !self.future_state.experimental.exact_warm_hit {
+            self.finish_parametric_adapter(key, !self.allocation_failed());
+        }
+        Some((!self.allocation_failed()).then_some(materialized))
+    }
+
     pub(in crate::hashlife) fn cached_jump_result(&mut self, key: (NodeId, u32)) -> Option<NodeId> {
         if self.allocation_failed() {
             return None;
+        }
+        #[cfg(feature = "authoritative-d4")]
+        if let Some(result) = self.try_owned_exact_jump_hit(key) {
+            return result;
         }
         let jump_probe = self.canonical_jump_probe(key);
         if self.allocation_failed() {
@@ -508,6 +587,112 @@ impl HashLifeEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "authoritative-d4")]
+    #[cfg(feature = "authoritative-d4")]
+    #[test]
+    fn owned_hit_frames_match_legacy_probe_for_all_4x4_stabilizers() {
+        let mut examples = [None; 256];
+        for bits in 0_u16..=u16::MAX {
+            let mut stabilizer = 0_usize;
+            for action in Symmetry::ALL {
+                let mut transformed = 0_u16;
+                for y in 0..4 {
+                    for x in 0..4 {
+                        if bits & (1 << (4 * y + x)) != 0 {
+                            let (tx, ty) = action.transform_coords(x, y, 3);
+                            transformed |= 1 << (4 * ty + tx);
+                        }
+                    }
+                }
+                if transformed == bits {
+                    stabilizer |= 1 << action.fingerprint_code();
+                }
+            }
+            examples[stabilizer].get_or_insert(bits);
+        }
+        let mut engine = HashLifeEngine::default();
+        for bits in examples.into_iter().flatten() {
+            let children = std::array::from_fn::<_, 4, _>(|q| {
+                let cells = std::array::from_fn::<_, 4, _>(|i| {
+                    let x = 2 * (q % 2) + i % 2;
+                    let y = 2 * (q / 2) + i / 2;
+                    if bits & (1 << (4 * y + x)) != 0 {
+                        engine.live_leaf
+                    } else {
+                        engine.dead_leaf
+                    }
+                });
+                engine.join(cells[0], cells[1], cells[2], cells[3])
+            });
+            let root = engine.join(children[0], children[1], children[2], children[3]);
+            let result = engine.advance_pow2(root, 0);
+            engine.insert_jump_result((root, 0), result);
+            for action in Symmetry::ALL {
+                let source = engine.transform_node(root, action);
+                let occurrence = engine.node_columns.identity_ref(source);
+                let legacy = engine.canonical_jump_probe((source, 0));
+                assert_eq!(
+                    engine.owned_representative_action(occurrence),
+                    legacy.node.symmetry
+                );
+                assert_eq!(
+                    engine.canonical_caches.shapes[occurrence.index()].key,
+                    legacy.key.structural
+                );
+                let expected = engine.transform_node(result, action);
+                assert_eq!(
+                    engine.try_owned_exact_jump_hit((source, 0)),
+                    Some(Some(expected))
+                );
+            }
+            engine.active_jump_results.release_storage();
+            assert_eq!(
+                engine.try_owned_exact_jump_hit((root, 0)),
+                Some(Some(result))
+            );
+            let probe = engine.canonical_jump_probe((root, 0));
+            let entry = engine
+                .result_caches
+                .jump
+                .get(&probe.key)
+                .or_invariant("retained entry");
+            engine.result_caches.jump.release_storage();
+            assert!(engine.record_active_jump_result(probe.key, probe.fingerprint, entry));
+            assert_eq!(
+                engine.try_owned_exact_jump_hit((root, 0)),
+                Some(Some(result))
+            );
+            engine.active_jump_results.release_storage();
+        }
+    }
+
+    #[test]
+    fn owned_representative_action_matches_independent_lowest_scan() {
+        let mut engine = HashLifeEngine::default();
+        for bits in 0_u8..16 {
+            let cells = std::array::from_fn::<_, 4, _>(|i| {
+                if bits & (1 << i) != 0 {
+                    engine.live_leaf
+                } else {
+                    engine.dead_leaf
+                }
+            });
+            let node = engine.join(cells[0], cells[1], cells[2], cells[3]);
+            let base = engine.node_columns.identity_ref(node);
+            for action in Symmetry::ALL {
+                let occurrence = engine.apply_shape_frame(base, action);
+                let expected = Symmetry::ALL
+                    .into_iter()
+                    .find(|candidate| {
+                        engine.apply_shape_frame(occurrence, *candidate)
+                            == occurrence.with_frame(Symmetry::Identity)
+                    })
+                    .or_invariant("representative is reachable");
+                assert_eq!(engine.owned_representative_action(occurrence), expected);
+            }
+        }
+    }
 
     #[test]
     fn phase2_canonicalization_respects_partial_lane_slice() {
