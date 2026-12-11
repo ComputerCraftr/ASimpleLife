@@ -80,6 +80,9 @@ pub struct MemoryEvidence {
     pub replacement_bound_peak_bytes: u128,
     pub reservation_bound_peak_bytes: u128,
     pub lifetime_coverage_complete: bool,
+    #[cfg(feature = "future-memory-audit")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) scoped_peak_attribution: Option<crate::hashlife::memory::EngineOwnedAttribution>,
 }
 
 pub fn measure(profile: ExecutionProfile, fixture: &str) -> Result<Measurement, String> {
@@ -190,6 +193,8 @@ pub(in crate::hashlife) fn report(
             replacement_bound_peak_bytes: lifetime.replacement_bound_peak_bytes,
             reservation_bound_peak_bytes: lifetime.reservation_bound_peak_bytes,
             lifetime_coverage_complete: lifetime.lifetime_coverage_complete,
+            #[cfg(feature = "future-memory-audit")]
+            scoped_peak_attribution: lifetime.scoped_peak_attribution,
         },
     })
 }

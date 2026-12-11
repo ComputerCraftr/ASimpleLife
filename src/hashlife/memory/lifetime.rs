@@ -18,6 +18,23 @@ pub(crate) struct EngineAllocationLifetime {
     /// Successful budget preflights, including estimated reservations.
     pub(crate) reservation_bound_peak_bytes: u128,
     pub(crate) lifetime_coverage_complete: bool,
+    #[cfg(feature = "future-memory-audit")]
+    pub(crate) scoped_peak_attribution: Option<EngineOwnedAttribution>,
+}
+
+#[cfg(feature = "future-memory-audit")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct EngineOwnedAttribution {
+    node_arena: u128,
+    node_index: u128,
+    canonical_records: u128,
+    canonical_index: u128,
+    orientation_and_transform_caches: u128,
+    result_and_active_caches: u128,
+    future_state: u128,
+    other_engine: u128,
+    scoped_transient: u128,
 }
 
 impl HashLifeEngine {
@@ -29,9 +46,52 @@ impl HashLifeEngine {
         let accounting = &mut self.allocation_lifetime;
         accounting.sampled_owned_bytes = owned;
         accounting.sampled_owned_peak_bytes = accounting.sampled_owned_peak_bytes.max(owned);
-        accounting.scoped_total_peak_bytes = accounting
-            .scoped_total_peak_bytes
-            .max(owned.saturating_add(accounting.scoped_transient_bytes));
+        let scoped_transient = accounting.scoped_transient_bytes;
+        let scoped_total = owned.saturating_add(scoped_transient);
+        if scoped_total > accounting.scoped_total_peak_bytes {
+            accounting.scoped_total_peak_bytes = scoped_total;
+            #[cfg(feature = "future-memory-audit")]
+            {
+                self.allocation_lifetime.scoped_peak_attribution =
+                    Some(self.engine_owned_attribution(owned, scoped_transient));
+            }
+        }
+    }
+
+    #[cfg(feature = "future-memory-audit")]
+    fn engine_owned_attribution(
+        &self,
+        owned: u128,
+        scoped_transient: u128,
+    ) -> EngineOwnedAttribution {
+        let node_arena = self.node_columns.allocated_bytes() as u128;
+        let node_index = self.intern.allocated_bytes() as u128;
+        let canonical_records = self.canonical_caches.shapes.capacity() as u128
+            * std::mem::size_of::<crate::hashlife::CanonicalShapeMeta>() as u128;
+        let canonical_index = self.canonical_caches.shape_intern.allocated_bytes() as u128;
+        let canonical_total = self.canonical_caches.allocated_bytes() as u128;
+        let transform_caches = self.transform_state.allocated_bytes() as u128;
+        let result_and_active_caches = self.result_caches.allocated_bytes() as u128
+            + self.active_jump_results.allocated_bytes() as u128;
+        let future_state = self.future_state.allocated_bytes() as u128;
+        let classified = node_arena
+            + node_index
+            + canonical_total
+            + transform_caches
+            + result_and_active_caches
+            + future_state;
+        EngineOwnedAttribution {
+            node_arena,
+            node_index,
+            canonical_records,
+            canonical_index,
+            orientation_and_transform_caches: canonical_total - canonical_records - canonical_index
+                + transform_caches,
+            result_and_active_caches,
+            future_state,
+            other_engine: owned - classified,
+            scoped_transient,
+        }
     }
 
     pub(super) fn record_reservation_bound(&mut self, candidate: u128) {

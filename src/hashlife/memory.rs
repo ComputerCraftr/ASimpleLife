@@ -5,6 +5,8 @@ use crate::probe_table::{ProbeKey, ProbeMode, ProbeTable};
 
 mod lifetime;
 pub(crate) use lifetime::EngineAllocationLifetime;
+#[cfg(feature = "future-memory-audit")]
+pub(crate) use lifetime::EngineOwnedAttribution;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum EngineAllocationFailure {
