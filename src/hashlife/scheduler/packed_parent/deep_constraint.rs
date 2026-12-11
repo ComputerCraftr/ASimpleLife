@@ -14,6 +14,8 @@ pub(super) const VALUE_READ_BOUND: usize = 20_000;
 
 #[cfg(test)]
 std::thread_local! {
+    pub(in crate::hashlife) static WATCH_ALIAS_WORDS: std::cell::Cell<Option<[[u64; 16]; 16]>> = const { std::cell::Cell::new(None) };
+    pub(in crate::hashlife) static WATCH_ALIAS_HITS: std::cell::Cell<u16> = const { std::cell::Cell::new(0) };
     pub(in crate::hashlife) static WATCH_DEEP_WORDS: std::cell::Cell<Option<[u64; 16]>> = const { std::cell::Cell::new(None) };
     pub(in crate::hashlife) static WATCH_DEEP_HITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     pub(in crate::hashlife) static POISON_WATCHED_OPEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -460,6 +462,16 @@ pub(super) fn solve_with_memo(
             None
         }
     }) {
+        #[cfg(test)]
+        WATCH_ALIAS_WORDS.with(|slot| {
+            if let Some(words) = slot.get() {
+                for (i, candidate) in words.into_iter().enumerate() {
+                    if candidate == binding.words {
+                        WATCH_ALIAS_HITS.with(|hits| hits.set(hits.get() | (1_u16 << i)));
+                    }
+                }
+            }
+        });
         #[cfg(test)]
         WATCH_DEEP_WORDS.with(|slot| {
             if slot.get() == Some(binding.words) {

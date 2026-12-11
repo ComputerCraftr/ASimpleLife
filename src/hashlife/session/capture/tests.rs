@@ -449,3 +449,137 @@ fn public_transposed_memo_hit_avoids_opening() {
     assert_eq!(session.engine.arena_epoch, epoch);
     assert_eq!(extract(&mut session), expected);
 }
+
+#[test]
+fn public_distinct_guarded_aliases_reuse_memo() {
+    use crate::hashlife::future::POISON_DEEP_KEY;
+    use crate::hashlife::future::runtime::ExecutionProfile;
+    use crate::hashlife::scheduler::packed_parent::deep_constraint::{
+        POISON_WATCHED_OPEN, WATCH_ALIAS_HITS, WATCH_ALIAS_WORDS, WATCH_DEEP_HITS,
+        WATCH_DEEP_MISSES, WATCH_DEEP_WORDS,
+    };
+    struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            WATCH_ALIAS_WORDS.with(|v| v.set(None));
+            WATCH_DEEP_WORDS.with(|v| v.set(None));
+            POISON_WATCHED_OPEN.with(|v| v.set(false));
+            POISON_DEEP_KEY.with(|v| v.set(None));
+        }
+    }
+    let mut a = [0_u64; 16];
+    for i in [0_usize, 8, 13, 21, 22, 23, 27, 31, 35, 37, 43, 56, 60, 76] {
+        let (x, y) = (11 + i % 9, 11 + i / 9);
+        a[(y / 8) * 4 + x / 8] |= 1_u64 << ((y % 8) * 8 + x % 8);
+    }
+    let mut cells = Vec::new();
+    let mut target = [0_u64; 16];
+    let mut aliases = [[0_u64; 16]; 16];
+    for ty in 0..4_usize {
+        for tx in 0..4_usize {
+            let alias = 4 * ty + tx;
+            let mut words = a;
+            for (i, (x, y)) in [(11_usize, 11_usize), (19, 11), (11, 19), (19, 19)]
+                .into_iter()
+                .enumerate()
+            {
+                let bit = 1_u64 << ((y % 8) * 8 + x % 8);
+                if alias & (1 << i) == 0 {
+                    words[(y / 8) * 4 + x / 8] &= !bit;
+                } else {
+                    words[(y / 8) * 4 + x / 8] |= bit;
+                }
+            }
+            aliases[alias] = words;
+            if alias == 2 {
+                target = words;
+            }
+            for y in 0..32_usize {
+                for x in 0..32_usize {
+                    if words[(y / 8) * 4 + x / 8] & (1_u64 << ((y % 8) * 8 + x % 8)) != 0 {
+                        cells.push((
+                            i64::try_from(tx * 32 + x).or_invariant("x"),
+                            i64::try_from(ty * 32 + y).or_invariant("y"),
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    cells.extend([(0, 0), (127, 127)]);
+    let source = BitGrid::from_cells(&cells);
+    let mut expected = source.clone();
+    for _ in 0..64 {
+        expected = crate::life::step_grid(&expected);
+    }
+    let mut session = HashLifeSession::new();
+    session.engine.symmetry_gate_override = Some((0, 0));
+    session.future_profile(ExecutionProfile::ComposedParentH2);
+    session.set_h2_empty_guard(false);
+    session.future_cutover_controls(false, false, false, false, false, false);
+    session.set_constraint_separator(true);
+    session.try_load_grid(&source).or_invariant("load");
+    let root = session.current_root.or_invariant("root");
+    assert_eq!(session.engine.node_columns.level(root), 7);
+    let epoch = session.engine.arena_epoch;
+    let mut nodes = Vec::new();
+    for parent in session.engine.node_columns.quadrants(root) {
+        nodes.extend(session.engine.node_columns.quadrants(parent));
+    }
+    let matches = |session: &HashLifeSession, node, words: [u64; 16]| {
+        (0..32_usize).all(|y| {
+            (0..32_usize).all(|x| {
+                let alive = words[(y / 8) * 4 + x / 8] & (1_u64 << ((y % 8) * 8 + x % 8)) != 0;
+                session.engine.node_cell_alive(
+                    node,
+                    0,
+                    0,
+                    i64::try_from(x).or_invariant("x"),
+                    i64::try_from(y).or_invariant("y"),
+                ) == alive
+            })
+        })
+    };
+    let mut captured = Vec::new();
+    for (i, words) in aliases.into_iter().enumerate() {
+        if i == 0 || i == 15 {
+            continue;
+        }
+        let node = nodes
+            .iter()
+            .copied()
+            .find(|&node| matches(&session, node, words))
+            .or_invariant("loaded guarded alias");
+        assert!(!captured.contains(&node));
+        captured.push(node);
+    }
+    assert_eq!(captured.len(), 14);
+    let target_node = nodes
+        .iter()
+        .copied()
+        .find(|&node| matches(&session, node, target))
+        .or_invariant("target alias");
+    let key = session.engine.canonical_jump_probe((target_node, 2)).key;
+    let _reset = Reset;
+    POISON_DEEP_KEY.with(|v| v.set(Some(key)));
+    POISON_WATCHED_OPEN.with(|v| v.set(true));
+    WATCH_ALIAS_WORDS.with(|v| v.set(Some(aliases)));
+    WATCH_ALIAS_HITS.with(|v| v.set(0));
+    WATCH_DEEP_WORDS.with(|v| v.set(Some(target)));
+    WATCH_DEEP_HITS.with(|v| v.set(0));
+    WATCH_DEEP_MISSES.with(|v| v.set(0));
+    session.advance_root(64).or_invariant("advance");
+    WATCH_DEEP_WORDS.with(|v| v.set(None));
+    WATCH_ALIAS_WORDS.with(|v| v.set(None));
+    assert!(WATCH_ALIAS_HITS.with(|v| v.get()).count_ones() >= 6);
+    assert_eq!(WATCH_DEEP_HITS.with(|v| v.get()), 1);
+    assert_eq!(WATCH_DEEP_MISSES.with(|v| v.get()), 0);
+    assert_eq!(session.engine.arena_epoch, epoch);
+    for (node, words) in captured
+        .into_iter()
+        .zip(aliases.into_iter().skip(1).take(14))
+    {
+        assert!(matches(&session, node, words));
+    }
+    assert_eq!(extract(&mut session), expected);
+}
