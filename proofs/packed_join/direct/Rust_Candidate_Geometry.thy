@@ -310,4 +310,36 @@ proof -
   show ?thesis using candidate_distinct_subset_count[OF distinct _ subset] length by simp
 qed
 
+definition candidate_incidence :: "nat \<Rightarrow> nat \<Rightarrow> ((nat \<times> nat) \<times> nat) list" where
+  "candidate_incidence receiver lane = concat (map (\<lambda>source.
+    concat (map (\<lambda>source_lane. map (\<lambda>j. ((source,source_lane),j))
+      (candidate_onehot_contributions receiver lane source source_lane)) [0..<64])) [0..<4])"
+
+lemma candidate_incidence_projection:
+  "map snd (candidate_incidence receiver lane) = candidate_contribution_sources receiver lane"
+  by (simp add: candidate_incidence_def candidate_contribution_sources_def map_concat comp_def)
+
+lemma candidate_onehot_contributions_bound:
+  assumes "j \<in> set (candidate_onehot_contributions receiver lane source source_lane)"
+  shows "j < 7"
+  using assms unfolding candidate_onehot_contributions_def Let_def
+  by (auto dest: set_zip_leftD)
+
+lemma candidate_incidence_bound:
+  assumes "(source,j) \<in> set (candidate_incidence receiver lane)"
+  shows "j < 7"
+  using assms by (auto simp: candidate_incidence_def dest: candidate_onehot_contributions_bound)
+
+lemma candidate_live_incidence_count:
+  assumes "receiver < 4" "lane < 64"
+  shows "length (filter (\<lambda>j. j \<in> set (map snd (filter P (candidate_incidence receiver lane)))) [0..<7]) =
+    length (filter P (candidate_incidence receiver lane))"
+proof (rule candidate_filtered_incidence_count)
+  show "distinct (map snd (candidate_incidence receiver lane))"
+    using rust_candidate_contributions_injective[OF assms] by (simp only: candidate_incidence_projection)
+  fix source j
+  assume "(source,j) \<in> set (candidate_incidence receiver lane)"
+  then show "j < 7" by (rule candidate_incidence_bound)
+qed
+
 end
