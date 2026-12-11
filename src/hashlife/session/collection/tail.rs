@@ -41,6 +41,8 @@ impl HashLifeTailReclamation<'_> {
                 // and vector storage is released rather than scanned.
                 self.session.engine.release_optional_cache_storage();
                 self.session.engine.active_jump_results.release_storage();
+                // Charge the entire slice as a reserved upper bound for the
+                // fixed ticket arrays and fixed number of storage releases.
                 self.session
                     .engine
                     .record_gc_engine_slice(GC_SLICE_UNITS, 0);
@@ -132,7 +134,11 @@ mod tests {
             .try_load_grid(&small)
             .or_invariant("small root reloads");
         let before = session.allocated_bytes();
+        let before_nodes = session.engine.node_count();
         let epoch = session.execution_stats().arena_epoch;
+        let root = session.current_root.or_invariant("root exists");
+        let key = session.engine.node_columns.packed_key(root);
+        let address = session.engine.node_columns.quadrant_column_address(root);
         let dead = loop {
             if let Some(count) = session.poll_gc_dead_tail_segments() {
                 break count;
@@ -154,6 +160,14 @@ mod tests {
         assert!(released > 0);
         assert!(session.allocated_bytes() < before);
         assert_eq!(session.execution_stats().arena_epoch, epoch + 1);
+        assert_eq!(session.current_root, Some(root));
+        assert_eq!(session.engine.intern.get(&key), Some(root));
+        assert_eq!(
+            session.engine.node_columns.quadrant_column_address(root),
+            address
+        );
+        let reused_index = session.engine.node_count();
+        assert!(reused_index < before_nodes);
         assert_eq!(session.sample_grid().or_invariant("exact cells"), small);
         let mut snapshot = Vec::new();
         assert!(
@@ -166,6 +180,18 @@ mod tests {
             .load_binary_snapshot_reader(snapshot.as_slice())
             .or_invariant("snapshot loads");
         assert_eq!(restored.sample_grid().or_invariant("restored cells"), small);
+        session
+            .try_load_grid(&large)
+            .or_invariant("large root loads after release");
+        assert!(session.engine.node_count() > reused_index);
+        assert_eq!(
+            session
+                .engine
+                .node_columns
+                .slot_generation(NodeId::try_from(reused_index).or_invariant("reused id")),
+            1
+        );
+        assert_eq!(session.sample_grid().or_invariant("reloaded cells"), large);
     }
 
     #[test]
