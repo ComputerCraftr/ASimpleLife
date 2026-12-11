@@ -1,4 +1,5 @@
 //! Constant-space admission hints. Nothing in this module proves equivalence.
+use super::ticket_key::TicketJumpKey;
 use super::*;
 
 const BOOTSTRAP: u128 = 4_096;
@@ -313,7 +314,7 @@ impl Admission {
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct AnalysisTicket {
-    pub(super) key: CanonicalJumpKey,
+    pub(super) key: TicketJumpKey,
     pub(super) orientation: FutureOrientation,
     pub(super) epoch: u64,
     pub(super) scheduler_start: usize,
@@ -330,7 +331,7 @@ impl HashLifeEngine {
         }
         let slot = usize::from(key.fingerprint().to_le_bytes()[0]);
         if let Some(ticket) = self.future_state.tickets[slot]
-            && ticket.key == key
+            && ticket.key == key.into()
             && ticket.epoch == self.future_state.registry_epoch
         {
             self.stats.future.economics.orientation_hits += 1;
@@ -480,12 +481,12 @@ impl HashLifeEngine {
     ) {
         let index = usize::from(key.fingerprint().to_le_bytes()[0]);
         if self.future_state.tickets[index].is_some_and(|ticket| {
-            ticket.key == key && ticket.epoch == self.future_state.registry_epoch
+            ticket.key == key.into() && ticket.epoch == self.future_state.registry_epoch
         }) {
             return;
         }
         self.future_state.tickets[index] = Some(AnalysisTicket {
-            key,
+            key: key.into(),
             orientation,
             epoch: self.future_state.registry_epoch,
             scheduler_start: self.stats.scheduler.scheduler_tasks,
@@ -496,7 +497,7 @@ impl HashLifeEngine {
     pub(super) fn take_future_ticket(&mut self, key: CanonicalJumpKey) -> Option<AnalysisTicket> {
         let index = usize::from(key.fingerprint().to_le_bytes()[0]);
         let ticket = self.future_state.tickets[index]?;
-        if ticket.key != key || ticket.epoch != self.future_state.registry_epoch {
+        if ticket.key != key.into() || ticket.epoch != self.future_state.registry_epoch {
             return None;
         }
         self.future_state.tickets[index] = None;
@@ -506,7 +507,7 @@ impl HashLifeEngine {
     pub(super) fn mark_future_candidate_hit(&mut self, key: CanonicalJumpKey, estimate: usize) {
         let index = usize::from(key.fingerprint().to_le_bytes()[0]);
         if let Some(ticket) = &mut self.future_state.tickets[index]
-            && ticket.key == key
+            && ticket.key == key.into()
             && ticket.epoch == self.future_state.registry_epoch
         {
             ticket.hit_estimate = estimate;

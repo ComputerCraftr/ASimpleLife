@@ -1,4 +1,5 @@
 //! Experimental result reuse. No runtime policy can enable this in default builds.
+use super::ticket_key::{TicketJumpKey, TicketShapeKey};
 use super::*;
 use crate::hashlife::work::{PrimitiveWorkV1, WorkPhase};
 use serde::{Deserialize, Serialize};
@@ -94,7 +95,7 @@ const H1_CREDIT: usize = 1_280;
 
 #[derive(Clone, Copy, Debug)]
 struct CandidateTicket {
-    key: CanonicalJumpKey,
+    key: TicketJumpKey,
     frame: Frame,
     adapting: bool,
 }
@@ -111,7 +112,7 @@ pub(in crate::hashlife) struct ExperimentalState {
     pub(in crate::hashlife) exhaustive_orientations: bool,
     registry: Registry,
     tickets: [Option<CandidateTicket>; RESULT_SLOTS],
-    inputs: [Option<(CanonicalStructKey, Frame)>; RESULT_SLOTS],
+    inputs: [Option<(TicketShapeKey, Frame)>; RESULT_SLOTS],
     last_leaf: Option<[CanonicalShapeId; 4]>,
     pub(super) hits: usize,
     pub(super) unavailable: usize,
@@ -215,10 +216,11 @@ impl ExperimentalState {
 
     fn input_slot(&self, key: CanonicalStructKey) -> Option<(usize, Option<Frame>)> {
         let home = usize::from(key.fingerprint().to_le_bytes()[0]) % RESULT_SLOTS;
+        let lookup = TicketShapeKey::from(key);
         for offset in 0..RESULT_SLOTS {
             let slot = (home + offset) % RESULT_SLOTS;
             match self.inputs[slot] {
-                Some((stored, frame)) if stored == key => return Some((slot, Some(frame))),
+                Some((stored, frame)) if stored == lookup => return Some((slot, Some(frame))),
                 None => return Some((slot, None)),
                 _ => {}
             }
@@ -272,7 +274,7 @@ impl HashLifeEngine {
             _ => return None,
         };
         let ticket = state.tickets[ticket_slot(key)]
-            .filter(|ticket| ticket.key == key && !ticket.adapting)?;
+            .filter(|ticket| ticket.key == key.into() && !ticket.adapting)?;
         Some(KnownFutureAction {
             key: KnownFutureActionKey {
                 contract,
@@ -588,7 +590,7 @@ impl HashLifeEngine {
         };
         let state = &mut self.future_state.experimental;
         let frame = Frame { id, to_canonical };
-        state.inputs[input_slot] = Some((key.structural, frame));
+        state.inputs[input_slot] = Some((key.structural.into(), frame));
         state.merges += usize::from(merged);
         state.peak_bytes = state.peak_bytes.max(state.registry.allocated_bytes());
         if key.structural.level == 3 {
@@ -611,7 +613,7 @@ impl HashLifeEngine {
         let exponent = usize::try_from(key.step_exp).ok()?;
         let result = record.results.get(exponent).copied().flatten();
         state.tickets[ticket_slot(key)] = Some(CandidateTicket {
-            key,
+            key: key.into(),
             frame,
             adapting: result.is_some(),
         });
@@ -632,7 +634,7 @@ impl HashLifeEngine {
         }
         let state = &mut self.future_state.experimental;
         let ticket = &mut state.tickets[ticket_slot(key)];
-        if ticket.is_some_and(|ticket| ticket.key == key && ticket.adapting) {
+        if ticket.is_some_and(|ticket| ticket.key == key.into() && ticket.adapting) {
             *ticket = None;
             if succeeded {
                 state.hits += 1;
@@ -672,7 +674,8 @@ impl HashLifeEngine {
         }
         let state = &mut self.future_state.experimental;
         let slot = &mut state.tickets[ticket_slot(key)];
-        let Some(ticket) = slot.filter(|ticket| ticket.key == key && !ticket.adapting) else {
+        let Some(ticket) = slot.filter(|ticket| ticket.key == key.into() && !ticket.adapting)
+        else {
             return;
         };
         *slot = None;

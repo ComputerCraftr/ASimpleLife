@@ -39,6 +39,7 @@ pub(in crate::hashlife) mod promotion;
 mod runner;
 #[cfg(any(test, feature = "experimental-future"))]
 pub(crate) mod runtime;
+mod ticket_key;
 use admission::{Admission, AnalysisTicket};
 use orientation::{FutureOrbit, FutureOrientation, FutureRecord};
 pub(in crate::hashlife) use orientation::{KnownFutureAction, KnownFutureActionKey};

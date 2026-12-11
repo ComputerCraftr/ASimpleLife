@@ -27,7 +27,7 @@ fn runtime_probe_and_adapter_emit_separate_phase_receipts() {
     engine.future_state.experimental.profile = ExecutionProfile::Candidate;
     let slot = usize::from(key.fingerprint().to_le_bytes()[0]) % RESULT_SLOTS;
     engine.future_state.experimental.tickets[slot] = Some(CandidateTicket {
-        key,
+        key: key.into(),
         frame,
         adapting: true,
     });
