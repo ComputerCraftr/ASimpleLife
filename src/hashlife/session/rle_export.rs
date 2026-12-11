@@ -1,11 +1,14 @@
 use super::*;
 
+const SPARSE_CELLS_MAX: usize = 8_192;
+
 impl HashLifeSession {
     pub(crate) fn write_rle(&mut self, writer: &mut dyn Write) -> Result<bool, String> {
         let Some(root) = self.current_root else {
             return Ok(false);
         };
-        if self.engine.node_columns.population(root) > u128::from(crate::rle::MAX_PATTERN_CELLS) {
+        let population = self.engine.node_columns.population(root);
+        if population > u128::from(crate::rle::MAX_PATTERN_CELLS) {
             return Err("RLE population exceeds limit".into());
         }
         let bounds = self.try_bounds().map_err(|error| format!("{error:?}"))?;
@@ -15,19 +18,63 @@ impl HashLifeSession {
             bounds.unwrap_or((0, 0, 0, 0)),
         )?;
         if let Some((_, min_y, _, max_y)) = bounds {
-            let rows = RleRows {
-                engine: &self.engine,
-                origin: (self.current_origin_x, self.current_origin_y),
-            };
             let size = 1_i64 << self.engine.node_columns.level(root);
-            let mut row = min_y - self.current_origin_y;
-            let last_row = max_y - self.current_origin_y;
-            while row <= last_row {
-                row = rows.write_row(root, (0, 0), size, row, &mut stream)?;
+            let cell_count = usize::try_from(population).or_invariant("bounded RLE population");
+            if !self.try_write_sparse_rle(root, size, cell_count, &mut stream)? {
+                let rows = RleRows {
+                    engine: &self.engine,
+                    origin: (self.current_origin_x, self.current_origin_y),
+                };
+                let mut row = min_y - self.current_origin_y;
+                let last_row = max_y - self.current_origin_y;
+                while row <= last_row {
+                    row = rows.write_row(root, (0, 0), size, row, &mut stream)?;
+                }
             }
         }
         stream.finish()?;
         Ok(true)
+    }
+
+    fn try_write_sparse_rle(
+        &mut self,
+        root: NodeId,
+        size: Coord,
+        count: usize,
+        stream: &mut crate::rle::Stream<'_>,
+    ) -> Result<bool, String> {
+        if count > SPARSE_CELLS_MAX || size < 4_096 {
+            return Ok(false);
+        }
+        // A single sparse walk avoids following every deep branch again for
+        // each occupied row. Scratch is optional and capped at 128 KiB.
+        let bytes = (count * std::mem::size_of::<(Coord, Coord)>()) as u128;
+        self.memory_budget.sync_retained(self.allocated_bytes());
+        if self.memory_budget.reserve_candidate(bytes).is_err() {
+            return Ok(false);
+        }
+        let result = {
+            let mut cells = Vec::new();
+            if cells.try_reserve_exact(count).is_err() {
+                Ok(false)
+            } else {
+                let rows = RleRows {
+                    engine: &self.engine,
+                    origin: (self.current_origin_x, self.current_origin_y),
+                };
+                rows.collect_sparse_cells(root, (0, 0), size, &mut cells);
+                cells.sort_unstable_by_key(|&(x, y)| (y, x));
+                cells
+                    .into_iter()
+                    .try_for_each(|(x, y)| {
+                        let start = i128::from(rows.origin.0) + i128::from(x);
+                        stream.live_span(start, start + 1, rows.origin.1 + y)
+                    })
+                    .map(|()| true)
+            }
+        };
+        self.memory_budget.release_candidate(bytes);
+        result
     }
 }
 
@@ -37,6 +84,34 @@ struct RleRows<'a> {
 }
 
 impl RleRows<'_> {
+    fn collect_sparse_cells(
+        &self,
+        node: NodeId,
+        (x, y): (Coord, Coord),
+        size: Coord,
+        cells: &mut Vec<(Coord, Coord)>,
+    ) {
+        if self.engine.node_columns.population(node) == 0 {
+            return;
+        }
+        if size == 1 {
+            cells.push((x, y));
+            return;
+        }
+        let half = size / 2;
+        for (slot, child) in self
+            .engine
+            .node_columns
+            .quadrants(node)
+            .into_iter()
+            .enumerate()
+        {
+            let left = x + if slot % 2 == 0 { 0 } else { half };
+            let top = y + if slot < 2 { 0 } else { half };
+            self.collect_sparse_cells(child, (left, top), half, cells);
+        }
+    }
+
     /// Write the intersecting live runs. Return the start of the next region
     /// that could contain a live row, or MAX if this subtree is exhausted.
     fn write_row(
@@ -120,6 +195,35 @@ mod tests {
             assert_eq!(parsed.generation, 23);
             assert_eq!(BitGrid::from_cells(&parsed.cells), grid);
         }
+    }
+
+    #[test]
+    fn streaming_rle_retries_without_optional_sparse_scratch() {
+        let grid = BitGrid::from_cells(&[
+            (-10, -1_000_000_000_000),
+            (30, 100),
+            (31, 100),
+            (-1, 1_000_000_000_000),
+        ]);
+        let mut session = HashLifeSession::new();
+        session
+            .try_load_grid_at_generation(&grid, 29)
+            .or_invariant("load grid");
+        let owned = session.allocated_bytes();
+        session.set_limits(HashLifeLimits {
+            hard_memory_bytes: owned,
+            soft_memory_bytes: owned,
+        });
+        let mut bytes = Vec::new();
+        assert!(
+            session
+                .write_rle(&mut bytes)
+                .or_invariant("scratch-free export")
+        );
+        assert_eq!(session.allocated_bytes(), owned);
+        let reference = crate::rle::encode(&grid, 29).or_invariant("grid XRLE");
+        assert_eq!(bytes, reference.as_bytes());
+        assert_eq!(session.sample_materializations(), 0);
     }
 
     #[test]
