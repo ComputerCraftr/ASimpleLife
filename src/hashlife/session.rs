@@ -927,26 +927,6 @@ impl HashLifeSession {
         Ok(grid)
     }
 
-    pub fn sample_region(
-        &mut self,
-        min_x: Coord,
-        min_y: Coord,
-        max_x: Coord,
-        max_y: Coord,
-    ) -> Option<BitGrid> {
-        let root = self.current_root?;
-        self.engine
-            .stats
-            .materialization
-            .clipped_viewport_extractions += 1;
-        Some(self.engine.node_to_grid_clipped(
-            root,
-            self.current_origin_x,
-            self.current_origin_y,
-            (min_x, min_y, max_x, max_y),
-        ))
-    }
-
     pub fn finish(&mut self) {
         self.finish_active_run();
         self.engine.retained_roots.clear();

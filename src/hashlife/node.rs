@@ -139,10 +139,24 @@ impl HashLifeEngine {
             .checked_shl(self.node_columns.level(node))
             .or_invariant("validated HashLife level must fit coordinate geometry");
         let limits = extraction_limits(self, node, offset_x, offset_y, policy)?;
+        let (min_x, min_y, max_x, max_y) = limits.clip_bounds;
+        if min_x > max_x || min_y > max_y {
+            return Ok(BitGrid::empty());
+        }
+        let chunk_columns = max_x
+            .div_euclid(CHUNK_SIZE)
+            .abs_diff(min_x.div_euclid(CHUNK_SIZE))
+            + 1;
+        let chunk_rows = max_y
+            .div_euclid(CHUNK_SIZE)
+            .abs_diff(min_y.div_euclid(CHUNK_SIZE))
+            + 1;
+        let clip_chunks = u128::from(chunk_columns) * u128::from(chunk_rows);
         let estimated_chunks = usize::try_from(
             self.node_columns
                 .population(node)
                 .div_ceil(64)
+                .min(clip_chunks)
                 .min(limits.max_chunks.unwrap_or(usize::MAX) as u128),
         )
         .unwrap_or(usize::MAX);
@@ -157,32 +171,6 @@ impl HashLifeEngine {
             &mut grid,
         )?;
         Ok(grid)
-    }
-
-    pub(super) fn node_to_grid_clipped(
-        &self,
-        node: NodeId,
-        offset_x: Coord,
-        offset_y: Coord,
-        clip_bounds: (Coord, Coord, Coord, Coord),
-    ) -> BitGrid {
-        let size = 1_i64
-            .checked_shl(self.node_columns.level(node))
-            .or_invariant("validated HashLife level must fit coordinate geometry");
-        let estimated_chunks =
-            usize::try_from(self.node_columns.population(node).div_ceil(64)).unwrap_or(usize::MAX);
-        let mut grid = BitGrid::try_with_chunk_capacity(estimated_chunks.max(1))
-            .or_invariant("bounded clipped extraction allocation failed");
-        self.collect_chunks_iterative(
-            node,
-            (offset_x, offset_y),
-            size,
-            clip_bounds,
-            None,
-            &mut grid,
-        )
-        .or_invariant("clipped extraction should not enforce chunk limits");
-        grid
     }
 
     #[cfg(test)]
@@ -715,7 +703,7 @@ fn extraction_limits(
 ) -> Result<ExtractionLimits, GridExtractionError> {
     match policy {
         GridExtractionPolicy::ViewportOnly => Ok(ExtractionLimits {
-            clip_bounds: (offset_x, offset_y, offset_x - 1, offset_y - 1),
+            clip_bounds: (0, 0, -1, -1),
             max_chunks: Some(0),
         }),
         GridExtractionPolicy::BoundedRegion {
@@ -768,6 +756,33 @@ fn extraction_limits(
 mod tests {
     use super::*;
     use crate::hashlife::{EngineAllocationFailure, EngineIdCapacity};
+
+    #[test]
+    fn bounded_extraction_reserves_for_the_clip_of_a_huge_shared_root() {
+        let mut engine = HashLifeEngine::default();
+        let mut root = engine.live_leaf;
+        for _ in 0..32 {
+            root = engine.join(root, root, root, root);
+        }
+        assert_eq!(engine.node_columns.population(root), 1_u128 << 64);
+        let origin = -(1_i64 << 31);
+        let grid = engine
+            .node_to_grid(
+                root,
+                origin,
+                origin,
+                GridExtractionPolicy::BoundedRegion {
+                    min_x: -9,
+                    min_y: -1,
+                    max_x: -7,
+                    max_y: 1,
+                },
+            )
+            .or_invariant("the clip fits in four chunks");
+        assert_eq!(grid.population(), 9);
+        assert_eq!(grid.chunk_count(), 4);
+        assert_eq!(grid.bounds(), Some((-9, -1, -7, 1)));
+    }
 
     #[test]
     fn failed_empty_chain_never_caches_a_leaf_sentinel_as_a_higher_level_node() {

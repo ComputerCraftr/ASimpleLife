@@ -12,6 +12,33 @@ impl HashLifeSession {
         )
     }
 
+    pub fn sample_region(
+        &mut self,
+        min_x: Coord,
+        min_y: Coord,
+        max_x: Coord,
+        max_y: Coord,
+    ) -> Option<BitGrid> {
+        let root = self.current_root?;
+        self.engine
+            .stats
+            .materialization
+            .clipped_viewport_extractions += 1;
+        self.engine
+            .node_to_grid(
+                root,
+                self.current_origin_x,
+                self.current_origin_y,
+                GridExtractionPolicy::BoundedRegion {
+                    min_x,
+                    min_y,
+                    max_x,
+                    max_y,
+                },
+            )
+            .ok()
+    }
+
     pub(crate) fn with_id_capacity_headroom(
         node_headroom: usize,
         canonical_headroom: usize,
