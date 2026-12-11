@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 mod source_policy_ast;
 #[path = "source_policy_ci.rs"]
 mod source_policy_ci;
+#[path = "source_policy_duplicates.rs"]
+mod source_policy_duplicates;
 #[path = "source_policy_mixers.rs"]
 mod source_policy_mixers;
 #[path = "source_policy_narrowing.rs"]

@@ -3,6 +3,7 @@
 use crate::RequiredExt;
 use crate::bitgrid::Coord;
 use crate::hashing::hash_words;
+use crate::hashlife::node::merge_child_bounds;
 use crate::hashlife::{HashLifeEngine, NodeId, RelativeBounds};
 use crate::probe_table::ProbeKey;
 use crate::recurrence::RecurrenceUnavailable;
@@ -393,7 +394,7 @@ pub(super) fn bounded_relative_bounds(
     while stack_len != 0 {
         if let Some(child_bounds) = completed.take() {
             let parent = &mut stack[stack_len - 1];
-            merge_relative_bounds(
+            merge_child_bounds(
                 &mut parent.bounds,
                 child_bounds,
                 parent.next_child - 1,
@@ -429,7 +430,7 @@ pub(super) fn bounded_relative_bounds(
             continue;
         }
         if let Some(bounds) = known_relative_bounds(engine, memo, child) {
-            merge_relative_bounds(&mut frame.bounds, bounds, child_index, level);
+            merge_child_bounds(&mut frame.bounds, bounds, child_index, level);
             continue;
         }
         charge_work(work)?;
@@ -460,25 +461,6 @@ fn known_relative_bounds(
             .get(&node)
             .or_else(|| memo.get(node))
     }
-}
-
-fn merge_relative_bounds(
-    bounds: &mut RelativeBounds,
-    child: RelativeBounds,
-    child_index: usize,
-    parent_level: u32,
-) {
-    let half = 1_i64 << (parent_level - 1);
-    let offset_x = if child_index.is_multiple_of(2) {
-        0
-    } else {
-        half
-    };
-    let offset_y = if child_index < 2 { 0 } else { half };
-    bounds.min_x = bounds.min_x.min(child.min_x + offset_x);
-    bounds.min_y = bounds.min_y.min(child.min_y + offset_y);
-    bounds.max_x = bounds.max_x.max(child.max_x + offset_x);
-    bounds.max_y = bounds.max_y.max(child.max_y + offset_y);
 }
 
 pub(super) fn charge_work(work: &mut usize) -> Result<(), RecurrenceUnavailable> {

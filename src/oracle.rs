@@ -1,6 +1,6 @@
 use std::sync::OnceLock;
 
-use crate::bitgrid::{BitGrid, Cell, Coord};
+use crate::bitgrid::{BitGrid, Cell, Coord, bounds_dimensions};
 use crate::classify::{Classification, ClassificationCheckpoint};
 use crate::engine::{SimulationBackend, SimulationSession};
 use crate::generators::pattern_by_name;
@@ -52,13 +52,6 @@ const ORACLE_RUNTIME_EMITTER_EXACT_METRICS_MAX_GENERATION: u64 = 100_000;
 const ORACLE_CONSTELLATION_MAX_POPULATION: u64 = 4_096;
 const ORACLE_CONSTELLATION_MAX_CHUNKS: usize = 4_096;
 const ORACLE_CONSTELLATION_MAX_SPAN: Coord = 1_000_000;
-
-fn bounds_dimensions(bounds: (Coord, Coord, Coord, Coord)) -> (Coord, Coord, Coord) {
-    let (min_x, min_y, max_x, max_y) = bounds;
-    let width = max_x - min_x + 1;
-    let height = max_y - min_y + 1;
-    (width, height, width.max(height))
-}
 
 #[derive(Clone, Copy, Debug)]
 pub struct OracleStepPlan {

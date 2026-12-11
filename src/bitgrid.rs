@@ -12,6 +12,13 @@ pub type Coord = i64;
 pub type Cell = (Coord, Coord);
 pub type Bounds = (Coord, Coord, Coord, Coord);
 
+pub(crate) fn bounds_dimensions(bounds: Bounds) -> (Coord, Coord, Coord) {
+    let (min_x, min_y, max_x, max_y) = bounds;
+    let width = max_x - min_x + 1;
+    let height = max_y - min_y + 1;
+    (width, height, width.max(height))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GridTranslationError {
     CoordinateOverflow,

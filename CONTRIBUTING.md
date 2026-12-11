@@ -41,8 +41,13 @@ updates together when the resolution changes.
 
 The [source policies](src/tests/source_shape.rs) check Rust and C structure,
 including the fewer-than-1,000-lines file limit, direct recursion, and checked
-integer narrowing. Keep unsafe code inside the repository's existing safety
-boundaries and describe the invariant at each unsafe operation.
+integer narrowing. The duplicate-implementation check compares normalized Rust
+syntax for free functions with the same signature and nontrivial body within a
+top-level Rust subsystem (including its nested modules), or inherent methods on
+the same owner within one directory. It reports exact syntax matches in
+unconditional production bodies with at least three statements. Keep unsafe
+code inside the repository's existing safety boundaries and describe the
+invariant at each unsafe operation.
 
 Use the [proof instructions](proofs/packed_join/README.md) when changing the
 Rust code covered by Isabelle or the importer. The proof instructions specify

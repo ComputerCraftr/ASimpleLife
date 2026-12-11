@@ -622,7 +622,7 @@ impl HashLifeEngine {
     }
 }
 
-fn merge_child_bounds(
+pub(super) fn merge_child_bounds(
     bounds: &mut RelativeBounds,
     child: RelativeBounds,
     child_index: usize,

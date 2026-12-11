@@ -11,6 +11,7 @@ dependencies = [
  "ctrlc",
  "memory-stats",
  "nix 0.32.0",
+ "quote",
  "ratatui",
  "serde",
  "serde_json",

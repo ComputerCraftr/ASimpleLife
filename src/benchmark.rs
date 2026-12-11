@@ -6,7 +6,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 
-use crate::bitgrid::{BitGrid, Cell, Coord};
+use crate::bitgrid::{BitGrid, Cell, Coord, bounds_dimensions};
 use crate::classify::{
     Classification, ClassificationCheckpoint, ClassificationLimits, effective_generation_limit,
     predict_seed_with_checkpoint,
@@ -28,13 +28,6 @@ use suite::{
     benchmark_family_filter, benchmark_run_mode_and_seed, exhaustive_small_box_cases,
     seeded_benchmark_suite,
 };
-
-fn bounds_dimensions(bounds: (Coord, Coord, Coord, Coord)) -> (Coord, Coord, Coord) {
-    let (min_x, min_y, max_x, max_y) = bounds;
-    let width = max_x - min_x + 1;
-    let height = max_y - min_y + 1;
-    (width, height, width.max(height))
-}
 
 fn grid_bounds_span(grid: &BitGrid) -> Coord {
     grid.bounds()

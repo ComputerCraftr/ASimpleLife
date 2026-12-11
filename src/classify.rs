@@ -3,7 +3,7 @@ use std::fmt;
 pub(crate) mod analysis;
 mod evaluator;
 
-use crate::bitgrid::{BitGrid, Cell, Coord};
+use crate::bitgrid::{BitGrid, Cell, Coord, bounds_dimensions};
 use crate::life::{CellStepWorkspace, step_grid_state_only_with_workspace};
 use crate::memo::Memo;
 use crate::normalize::{NormalizedGridSignature, normalize};
@@ -40,13 +40,6 @@ const DETACHED_PATTERN_MIN_GAP_FROM_MAIN: Coord = 8;
 const BLINKER_COMPONENT_CELLS: usize = 3;
 const BLINKER_MAX_COMPONENT_SPAN: Coord = 3;
 const BLINKER_TRAIL_MARGIN: Coord = 6;
-
-fn bounds_dimensions(bounds: (Coord, Coord, Coord, Coord)) -> (Coord, Coord, Coord) {
-    let (min_x, min_y, max_x, max_y) = bounds;
-    let width = max_x - min_x + 1;
-    let height = max_y - min_y + 1;
-    (width, height, width.max(height))
-}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Classification {
