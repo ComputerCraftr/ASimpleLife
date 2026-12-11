@@ -12,8 +12,6 @@ pub struct Measurement {
     pub scheduler_tasks: usize,
     #[serde(flatten, default)]
     pub cutover_counters: CutoverCounters,
-    #[serde(default)]
-    pub path_receipt: CutoverPathReceipt,
     pub native_lanes: usize,
     pub future_hits: usize,
     pub candidate_hits: usize,
@@ -57,6 +55,7 @@ pub struct CutoverCounters {
     pub orientation_cache_hits: usize,
     pub d4_candidate_requests: usize,
     pub d4_duplicate_candidates: usize,
+    pub path_receipt: CutoverPathReceipt,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
@@ -140,28 +139,28 @@ pub(in crate::hashlife) fn report(
             orientation_cache_hits: engine.stats.transform.orientation_cache_hits,
             d4_candidate_requests: engine.stats.transform.d4_candidate_requests,
             d4_duplicate_candidates: engine.stats.transform.d4_duplicate_candidates,
-        },
-        path_receipt: CutoverPathReceipt {
-            authoritative_d4_enabled,
-            authoritative_d4_orbit_records: if authoritative_d4_enabled {
-                // The two leaf records exist before acquiring any input.
-                engine.canonical_caches.shapes.len().saturating_sub(2)
-            } else {
-                0
+            path_receipt: CutoverPathReceipt {
+                authoritative_d4_enabled,
+                authoritative_d4_orbit_records: if authoritative_d4_enabled {
+                    // The two leaf records exist before acquiring any input.
+                    engine.canonical_caches.shapes.len().saturating_sub(2)
+                } else {
+                    0
+                },
+                authoritative_d4_transforms: if authoritative_d4_enabled
+                    && !state.exhaustive_orientations
+                {
+                    engine.stats.transform.orientation_uncached_requests
+                } else {
+                    0
+                },
+                gc_runs: engine.stats.gc.gc_runs,
+                gc_engine_slice_count: engine.stats.gc.gc_engine_slice_count,
+                gc_engine_slice_max_units: engine.stats.gc.gc_engine_slice_max_units,
+                h2_empty_guard_enabled: engine.future_state.h2_guard_enabled(),
+                packed_parent_enabled: state.exact_parent_join_h1,
+                separator_enabled: state.exact_separator_join,
             },
-            authoritative_d4_transforms: if authoritative_d4_enabled
-                && !state.exhaustive_orientations
-            {
-                engine.stats.transform.orientation_uncached_requests
-            } else {
-                0
-            },
-            gc_runs: engine.stats.gc.gc_runs,
-            gc_engine_slice_count: engine.stats.gc.gc_engine_slice_count,
-            gc_engine_slice_max_units: engine.stats.gc.gc_engine_slice_max_units,
-            h2_empty_guard_enabled: engine.future_state.h2_guard_enabled(),
-            packed_parent_enabled: state.exact_parent_join_h1,
-            separator_enabled: state.exact_separator_join,
         },
         native_lanes: engine.stats.simd.kernel.native_avx2_lanes
             + engine.stats.simd.kernel.native_neon_lanes,
@@ -327,7 +326,9 @@ mod tests {
         let mut json = serde_json::to_value(measurement).map_err(|error| error.to_string())?;
         let current: Measurement =
             serde_json::from_value(json.clone()).map_err(|error| error.to_string())?;
-        assert_eq!(current.cutover_counters, CutoverCounters::default());
+        let mut old_counters = current.cutover_counters;
+        old_counters.path_receipt = CutoverPathReceipt::default();
+        assert_eq!(old_counters, CutoverCounters::default());
         let object = json.as_object_mut().ok_or("measurement is not an object")?;
         let fields = [
             "packedParentJoins",
@@ -353,7 +354,10 @@ mod tests {
         let decoded: Measurement =
             serde_json::from_value(json.clone()).map_err(|error| error.to_string())?;
         assert_eq!(decoded.cutover_counters, CutoverCounters::default());
-        assert_eq!(decoded.path_receipt, CutoverPathReceipt::default());
+        assert_eq!(
+            decoded.cutover_counters.path_receipt,
+            CutoverPathReceipt::default()
+        );
         json["unexpectedField"] = serde_json::json!(true);
         assert!(serde_json::from_value::<Measurement>(json).is_err());
         Ok(())
