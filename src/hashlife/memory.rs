@@ -414,24 +414,14 @@ impl HashLifeEngine {
         self.prepare_mandatory_node_growth_inner(additional, false)
     }
 
-    pub(super) fn prepare_mandatory_node_for_children(&mut self, children: [NodeId; 4]) -> bool {
-        #[cfg(feature = "resumable-gc")]
-        let reusable = self
-            .node_columns
-            .reusable_node_after(
-                children
-                    .iter()
-                    .map(|child| child.index())
-                    .max()
-                    .unwrap_or(0),
-            )
-            .is_some();
-        #[cfg(not(feature = "resumable-gc"))]
-        let reusable = {
-            let _ = children;
-            false
-        };
-        self.prepare_mandatory_node_growth_inner(1, reusable)
+    pub(super) fn prepare_mandatory_node_for_children(
+        &mut self,
+        children: [NodeId; 4],
+    ) -> Result<Option<NodeId>, ()> {
+        let reusable = self.select_reusable_parent_slot(children);
+        self.prepare_mandatory_node_growth_inner(1, reusable.is_some())
+            .then_some(reusable)
+            .ok_or(())
     }
 
     fn prepare_mandatory_node_growth_inner(&mut self, additional: usize, reusable: bool) -> bool {

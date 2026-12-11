@@ -329,15 +329,14 @@ impl NodeColumns {
 
     /// Reuse only a slot after every child; cap the search and fall back to append.
     #[cfg(feature = "resumable-gc")]
-    pub(super) fn reusable_node_after(&self, minimum: usize) -> Option<NodeId> {
-        if self.free_slots == 0 {
-            return None;
+    pub(super) fn reusable_node_after(&self, minimum: usize) -> (Option<NodeId>, usize) {
+        if self.free_slots == 0 || self.slot_revision.checked_add(1).is_none() {
+            return (None, 0);
         }
-        self.slot_revision.checked_add(1)?;
         let end = self.len.saturating_sub(1);
         let start = minimum.saturating_add(1).max(end.saturating_sub(4095));
         if start > end {
-            return None;
+            return (None, 0);
         }
         for index in (start..=end).rev() {
             let (segment, row) = self.location(index);
@@ -345,28 +344,34 @@ impl NodeColumns {
             if generation & SLOT_FREE == 0 || generation & !SLOT_FREE == SLOT_FREE - 1 {
                 continue;
             }
-            return Some(node_id(index));
+            return (Some(node_id(index)), end - index + 1);
         }
-        None
+        (None, end - start + 1)
     }
 
     #[cfg(feature = "resumable-gc")]
-    pub(super) fn reuse_node_after(
+    pub(super) fn commit_reusable_node(
         &mut self,
-        minimum: usize,
+        node: NodeId,
         level: u32,
         population: PopulationStat,
         children: [NodeId; 4],
         identity_ref: CanonicalNodeRef,
-    ) -> Option<NodeId> {
-        let node = self.reusable_node_after(minimum)?;
-        let next_revision = self.slot_revision.checked_add(1)?;
+    ) {
+        let next_revision = self
+            .slot_revision
+            .checked_add(1)
+            .or_invariant("eligible slot revision");
         let (segment, row) = self.location_mut(node.index());
-        segment.generations[row] = (segment.generations[row] & !SLOT_FREE) + 1;
+        let generation = segment.generations[row];
+        assert!(
+            generation & SLOT_FREE != 0 && generation & !SLOT_FREE < SLOT_FREE - 1,
+            "reserved HashLife slot is available"
+        );
+        segment.generations[row] = (generation & !SLOT_FREE) + 1;
         self.free_slots -= 1;
         self.slot_revision = next_revision;
         self.write_node(node.index(), level, population, children, identity_ref);
-        Some(node)
     }
 
     pub(super) fn level(&self, node: NodeId) -> u32 {
@@ -671,22 +676,23 @@ mod tests {
         for _ in 0..4 {
             push_leaf(&mut columns, false);
         }
-        assert!(columns.reusable_node_after(0).is_none());
+        assert_eq!(columns.reusable_node_after(0), (None, 0));
         columns.mark(node_id(0));
         columns.mark(node_id(2));
         let mut cursor = 0;
         while !columns.publish_free_slots_slice(&mut cursor, &mut 2) {}
         assert_eq!(columns.free_slots, 2);
         let children = [node_id(0); 4];
-        let reused = columns
-            .reuse_node_after(
-                0,
-                1,
-                PopulationStat::exact(0),
-                children,
-                CanonicalNodeRef::DEAD,
-            )
-            .or_invariant("filtered slot is available");
+        let (reused, examined) = columns.reusable_node_after(0);
+        assert_eq!(examined, 1);
+        let reused = reused.or_invariant("filtered slot is available");
+        columns.commit_reusable_node(
+            reused,
+            1,
+            PopulationStat::exact(0),
+            children,
+            CanonicalNodeRef::DEAD,
+        );
         assert_eq!(reused, node_id(3));
         assert_eq!(columns.free_slots, 1);
         assert_eq!(columns.slot_generation(reused), 2);
