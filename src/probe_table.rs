@@ -4,6 +4,8 @@ use crate::RequiredExt;
 
 mod accounting;
 mod reclamation;
+#[cfg(feature = "resumable-gc")]
+pub(crate) use accounting::ProbeRetainCursor;
 pub(crate) use accounting::{ProbeKeyEqualityReceipt, ProbePrimitiveReceipt, ProbeWorkReceipt};
 use accounting::{arithmetic, boolean, compare, control_compare, init_word, load64};
 pub(crate) use reclamation::{ProbeInsertCursor, SliceReport};
@@ -59,6 +61,20 @@ impl ControlGroup {
     #[inline]
     fn matching(self, byte: u8) -> u16 {
         match_control_byte_swar(&self.0, byte)
+    }
+
+    #[cfg(feature = "resumable-gc")]
+    #[inline]
+    fn occupied(self) -> u16 {
+        fn half(bytes: [u8; 8]) -> u8 {
+            let full = (!u64::from_le_bytes(bytes) & 0x8080_8080_8080_8080) >> 7;
+            full.wrapping_mul(0x0102_0408_1020_4080).to_le_bytes()[7]
+        }
+        u16::from(half(
+            self.0[..8].try_into().or_invariant("low control half"),
+        )) | (u16::from(half(
+            self.0[8..].try_into().or_invariant("high control half"),
+        )) << 8)
     }
 }
 

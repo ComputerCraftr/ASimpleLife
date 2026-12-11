@@ -1,4 +1,5 @@
 use super::*;
+use crate::probe_table::ProbeRetainCursor;
 
 /// Exclusive, cancellable reclamation of optional result-cache entries.
 /// Each poll leaves every table usable and performs at most one GC slice.
@@ -13,7 +14,7 @@ pub struct HashLifeReclamation<'a> {
 pub(in crate::hashlife) struct CacheReclamation {
     snapshot: MarkSnapshot,
     phase: u8,
-    cursor: usize,
+    cursor: ProbeRetainCursor,
     table_revision: Option<u64>,
 }
 
@@ -27,7 +28,7 @@ impl HashLifeEngine {
         let state = CacheReclamation {
             snapshot: self.mark_snapshot(),
             phase: 0,
-            cursor: 0,
+            cursor: ProbeRetainCursor::default(),
             table_revision: None,
         };
         Some(HashLifeReclamation {
@@ -57,7 +58,7 @@ impl HashLifeEngine {
             _ => CacheReclamation {
                 snapshot,
                 phase: 0,
-                cursor: 0,
+                cursor: ProbeRetainCursor::default(),
                 table_revision: None,
             },
         };
@@ -133,7 +134,7 @@ impl HashLifeEngine {
                 break;
             }
             state.phase += 1;
-            state.cursor = 0;
+            state.cursor = ProbeRetainCursor::default();
             state.table_revision = None;
         }
         let mut report = SliceReport::default();

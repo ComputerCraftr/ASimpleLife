@@ -1,5 +1,23 @@
 use super::*;
 
+/// Resume an exclusively owned retaining scan at a control-group boundary or
+/// within the occupied lanes of a group. Optional callers must additionally
+/// reject the cursor if the table mutation revision changes between polls.
+#[cfg(feature = "resumable-gc")]
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct ProbeRetainCursor {
+    next_group: usize,
+    active_group: usize,
+    remaining: u16,
+}
+
+#[cfg(all(test, feature = "resumable-gc"))]
+impl ProbeRetainCursor {
+    pub(crate) fn has_progress(&self) -> bool {
+        self.next_group != 0
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ProbePrimitiveReceipt {
     pub(crate) logical_scalar_arithmetic: u128,
@@ -379,7 +397,7 @@ impl<K: Copy + Eq, V: Copy> ProbeTable<K, V> {
     #[cfg(feature = "resumable-gc")]
     pub(crate) fn discard_gc_slice(
         &mut self,
-        cursor: &mut usize,
+        cursor: &mut ProbeRetainCursor,
         budget: &mut usize,
         expected_revision: &mut Option<u64>,
     ) -> (bool, ProbeWorkReceipt, usize) {
@@ -401,7 +419,6 @@ impl<K: Copy + Eq, V: Copy> ProbeTable<K, V> {
             *budget -= 16;
             return (true, receipt, released);
         }
-        *cursor = (*cursor).min(self.entries.len());
         let done = self.retain_for_gc_charged(cursor, budget, &mut receipt, 16, |_, _| false);
         *expected_revision = Some(self.mutation_revision);
         if !done {
@@ -427,7 +444,7 @@ impl<K: Copy + Eq, V: Copy> ProbeTable<K, V> {
     #[cfg(feature = "resumable-gc")]
     pub(crate) fn retain_for_gc_bounded(
         &mut self,
-        cursor: &mut usize,
+        cursor: &mut ProbeRetainCursor,
         budget: &mut usize,
         receipt: &mut ProbeWorkReceipt,
         keep: impl FnMut(K, V) -> bool,
@@ -439,16 +456,60 @@ impl<K: Copy + Eq, V: Copy> ProbeTable<K, V> {
     #[cfg(feature = "resumable-gc")]
     fn retain_for_gc_charged(
         &mut self,
-        cursor: &mut usize,
+        cursor: &mut ProbeRetainCursor,
         budget: &mut usize,
         receipt: &mut ProbeWorkReceipt,
-        units_per_slot: usize,
+        units_per_entry: usize,
         mut keep: impl FnMut(K, V) -> bool,
     ) -> bool {
-        let before = *cursor;
-        self.retain_for_gc_slice(cursor, *budget / units_per_slot, receipt, &mut keep);
-        *budget -= (*cursor - before) * units_per_slot;
-        *cursor == self.entries.len()
+        const GROUP_UNITS: usize = 32;
+        let mut groups = 0_u128;
+        let mut visited = 0_u128;
+        let mut removed = 0_u128;
+        let done = loop {
+            if cursor.remaining == 0 {
+                if cursor.next_group >= self.controls.len() {
+                    break true;
+                }
+                if *budget < GROUP_UNITS {
+                    break false;
+                }
+                cursor.active_group = cursor.next_group;
+                cursor.next_group += 1;
+                cursor.remaining = self.controls[cursor.active_group].occupied();
+                *budget -= GROUP_UNITS;
+                groups += 1;
+                continue;
+            }
+            if *budget < units_per_entry {
+                break false;
+            }
+            let lane = cursor.remaining.trailing_zeros() as usize;
+            cursor.remaining &= cursor.remaining - 1;
+            let index = cursor.active_group * GROUP_WIDTH + lane;
+            let entry = *self.entry(index);
+            *budget -= units_per_entry;
+            visited += 1;
+            if !keep(entry.key, entry.value) {
+                self.set_control(index, DELETED);
+                self.len -= 1;
+                self.deleted += 1;
+                removed += 1;
+            }
+        };
+        receipt.add(
+            load64,
+            groups * 2 + visited * words_for_bytes(std::mem::size_of::<Entry<K, V>>()),
+        );
+        receipt.add(control_compare, groups * GROUP_WIDTH as u128);
+        receipt.add(boolean, groups * 4);
+        receipt.add(arithmetic, groups * 2 + removed * 2);
+        receipt.add(compare, visited);
+        receipt.add(|p| &mut p.word_store_64, removed * 2);
+        if visited != 0 {
+            receipt.key_equality_complete = false;
+        }
+        done
     }
 
     /// Predicate work is external to the table and must be accounted separately.

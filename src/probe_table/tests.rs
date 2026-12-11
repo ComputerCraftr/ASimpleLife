@@ -83,14 +83,14 @@ fn optional_and_mandatory_retention_charge_their_predicates() {
     let mut mandatory = ProbeTable::with_capacity(ProbeMode::Mutable, 32);
     for key in 0_u64..32 {
         optional
-            .try_insert(key, key)
+            .try_insert_with_fingerprint(key, 0, key)
             .or_invariant("optional insert");
         mandatory
-            .try_insert(key, key)
+            .try_insert_with_fingerprint(key, 0, key)
             .or_invariant("mandatory insert");
     }
-    let mut optional_cursor = 0;
-    let mut mandatory_cursor = 0;
+    let mut optional_cursor = super::ProbeRetainCursor::default();
+    let mut mandatory_cursor = super::ProbeRetainCursor::default();
     let mut optional_budget = 64;
     let mut mandatory_budget = 64;
     let mut revision = None;
@@ -98,14 +98,18 @@ fn optional_and_mandatory_retention_charge_their_predicates() {
         optional.discard_gc_slice(&mut optional_cursor, &mut optional_budget, &mut revision);
     assert!(!done);
     let mut receipt = super::ProbeWorkReceipt::default();
+    let mut checked = 0;
     assert!(!mandatory.retain_for_gc_bounded(
         &mut mandatory_cursor,
         &mut mandatory_budget,
         &mut receipt,
-        |_, _| true
+        |_, _| {
+            checked += 1;
+            true
+        }
     ));
-    assert_eq!((optional_cursor, optional_budget), (4, 0));
-    assert_eq!((mandatory_cursor, mandatory_budget), (2, 0));
+    assert_eq!((optional.len(), optional_budget), (30, 0));
+    assert_eq!((checked, mandatory_budget), (1, 0));
 }
 
 #[cfg(feature = "resumable-gc")]
@@ -117,7 +121,7 @@ fn bounded_retention_preserves_collision_chains_between_polls() {
             .try_insert_with_fingerprint(key, 0, key + 1)
             .or_invariant("fixture fits");
     }
-    let mut cursor = 0;
+    let mut cursor = super::ProbeRetainCursor::default();
     let mut receipt = super::ProbeWorkReceipt::default();
     let mut polls = 0;
     loop {
@@ -140,6 +144,69 @@ fn bounded_retention_preserves_collision_chains_between_polls() {
         assert_eq!(
             table.get_with_fingerprint(&key, 0),
             (key % 2 == 0).then_some(key + 1)
+        );
+    }
+}
+
+#[cfg(feature = "resumable-gc")]
+#[test]
+fn optional_reclamation_rejects_mutated_cached_group() {
+    let mut table = ProbeTable::with_capacity(ProbeMode::Mutable, 32);
+    for key in 0_u64..32 {
+        table
+            .try_insert_with_fingerprint(key, 0, key + 1)
+            .or_invariant("fixture fits");
+    }
+    let mut cursor = super::ProbeRetainCursor::default();
+    let mut revision = None;
+    let mut budget = 64;
+    let (done, _, released) = table.discard_gc_slice(&mut cursor, &mut budget, &mut revision);
+    assert!(!done);
+    assert_eq!(released, 0);
+    table
+        .try_insert_with_fingerprint(999, 0, 1000)
+        .or_invariant("replacement inserts");
+    let mut budget = 64;
+    let (done, _, released) = table.discard_gc_slice(&mut cursor, &mut budget, &mut revision);
+    assert!(done);
+    assert_eq!(released, 0);
+    assert_eq!(table.get_with_fingerprint(&999, 0), Some(1000));
+    assert!(table.allocated_bytes() > 0);
+}
+
+#[cfg(feature = "resumable-gc")]
+#[test]
+fn bounded_retention_fails_closed_on_receipt_overflow() {
+    let mut table = ProbeTable::with_capacity(ProbeMode::Mutable, 8);
+    table
+        .try_insert_with_fingerprint(1_u64, 0, 2_u64)
+        .or_invariant("fixture fits");
+    let mut cursor = super::ProbeRetainCursor::default();
+    let mut receipt = super::ProbeWorkReceipt::default();
+    receipt.primitives.control_byte_compare = u128::MAX - 1;
+    let mut budget = 64;
+    let _ = table.retain_for_gc_bounded(&mut cursor, &mut budget, &mut receipt, |_, _| true);
+    assert!(receipt.overflowed);
+    assert_eq!(table.get_with_fingerprint(&1, 0), Some(2));
+}
+
+#[cfg(feature = "resumable-gc")]
+#[test]
+fn occupied_group_mask_matches_every_control_pattern() {
+    for mask in 0_u32..=u32::from(u16::MAX) {
+        let mut controls = [super::EMPTY; super::GROUP_WIDTH];
+        for (lane, control) in controls.iter_mut().enumerate() {
+            *control = if mask & (1 << lane) != 0 {
+                u8::try_from(lane).or_invariant("lane")
+            } else if lane % 2 == 0 {
+                super::EMPTY
+            } else {
+                super::DELETED
+            };
+        }
+        assert_eq!(
+            super::ControlGroup(controls).occupied(),
+            u16::try_from(mask).or_invariant("mask")
         );
     }
 }

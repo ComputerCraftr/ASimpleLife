@@ -1,7 +1,7 @@
 use super::*;
 use crate::hashlife::gc::{GC_SLICE_UNITS, packed_node_is_live_for_cache};
 use crate::hashlife::work::WorkPhase;
-use crate::probe_table::ProbeWorkReceipt;
+use crate::probe_table::{ProbeRetainCursor, ProbeWorkReceipt};
 
 /// Exclusive nonmoving tail reclamation. Dropping before publication cancels
 /// the remaining work; after publication it may leave unused segments reserved.
@@ -27,7 +27,7 @@ pub enum HashLifeTailPoll {
 #[derive(Clone, Copy)]
 struct TailCursor {
     cutoff: usize,
-    cursor: usize,
+    cursor: ProbeRetainCursor,
     phase: u8,
     released_bytes: usize,
 }
@@ -43,7 +43,7 @@ pub(super) fn begin(session: &mut HashLifeSession) -> Option<HashLifeTailReclama
         session,
         state: TailCursor {
             cutoff,
-            cursor: 0,
+            cursor: ProbeRetainCursor::default(),
             phase: 0,
             released_bytes: 0,
         },
@@ -274,7 +274,7 @@ mod tests {
             assert!(!reclaim.poll());
             assert!(!reclaim.poll());
             assert_eq!(reclaim.state.phase, 1);
-            assert!(reclaim.state.cursor > 0);
+            assert!(reclaim.state.cursor.has_progress());
         }
         assert_eq!(session.sample_grid().or_invariant("cancelled cells"), small);
         session
