@@ -336,6 +336,66 @@ mod tests {
     use crate::RequiredErrorExt;
 
     #[test]
+    fn h2_snapshot_round_trip_recomputes_facts_and_preserves_alignment() {
+        let mut source = HashLifeSession::new();
+        source.engine.future_state.experimental.h2_empty_guard = true;
+        let points = [(2, 2), (3, 3), (4, 4)];
+        let quadrants = std::array::from_fn::<_, 4, _>(|q| {
+            let sub = std::array::from_fn::<_, 4, _>(|p| {
+                let leaves = std::array::from_fn::<_, 4, _>(|i| {
+                    let x = (q % 2) * 4 + (p % 2) * 2 + i % 2;
+                    let y = (q / 2) * 4 + (p / 2) * 2 + i / 2;
+                    if points.contains(&(x, y)) {
+                        source.engine.live_leaf
+                    } else {
+                        source.engine.dead_leaf
+                    }
+                });
+                source
+                    .engine
+                    .join(leaves[0], leaves[1], leaves[2], leaves[3])
+            });
+            source.engine.join(sub[0], sub[1], sub[2], sub[3])
+        });
+        let root = source
+            .engine
+            .join(quadrants[0], quadrants[1], quadrants[2], quadrants[3]);
+        source.current_root = Some(root);
+        source.current_origin_x = -17;
+        source.current_origin_y = 23;
+        source.engine.record_retained_root(root);
+        let original = source.sample_grid().or_invariant("fixture samples");
+        let expected = crate::life::step_grid(&crate::life::step_grid(&original));
+        let snapshot = source
+            .export_snapshot_string()
+            .or_invariant("snapshot exports")
+            .or_invariant("loaded state has a snapshot");
+
+        let mut restored = HashLifeSession::new();
+        restored.engine.future_state.experimental.h2_empty_guard = true;
+        restored
+            .load_snapshot_string(&snapshot)
+            .or_invariant("snapshot loads");
+        assert_eq!(
+            restored
+                .sample_grid()
+                .or_invariant("restored state samples"),
+            original
+        );
+        let restored_root = restored.current_root.or_invariant("snapshot has a root");
+        assert!(restored.engine.h2_empty_certified(restored_root));
+        let hits = restored.engine.stats.scheduler.h2_guard.hits;
+        restored.advance_root(2).or_invariant("two ticks advance");
+        assert!(restored.engine.stats.scheduler.h2_guard.hits > hits);
+        assert_eq!(
+            restored
+                .sample_grid()
+                .or_invariant("advanced state samples"),
+            expected
+        );
+    }
+
+    #[test]
     fn unrepresentable_full_coordinate_span_fails_without_replacing_authoritative_state() {
         let mut session = HashLifeSession::new();
         session

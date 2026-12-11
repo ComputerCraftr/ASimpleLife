@@ -131,3 +131,25 @@ fn exact_guard_facts_follow_all_d4_transforms() {
         assert!(engine.h2_empty_certified(node), "symmetry={symmetry:?}");
     }
 }
+
+#[test]
+fn reclaimed_node_and_shape_handles_do_not_reuse_old_guard_facts() {
+    let mut engine = HashLifeEngine::default();
+    engine.future_state.experimental.h2_empty_guard = true;
+    let old = tile(&mut engine, 1_u64 << 18);
+    let old_shape = engine.node_columns.identity_ref(old);
+    assert!(engine.h2_empty_certified(old));
+    engine.record_retained_root(engine.dead_leaf);
+    let epoch = engine.arena_epoch;
+    engine.maybe_garbage_collect_with_budget("budget_pressure", 0);
+    assert!(engine.arena_epoch > epoch, "fixture must compact");
+
+    let replacement = tile(&mut engine, 1);
+    assert_eq!(replacement, old, "fixture must reuse the node handle");
+    assert_eq!(
+        engine.node_columns.identity_ref(replacement),
+        old_shape,
+        "fixture must reuse the shape handle"
+    );
+    assert!(!engine.h2_empty_certified(replacement));
+}
