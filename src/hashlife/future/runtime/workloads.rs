@@ -130,6 +130,19 @@ pub fn measure_request_json_with_allocation_bound(
     measure_request(request, observe)
 }
 
+fn d4_inline_upper(workload: &WorkloadV1) -> Option<usize> {
+    match workload {
+        WorkloadV1::D4Orbit { .. } => Some(std::mem::size_of::<HashLifeEngine>()),
+        WorkloadV1::D4Session { operation, .. } if operation == "snapshot-open" => {
+            std::mem::size_of::<HashLifeSession>().checked_mul(2)
+        }
+        WorkloadV1::D4Session { .. } | WorkloadV1::SeededSoup { .. } => {
+            Some(std::mem::size_of::<HashLifeSession>())
+        }
+        _ => None,
+    }
+}
+
 fn measure_request(
     request: &str,
     observe: fn(AllocationAuditCheckpoint) -> Option<AllocationAuditPeaks>,
@@ -145,6 +158,17 @@ fn measure_request(
     {
         return Err("unsupported allocation audit scope".into());
     }
+    let d4_inline = if parsed.allocation_audit_scope.as_deref() == Some("d4-joint-v1") {
+        if parsed.profile != ExecutionProfile::Interface8 {
+            return Err("unsupported D4 profile for allocation scope".into());
+        }
+        Some(
+            d4_inline_upper(&parsed.case.workload)
+                .ok_or("unsupported D4 workload for allocation scope")?,
+        )
+    } else {
+        None
+    };
     if parsed.schema_version != 1 {
         return Err("unsupported measurement schema".into());
     }
@@ -179,14 +203,7 @@ fn measure_request(
         engine_accounted_inline_upper_bound_bytes: peaks
             .as_ref()
             .filter(|_| parsed.profile == ExecutionProfile::Interface8)
-            .map(|_| {
-                if parsed.allocation_audit_scope.as_deref() == Some("d4-joint-v1") {
-                    std::mem::size_of::<HashLifeEngine>()
-                        .max(2 * std::mem::size_of::<HashLifeSession>())
-                } else {
-                    std::mem::size_of::<FutureState>()
-                }
-            }),
+            .map(|_| d4_inline.unwrap_or(std::mem::size_of::<FutureState>())),
         solver_logical_allocation_peak_lower_bound_bytes: peaks
             .as_ref()
             .map(|evidence| evidence.solver_lower_bound),
