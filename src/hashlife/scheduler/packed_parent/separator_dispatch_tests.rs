@@ -742,3 +742,132 @@ fn isolated_pair_normalization_runs_for_two_distinct_source_nodes() {
         }
     }
 }
+
+#[test]
+fn repeated_guarded_aliases_hit_before_deep_opening() {
+    use super::deep_constraint::{POISON_DEEP_OPEN, transpose_words};
+    struct PoisonGuard;
+    impl Drop for PoisonGuard {
+        fn drop(&mut self) {
+            POISON_DEEP_OPEN.with(|slot| slot.set(false));
+        }
+    }
+    let mut engine = HashLifeEngine {
+        symmetry_gate_override: Some((0, 0)),
+        ..HashLifeEngine::default()
+    };
+    engine.future_state.experimental.h2_empty_guard = false;
+    engine.future_state.experimental.exact_separator_join = false;
+    engine.future_state.experimental.exact_parent_join_h1 = false;
+    engine
+        .future_state
+        .experimental
+        .constraint_separator
+        .enabled = true;
+    let mut base = [0_u64; 16];
+    for i in [13_usize, 21, 22, 23, 27, 31, 35, 37, 43, 56, 60, 76] {
+        let x = 11 + i % 9;
+        let y = 11 + i / 9;
+        base[(y / 8) * 4 + x / 8] |= 1_u64 << ((y % 8) * 8 + x % 8);
+    }
+    let corners = [(11_usize, 11_usize), (19, 11), (11, 19), (19, 19)];
+    let make = |engine: &mut HashLifeEngine, words: [u64; 16]| {
+        let t = words.map(|bits| tile_node(engine, bits, 8));
+        let q: [NodeId; 4] = std::array::from_fn(|i| {
+            let x = (i % 2) * 2;
+            let y = (i / 2) * 2;
+            engine.join(
+                t[y * 4 + x],
+                t[y * 4 + x + 1],
+                t[(y + 1) * 4 + x],
+                t[(y + 1) * 4 + x + 1],
+            )
+        });
+        engine.join(q[0], q[1], q[2], q[3])
+    };
+    let mut nodes = Vec::new();
+    for mask in 0..8 {
+        let mut words = base;
+        for (i, (x, y)) in corners.into_iter().enumerate() {
+            if mask & (1 << i) != 0 {
+                words[(y / 8) * 4 + x / 8] |= 1_u64 << ((y % 8) * 8 + x % 8);
+            }
+        }
+        if mask == 7 {
+            words = transpose_words(words, 4);
+        }
+        nodes.push(make(&mut engine, words));
+    }
+    for (i, node) in nodes.iter().enumerate() {
+        assert!(!nodes[..i].contains(node));
+    }
+    let first = engine.advance_pow2(nodes[0], 2);
+    let mut board: [[bool; 32]; 32] = std::array::from_fn(|y| {
+        std::array::from_fn(|x| base[(y / 8) * 4 + x / 8] & (1_u64 << ((y % 8) * 8 + x % 8)) != 0)
+    });
+    for _ in 0..4 {
+        board = std::array::from_fn(|y: usize| {
+            std::array::from_fn(|x: usize| {
+                let mut count = 0;
+                for (ny, row) in board
+                    .iter()
+                    .enumerate()
+                    .take((y + 2).min(32))
+                    .skip(y.saturating_sub(1))
+                {
+                    for (nx, alive) in row
+                        .iter()
+                        .enumerate()
+                        .take((x + 2).min(32))
+                        .skip(x.saturating_sub(1))
+                    {
+                        count += usize::from(*alive && (x != nx || y != ny));
+                    }
+                }
+                count == 3 || (count == 2 && board[y][x])
+            })
+        });
+    }
+    for y in 0..16 {
+        for x in 0..16 {
+            assert_eq!(
+                engine.node_cell_alive(
+                    first,
+                    0,
+                    0,
+                    i64::try_from(x).or_invariant("x"),
+                    i64::try_from(y).or_invariant("y")
+                ),
+                board[y + 8][x + 8]
+            );
+        }
+    }
+    let guard = PoisonGuard;
+    POISON_DEEP_OPEN.with(|slot| slot.set(true));
+    for (i, node) in nodes.iter().enumerate().skip(1) {
+        let result = engine.advance_pow2(*node, 2);
+        for y in 0..16 {
+            for x in 0..16 {
+                let (a, b) = if i == 7 { (y, x) } else { (x, y) };
+                assert_eq!(
+                    engine.node_cell_alive(result, 0, 0, x, y),
+                    engine.node_cell_alive(first, 0, 0, a, b)
+                );
+            }
+        }
+    }
+    drop(guard);
+    assert_eq!(
+        engine.stats.scheduler.constraint_separator.deep_memo_hits,
+        7
+    );
+    assert_eq!(
+        engine
+            .stats
+            .scheduler
+            .constraint_separator
+            .deep_transposed_hits,
+        1
+    );
+    assert!(!engine.allocation_failed());
+}
