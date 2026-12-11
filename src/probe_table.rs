@@ -105,6 +105,8 @@ pub(crate) struct ProbeTable<K: Copy + Eq, V: Copy> {
     entries: Vec<MaybeUninit<Entry<K, V>>>,
     len: usize,
     deleted: usize,
+    #[cfg(feature = "resumable-gc")]
+    mutation_revision: u64,
 }
 
 impl<K: Copy + Eq, V: Copy> std::fmt::Debug for ProbeTable<K, V> {
@@ -143,6 +145,8 @@ impl<K: Copy + Eq, V: Copy> ProbeTable<K, V> {
             entries: Vec::new(),
             len: 0,
             deleted: 0,
+            #[cfg(feature = "resumable-gc")]
+            mutation_revision: 0,
         }
     }
 
@@ -207,6 +211,8 @@ impl<K: Copy + Eq, V: Copy> ProbeTable<K, V> {
                 entries,
                 len: 0,
                 deleted: 0,
+                #[cfg(feature = "resumable-gc")]
+                mutation_revision: 0,
             }),
             receipt,
         )
@@ -258,6 +264,8 @@ impl<K: Copy + Eq, V: Copy> ProbeTable<K, V> {
     }
 
     pub(crate) fn clear(&mut self) {
+        #[cfg(feature = "resumable-gc")]
+        self.touch_mutation();
         self.controls.fill(ControlGroup::EMPTY);
         self.len = 0;
         self.deleted = 0;
@@ -268,6 +276,8 @@ impl<K: Copy + Eq, V: Copy> ProbeTable<K, V> {
     }
 
     pub(crate) fn release_storage(&mut self) {
+        #[cfg(feature = "resumable-gc")]
+        self.touch_mutation();
         self.controls = Vec::new();
         self.entries = Vec::new();
         self.len = 0;
@@ -739,6 +749,10 @@ impl<K: Copy + Eq, V: Copy> ProbeTable<K, V> {
             let entry = *self.entry(index);
             rebuilt.insert_known_unique_metered_bounded(entry, &mut remaining, receipt)?;
         }
+        #[cfg(feature = "resumable-gc")]
+        {
+            rebuilt.mutation_revision = self.mutation_revision.saturating_add(1);
+        }
         *self = rebuilt;
         Ok(())
     }
@@ -755,6 +769,10 @@ impl<K: Copy + Eq, V: Copy> ProbeTable<K, V> {
             }
             let entry = *self.entry(index);
             rebuilt.insert_known_unique_no_grow(entry)?;
+        }
+        #[cfg(feature = "resumable-gc")]
+        {
+            rebuilt.mutation_revision = self.mutation_revision.saturating_add(1);
         }
         *self = rebuilt;
         Ok(())
@@ -789,6 +807,8 @@ impl<K: Copy + Eq, V: Copy> ProbeTable<K, V> {
 
     #[inline]
     fn set_control(&mut self, index: usize, control: u8) {
+        #[cfg(feature = "resumable-gc")]
+        self.touch_mutation();
         self.controls[index / GROUP_WIDTH].0[index % GROUP_WIDTH] = control;
     }
 
@@ -801,9 +821,16 @@ impl<K: Copy + Eq, V: Copy> ProbeTable<K, V> {
 
     #[inline]
     fn entry_mut(&mut self, index: usize) -> &mut Entry<K, V> {
+        #[cfg(feature = "resumable-gc")]
+        self.touch_mutation();
         debug_assert!(is_full(self.control(index)));
         // SAFETY: exclusive table access and a full control byte guarantee initialization.
         unsafe { self.entries[index].assume_init_mut() }
+    }
+
+    #[cfg(feature = "resumable-gc")]
+    fn touch_mutation(&mut self) {
+        self.mutation_revision = self.mutation_revision.saturating_add(1);
     }
 }
 

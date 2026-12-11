@@ -17,6 +17,19 @@ pub struct HashLifeExecutionStats {
     pub nodes: usize,
     pub arena_epoch: u64,
     pub gc_runs: usize,
+    /// Successful reuse of a previously reclaimed arena slot in this session.
+    #[cfg(feature = "resumable-gc")]
+    pub reclaimed_slot_reuses: u64,
+    /// Most recent collection decision; useful for opt-in GC diagnostics.
+    #[cfg(feature = "resumable-gc")]
+    pub last_gc_reason: &'static str,
+    #[cfg(feature = "resumable-gc")]
+    pub gc_nodes_before_mark: usize,
+    #[cfg(feature = "resumable-gc")]
+    pub gc_nodes_after_mark: usize,
+    /// Optional cache backing storage released by bounded reclamation polls.
+    #[cfg(feature = "resumable-gc")]
+    pub gc_cache_bytes_released: usize,
     pub dependency_stalls: usize,
     pub materializations: usize,
     pub candidate_lanes: usize,

@@ -49,6 +49,10 @@ impl<K: Copy + Eq, V: Copy> ProbeTable<K, V> {
             .len()
             .saturating_sub(*cursor)
             .min(*budget / GROUP_WIDTH);
+        #[cfg(feature = "resumable-gc")]
+        if count != 0 {
+            self.touch_mutation();
+        }
         self.controls[*cursor..*cursor + count].fill(ControlGroup::EMPTY);
         *cursor += count;
         *budget -= count * GROUP_WIDTH;

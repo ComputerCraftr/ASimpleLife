@@ -55,6 +55,8 @@ pub use future::runtime::{
 #[cfg(test)]
 mod test_probes;
 
+#[cfg(feature = "resumable-gc")]
+pub use gc::quiescent::HashLifeReclamation;
 pub use geometry::{HashLifeGeometryError, MAX_COORD_ROOT_LEVEL};
 pub use memory::{HashLifeAllocationClass, HashLifeAllocationFailure};
 pub use population::PopulationCount;

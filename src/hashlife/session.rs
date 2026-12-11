@@ -126,45 +126,6 @@ impl HashLifeSession {
         wide_allocated_bytes(self.engine.allocated_bytes())
     }
 
-    pub fn execution_stats(&self) -> HashLifeExecutionStats {
-        let materialization = self.engine.stats.materialization;
-        HashLifeExecutionStats {
-            allocated_bytes: wide_allocated_bytes(self.engine.allocated_bytes()),
-            nodes: self.engine.node_count(),
-            arena_epoch: self.engine.arena_epoch,
-            gc_runs: self.engine.stats.gc.gc_runs,
-            dependency_stalls: self.engine.stats.scheduler.dependency_stalls,
-            materializations: materialization.session_full_grid_materializations
-                + materialization.embedded_result_full_extractions
-                + materialization.clipped_viewport_extractions
-                + materialization.checkpoint_cell_materializations
-                + materialization.oracle_confirmation_materializations,
-            candidate_lanes: self.engine.stats.simd.kernel.candidate_lanes,
-            portable_vector_lanes: self.engine.stats.simd.kernel.portable_vector_lanes,
-            vectorized_structural_lanes: self.engine.stats.simd.kernel.vectorized_structural_lanes,
-            scalar_fallback_lanes: self.engine.stats.simd.kernel.scalar_fallback_lanes,
-            native_avx2_lanes: self.engine.stats.simd.kernel.native_avx2_lanes,
-            native_neon_lanes: self.engine.stats.simd.kernel.native_neon_lanes,
-            d4_candidate_lanes: self.engine.stats.simd.kernel.d4_candidate_lanes,
-            native_d4_candidate_lanes: self.engine.stats.simd.kernel.native_d4_candidate_lanes,
-            native_d4_prefix_compare_lanes: self
-                .engine
-                .stats
-                .simd
-                .kernel
-                .native_d4_prefix_compare_lanes,
-            native_d4_exact_winner_lanes: self
-                .engine
-                .stats
-                .simd
-                .kernel
-                .native_d4_exact_winner_lanes,
-            swar_control_groups: self.engine.stats.simd.kernel.swar_control_groups,
-            native_avx2_control_groups: self.engine.stats.simd.kernel.native_avx2_control_groups,
-            native_neon_control_groups: self.engine.stats.simd.kernel.native_neon_control_groups,
-        }
-    }
-
     fn ensure_active_run(&mut self) {
         if self.active_run {
             return;

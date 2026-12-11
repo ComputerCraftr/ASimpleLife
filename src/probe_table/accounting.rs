@@ -374,6 +374,55 @@ impl<K: ProbeKey, V: Copy> ProbeTable<K, V> {
 }
 
 impl<K: Copy + Eq, V: Copy> ProbeTable<K, V> {
+    /// Remove optional entries using tombstones, leaving a valid table after
+    /// every slice. The caller must retain exclusive access across slices.
+    #[cfg(feature = "resumable-gc")]
+    pub(crate) fn discard_gc_slice(
+        &mut self,
+        cursor: &mut usize,
+        budget: &mut usize,
+        expected_revision: &mut Option<u64>,
+    ) -> (bool, ProbeWorkReceipt, usize) {
+        let mut receipt = ProbeWorkReceipt::default();
+        if self.mutation_revision == u64::MAX
+            || expected_revision.is_some_and(|revision| revision != self.mutation_revision)
+        {
+            *budget = (*budget).saturating_sub(16);
+            return (true, receipt, 0);
+        }
+        if self.len == 0 {
+            if *budget < 16 {
+                return (false, receipt, 0);
+            }
+            let released = self.allocated_bytes();
+            if released != 0 {
+                self.release_storage();
+            }
+            *budget -= 16;
+            return (true, receipt, released);
+        }
+        *cursor = (*cursor).min(self.entries.len());
+        let before = *cursor;
+        self.retain_for_gc_slice(cursor, *budget / 16, &mut receipt, &mut |_, _| false);
+        *budget -= (*cursor - before) * 16;
+        *expected_revision = Some(self.mutation_revision);
+        if *cursor != self.entries.len() {
+            return (false, receipt, 0);
+        }
+        if self.len != 0 {
+            return (true, receipt, 0);
+        }
+        if *budget < 16 {
+            return (false, receipt, 0);
+        }
+        let released = self.allocated_bytes();
+        if released != 0 {
+            self.release_storage();
+        }
+        *budget -= 16;
+        (true, receipt, released)
+    }
+
     /// Predicate work is external to the table and must be accounted separately.
     pub(crate) fn retain_for_gc_observed(
         &mut self,
