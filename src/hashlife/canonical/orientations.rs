@@ -163,14 +163,65 @@ enum ScalarFramePreparation {
     Pending(ScalarOrientationFrame),
 }
 
-// One frame per level, not one frame per node. Child results live in the parent
-// frame, so failed optional publication never loses a dependency's exact result.
+// Traversal needs one frame per level. When the retained cache declines a
+// record, keep it for this request so DAG sharing survives memory pressure.
 const FRAME_COUNT: usize = 64;
+struct ScalarOrientationMemo {
+    inline: [(CanonicalNodeRef, OrientationRecord); FRAME_COUNT],
+    len: usize,
+    overflow: ProbeTable<CanonicalNodeRef, OrientationRecord>,
+}
+
+impl ScalarOrientationMemo {
+    fn new() -> Self {
+        Self {
+            inline: [(CanonicalShapeId::DEAD, ScalarOrientationFrame::EMPTY.record); FRAME_COUNT],
+            len: 0,
+            overflow: ProbeTable::new(ProbeMode::Scratch),
+        }
+    }
+
+    fn get(&self, shape: CanonicalNodeRef) -> Option<OrientationRecord> {
+        self.inline[..self.len]
+            .iter()
+            .find(|(owner, _)| *owner == shape)
+            .map(|(_, record)| *record)
+            .or_else(|| self.overflow.get(&shape))
+    }
+
+    fn remember(
+        &mut self,
+        engine: &mut HashLifeEngine,
+        shape: CanonicalNodeRef,
+        mut record: OrientationRecord,
+    ) -> bool {
+        if let Some((_, previous)) = self.inline[..self.len]
+            .iter_mut()
+            .find(|(owner, _)| *owner == shape)
+        {
+            previous.merge(record);
+            return true;
+        }
+        if self.len < self.inline.len() {
+            self.inline[self.len] = (shape, record);
+            self.len += 1;
+            return true;
+        }
+        if let Some(previous) = self.overflow.get(&shape) {
+            record.merge(previous);
+        }
+        // An exact caller cannot use a placeholder if scratch growth fails.
+        // The existing transaction records the allocation failure for it.
+        engine.try_insert_transient_table(&mut self.overflow, shape, record)
+    }
+}
+
 pub(super) const RESOLVER_BYTES: u128 =
     std::mem::size_of::<[OrientationFrame; FRAME_COUNT]>() as u128;
 #[cfg(test)]
 pub(super) const SCALAR_RESOLVER_STACK_BYTES: usize =
-    std::mem::size_of::<[ScalarOrientationFrame; FRAME_COUNT]>();
+    std::mem::size_of::<[ScalarOrientationFrame; FRAME_COUNT]>()
+        + std::mem::size_of::<ScalarOrientationMemo>();
 // Charge every child-slot visit, including hits and repeated children. Each
 // frame has at most eight orientations, so cold analysis work is bounded as
 // well as depth. Completed proofs survive a switch to exact scalar traversal.
@@ -362,16 +413,20 @@ impl HashLifeEngine {
         shape: CanonicalNodeRef,
         requested: u8,
     ) -> Option<OrientationRecord> {
-        let mut aggregate = self.orientation_frame(shape, 0).record;
-        for orientation in Symmetry::ALL {
-            if requested & bit(orientation) == 0 || aggregate.resolved & bit(orientation) != 0 {
-                continue;
+        self.with_transient_allocation_scope(|engine| {
+            let mut memo = ScalarOrientationMemo::new();
+            let mut aggregate = engine.orientation_frame(shape, 0).record;
+            for orientation in Symmetry::ALL {
+                if requested & bit(orientation) == 0 || aggregate.resolved & bit(orientation) != 0 {
+                    continue;
+                }
+                let resolved =
+                    engine.resolve_one_shape_orientation_scalar(shape, orientation, &mut memo)?;
+                aggregate.merge(resolved);
             }
-            let resolved = self.resolve_one_shape_orientation_scalar(shape, orientation)?;
-            aggregate.merge(resolved);
-        }
-        self.publish_orientation_record(shape, aggregate);
-        Some(aggregate)
+            engine.publish_orientation_record(shape, aggregate);
+            Some(aggregate)
+        })
     }
 
     #[cfg(any(test, feature = "experimental-future"))]
@@ -383,17 +438,22 @@ impl HashLifeEngine {
         if self.allocation_failed() {
             return None;
         }
-        let mut result = OrientationRecord {
-            registry_epoch: self.canonical_caches.shape_epoch,
-            resolved: 0,
-            references: [shape; 8],
-        };
-        for symmetry in Symmetry::ALL {
-            if requested & bit(symmetry) != 0 {
-                result.merge(self.resolve_one_shape_orientation_scalar(shape, symmetry)?);
+        self.with_transient_allocation_scope(|engine| {
+            let mut memo = ScalarOrientationMemo::new();
+            let mut result = OrientationRecord {
+                registry_epoch: engine.canonical_caches.shape_epoch,
+                resolved: 0,
+                references: [shape; 8],
+            };
+            for symmetry in Symmetry::ALL {
+                if requested & bit(symmetry) != 0 {
+                    result.merge(
+                        engine.resolve_one_shape_orientation_scalar(shape, symmetry, &mut memo)?,
+                    );
+                }
             }
-        }
-        Some(result)
+            Some(result)
+        })
     }
 
     #[cfg(any(test, feature = "experimental-future"))]
@@ -435,7 +495,17 @@ impl HashLifeEngine {
         &mut self,
         shape: CanonicalNodeRef,
         requested: Symmetry,
+        memo: &ScalarOrientationMemo,
     ) -> ScalarFramePreparation {
+        if let Some(record) = memo
+            .get(shape)
+            .filter(|record| record.resolved & bit(requested) != 0)
+        {
+            debug_assert_eq!(record.registry_epoch, self.canonical_caches.shape_epoch);
+            self.stats.transform.orientation_requests += 1;
+            self.stats.transform.orientation_cache_hits += 1;
+            return ScalarFramePreparation::Complete(record);
+        }
         #[cfg(any(test, feature = "experimental-future"))]
         if self.future_state.experimental.exhaustive_orientations {
             return self.prepare_exhaustive_orientation_frame(shape, requested);
@@ -463,8 +533,9 @@ impl HashLifeEngine {
         &mut self,
         shape: CanonicalNodeRef,
         requested: Symmetry,
+        memo: &mut ScalarOrientationMemo,
     ) -> Option<OrientationRecord> {
-        let first = match self.prepare_scalar_orientation_frame(shape, requested) {
+        let first = match self.prepare_scalar_orientation_frame(shape, requested, memo) {
             ScalarFramePreparation::Complete(record) => return Some(record),
             ScalarFramePreparation::Pending(frame) => frame,
         };
@@ -472,6 +543,9 @@ impl HashLifeEngine {
         frames[0] = first;
         let mut depth = 1;
         loop {
+            if self.poll_advance_cancellation() {
+                return None;
+            }
             let frame = &mut frames[depth - 1];
             let key = self.canonical_caches.shapes[frame.shape.index()].key;
             if frame.next_child < 4 {
@@ -487,7 +561,7 @@ impl HashLifeEngine {
                     self.stats.transform.orientation_quotient_eliminations += 1;
                     continue;
                 }
-                match self.prepare_scalar_orientation_frame(child, frame.proof) {
+                match self.prepare_scalar_orientation_frame(child, frame.proof, memo) {
                     ScalarFramePreparation::Complete(record) => {
                         frame.children[output_slot] = record.reference(frame.proof);
                         frame.next_child += 1;
@@ -505,6 +579,11 @@ impl HashLifeEngine {
                 continue;
             }
             let record = self.complete_scalar_orientation_frame(*frame)?;
+            if !self.publish_orientation_record(frame.shape, record)
+                && !memo.remember(self, frame.shape, record)
+            {
+                return None;
+            }
             let reference = record.reference(frame.requested);
             depth -= 1;
             if depth == 0 {
@@ -539,11 +618,9 @@ impl HashLifeEngine {
             .insert(frame.requested, frame.record.reference(frame.proof));
         #[cfg(any(test, feature = "experimental-future"))]
         if self.future_state.experimental.exhaustive_orientations {
-            self.publish_orientation_record(frame.shape, frame.record);
             return Some(frame.record);
         }
         self.commit_proven_stabilizer(frame.shape, &mut frame.record);
-        self.publish_orientation_record(frame.shape, frame.record);
         Some(frame.record)
     }
 
@@ -611,7 +688,11 @@ impl HashLifeEngine {
         record.extend_stabilizer(stabilizer);
     }
 
-    fn publish_orientation_record(&mut self, shape: CanonicalNodeRef, record: OrientationRecord) {
+    fn publish_orientation_record(
+        &mut self,
+        shape: CanonicalNodeRef,
+        record: OrientationRecord,
+    ) -> bool {
         debug_assert_eq!(record.registry_epoch, self.canonical_caches.shape_epoch);
         self.publish_optional_cache(
             |engine| &engine.canonical_caches.symmetry_refs,
@@ -619,6 +700,6 @@ impl HashLifeEngine {
             shape,
             ProbeKey::fingerprint(&shape),
             record,
-        );
+        )
     }
 }

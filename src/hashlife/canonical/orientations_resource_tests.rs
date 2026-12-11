@@ -211,6 +211,57 @@ fn scalar_scratch_bypass_reuses_equal_children_with_publication_denied() {
 }
 
 #[test]
+fn scalar_fallback_reuses_shared_descendants_across_parents_without_cache_growth() {
+    const DEPTH: u32 = 14;
+    let mut engine = HashLifeEngine::default();
+    let mut left = corner_level_one_shape(&mut engine);
+    let mut right = engine.intern_canonical_shape(engine.canonical_parent_key(
+        1,
+        [
+            CanonicalShapeId::LIVE,
+            CanonicalShapeId::LIVE,
+            CanonicalShapeId::DEAD,
+            CanonicalShapeId::DEAD,
+        ],
+    ));
+    for level in 2..=DEPTH {
+        let next_left = engine
+            .intern_canonical_shape(engine.canonical_parent_key(level, [left, right, left, left]));
+        right = engine
+            .intern_canonical_shape(engine.canonical_parent_key(level, [right, left, left, right]));
+        left = next_left;
+    }
+
+    let expected = engine
+        .resolve_shape_orientations(left, u8::MAX)
+        .or_invariant("unrestricted orientations must resolve");
+    engine.canonical_caches.symmetry_refs.release_storage();
+    let retained = crate::hashlife::memory::wide_allocated_bytes(engine.allocated_bytes());
+    let before = engine.stats.transform.orientation_requests;
+    let scratch_bypasses = engine.stats.transform.orientation_scratch_bypasses;
+    engine.begin_allocation_transaction(retained);
+
+    let result = engine
+        .resolve_shape_orientations(left, u8::MAX)
+        .or_invariant("the shared DAG fits in the fixed request memo");
+
+    for symmetry in Symmetry::ALL {
+        assert_eq!(result.reference(symmetry), expected.reference(symmetry));
+    }
+    assert_eq!(engine.take_allocation_failure(), None);
+    assert_eq!(engine.canonical_caches.symmetry_refs.len(), 0);
+    assert_eq!(
+        engine.stats.transform.orientation_scratch_bypasses,
+        scratch_bypasses + 1
+    );
+    let shape_count = DEPTH as usize * 2;
+    assert!(
+        engine.stats.transform.orientation_requests - before <= shape_count * 8 * 5 + 8,
+        "request work must scale with distinct shapes, including cross-parent reuse"
+    );
+}
+
+#[test]
 fn scalar_fallback_preserves_mandatory_canonical_id_failure() {
     let mut engine = HashLifeEngine::default();
     let shape = corner_level_one_shape(&mut engine);
