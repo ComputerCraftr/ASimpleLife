@@ -6,6 +6,54 @@
 use super::Symmetry;
 use crate::RequiredExt;
 
+// The table accepts only subgroups of D4. The sentinel rejects malformed
+// masks without allocating or scanning at runtime.
+const INVALID_FRAME: u8 = 255;
+
+const fn normalization_table() -> [[u8; 8]; 256] {
+    let mut table = [[INVALID_FRAME; 8]; 256];
+    let mut mask = 0_usize;
+    while mask < 256 {
+        let mut valid = mask & 1 != 0;
+        let mut a = 0;
+        while a < 8 {
+            let mut b = 0;
+            while b < 8 {
+                if mask & (1 << a) != 0 && mask & (1 << b) != 0 {
+                    let product = Symmetry::ALL[a].then(Symmetry::ALL[b]) as usize;
+                    if mask & (1 << product) == 0 {
+                        valid = false;
+                    }
+                }
+                b += 1;
+            }
+            a += 1;
+        }
+        if valid {
+            let mut frame = 0;
+            while frame < 8 {
+                let mut h = 0;
+                let mut best = INVALID_FRAME;
+                while h < 8 {
+                    if mask & (1 << h) != 0 {
+                        let candidate = Symmetry::ALL[frame].then(Symmetry::ALL[h]) as u8;
+                        if candidate < best {
+                            best = candidate;
+                        }
+                    }
+                    h += 1;
+                }
+                table[mask][frame] = best;
+                frame += 1;
+            }
+        }
+        mask += 1;
+    }
+    table
+}
+
+const NORMALIZED_FRAME: [[u8; 8]; 256] = normalization_table();
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) struct Occurrence(u64);
 
@@ -33,11 +81,8 @@ impl Occurrence {
         if stabilizer == u8::MAX {
             return Self::new(self.orbit(), Symmetry::Identity);
         }
-        let frame = Symmetry::ALL
-            .into_iter()
-            .filter(|h| stabilizer & (1 << h.fingerprint_code()) != 0)
-            .map(|h| self.frame().then(h))
-            .min()?;
+        let code = NORMALIZED_FRAME[usize::from(stabilizer)][self.frame() as usize];
+        let frame = *Symmetry::ALL.get(usize::from(code))?;
         Self::new(self.orbit(), frame)
     }
 
@@ -61,6 +106,36 @@ mod tests {
             }
         }
         result
+    }
+
+    #[test]
+    fn lookup_matches_direct_group_oracle_and_rejects_malformed_masks() {
+        for mask in 0_u8..=u8::MAX {
+            let valid = mask & 1 != 0
+                && Symmetry::ALL.into_iter().all(|a| {
+                    Symmetry::ALL.into_iter().all(|b| {
+                        let a_present = mask & (1 << a.fingerprint_code()) != 0;
+                        let b_present = mask & (1 << b.fingerprint_code()) != 0;
+                        !a_present || !b_present || mask & (1 << a.then(b).fingerprint_code()) != 0
+                    })
+                });
+            for frame in Symmetry::ALL {
+                let input = Occurrence::new(42, frame).or_invariant("valid orbit");
+                let expected = valid.then(|| {
+                    Symmetry::ALL
+                        .into_iter()
+                        .filter(|h| mask & (1 << h.fingerprint_code()) != 0)
+                        .map(|h| frame.then(h))
+                        .min()
+                        .or_invariant("identity is present")
+                });
+                assert_eq!(
+                    input.normalized(mask).map(Occurrence::frame),
+                    expected,
+                    "mask={mask:#04x} frame={frame:?}"
+                );
+            }
+        }
     }
 
     #[test]
