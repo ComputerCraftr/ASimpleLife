@@ -12,4 +12,20 @@ proof -
   then show ?thesis by (simp add: rust_candidate_add_def add_word_def Let_def)
 qed
 
+lemma rust_candidate_tile_saturated_fold:
+  "rust_candidate_tile tile horizontal vertical diagonal =
+    (let h1 = rust_scalar_h1 tile;
+         counts = foldl add_word (fst (snd h1))
+           (rust_candidate_neighbors horizontal vertical diagonal)
+     in rust_candidate_tile_result (snd (snd h1)) (fst h1) counts)"
+proof -
+  have adds: "rust_candidate_add = add_word"
+    by (rule ext)+ (rule rust_candidate_add_refines_circuit)
+  show ?thesis by (simp only: rust_candidate_tile_def adds)
+qed
+
+lemma rust_candidate_joined_step_length:
+  "length (rust_candidate_joined_step children) = 4"
+  by (simp add: rust_candidate_joined_step_def rust_candidate_wiring_def)
+
 end

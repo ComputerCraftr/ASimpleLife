@@ -197,6 +197,10 @@ pub fn translate(source: &str) -> Result<String, String> {
     );
     let result = expression(result, &result_env)?;
     Ok(format!(
-        "definition rust_candidate_add :: \"64 word \\<times> 64 word \\<times> 64 word \\<Rightarrow> 64 word \\<Rightarrow> 64 word \\<times> 64 word \\<times> 64 word\" where\n  \"rust_candidate_add s contribution = (case s of (a,b,c) \\<Rightarrow> {add})\"\n\ndefinition rust_candidate_tile_result :: \"64 word \\<Rightarrow> 64 word \\<Rightarrow> (64 word \\<times> 64 word \\<times> 64 word) \\<Rightarrow> 64 word\" where\n  \"rust_candidate_tile_result interior outer s = (case s of (a,b,c) \\<Rightarrow> {result})\"\n"
+        "definition rust_candidate_add :: \"64 word \\<times> 64 word \\<times> 64 word \\<Rightarrow> 64 word \\<Rightarrow> 64 word \\<times> 64 word \\<times> 64 word\" where\n  \"rust_candidate_add s contribution = (case s of (a,b,c) \\<Rightarrow> {add})\"\n\ndefinition rust_candidate_tile_result :: \"64 word \\<Rightarrow> 64 word \\<Rightarrow> (64 word \\<times> 64 word \\<times> 64 word) \\<Rightarrow> 64 word\" where\n  \"rust_candidate_tile_result interior outer s = (case s of (a,b,c) \\<Rightarrow> {result})\"\n\n\
+definition rust_candidate_tile :: \"64 word \\<Rightarrow> 64 word \\<Rightarrow> 64 word \\<Rightarrow> 64 word \\<Rightarrow> 64 word\" where\n\
+  \"rust_candidate_tile tile horizontal vertical diagonal = (let h1 = rust_scalar_h1 tile; counts = foldl rust_candidate_add (fst (snd h1)) (rust_candidate_neighbors horizontal vertical diagonal) in rust_candidate_tile_result (snd (snd h1)) (fst h1) counts)\"\n\n\
+definition rust_candidate_joined_step :: \"64 word list \\<Rightarrow> 64 word list\" where\n\
+  \"rust_candidate_joined_step children = map (\\<lambda>row. rust_candidate_tile (row ! 0) (row ! 1) (row ! 2) (row ! 3)) (rust_candidate_wiring children)\"\n"
     ))
 }
