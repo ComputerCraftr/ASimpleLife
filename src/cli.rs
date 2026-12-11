@@ -24,6 +24,7 @@ pub struct Config {
     pub bf: Option<String>,
     pub export_rle: Option<String>,
     pub export_binary: Option<String>,
+    pub export_snapshot: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,6 +53,7 @@ impl Default for Config {
             bf: None,
             export_rle: None,
             export_binary: None,
+            export_snapshot: None,
         }
     }
 }
@@ -149,6 +151,9 @@ where
                 source_flag = Some("--load");
                 config.load = Some(next_string(&mut args, "--load")?);
             }
+            "--export-snapshot" => {
+                config.export_snapshot = Some(next_string(&mut args, "--export-snapshot")?)
+            }
             "--export-binary" => {
                 config.export_binary = Some(next_string(&mut args, "--export-binary")?)
             }
@@ -238,10 +243,16 @@ where
 }
 
 fn validate(config: Config) -> Result<Config, CliAction> {
-    if config.export_rle.is_some() && config.export_binary.is_some() {
+    if usize::from(config.export_rle.is_some())
+        + usize::from(config.export_binary.is_some())
+        + usize::from(config.export_snapshot.is_some())
+        > 1
+    {
         return Err(CliAction::Error("choose one export format".into()));
     }
-    if (config.export_rle.is_some() || config.export_binary.is_some())
+    if (config.export_rle.is_some()
+        || config.export_binary.is_some()
+        || config.export_snapshot.is_some())
         && (config.run_mode == RunMode::Tui || config.classify_only)
     {
         return Err(CliAction::Error(
@@ -351,6 +362,7 @@ pub fn print_help() {
     println!("  --tui              force the interactive TUI");
     println!("  --headless         force finite noninteractive rendering");
     println!("  --load <file>      load RLE, XRLE, a Life grid, or a HashLife snapshot");
+    println!("  --export-snapshot <file>  export the prepared state as a text DAG and exit");
     println!("  --export-binary <file>  export the prepared state as a binary DAG and exit");
     println!("  --export-rle <file>  export the prepared state as XRLE and exit");
     println!("  --bf <src|file>    compile Brainfuck into a Life universe");

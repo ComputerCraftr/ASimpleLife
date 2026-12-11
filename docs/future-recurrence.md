@@ -107,6 +107,42 @@ floor and the baseline ran out of memory in the fourth. The feature remains
 opt-in. The local raw reports are under
 `target/archived-worktree-evidence/d4-joint-integration/`.
 
+Two later independent pressure supplements did not qualify the feature. In
+the first, calibration and holdout accidentally shared numbered output
+directories, leaving two cases incomplete; four complete cases matched their
+result digests but the candidate stayed below the 24 MiB floor. That harness
+failure is retained with the results and is not an allocation failure.
+
+The second used fresh, disjoint seeds and separate output directories. A
+baseline-only grid selected a 32×32 input and 144 generations before candidate
+timing. All six holdouts completed one excluded warmup and seven alternating
+pairs with matching digests. Three met the 24 MiB floor in both arms and passed
+the pressure timing and owned-memory limits; the other three remained below
+the floor in the candidate, including one that also fell below it in the
+baseline. The supplement therefore did not pass as a whole. Its raw protocol,
+calibration, registration, and results are in the local qualification
+worktree under `target/d4-pressure-supplement-v4/`; the first supplement is
+under `target/d4-pressure-supplement-v3/`. Neither replaces the frozen corpus
+or its original gate.
+
+## Optional arena reclamation
+
+The `resumable-gc` feature polls one bounded marking slice at a committed
+session boundary. A completed mark can filter weak cache references before
+dead slots become reusable. Reused slots keep children earlier than parents
+and change their generation so an old checkpoint identity cannot match a
+different state. Full compaction and slot publication are synchronous.
+[Collector implementation](../src/hashlife/gc.rs) ·
+[Session and checkpoint checks](../src/hashlife/session/collection.rs)
+
+The Apple Silicon `c315da8` diagnostic completed seven matching pairs in
+one case that reached 24 MiB of a 32 MiB cap. The paired timing ratio was
+0.987 and sampled owned peaks were 26,541,844 bytes for the baseline and
+26,640,244 bytes for the candidate. The largest individual GC slice took
+7.375 and 55.083 microseconds respectively. A separate full-segment test
+exercised successful slot reuse at an exact allocation limit. The paired
+diagnostic measured overall collection and did not record slot reuse.
+
 ## Experimental Status
 
 The `experimental-future` feature exposes packed H1/H2 leaf and parent

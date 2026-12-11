@@ -131,7 +131,7 @@ of extracting the whole universe. Manual mode does not recenter each generation.
 
 HashLife saves work by storing repeated parts of the board once and reusing
 completed advances. The default Interface8 future cache can reuse a result in a
-different orientation. The `authoritative-d4` feature adds shared spatial IDs
+different orientation. The opt-in `authoritative-d4` feature adds shared spatial IDs
 for rotations and reflections and carries an orientation for each occurrence.
 Native and scalar paths have separate work counters.
 [HashLife defaults and qualification](docs/future-recurrence.md)
@@ -142,6 +142,12 @@ geometry failures must be handled using the reached generation, not the requeste
 delta. Population APIs distinguish `Exact(u128)` from a saturated lower bound.
 Tracked allocation budgets are not process-RSS guarantees, and compressible
 patterns do not imply a universal completion-time guarantee for arbitrary seeds.
+
+The opt-in `resumable-gc` feature polls marking in bounded slices at committed
+session boundaries. It can reuse filtered dead slots after checking their
+position and generation. Cache filtering, slot publication, and physical
+compaction still run synchronously.
+[Collector scope and measurements](docs/future-recurrence.md#optional-arena-reclamation)
 
 The application accepts Conway RLE and XRLE and three versioned native formats:
 
@@ -158,7 +164,8 @@ line is limited to 256 bytes. Invalid files leave the current session in place.
 
 Use `--export-rle output.rle` or save to a `.rle` filename in the TUI for XRLE.
 Use `--export-binary output.hldb` or save to a `.hldb` filename for the binary
-snapshot. The TUI uses the native text snapshot for other filenames.
+snapshot. Use `--export-snapshot output.hls` for the native text DAG. The TUI
+uses the native text snapshot for other filenames.
 Full-grid XRLE export has extraction limits and writes an empty state as a
 1×1 empty box. Macrocell, Life 1.06, and plaintext are outside the supported
 formats. Pass a file path to `--load` and a named seed to `--pattern`.

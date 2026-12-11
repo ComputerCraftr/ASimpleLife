@@ -411,14 +411,29 @@ impl HashLifeEngine {
     }
 
     pub(super) fn prepare_mandatory_node_batch_growth(&mut self, additional: usize) -> bool {
+        self.prepare_mandatory_node_growth_inner(additional, false)
+    }
+
+    pub(super) fn prepare_mandatory_node_for_children(
+        &mut self,
+        children: [NodeId; 4],
+    ) -> Result<Option<NodeId>, ()> {
+        let reusable = self.select_reusable_parent_slot(children);
+        self.prepare_mandatory_node_growth_inner(1, reusable.is_some())
+            .then_some(reusable)
+            .ok_or(())
+    }
+
+    fn prepare_mandatory_node_growth_inner(&mut self, additional: usize, reusable: bool) -> bool {
         if self.allocation_failure.is_some() {
             return false;
         }
-        if self
-            .node_columns
-            .len()
-            .checked_add(additional)
-            .is_none_or(|required| required > self.id_capacity.node_count)
+        if !reusable
+            && self
+                .node_columns
+                .len()
+                .checked_add(additional)
+                .is_none_or(|required| required > self.id_capacity.node_count)
         {
             return self.reject_node_id_exhaustion();
         }
@@ -426,7 +441,10 @@ impl HashLifeEngine {
             Some(reservation) => reservation,
             None => return false,
         };
-        let arena_bytes = self.node_columns.growth_reservation_bytes_for(additional);
+        let arena_additional = if reusable { 0 } else { additional };
+        let arena_bytes = self
+            .node_columns
+            .growth_reservation_bytes_for(arena_additional);
         let intern_bytes = match self.intern.reservation_bytes(additional) {
             Ok(bytes) => bytes,
             Err(_) => return self.reject_allocation(u128::MAX),
@@ -490,7 +508,9 @@ impl HashLifeEngine {
 
         let arena_start = wide_allocated_bytes(self.allocated_bytes())
             .saturating_add(self.allocation_lifetime.scoped_transient_bytes);
-        let (arena_result, receipt) = self.node_columns.try_reserve_nodes_with_receipt(additional);
+        let (arena_result, receipt) = self
+            .node_columns
+            .try_reserve_nodes_with_receipt(arena_additional);
         self.allocation_lifetime.replacement_bound_peak_bytes = self
             .allocation_lifetime
             .replacement_bound_peak_bytes

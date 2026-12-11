@@ -18,6 +18,13 @@ The authoritative spatial IDs, guarded deep memo, and scheduler reclamation
 and cancellation epochs have separate runtime verification obligations.
 [Production and experimental status](../../docs/future-recurrence.md)
 
+The acceptance theory also checks the Rust-imported D4 composition table
+against independent integer-coordinate actions. This proves the table's
+composition order; it does not prove the Rust coordinate implementation,
+occurrence or stabilizer normalization, arena ownership, or scheduler behavior.
+[Composition theorem](direct/Rust_D4_Composition.thy) ·
+[Importer boundary](TYPED_IMPORT_README.md)
+
 Run the full source-linked build from the repository root.
 
 ```sh

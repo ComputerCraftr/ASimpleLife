@@ -12,3 +12,24 @@ On Apple Silicon, at worktree digest `3839a81858182a4a562351a726a87d8dd07d074c7a
 | Sparse | 2371 / 1351 | 337.917 / 303.625 | 130.875 / 125.375 | 587248 / 525076 |
 
 This is an in-memory codec comparison, not a public disk-path or responsiveness qualification. It does not justify changing the default. Reproduce with `cargo test --locked --release --lib binary_benchmark_against_text_dag -- --ignored --nocapture` under the shared host validation lease.
+
+## Public disk measurements
+
+A separate native Apple Silicon run measured atomic headless CLI exports and
+one-frame open/render operations through the Rust watchdog. Each family used
+one excluded warmup and seven alternating fresh-process pairs. All exported
+states matched the independently decoded fixture cells and all paired state
+digests matched. The ratios below are median paired binary/text elapsed times.
+
+| Fixture | Text bytes | Binary bytes | Export ratio | Open/render ratio |
+| --- | ---: | ---: | ---: | ---: |
+| Uniform | 250 | 61 | 0.997 | 1.011 |
+| Shared gliders | 832 | 507 | 0.986 | 0.966 |
+| Dense | 856 | 509 | 1.002 | 1.004 |
+| Far sparse | 2,443 | 1,377 | 1.155 | 1.013 |
+
+The far-sparse export regression leaves binary writes opt-in. This run
+recorded child process RSS alongside time. The earlier in-memory comparison
+reports tracked engine storage. Local raw samples, digests, and source and
+executable pins are under
+`target/future-measurements/binary-disk-fixtures/`.

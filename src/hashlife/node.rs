@@ -571,6 +571,33 @@ impl HashLifeEngine {
         self.empty_by_level[level as usize]
     }
 
+    pub(super) fn select_reusable_parent_slot(&mut self, children: [NodeId; 4]) -> Option<NodeId> {
+        #[cfg(feature = "resumable-gc")]
+        {
+            use super::work::{PrimitiveWorkV1, WorkPhase};
+            let minimum = children.map(NodeId::index).into_iter().max().unwrap_or(0);
+            let (reusable, examined) = self.node_columns.reusable_node_after(minimum);
+            if examined != 0 {
+                let words = examined as u128;
+                self.future_state.admission.record_phase_work(
+                    WorkPhase::OrdinaryExecution,
+                    PrimitiveWorkV1 {
+                        word_load_64: words,
+                        logical_boolean: 2 * words,
+                        logical_compare: 2 * words,
+                        ..PrimitiveWorkV1::default()
+                    },
+                );
+            }
+            reusable
+        }
+        #[cfg(not(feature = "resumable-gc"))]
+        {
+            let _ = children;
+            None
+        }
+    }
+
     pub(super) fn join(&mut self, nw: NodeId, ne: NodeId, sw: NodeId, se: NodeId) -> NodeId {
         let level = self.node_columns.level(nw) + 1;
         let key = PackedNodeKey::new(level, [nw, ne, sw, se]);
@@ -585,11 +612,12 @@ impl HashLifeEngine {
             self.node_columns.population_stat(se),
         ]);
 
-        if !self.prepare_mandatory_node_growth() {
+        let children = [nw, ne, sw, se];
+        let Ok(reusable) = self.prepare_mandatory_node_for_children(children) else {
             return self.dead_leaf;
-        }
-
-        let node_id = self.push_node(level, population, nw, ne, sw, se);
+        };
+        let identity = self.build_node_identity_ref(level, children, population.value());
+        let node_id = self.push_node_with_identity(level, population, children, identity, reusable);
         self.intern
             .try_insert(key, node_id)
             .or_invariant("reserved HashLife structural index insertion failed");
@@ -610,9 +638,9 @@ impl HashLifeEngine {
         let population = super::PopulationStat::sum(
             children.map(|child| self.node_columns.population_stat(child)),
         );
-        if !self.prepare_mandatory_node_growth() {
+        let Ok(reusable) = self.prepare_mandatory_node_for_children(children) else {
             return self.dead_leaf;
-        }
+        };
         let structural = self.canonical_parent_key(
             3,
             children.map(|child| self.node_columns.identity_ref(child)),
@@ -621,7 +649,7 @@ impl HashLifeEngine {
         if self.allocation_failed() {
             return self.dead_leaf;
         }
-        let node = self.push_node_with_identity(3, population, children, identity);
+        let node = self.push_node_with_identity(3, population, children, identity, reusable);
         self.intern
             .try_insert(key, node)
             .or_invariant("reserved tile index insertion failed");
