@@ -6,11 +6,14 @@ result is independent of cells outside the 16×16 input. They also check the
 packed one-step parent join. Scheduler behavior and the experimental
 seven-mask separator are outside these source-linked correctness theorems.
 The typed import covers the candidate wiring, saturating fold, tile, joined
-step, tick loop and crop. Isabelle checks the one-hot wiring incidence,
-union preservation of the neighbor moves and joined wiring, the saturating update, the crop,
-and rejection of unsupported horizons. Whole-step equivalence for arbitrary
-words remains open. The composition theorem gives center equivalence once
-that joined-step result is established.
+step, tick loop and crop. Isabelle checks where each individual live source
+bit contributes to the neighbor counts and that two source bits cannot merge
+in the same contribution at a receiver. It checks that the wiring preserves
+unions, that a 64-bit input word is the union of its live source bits, and
+that selecting a child commutes with folding these unions. The update and
+crop have separate checked lemmas, as does rejection of unsupported horizons.
+Whole-step equivalence for arbitrary words remains open. The composition
+theorem gives center equivalence once that joined-step result is established.
 [Candidate geometry](direct/Rust_Candidate_Geometry.thy) ·
 [Candidate counter update](direct/Rust_Candidate_Fold.thy)
 
