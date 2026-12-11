@@ -170,7 +170,7 @@ fn summarize(
         if !super::monge::certify(&cell) {
             return None;
         }
-        super::monge::row_minima(&cell, 0..4, 0..=3, &mut rows, &mut probes);
+        rows = super::monge::row_minima(&cell, &mut probes);
     } else {
         for (row, winner) in rows.iter_mut().enumerate() {
             let mut minimum = u16::MAX;

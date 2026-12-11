@@ -67,31 +67,29 @@ pub(super) fn certify<F: Fn(usize, usize) -> u16>(cost: &F) -> bool {
     true
 }
 
-pub(super) fn row_minima<F: Fn(usize, usize) -> u16>(
-    cost: &F,
-    rows: std::ops::Range<usize>,
-    cols: std::ops::RangeInclusive<usize>,
-    minima: &mut [u8; 4],
-    probes: &mut usize,
-) {
-    if rows.is_empty() {
-        return;
-    }
-    let row = (rows.start + rows.end) / 2;
-    let mut best = *cols.start();
-    let mut best_cost = cost(row, best);
-    *probes += 1;
-    for col in best + 1..=*cols.end() {
-        let candidate = cost(row, col);
+/// Visit the four rows in divide-and-conquer order. The leftmost minimizing
+/// columns of a certified chart are nondecreasing, so each result narrows the
+/// column range of its neighboring rows.
+pub(super) fn row_minima<F: Fn(usize, usize) -> u16>(cost: &F, probes: &mut usize) -> [u8; 4] {
+    let mut row_minimum = |row, first: u8, last| {
+        let mut best = first;
+        let mut best_cost = cost(row, usize::from(first));
         *probes += 1;
-        if candidate < best_cost {
-            best = col;
-            best_cost = candidate;
+        for col in first + 1..=last {
+            let candidate = cost(row, usize::from(col));
+            *probes += 1;
+            if candidate < best_cost {
+                best = col;
+                best_cost = candidate;
+            }
         }
-    }
-    minima[row] = u8::try_from(best).unwrap_or(0);
-    row_minima(cost, rows.start..row, *cols.start()..=best, minima, probes);
-    row_minima(cost, row + 1..rows.end, best..=*cols.end(), minima, probes);
+        best
+    };
+    let third = row_minimum(2, 0, 3);
+    let second = row_minimum(1, 0, third);
+    let first = row_minimum(0, 0, second);
+    let fourth = row_minimum(3, third, 3);
+    [first, second, third, fourth]
 }
 
 /// Exact guarded Monge contraction for cost-only demands. Inputs 3 and 4
@@ -109,7 +107,7 @@ pub(in crate::hashlife) fn solve<F: FnMut(u8, u8) -> bool>(
     let mut rows = [0_u8; 4];
     let mut probes = 0;
     if certified {
-        row_minima(&evaluate, 0..4, 0..=3, &mut rows, &mut probes);
+        rows = row_minima(&evaluate, &mut probes);
     } else {
         for (row, winner) in rows.iter_mut().enumerate() {
             let mut best = u16::MAX;
