@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [features]
+authoritative-d4 = []
 experimental-future = []
 future-work-audit = ["experimental-future"]
 future-memory-audit = ["experimental-future"]
