@@ -381,13 +381,46 @@ impl<K: Copy + Eq, V: Copy> ProbeTable<K, V> {
         &mut self,
         cursor: &mut usize,
         budget: &mut usize,
-    ) -> (bool, ProbeWorkReceipt) {
+        expected_revision: &mut Option<u64>,
+    ) -> (bool, ProbeWorkReceipt, usize) {
+        let mut receipt = ProbeWorkReceipt::default();
+        if self.mutation_revision == u64::MAX
+            || expected_revision.is_some_and(|revision| revision != self.mutation_revision)
+        {
+            *budget = (*budget).saturating_sub(16);
+            return (true, receipt, 0);
+        }
+        if self.len == 0 {
+            if *budget < 16 {
+                return (false, receipt, 0);
+            }
+            let released = self.allocated_bytes();
+            if released != 0 {
+                self.release_storage();
+            }
+            *budget -= 16;
+            return (true, receipt, released);
+        }
         *cursor = (*cursor).min(self.entries.len());
         let before = *cursor;
-        let mut receipt = ProbeWorkReceipt::default();
         self.retain_for_gc_slice(cursor, *budget / 16, &mut receipt, &mut |_, _| false);
         *budget -= (*cursor - before) * 16;
-        (*cursor == self.entries.len(), receipt)
+        *expected_revision = Some(self.mutation_revision);
+        if *cursor != self.entries.len() {
+            return (false, receipt, 0);
+        }
+        if self.len != 0 {
+            return (true, receipt, 0);
+        }
+        if *budget < 16 {
+            return (false, receipt, 0);
+        }
+        let released = self.allocated_bytes();
+        if released != 0 {
+            self.release_storage();
+        }
+        *budget -= 16;
+        (true, receipt, released)
     }
 
     /// Predicate work is external to the table and must be accounted separately.

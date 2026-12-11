@@ -1,6 +1,55 @@
 use super::*;
 
 impl HashLifeSession {
+    pub fn execution_stats(&self) -> HashLifeExecutionStats {
+        let materialization = self.engine.stats.materialization;
+        HashLifeExecutionStats {
+            allocated_bytes: wide_allocated_bytes(self.engine.allocated_bytes()),
+            nodes: self.engine.node_count(),
+            arena_epoch: self.engine.arena_epoch,
+            gc_runs: self.engine.stats.gc.gc_runs,
+            #[cfg(feature = "resumable-gc")]
+            reclaimed_slot_reuses: self.engine.node_columns.slot_revision(),
+            #[cfg(feature = "resumable-gc")]
+            last_gc_reason: self.engine.stats.gc.gc_reason,
+            #[cfg(feature = "resumable-gc")]
+            gc_nodes_before_mark: self.engine.stats.gc.nodes_before_mark,
+            #[cfg(feature = "resumable-gc")]
+            gc_nodes_after_mark: self.engine.stats.gc.nodes_after_mark,
+            #[cfg(feature = "resumable-gc")]
+            gc_cache_bytes_released: self.engine.stats.gc.gc_cache_bytes_released,
+            dependency_stalls: self.engine.stats.scheduler.dependency_stalls,
+            materializations: materialization.session_full_grid_materializations
+                + materialization.embedded_result_full_extractions
+                + materialization.clipped_viewport_extractions
+                + materialization.checkpoint_cell_materializations
+                + materialization.oracle_confirmation_materializations,
+            candidate_lanes: self.engine.stats.simd.kernel.candidate_lanes,
+            portable_vector_lanes: self.engine.stats.simd.kernel.portable_vector_lanes,
+            vectorized_structural_lanes: self.engine.stats.simd.kernel.vectorized_structural_lanes,
+            scalar_fallback_lanes: self.engine.stats.simd.kernel.scalar_fallback_lanes,
+            native_avx2_lanes: self.engine.stats.simd.kernel.native_avx2_lanes,
+            native_neon_lanes: self.engine.stats.simd.kernel.native_neon_lanes,
+            d4_candidate_lanes: self.engine.stats.simd.kernel.d4_candidate_lanes,
+            native_d4_candidate_lanes: self.engine.stats.simd.kernel.native_d4_candidate_lanes,
+            native_d4_prefix_compare_lanes: self
+                .engine
+                .stats
+                .simd
+                .kernel
+                .native_d4_prefix_compare_lanes,
+            native_d4_exact_winner_lanes: self
+                .engine
+                .stats
+                .simd
+                .kernel
+                .native_d4_exact_winner_lanes,
+            swar_control_groups: self.engine.stats.simd.kernel.swar_control_groups,
+            native_avx2_control_groups: self.engine.stats.simd.kernel.native_avx2_control_groups,
+            native_neon_control_groups: self.engine.stats.simd.kernel.native_neon_control_groups,
+        }
+    }
+
     /// Advance a best-effort optional-cache eviction pass by one bounded slice.
     /// Cache activity between calls may repopulate entries.
     #[cfg(feature = "resumable-gc")]
@@ -46,6 +95,26 @@ mod tests {
 
     #[cfg(feature = "resumable-gc")]
     #[test]
+    fn empty_optional_table_releases_in_one_foreground_poll() {
+        let mut session = HashLifeSession::new();
+        session
+            .engine
+            .result_caches
+            .bounds
+            .try_reserve(16_384)
+            .or_invariant("cache reserves");
+        let bytes = session.engine.result_caches.bounds.allocated_bytes();
+        assert!(bytes > 0);
+        assert!(session.poll_gc_reclamation());
+        assert_eq!(session.engine.result_caches.bounds.allocated_bytes(), 0);
+        assert!(session.execution_stats().gc_cache_bytes_released >= bytes);
+        assert!(
+            session.engine.stats.gc.gc_cache_slice_max_units <= crate::hashlife::gc::GC_SLICE_UNITS
+        );
+    }
+
+    #[cfg(feature = "resumable-gc")]
+    #[test]
     fn public_reclamation_polls_and_cancellation_preserves_session() {
         let mut session = HashLifeSession::new();
         session
@@ -74,6 +143,7 @@ mod tests {
                 },
             )
             .or_invariant("cache entry inserts");
+        let cache_bytes = session.engine.result_caches.bounds.allocated_bytes();
         {
             let mut reclaim = session
                 .begin_gc_reclamation()
@@ -94,6 +164,8 @@ mod tests {
         }
         assert!(polls > 1);
         assert!(session.engine.result_caches.bounds.get(&root).is_none());
+        assert_eq!(session.engine.result_caches.bounds.allocated_bytes(), 0);
+        assert!(session.execution_stats().gc_cache_bytes_released >= cache_bytes);
         assert_eq!(session.engine.node_bounds(root, 0, 0), expected);
         session
             .advance_root(1)
@@ -102,6 +174,47 @@ mod tests {
         assert!(
             session.engine.stats.gc.gc_cache_slice_max_units <= crate::hashlife::gc::GC_SLICE_UNITS
         );
+    }
+
+    #[cfg(feature = "resumable-gc")]
+    #[test]
+    fn persistent_reclamation_preserves_fresh_cache_entries() {
+        let mut session = HashLifeSession::new();
+        let root = session.engine.dead_leaf;
+        session
+            .engine
+            .result_caches
+            .bounds
+            .try_reserve(16_384)
+            .or_invariant("cache reserves");
+        let old = super::super::super::RelativeBounds {
+            min_x: 0,
+            min_y: 0,
+            max_x: 0,
+            max_y: 0,
+        };
+        session
+            .engine
+            .result_caches
+            .bounds
+            .try_insert(root, old)
+            .or_invariant("old entry inserts");
+        assert!(!session.poll_gc_reclamation());
+        let fresh = super::super::super::RelativeBounds {
+            min_x: 1,
+            min_y: 1,
+            max_x: 1,
+            max_y: 1,
+        };
+        session
+            .engine
+            .result_caches
+            .bounds
+            .try_insert(root, fresh)
+            .or_invariant("fresh entry inserts");
+        assert!(session.poll_gc_reclamation());
+        assert_eq!(session.engine.result_caches.bounds.get(&root), Some(fresh));
+        assert!(session.engine.result_caches.bounds.allocated_bytes() > 0);
     }
 
     #[cfg(feature = "resumable-gc")]
@@ -117,6 +230,19 @@ mod tests {
             .bounds
             .try_reserve(16_384)
             .or_invariant("cache reserves");
+        let root = session.current_root.or_invariant("root exists");
+        let bounds = super::super::super::RelativeBounds {
+            min_x: 0,
+            min_y: 0,
+            max_x: 1,
+            max_y: 0,
+        };
+        session
+            .engine
+            .result_caches
+            .bounds
+            .try_insert(root, bounds)
+            .or_invariant("cache entry inserts");
         assert!(!session.poll_gc_reclamation());
         session.engine.result_caches.bounds.release_storage();
         session.advance_root(1).or_invariant("foreground advance");

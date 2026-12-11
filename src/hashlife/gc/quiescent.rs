@@ -14,6 +14,7 @@ pub(in crate::hashlife) struct CacheReclamation {
     snapshot: MarkSnapshot,
     phase: u8,
     cursor: usize,
+    table_revision: Option<u64>,
 }
 
 impl HashLifeEngine {
@@ -27,6 +28,7 @@ impl HashLifeEngine {
             snapshot: self.mark_snapshot(),
             phase: 0,
             cursor: 0,
+            table_revision: None,
         };
         Some(HashLifeReclamation {
             engine: self,
@@ -56,6 +58,7 @@ impl HashLifeEngine {
                 snapshot,
                 phase: 0,
                 cursor: 0,
+                table_revision: None,
             },
         };
         let done = self.step_cache_reclamation(&mut state);
@@ -69,52 +72,69 @@ impl HashLifeEngine {
         let started = std::time::Instant::now();
         let mut budget = GC_SLICE_UNITS;
         while state.phase < 9 && budget >= 16 {
-            let (done, receipt) = match state.phase {
-                0 => self
-                    .result_caches
-                    .jump
-                    .discard_gc_slice(&mut state.cursor, &mut budget),
-                1 => self
-                    .result_caches
-                    .root
-                    .discard_gc_slice(&mut state.cursor, &mut budget),
-                2 => self
-                    .result_caches
-                    .overlap
-                    .discard_gc_slice(&mut state.cursor, &mut budget),
-                3 => self
-                    .result_caches
-                    .oriented
-                    .discard_gc_slice(&mut state.cursor, &mut budget),
-                4 => self
-                    .result_caches
-                    .materialized_packed
-                    .discard_gc_slice(&mut state.cursor, &mut budget),
-                5 => self
-                    .result_caches
-                    .structural_fast_path
-                    .discard_gc_slice(&mut state.cursor, &mut budget),
+            let (done, receipt, released) = match state.phase {
+                0 => self.result_caches.jump.discard_gc_slice(
+                    &mut state.cursor,
+                    &mut budget,
+                    &mut state.table_revision,
+                ),
+                1 => self.result_caches.root.discard_gc_slice(
+                    &mut state.cursor,
+                    &mut budget,
+                    &mut state.table_revision,
+                ),
+                2 => self.result_caches.overlap.discard_gc_slice(
+                    &mut state.cursor,
+                    &mut budget,
+                    &mut state.table_revision,
+                ),
+                3 => self.result_caches.oriented.discard_gc_slice(
+                    &mut state.cursor,
+                    &mut budget,
+                    &mut state.table_revision,
+                ),
+                4 => self.result_caches.materialized_packed.discard_gc_slice(
+                    &mut state.cursor,
+                    &mut budget,
+                    &mut state.table_revision,
+                ),
+                5 => self.result_caches.structural_fast_path.discard_gc_slice(
+                    &mut state.cursor,
+                    &mut budget,
+                    &mut state.table_revision,
+                ),
                 6 => self
                     .result_caches
                     .packed_structural_fast_path
-                    .discard_gc_slice(&mut state.cursor, &mut budget),
-                7 => self
-                    .result_caches
-                    .shells
-                    .discard_gc_slice(&mut state.cursor, &mut budget),
-                _ => self
-                    .result_caches
-                    .bounds
-                    .discard_gc_slice(&mut state.cursor, &mut budget),
+                    .discard_gc_slice(&mut state.cursor, &mut budget, &mut state.table_revision),
+                7 => self.result_caches.shells.discard_gc_slice(
+                    &mut state.cursor,
+                    &mut budget,
+                    &mut state.table_revision,
+                ),
+                _ => self.result_caches.bounds.discard_gc_slice(
+                    &mut state.cursor,
+                    &mut budget,
+                    &mut state.table_revision,
+                ),
             };
             self.future_state
                 .admission
                 .record_probe_receipt(WorkPhase::Reclamation, receipt);
+            if released != 0 {
+                self.stats.gc.gc_cache_bytes_released = self
+                    .stats
+                    .gc
+                    .gc_cache_bytes_released
+                    .saturating_add(released);
+                self.sample_allocation_lifetime();
+            }
             if !done {
                 break;
             }
             state.phase += 1;
             state.cursor = 0;
+            state.table_revision = None;
         }
         let mut report = SliceReport::default();
         report.observe(GC_SLICE_UNITS - budget, started.elapsed().as_nanos());
