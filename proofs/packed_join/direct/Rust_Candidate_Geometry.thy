@@ -45,4 +45,19 @@ lemma rust_candidate_neighbors_union:
    map2 (OR) (rust_candidate_neighbors h v d) (rust_candidate_neighbors h' v' d')"
   by (simp add: rust_candidate_neighbors_def; intro conjI; rule bit_eqI; simp add: bit_simps; blast)
 
+lemma rust_candidate_wiring_union:
+  assumes "length xs = 4" "length ys = 4"
+  shows "rust_candidate_wiring (map2 (OR) xs ys) =
+    map2 (map2 (OR)) (rust_candidate_wiring xs) (rust_candidate_wiring ys)"
+proof -
+  have xlen: "length xs = Suc (Suc (Suc (Suc 0)))" using assms(1) by simp
+  then obtain a b c d where xs: "xs = [a,b,c,d]"
+    by (auto simp only: length_Suc_conv length_0_conv)
+  have ylen: "length ys = Suc (Suc (Suc (Suc 0)))" using assms(2) by simp
+  then obtain e f g h where ys: "ys = [e,f,g,h]"
+    by (auto simp only: length_Suc_conv length_0_conv)
+  show ?thesis
+    by (simp add: xs ys rust_candidate_wiring_def; intro conjI; rule bit_eqI; simp add: bit_simps; blast)
+qed
+
 end

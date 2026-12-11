@@ -7,6 +7,7 @@ composition and the action on the resulting center.\<close>
 
 thm rust_candidate_onehot_external_count
     rust_candidate_neighbors_union
+    rust_candidate_wiring_union
     rust_candidate_add_refines_circuit
     rust_candidate_tile_saturated_fold
     rust_candidate_crop_matches_ordered

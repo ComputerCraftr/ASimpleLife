@@ -7,7 +7,7 @@ packed one-step parent join. Scheduler behavior and the experimental
 seven-mask separator are outside these source-linked correctness theorems.
 The typed import covers the candidate wiring, saturating fold, tile, joined
 step, tick loop and crop. Isabelle checks the one-hot wiring incidence,
-union preservation of the neighbor moves, the saturating update, the crop,
+union preservation of the neighbor moves and joined wiring, the saturating update, the crop,
 and rejection of unsupported horizons. Whole-step equivalence for arbitrary
 words remains open. The composition theorem gives center equivalence once
 that joined-step result is established.
