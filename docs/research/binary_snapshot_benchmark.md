@@ -45,3 +45,33 @@ binary save took 223.12 ms. Binary reopen plus resave took 252.10 ms. Peak child
 RSS was 142.43 and 167.87 MB respectively. Each timing includes process launch
 and the atomic disk write. On the same fixture, quitting during an in-progress
 native save took 15 ms and preserved the previous file in the release PTY test.
+
+## Direct binary saves
+
+The writer now stores the nodes already shared by the board and uses temporary
+index pages for the nodes it visits. It preserves each node's physical frame,
+which avoids building rotated copies in the simulator. Differently oriented
+nodes can occupy separate records, increasing file size on some boards.
+
+The Apple Silicon comparison used one excluded warmup and seven alternating
+fresh-process pairs per fixture. The save measurement includes opening the
+source and writing a binary snapshot. The reopen measurement includes reading
+that snapshot and writing an XRLE export. Every export reproduced the source's
+physical cells and generation.
+
+| Fixture | Save ms, previous / direct | Reopen and XRLE ms | Save RSS MB | Binary bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Scattered soup | 1,353.72 / 72.37 | 544.69 / 117.17 | 555.11 / 37.39 | 1,356,646 / 2,177,794 |
+| Dense | 375.10 / 138.96 | 153.95 / 42.56 | 159.09 / 93.00 | 432,002 / 793,394 |
+| Far sparse | 264.16 / 96.40 | 96.14 / 24.21 | 168.00 / 65.86 | 366,778 / 367,484 |
+| Uniform | 15.48 / 15.42 | 15.49 / 15.48 | 3.29 / 3.24 | 61 / 61 |
+| Acorn | 18.50 / 15.21 | 18.46 / 15.47 | 5.96 / 3.60 | 7,687 / 10,433 |
+| R-pentomino | 15.43 / 15.42 | 15.44 / 15.19 | 4.29 / 3.31 | 2,641 / 3,185 |
+
+In a separate 32 MiB engine-budget test, the direct writer saved the scattered
+board in 12.55 ms without changing the 110,255-node arena or its 31,516,812
+owned bytes. The write phase's audited logical peak was 31,950,801 bytes.
+The saved file opened to the exact board and generation. This cap applies to
+engine accounting. Child RSS also includes process and verification storage.
+Raw samples, source pins, and the capped-save receipt are under
+`target/future-measurements/binary-snapshot-physical-4329789/`.
