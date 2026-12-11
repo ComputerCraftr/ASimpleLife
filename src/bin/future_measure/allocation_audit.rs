@@ -27,16 +27,7 @@ struct AllocationAudit {
 }
 
 #[global_allocator]
-static AUDIT: AllocationAudit = AllocationAudit {
-    live: AtomicUsize::new(0),
-    peak: AtomicUsize::new(0),
-    invalid: AtomicBool::new(false),
-    logical_live: AtomicUsize::new(0),
-    logical_peak: AtomicUsize::new(0),
-    preexisting: AtomicUsize::new(0),
-    in_solver: AtomicBool::new(false),
-    foreign_allocation: AtomicBool::new(false),
-};
+static AUDIT: AllocationAudit = AllocationAudit::new();
 
 pub(super) fn checkpoint(phase: AllocationAuditCheckpoint) -> Option<AllocationAuditPeaks> {
     match phase {
@@ -67,6 +58,19 @@ pub(super) fn checkpoint(phase: AllocationAuditCheckpoint) -> Option<AllocationA
 }
 
 impl AllocationAudit {
+    const fn new() -> Self {
+        Self {
+            live: AtomicUsize::new(0),
+            peak: AtomicUsize::new(0),
+            invalid: AtomicBool::new(false),
+            logical_live: AtomicUsize::new(0),
+            logical_peak: AtomicUsize::new(0),
+            preexisting: AtomicUsize::new(0),
+            in_solver: AtomicBool::new(false),
+            foreign_allocation: AtomicBool::new(false),
+        }
+    }
+
     fn reserve(&self, bytes: usize) {
         let old = self.live.fetch_add(bytes, Relaxed);
         if let Some(next) = old.checked_add(bytes) {
@@ -154,5 +158,37 @@ unsafe impl GlobalAlloc for AllocationAudit {
             self.acquired_block(new_size);
         }
         next
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use a_simple_life::RequiredExt;
+
+    #[test]
+    fn allocator_receipt_bounds_reallocation_and_releases_actual_blocks() {
+        let audit = AllocationAudit::new();
+        let old = Layout::from_size_align(64, 8).or_invariant("valid old layout");
+        let new = Layout::from_size_align(128, 8).or_invariant("valid new layout");
+        // SAFETY: These layouts are valid and each successful block is released
+        // exactly once with the layout corresponding to its current size.
+        unsafe {
+            let original = audit.alloc(old);
+            assert!(!original.is_null());
+            assert_eq!(audit.logical_live.load(SeqCst), 64);
+            let replacement = audit.realloc(original, old, new.size());
+            assert!(!replacement.is_null());
+            assert_eq!(audit.logical_live.load(SeqCst), 128);
+            assert_eq!(audit.logical_peak.load(SeqCst), 128);
+            assert!(
+                audit.peak.load(Relaxed) >= 192,
+                "moving reallocation upper bound must include both blocks"
+            );
+            audit.dealloc(replacement, new);
+        }
+        assert_eq!(audit.live.load(Relaxed), 0);
+        assert_eq!(audit.logical_live.load(SeqCst), 0);
+        assert!(!audit.invalid.load(Relaxed));
     }
 }
