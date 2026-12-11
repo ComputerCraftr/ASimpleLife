@@ -217,6 +217,18 @@ impl HashLifeEngine {
                 .transform(input[perm[i]], winner)
                 .or_invariant("valid tile child");
         }
+        debug_assert_eq!(
+            store
+                .engine
+                .canonical_key_prefix(
+                    store
+                        .engine
+                        .canonical_parent_key(3, children.map(from_occurrence))
+                )
+                .words[0],
+            minimum.word,
+            "packed minimum must match the selected physical child order"
+        );
         let mut probe = None;
         let mut budget = GC_SLICE_UNITS;
         let result = store.intern_step(children, stabilizer, 0, &mut probe, &mut budget);

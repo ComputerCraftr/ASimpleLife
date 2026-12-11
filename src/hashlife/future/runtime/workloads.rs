@@ -453,8 +453,25 @@ fn measure_tiles(
     let mut roots = [engine.dead_leaf; 16];
     let mut results = [engine.dead_leaf; 16];
     let count = inputs.bits.len();
+    #[cfg(feature = "authoritative-d4")]
+    {
+        crate::hashlife::scheduler::packed_parent::tile_nodes_8x8(
+            &mut engine,
+            inputs.bits,
+            &mut roots[..count],
+        );
+        if engine.allocation_failed() {
+            return Err("mandatory tile acquisition allocation failed".into());
+        }
+    }
     for (index, (&bits, root)) in inputs.bits.iter().zip(&mut roots).enumerate() {
+        #[cfg(not(feature = "authoritative-d4"))]
         let leaf = tile_node(&mut engine, bits, 8);
+        #[cfg(feature = "authoritative-d4")]
+        let leaf = {
+            let _ = bits;
+            *root
+        };
         *root = leaf;
         observed_retained_high_water_bytes =
             observed_retained_high_water_bytes.max(engine.allocated_bytes() as u128);

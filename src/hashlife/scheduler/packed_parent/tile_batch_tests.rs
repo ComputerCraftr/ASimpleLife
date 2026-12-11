@@ -79,3 +79,42 @@ fn packed_batch_handles_capacity_failure_and_collection_retry() {
         assert_cells(&engine, engine.retained_roots[0], words[0]);
     }
 }
+
+#[test]
+fn packed_tile_snapshot_roundtrips_after_compaction() {
+    use crate::bitgrid::BitGrid;
+    use crate::hashlife::HashLifeSession;
+
+    let words = [0x0123_4567_89ab_cdef, 0x3141_5926_5358_9793];
+    let mut engine = HashLifeEngine::default();
+    let mut nodes = [engine.dead_leaf; 2];
+    tile_nodes_8x8(&mut engine, &words, &mut nodes);
+    engine.record_retained_root(nodes[0]);
+    let epoch = engine.arena_epoch;
+    engine.maybe_garbage_collect_with_budget("budget_pressure", 0);
+    assert!(engine.arena_epoch > epoch, "fixture must compact");
+    let root = engine.retained_roots[0];
+    assert_cells(&engine, root, words[0]);
+    let mut snapshot = Vec::new();
+    engine
+        .write_snapshot(root, -17, 23, 42, &mut snapshot)
+        .or_invariant("snapshot exports");
+    let mut session = HashLifeSession::new();
+    let text = std::str::from_utf8(&snapshot).or_invariant("snapshot is UTF-8");
+    session
+        .load_snapshot_string(text)
+        .or_invariant("snapshot loads");
+    let mut cells = Vec::new();
+    for y in 0..8 {
+        for x in 0..8 {
+            if words[0] & (1 << (8 * y + x)) != 0 {
+                cells.push((-17 + x, 23 + y));
+            }
+        }
+    }
+    assert_eq!(session.generation(), 42);
+    assert_eq!(
+        session.sample_grid().or_invariant("snapshot samples"),
+        BitGrid::from_cells(&cells)
+    );
+}
