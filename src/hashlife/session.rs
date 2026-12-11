@@ -17,7 +17,10 @@ mod cancellation;
 pub(crate) mod capture;
 mod collection;
 #[cfg(feature = "resumable-gc")]
-pub use collection::{HashLifeOwnedTailReclamation, HashLifeTailPoll, HashLifeTailReclamation};
+pub use collection::{
+    HashLifeAdvancePoll, HashLifeOwnedAdvance, HashLifeOwnedTailReclamation, HashLifeTailPoll,
+    HashLifeTailReclamation,
+};
 mod conversion;
 mod inspection;
 mod macrocell;

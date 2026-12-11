@@ -7,17 +7,14 @@ use crate::probe_table::ProbeWorkReceipt;
 /// the remaining work; after publication it may leave unused segments reserved.
 pub struct HashLifeTailReclamation<'a> {
     session: &'a mut HashLifeSession,
-    cutoff: usize,
-    cursor: usize,
-    phase: u8,
-    released_bytes: usize,
+    state: TailCursor,
 }
 
 /// An owned session and its nonmoving tail cursor. The session cannot be
 /// accessed while the continuation is retained by the caller.
 pub struct HashLifeOwnedTailReclamation {
     session: HashLifeSession,
-    state: Option<OwnedTailState>,
+    state: Option<TailCursor>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,7 +25,7 @@ pub enum HashLifeTailPoll {
 }
 
 #[derive(Clone, Copy)]
-struct OwnedTailState {
+struct TailCursor {
     cutoff: usize,
     cursor: usize,
     phase: u8,
@@ -44,20 +41,17 @@ pub(super) fn begin(session: &mut HashLifeSession) -> Option<HashLifeTailReclama
     let cutoff = session.engine.completed_dead_tail_cutoff()?;
     Some(HashLifeTailReclamation {
         session,
-        cutoff,
-        cursor: 0,
-        phase: 0,
-        released_bytes: 0,
+        state: TailCursor {
+            cutoff,
+            cursor: 0,
+            phase: 0,
+            released_bytes: 0,
+        },
     })
 }
 
 pub(super) fn begin_owned(mut session: HashLifeSession) -> HashLifeOwnedTailReclamation {
-    let state = begin(&mut session).map(|guard| OwnedTailState {
-        cutoff: guard.cutoff,
-        cursor: guard.cursor,
-        phase: guard.phase,
-        released_bytes: guard.released_bytes,
-    });
+    let state = begin(&mut session).map(|guard| guard.state);
     HashLifeOwnedTailReclamation { session, state }
 }
 
@@ -68,17 +62,7 @@ impl HashLifeOwnedTailReclamation {
         let Some(state) = self.state.as_mut() else {
             return HashLifeTailPoll::Unavailable;
         };
-        let mut guard = HashLifeTailReclamation {
-            session: &mut self.session,
-            cutoff: state.cutoff,
-            cursor: state.cursor,
-            phase: state.phase,
-            released_bytes: state.released_bytes,
-        };
-        let done = guard.poll();
-        state.cursor = guard.cursor;
-        state.phase = guard.phase;
-        state.released_bytes = guard.released_bytes;
+        let done = state.poll(&mut self.session);
         if done {
             HashLifeTailPoll::Complete
         } else {
@@ -100,6 +84,17 @@ impl HashLifeTailReclamation<'_> {
     /// Perform one bounded slice and report completion. Allocator and operating
     /// system latency are measured but are outside the work-unit bound.
     pub fn poll(&mut self) -> bool {
+        self.state.poll(self.session)
+    }
+
+    /// Arena backing bytes physically released by this guard.
+    pub fn released_bytes(&self) -> usize {
+        self.state.released_bytes
+    }
+}
+
+impl TailCursor {
+    fn poll(&mut self, session: &mut HashLifeSession) -> bool {
         let started = std::time::Instant::now();
         let changes_allocation = self.phase == 0 || self.phase == 3;
         match self.phase {
@@ -107,17 +102,15 @@ impl HashLifeTailReclamation<'_> {
                 // All weak holders are discarded before any mandatory entry is
                 // removed. The fixed future ticket arrays are bounded; table
                 // and vector storage is released rather than scanned.
-                self.session.engine.release_optional_cache_storage();
-                self.session.engine.active_jump_results.release_storage();
+                session.engine.release_optional_cache_storage();
+                session.engine.active_jump_results.release_storage();
                 // Charge the entire slice as a reserved upper bound for the
                 // fixed ticket arrays and fixed number of storage releases.
-                self.session
-                    .engine
-                    .record_gc_engine_slice(GC_SLICE_UNITS, 0);
+                session.engine.record_gc_engine_slice(GC_SLICE_UNITS, 0);
                 self.phase = 1;
             }
             1 => {
-                let engine = &mut self.session.engine;
+                let engine = &mut session.engine;
                 let columns = &engine.node_columns;
                 let mut budget = GC_SLICE_UNITS;
                 let mut receipt = ProbeWorkReceipt::default();
@@ -140,20 +133,20 @@ impl HashLifeTailReclamation<'_> {
                 }
             }
             2 => {
-                let engine = &mut self.session.engine;
+                let engine = &mut session.engine;
                 engine.node_columns.set_len_after_compaction(self.cutoff);
                 engine.arena_epoch += 1;
                 engine.last_collection.pending_mark = None;
-                self.session.previous_root = self.session.current_root;
-                self.session.checkpoint_epoch = self.session.checkpoint_epoch.wrapping_add(1);
-                self.session.clear_cached_samples();
-                self.session
+                session.previous_root = session.current_root;
+                session.checkpoint_epoch = session.checkpoint_epoch.wrapping_add(1);
+                session.clear_cached_samples();
+                session
                     .engine
                     .record_gc_engine_slice(GC_SLICE_UNITS, GC_SLICE_UNITS - 1);
                 self.phase = 3;
             }
             3 => {
-                let engine = &mut self.session.engine;
+                let engine = &mut session.engine;
                 let before = engine.node_columns.allocated_bytes();
                 let mut budget = 1;
                 let done = engine.node_columns.release_tail_segments_slice(&mut budget);
@@ -167,19 +160,14 @@ impl HashLifeTailReclamation<'_> {
             }
             _ => return true,
         }
-        self.session.engine.stats.gc.record_slice_elapsed(started);
+        session.engine.stats.gc.record_slice_elapsed(started);
         if changes_allocation {
-            self.session.engine.sample_allocation_lifetime();
-            self.session
+            session.engine.sample_allocation_lifetime();
+            session
                 .memory_budget
-                .sync_retained(self.session.allocated_bytes());
+                .sync_retained(session.allocated_bytes());
         }
         self.phase == 4
-    }
-
-    /// Arena backing bytes physically released by this guard.
-    pub fn released_bytes(&self) -> usize {
-        self.released_bytes
     }
 }
 
@@ -285,8 +273,8 @@ mod tests {
                 .or_invariant("eligible");
             assert!(!reclaim.poll());
             assert!(!reclaim.poll());
-            assert_eq!(reclaim.phase, 1);
-            assert!(reclaim.cursor > 0);
+            assert_eq!(reclaim.state.phase, 1);
+            assert!(reclaim.state.cursor > 0);
         }
         assert_eq!(session.sample_grid().or_invariant("cancelled cells"), small);
         session
@@ -298,7 +286,7 @@ mod tests {
             let mut reclaim = session
                 .begin_gc_dead_tail_reclamation()
                 .or_invariant("retry eligible");
-            while reclaim.phase != 3 {
+            while reclaim.state.phase != 3 {
                 assert!(!reclaim.poll());
             }
         }
