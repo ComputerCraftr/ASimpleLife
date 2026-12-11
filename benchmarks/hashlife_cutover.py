@@ -217,6 +217,8 @@ def evaluate_holdout(report, registration, corpus, corpus_sha256):
                             value = rm.get(counter)
                             if type(value) is not int or value < 0:
                                 problems.append(f'H2 guard counter missing: {name}: {counter}')
+                        if rm.get('h2TableBuilds') != 0:
+                            problems.append(f'H2 target built a table: {name}')
                     if mode == default_mode and name in dispatch_checks:
                         dispatches = rm.get(dispatch_checks[name])
                         if type(dispatches) is not int or dispatches <= 0:

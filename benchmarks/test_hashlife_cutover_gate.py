@@ -105,6 +105,10 @@ class QualificationTests(unittest.TestCase):
                         'h2TableBuilds': 0,
                     })
         self.assertTrue(self.evaluate()['qualified'])
+        measurement = self.report['cases'][0]['pairs'][0]['candidate']['measurement']
+        measurement['h2TableBuilds'] = 1
+        self.assertFalse(self.evaluate()['qualified'])
+        measurement['h2TableBuilds'] = 0
         self.report['cases'][0]['pairs'][0]['candidate']['measurement']['h2EmptyGuardHits'] = 0
         self.assertFalse(self.evaluate()['qualified'])
 
