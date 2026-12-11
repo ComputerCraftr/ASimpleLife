@@ -472,6 +472,7 @@ fn partial_rotational_proofs_store_closed_subgroups_on_both_resolvers() {
 }
 
 #[test]
+#[cfg(not(feature = "authoritative-d4"))]
 fn asymmetric_work_cutoff_bounds_retry_work_without_extra_shapes() {
     let grid = random_grid(64, 0x7612_0459_a38b_09cf, 127);
     for transform in Symmetry::ALL.into_iter().skip(1) {

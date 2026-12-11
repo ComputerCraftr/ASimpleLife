@@ -27,7 +27,7 @@ impl HashLifeEngine {
             {
                 return None;
             }
-            let shape = engine.canonical_caches.shape_intern.get(&key.structural)?;
+            let shape = engine.lookup_owned_shape(key.structural)?;
             let bits = engine.canonical_shape_bits_8x8(shape, &mut FutureProofBudget::default())?;
             engine.stats.scheduler.h2_guard.table_builds += 1;
             let mut table = packed_h2::PackedH2::new();

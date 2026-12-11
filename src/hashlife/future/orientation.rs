@@ -88,7 +88,7 @@ mod tests {
         let child = engine.empty(3);
         let parent = engine.join(child, child, child, child);
         let parent_shape = engine.node_columns.identity_ref(parent);
-        let structural = engine.canonical_caches.shapes[parent_shape.index()].key;
+        let structural = engine.oriented_shape_key(parent_shape);
         let jump = CanonicalJumpKey {
             structural,
             step_exp: 0,
@@ -140,8 +140,8 @@ mod tests {
         let tile_shape = engine.node_columns.identity_ref(tile);
         let shape4 = engine.node_columns.identity_ref(level4);
         let shape5 = engine.node_columns.identity_ref(level5);
-        let key4 = engine.canonical_caches.shapes[shape4.index()].key;
-        let key5 = engine.canonical_caches.shapes[shape5.index()].key;
+        let key4 = engine.oriented_shape_key(shape4);
+        let key5 = engine.oriented_shape_key(shape5);
         let action_key = CanonicalJumpKey {
             structural: key5,
             step_exp: 1,
@@ -255,7 +255,7 @@ mod tests {
         engine
             .future_orbit_for_shape(shape, &mut FutureProofBudget::default())
             .or_invariant("parent orbit");
-        let structural = engine.canonical_caches.shapes[shape.index()].key;
+        let structural = engine.oriented_shape_key(shape);
         let mut jump = CanonicalJumpKey {
             structural,
             step_exp: 0,
@@ -670,7 +670,7 @@ impl HashLifeEngine {
         {
             return None;
         }
-        let shape = self.canonical_caches.shape_intern.get(&key)?;
+        let shape = self.lookup_owned_shape(key)?;
         let children = key
             .children
             .map(|child| self.future_state.orientations.get(&child));
@@ -810,7 +810,8 @@ impl HashLifeEngine {
                 self.stats.future.economics.orientation_hits += 1;
                 cached
             } else {
-                let key = self.canonical_caches.shapes.get(frame.shape.index())?.key;
+                self.canonical_caches.shapes.get(frame.shape.index())?;
+                let key = self.oriented_shape_key(frame.shape);
                 let keys = if key.level == 3 {
                     let bits = self.canonical_shape_bits_8x8(frame.shape, budget)?;
                     if !budget.visit_child_slots(80) {

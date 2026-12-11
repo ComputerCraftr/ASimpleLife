@@ -54,6 +54,7 @@ pub(super) struct ParentCursor<P> {
     input: Children,
     candidates: [Children; 8],
     generated: usize,
+    generated_child: usize,
     candidate: usize,
     best: usize,
     child: usize,
@@ -69,6 +70,7 @@ impl<P> ParentCursor<P> {
             input,
             candidates: [input; 8],
             generated: 0,
+            generated_child: 0,
             candidate: 1,
             best: 0,
             child: 0,
@@ -87,14 +89,16 @@ impl<P> ParentCursor<P> {
         while *budget > 0 && self.generated < 8 {
             let action = Symmetry::ALL[self.generated];
             // `quadrant_perm` is a pullback; this interface uses forward actions.
-            let perm = action.inverse().quadrant_perm();
-            for (i, index) in perm.into_iter().enumerate() {
-                self.candidates[self.generated][i] = store
-                    .transform(self.input[index], action)
-                    .ok_or(NormalizeError::InvalidOccurrence)?;
-            }
-            self.generated += 1;
+            let source = action.inverse().quadrant_perm()[self.generated_child];
+            self.candidates[self.generated][self.generated_child] = store
+                .transform(self.input[source], action)
+                .ok_or(NormalizeError::InvalidOccurrence)?;
+            self.generated_child += 1;
             *budget -= 1;
+            if self.generated_child == 4 {
+                self.generated += 1;
+                self.generated_child = 0;
+            }
         }
         while *budget > 0 && self.generated == 8 && self.candidate < 8 {
             let left = self.candidates[self.candidate][self.child];

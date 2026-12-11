@@ -1,0 +1,307 @@
+//! Engine-backed authoritative D4 orbit insertion.
+use super::d4_compare::Expanded;
+use super::d4_intern::{Children, OrbitStore, ParentCursor};
+use super::d4_occurrence::Occurrence;
+use super::*;
+use crate::hashlife::gc::GC_SLICE_UNITS;
+use crate::hashlife::work::WorkPhase;
+use crate::probe_table::ProbeInsertCursor;
+
+fn to_occurrence(shape: CanonicalNodeRef) -> Occurrence {
+    Occurrence::new(shape.raw(), shape.frame().inverse()).or_invariant("valid shape")
+}
+fn from_occurrence(shape: Occurrence) -> CanonicalNodeRef {
+    CanonicalNodeRef::from_raw(shape.orbit()).with_frame(shape.frame().inverse())
+}
+
+struct EngineStore<'a> {
+    engine: &'a mut HashLifeEngine,
+    level: u32,
+    reclaim: bool,
+    lookup_only: bool,
+}
+
+impl OrbitStore for EngineStore<'_> {
+    type Probe = ProbeInsertCursor<CanonicalStructKey, CanonicalNodeRef>;
+    type Error = ();
+
+    fn expand(&self, occurrence: Occurrence) -> Option<Expanded<Occurrence>> {
+        let shape = from_occurrence(occurrence);
+        let meta = self.engine.canonical_caches.shapes.get(shape.index())?;
+        if meta.key.level == 0 {
+            return Some(Expanded::Leaf(shape.raw() != CanonicalNodeRef::DEAD.raw()));
+        }
+        Some(Expanded::Children(
+            self.engine
+                .oriented_shape_key(shape)
+                .children
+                .map(to_occurrence),
+        ))
+    }
+
+    fn transform(&self, occurrence: Occurrence, action: Symmetry) -> Option<Occurrence> {
+        let shape = from_occurrence(occurrence);
+        self.engine.canonical_caches.shapes.get(shape.index())?;
+        Some(to_occurrence(
+            self.engine.apply_shape_frame(shape, action.inverse()),
+        ))
+    }
+
+    fn intern_step(
+        &mut self,
+        children: Children,
+        stabilizer: u8,
+        _: u64,
+        probe: &mut Option<Self::Probe>,
+        budget: &mut usize,
+    ) -> Result<Option<u32>, ()> {
+        let key = self
+            .engine
+            .canonical_parent_key(self.level, children.map(from_occurrence));
+        if self.lookup_only {
+            *budget -= 1;
+            return self
+                .engine
+                .canonical_caches
+                .shape_intern
+                .get(&key)
+                .map(|found| Some(found.raw()))
+                .ok_or(());
+        }
+        if !self.reclaim {
+            *budget -= 1;
+            if let Some(existing) = self.engine.canonical_caches.shape_intern.get(&key) {
+                return Ok(Some(existing.raw()));
+            }
+            if self.engine.canonical_caches.shapes.len() >= self.engine.id_capacity.canonical_count
+            {
+                self.engine.reject_canonical_reference_exhaustion();
+                return Err(());
+            }
+            if !self.engine.prepare_mandatory_shape_growth() {
+                return Err(());
+            }
+            let id = CanonicalNodeRef::try_from(self.engine.canonical_caches.shapes.len())
+                .map_err(|_| ())?;
+            let prefix = self.engine.canonical_key_prefix(key);
+            let h2_empty = self.engine.h2_shape_fact(key, prefix);
+            self.engine
+                .canonical_caches
+                .shapes
+                .push(CanonicalShapeMeta {
+                    key,
+                    prefix,
+                    stabilizer,
+                    h2_empty,
+                });
+            if self
+                .engine
+                .canonical_caches
+                .shape_intern
+                .try_insert(key, id)
+                .is_err()
+            {
+                self.engine.canonical_caches.shapes.pop();
+                self.engine.reject_allocation(u128::MAX);
+                return Err(());
+            }
+            return Ok(Some(id.raw()));
+        }
+        if *budget < 16 {
+            *budget = 0;
+            return Ok(None);
+        }
+        if probe.is_none() {
+            let id = CanonicalNodeRef::try_from(self.engine.canonical_caches.shapes.len())
+                .map_err(|_| ())?;
+            *probe = Some(
+                self.engine
+                    .canonical_caches
+                    .shape_intern
+                    .begin_insert_slice(key, key.fingerprint(), id)
+                    .map_err(|_| ())?,
+            );
+        }
+        let cursor = probe.as_mut().or_invariant("active orbit insertion");
+        let result = self
+            .engine
+            .canonical_caches
+            .shape_intern
+            .insert_slice(cursor, budget)
+            .map_err(|_| ())?;
+        self.engine
+            .future_state
+            .admission
+            .record_probe_receipt(WorkPhase::Reclamation, cursor.take_receipt());
+        match result {
+            None => Ok(None),
+            Some(Some(existing)) => Ok(Some(existing.raw())),
+            Some(None) => {
+                let id = CanonicalNodeRef::try_from(self.engine.canonical_caches.shapes.len())
+                    .map_err(|_| ())?;
+                assert!(
+                    self.engine.canonical_caches.shapes.len()
+                        < self.engine.canonical_caches.shapes.capacity()
+                );
+                let prefix = self.engine.canonical_key_prefix(key);
+                let h2_empty = self.engine.h2_shape_fact(key, prefix);
+                self.engine
+                    .canonical_caches
+                    .shapes
+                    .push(CanonicalShapeMeta {
+                        key,
+                        prefix,
+                        stabilizer,
+                        h2_empty,
+                    });
+                Ok(Some(id.raw()))
+            }
+        }
+    }
+}
+
+impl HashLifeEngine {
+    pub(in crate::hashlife) fn lookup_owned_shape(
+        &mut self,
+        key: CanonicalStructKey,
+    ) -> Option<CanonicalNodeRef> {
+        if let Some(found) = self.canonical_caches.shape_intern.get(&key) {
+            return Some(found);
+        }
+        if key.level == 0 {
+            return None;
+        }
+        let mut cursor = ParentCursor::new(key.children.map(to_occurrence));
+        let mut budget = 256;
+        let mut store = EngineStore {
+            engine: self,
+            level: key.level,
+            reclaim: false,
+            lookup_only: true,
+        };
+        cursor
+            .step(&mut store, &mut budget)
+            .ok()
+            .flatten()
+            .map(from_occurrence)
+    }
+
+    pub(super) fn intern_d4_shape(
+        &mut self,
+        key: CanonicalStructKey,
+        reclaim: bool,
+        budget: &mut usize,
+        started: &mut std::time::Instant,
+    ) -> CanonicalNodeRef {
+        let mut cursor = ParentCursor::new(key.children.map(to_occurrence));
+        let metadata_reserve = if reclaim {
+            64_usize.saturating_add(
+                32_usize.saturating_mul(usize::try_from(key.level).or_invariant("level")),
+            )
+        } else {
+            0
+        };
+        assert!(
+            metadata_reserve + 16 <= GC_SLICE_UNITS,
+            "D4 metadata work exceeds slice"
+        );
+        loop {
+            if reclaim && *budget < metadata_reserve + 16 {
+                self.record_gc_engine_slice(GC_SLICE_UNITS, *budget);
+                self.stats.gc.record_slice_elapsed(*started);
+                std::thread::yield_now();
+                *budget = GC_SLICE_UNITS;
+                *started = std::time::Instant::now();
+            }
+            let mut usable = *budget - metadata_reserve;
+            let initial = usable;
+            let mut store = EngineStore {
+                engine: self,
+                level: key.level,
+                reclaim,
+                lookup_only: false,
+            };
+            let outcome = cursor.step(&mut store, &mut usable);
+            *budget -= initial - usable;
+            match outcome {
+                Ok(Some(result)) => {
+                    *budget -= metadata_reserve;
+                    return from_occurrence(result);
+                }
+                Ok(None) => {
+                    if reclaim {
+                        self.record_gc_engine_slice(GC_SLICE_UNITS, *budget);
+                        self.stats.gc.record_slice_elapsed(*started);
+                    }
+                    std::thread::yield_now();
+                    *budget = GC_SLICE_UNITS;
+                    *started = std::time::Instant::now();
+                }
+                Err(_) => {
+                    assert!(!reclaim, "prevalidated D4 rebuild failed");
+                    if !self.allocation_failed() {
+                        self.reject_allocation(u128::MAX);
+                    }
+                    return CanonicalNodeRef::DEAD;
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn owned_lookup_restores_frames_without_allocating() {
+        let mut engine = HashLifeEngine::default();
+        let dead = CanonicalNodeRef::DEAD;
+        let live = CanonicalNodeRef::LIVE;
+        let key = engine.canonical_parent_key(1, [live, dead, dead, dead]);
+        let shape = engine.intern_canonical_shape(key);
+        let records = engine.canonical_caches.shapes.len();
+        let allocated = engine.allocated_bytes();
+        engine.begin_allocation_transaction(u128::try_from(allocated).or_invariant("size"));
+        for action in Symmetry::ALL {
+            let physical = engine.apply_shape_frame(shape, action);
+            let key = engine.oriented_shape_key(physical);
+            assert_eq!(engine.lookup_owned_shape(key), Some(physical));
+        }
+        let missing = engine.canonical_parent_key(1, [live, live, dead, dead]);
+        assert_eq!(engine.lookup_owned_shape(missing), None);
+        assert_eq!(engine.canonical_caches.shapes.len(), records);
+        assert_eq!(engine.allocated_bytes(), allocated);
+        assert_eq!(engine.take_allocation_failure(), None);
+    }
+
+    #[test]
+    fn exhausted_orbit_capacity_does_not_publish_and_retry_succeeds() {
+        let mut engine = HashLifeEngine::default();
+        let key = engine.canonical_parent_key(
+            1,
+            [
+                CanonicalNodeRef::LIVE,
+                CanonicalNodeRef::DEAD,
+                CanonicalNodeRef::DEAD,
+                CanonicalNodeRef::DEAD,
+            ],
+        );
+        let old_len = engine.canonical_caches.shapes.len();
+        let old_table_len = engine.canonical_caches.shape_intern.len();
+        engine.id_capacity.canonical_count = old_len;
+        engine.begin_allocation_transaction(u128::MAX);
+        assert_eq!(engine.intern_canonical_shape(key), CanonicalNodeRef::DEAD);
+        assert_eq!(
+            engine.take_allocation_failure(),
+            Some(EngineAllocationFailure::CanonicalReferenceExhausted)
+        );
+        assert_eq!(engine.canonical_caches.shapes.len(), old_len);
+        assert_eq!(engine.canonical_caches.shape_intern.len(), old_table_len);
+        engine.id_capacity = EngineIdCapacity::FULL;
+        let actual = engine.intern_canonical_shape(key);
+        assert_eq!(engine.take_allocation_failure(), None);
+        assert_ne!(actual, CanonicalNodeRef::DEAD);
+        assert_eq!(engine.oriented_shape_key(actual), key);
+    }
+}

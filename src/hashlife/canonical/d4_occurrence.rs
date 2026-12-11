@@ -27,6 +27,12 @@ impl Occurrence {
     }
 
     pub(super) fn normalized(self, stabilizer: u8) -> Option<Self> {
+        if stabilizer == 1 {
+            return Some(self);
+        }
+        if stabilizer == u8::MAX {
+            return Self::new(self.orbit(), Symmetry::Identity);
+        }
         let frame = Symmetry::ALL
             .into_iter()
             .filter(|h| stabilizer & (1 << h.fingerprint_code()) != 0)

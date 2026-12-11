@@ -344,6 +344,8 @@ impl HashLifeEngine {
             crate::hashlife::work::WorkPhase::AdmissionProbing,
             shape_receipt,
         );
+        #[cfg(feature = "authoritative-d4")]
+        let shape = shape.or_else(|| self.lookup_owned_shape(key.structural));
         let shape = shape?;
         let (orbit, orientation_receipt) = self.future_state.orientations.get_metered(&shape);
         self.future_state.admission.record_probe_receipt(
@@ -397,7 +399,7 @@ impl HashLifeEngine {
         let orbit = if ready {
             self.future_orbit_from_known_children(key.structural, &mut budget)
         } else {
-            let shape = self.canonical_caches.shape_intern.get(&key.structural)?;
+            let shape = self.lookup_owned_shape(key.structural)?;
             self.future_orbit_for_shape(shape, &mut budget)
         };
         let retained = self

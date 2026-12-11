@@ -392,7 +392,7 @@ impl HashLifeEngine {
                 self.note_packed_unavailable(key);
                 continue;
             }
-            let Some(shape) = self.canonical_caches.shape_intern.get(&key.structural) else {
+            let Some(shape) = self.lookup_owned_shape(key.structural) else {
                 continue;
             };
             let Some(bits) =
@@ -450,8 +450,11 @@ impl HashLifeEngine {
     fn resolve_packed_parent(&mut self, key: CanonicalJumpKey, horizon: u32) -> Option<Frame> {
         let children = self.future_state.experimental.registry.parent_children(
             &self.future_state.experimental,
-            &self.canonical_caches.shapes,
             key.structural.children,
+            |child| {
+                self.canonical_caches.shapes.get(child.index())?;
+                Some(self.oriented_shape_key(child))
+            },
         )?;
         let bound = if horizon == 1 {
             H1_CREDIT * 2

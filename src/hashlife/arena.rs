@@ -9,19 +9,21 @@ use super::{CanonicalNodeRef, NodeId, PackedNodeKey, PopulationCount, Population
 pub(super) const NODE_SEGMENT_SHIFT: usize = 12;
 pub(super) const NODE_SEGMENT_LEN: usize = 1 << NODE_SEGMENT_SHIFT;
 const NODE_SEGMENT_MASK: usize = NODE_SEGMENT_LEN - 1;
+const POPULATION_SATURATED: u8 = 1;
 
 #[derive(Debug)]
 struct NodeSegment {
     levels: Box<[u8]>,
     population_los: Box<[u64]>,
     population_his: Box<[u64]>,
-    population_saturation: Box<[u8]>,
+    // Bit 0 is population saturation. Bits 1–3 are the occurrence frame.
+    flags: Box<[u8]>,
     nws: Box<[NodeId]>,
     nes: Box<[NodeId]>,
     sws: Box<[NodeId]>,
     ses: Box<[NodeId]>,
     fingerprints: Box<[u64]>,
-    identity_refs: Box<[CanonicalNodeRef]>,
+    orbit_words: Box<[u32]>,
     mark_words: Box<[u64]>,
     remap: Box<[NodeId]>,
 }
@@ -81,13 +83,13 @@ impl NodeSegment {
             levels: zeroed_boxed_slice(receipt)?,
             population_los: zeroed_boxed_slice(receipt)?,
             population_his: zeroed_boxed_slice(receipt)?,
-            population_saturation: zeroed_boxed_slice(receipt)?,
+            flags: zeroed_boxed_slice(receipt)?,
             nws: zeroed_boxed_slice(receipt)?,
             nes: zeroed_boxed_slice(receipt)?,
             sws: zeroed_boxed_slice(receipt)?,
             ses: zeroed_boxed_slice(receipt)?,
             fingerprints: zeroed_boxed_slice(receipt)?,
-            identity_refs: zeroed_boxed_slice(receipt)?,
+            orbit_words: zeroed_boxed_slice(receipt)?,
             mark_words: zeroed_boxed_len(NODE_SEGMENT_LEN / 64, 0, receipt)?,
             remap: zeroed_boxed_len(NODE_SEGMENT_LEN, NodeId::MAX, receipt)?,
         })
@@ -98,9 +100,25 @@ impl NodeSegment {
             * (size_of::<u8>() * 2
                 + size_of::<u64>() * 3
                 + size_of::<NodeId>() * 4
-                + size_of::<CanonicalNodeRef>()
+                + size_of::<u32>()
                 + size_of::<NodeId>())
             + NODE_SEGMENT_LEN / 64 * size_of::<u64>()
+    }
+
+    fn identity_ref(&self, row: usize) -> CanonicalNodeRef {
+        let orbit = CanonicalNodeRef::from_raw(self.orbit_words[row]);
+        #[cfg(feature = "authoritative-d4")]
+        let orbit = orbit.with_frame(super::Symmetry::ALL[usize::from(self.flags[row] >> 1)]);
+        orbit
+    }
+
+    fn set_identity_ref(&mut self, row: usize, identity: CanonicalNodeRef) {
+        self.orbit_words[row] = identity.raw();
+        #[cfg(feature = "authoritative-d4")]
+        {
+            self.flags[row] =
+                (self.flags[row] & POPULATION_SATURATED) | ((identity.frame() as u8) << 1);
+        }
     }
 }
 
@@ -228,7 +246,7 @@ impl NodeColumns {
             u8::try_from(level).or_invariant("HashLife node level exceeded u8 capacity");
         segment.population_los[row] = population.lo;
         segment.population_his[row] = population.hi;
-        segment.population_saturation[row] = u8::from(population.saturated);
+        segment.flags[row] = u8::from(population.saturated);
         segment.nws[row] = nw;
         segment.nes[row] = ne;
         segment.sws[row] = sw;
@@ -238,7 +256,7 @@ impl NodeColumns {
         } else {
             hash_u64_words_with_level(level, [nw, ne, sw, se].map(u64::from))
         };
-        segment.identity_refs[row] = identity_ref;
+        segment.set_identity_ref(row, identity_ref);
     }
 
     pub(super) fn level(&self, node: NodeId) -> u32 {
@@ -255,7 +273,7 @@ impl NodeColumns {
         PopulationStat {
             lo: segment.population_los[row],
             hi: segment.population_his[row],
-            saturated: segment.population_saturation[row] != 0,
+            saturated: segment.flags[row] & POPULATION_SATURATED != 0,
         }
     }
 
@@ -294,12 +312,12 @@ impl NodeColumns {
 
     pub(super) fn identity_ref(&self, node: NodeId) -> CanonicalNodeRef {
         let (segment, row) = self.location(node.index());
-        segment.identity_refs[row]
+        segment.identity_ref(row)
     }
 
     pub(super) fn set_identity_ref(&mut self, node: NodeId, identity: CanonicalNodeRef) {
         let (segment, row) = self.location_mut(node.index());
-        segment.identity_refs[row] = identity;
+        segment.set_identity_ref(row, identity);
     }
 
     pub(super) fn packed_key(&self, node: NodeId) -> PackedNodeKey {
@@ -335,14 +353,14 @@ impl NodeColumns {
         segment.levels[row] = u8::try_from(level).or_invariant("node level exceeds u8");
         segment.population_los[row] = population.lo;
         segment.population_his[row] = population.hi;
-        segment.population_saturation[row] = u8::from(population.saturated);
+        segment.flags[row] = u8::from(population.saturated);
         let [nw, ne, sw, se] = children;
         segment.nws[row] = nw;
         segment.nes[row] = ne;
         segment.sws[row] = sw;
         segment.ses[row] = se;
         segment.fingerprints[row] = fingerprint;
-        segment.identity_refs[row] = identity;
+        segment.set_identity_ref(row, identity);
     }
 
     pub(super) fn set_len_after_compaction(&mut self, len: usize) {
@@ -511,6 +529,49 @@ mod tests {
         assert_eq!(columns.segment_count(), 2);
         assert_eq!(columns.population(node_id(NODE_SEGMENT_LEN - 1)), 1);
         assert_eq!(columns.population(node_id(NODE_SEGMENT_LEN)), 0);
+    }
+
+    #[cfg(feature = "authoritative-d4")]
+    #[test]
+    fn arena_frames_share_the_flag_column_and_survive_row_compaction() {
+        use crate::symmetry::D4Symmetry;
+
+        let mut columns = NodeColumns::default();
+        let (reserved, receipt) = columns.try_reserve_nodes_with_receipt(NODE_SEGMENT_LEN + 1);
+        reserved.or_invariant("test segments must allocate");
+        let saved_bytes = columns.allocated_bytes();
+        assert_eq!(receipt.bytes, saved_bytes as u128);
+        for _ in 0..NODE_SEGMENT_LEN {
+            push_leaf(&mut columns, false);
+        }
+        let saturated = PopulationStat::from_limbs(u64::MAX, u64::MAX, true);
+        let orbit = CanonicalNodeRef::from_raw(u32::MAX - 1);
+        let source = node_id(NODE_SEGMENT_LEN);
+        columns.push(2, saturated, [NodeId::ZERO; 4], orbit);
+        for frame in D4Symmetry::ALL {
+            let occurrence = orbit.with_frame(frame);
+            columns.set_identity_ref(source, occurrence);
+            assert_eq!(columns.population_stat(source), saturated);
+            assert_eq!(columns.identity_ref(source), occurrence);
+            let unsaturated = node_id(NODE_SEGMENT_LEN - 1);
+            columns.set_identity_ref(unsaturated, occurrence);
+            assert_eq!(
+                columns.population_stat(unsaturated),
+                PopulationStat::exact(0)
+            );
+            assert_eq!(columns.identity_ref(unsaturated), occurrence);
+            columns.copy_node(source.index(), 0);
+            assert_eq!(columns.population_stat(NodeId::ZERO), saturated);
+            assert_eq!(columns.identity_ref(NodeId::ZERO), occurrence);
+        }
+        assert_eq!(columns.allocated_bytes(), saved_bytes);
+        columns.set_len_after_compaction(1);
+        assert!(columns.release_tail_segments_slice(&mut 1));
+        assert_eq!(
+            columns.identity_ref(NodeId::ZERO),
+            orbit.with_frame(D4Symmetry::MirrorXRotate270)
+        );
+        assert_eq!(columns.population_stat(NodeId::ZERO), saturated);
     }
 
     #[test]

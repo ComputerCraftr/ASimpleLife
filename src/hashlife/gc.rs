@@ -316,14 +316,21 @@ impl HashLifeEngine {
     }
 
     fn can_repack_mandatory_indexes(&self, live_nodes: usize) -> bool {
+        // A surviving occurrence can only reuse an orbit present before GC.
+        // The physical arena and its exact node index still need one row per node.
+        let live_shapes = if cfg!(feature = "authoritative-d4") {
+            live_nodes.min(self.canonical_caches.shapes.len())
+        } else {
+            live_nodes
+        };
         self.at_gc_safepoint()
             && !self.allocation_failed()
             && self.intern.can_rebuild_without_allocation(live_nodes)
             && self
                 .canonical_caches
                 .shape_intern
-                .can_rebuild_without_allocation(live_nodes)
-            && self.canonical_caches.shapes.capacity() >= live_nodes
+                .can_rebuild_without_allocation(live_shapes)
+            && self.canonical_caches.shapes.capacity() >= live_shapes
     }
 
     pub(in crate::hashlife) fn filter_caches_to_live_nodes(&mut self) {

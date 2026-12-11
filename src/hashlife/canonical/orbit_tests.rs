@@ -40,6 +40,7 @@ fn request_accounting_conserves_partial_fallback_and_cached_proofs() {
 }
 
 #[test]
+#[cfg(not(feature = "authoritative-d4"))]
 fn quotient_reduces_cold_symmetric_work_against_recorded_eight_lane_baseline() {
     // Before quotienting: 8 candidate + 8 prefix lanes per fixture, with
     // respectively 7, 28, 28, 28 mandatory (node, transform) cache entries.

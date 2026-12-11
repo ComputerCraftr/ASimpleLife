@@ -472,18 +472,21 @@ impl HashLifeEngine {
         shape: CanonicalShapeId,
         budget: &mut FutureProofBudget,
     ) -> Option<u64> {
-        let root = self.canonical_caches.shapes.get(shape.index())?.key;
+        self.canonical_caches.shapes.get(shape.index())?;
+        let root = self.oriented_shape_key(shape);
         if root.level != 3 || !budget.visit_child_slots(4) {
             return None;
         }
         let mut bits = 0_u64;
         for (quadrant_4x4, shape_4x4) in root.children.into_iter().enumerate() {
-            let node_4x4 = self.canonical_caches.shapes.get(shape_4x4.index())?.key;
+            self.canonical_caches.shapes.get(shape_4x4.index())?;
+            let node_4x4 = self.oriented_shape_key(shape_4x4);
             if node_4x4.level != 2 || !budget.visit_child_slots(4) {
                 return None;
             }
             for (quadrant_2x2, shape_2x2) in node_4x4.children.into_iter().enumerate() {
-                let node_2x2 = self.canonical_caches.shapes.get(shape_2x2.index())?.key;
+                self.canonical_caches.shapes.get(shape_2x2.index())?;
+                let node_2x2 = self.oriented_shape_key(shape_2x2);
                 if node_2x2.level != 1 || !budget.visit_child_slots(4) {
                     return None;
                 }

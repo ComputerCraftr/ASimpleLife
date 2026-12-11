@@ -1,6 +1,26 @@
 use super::*;
 use crate::hashlife::PopulationStat;
 
+fn occurrence_cells(engine: &HashLifeEngine, root: NodeId) -> Vec<(usize, usize)> {
+    let mut pending = vec![(root, 0, 0)];
+    let mut result = Vec::new();
+    while let Some((node, x, y)) = pending.pop() {
+        let level = engine.node_columns.level(node);
+        if level == 0 {
+            if node == engine.live_leaf {
+                result.push((x, y));
+            }
+        } else {
+            let size = 1_usize << (level - 1);
+            for (quadrant, child) in engine.node_columns.quadrants(node).into_iter().enumerate() {
+                pending.push((child, x + quadrant % 2 * size, y + quadrant / 2 * size));
+            }
+        }
+    }
+    result.sort_unstable();
+    result
+}
+
 #[test]
 fn mark_cursor_resumes_through_clear_roots_and_nodes() {
     let mut engine = HashLifeEngine::default();
@@ -536,27 +556,6 @@ fn hard_pressure_releases_transform_backing_storage_and_reinitializes_lazily() {
 fn shared_oriented_root_survives_compaction_with_exact_occurrences() {
     use crate::symmetry::D4Symmetry;
 
-    fn cells(engine: &HashLifeEngine, root: NodeId) -> Vec<(usize, usize)> {
-        let mut pending = vec![(root, 0, 0)];
-        let mut result = Vec::new();
-        while let Some((node, x, y)) = pending.pop() {
-            let level = engine.node_columns.level(node);
-            if level == 0 {
-                if node == engine.live_leaf {
-                    result.push((x, y));
-                }
-            } else {
-                let size = 1_usize << (level - 1);
-                for (quadrant, child) in engine.node_columns.quadrants(node).into_iter().enumerate()
-                {
-                    pending.push((child, x + quadrant % 2 * size, y + quadrant / 2 * size));
-                }
-            }
-        }
-        result.sort_unstable();
-        result
-    }
-
     for frame in D4Symmetry::ALL {
         let mut engine = HashLifeEngine::default();
         let tile = super::super::scheduler::packed_parent::tile_node(
@@ -567,7 +566,7 @@ fn shared_oriented_root_survives_compaction_with_exact_occurrences() {
         let oriented = engine.transform_node(tile, frame);
         let root = engine.join(tile, oriented, oriented, tile);
         engine.record_retained_root(root);
-        let expected = cells(&engine, root);
+        let expected = occurrence_cells(&engine, root);
         for bits in 1..128 {
             let _ = super::super::scheduler::packed_parent::tile_node(&mut engine, bits, 8);
         }
@@ -579,7 +578,7 @@ fn shared_oriented_root_survives_compaction_with_exact_occurrences() {
             "fixture must repack frame {frame:?}"
         );
         let root = engine.retained_roots[0];
-        assert_eq!(cells(&engine, root), expected, "frame {frame:?}");
+        assert_eq!(occurrence_cells(&engine, root), expected, "frame {frame:?}");
         let [northwest, northeast, southwest, southeast] = engine.node_columns.quadrants(root);
         assert_eq!(northwest, southeast);
         assert_eq!(northeast, southwest);
@@ -587,4 +586,98 @@ fn shared_oriented_root_survives_compaction_with_exact_occurrences() {
         assert!(engine.stats.gc.gc_engine_slice_max_units <= GC_SLICE_UNITS);
         assert!(engine.stats.gc.gc_cache_slice_max_units <= GC_SLICE_UNITS);
     }
+}
+
+#[cfg(feature = "authoritative-d4")]
+#[test]
+fn shared_d4_orbits_preflight_rebuilds_framed_root_without_allocation() {
+    use crate::hashlife::HashLifeSession;
+    use crate::symmetry::D4Symmetry;
+
+    let mut engine = HashLifeEngine::default();
+    let mut nodes = Vec::new();
+    for bit in 0..128 {
+        let second = if bit < 64 {
+            0
+        } else {
+            1_u64 << ((bit + 11) % 64)
+        };
+        let bits = 0x2184_1029_4a81_2084_u64 ^ (1_u64 << (bit % 64)) ^ second;
+        let tile = super::super::scheduler::packed_parent::tile_node(&mut engine, bits, 8);
+        for frame in D4Symmetry::ALL {
+            nodes.push(engine.transform_node(tile, frame));
+        }
+    }
+    while nodes.len() > 1 {
+        nodes = nodes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|children| engine.join(children[0], children[1], children[2], children[3]))
+            .collect();
+    }
+    let root = nodes[0];
+    engine.record_retained_root(root);
+    let expected_cells = occurrence_cells(&engine, root);
+    let mut before_snapshot = Vec::new();
+    engine
+        .write_snapshot(root, 0, 0, 7, &mut before_snapshot)
+        .or_invariant("framed snapshot before compaction");
+    // Leave physical rows unreachable so pressure collection must repack.
+    for bit in 0..128 {
+        let _ = super::super::scheduler::packed_parent::tile_node(&mut engine, bit, 8);
+    }
+    let live = engine.mark_live_nodes();
+    let orbit_count = engine.canonical_caches.shapes.len();
+    assert!(
+        orbit_count < live,
+        "fixture must contain shared physical orbits"
+    );
+    assert!(engine.intern.can_rebuild_without_allocation(live));
+    assert!(
+        engine
+            .canonical_caches
+            .shape_intern
+            .can_rebuild_without_allocation(orbit_count)
+    );
+    assert!(
+        !engine
+            .canonical_caches
+            .shape_intern
+            .can_rebuild_without_allocation(live),
+        "fixture must reject the old physical-node preflight"
+    );
+    assert!(engine.can_repack_mandatory_indexes(live));
+    let old_shape_epoch = engine.canonical_caches.shape_epoch;
+    let old_arena_epoch = engine.arena_epoch;
+    let bytes_before = engine.allocated_bytes();
+    engine.allocation_hard_limit = bytes_before as u128;
+    engine.maybe_garbage_collect_with_budget("budget_pressure", 0);
+    assert!(engine.arena_epoch > old_arena_epoch);
+    assert!(engine.canonical_caches.shape_epoch > old_shape_epoch);
+    assert!(engine.allocated_bytes() <= bytes_before);
+    assert_eq!(engine.take_allocation_failure(), None);
+    let root = engine.retained_roots[0];
+    assert_eq!(occurrence_cells(&engine, root), expected_cells);
+    engine.begin_allocation_transaction(u128::MAX);
+    let mut after_snapshot = Vec::new();
+    engine
+        .write_snapshot(root, 0, 0, 7, &mut after_snapshot)
+        .or_invariant("framed snapshot after compaction");
+    let mut before = HashLifeSession::new();
+    before
+        .load_snapshot_string(std::str::from_utf8(&before_snapshot).or_invariant("snapshot UTF-8"))
+        .or_invariant("before snapshot loads");
+    let mut after = HashLifeSession::new();
+    after
+        .load_snapshot_string(std::str::from_utf8(&after_snapshot).or_invariant("snapshot UTF-8"))
+        .or_invariant("after snapshot loads");
+    assert_eq!(before.generation(), 7);
+    assert_eq!(after.generation(), 7);
+    assert_eq!(
+        before.sample_grid().or_invariant("before cells"),
+        after.sample_grid().or_invariant("after cells")
+    );
+    assert!(engine.stats.gc.gc_engine_slice_max_units <= GC_SLICE_UNITS);
+    assert!(engine.stats.gc.gc_cache_slice_max_units <= GC_SLICE_UNITS);
 }

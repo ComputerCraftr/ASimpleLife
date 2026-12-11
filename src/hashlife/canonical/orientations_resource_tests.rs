@@ -1,4 +1,5 @@
 use super::*;
+#[cfg(not(feature = "authoritative-d4"))]
 use crate::hashlife::{EngineAllocationFailure, EngineIdCapacity};
 
 fn symmetry_bit(symmetry: Symmetry) -> u8 {
@@ -17,6 +18,7 @@ fn corner_level_one_shape(engine: &mut HashLifeEngine) -> CanonicalShapeId {
     ))
 }
 
+#[cfg(not(feature = "authoritative-d4"))]
 fn nested_corner_shapes(engine: &mut HashLifeEngine) -> (CanonicalShapeId, CanonicalShapeId) {
     let child = corner_level_one_shape(engine);
     let empty =
@@ -26,6 +28,7 @@ fn nested_corner_shapes(engine: &mut HashLifeEngine) -> (CanonicalShapeId, Canon
     (child, parent)
 }
 
+#[cfg(not(feature = "authoritative-d4"))]
 fn deep_uniform_shape(engine: &mut HashLifeEngine, depth: usize) -> CanonicalShapeId {
     let mut shape = CanonicalShapeId::LIVE;
     for level in 1..=depth {
@@ -70,6 +73,7 @@ fn optional_orientation_publication_can_be_denied_with_scratch_reserved() {
 }
 
 #[test]
+#[cfg(not(feature = "authoritative-d4"))]
 fn resolver_scratch_exhaustion_uses_exact_non_poisoning_scalar_fallback() {
     let mut engine = HashLifeEngine::default();
     let shape = corner_level_one_shape(&mut engine);
@@ -126,6 +130,7 @@ fn warm_orientation_hit_does_not_resolve_more_signatures() {
 }
 
 #[test]
+#[cfg(not(feature = "authoritative-d4"))]
 fn scalar_fallback_single_orientation_does_not_eagerly_resolve_the_full_orbit() {
     let mut engine = HashLifeEngine::default();
     let shape = corner_level_one_shape(&mut engine);
@@ -149,6 +154,7 @@ fn scalar_fallback_single_orientation_does_not_eagerly_resolve_the_full_orbit() 
 }
 
 #[test]
+#[cfg(not(feature = "authoritative-d4"))]
 fn quotient_work_exhaustion_falls_back_and_reuses_equal_children_per_frame() {
     const DEPTH: usize = 48;
 
@@ -182,6 +188,7 @@ fn quotient_work_exhaustion_falls_back_and_reuses_equal_children_per_frame() {
 }
 
 #[test]
+#[cfg(not(feature = "authoritative-d4"))]
 fn scalar_scratch_bypass_reuses_equal_children_with_publication_denied() {
     const DEPTH: usize = 48;
 
@@ -211,6 +218,7 @@ fn scalar_scratch_bypass_reuses_equal_children_with_publication_denied() {
 }
 
 #[test]
+#[cfg(not(feature = "authoritative-d4"))]
 fn scalar_fallback_reuses_shared_descendants_across_parents_without_cache_growth() {
     const DEPTH: u32 = 14;
     let mut engine = HashLifeEngine::default();
@@ -262,6 +270,7 @@ fn scalar_fallback_reuses_shared_descendants_across_parents_without_cache_growth
 }
 
 #[test]
+#[cfg(not(feature = "authoritative-d4"))]
 fn scalar_fallback_preserves_mandatory_canonical_id_failure() {
     let mut engine = HashLifeEngine::default();
     let shape = corner_level_one_shape(&mut engine);
@@ -284,6 +293,7 @@ fn scalar_fallback_preserves_mandatory_canonical_id_failure() {
 }
 
 #[test]
+#[cfg(not(feature = "authoritative-d4"))]
 fn canonical_id_exhaustion_does_not_publish_partial_parent_and_retry_reuses_children() {
     let mut engine = HashLifeEngine::default();
     let (child, parent) = nested_corner_shapes(&mut engine);

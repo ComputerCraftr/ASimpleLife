@@ -294,9 +294,23 @@ mod mandatory_failure_tests {
         let retained = crate::hashlife::memory::wide_allocated_bytes(engine.allocated_bytes());
         engine.begin_allocation_transaction(retained);
 
-        assert_eq!(engine.advance_pow2(source, 0), engine.dead_leaf);
-        assert!(engine.allocation_failed());
-        assert_eq!(engine.active_jump_results.len(), 0);
-        assert_eq!(engine.result_caches.jump.len(), 0);
+        let result = engine.advance_pow2(source, 0);
+        if engine.allocation_failed() {
+            assert_eq!(result, engine.dead_leaf);
+            assert_eq!(engine.active_jump_results.len(), 0);
+            assert_eq!(engine.result_caches.jump.len(), 0);
+        } else {
+            #[cfg(not(feature = "authoritative-d4"))]
+            assert!(
+                engine.allocation_failed(),
+                "baseline fixture must exercise failure"
+            );
+            // The D4 owner can already contain all required empty rows.
+            assert_eq!(
+                engine.node_columns.level(result),
+                engine.node_columns.level(source) - 1
+            );
+            assert_eq!(engine.node_columns.population(result), 0);
+        }
     }
 }

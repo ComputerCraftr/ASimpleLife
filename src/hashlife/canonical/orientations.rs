@@ -218,7 +218,7 @@ impl ScalarOrientationMemo {
 
 pub(super) const RESOLVER_BYTES: u128 =
     std::mem::size_of::<[OrientationFrame; FRAME_COUNT]>() as u128;
-#[cfg(test)]
+#[cfg(all(test, not(feature = "authoritative-d4")))]
 pub(super) const SCALAR_RESOLVER_STACK_BYTES: usize =
     std::mem::size_of::<[ScalarOrientationFrame; FRAME_COUNT]>()
         + std::mem::size_of::<ScalarOrientationMemo>();
@@ -237,13 +237,13 @@ impl HashLifeEngine {
     fn orientation_frame(&mut self, shape: CanonicalNodeRef, requested: u8) -> OrientationFrame {
         let request_count = requested.count_ones() as usize;
         self.stats.transform.orientation_requests += request_count;
-        let meta = self.canonical_caches.shapes[shape.index()];
+        let stabilizer = self.shape_stabilizer(shape);
         let record = OrientationRecord {
             registry_epoch: self.canonical_caches.shape_epoch,
-            resolved: meta.stabilizer,
+            resolved: stabilizer,
             references: [shape; 8],
         };
-        let known_stabilizer = requested & meta.stabilizer;
+        let known_stabilizer = requested & stabilizer;
         let mut frame = OrientationFrame {
             shape,
             requested,
@@ -253,7 +253,7 @@ impl HashLifeEngine {
         let mut eliminations = known_stabilizer.count_ones() as usize;
         let mut cache_hits = 0;
         let mut uncached = 0;
-        if requested & !meta.stabilizer == 0 {
+        if requested & !stabilizer == 0 {
             self.stats.transform.orientation_quotient_eliminations += eliminations;
             debug_assert_eq!(request_count, eliminations + cache_hits + uncached);
             return frame;
@@ -265,7 +265,7 @@ impl HashLifeEngine {
             .get(&shape)
             .filter(|cached| cached.registry_epoch == self.canonical_caches.shape_epoch)
         {
-            let cached_requests = requested & cached.resolved & !meta.stabilizer;
+            let cached_requests = requested & cached.resolved & !stabilizer;
             cache_hits = cached_requests.count_ones() as usize;
             frame.record.merge(cached);
             if requested & !frame.record.resolved == 0 {
@@ -275,7 +275,7 @@ impl HashLifeEngine {
                 return frame;
             }
             let resolved_before_extension = frame.record.resolved;
-            frame.record.extend_stabilizer(meta.stabilizer);
+            frame.record.extend_stabilizer(stabilizer);
             eliminations += (requested & !resolved_before_extension & frame.record.resolved)
                 .count_ones() as usize;
         }
@@ -283,7 +283,7 @@ impl HashLifeEngine {
             if requested & bit(orientation) == 0 || frame.record.resolved & bit(orientation) != 0 {
                 continue;
             }
-            let representative = quotient_representative(orientation, meta.stabilizer);
+            let representative = quotient_representative(orientation, stabilizer);
             frame.representatives[orientation as usize] = representative;
             if frame.record.resolved & bit(representative) != 0 {
                 frame
@@ -313,7 +313,40 @@ impl HashLifeEngine {
         if self.future_state.experimental.exhaustive_orientations {
             return self.resolve_shape_orientations_exhaustive(shape, requested);
         }
+        #[cfg(feature = "authoritative-d4")]
+        if let Some(record) = self.resolve_authoritative_orientations(shape, requested) {
+            return Some(record);
+        }
         self.resolve_shape_orientations_with_quotient_limit(shape, requested, QUOTIENT_WORK_LIMIT)
+    }
+
+    #[cfg(feature = "authoritative-d4")]
+    fn resolve_authoritative_orientations(
+        &mut self,
+        shape: CanonicalNodeRef,
+        requested: u8,
+    ) -> Option<OrientationRecord> {
+        if self.allocation_failed() {
+            return None;
+        }
+        let mut record = OrientationRecord {
+            registry_epoch: self.canonical_caches.shape_epoch,
+            resolved: 0,
+            references: [shape; 8],
+        };
+        let mut fixed = 0;
+        for action in Symmetry::ALL {
+            if requested & bit(action) != 0 {
+                let result = self.apply_shape_frame(shape, action);
+                fixed += usize::from(result == shape);
+                record.insert(action, result);
+            }
+        }
+        let requests = requested.count_ones() as usize;
+        self.stats.transform.orientation_requests += requests;
+        self.stats.transform.orientation_quotient_eliminations += fixed;
+        self.stats.transform.orientation_uncached_requests += requests - fixed;
+        Some(record)
     }
 
     pub(super) fn resolve_shape_orientations_with_quotient_limit(
@@ -361,7 +394,7 @@ impl HashLifeEngine {
         let mut work = 1;
         loop {
             let frame = &mut frames[depth - 1];
-            let key = self.canonical_caches.shapes[frame.shape.index()].key;
+            let key = self.oriented_shape_key(frame.shape);
             if frame.next_child < 4 {
                 if work == work_limit {
                     self.stats.transform.orientation_work_bypasses += 1;
@@ -478,7 +511,7 @@ impl HashLifeEngine {
             return ScalarFramePreparation::Complete(record);
         }
         self.stats.transform.orientation_uncached_requests += 1;
-        if self.canonical_caches.shapes[shape.index()].key.level == 0 {
+        if self.oriented_shape_key(shape).level == 0 {
             record.insert(requested, shape);
             return ScalarFramePreparation::Complete(record);
         }
@@ -547,7 +580,7 @@ impl HashLifeEngine {
                 return None;
             }
             let frame = &mut frames[depth - 1];
-            let key = self.canonical_caches.shapes[frame.shape.index()].key;
+            let key = self.oriented_shape_key(frame.shape);
             if frame.next_child < 4 {
                 let output_slot = frame.next_child;
                 let permutation = frame.proof.quadrant_perm();
@@ -599,7 +632,7 @@ impl HashLifeEngine {
         &mut self,
         mut frame: ScalarOrientationFrame,
     ) -> Option<OrientationRecord> {
-        let original = self.canonical_caches.shapes[frame.shape.index()].key;
+        let original = self.oriented_shape_key(frame.shape);
         let signature = self.canonical_parent_key(original.level, frame.children);
         let reference = if signature == original {
             self.stats.transform.orientation_signature_reuses += 1;
@@ -628,7 +661,7 @@ impl HashLifeEngine {
         &mut self,
         mut frame: OrientationFrame,
     ) -> Option<OrientationRecord> {
-        let original = self.canonical_caches.shapes[frame.shape.index()].key;
+        let original = self.oriented_shape_key(frame.shape);
         let mut signatures = [original; 8];
         let mut signature_refs = [frame.shape; 8];
         let mut unique = 1;
@@ -677,14 +710,19 @@ impl HashLifeEngine {
         shape: CanonicalNodeRef,
         record: &mut OrientationRecord,
     ) {
-        let existing = self.canonical_caches.shapes[shape.index()].stabilizer;
+        let existing = self.shape_stabilizer(shape);
         let proven = existing | record.stabilizer(shape);
         let stabilizer = if proven == existing {
             existing
         } else {
             close_stabilizer(proven)
         };
-        self.canonical_caches.shapes[shape.index()].stabilizer = stabilizer;
+        #[cfg(not(feature = "authoritative-d4"))]
+        {
+            self.canonical_caches.shapes[shape.index()].stabilizer = stabilizer;
+        }
+        #[cfg(feature = "authoritative-d4")]
+        debug_assert_eq!(stabilizer, existing);
         record.extend_stabilizer(stabilizer);
     }
 

@@ -9,7 +9,7 @@ fn class_for_structural(
     engine: &mut HashLifeEngine,
     key: CanonicalStructKey,
 ) -> Option<FutureClass> {
-    let shape = engine.canonical_caches.shape_intern.get(&key)?;
+    let shape = engine.lookup_owned_shape(key)?;
     if key.level < 3 {
         None
     } else {

@@ -71,11 +71,16 @@ impl HashLifeEngine {
             .children
             .map(|child| self.node_columns.identity_ref(child));
         let input_key = self.canonical_parent_key(packed.level, shapes);
-        let stabilizer = self
-            .canonical_caches
-            .shape_intern
-            .get(&input_key)
-            .map(|shape| self.canonical_caches.shapes[shape.index()].stabilizer)
+        #[cfg(feature = "authoritative-d4")]
+        let occurrence = self
+            .intern
+            .get(&packed)
+            .map(|node| self.node_columns.identity_ref(node));
+        #[cfg(not(feature = "authoritative-d4"))]
+        let occurrence = None;
+        let stabilizer = occurrence
+            .or_else(|| self.canonical_caches.shape_intern.get(&input_key))
+            .map(|shape| self.shape_stabilizer(shape))
             .unwrap_or(1);
         let mut batch = crate::hashlife::kernels::contracts::D4CandidateBatch {
             active_lanes: 0,
@@ -351,7 +356,12 @@ impl HashLifeEngine {
         }
         let canonical_ref = self.intern_canonical_shape(winner);
         if !self.allocation_failed() {
-            self.canonical_caches.shapes[canonical_ref.index()].stabilizer = stabilizer;
+            #[cfg(not(feature = "authoritative-d4"))]
+            {
+                self.canonical_caches.shapes[canonical_ref.index()].stabilizer = stabilizer;
+            }
+            #[cfg(feature = "authoritative-d4")]
+            debug_assert_eq!(self.shape_stabilizer(canonical_ref), stabilizer);
         }
         let canonical_entry = PackedTransformOrderEntry {
             structural: winner,
@@ -409,6 +419,7 @@ impl HashLifeEngine {
             }
             // Reuse the proven orbit to teach existing noncanonical shapes their
             // own automorphisms too. Do not intern otherwise unused parent shapes.
+            #[cfg(not(feature = "authoritative-d4"))]
             if let Some(shape) = self.canonical_caches.shape_intern.get(&candidate) {
                 let stabilizer = Symmetry::ALL.into_iter().fold(0, |mask, symmetry| {
                     let transformed = Symmetry::ALL[index].then(symmetry) as usize;
