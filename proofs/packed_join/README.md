@@ -6,7 +6,7 @@ result is independent of cells outside the 16×16 input. They also check the
 packed one-step parent join. Scheduler behavior and the experimental
 seven-mask separator are outside these source-linked correctness theorems.
 The seven-mask candidate still needs typed imports and refinement proofs for
-its actual \`joined_tile\`, \`joined_step\`, and centered-crop chain. The existing
+its actual `joined_tile`, `joined_step`, and centered-crop chain. The existing
 scalar H1 and saturated-count lemmas can support that proof.
 
 `Packed_Join`, `Boundary_Context`, `Separator_Circuit`, and
@@ -25,8 +25,10 @@ The acceptance theory checks the Rust D4 composition table and coordinate
 transform against independent integer-coordinate actions. It also checks all
 2,048 entries of the source-derived normalization table. Valid masks form
 subgroups, the selected frame is the least representative in its class, and
-malformed masks are rejected. The `Occurrence` methods, arena ownership and
-scheduler refinement have separate proof obligations.
+malformed masks are rejected. The imported `Occurrence::new` constructor
+packs every admitted orbit and frame exactly and rejects the reserved orbit.
+The normalization and transform methods, arena ownership, and scheduler
+refinement have separate proof obligations.
 [Composition theorem](direct/Rust_D4_Composition.thy) ·
 [Normalization theorem](direct/Rust_D4_Normalization.thy) ·
 [Importer boundary](TYPED_IMPORT_README.md)
