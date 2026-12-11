@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "corpusSha256": "3c0d18dbee1ee9d9c5b3d1a70d52c7fa9e515221a4aee3090282ce3ff935f68b",
+  "modes": [
+    "faq-four"
+  ],
+  "targetFamily": {
+    "faq-four": "faq-warm"
+  },
+  "targetTimingLimit": 0.9,
+  "otherTimingLimit": 1.05,
+  "ownedPeakLimit": 1.05,
+  "excludedWarmups": 1,
+  "measuredPairs": 7,
+  "familyRatio": "median of the per-case median paired timing ratios",
+  "pressurePredicate": "engine-sampled-owned-highwater-at-least-75-percent",
+  "pressureHardLimitBytes": 33554432,
+  "fixtureScope": "faq-four-v3",
+  "ownedPeakBoundScope": "faq-four-aligned-logical-heap-plus-accounted-inline",
+  "defaultCandidateMode": null,
+  "notes": "Independent seeds and sources derived before timing. Baseline lower takes max of retained, solver heap, and heap in a live-session phase plus only explicitly engine-accounted inline fields; candidate upper stays full scoped Rust heap plus full session inline. Bind four binary, controller and supervisor hashes separately. Prior v1 and v2 reports remain unchanged."
+}

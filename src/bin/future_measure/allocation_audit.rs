@@ -211,4 +211,35 @@ mod tests {
         assert_eq!(audit.logical_live.load(SeqCst), 0);
         assert!(!audit.invalid.load(Relaxed));
     }
+
+    #[test]
+    fn aligned_phase_heap_lower_excludes_preexisting_and_overlaps_inline_owner() {
+        let audit = AllocationAudit::new();
+        let old = Layout::from_size_align(64, 8).or_invariant("valid preexisting layout");
+        let scoped = Layout::from_size_align(128, 8).or_invariant("valid scoped layout");
+        // SAFETY: Both allocations use valid layouts and are released once.
+        unsafe {
+            let preexisting = audit.alloc(old);
+            assert!(!preexisting.is_null());
+            let before = audit.logical_live.load(SeqCst);
+            audit.preexisting.store(before, SeqCst);
+            audit.logical_peak.store(before, SeqCst);
+            audit.phase_peak.store(before, SeqCst);
+            let owner = [0_u8; 96];
+            std::hint::black_box(&owner);
+            let inside = audit.alloc(scoped);
+            assert!(!inside.is_null());
+            let phase_peak = audit.phase_peak.load(SeqCst);
+            let peak = audit.logical_peak.load(SeqCst);
+            let solver_lower = peak.saturating_sub(before);
+            let aligned_heap = phase_peak.saturating_sub(peak - solver_lower);
+            assert_eq!(aligned_heap, scoped.size());
+            assert_eq!(aligned_heap + std::mem::size_of_val(&owner), 224);
+            std::hint::black_box(&owner);
+            audit.dealloc(inside, scoped);
+            audit.dealloc(preexisting, old);
+        }
+        assert_eq!(audit.logical_live.load(SeqCst), 0);
+        assert!(!audit.invalid.load(Relaxed));
+    }
 }

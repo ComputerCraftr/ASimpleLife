@@ -20,6 +20,7 @@ MODES = {
     'baseline': (False, False, False, False, False, False),
     'd4-joint': (False, True, True, False, False, False),
     'h2-guard': (False, True, True, False, False, False),
+    'faq-four': (False, True, True, False, False, False),
     'warm': (True, False, False, False, False, False),
     'packed': (False, True, False, False, False, False),
     'separator': (False, False, True, False, False, False),
@@ -166,6 +167,111 @@ def d4_receipt(measurement):
     return value if isinstance(value, dict) else {}
 
 
+def validate_faq_corpus(corpus):
+    """Keep the independently frozen marked-demand and real-root pressure scope."""
+    splits = []
+    for split in ('selection', 'holdout'):
+        cases = corpus[split]
+        expected = {'faq-cold': 2, 'faq-warm': 2, 'near-pressure': 2,
+                    'soups': 1, 'snapshot-round-trip': 1}
+        if {family: sum(c['family'] == family for c in cases) for family in expected} != expected or len(cases) != 8:
+            raise ValueError('invalid FAQ family inventory')
+        if len({c['name'] for c in cases}) != len(cases):
+            raise ValueError('duplicate FAQ case name')
+        seeds, sources = set(), set()
+        for case in cases:
+            seed, work = case['seed'], case['workload']
+            if type(seed) is not int or not 0 <= seed < 2**64 or seed in seeds:
+                raise ValueError('invalid or reused FAQ seed')
+            seeds.add(seed)
+            if case.get('allocationHardLimitBytes') != 33_554_432:
+                raise ValueError('FAQ cap must be 32 MiB')
+            family = case['family']
+            if family in ('faq-cold', 'faq-warm', 'near-pressure'):
+                words, frame = work['words'], work['frame']
+                marks = [[6, 7], [8, 7]] if frame == 0 else [[9, 7], [7, 7]]
+                if (work['kind'] != 'faq-four-tick' or frame not in (0, 1)
+                        or type(frame) is not int or work['marks'] != marks
+                        or work['seam'] != [0, 1, 2, 3, 4, 5]
+                        or work['weights'] != [2, 5] or work['work_budget'] != 20_000
+                        or any(type(v) is not int for v in work['seam'] + work['weights'])
+                        or any(type(v) is not int for mark in work['marks'] for v in mark)
+                        or not isinstance(words, list) or len(words) != 4
+                        or any(type(w) is not int or not 0 <= w < 2**64 for w in words)
+                        or tuple(words) in sources):
+                    raise ValueError('invalid FAQ source or marked demand')
+                sources.add(tuple(words))
+                repetitions = 16 if family == 'faq-warm' else (2 if family == 'near-pressure' else 1)
+                if type(work.get('repetitions')) is not int or work['repetitions'] != repetitions:
+                    raise ValueError('invalid FAQ repetition count')
+                if family == 'near-pressure':
+                    if work.get('background_side') != 32 or work.get('prelude_generations') != 128:
+                        raise ValueError('FAQ pressure must evolve its actual retained root')
+                elif work.get('background_side', 0) != 0 or work.get('prelude_generations', 0) != 0:
+                    raise ValueError('unexpected FAQ prelude')
+            elif family == 'soups':
+                if work != {'kind': 'seeded-soup', 'side': 16, 'generations': 32}:
+                    raise ValueError('invalid FAQ soup control')
+            elif work != {'kind': 'd4-session', 'operation': 'snapshot-round-trip', 'side': 8, 'generations': 8}:
+                raise ValueError('invalid FAQ snapshot control')
+        splits.append((seeds, sources, {c['name'] for c in cases}))
+    if any(splits[0][i] & splits[1][i] for i in range(3)):
+        raise ValueError('FAQ selection and holdout overlap')
+
+
+def faq_activity(sample, case, candidate):
+    measurement = sample.get('measurement', {})
+    receipt = measurement.get('work', {}).get('faqFourTick', {})
+    repetitions = case['workload']['repetitions']
+    return (sample.get('allocationAuditScope') == 'faq-four-v1'
+            and measurement.get('profile') == 'interface8'
+            and receipt.get('optimized') is candidate
+            and type(receipt.get('repetitions')) is int and receipt['repetitions'] == repetitions
+            and type(receipt.get('cacheHits')) is int
+            and receipt['cacheHits'] == (repetitions - 1 if candidate else 0)
+            and type(receipt.get('guardedSourceReads')) is int
+            and receipt['guardedSourceReads'] == (93 if candidate else 0)
+            and type(receipt.get('literalChartReads')) is int
+            and receipt['literalChartReads'] == (0 if candidate else 256)
+            and type(receipt.get('factors')) is int
+            and receipt['factors'] == (115 if candidate else 0)
+            and type(receipt.get('workBound')) is int
+            and (0 < receipt['workBound'] <= repetitions * case['workload']['work_budget']
+                 if candidate else receipt['workBound'] == 0)
+            and receipt.get('contextLanes') == 64 and receipt.get('legalContexts') == 50)
+
+
+def aligned_session_lower(audit, case):
+    """Lower bound at a phase whose entire interval owns the stack session.
+
+    BeforeSolver records preexisting requested heap P. The audited scoped
+    logical peak G and solver lower L satisfy P = G - L. A phase peak Q can
+    include at most P preexisting bytes; its remainder and explicitly charged
+    inline fields are disjoint and coexist at that phase's peak.
+    """
+    work = case['workload']
+    if work['kind'] == 'faq-four-tick':
+        indices = (1,)
+    elif work['kind'] == 'd4-session' and work['operation'] == 'snapshot-round-trip':
+        indices = (3, 4, 5, 6, 7)
+    else:
+        return None
+    g = audit.get('processRustLogicalPeakUpperBoundBytes')
+    lower = audit.get('solverLogicalAllocationPeakLowerBoundBytes')
+    inline = audit.get('engineAccountedInlineLowerBoundBytes')
+    inline_upper = audit.get('engineAccountedInlineUpperBoundBytes')
+    phases = audit.get('allocationPhaseRequestedPeakBytes')
+    if (type(g) is not int or type(lower) is not int or not 0 < lower <= g
+            or type(inline) is not int or type(inline_upper) is not int
+            or not 0 < inline <= inline_upper or not isinstance(phases, list)
+            or len(phases) != 9 or any(type(q) is not int or not 0 <= q <= g for q in phases)):
+        return None
+    q = max(phases[i] for i in indices)
+    if q == 0:
+        return None
+    return max(0, q - (g - lower)) + inline
+
+
 class ProcessBenchmarkError(ValueError):
     pass
 
@@ -214,8 +320,10 @@ def evaluate_holdout(report, registration, corpus, corpus_sha256):
             raise ValueError('missing or changed preregistered pair counts')
         result['limits'] = limits
         memory_scope = registration.get('ownedPeakBoundScope')
+        aligned_scope = memory_scope == 'faq-four-aligned-logical-heap-plus-accounted-inline'
         logical_owned = memory_scope in ('interface8-logical-rust-heap-plus-engine-inline',
-                                         'd4-joint-logical-rust-heap-plus-full-inline')
+                                         'd4-joint-logical-rust-heap-plus-full-inline',
+                                         'faq-four-aligned-logical-heap-plus-accounted-inline')
         if not logical_owned and memory_scope != 'interface8-rust-heap-plus-engine-inline':
             errors.append('missing or unsupported owned peak bound scope')
         platform_name = report.get('platform')
@@ -231,6 +339,7 @@ def evaluate_holdout(report, registration, corpus, corpus_sha256):
                     or pin != observed or report.get(key + 'After') != pin):
                 errors.append(f'missing or mismatched registered binary pin: {key}')
         expected = {case['name']: case['family'] for case in corpus['holdout']}
+        expected_cases = {case['name']: case for case in corpus['holdout']}
         expected_limits = {case['name']: case.get('allocationHardLimitBytes', 896 * 1024 * 1024)
                            for case in corpus['holdout']}
         if len(expected) != len(corpus['holdout']) or not expected:
@@ -251,10 +360,23 @@ def evaluate_holdout(report, registration, corpus, corpus_sha256):
                 and pressure_predicate != 'retained-high-water-at-least-75-percent'):
             errors.append('missing or changed registered pressure predicate')
         modes = report['modes']
+        if aligned_scope and modes != ['faq-four']:
+            errors.append('aligned session bound is restricted to the registered FAQ scope')
         if 'h2-guard' in modes:
             validate_h2_targets(corpus)
         if 'd4-joint' in modes:
             validate_d4_corpus(corpus, d4_profile)
+        if 'faq-four' in modes:
+            validate_faq_corpus(corpus)
+            fixture_scope = registration.get('fixtureScope')
+            scope_matches = fixture_scope == 'faq-four-v3' and aligned_scope
+            if (modes != ['faq-four'] or not scope_matches
+                    or pressure_predicate != 'engine-sampled-owned-highwater-at-least-75-percent'
+                    or registration.get('pressureHardLimitBytes') != 33_554_432
+                    or registration.get('defaultCandidateMode') is not None
+                    or registration.get('baselineBinarySha256') != registration.get('binarySha256')
+                    or registration.get('baselineMemoryBinarySha256') != registration.get('candidateMemoryBinarySha256')):
+                errors.append('missing FAQ scope, memory bound or pressure registration')
         if not modes or len(set(modes)) != len(modes):
             raise ValueError('missing or duplicate modes')
         if 'd4-joint' in modes and (modes != ['d4-joint']
@@ -283,6 +405,7 @@ def evaluate_holdout(report, registration, corpus, corpus_sha256):
                    for mode in MODES if mode != 'baseline'}
         targets['h2-guard'] = 'h2-empty'
         targets['d4-joint'] = 'd4-repeat'
+        targets['faq-four'] = 'faq-warm'
         for mode in modes:
             if mode not in targets or registration['targetFamily'][mode] != targets[mode]:
                 raise ValueError('missing or changed preregistered target family')
@@ -314,6 +437,16 @@ def evaluate_holdout(report, registration, corpus, corpus_sha256):
                     lm, rm = left['measurement'], right['measurement']
                     if not lm['exactDigest'] or lm['exactDigest'] != rm['exactDigest']:
                         raise ValueError(f'digest mismatch: {name}')
+                    if mode == 'faq-four' and any(
+                            sample.get('allocationAuditScope') != 'faq-four-v1'
+                            or sample.get('measurement', {}).get('profile') != 'interface8'
+                            or any(d4_receipt(sample.get('measurement', {})).get(key) is not True
+                                   for key in ('h2EmptyGuardEnabled', 'packedParentEnabled', 'separatorEnabled'))
+                            for sample in (left, right)):
+                        problems.append(f'FAQ timing scope not attested: {name}')
+                    if mode == 'faq-four' and family in ('faq-cold', 'faq-warm', 'near-pressure'):
+                        if not faq_activity(left, expected_cases[name], False) or not faq_activity(right, expected_cases[name], True):
+                            problems.append(f'FAQ execution or memo activity not attested: {name}')
                     if mode == 'd4-joint':
                         for sample, enabled in ((left, False), (right, True)):
                             measurement = sample.get('measurement', {})
@@ -369,7 +502,7 @@ def evaluate_holdout(report, registration, corpus, corpus_sha256):
                         problems.append(f'unproved owned peak: {name}')
                     else:
                         peaks.append(rp / lp)
-                    if mode == 'd4-joint':
+                    if mode in ('d4-joint', 'faq-four'):
                         for sample in (left, right):
                             peak = sample.get('measurement', {}).get('memoryEvidence', {}).get('sampledOwnedPeakBytes')
                             limit = sample.get('trackedMemoryLimitBytes')
@@ -390,6 +523,15 @@ def evaluate_holdout(report, registration, corpus, corpus_sha256):
                         problems.append(f'missing separate memory audit: {name}')
                     else:
                         for audit, timed in ((audit_left, left), (audit_right, right)):
+                            sampled = audit.get('measurement', {}).get('memoryEvidence', {}).get('sampledOwnedPeakBytes')
+                            if mode == 'faq-four' and (audit.get('allocationAuditScope') != 'faq-four-v1'
+                                    or audit.get('measurement', {}).get('profile') != 'interface8'
+                                    or any(d4_receipt(audit.get('measurement', {})).get(key) is not True
+                                           for key in ('h2EmptyGuardEnabled', 'packedParentEnabled', 'separatorEnabled'))):
+                                problems.append(f'FAQ audit scope not attested: {name}')
+                            if mode == 'faq-four' and family in ('faq-cold', 'faq-warm', 'near-pressure'):
+                                if not faq_activity(audit, expected_cases[name], timed is right):
+                                    problems.append(f'FAQ audit execution or memo activity not attested: {name}')
                             if mode == 'd4-joint':
                                 audit_measurement = audit.get('measurement', {})
                                 am = d4_receipt(audit_measurement)
@@ -438,7 +580,7 @@ def evaluate_holdout(report, registration, corpus, corpus_sha256):
                                     or not solver_lower <= logical_upper <= upper
                                     or logical_upper + inline < aretained):
                                 problems.append(f'invalid logical memory audit bounds: {name}')
-                            if mode == 'd4-joint':
+                            if mode in ('d4-joint', 'faq-four'):
                                 sampled = audit.get('measurement', {}).get('memoryEvidence', {}).get('sampledOwnedPeakBytes')
                                 timed_sampled = timed.get('measurement', {}).get('memoryEvidence', {}).get('sampledOwnedPeakBytes')
                                 if (type(sampled) is not int or type(alimit) is not int or not 0 < sampled <= alimit
@@ -461,7 +603,15 @@ def evaluate_holdout(report, registration, corpus, corpus_sha256):
                         if (type(upper) is int and upper > 0 and type(inline) is int and inline > 0
                                 and type(retained_lower) is int and retained_lower > 0
                                 and type(solver_lower) is int and solver_lower > 0):
-                            conservative_bounds.append((upper + inline) / max(retained_lower, solver_lower))
+                            lower = max(retained_lower, solver_lower)
+                            if aligned_scope:
+                                aligned = aligned_session_lower(audit_left, expected_cases[name])
+                                needs_aligned = expected_cases[name]['workload']['kind'] in ('faq-four-tick', 'd4-session')
+                                if needs_aligned and aligned is None:
+                                    problems.append(f'missing aligned session lower bound: {name}')
+                                if aligned is not None:
+                                    lower = max(lower, aligned)
+                            conservative_bounds.append((upper + inline) / lower)
                     if index < warmups:
                         continue
                     lt, rt = lm['elapsedNanos'], rm['elapsedNanos']
@@ -516,15 +666,34 @@ def evaluate_d4_selection(report, registration, corpus, corpus_sha256):
     return evaluate_holdout(selection, selected_registration, selected_corpus, corpus_sha256)
 
 
-def run(supervisor, binary, case, mode, directory, ordinal, omit_controls=False, audit_scope=None):
+def evaluate_faq_selection(report, registration, corpus, corpus_sha256):
+    if report.get('split') != 'selection':
+        return {'qualified': False, 'modes': {}, 'errors': ['selection report split mismatch']}
+    selection = copy.deepcopy(report)
+    selection['split'] = 'holdout'
+    selected_corpus = copy.deepcopy(corpus)
+    selected_corpus['selection'], selected_corpus['holdout'] = corpus['holdout'], corpus['selection']
+    return evaluate_holdout(selection, registration, selected_corpus, corpus_sha256)
+
+
+def control_overlay(mode, faq_baseline=False):
+    selected = 'faq-four' if faq_baseline else mode
+    controls = dict(zip(KEYS, MODES[selected]))
+    if selected == 'h2-guard':
+        controls['h2EmptyGuard'] = True
+    if selected == 'faq-four':
+        controls['faqMarked'] = not faq_baseline
+    return controls
+
+
+def run(supervisor, binary, case, mode, directory, ordinal, omit_controls=False, audit_scope=None,
+        faq_baseline=False):
     request = {'schemaVersion': 1, 'profile': 'interface8', 'case': case,
                'warmPrefix': False}
     if audit_scope is not None:
         request['allocationAuditScope'] = audit_scope
-    if not omit_controls:
-        request['controls'] = dict(zip(KEYS, MODES[mode]))
-        if mode == 'h2-guard':
-            request['controls']['h2EmptyGuard'] = True
+    if faq_baseline or not omit_controls:
+        request['controls'] = control_overlay(mode, faq_baseline)
     workspace = directory / str(ordinal)
     workspace.mkdir()
     request_path = workspace / 'request.json'
@@ -573,7 +742,7 @@ def main():
     parser.add_argument('--artifacts-dir', type=Path, help='new directory to retain per-child raw artifacts')
     parser.add_argument('--split', choices=['selection', 'holdout'], required=True)
     parser.add_argument('--modes', nargs='+', choices=[m for m in MODES if m != 'baseline'],
-                        default=[m for m in MODES if m not in ('baseline', 'h2-guard', 'd4-joint')])
+                        default=[m for m in MODES if m not in ('baseline', 'h2-guard', 'd4-joint', 'faq-four')])
     parser.add_argument('--default-mode', choices=[m for m in MODES if m != 'baseline'],
                         help='measure the indicated candidate using its compiled defaults')
     args = parser.parse_args()
@@ -588,6 +757,8 @@ def main():
     corpus = json.loads(corpus_path.read_text())
     if 'h2-guard' in args.modes:
         validate_h2_targets(corpus)
+    if 'faq-four' in args.modes:
+        validate_faq_corpus(corpus)
     if 'd4-joint' in args.modes:
         profile = json.loads(args.registration.read_text()).get('d4CorpusProfile', 'legacy') if args.registration else 'legacy'
         validate_d4_corpus(corpus, profile)
@@ -595,12 +766,19 @@ def main():
         parser.error('d4-joint requires separate timing and memory-audit binaries')
     if 'd4-joint' in args.modes and args.split == 'holdout' and args.registration is None:
         parser.error('d4-joint holdout requires preregistration')
+    if 'faq-four' in args.modes and (args.modes != ['faq-four'] or args.default_mode is not None
+            or args.candidate_memory_binary is None or args.baseline_memory_binary is None
+            or args.registration is None):
+        parser.error('faq-four requires opt-in mode, separate memory audit and preregistration')
     if (args.candidate_memory_binary is None) != (args.baseline_memory_binary is None):
         parser.error('both memory binaries are required together')
     candidate_memory_binary = (args.candidate_memory_binary.resolve(strict=True)
                                if args.candidate_memory_binary else None)
     baseline_memory_binary = (args.baseline_memory_binary.resolve(strict=True)
                               if args.baseline_memory_binary else None)
+    if 'faq-four' in args.modes and (digest(binary) != digest(baseline_binary)
+            or digest(candidate_memory_binary) != digest(baseline_memory_binary)):
+        parser.error('faq-four baseline and candidate binaries must match within each build')
     artifacts = {
         'corpusSha256': corpus_path,
         'controllerSha256': Path(__file__).resolve(),
@@ -616,14 +794,17 @@ def main():
               'warmups': corpus['warmups'], 'measuredPairs': corpus['measuredPairs'],
               'modes': args.modes, 'defaultCandidateMode': args.default_mode,
               'cases': [], 'unavailableCases': []}
-    if baseline_memory_binary and args.split == 'holdout':
+    registration_sha = digest(args.registration) if args.registration is not None else None
+    if registration_sha is not None:
+        report['registrationSha256'] = registration_sha
+    if baseline_memory_binary and (args.split == 'holdout' or 'faq-four' in args.modes):
         if args.registration is None:
             parser.error('registered binary pins are required before memory holdout')
         registration = json.loads(args.registration.read_text())
         if (any(registration.get(key) != value for key, value in pins.items())
                 or registration.get('modes') != args.modes
                 or registration.get('defaultCandidateMode') != args.default_mode):
-            parser.error('holdout preregistration pins or modes do not match current inputs')
+            parser.error('preregistration pins or modes do not match current inputs')
     if args.split == 'holdout' and 'd4-joint' in args.modes and args.selection_report is not None:
         if args.registration is None:
             parser.error('D4 selection reference requires preregistration')
@@ -655,9 +836,10 @@ def main():
                         try:
                             measurements[current] = run(
                                 supervisor, executable, case, current, directory, ordinal,
-                                (current == 'baseline' and args.baseline_binary is not None)
+                                (current == 'baseline' and (args.baseline_binary is not None or mode == 'faq-four'))
                                 or current == args.default_mode,
-                                'd4-joint-v1' if mode == 'd4-joint' else None)
+                                'd4-joint-v1' if mode == 'd4-joint' else ('faq-four-v1' if mode == 'faq-four' else None),
+                                faq_baseline=(mode == 'faq-four' and current == 'baseline'))
                         except ProcessBenchmarkError as error:
                             report['unavailableCases'].append({
                                 'name': case['name'], 'family': case['family'], 'mode': mode,
@@ -684,9 +866,10 @@ def main():
                             try:
                                 memory_measurements[current] = run(
                                     supervisor, executable, case, current, directory, ordinal,
-                                    (current == 'baseline' and args.baseline_binary is not None)
+                                    (current == 'baseline' and (args.baseline_binary is not None or mode == 'faq-four'))
                                     or current == args.default_mode,
-                                'd4-joint-v1' if mode == 'd4-joint' else None)
+                                    'd4-joint-v1' if mode == 'd4-joint' else ('faq-four-v1' if mode == 'faq-four' else None),
+                                    faq_baseline=(mode == 'faq-four' and current == 'baseline'))
                             except ProcessBenchmarkError as error:
                                 report['unavailableCases'].append({
                                     'name': case['name'], 'family': case['family'], 'mode': mode,
@@ -724,8 +907,13 @@ def main():
         report[key + 'After'] = digest(path)
     report['holdoutQualification'] = None
     if args.registration is not None:
+        if digest(args.registration) != registration_sha:
+            raise ValueError('preregistration changed during collection')
         registration = json.loads(args.registration.read_text())
-        report['holdoutQualification'] = evaluate_holdout(report, registration, corpus, digest(corpus_path))
+        if args.split == 'selection' and args.modes == ['faq-four']:
+            report['selectionQualification'] = evaluate_faq_selection(report, registration, corpus, digest(corpus_path))
+        else:
+            report['holdoutQualification'] = evaluate_holdout(report, registration, corpus, digest(corpus_path))
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open('x') as output:
         json.dump(report, output, indent=2)

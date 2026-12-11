@@ -1,0 +1,544 @@
+{
+  "schemaVersion": 1,
+  "description": "Independent v3 four-tick marked-demand challenge with phase-aligned baseline inline lower bound; no pressure ballast.",
+  "warmups": 1,
+  "measuredPairs": 7,
+  "selection": [
+    {
+      "name": "v3-selection-faq-cold-0",
+      "family": "faq-cold",
+      "seed": 13381372513732553128,
+      "allocationHardLimitBytes": 33554432,
+      "workload": {
+        "kind": "faq-four-tick",
+        "words": [
+          14200332896393559095,
+          4583771527273087293,
+          141075001637847527,
+          9685706953111868238
+        ],
+        "frame": 0,
+        "seam": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "marks": [
+          [
+            6,
+            7
+          ],
+          [
+            8,
+            7
+          ]
+        ],
+        "weights": [
+          2,
+          5
+        ],
+        "work_budget": 20000,
+        "repetitions": 1
+      }
+    },
+    {
+      "name": "v3-selection-faq-cold-1",
+      "family": "faq-cold",
+      "seed": 2718378064968713375,
+      "allocationHardLimitBytes": 33554432,
+      "workload": {
+        "kind": "faq-four-tick",
+        "words": [
+          4987023986542746822,
+          9528516246334030969,
+          15764978629296994677,
+          5651001122121689893
+        ],
+        "frame": 1,
+        "seam": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "marks": [
+          [
+            9,
+            7
+          ],
+          [
+            7,
+            7
+          ]
+        ],
+        "weights": [
+          2,
+          5
+        ],
+        "work_budget": 20000,
+        "repetitions": 1
+      }
+    },
+    {
+      "name": "v3-selection-faq-warm-0",
+      "family": "faq-warm",
+      "seed": 896040180314513234,
+      "allocationHardLimitBytes": 33554432,
+      "workload": {
+        "kind": "faq-four-tick",
+        "words": [
+          11633662776658335322,
+          13136273272892037659,
+          10645457248895104511,
+          10725306898841709301
+        ],
+        "frame": 0,
+        "seam": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "marks": [
+          [
+            6,
+            7
+          ],
+          [
+            8,
+            7
+          ]
+        ],
+        "weights": [
+          2,
+          5
+        ],
+        "work_budget": 20000,
+        "repetitions": 16
+      }
+    },
+    {
+      "name": "v3-selection-faq-warm-1",
+      "family": "faq-warm",
+      "seed": 7559126381143856639,
+      "allocationHardLimitBytes": 33554432,
+      "workload": {
+        "kind": "faq-four-tick",
+        "words": [
+          3357803240658319750,
+          1122610776773456765,
+          11040577963860823768,
+          8726624355661910763
+        ],
+        "frame": 1,
+        "seam": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "marks": [
+          [
+            9,
+            7
+          ],
+          [
+            7,
+            7
+          ]
+        ],
+        "weights": [
+          2,
+          5
+        ],
+        "work_budget": 20000,
+        "repetitions": 16
+      }
+    },
+    {
+      "name": "v3-selection-near-pressure-0",
+      "family": "near-pressure",
+      "seed": 17713141296194532024,
+      "allocationHardLimitBytes": 33554432,
+      "workload": {
+        "kind": "faq-four-tick",
+        "words": [
+          11803980150000953675,
+          9215122580564688760,
+          17481662525562348270,
+          7512295584093263843
+        ],
+        "frame": 0,
+        "seam": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "marks": [
+          [
+            6,
+            7
+          ],
+          [
+            8,
+            7
+          ]
+        ],
+        "weights": [
+          2,
+          5
+        ],
+        "work_budget": 20000,
+        "repetitions": 2,
+        "background_side": 32,
+        "prelude_generations": 128
+      }
+    },
+    {
+      "name": "v3-selection-near-pressure-1",
+      "family": "near-pressure",
+      "seed": 11569250400196172814,
+      "allocationHardLimitBytes": 33554432,
+      "workload": {
+        "kind": "faq-four-tick",
+        "words": [
+          13469034031156164246,
+          3575109993953325351,
+          10086840614498904002,
+          2951794499105304857
+        ],
+        "frame": 1,
+        "seam": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "marks": [
+          [
+            9,
+            7
+          ],
+          [
+            7,
+            7
+          ]
+        ],
+        "weights": [
+          2,
+          5
+        ],
+        "work_budget": 20000,
+        "repetitions": 2,
+        "background_side": 32,
+        "prelude_generations": 128
+      }
+    },
+    {
+      "name": "v3-selection-soups-0",
+      "family": "soups",
+      "seed": 4163371313704017519,
+      "allocationHardLimitBytes": 33554432,
+      "workload": {
+        "kind": "seeded-soup",
+        "side": 16,
+        "generations": 32
+      }
+    },
+    {
+      "name": "v3-selection-snapshot-round-trip-0",
+      "family": "snapshot-round-trip",
+      "seed": 1157408117569363853,
+      "allocationHardLimitBytes": 33554432,
+      "workload": {
+        "kind": "d4-session",
+        "operation": "snapshot-round-trip",
+        "side": 8,
+        "generations": 8
+      }
+    }
+  ],
+  "holdout": [
+    {
+      "name": "v3-holdout-faq-cold-0",
+      "family": "faq-cold",
+      "seed": 8337324795377029753,
+      "allocationHardLimitBytes": 33554432,
+      "workload": {
+        "kind": "faq-four-tick",
+        "words": [
+          5029083474099296387,
+          17966051609561205,
+          6161676890734876805,
+          11228881349562392364
+        ],
+        "frame": 0,
+        "seam": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "marks": [
+          [
+            6,
+            7
+          ],
+          [
+            8,
+            7
+          ]
+        ],
+        "weights": [
+          2,
+          5
+        ],
+        "work_budget": 20000,
+        "repetitions": 1
+      }
+    },
+    {
+      "name": "v3-holdout-faq-cold-1",
+      "family": "faq-cold",
+      "seed": 7582231839221789048,
+      "allocationHardLimitBytes": 33554432,
+      "workload": {
+        "kind": "faq-four-tick",
+        "words": [
+          289628447456038899,
+          6571196254212536950,
+          10103233155072967257,
+          19818698049084404
+        ],
+        "frame": 1,
+        "seam": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "marks": [
+          [
+            9,
+            7
+          ],
+          [
+            7,
+            7
+          ]
+        ],
+        "weights": [
+          2,
+          5
+        ],
+        "work_budget": 20000,
+        "repetitions": 1
+      }
+    },
+    {
+      "name": "v3-holdout-faq-warm-0",
+      "family": "faq-warm",
+      "seed": 7156331534821717740,
+      "allocationHardLimitBytes": 33554432,
+      "workload": {
+        "kind": "faq-four-tick",
+        "words": [
+          1601634374427310991,
+          13036735778561959490,
+          13890666909460210025,
+          6372964446501704384
+        ],
+        "frame": 0,
+        "seam": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "marks": [
+          [
+            6,
+            7
+          ],
+          [
+            8,
+            7
+          ]
+        ],
+        "weights": [
+          2,
+          5
+        ],
+        "work_budget": 20000,
+        "repetitions": 16
+      }
+    },
+    {
+      "name": "v3-holdout-faq-warm-1",
+      "family": "faq-warm",
+      "seed": 2659345083876572828,
+      "allocationHardLimitBytes": 33554432,
+      "workload": {
+        "kind": "faq-four-tick",
+        "words": [
+          3277056235149485356,
+          17770926791202262509,
+          10431049254298191859,
+          11400442550719272579
+        ],
+        "frame": 1,
+        "seam": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "marks": [
+          [
+            9,
+            7
+          ],
+          [
+            7,
+            7
+          ]
+        ],
+        "weights": [
+          2,
+          5
+        ],
+        "work_budget": 20000,
+        "repetitions": 16
+      }
+    },
+    {
+      "name": "v3-holdout-near-pressure-0",
+      "family": "near-pressure",
+      "seed": 13467570932326234730,
+      "allocationHardLimitBytes": 33554432,
+      "workload": {
+        "kind": "faq-four-tick",
+        "words": [
+          17798978368881010755,
+          5192747247286533345,
+          13454666463610049782,
+          5242181350165624052
+        ],
+        "frame": 0,
+        "seam": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "marks": [
+          [
+            6,
+            7
+          ],
+          [
+            8,
+            7
+          ]
+        ],
+        "weights": [
+          2,
+          5
+        ],
+        "work_budget": 20000,
+        "repetitions": 2,
+        "background_side": 32,
+        "prelude_generations": 128
+      }
+    },
+    {
+      "name": "v3-holdout-near-pressure-1",
+      "family": "near-pressure",
+      "seed": 1581307159193409260,
+      "allocationHardLimitBytes": 33554432,
+      "workload": {
+        "kind": "faq-four-tick",
+        "words": [
+          7317909975403092819,
+          4126734146500859171,
+          14123518451658907119,
+          11946239654091464464
+        ],
+        "frame": 1,
+        "seam": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5
+        ],
+        "marks": [
+          [
+            9,
+            7
+          ],
+          [
+            7,
+            7
+          ]
+        ],
+        "weights": [
+          2,
+          5
+        ],
+        "work_budget": 20000,
+        "repetitions": 2,
+        "background_side": 32,
+        "prelude_generations": 128
+      }
+    },
+    {
+      "name": "v3-holdout-soups-0",
+      "family": "soups",
+      "seed": 15765119840611534383,
+      "allocationHardLimitBytes": 33554432,
+      "workload": {
+        "kind": "seeded-soup",
+        "side": 16,
+        "generations": 32
+      }
+    },
+    {
+      "name": "v3-holdout-snapshot-round-trip-0",
+      "family": "snapshot-round-trip",
+      "seed": 4088418215559476971,
+      "allocationHardLimitBytes": 33554432,
+      "workload": {
+        "kind": "d4-session",
+        "operation": "snapshot-round-trip",
+        "side": 8,
+        "generations": 8
+      }
+    }
+  ]
+}

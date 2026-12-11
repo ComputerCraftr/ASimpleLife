@@ -1,5 +1,16 @@
 use super::*;
 
+#[cfg(feature = "future-memory-audit")]
+#[test]
+fn faq_accounted_inline_lower_fits_live_engine_and_charged_state() {
+    let engine = HashLifeEngine::default();
+    let lower = FutureState::accounted_inline_lower_bound();
+    assert!(lower > 0);
+    assert!(lower <= engine.future_state.allocated_bytes());
+    assert!(lower <= std::mem::size_of::<HashLifeEngine>());
+    assert!(lower <= std::mem::size_of::<crate::hashlife::HashLifeSession>());
+}
+
 #[path = "economics_tests.rs"]
 mod economics;
 #[path = "frame_tests.rs"]
