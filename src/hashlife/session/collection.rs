@@ -109,7 +109,19 @@ impl HashLifeSession {
     /// existing synchronous operation.
     #[cfg(feature = "resumable-gc")]
     pub fn into_polled_advance(self, generations: u64) -> HashLifeOwnedAdvance {
-        tail_advance::begin(self, generations)
+        tail_advance::begin(self, generations, None)
+    }
+
+    /// As `into_polled_advance`, with pause and shutdown tokens checked between
+    /// GC slices and passed to the existing interruptible Life advance.
+    #[cfg(feature = "resumable-gc")]
+    pub fn into_polled_advance_interruptible(
+        self,
+        generations: u64,
+        pause: std::sync::Arc<std::sync::atomic::AtomicBool>,
+        stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ) -> HashLifeOwnedAdvance {
+        tail_advance::begin(self, generations, Some([pause, stop]))
     }
 
     /// Reclaim only at a committed boundary, before a transaction reserves new storage.

@@ -1,5 +1,9 @@
 use super::*;
 use crate::RequiredExt;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HashLifeAdvancePoll {
@@ -23,9 +27,15 @@ pub struct HashLifeOwnedAdvance {
     phase: Phase,
     result: Option<Result<SessionAdvanceStats, HashLifeAdvanceError>>,
     released_bytes: usize,
+    starting_generation: u64,
+    cancellation: Option<[Arc<AtomicBool>; 2]>,
 }
 
-pub(super) fn begin(session: HashLifeSession, generations: u64) -> HashLifeOwnedAdvance {
+pub(super) fn begin(
+    session: HashLifeSession,
+    generations: u64,
+    cancellation: Option<[Arc<AtomicBool>; 2]>,
+) -> HashLifeOwnedAdvance {
     let allocated = session.allocated_bytes();
     let limits = session.limits();
     let urgent = allocated
@@ -39,6 +49,7 @@ pub(super) fn begin(session: HashLifeSession, generations: u64) -> HashLifeOwned
         && session.engine.retained_roots.first().copied() == session.current_root
         && allocated >= limits.soft_memory_bytes
         && !urgent;
+    let starting_generation = session.current_generation;
     HashLifeOwnedAdvance {
         session: Some(session),
         reclaim: None,
@@ -46,6 +57,8 @@ pub(super) fn begin(session: HashLifeSession, generations: u64) -> HashLifeOwned
         phase: if mark { Phase::Mark } else { Phase::Advance },
         result: None,
         released_bytes: 0,
+        starting_generation,
+        cancellation,
     }
 }
 
@@ -53,6 +66,26 @@ impl HashLifeOwnedAdvance {
     /// Poll at most one GC slice. Once GC preparation is finished, the Life
     /// advance is synchronous and may take longer than a GC slice.
     pub fn poll(&mut self) -> HashLifeAdvancePoll {
+        if self.phase != Phase::Done
+            && self
+                .cancellation
+                .as_ref()
+                .is_some_and(|tokens| tokens.iter().any(|token| token.load(Ordering::Relaxed)))
+        {
+            if let Some(reclaim) = self.reclaim.take() {
+                self.released_bytes = reclaim.released_bytes();
+                self.session = Some(reclaim.into_session());
+            }
+            let result = Err(HashLifeAdvanceError::Cancelled {
+                starting_generation: self.starting_generation,
+                requested_delta: self.generations,
+                completed_generations: 0,
+                reached_generation: self.starting_generation,
+            });
+            self.result = Some(result);
+            self.phase = Phase::Done;
+            return HashLifeAdvancePoll::Complete(result);
+        }
         match self.phase {
             Phase::Mark => {
                 let session = self.session.as_mut().or_invariant("owned session exists");
@@ -85,11 +118,13 @@ impl HashLifeOwnedAdvance {
                 }
             }
             Phase::Advance => {
-                let result = self
-                    .session
-                    .as_mut()
-                    .or_invariant("owned session exists")
-                    .advance_root(self.generations);
+                let session = self.session.as_mut().or_invariant("owned session exists");
+                let result = match &self.cancellation {
+                    Some([pause, stop]) => {
+                        session.advance_root_interruptible(self.generations, pause, stop)
+                    }
+                    None => session.advance_root(self.generations),
+                };
                 self.result = Some(result);
                 self.phase = Phase::Done;
                 HashLifeAdvancePoll::Complete(result)
@@ -132,12 +167,24 @@ mod tests {
             soft_memory_bytes: 0,
             hard_memory_bytes: hard,
         });
-        let mut advance = session.into_polled_advance(1);
+        let pause = Arc::new(AtomicBool::new(false));
+        let stop = Arc::new(AtomicBool::new(false));
+        let mut advance = session.into_polled_advance_interruptible(1, pause.clone(), stop);
         while advance.phase != Phase::Reclaim {
             assert_eq!(advance.poll(), HashLifeAdvancePoll::Pending);
         }
         assert_eq!(advance.poll(), HashLifeAdvancePoll::Pending);
         assert_eq!(advance.poll(), HashLifeAdvancePoll::Pending);
+        pause.store(true, Ordering::Relaxed);
+        assert_eq!(
+            advance.poll(),
+            HashLifeAdvancePoll::Complete(Err(HashLifeAdvanceError::Cancelled {
+                starting_generation: 0,
+                requested_delta: 1,
+                completed_generations: 0,
+                reached_generation: 0,
+            }))
+        );
         let mut session = advance.into_session();
         assert_eq!(session.current_generation, 0);
         assert_eq!(session.sample_grid().or_invariant("cancelled cells"), small);
