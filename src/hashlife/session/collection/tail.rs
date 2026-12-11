@@ -101,6 +101,7 @@ impl HashLifeTailReclamation<'_> {
     /// system latency are measured but are outside the work-unit bound.
     pub fn poll(&mut self) -> bool {
         let started = std::time::Instant::now();
+        let changes_allocation = self.phase == 0 || self.phase == 3;
         match self.phase {
             0 => {
                 // All weak holders are discarded before any mandatory entry is
@@ -167,10 +168,12 @@ impl HashLifeTailReclamation<'_> {
             _ => return true,
         }
         self.session.engine.stats.gc.record_slice_elapsed(started);
-        self.session.engine.sample_allocation_lifetime();
-        self.session
-            .memory_budget
-            .sync_retained(self.session.allocated_bytes());
+        if changes_allocation {
+            self.session.engine.sample_allocation_lifetime();
+            self.session
+                .memory_budget
+                .sync_retained(self.session.allocated_bytes());
+        }
         self.phase == 4
     }
 
