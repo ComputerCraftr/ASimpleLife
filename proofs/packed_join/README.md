@@ -79,7 +79,7 @@ independent D4 geometry and proves that testing positive makes the decoded
 8×8 tile interchangeable with an empty tile after two ticks under any common
 exterior. Translated tile certificates compose over four disjoint quadrants.
 The centered dependency halo gives the empty crop for each supported power of
-two. [Required theorems](Rust_Separator_Acceptance.thy)
+two. [Required theorems](direct/Rust_Separator_Proof.thy)
 
 The trusted boundary includes the Rust AST importer, finite mask evaluation,
 Rust name resolution, the compiler, and the correspondence between the
