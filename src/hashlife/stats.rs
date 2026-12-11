@@ -70,6 +70,7 @@ pub(crate) struct ConstraintSeparatorStats {
     pub(crate) reused_nonempty: usize,
     pub(crate) transports: usize,
     pub(crate) last_derivative: i8,
+    pub(crate) normalized_pairs: usize,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

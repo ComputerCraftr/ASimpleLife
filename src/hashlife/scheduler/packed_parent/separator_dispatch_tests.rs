@@ -520,3 +520,81 @@ fn deep_constraint_nested_wave_precedes_target_future_and_matches_scalar() {
         }
     }
 }
+
+#[test]
+fn isolated_pair_normalization_runs_for_two_distinct_source_nodes() {
+    use crate::hashlife::future::{DEEP_TARGET_SOLVED, POISON_DEEP_KEY};
+    struct PoisonGuard;
+    impl Drop for PoisonGuard {
+        fn drop(&mut self) {
+            POISON_DEEP_KEY.with(|slot| slot.set(None));
+        }
+    }
+    let mut engine = HashLifeEngine::default();
+    engine.future_state.experimental.h2_empty_guard = false;
+    engine.future_state.experimental.exact_separator_join = false;
+    engine.future_state.experimental.exact_parent_join_h1 = false;
+    engine
+        .future_state
+        .experimental
+        .constraint_separator
+        .enabled = true;
+    let mut words = [0_u64; 16];
+    for i in [0, 8, 13, 21, 22, 23, 27, 31, 35, 37, 43, 56, 60, 76] {
+        let x = 11 + i % 9;
+        let y = 11 + i / 9;
+        words[(y / 8) * 4 + x / 8] |= 1_u64 << ((y % 8) * 8 + x % 8);
+    }
+    let make = |engine: &mut HashLifeEngine, words: [u64; 16]| {
+        let tiles = words.map(|bits| tile_node(engine, bits, 8));
+        let quadrants: [NodeId; 4] = std::array::from_fn(|i| {
+            let x = (i % 2) * 2;
+            let y = (i / 2) * 2;
+            engine.join(
+                tiles[y * 4 + x],
+                tiles[y * 4 + x + 1],
+                tiles[(y + 1) * 4 + x],
+                tiles[(y + 1) * 4 + x + 1],
+            )
+        });
+        engine.join(quadrants[0], quadrants[1], quadrants[2], quadrants[3])
+    };
+    let original_words = words;
+    let a = make(&mut engine, words);
+    for (x, y) in [(11_usize, 11_usize), (19, 11)] {
+        words[(y / 8) * 4 + x / 8] &= !(1_u64 << ((y % 8) * 8 + x % 8));
+    }
+    let b = make(&mut engine, words);
+    assert_ne!(a, b);
+    let key = engine.canonical_jump_probe((a, 2)).key;
+    let guard = PoisonGuard;
+    DEEP_TARGET_SOLVED.with(|slot| slot.set(false));
+    POISON_DEEP_KEY.with(|slot| slot.set(Some(key)));
+    let actual_a = engine.advance_pow2(a, 2);
+    assert!(DEEP_TARGET_SOLVED.with(|slot| slot.get()));
+    drop(guard);
+    assert_eq!(
+        engine.stats.scheduler.constraint_separator.normalized_pairs,
+        1
+    );
+    let actual_b = engine.advance_pow2(b, 2);
+    assert_eq!(actual_a, actual_b);
+    assert!(!engine.allocation_failed());
+    for (source, expected) in [(a, original_words), (b, words)] {
+        for y in 0..32 {
+            for x in 0..32 {
+                let alive = expected[(y / 8) * 4 + x / 8] & (1_u64 << ((y % 8) * 8 + x % 8)) != 0;
+                assert_eq!(
+                    engine.node_cell_alive(
+                        source,
+                        0,
+                        0,
+                        i64::try_from(x).or_invariant("x"),
+                        i64::try_from(y).or_invariant("y")
+                    ),
+                    alive
+                );
+            }
+        }
+    }
+}

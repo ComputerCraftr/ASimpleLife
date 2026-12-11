@@ -81,6 +81,7 @@ pub struct ConstraintReceipt {
     pub reused_nonempty: usize,
     pub transports: usize,
     pub last_derivative: i8,
+    pub normalized_pairs: usize,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -172,6 +173,7 @@ pub(in crate::hashlife) fn report(
                     reused_nonempty: stats.reused_nonempty,
                     transports: stats.transports,
                     last_derivative: stats.last_derivative,
+                    normalized_pairs: stats.normalized_pairs,
                 }
             },
         },

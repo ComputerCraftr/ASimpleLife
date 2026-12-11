@@ -44,6 +44,7 @@ std::thread_local! {
     pub(in crate::hashlife) static POISON_FUTURE_ACQUISITION: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     pub(in crate::hashlife) static POISON_DEEP_KEY: std::cell::Cell<Option<CanonicalJumpKey>> = const { std::cell::Cell::new(None) };
     pub(in crate::hashlife) static DEEP_TARGET_SOLVED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    pub(in crate::hashlife) static DEEP_TARGET_NORMALIZED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 use admission::{Admission, AnalysisTicket};

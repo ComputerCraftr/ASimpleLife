@@ -66,6 +66,44 @@ pub(super) struct Receipt {
     pub(super) derivative: i8,
     pub(super) readout_f0: u8,
     pub(super) readout_f1: u8,
+    pub(super) normalized_pair: bool,
+}
+
+// Remove two isolated source corners only after checking their complete
+// radius-two neighbourhood in the actual 32×32 source. Each live corner dies;
+// every other affected target is initially dead with at most two neighbours.
+// Thus both sources are equal after one Life tick. The fixed derivative bit
+// (15,15) is outside both guards.
+// This fixed grammar precheck reads at most 50 packed bits, separately from
+// VALUE_READ_BOUND, which counts demand and successor factor-value reads.
+fn normalize_isolated_pair(mut words: [u64; 16]) -> ([u64; 16], bool) {
+    let bit = |x: usize, y: usize| -> bool {
+        words[(y / 8) * 4 + x / 8] & (1_u64 << ((y % 8) * 8 + x % 8)) != 0
+    };
+    for (cx, cy) in [(11_usize, 11_usize), (19, 11)] {
+        if !bit(cx, cy) {
+            return (words, false);
+        }
+        let mut other = 0;
+        for y in cy - 2..=cy + 2 {
+            for x in cx - 2..=cx + 2 {
+                if (x, y) == (cx, cy) || !bit(x, y) {
+                    continue;
+                }
+                if x.abs_diff(cx) <= 1 && y.abs_diff(cy) <= 1 {
+                    return (words, false);
+                }
+                other += 1;
+            }
+        }
+        if other > 1 {
+            return (words, false);
+        }
+    }
+    for (x, y) in [(11_usize, 11_usize), (19, 11)] {
+        words[(y / 8) * 4 + x / 8] &= !(1_u64 << ((y % 8) * 8 + x % 8));
+    }
+    (words, true)
 }
 
 fn point(action: u8, mut x: usize, mut y: usize) -> (usize, usize) {
@@ -293,13 +331,14 @@ pub(super) fn solve(
     {
         return None;
     }
-    let words = binding.words;
     // Conservative fixed admission bound covers value reads in both demand
     // evaluations and the concrete successor. Grammar work is separately fixed.
     if read_limit < VALUE_READ_BOUND {
         return None;
     }
+    let (words, normalized_pair) = normalize_isolated_pair(binding.words);
     let (classes, placements, mut receipt) = grammar(words, placement)?;
+    receipt.normalized_pair = normalized_pair;
     let source = read_world(&classes, &placements)?;
     receipt.derivative = derivative(&source, &mut receipt)?;
     let mut previous = source;
@@ -350,6 +389,52 @@ pub(super) mod tests {
         0,
         0,
     ];
+
+    #[test]
+    fn isolated_source_pair_is_exact_for_all_contexts_and_rejects_bad_halo() {
+        let base = [0, 8, 13, 21, 22, 23, 27, 31, 35, 37, 43, 56, 60, 76];
+        let ports = [(2, 1), (6, 1), (2, 4), (6, 4), (2, 7), (6, 7)];
+        let set = |words: &mut [u64; 16], x: usize, y: usize| {
+            words[(y / 8) * 4 + x / 8] |= 1_u64 << ((y % 8) * 8 + x % 8);
+        };
+        for context in 0..64 {
+            let mut words = [0_u64; 16];
+            for i in base {
+                set(&mut words, 11 + i % 9, 11 + i / 9);
+            }
+            for (i, (x, y)) in ports.into_iter().enumerate() {
+                if context & (1 << i) != 0 {
+                    set(&mut words, 11 + x, 11 + y);
+                }
+            }
+            let (normalized, changed) = normalize_isolated_pair(words);
+            assert!(changed);
+            for marked in 0..2 {
+                let board = |tiles: [u64; 16]| -> [u8; CELLS] {
+                    std::array::from_fn(|i| {
+                        let x = i % SIDE;
+                        let y = i / SIDE;
+                        if i == SOURCE_BIT {
+                            return marked;
+                        }
+                        u8::from(tiles[(y / 8) * 4 + x / 8] & (1_u64 << ((y % 8) * 8 + x % 8)) != 0)
+                    })
+                };
+                let original = board(words);
+                let replacement = board(normalized);
+                for y in 1..SIDE - 1 {
+                    for x in 1..SIDE - 1 {
+                        assert_eq!(local(&original, x, y), local(&replacement, x, y));
+                    }
+                }
+            }
+            let mut bad = words;
+            set(&mut bad, 13, 11);
+            set(&mut bad, 13, 12);
+            assert!(!normalize_isolated_pair(bad).1);
+            assert_eq!(normalize_isolated_pair(bad).0, bad);
+        }
+    }
 
     #[test]
     fn bounded_deep_source_binding_and_positive_dual_readout() {

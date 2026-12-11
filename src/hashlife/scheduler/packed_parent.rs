@@ -242,6 +242,8 @@ impl HashLifeEngine {
             let solved = self.canonical_jump_probe((node, 2)).key;
             if solved == target {
                 crate::hashlife::future::DEEP_TARGET_SOLVED.with(|slot| slot.set(true));
+                crate::hashlife::future::DEEP_TARGET_NORMALIZED
+                    .with(|slot| slot.set(receipt.normalized_pair));
             }
         }
         let stats = &mut self.stats.scheduler.constraint_separator;
@@ -255,6 +257,7 @@ impl HashLifeEngine {
         stats.reused_nonempty += receipt.reused_nonempty;
         stats.transports += receipt.transports;
         stats.last_derivative = receipt.derivative;
+        stats.normalized_pairs += usize::from(receipt.normalized_pair);
         Some(result)
     }
 
