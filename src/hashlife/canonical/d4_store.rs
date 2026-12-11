@@ -194,6 +194,14 @@ impl HashLifeEngine {
         if let Some(existing) = self.canonical_caches.shape_intern.get(&key) {
             return existing;
         }
+        self.intern_d4_packed_minimum(key, minimum)
+    }
+
+    pub(super) fn intern_d4_packed_minimum(
+        &mut self,
+        key: CanonicalStructKey,
+        minimum: crate::hashlife::kernels::d4_tile::TileMinimum,
+    ) -> CanonicalNodeRef {
         let index = usize::try_from(minimum.ties.trailing_zeros()).or_invariant("nonempty D4 ties");
         let winner = Symmetry::ALL[index].inverse();
         let mut stabilizer = 0_u8;
