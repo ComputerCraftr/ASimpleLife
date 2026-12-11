@@ -402,11 +402,9 @@ impl<K: Copy + Eq, V: Copy> ProbeTable<K, V> {
             return (true, receipt, released);
         }
         *cursor = (*cursor).min(self.entries.len());
-        let before = *cursor;
-        self.retain_for_gc_slice(cursor, *budget / 16, &mut receipt, &mut |_, _| false);
-        *budget -= (*cursor - before) * 16;
+        let done = self.retain_for_gc_bounded(cursor, budget, &mut receipt, |_, _| false);
         *expected_revision = Some(self.mutation_revision);
-        if *cursor != self.entries.len() {
+        if !done {
             return (false, receipt, 0);
         }
         if self.len != 0 {
@@ -421,6 +419,25 @@ impl<K: Copy + Eq, V: Copy> ProbeTable<K, V> {
         }
         *budget -= 16;
         (true, receipt, released)
+    }
+
+    /// Predicate work is external to the table and must be accounted separately.
+    /// Resume a retaining scan without rebuilding the table. The caller must
+    /// keep the table and the predicate's underlying graph stable across polls.
+    #[cfg(feature = "resumable-gc")]
+    pub(crate) fn retain_for_gc_bounded(
+        &mut self,
+        cursor: &mut usize,
+        budget: &mut usize,
+        receipt: &mut ProbeWorkReceipt,
+        mut keep: impl FnMut(K, V) -> bool,
+    ) -> bool {
+        // Reserve room for the bounded predicate as well as the table visit.
+        const UNITS_PER_SLOT: usize = 32;
+        let before = *cursor;
+        self.retain_for_gc_slice(cursor, *budget / UNITS_PER_SLOT, receipt, &mut keep);
+        *budget -= (*cursor - before) * UNITS_PER_SLOT;
+        *cursor == self.entries.len()
     }
 
     /// Predicate work is external to the table and must be accounted separately.
