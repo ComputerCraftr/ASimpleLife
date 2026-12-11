@@ -164,8 +164,10 @@ line is limited to 256 bytes. Invalid files leave the current session in place.
 
 Use `--export-rle output.rle` or save to a `.rle` filename in the TUI for XRLE.
 Use `--export-binary output.hldb` for a native snapshot or `--export-macrocell output.mc` for Golly Macrocell. The TUI saves binary by default and selects Macrocell for `.mc`. Legacy `.hls` files remain readable; text snapshot export has been retired.
-Full-grid XRLE export has extraction limits and writes an empty state as a
-1×1 empty box. Two-state Conway `[M2]` Macrocell files open directly as
+XRLE export reads live runs from the shared board. The CLI writes the output
+as it walks the board. The TUI hands the bounded, encoded file to its background
+save worker. Export is limited to 16 MiB and 8,388,608 live cells. An empty state
+is saved as a 1×1 empty box. Two-state Conway `[M2]` Macrocell files open directly as
 a shared DAG, with their generation and Golly's centered coordinate
 convention. Macrocell export preserves shared nodes and can pad a root by whole empty quadrants; roots whose origins cannot be aligned this way are rejected, with native snapshots or XRLE available for those cases. Life 1.06 and
 plaintext are outside the supported formats. Pass a file path to

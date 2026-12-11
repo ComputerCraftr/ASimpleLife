@@ -8,7 +8,6 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::analysis::{AnalysisCoordinator, AnalysisStatus};
-use super::source::write_atomic;
 
 #[cfg(test)]
 use crate::bitgrid::BitGrid;
@@ -733,7 +732,7 @@ fn save_committed_snapshot(
     state: &mut WorkerState,
     path: PathBuf,
     events: &Sender<WorkerEvent>,
-    stop_requested: &AtomicBool,
+    stop_requested: &Arc<AtomicBool>,
 ) {
     debug_assert!(!state.save_active());
     if let Some(save) = state.save.take() {
@@ -778,18 +777,26 @@ fn save_committed_snapshot(
         }
         return;
     }
-    match super::source::encode_session_rle(&mut state.simulation) {
-        Ok(text) => {
+    match super::source::encode_session_rle(&mut state.simulation, stop_requested) {
+        Ok(bytes) => {
             state.status = format!("saving committed generation {generation}");
             let sender = events.clone();
+            let cancelled = Arc::clone(stop_requested);
             match thread::Builder::new()
                 .name("snapshot-save".to_string())
-                .spawn(move || match write_atomic(&path, text.as_bytes()) {
-                    Ok(()) => {
-                        let _ = sender.send(WorkerEvent::Saved { path, generation });
-                    }
-                    Err(error) => {
-                        let _ = sender.send(WorkerEvent::Error(format!("save failed: {error}")));
+                .spawn(move || {
+                    let result =
+                        super::source::write_atomic_cancellable(&path, &cancelled, |writer| {
+                            writer.write_all(&bytes).map_err(|error| error.to_string())
+                        });
+                    match result {
+                        Ok(()) => {
+                            let _ = sender.send(WorkerEvent::Saved { path, generation });
+                        }
+                        Err(error) => {
+                            let _ =
+                                sender.send(WorkerEvent::Error(format!("save failed: {error}")));
+                        }
                     }
                 }) {
                 Ok(save) => state.save = Some(save),

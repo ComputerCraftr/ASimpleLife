@@ -23,6 +23,7 @@ mod inspection;
 mod macrocell;
 mod measurement;
 mod recurrence;
+mod rle_export;
 
 const MAX_COORD_STEP_EXP: u32 = MAX_COORD_ROOT_LEVEL - 2;
 

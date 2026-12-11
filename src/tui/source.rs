@@ -16,18 +16,19 @@ use crate::persistence::{
 use super::protocol::PreparedSource;
 
 mod save;
-pub(super) use save::{write_atomic, write_atomic_cancellable, write_atomic_stream};
+pub(super) use save::{write_atomic_cancellable, write_atomic_stream};
 
-pub(super) fn encode_session_rle(session: &mut SimulationSession) -> Result<String, String> {
-    let generation = session.hashlife_generation();
-    let grid = session
-        .sample_hashlife_state_grid(crate::hashlife::GridExtractionPolicy::FullGridIfUnder {
-            max_population: u128::from(crate::rle::MAX_PATTERN_CELLS),
-            max_chunks: 1024 * 1024,
-            max_bounds_span: i64::MAX,
-        })
-        .map_err(|error| format!("RLE export exceeds extraction limits: {error:?}"))?;
-    crate::rle::encode(&grid, generation)
+pub(super) fn encode_session_rle(
+    session: &mut SimulationSession,
+    cancelled: &std::sync::atomic::AtomicBool,
+) -> Result<Vec<u8>, String> {
+    // Only the bounded encoded file crosses into the background save worker.
+    let mut bytes = Vec::new();
+    if save::with_cancellable_writer(&mut bytes, cancelled, |writer| session.write_rle(writer))? {
+        Ok(bytes)
+    } else {
+        Err("no state loaded".into())
+    }
 }
 
 pub fn prepare_config_source(config: &Config) -> Result<PreparedSource, String> {

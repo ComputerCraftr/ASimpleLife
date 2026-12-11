@@ -478,6 +478,7 @@ fn legacy_snapshot_open_and_native_binary_save() -> TestResult {
     std::fs::create_dir_all(&dir)?;
     let source = dir.join("old.hls");
     let output = dir.join("new.hldb");
+    let xrle = dir.join("new.rle");
     std::fs::write(
         &source,
         "# hashlife-snapshot v1\ngeneration 17\norigin -4 4\nroot N0@0\nnodes 1\nnode 1 L@0 L@0 L@0 L@0\n",
@@ -495,14 +496,16 @@ fn legacy_snapshot_open_and_native_binary_save() -> TestResult {
         let screen = p.screen.screen().contents();
         screen.contains("generation=17") && screen.contains(source.to_string_lossy().as_ref())
     })?;
-    process.master.write_all(b"\x13")?;
-    process.wait_for_text(b"Save>")?;
-    process.master.write_all(&[0x7f; 10])?;
-    process
-        .master
-        .write_all(output.to_str().ok_or("output path UTF-8")?.as_bytes())?;
-    process.master.write_all(b"\r")?;
-    process.wait_until("binary snapshot saved", |_| output.exists())?;
+    for destination in [&output, &xrle] {
+        process.master.write_all(b"\x13")?;
+        process.wait_for_text(b"Save>")?;
+        process.master.write_all(&[0x7f; 10])?;
+        process
+            .master
+            .write_all(destination.to_str().ok_or("output path UTF-8")?.as_bytes())?;
+        process.master.write_all(b"\r")?;
+        process.wait_until("snapshot saved", |_| destination.exists())?;
+    }
     process.master.write_all(b"q")?;
     process.finish(0)?;
     let bytes = std::fs::read(&output)?;
@@ -517,6 +520,9 @@ fn legacy_snapshot_open_and_native_binary_save() -> TestResult {
         session.population_count(),
         Some(a_simple_life::hashlife::PopulationCount::Exact(4))
     );
+    let pattern = a_simple_life::rle::parse_rle(&std::fs::read_to_string(xrle)?)?;
+    assert_eq!(pattern.generation, 17);
+    assert_eq!(pattern.cells, vec![(-4, 4), (-4, 5), (-3, 4), (-3, 5)]);
     std::fs::remove_dir_all(dir)?;
     Ok(())
 }
