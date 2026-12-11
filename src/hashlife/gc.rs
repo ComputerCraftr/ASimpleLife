@@ -47,6 +47,8 @@ struct MarkCursor {
     root: usize,
     next_node: usize,
     live: usize,
+    #[cfg(feature = "resumable-gc")]
+    highest_live: usize,
     work: PrimitiveWorkV1,
     #[cfg(feature = "resumable-gc")]
     walk: root_walk::RootWalk,
@@ -499,6 +501,8 @@ impl HashLifeEngine {
             root: 0,
             next_node: self.node_count(),
             live: 0,
+            #[cfg(feature = "resumable-gc")]
+            highest_live: 0,
             work: PrimitiveWorkV1 {
                 word_store_64: self.node_columns.capacity().div_ceil(64) as u128,
                 ..PrimitiveWorkV1::default()
@@ -587,6 +591,17 @@ impl HashLifeEngine {
         result
     }
 
+    /// Count complete trailing segments with no marked nodes. This is only a
+    /// candidate until all weak indexes have been filtered under ownership.
+    #[cfg(feature = "resumable-gc")]
+    pub(super) fn poll_incremental_dead_tail(&mut self) -> Option<usize> {
+        self.poll_incremental_mark()?;
+        let pending = self.last_collection.pending_mark.as_ref()?;
+        let keep = pending.cursor.highest_live / super::arena::NODE_SEGMENT_LEN + 1;
+        let used = self.node_count().div_ceil(super::arena::NODE_SEGMENT_LEN);
+        Some(used.saturating_sub(keep))
+    }
+
     fn mark_live_nodes_slice(&mut self, cursor: &mut MarkCursor, budget: usize) -> bool {
         #[cfg(feature = "resumable-gc")]
         if !cursor.walk.fallback {
@@ -626,15 +641,21 @@ impl HashLifeEngine {
             self.record_gc_engine_slice(limit, budget);
             return false;
         }
-        while cursor.next_node > 0 && budget >= 5 {
+        let node_units = if cfg!(feature = "resumable-gc") { 6 } else { 5 };
+        while cursor.next_node > 0 && budget >= node_units {
             cursor.next_node -= 1;
             let index = cursor.next_node;
-            budget -= 5;
+            budget -= node_units;
             if !self.node_columns.is_marked(index) {
                 cursor.work.logical_compare += 1;
                 continue;
             }
             cursor.live += 1;
+            #[cfg(feature = "resumable-gc")]
+            {
+                cursor.highest_live = cursor.highest_live.max(index);
+                cursor.work.logical_compare += 1;
+            }
             cursor.work.logical_compare += 1;
             cursor.work.logical_boolean += 1;
             cursor.work.word_load_64 += 1;

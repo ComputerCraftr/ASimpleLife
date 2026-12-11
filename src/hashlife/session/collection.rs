@@ -72,6 +72,14 @@ impl HashLifeSession {
         self.engine.poll_incremental_mark()
     }
 
+    /// Advance one mark slice and report trailing arena segments containing no
+    /// live nodes. The count is a candidate, not published reclamation, and is
+    /// does not itself authorize release and must be revalidated before use.
+    #[cfg(feature = "resumable-gc")]
+    pub fn poll_gc_dead_tail_segments(&mut self) -> Option<usize> {
+        self.engine.poll_incremental_dead_tail()
+    }
+
     /// Reclaim only at a committed boundary, before a transaction reserves new storage.
     pub(super) fn collect_before_allocation(&mut self) {
         let epoch = self.engine.arena_epoch;

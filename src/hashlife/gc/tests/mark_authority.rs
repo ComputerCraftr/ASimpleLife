@@ -1,6 +1,40 @@
 use super::*;
 
 #[test]
+fn dead_tail_candidate_tracks_completed_marks_and_root_changes() {
+    let mut engine = HashLifeEngine::default();
+    let segment_len = crate::hashlife::arena::NODE_SEGMENT_LEN;
+    engine
+        .node_columns
+        .try_reserve_nodes_with_receipt(segment_len + 1)
+        .0
+        .or_invariant("fixture reserves");
+    for _ in 0..=segment_len {
+        let id = NodeId::try_from(engine.node_count()).or_invariant("fixture id");
+        engine.node_columns.push(
+            0,
+            crate::hashlife::PopulationStat::exact(0),
+            [id; 4],
+            CanonicalNodeRef::DEAD,
+        );
+    }
+    let tail = NodeId::try_from(engine.node_count() - 1).or_invariant("tail id");
+    let empty_tail = loop {
+        if let Some(count) = engine.poll_incremental_dead_tail() {
+            break count;
+        }
+    };
+    assert_eq!(empty_tail, 1);
+    engine.record_retained_root(tail);
+    let retained_tail = loop {
+        if let Some(count) = engine.poll_incremental_dead_tail() {
+            break count;
+        }
+    };
+    assert_eq!(retained_tail, 0);
+}
+
+#[test]
 fn completed_mark_is_invalidated_by_unchanged_intern_hit() {
     let mut engine = HashLifeEngine::default();
     let children = [

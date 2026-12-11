@@ -63,6 +63,8 @@ impl HashLifeEngine {
         }
         self.node_columns.mark(node);
         cursor.live += 1;
+        cursor.highest_live = cursor.highest_live.max(node.index());
+        cursor.work.logical_compare += 1;
         cursor.work.logical_compare += 1;
         cursor.work.logical_boolean += 1;
         cursor.work.word_load_64 += 1;
@@ -95,8 +97,8 @@ impl HashLifeEngine {
         let empty_count = self.empty_by_level.len();
         let retained_end = empty_count + self.retained_roots.len();
         let root_count = retained_end + 2;
-        while budget >= 5 && !cursor.walk.fallback {
-            budget -= 5;
+        while budget >= 6 && !cursor.walk.fallback {
+            budget -= 6;
             cursor.work.logical_compare += 2;
             if cursor.walk.depth != 0 {
                 let index = cursor.walk.depth - 1;
@@ -156,7 +158,7 @@ mod tests {
         cursor.walk.depth = cursor.walk.stack.len();
         engine.root_walk_add(&mut cursor, root);
         assert!(cursor.walk.fallback);
-        while !engine.mark_live_nodes_slice(&mut cursor, 5) {}
+        while !engine.mark_live_nodes_slice(&mut cursor, 6) {}
         assert!(engine.node_columns.is_marked(root.index()));
         let expected = engine.mark_live_nodes();
         assert_eq!(cursor.live, expected);
