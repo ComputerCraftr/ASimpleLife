@@ -418,3 +418,108 @@ fn mandatory_shape_growth_releases_only_optional_canonical_storage() {
     assert!(wide_allocated_bytes(engine.allocated_bytes()) <= cap);
     assert!(engine.allocation_lifetime.reservation_bound_peak_bytes <= cap);
 }
+
+#[test]
+fn mandatory_joint_growth_reclaims_only_when_reclamation_makes_it_fit() {
+    for mode in 0..3 {
+        let mut engine = HashLifeEngine::default();
+        let root = engine.join(
+            engine.live_leaf,
+            engine.dead_leaf,
+            engine.live_leaf,
+            engine.dead_leaf,
+        );
+        let probe = engine.canonical_jump_probe((root, 1));
+        let mapping = probe.node;
+        engine
+            .canonical_caches
+            .node
+            .try_reserve(32)
+            .or_invariant("optional mapping");
+        engine.canonical_caches.node.insert(root, mapping);
+        let value = crate::hashlife::PackedSymmetryKey {
+            packed: mapping.packed,
+            symmetry: mapping.symmetry,
+        };
+        engine
+            .active_jump_results
+            .try_reserve(32)
+            .or_invariant("active table");
+        engine.active_jump_results.insert(probe.key, value);
+        let identity = engine.node_columns.identity_ref(root);
+        let transform = engine.transform_state.allocated_bytes();
+        let optional = engine.canonical_caches.releasable_mapping_bytes();
+        let additional = 128;
+        let shape = engine
+            .mandatory_shape_batch_reservation(additional)
+            .or_invariant("shape preflight")
+            .bytes;
+        let arena = engine.node_columns.growth_reservation_bytes_for(additional);
+        let intern = engine
+            .intern
+            .reservation_bytes(additional)
+            .or_invariant("intern preflight");
+        let candidate = shape + arena + intern;
+        let retained = wide_allocated_bytes(engine.allocated_bytes());
+        assert!(optional > 0 && candidate > optional + 1);
+        let transient = 128_u128;
+        let cap = match mode {
+            0 => retained + transient + candidate,
+            1 => retained + transient + candidate - 1,
+            _ => retained + transient + candidate - optional - 1,
+        };
+        engine.begin_allocation_transaction(cap);
+        assert!(engine.reserve_transient_bytes(transient));
+        engine.scheduler_active = true;
+        let accepted = engine.prepare_mandatory_node_batch_growth(additional);
+        engine.scheduler_active = false;
+        assert_eq!(accepted, mode != 2);
+        assert_eq!(engine.canonical_caches.node.get(&root).is_some(), mode != 1);
+        assert_eq!(engine.active_jump_results.get(&probe.key), Some(value));
+        assert_eq!(engine.transform_state.allocated_bytes(), transform);
+        assert_eq!(engine.node_columns.identity_ref(root), identity);
+        assert!(engine.node_cell_alive(root, 0, 0, 0, 0));
+        if mode == 2 {
+            assert!(matches!(
+                engine.take_allocation_failure(),
+                Some(EngineAllocationFailure::Allocation { .. })
+            ));
+        } else {
+            assert_eq!(engine.take_allocation_failure(), None);
+            assert!(engine.allocation_lifetime.reservation_bound_peak_bytes <= cap);
+        }
+    }
+}
+
+#[test]
+fn mandatory_shape_unrecoverable_reservation_leaves_optional_mappings_intact() {
+    let mut engine = HashLifeEngine::default();
+    let root = engine.join(
+        engine.live_leaf,
+        engine.dead_leaf,
+        engine.live_leaf,
+        engine.dead_leaf,
+    );
+    let mapping = engine.canonical_jump_probe((root, 1)).node;
+    engine
+        .canonical_caches
+        .node
+        .try_reserve(32)
+        .or_invariant("optional mapping");
+    engine.canonical_caches.node.insert(root, mapping);
+    let optional = engine.canonical_caches.releasable_mapping_bytes();
+    let required = engine
+        .mandatory_shape_batch_reservation(4096)
+        .or_invariant("shape preflight")
+        .bytes;
+    let retained = wide_allocated_bytes(engine.allocated_bytes());
+    assert!(optional > 0 && required > 0);
+    engine.begin_allocation_transaction(retained + required - optional - 1);
+    assert!(!engine.prepare_mandatory_shape_batch_growth(4096));
+    assert_eq!(engine.canonical_caches.node.get(&root), Some(mapping));
+    assert_eq!(engine.canonical_caches.releasable_mapping_bytes(), optional);
+    assert!(matches!(
+        engine.take_allocation_failure(),
+        Some(EngineAllocationFailure::Allocation { .. })
+    ));
+}

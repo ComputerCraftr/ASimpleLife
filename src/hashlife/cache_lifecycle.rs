@@ -99,6 +99,24 @@ impl ResultCaches {
 }
 
 impl CanonicalCaches {
+    /// Exactly the optional mapping storage released by `ReleaseStorage`
+    /// with `preserve_hot = false`; mandatory shape identity is excluded.
+    pub(super) fn releasable_mapping_bytes(&self) -> u128 {
+        [
+            self.node.allocated_bytes(),
+            self.packed.allocated_bytes(),
+            self.hot_packed.allocated_bytes(),
+            self.oriented.allocated_bytes(),
+            self.hot_oriented.allocated_bytes(),
+            self.direct_parent.allocated_bytes(),
+            self.hot_direct_parent.allocated_bytes(),
+            self.symmetry_refs.allocated_bytes(),
+        ]
+        .into_iter()
+        .map(|bytes| bytes as u128)
+        .sum()
+    }
+
     pub(super) fn allocated_bytes(&self) -> usize {
         let Self {
             shape_epoch: _,
@@ -191,11 +209,65 @@ impl TransformState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::RequiredExt;
     use crate::hashlife::{
         CanonicalNodeIdentity, CanonicalStructKey, HashLifeEngine, NodeId, PackedNodeKey,
     };
     use crate::probe_table::{ProbeMode, ProbeTable};
     use crate::symmetry::D4Symmetry as Symmetry;
+
+    #[test]
+    fn canonical_releasable_mapping_bytes_match_the_actual_release() {
+        let mut engine = HashLifeEngine::default();
+        engine
+            .canonical_caches
+            .node
+            .try_reserve(32)
+            .or_invariant("node map");
+        engine
+            .canonical_caches
+            .packed
+            .try_reserve(32)
+            .or_invariant("packed map");
+        engine
+            .canonical_caches
+            .hot_packed
+            .try_reserve(32)
+            .or_invariant("hot packed map");
+        engine
+            .canonical_caches
+            .oriented
+            .try_reserve(32)
+            .or_invariant("oriented map");
+        engine
+            .canonical_caches
+            .hot_oriented
+            .try_reserve(32)
+            .or_invariant("hot oriented map");
+        engine
+            .canonical_caches
+            .direct_parent
+            .try_reserve(32)
+            .or_invariant("parent map");
+        engine
+            .canonical_caches
+            .hot_direct_parent
+            .try_reserve(32)
+            .or_invariant("hot parent map");
+        engine
+            .canonical_caches
+            .symmetry_refs
+            .try_reserve(32)
+            .or_invariant("symmetry map");
+        let before = engine.canonical_caches.allocated_bytes() as u128;
+        let expected = engine.canonical_caches.releasable_mapping_bytes();
+        engine
+            .canonical_caches
+            .apply_lifecycle(CacheStorageLifecycle::ReleaseStorage, false);
+        let after = engine.canonical_caches.allocated_bytes() as u128;
+        assert!(expected > 0);
+        assert_eq!(before - after, expected);
+    }
 
     #[test]
     fn lifecycle_clears_while_retaining_capacity_and_releases_storage() {

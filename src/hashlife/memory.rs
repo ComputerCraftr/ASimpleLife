@@ -4,6 +4,7 @@ use super::{CanonicalNodeRef, HashLifeEngine, NodeId, PackedTransformId};
 use crate::probe_table::{ProbeKey, ProbeMode, ProbeTable};
 
 mod lifetime;
+mod mandatory;
 pub(crate) use lifetime::EngineAllocationLifetime;
 #[cfg(feature = "future-memory-audit")]
 pub(crate) use lifetime::EngineOwnedAttribution;
@@ -464,13 +465,8 @@ impl HashLifeEngine {
         if candidate == 0 {
             return true;
         }
-        let retained = wide_allocated_bytes(self.allocated_bytes());
-        if retained
-            .checked_add(self.allocation_transient_reserved)
-            .and_then(|used| used.checked_add(candidate))
-            .is_none_or(|projected| projected > self.allocation_hard_limit)
-        {
-            return self.reject_allocation(candidate);
+        if !self.ensure_mandatory_reservation(candidate) {
+            return false;
         }
         self.record_reservation_bound(candidate);
         let before = wide_allocated_bytes(self.allocated_bytes());
@@ -539,16 +535,8 @@ impl HashLifeEngine {
         if reservation.bytes == 0 {
             return true;
         }
-        if !self.mandatory_shape_reservation_fits(reservation.bytes) {
-            // The optional mappings can be rediscovered. Mandatory shapes,
-            // the live transform workspace and published results keep their IDs.
-            self.canonical_caches.apply_lifecycle(
-                super::cache_lifecycle::CacheStorageLifecycle::ReleaseStorage,
-                false,
-            );
-            if !self.mandatory_shape_reservation_fits(reservation.bytes) {
-                return self.reject_allocation(reservation.bytes);
-            }
+        if !self.ensure_mandatory_reservation(reservation.bytes) {
+            return false;
         }
         self.record_reservation_bound(reservation.bytes);
         let before = wide_allocated_bytes(self.allocated_bytes());
@@ -576,13 +564,6 @@ impl HashLifeEngine {
             return self.reject_allocation(reservation.bytes);
         }
         true
-    }
-
-    fn mandatory_shape_reservation_fits(&self, bytes: u128) -> bool {
-        wide_allocated_bytes(self.allocated_bytes())
-            .checked_add(self.allocation_transient_reserved)
-            .and_then(|used| used.checked_add(bytes))
-            .is_some_and(|projected| projected <= self.allocation_hard_limit)
     }
 
     fn mandatory_shape_batch_reservation(
