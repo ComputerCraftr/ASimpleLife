@@ -122,3 +122,90 @@ fn capture_limits_and_cancellation_preserve_authoritative_state() {
         "denied capture must remain retryable"
     );
 }
+#[test]
+fn public_session_advance_solves_poisoned_deep_occurrence() {
+    use crate::hashlife::future::runtime::ExecutionProfile;
+    use crate::hashlife::future::{DEEP_TARGET_SOLVED, POISON_DEEP_KEY};
+    use crate::hashlife::scheduler::packed_parent::tile_node;
+
+    const WORDS: [u64; 16] = [
+        0x0000_0038_0000_0000,
+        0x0000_1010_1000_0000,
+        0x0000_0038_0000_0000,
+        0x0000_1010_1000_0000,
+        0,
+        0xc000_0000_0000_0000,
+        0x0100_0000_0000_0000,
+        0,
+        0x0000_0038_0000_0000,
+        0x0000_1010_1000_0000,
+        0x0000_0038_0000_0000,
+        0x0000_1010_1000_0000,
+        0,
+        0,
+        0,
+        0,
+    ];
+    struct PoisonGuard;
+    impl Drop for PoisonGuard {
+        fn drop(&mut self) {
+            POISON_DEEP_KEY.with(|slot| slot.set(None));
+        }
+    }
+    let mut cells = Vec::new();
+    for y in 0..64 {
+        for x in 0..64 {
+            let xx = x % 32;
+            let yy = y % 32;
+            let word = WORDS[(yy / 8) * 4 + xx / 8];
+            if word & (1_u64 << ((yy % 8) * 8 + xx % 8)) != 0 {
+                cells.push((
+                    i64::try_from(x).or_invariant("x"),
+                    i64::try_from(y).or_invariant("y"),
+                ));
+            }
+        }
+    }
+    // Force a complete physical 64×64 extent while retaining the other copies.
+    cells.extend([(0, 0), (63, 63)]);
+    let source_grid = BitGrid::from_cells(&cells);
+    let mut expected = source_grid.clone();
+    for _ in 0..32 {
+        expected = crate::life::step_grid(&expected);
+    }
+    let mut session = HashLifeSession::new();
+    session.future_profile(ExecutionProfile::ComposedParentH2);
+    session.set_h2_empty_guard(false);
+    session.future_cutover_controls(false, false, false, false, false, false);
+    session.set_constraint_separator(true);
+    session
+        .try_load_grid(&source_grid)
+        .or_invariant("public source load");
+    let tiles = WORDS.map(|bits| tile_node(&mut session.engine, bits, 8));
+    let quadrants: [NodeId; 4] = std::array::from_fn(|i| {
+        let x = (i % 2) * 2;
+        let y = (i / 2) * 2;
+        session.engine.join(
+            tiles[y * 4 + x],
+            tiles[y * 4 + x + 1],
+            tiles[(y + 1) * 4 + x],
+            tiles[(y + 1) * 4 + x + 1],
+        )
+    });
+    let target = session
+        .engine
+        .join(quadrants[0], quadrants[1], quadrants[2], quadrants[3]);
+    let key = session.engine.canonical_jump_probe((target, 2)).key;
+    let guard = PoisonGuard;
+    DEEP_TARGET_SOLVED.with(|slot| slot.set(false));
+    POISON_DEEP_KEY.with(|slot| slot.set(Some(key)));
+    session
+        .advance_root(32)
+        .or_invariant("public exact 32-tick advance");
+    drop(guard);
+    assert!(
+        DEEP_TARGET_SOLVED.with(|slot| slot.get()),
+        "exact poisoned target must be solved"
+    );
+    assert_eq!(extract(&mut session), expected);
+}
