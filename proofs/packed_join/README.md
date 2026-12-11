@@ -34,6 +34,28 @@ theorem names, session statistics, and watchdog receipt are recorded under
 since this receipt was recorded. Run the command above for a fresh proof of the
 current checkout.
 
+The producer contract includes an independent transition model: a request
+installs an owner for an empty action or attaches a consumer without replacing
+the owner, and only that owner can publish an immutable result. The theory
+proves that an installed owner and a published value remain stable through any
+finite sequence of those transitions. Its generic action-transport theorem
+assumes an explicit exact result-equivariance contract for the admitted
+action relation. Connecting that contract to the Rust Interface8 classes
+is a separate proof obligation.
+
+A separate concrete theorem assumes an explicitly identified sole producer,
+its completed Rust-derived result, equal level and horizon, and an exact D4
+frame relating the two inputs. Under those premises it proves a unique consumer
+crop with the corresponding transformed bits. Refining the Rust scheduler to
+this model remains open. That includes certificate construction, publication
+order, and liveness under GC, cancellation, and allocation failure.
+
+The review acceptance run checked the three sessions, including the new
+arbitration and transport theorems, in 61.954 seconds on native Apple Silicon.
+It used one build job, four Isabelle threads, and the heap settings below.
+The source snapshots, proof log, and authenticated cleanup receipt are under
+`target/future-measurements/quotient-review/typed-proof-verified/`.
+
 The Rust driver defaults to the native Isabelle2026 installation on macOS.
 Set `ISABELLE` to select another executable. It creates fresh output and a
 fresh Isabelle user directory under `target/packed-join-proof/`. An explicit

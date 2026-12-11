@@ -14,5 +14,12 @@ thm rust_packed_parent_refines
     rust_separator_repeated_join_congruence
     rust_separator_supported_input_bounds
     imported_unsupported_horizon
+    producer_owner_invariant
+    published_result_invariant
+    producer_transition_preserves_owner
+    producer_transition_preserves_published_value
+    authoritative_owner_unique
+    certified_action_result_transport
+    authoritative_producer_sound_transport
 
 end
