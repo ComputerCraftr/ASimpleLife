@@ -156,6 +156,7 @@ impl ActiveFocus {
                     viewport,
                     now,
                     viewport.mode() == ViewportMode::Auto,
+                    true,
                     session,
                 );
             }
@@ -169,9 +170,10 @@ impl ActiveFocus {
         viewport: &mut ViewportController,
         now: Instant,
         pinned: bool,
+        force_camera: bool,
         session: &mut SimulationSession,
     ) -> Result<bool, ViewportError> {
-        if !self.follow(index, viewport, true, session)? {
+        if !self.follow(index, viewport, force_camera, session)? {
             return Ok(false);
         }
         self.selected = Some(self.tracks[index].id);
@@ -196,6 +198,9 @@ impl ActiveFocus {
         let mut candidate = viewport.clone();
         candidate.focus_group(track.focus_bounds(), force)?;
         if !force && candidate.origin() == viewport.origin() {
+            // A resize may consume a one-shot focus suppression even when
+            // the camera's public origin stays unchanged.
+            *viewport = candidate;
             return Ok(true);
         }
         let mut sample = candidate.sample_focus(session)?;
@@ -225,6 +230,7 @@ impl ActiveFocus {
     /// Whether the sample shows the verified selection (or needs none). This
     /// can reject an empty automatic view, but is not a validity check for a
     /// nonempty current crop: inspection does not require organism identity.
+    #[cfg(test)]
     pub fn accepts_sample(
         &self,
         mode: ViewportMode,

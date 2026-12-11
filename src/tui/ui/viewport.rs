@@ -15,6 +15,24 @@ fn next_request(state: &mut UiState, content: Rect) -> Option<ViewportRequest> {
     }
     let previous = state.viewport_request;
     if let Some(previous) = previous
+        && !state.recenter
+        && (previous.width != content.width || previous.height != content.height)
+        && let Some(origin) = state
+            .preview_origin
+            .or_else(|| state.frame.as_ref().map(|f| f.origin))
+    {
+        let resized =
+            ViewportController::new(usize::from(previous.width), usize::from(previous.height))
+                .and_then(|mut viewport| {
+                    viewport.set_origin(origin);
+                    viewport.resize(usize::from(content.width), usize::from(content.height))?;
+                    Ok(viewport.origin())
+                });
+        if let Ok(origin) = resized {
+            state.preview_origin = origin;
+        }
+    }
+    if let Some(previous) = previous
         && !state.auto_viewport
         && let Some(origin) = state.manual_origin
         && (previous.width != content.width || previous.height != content.height)
@@ -63,6 +81,9 @@ fn next_request(state: &mut UiState, content: Rect) -> Option<ViewportRequest> {
         auto: state.auto_viewport,
         recenter: state.recenter,
     };
+    if !state.auto_viewport && !state.recenter && state.frame.is_some() {
+        state.preview_origin = origin;
+    }
     state.viewport_request = Some(request);
     Some(request)
 }
@@ -89,6 +110,28 @@ mod tests {
         let restored =
             next_request(&mut state, Rect::new(0, 0, 20, 10)).or_invariant("restore request");
         assert_eq!(restored.origin, Some((100, 200)));
+    }
+
+    #[test]
+    fn pending_resize_previews_preserved_world_center_until_frame_arrives() {
+        let mut state = UiState::new(&Config::default());
+        state.recenter = false;
+        let first = next_request(&mut state, Rect::new(0, 0, 20, 10)).or_invariant("initial");
+        let mut frame = super::super::tests::snapshot(1, (100, 200));
+        frame.viewport_revision = first.revision;
+        accept_frame(&mut state, frame);
+        let request = next_request(&mut state, Rect::new(0, 0, 30, 15)).or_invariant("resize");
+        assert_eq!(state.preview_origin, Some((95, 195)));
+        let restored = next_request(&mut state, Rect::new(0, 0, 20, 10)).or_invariant("restore");
+        assert_eq!(state.preview_origin, Some((100, 200)));
+        let mut stale = super::super::tests::snapshot(1, (0, 0));
+        stale.viewport_revision = request.revision;
+        accept_frame(&mut state, stale);
+        assert_eq!(state.preview_origin, Some((100, 200)));
+        let mut current = super::super::tests::snapshot(1, (100, 200));
+        current.viewport_revision = restored.revision;
+        accept_frame(&mut state, current);
+        assert_eq!(state.preview_origin, None);
     }
 
     #[test]

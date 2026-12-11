@@ -43,6 +43,7 @@ wide = "1.7.1"
 ctrlc = { version = "3.5.4", features = ["termination"] }
 
 [target.'cfg(unix)'.dependencies]
+nix = { version = "0.32.0", features = ["fs"] }
 signal-hook = "0.4.6"
 
 [target.'cfg(unix)'.dev-dependencies]

@@ -1,5 +1,5 @@
-use std::fs::{self, File};
-use std::io::{BufRead, BufReader, Read};
+use std::fs::{self, OpenOptions};
+use std::io::{BufRead, BufReader, Cursor, Read};
 use std::path::Path;
 
 use crate::app::initial_grid;
@@ -10,10 +10,13 @@ use crate::cli::Config;
 use crate::engine::SimulationSession;
 use crate::generators::{pattern_by_name, random_soup};
 use crate::persistence::{
-    HASHLIFE_SNAPSHOT_MAGIC, LIFE_GRID_MAGIC, PersistenceFormat, deserialize_life_grid_from_reader,
+    PersistenceFormat, deserialize_life_grid_from_reader, read_format_header,
 };
 
 use super::protocol::PreparedSource;
+
+mod save;
+pub(super) use save::write_atomic;
 
 pub fn prepare_config_source(config: &Config) -> Result<PreparedSource, String> {
     let mut prepared = if let Some(path) = config.load.as_deref() {
@@ -53,13 +56,53 @@ pub fn prepare_named_source(name: &str, config: &Config) -> Result<PreparedSourc
 }
 
 pub fn prepare_file_source(path: &str) -> Result<PreparedSource, String> {
-    let format = detect_file_format(path)?;
-    let file = File::open(path).map_err(|error| format!("failed to open {path:?}: {error}"))?;
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use nix::fcntl::OFlag;
+        use std::os::unix::fs::OpenOptionsExt;
+
+        // Open a pipe without waiting for a writer, then check the opened file.
+        options.custom_flags(OFlag::O_NONBLOCK.bits());
+    }
+    #[cfg(windows)]
+    if let Some(std::path::Component::Prefix(prefix)) = Path::new(path).components().next() {
+        use std::path::Prefix;
+
+        let device = match prefix.kind() {
+            Prefix::DeviceNS(_) => true,
+            Prefix::UNC(_, share) | Prefix::VerbatimUNC(_, share) | Prefix::Verbatim(share) => {
+                share.as_encoded_bytes().eq_ignore_ascii_case(b"pipe")
+            }
+            _ => false,
+        };
+        if device {
+            return Err(format!("source {path:?} must be a regular file"));
+        }
+    }
+    let file = options
+        .open(path)
+        .map_err(|error| format!("failed to open {path:?}: {error}"))?;
+    if !file
+        .metadata()
+        .map_err(|error| format!("failed to inspect {path:?}: {error}"))?
+        .is_file()
+    {
+        return Err(format!("source {path:?} must be a regular file"));
+    }
+    prepare_file_reader(BufReader::new(file), path)
+}
+
+fn prepare_file_reader(mut reader: impl BufRead, path: &str) -> Result<PreparedSource, String> {
+    let (format, header) = read_format_header(&mut reader)
+        .map_err(|error| format!("failed to read {path:?}: {error}"))?;
+    let source = Cursor::new(header).chain(reader);
     match format {
         PersistenceFormat::HashLifeSnapshot => {
             let mut session = SimulationSession::new();
             session
-                .load_hashlife_snapshot_reader(BufReader::new(file))
+                .load_hashlife_snapshot_reader(source)
                 .map_err(|error| format!("failed to load HashLife snapshot: {error:?}"))?;
             Ok(PreparedSource {
                 session,
@@ -67,33 +110,10 @@ pub fn prepare_file_source(path: &str) -> Result<PreparedSource, String> {
             })
         }
         PersistenceFormat::LifeGrid => {
-            let grid = deserialize_life_grid_from_reader(BufReader::new(file))
-                .map_err(|error| error.to_string())?;
+            let grid =
+                deserialize_life_grid_from_reader(source).map_err(|error| error.to_string())?;
             prepare_grid(grid, path.to_string(), 0)
         }
-    }
-}
-
-fn detect_file_format(path: &str) -> Result<PersistenceFormat, String> {
-    const MAX_HEADER_BYTES: u64 = 256;
-    let file = File::open(path).map_err(|error| format!("failed to open {path:?}: {error}"))?;
-    let mut header = Vec::new();
-    BufReader::new(file)
-        .take(MAX_HEADER_BYTES + 1)
-        .read_until(b'\n', &mut header)
-        .map_err(|error| format!("failed to read {path:?}: {error}"))?;
-    if header.len() > usize::try_from(MAX_HEADER_BYTES).map_err(|_| "invalid header limit")? {
-        return Err(format!(
-            "persistence header exceeds {MAX_HEADER_BYTES} bytes"
-        ));
-    }
-    let header = std::str::from_utf8(&header)
-        .map_err(|_| "persistence header is not valid UTF-8".to_string())?
-        .trim_end_matches(['\r', '\n']);
-    match header {
-        LIFE_GRID_MAGIC => Ok(PersistenceFormat::LifeGrid),
-        HASHLIFE_SNAPSHOT_MAGIC => Ok(PersistenceFormat::HashLifeSnapshot),
-        _ => Err(format!("unrecognized persistence header: {header:?}")),
     }
 }
 
@@ -136,6 +156,27 @@ fn prepare_grid(
 mod tests {
     use super::*;
     use crate::RequiredExt;
+    use std::fs::File;
+
+    #[cfg(unix)]
+    #[test]
+    fn open_rejects_a_pipe_without_waiting_for_a_writer() {
+        use nix::sys::stat::Mode;
+        use nix::unistd::mkfifo;
+
+        let path = std::env::temp_dir().join(format!("asimplelife-pipe-{}", std::process::id()));
+        let _ = fs::remove_file(&path);
+        mkfifo(&path, Mode::S_IRUSR | Mode::S_IWUSR).or_invariant("test pipe");
+        let name = path.to_str().or_invariant("UTF-8 test path").to_string();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = sender.send(prepare_file_source(&name).err());
+        });
+        let result = receiver.recv_timeout(std::time::Duration::from_secs(2));
+        fs::remove_file(path).or_invariant("remove test pipe");
+        let error = result.or_invariant("open must not wait for a writer");
+        assert!(error.is_some_and(|error| error.contains("must be a regular file")));
+    }
 
     #[test]
     fn named_source_rejects_unknown_seed_without_touching_a_session() {
@@ -157,6 +198,28 @@ mod tests {
         };
         let prepared = prepare_config_source(&config).or_invariant("block should prepare");
         assert_eq!(prepared.session.hashlife_generation(), 1_000);
+    }
+
+    #[test]
+    fn open_reader_keeps_the_original_file_if_the_path_is_replaced() {
+        let directory = std::env::temp_dir().join(format!(
+            "asimplelife-source-identity-{}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&directory).or_invariant("fixture directory");
+        let path = directory.join("source");
+        let replacement = directory.join("replacement");
+        fs::write(&path, b"# life-grid v1\n0 0\n").or_invariant("original source");
+        fs::write(&replacement, b"not a persistence file\n").or_invariant("replacement source");
+        let opened = File::open(&path).or_invariant("open original source");
+        fs::rename(&replacement, &path).or_invariant("replace source path");
+        let prepared = prepare_file_reader(BufReader::new(opened), "source")
+            .or_invariant("open handle should retain original source");
+        assert_eq!(
+            prepared.session.hashlife_population_count(),
+            Some(crate::hashlife::PopulationCount::Exact(1))
+        );
+        fs::remove_dir_all(directory).or_invariant("cleanup");
     }
 
     #[test]

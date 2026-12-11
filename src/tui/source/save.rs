@@ -1,0 +1,164 @@
+use std::fs::{self, OpenOptions};
+use std::io::{BufWriter, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static NEXT_TEMPORARY: AtomicU64 = AtomicU64::new(0);
+
+struct Temporary {
+    directory: PathBuf,
+    snapshot: PathBuf,
+}
+
+impl Drop for Temporary {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.snapshot);
+        let _ = fs::remove_dir(&self.directory);
+    }
+}
+
+/// Commit a snapshot through a uniquely created file in the same directory.
+pub(in crate::tui) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    write_atomic_with_sequence(path, bytes, || {
+        NEXT_TEMPORARY.fetch_add(1, Ordering::Relaxed)
+    })
+}
+
+fn write_atomic_with_sequence(
+    path: &Path,
+    bytes: &[u8],
+    mut next_sequence: impl FnMut() -> u64,
+) -> Result<(), String> {
+    let file_name = path
+        .file_name()
+        .ok_or_else(|| "save path must name a file".to_string())?;
+    for _ in 0..128 {
+        let sequence = next_sequence();
+        let temporary_name = format!(".asimplelife-save-{}-{sequence}", std::process::id());
+        if file_name
+            .as_encoded_bytes()
+            .eq_ignore_ascii_case(temporary_name.as_bytes())
+        {
+            continue;
+        }
+        let directory = path.with_file_name(temporary_name);
+        let mut builder = fs::DirBuilder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        match builder.create(&directory) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(format!("failed to create snapshot directory: {error}")),
+        }
+        let temporary = Temporary {
+            snapshot: directory.join("snapshot"),
+            directory,
+        };
+        let file = match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary.snapshot)
+        {
+            Ok(file) => file,
+            Err(error) => return Err(format!("failed to create temporary snapshot: {error}")),
+        };
+        let mut writer = BufWriter::new(file);
+        writer
+            .write_all(bytes)
+            .and_then(|()| writer.flush())
+            .map_err(|error| format!("failed to write temporary snapshot: {error}"))?;
+        writer
+            .get_ref()
+            .sync_all()
+            .map_err(|error| format!("failed to sync temporary snapshot: {error}"))?;
+        drop(writer);
+        fs::rename(&temporary.snapshot, path)
+            .map_err(|error| format!("failed to commit snapshot: {error}"))?;
+        return Ok(());
+    }
+    Err("failed to create a unique temporary snapshot".to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::RequiredExt;
+
+    fn directory() -> PathBuf {
+        let sequence = NEXT_TEMPORARY.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!(
+            "asimplelife-save-test-{}-{sequence}",
+            std::process::id()
+        ));
+        fs::create_dir(&path).or_invariant("test directory");
+        path
+    }
+
+    #[test]
+    fn overlapping_saves_commit_one_complete_snapshot() {
+        let dir = directory();
+        let path = dir.join("snapshot");
+        let left = vec![b'a'; 8192];
+        let right = vec![b'b'; 8192];
+        std::thread::scope(|scope| {
+            scope.spawn(|| write_atomic(&path, &left).or_invariant("first save"));
+            scope.spawn(|| write_atomic(&path, &right).or_invariant("second save"));
+        });
+        let result = fs::read(&path).or_invariant("committed snapshot");
+        assert!(result == left || result == right);
+        assert_eq!(fs::read_dir(&dir).or_invariant("directory").count(), 1);
+        fs::remove_dir_all(dir).or_invariant("cleanup");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn existing_temporary_symlink_is_never_followed() {
+        use std::os::unix::fs::symlink;
+
+        let dir = directory();
+        let destination = dir.join("snapshot");
+        let target = dir.join("untouched");
+        fs::write(&target, b"original").or_invariant("target");
+        let collision = dir.join(format!(".asimplelife-save-{}-0", std::process::id()));
+        symlink(&target, &collision).or_invariant("collision symlink");
+        let mut sequence = 0;
+        write_atomic_with_sequence(&destination, b"snapshot", || {
+            let current = sequence;
+            sequence += 1;
+            current
+        })
+        .or_invariant("save after collision");
+        assert_eq!(fs::read(&target).or_invariant("target"), b"original");
+        assert_eq!(fs::read(&destination).or_invariant("snapshot"), b"snapshot");
+        assert!(
+            fs::symlink_metadata(collision)
+                .or_invariant("collision")
+                .file_type()
+                .is_symlink()
+        );
+        fs::remove_dir_all(dir).or_invariant("cleanup");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn save_works_at_the_common_filename_length_limit() {
+        let dir = directory();
+        let destination = dir.join("a".repeat(255));
+        write_atomic(&destination, b"snapshot").or_invariant("save long filename");
+        assert_eq!(fs::read(destination).or_invariant("snapshot"), b"snapshot");
+        fs::remove_dir_all(dir).or_invariant("cleanup");
+    }
+
+    #[test]
+    fn failed_commit_removes_temporary_file() {
+        let dir = directory();
+        let destination = dir.join("existing-directory");
+        fs::create_dir(&destination).or_invariant("destination directory");
+        assert!(write_atomic(&destination, b"snapshot").is_err());
+        assert_eq!(fs::read_dir(&dir).or_invariant("directory").count(), 1);
+        fs::remove_dir_all(dir).or_invariant("cleanup");
+    }
+}

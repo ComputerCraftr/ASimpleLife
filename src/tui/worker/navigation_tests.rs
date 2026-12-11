@@ -151,7 +151,7 @@ fn high_quantum_navigation_publishes_current_selected_cells() {
 }
 
 #[test]
-fn uncertain_displaced_selection_keeps_last_frame_but_manual_empty_views_are_allowed() {
+fn uncertain_displaced_selection_publishes_current_empty_crop_at_the_held_camera() {
     let glider = [(1, 0), (2, 1), (0, 2), (1, 2), (2, 2)];
     let mut cells = glider.to_vec();
     cells.extend(glider.iter().map(|&(x, y)| (x + 100, y)));
@@ -159,26 +159,16 @@ fn uncertain_displaced_selection_keeps_last_frame_but_manual_empty_views_are_all
     worker
         .submit(ControlCommand::AdvanceBy(1024))
         .or_invariant("ambiguous advance");
-    let deadline = Instant::now() + Duration::from_secs(3);
-    loop {
-        if let Ok(WorkerEvent::Error(error)) = worker.events.recv_timeout(Duration::from_millis(10))
-            && error.contains("retaining previous view")
-        {
-            break;
-        }
-        assert!(Instant::now() < deadline, "missing reacquisition notice");
-    }
-    if let Some(update) = worker.next_frame() {
-        assert_eq!(
-            update.generation, 0,
-            "unverified new frame replaced valid historical view"
-        );
-        assert!(!update.grid.is_empty());
-    }
+    let update = frame(&worker, |frame| frame.generation == 1024);
+    assert!(
+        update.grid.is_empty(),
+        "held camera should show its current crop"
+    );
+    assert!(update.status.contains("reacquiring"), "{}", update.status);
     let current = worker.next_status().or_invariant("authoritative progress");
     assert_eq!(
         current.generation, 1024,
-        "holding the view changed simulation progress"
+        "holding the camera changed simulation progress"
     );
     let mut manual = request(100);
     manual.auto = false;
@@ -305,6 +295,22 @@ fn ordered_navigation_keeps_every_press_and_does_not_advance_simulation() {
         result.origin.0 > 900,
         "previous did not wrap to other group"
     );
+    worker.shutdown().or_invariant("shutdown");
+}
+
+#[test]
+fn later_resize_keeps_earlier_ordered_navigation() {
+    let worker = worker();
+    let mut resized = request(2);
+    resized.width += 16;
+    worker.set_viewport(resized);
+    worker
+        .submit(ControlCommand::FocusNext(request(1)))
+        .or_invariant("Tab before resize");
+    let result = frame(&worker, |frame| {
+        frame.viewport_revision == 2 && frame.status.starts_with("active group selected")
+    });
+    assert!(result.origin.0 > 900, "resize lost the Tab selection");
     worker.shutdown().or_invariant("shutdown");
 }
 

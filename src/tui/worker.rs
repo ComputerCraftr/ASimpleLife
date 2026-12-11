@@ -1,6 +1,6 @@
+#[cfg(test)]
 use std::fs::{self, File};
-use std::io::{BufWriter, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
@@ -8,6 +8,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::analysis::{AnalysisCoordinator, AnalysisStatus};
+use super::source::write_atomic;
 
 #[cfg(test)]
 use crate::bitgrid::BitGrid;
@@ -21,7 +22,8 @@ use super::protocol::{
 };
 
 const WORKER_IDLE_WAIT: Duration = Duration::from_millis(2);
-const INTERRUPTIBLE_ADVANCE_CHUNK: u64 = 1 << 20;
+const INITIAL_ADVANCE_CHUNK: u64 = 1 << 20;
+const RESPONSIVE_ADVANCE_TIME: Duration = Duration::from_millis(16);
 
 mod client;
 mod presentation;
@@ -87,6 +89,8 @@ struct WorkerState {
     state_revision: u64,
     state_seq: u64,
     output: String,
+    exact_advance: Option<(u64, Advance)>,
+    save: Option<thread::JoinHandle<()>>,
 }
 
 impl WorkerState {
@@ -96,6 +100,10 @@ impl WorkerState {
             state_revision: self.state_revision,
             generation: self.simulation.hashlife_generation(),
         }
+    }
+
+    fn save_active(&self) -> bool {
+        self.save.as_ref().is_some_and(|save| !save.is_finished())
     }
 }
 
@@ -216,9 +224,13 @@ fn run_worker(
         state_revision: 1,
         state_seq: 0,
         output: String::new(),
+        exact_advance: None,
+        save: None,
     };
     let mut dirty = true;
     let mut last_tick = Instant::now();
+    let mut continuous_advance: Option<Advance> = None;
+    let mut waiting_save = None;
 
     loop {
         if stop_requested.load(Ordering::Relaxed) {
@@ -235,59 +247,108 @@ fn run_worker(
         if let Some(next) = tuning.take() {
             state.quantum = next.quantum.clamp(1, MAX_CONTINUOUS_QUANTUM);
             state.interval = Duration::from_millis(next.interval_ms.max(1));
+            continuous_advance = None;
             dirty = true;
         }
+        let mut handled_input = false;
         if let Some(next) = viewport.take() {
             if !apply_viewport(&mut state, next) {
                 let _ = events.send(WorkerEvent::Error(state.status.clone()));
             }
             dirty = true;
+            handled_input = true;
         }
 
-        match commands.try_recv() {
-            Ok(envelope) => {
-                let analysis_only = matches!(
-                    envelope.command,
-                    ControlCommand::Classify { .. }
-                        | ControlCommand::CancelClassification
-                        | ControlCommand::ConfigureAnalysis { .. }
-                );
-                command_client.acknowledge(envelope.id);
-                let command = envelope.command;
-                if handle_command(
-                    command,
-                    &mut state,
-                    &events,
-                    &command_client.pause,
-                    &stop_requested,
-                ) {
-                    break;
+        // Ordered commands remain behind an exact advance until it completes
+        // or is paused. Latest viewport intent can render between its slices.
+        if state.exact_advance.is_none() && (waiting_save.is_none() || !state.save_active()) {
+            match waiting_save.take().map_or_else(|| commands.try_recv(), Ok) {
+                Ok(envelope)
+                    if matches!(envelope.command, ControlCommand::Save(_))
+                        && state.save_active() =>
+                {
+                    // Keep the save barrier in place without accumulating
+                    // serialized snapshots or blocking presentation on I/O.
+                    waiting_save = Some(envelope);
+                    handled_input = true;
                 }
-                let _ = events.send(WorkerEvent::Acknowledged {
-                    request_id: envelope.id,
-                });
-                dirty |= !analysis_only;
+                Ok(envelope) => {
+                    let analysis_only = matches!(
+                        envelope.command,
+                        ControlCommand::Classify { .. }
+                            | ControlCommand::CancelClassification
+                            | ControlCommand::ConfigureAnalysis { .. }
+                    );
+                    let request_id = envelope.id;
+                    command_client.acknowledge(request_id);
+                    if handle_command(envelope, &mut state, &events, &stop_requested) {
+                        break;
+                    }
+                    if state.exact_advance.is_none() {
+                        let _ = events.send(WorkerEvent::Acknowledged { request_id });
+                    }
+                    handled_input = true;
+                    dirty |= !analysis_only;
+                }
+                Err(TryRecvError::Disconnected) => break,
+                Err(TryRecvError::Empty) => {}
             }
-            Err(TryRecvError::Disconnected) => break,
-            Err(TryRecvError::Empty) => {}
         }
 
-        if state.running
-            && !pause_requested.load(Ordering::Relaxed)
-            && last_tick.elapsed() >= state.interval
-        {
-            let requested = state.quantum;
-            match advance_interruptibly(
+        if !state.running || before_source != state.source_revision {
+            continuous_advance = None;
+        }
+        if !handled_input && let Some((request_id, mut advance)) = state.exact_advance.take() {
+            match advance.step(
                 &mut state.simulation,
-                requested,
-                &pause_requested,
+                &command_client.pause,
                 &stop_requested,
             ) {
-                Ok(completed) => {
-                    state.status = if completed == requested {
+                Ok(false) => {
+                    state.status = format!(
+                        "advancing {}/{} generations",
+                        advance.completed, advance.requested
+                    );
+                    state.exact_advance = Some((request_id, advance));
+                }
+                Ok(true) => {
+                    state.status = format!(
+                        "advanced {} of {} requested generation(s)",
+                        advance.completed, advance.requested
+                    );
+                    let _ = events.send(WorkerEvent::CommandCompleted(state.status.clone()));
+                }
+                Err(error) => {
+                    state.status = format!("advance failed: {error}");
+                    let _ = events.send(WorkerEvent::Error(state.status.clone()));
+                }
+            }
+            if state.exact_advance.is_none() {
+                let _ = events.send(WorkerEvent::Acknowledged { request_id });
+            }
+            dirty = true;
+        } else if !handled_input
+            && state.running
+            && waiting_save.is_none()
+            && !pause_requested.load(Ordering::Relaxed)
+            && (continuous_advance.is_some() || last_tick.elapsed() >= state.interval)
+        {
+            let mut advance = continuous_advance
+                .take()
+                .unwrap_or_else(|| Advance::new(state.quantum));
+            match advance.step(&mut state.simulation, &pause_requested, &stop_requested) {
+                Ok(false) => {
+                    state.status = "running".to_string();
+                    continuous_advance = Some(advance);
+                }
+                Ok(true) => {
+                    state.status = if advance.completed == advance.requested {
                         "running".to_string()
                     } else {
-                        format!("interrupted after {completed} committed generations")
+                        format!(
+                            "interrupted after {} committed generations",
+                            advance.completed
+                        )
                     };
                     // Interrupting a pacing quantum is not itself a run-state
                     // command. Preserve the prior state until its ordered
@@ -299,8 +360,14 @@ fn run_worker(
                     let _ = events.send(WorkerEvent::Error(state.status.clone()));
                 }
             }
-            last_tick = Instant::now();
+            if continuous_advance.is_none() {
+                last_tick = Instant::now();
+            }
             dirty = true;
+        }
+
+        if stop_requested.load(Ordering::Relaxed) {
+            break;
         }
 
         if before_generation != state.simulation.hashlife_generation()
@@ -362,6 +429,10 @@ fn run_worker(
                                 let _ = events.send(WorkerEvent::Error(error));
                             }
                         }
+                    } else {
+                        // An automatic follow can consume resize suppression
+                        // without changing the sampled camera geometry.
+                        state.presentation.viewport = candidate;
                     }
                     dirty |= changed;
                 }
@@ -405,7 +476,9 @@ fn run_worker(
         }
         thread::sleep(WORKER_IDLE_WAIT);
     }
-    state.simulation.finish();
+    if let Some(save) = state.save {
+        let _ = save.join();
+    }
     let _ = events.send(WorkerEvent::Stopped);
 }
 
@@ -422,12 +495,17 @@ fn apply_viewport(state: &mut WorkerState, next: ViewportRequest) -> bool {
 }
 
 fn handle_command(
-    command: ControlCommand,
+    envelope: Envelope,
     state: &mut WorkerState,
     events: &Sender<WorkerEvent>,
-    pause_requested: &Arc<AtomicBool>,
     stop_requested: &Arc<AtomicBool>,
 ) -> bool {
+    let Envelope { id, command } = envelope;
+    let begin_advance = |state: &mut WorkerState, delta| {
+        state.running = false;
+        state.status = format!("advancing 0/{delta} generations");
+        state.exact_advance = Some((id, Advance::new(delta)));
+    };
     match command {
         ControlCommand::Pause => {
             state.running = false;
@@ -441,12 +519,8 @@ fn handle_command(
             state.running = true;
             state.status = "running".to_string();
         }
-        ControlCommand::StepOne => {
-            run_exact_delta(state, 1, events, pause_requested, stop_requested)
-        }
-        ControlCommand::AdvanceBy(delta) => {
-            run_exact_delta(state, delta, events, pause_requested, stop_requested)
-        }
+        ControlCommand::StepOne => begin_advance(state, 1),
+        ControlCommand::AdvanceBy(delta) => begin_advance(state, delta),
         ControlCommand::AdvanceTo(target) => {
             let current = state.simulation.hashlife_generation();
             if target < current {
@@ -454,21 +528,16 @@ fn handle_command(
                 state.status = message.clone();
                 let _ = events.send(WorkerEvent::Error(message));
             } else {
-                run_exact_delta(
-                    state,
-                    target - current,
-                    events,
-                    pause_requested,
-                    stop_requested,
-                );
+                begin_advance(state, target - current);
             }
         }
         ControlCommand::FocusNext(request) | ControlCommand::FocusPrevious(request) => {
             let previous = matches!(command, ControlCommand::FocusPrevious(_));
-            // Stale resize mailboxes cannot overwrite this ordered navigation.
-            // Accepted navigation still executes even if a later presentation
-            // request has already superseded its display acknowledgement.
-            let superseded = request.revision < state.presentation.request.revision;
+            // Apply ordered navigation in the latest dimensions. A newer pan,
+            // recenter, or mode change takes precedence over that camera move.
+            let latest = state.presentation.request;
+            let superseded = request.revision < latest.revision
+                && (latest.auto != request.auto || latest.recenter || latest.origin.is_some());
             if !apply_viewport(state, request) {
                 let _ = events.send(WorkerEvent::Error(state.status.clone()));
                 return false;
@@ -540,7 +609,6 @@ fn handle_command(
                 let _ = events.send(WorkerEvent::Error("source revisions exhausted".into()));
                 return true;
             }
-            state.simulation.finish();
             state.simulation = prepared.session;
             state.presentation.invalidate_samples();
             state.source = prepared.label;
@@ -606,73 +674,88 @@ fn handle_command(
     false
 }
 
-fn run_exact_delta(
-    state: &mut WorkerState,
-    delta: u64,
-    events: &Sender<WorkerEvent>,
-    pause: &Arc<AtomicBool>,
-    stop: &Arc<AtomicBool>,
-) {
-    state.running = false;
-    match advance_interruptibly(&mut state.simulation, delta, pause, stop) {
-        Ok(completed) => {
-            state.status = format!("advanced {completed} of {delta} requested generation(s)");
-            let _ = events.send(WorkerEvent::CommandCompleted(state.status.clone()));
-        }
-        Err(error) => {
-            state.status = format!("advance failed: {error:?}");
-            let _ = events.send(WorkerEvent::Error(state.status.clone()));
-        }
-    }
+struct Advance {
+    requested: u64,
+    completed: u64,
+    chunk: u64,
 }
 
-fn advance_interruptibly(
-    simulation: &mut SimulationSession,
-    requested: u64,
-    pause_requested: &Arc<AtomicBool>,
-    stop_requested: &Arc<AtomicBool>,
-) -> Result<u64, String> {
-    let mut completed = 0_u64;
-    while completed < requested {
-        if pause_requested.load(Ordering::Relaxed) || stop_requested.load(Ordering::Relaxed) {
-            break;
+impl Advance {
+    fn new(requested: u64) -> Self {
+        Self {
+            requested,
+            completed: 0,
+            chunk: INITIAL_ADVANCE_CHUNK,
         }
-        let remaining = requested - completed;
-        let chunk = remaining.min(INTERRUPTIBLE_ADVANCE_CHUNK);
-        match simulation
-            .advance_hashlife_root_controlled(chunk, Some((pause_requested, stop_requested)))
+    }
+
+    fn step(
+        &mut self,
+        simulation: &mut SimulationSession,
+        interrupt: &Arc<AtomicBool>,
+        stop: &Arc<AtomicBool>,
+    ) -> Result<bool, String> {
+        if self.completed == self.requested
+            || interrupt.load(Ordering::Relaxed)
+            || stop.load(Ordering::Relaxed)
         {
-            Ok(stats) => completed = completed.saturating_add(stats.completed_generations),
+            return Ok(true);
+        }
+        let delta = (self.requested - self.completed).min(self.chunk);
+        let started = Instant::now();
+        match simulation.advance_hashlife_root_controlled(delta, Some((interrupt, stop))) {
+            Ok(stats) => {
+                self.completed += stats.completed_generations;
+                // Give expensive patterns shorter slices. Cheap large jumps
+                // can grow instead of issuing millions of tiny requests.
+                if started.elapsed() < RESPONSIVE_ADVANCE_TIME / 2 {
+                    self.chunk = self.chunk.saturating_mul(2);
+                } else if started.elapsed() > RESPONSIVE_ADVANCE_TIME {
+                    self.chunk = self.chunk.div_ceil(2);
+                }
+                Ok(self.completed == self.requested)
+            }
             Err(error) => {
-                completed = completed.saturating_add(error.completed_generations());
+                self.completed += error.completed_generations();
                 if matches!(
                     error,
                     crate::hashlife::HashLifeAdvanceError::Cancelled { .. }
                 ) {
-                    return Ok(completed);
+                    return Ok(true);
                 }
-                return Err(format!("{error:?}; committed={completed}"));
+                Err(format!("{error:?}; committed={}", self.completed))
             }
         }
     }
-    Ok(completed)
 }
 
 fn save_committed_snapshot(state: &mut WorkerState, path: PathBuf, events: &Sender<WorkerEvent>) {
+    debug_assert!(!state.save_active());
+    if let Some(save) = state.save.take() {
+        let _ = save.join();
+    }
     let generation = state.simulation.hashlife_generation();
     let mut bytes = Vec::new();
     match state.simulation.write_hashlife_snapshot(&mut bytes) {
         Ok(true) => {
             state.status = format!("saving committed generation {generation}");
             let sender = events.clone();
-            thread::spawn(move || match write_atomic(&path, &bytes) {
-                Ok(()) => {
-                    let _ = sender.send(WorkerEvent::Saved { path, generation });
-                }
+            match thread::Builder::new()
+                .name("snapshot-save".to_string())
+                .spawn(move || match write_atomic(&path, &bytes) {
+                    Ok(()) => {
+                        let _ = sender.send(WorkerEvent::Saved { path, generation });
+                    }
+                    Err(error) => {
+                        let _ = sender.send(WorkerEvent::Error(format!("save failed: {error}")));
+                    }
+                }) {
+                Ok(save) => state.save = Some(save),
                 Err(error) => {
-                    let _ = sender.send(WorkerEvent::Error(format!("save failed: {error}")));
+                    state.status = format!("cannot start snapshot save: {error}");
+                    let _ = events.send(WorkerEvent::Error(state.status.clone()));
                 }
-            });
+            }
         }
         Ok(false) => {
             state.status = "save failed: no loaded state".to_string();
@@ -683,29 +766,6 @@ fn save_committed_snapshot(state: &mut WorkerState, path: PathBuf, events: &Send
             let _ = events.send(WorkerEvent::Error(state.status.clone()));
         }
     }
-}
-
-fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let file_name = path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .ok_or_else(|| "save path must name a file".to_string())?;
-    let temporary = path.with_file_name(format!(".{file_name}.tmp-{}", std::process::id()));
-    let file = File::create(&temporary)
-        .map_err(|error| format!("failed to create temporary snapshot: {error}"))?;
-    let mut writer = BufWriter::new(file);
-    writer
-        .write_all(bytes)
-        .and_then(|()| writer.flush())
-        .map_err(|error| format!("failed to write temporary snapshot: {error}"))?;
-    writer
-        .get_ref()
-        .sync_all()
-        .map_err(|error| format!("failed to sync temporary snapshot: {error}"))?;
-    fs::rename(&temporary, path).map_err(|error| {
-        let _ = fs::remove_file(&temporary);
-        format!("failed to commit snapshot: {error}")
-    })
 }
 
 fn render_snapshot(state: &mut WorkerState) -> Result<RenderSnapshot, String> {
@@ -721,18 +781,8 @@ fn render_snapshot(state: &mut WorkerState) -> Result<RenderSnapshot, String> {
     if observation != state.observation() {
         return Err("viewport observation changed before frame publication".into());
     }
-    // Tracking uncertainty restricts automatic camera movement, not inspection
-    // of the current universe. Growth, splits and merges must not freeze a
-    // successfully sampled nonempty view or its generation/population counters.
-    if sample.grid.is_empty()
-        && !state.presentation.focus.accepts_sample(
-            state.presentation.viewport.mode(),
-            generation,
-            &sample,
-        )
-    {
-        return Err("auto viewport reacquiring selected group; retaining previous view".into());
-    }
+    // Reacquiring a group can hold the camera position. The successfully
+    // sampled crop still belongs to this generation, even if it is empty.
     let (origin, grid) = (sample.origin, sample.grid);
     Ok(RenderSnapshot {
         worker_state_seq: state.state_seq,
@@ -760,130 +810,4 @@ fn render_snapshot(state: &mut WorkerState) -> Result<RenderSnapshot, String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::RequiredExt;
-    use crate::generators::pattern_by_name;
-    use crate::tui::protocol::PreparedSource;
-
-    fn prepared_block() -> PreparedSource {
-        let mut session = SimulationSession::new();
-        session
-            .try_load_hashlife_state(&pattern_by_name("block").unwrap_or_else(BitGrid::empty))
-            .or_invariant("test block should load into HashLife");
-        PreparedSource {
-            session,
-            label: "block".to_string(),
-        }
-    }
-
-    #[test]
-    fn ordered_relative_commands_are_cumulative() {
-        let handle = start_worker(prepared_block(), 1, 1_000);
-        let _ = handle.commands.send(ControlCommand::Pause);
-        let _ = handle.commands.send(ControlCommand::AdvanceBy(10));
-        let _ = handle.commands.send(ControlCommand::AdvanceBy(20));
-        let _ = handle.commands.send(ControlCommand::Shutdown);
-        let mut completed = 0;
-        while let Ok(event) = handle.events.recv_timeout(Duration::from_secs(2)) {
-            if matches!(event, WorkerEvent::CommandCompleted(_)) {
-                completed += 1;
-            }
-            if event == WorkerEvent::Stopped {
-                break;
-            }
-        }
-        assert_eq!(completed, 2, "both accepted relative commands must execute");
-        let frame = handle
-            .frames
-            .take()
-            .or_invariant("worker should publish its latest committed frame");
-        assert_eq!(
-            frame.generation, 30,
-            "relative advances must be cumulative at worker dequeue time"
-        );
-    }
-
-    #[test]
-    fn absolute_target_rejects_a_generation_already_passed() {
-        let handle = start_worker(prepared_block(), 1, 1_000);
-        let _ = handle.commands.send(ControlCommand::Pause);
-        let _ = handle.commands.send(ControlCommand::AdvanceBy(10));
-        let _ = handle.commands.send(ControlCommand::AdvanceTo(5));
-        let _ = handle.commands.send(ControlCommand::Shutdown);
-
-        let mut target_error = None;
-        while let Ok(event) = handle.events.recv_timeout(Duration::from_secs(2)) {
-            if let WorkerEvent::Error(message) = &event
-                && message.contains("already passed")
-            {
-                target_error = Some(message.clone());
-            }
-            if event == WorkerEvent::Stopped {
-                break;
-            }
-        }
-        assert_eq!(
-            target_error.as_deref(),
-            Some("target 5 already passed at generation 10")
-        );
-    }
-
-    #[test]
-    fn save_barrier_writes_one_committed_generation() {
-        let handle = start_worker(prepared_block(), 1, 1_000);
-        let path = std::env::temp_dir().join(format!(
-            "asimplelife-worker-save-{}-4.hls",
-            std::process::id()
-        ));
-        let _ = fs::remove_file(&path);
-        let _ = handle.commands.send(ControlCommand::Pause);
-        let _ = handle.commands.send(ControlCommand::AdvanceBy(4));
-        let _ = handle.commands.send(ControlCommand::Save(path.clone()));
-
-        let saved_generation = loop {
-            let event = handle
-                .events
-                .recv_timeout(Duration::from_secs(2))
-                .or_invariant("save worker should report completion");
-            if let WorkerEvent::Saved { generation, .. } = event {
-                break generation;
-            }
-        };
-        let mut restored = SimulationSession::new();
-        let file = File::open(&path).or_invariant("saved snapshot should exist");
-        restored
-            .load_hashlife_snapshot_reader(file)
-            .or_invariant("saved snapshot should load");
-        let _ = fs::remove_file(path);
-        assert_eq!(saved_generation, 4);
-        assert_eq!(restored.hashlife_generation(), 4);
-    }
-
-    #[test]
-    fn shutdown_reports_a_worker_panic() {
-        let (commands, _command_rx) = mpsc::channel();
-        let (_event_tx, events) = mpsc::channel();
-        let handle = WorkerHandle {
-            commands: Arc::new(CommandClient::new(
-                commands,
-                Arc::new(AtomicBool::new(false)),
-            )),
-            events,
-            tuning: Arc::new(LatestValue::default()),
-            viewport: Arc::new(LatestValue::default()),
-            frames: Arc::new(LatestValue::default()),
-            status: Arc::new(LatestValue::default()),
-            stop_requested: Arc::new(AtomicBool::new(false)),
-            thread: Some(thread::spawn(|| {
-                std::panic::resume_unwind(Box::new("worker test panic"));
-            })),
-        };
-
-        assert_eq!(
-            handle.shutdown(),
-            Err("simulation worker panicked: worker test panic".to_string()),
-            "worker unwind must be visible to the UI"
-        );
-    }
-}
+mod tests;

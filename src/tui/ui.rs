@@ -68,7 +68,7 @@ struct UiState {
     authoritative: Option<WorkerStatus>,
     analysis: Option<AnalysisUpdate>,
     analysis_configuration: u64,
-    pending_commands: Vec<u64>,
+    pending_exact_advances: Vec<u64>,
     auto_viewport: bool,
     manual_origin: Option<Cell>,
     recenter: bool,
@@ -79,6 +79,7 @@ struct UiState {
     source_revision: u64,
     notice: String,
     viewport_request: Option<ViewportRequest>,
+    preview_origin: Option<Cell>,
     status_scroll: u16,
     help: bool,
 }
@@ -94,7 +95,7 @@ impl UiState {
             authoritative: None,
             analysis: None,
             analysis_configuration: 1,
-            pending_commands: Vec::new(),
+            pending_exact_advances: Vec::new(),
             auto_viewport: true,
             manual_origin: None,
             recenter: true,
@@ -105,6 +106,7 @@ impl UiState {
             source_revision: 1,
             notice: "starting".to_string(),
             viewport_request: None,
+            preview_origin: None,
             status_scroll: 0,
             help: false,
         }
@@ -164,7 +166,7 @@ fn run_session(config: Config) -> Result<(), String> {
     if super::termination::requested() {
         return Ok(());
     }
-    let _restore = TerminalRestore::enter()?;
+    let restore = TerminalRestore::enter()?;
     let backend = CrosstermBackend::new(io::stdout());
     let mut terminal = Terminal::new(backend)
         .map_err(|error| format!("failed to initialize terminal renderer: {error}"))?;
@@ -173,6 +175,9 @@ fn run_session(config: Config) -> Result<(), String> {
         .map_err(|error| format!("failed to clear terminal: {error}"))?;
 
     let worker = start_worker(initial, config.step_generations, config.delay_ms);
+    // Move the guard after the worker binding so error unwinding restores the
+    // terminal before WorkerHandle's potentially blocking shutdown.
+    let restore = restore;
     super::termination::register_worker(worker.termination_token());
     let mut state = UiState::new(&config);
     if let Some(max_generations) = config.max_generations {
@@ -241,6 +246,8 @@ fn run_session(config: Config) -> Result<(), String> {
         }
     }
 
+    drop(terminal);
+    drop(restore);
     let shutdown = worker.shutdown();
     shutdown.and_then(|()| session_error.map_or(Ok(()), Err))
 }
@@ -253,7 +260,7 @@ fn drain_worker_events(
     loop {
         match events.try_recv() {
             Ok(WorkerEvent::Acknowledged { request_id }) => {
-                state.pending_commands.retain(|id| *id != request_id);
+                state.pending_exact_advances.retain(|id| *id != request_id);
             }
             Ok(WorkerEvent::Analysis(update)) => {
                 let valid_source = update.descriptor.is_none_or(|descriptor| {
@@ -286,6 +293,7 @@ fn drain_worker_events(
                 state.source_revision = revision;
                 state.analysis = None;
                 state.manual_origin = None;
+                state.preview_origin = None;
                 state.recenter = true;
             }
             Ok(WorkerEvent::Stopped) => stopped = true,
@@ -324,6 +332,7 @@ fn accept_frame(state: &mut UiState, frame: RenderSnapshot) {
             request.origin = Some(frame.origin);
         }
     }
+    state.preview_origin = None;
     state.frame = Some(frame);
 }
 
@@ -394,7 +403,12 @@ fn handle_key(key: KeyEvent, worker: &WorkerHandle, state: &mut UiState, config:
         }
         KeyCode::Char('q') | KeyCode::Esc => true,
         KeyCode::Char(' ') => {
-            send_control(worker, ControlCommand::ToggleRunning, state);
+            let command = if state.pending_exact_advances.is_empty() {
+                ControlCommand::ToggleRunning
+            } else {
+                ControlCommand::Pause
+            };
+            send_control(worker, command, state);
             false
         }
         KeyCode::Char('.') => {
@@ -486,6 +500,7 @@ fn handle_key(key: KeyEvent, worker: &WorkerHandle, state: &mut UiState, config:
         KeyCode::Home => {
             state.recenter = true;
             state.manual_origin = None;
+            state.preview_origin = None;
             false
         }
         KeyCode::Tab | KeyCode::BackTab => {
@@ -496,6 +511,7 @@ fn handle_key(key: KeyEvent, worker: &WorkerHandle, state: &mut UiState, config:
                 request.auto = state.auto_viewport;
                 state.viewport_request = Some(request);
                 state.manual_origin = None;
+                state.preview_origin = None;
                 state.recenter = false;
                 let previous =
                     key.code == KeyCode::BackTab || key.modifiers.contains(KeyModifiers::SHIFT);
@@ -576,11 +592,18 @@ fn pan_viewport(key: KeyEvent, state: &mut UiState) {
     state.auto_viewport = false;
 }
 
+fn prompt_value(prompt: &Prompt) -> &str {
+    match prompt.kind {
+        PromptKind::Save | PromptKind::Open => &prompt.value,
+        _ => prompt.value.trim(),
+    }
+}
+
 fn submit_prompt(worker: &WorkerHandle, state: &mut UiState, config: &Config) {
     let Some(prompt) = state.prompt.take() else {
         return;
     };
-    let value = prompt.value.trim().to_string();
+    let value = prompt_value(&prompt).to_string();
     match prompt.kind {
         PromptKind::Classification {
             source_revision,
@@ -666,28 +689,36 @@ fn poll_source_preparation(worker: &WorkerHandle, state: &mut UiState) {
 }
 
 fn send_control(worker: &WorkerHandle, command: ControlCommand, state: &mut UiState) {
+    let exact_advance = matches!(
+        command,
+        ControlCommand::StepOne | ControlCommand::AdvanceBy(_) | ControlCommand::AdvanceTo(_)
+    );
     match worker.submit(command) {
-        Ok(id) => state.pending_commands.push(id),
+        Ok(id) if exact_advance => state.pending_exact_advances.push(id),
+        Ok(_) => {}
         Err(error) => state.notice = error.to_string(),
     }
 }
 
-fn draw_universe(frame: &mut ratatui::Frame<'_>, area: Rect, snapshot: Option<&RenderSnapshot>) {
+fn draw_universe(
+    frame: &mut ratatui::Frame<'_>,
+    area: Rect,
+    snapshot: Option<&RenderSnapshot>,
+    preview_origin: Option<Cell>,
+) {
     let inner = Block::default().borders(Borders::ALL).title("Universe");
     let content = inner.inner(area);
     frame.render_widget(inner, area);
     let Some(snapshot) = snapshot else {
         return;
     };
+    let origin = preview_origin.unwrap_or(snapshot.origin);
     let mut lines = Vec::with_capacity(usize::from(content.height));
     for row in 0..content.height {
         let mut text = String::with_capacity(usize::from(content.width));
         for column in 0..content.width {
-            let x = snapshot.origin.0.saturating_add(Coord::from(column));
-            let y = snapshot
-                .origin
-                .1
-                .saturating_add(Coord::from(row).saturating_mul(2));
+            let x = origin.0.saturating_add(Coord::from(column));
+            let y = origin.1.saturating_add(Coord::from(row).saturating_mul(2));
             let lower_y = y.saturating_add(1);
             text.push(
                 match (snapshot.grid.get(x, y), snapshot.grid.get(x, lower_y)) {
@@ -726,6 +757,22 @@ mod tests {
             status: String::new(),
             output: String::new(),
         }
+    }
+
+    #[test]
+    fn file_prompt_preserves_spaces_while_numeric_prompt_trims() {
+        for kind in [PromptKind::Open, PromptKind::Save] {
+            let prompt = Prompt {
+                kind,
+                value: "  path name  ".into(),
+            };
+            assert_eq!(prompt_value(&prompt), "  path name  ");
+        }
+        let prompt = Prompt {
+            kind: PromptKind::Forward,
+            value: "  42  ".into(),
+        };
+        assert_eq!(prompt_value(&prompt), "42");
     }
 
     #[test]
@@ -847,7 +894,7 @@ mod tests {
         let mut terminal = Terminal::new(backend).expect("test terminal should initialize");
         let snapshot = snapshot(1, (Coord::MAX, Coord::MAX));
         terminal
-            .draw(|frame| draw_universe(frame, frame.area(), Some(&snapshot)))
+            .draw(|frame| draw_universe(frame, frame.area(), Some(&snapshot), None))
             .expect("coordinate bounds should not panic or fail rendering");
     }
 }

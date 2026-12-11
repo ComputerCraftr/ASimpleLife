@@ -104,7 +104,7 @@ pub(super) fn draw_ui(frame: &mut ratatui::Frame<'_>, state: &mut UiState) {
     // Keep the last accepted sample visible while a new camera request is
     // pending or fails. Its generation is labelled independently above.
     let snapshot = state.frame.as_ref();
-    draw_universe(frame, universe, snapshot);
+    draw_universe(frame, universe, snapshot, state.preview_origin);
     draw_footer(frame, footer, state);
 }
 
@@ -132,7 +132,16 @@ fn draw_scrollable(
 
 fn draw_footer(frame: &mut ratatui::Frame<'_>, area: Rect, state: &UiState) {
     if let Some(prompt) = &state.prompt {
-        let text = format!("{:?}> {}", prompt.kind, prompt.value);
+        let label = match prompt.kind {
+            PromptKind::Forward => "Forward",
+            PromptKind::Target => "Target",
+            PromptKind::Save => "Save",
+            PromptKind::Open => "Open",
+            PromptKind::Seed => "Seed",
+            PromptKind::Brainfuck => "Brainfuck",
+            PromptKind::Classification { .. } => "Classify",
+        };
+        let text = format!("{label}> {}", prompt.value);
         // Keep the input's tail visible, including wide Unicode and wrapped paths.
         draw_scrollable(frame, area, &text, "Enter / Esc", u16::MAX);
     } else {
@@ -206,6 +215,42 @@ mod tests {
                 "▄",
                 "sampled bottom/right edge hidden behind borders at {width}x{height}"
             );
+        }
+    }
+
+    #[test]
+    fn pending_resize_renders_old_grid_at_preview_world_origin() {
+        let mut terminal = Terminal::new(TestBackend::new(40, 18)).or_invariant("terminal");
+        let mut state = UiState::new(&Config::default());
+        let mut snapshot = super::super::tests::snapshot(1, (100, 200));
+        snapshot.grid = crate::bitgrid::BitGrid::from_cells(&[(100, 200)]);
+        state.frame = Some(snapshot);
+        state.preview_origin = Some((95, 198));
+        let content = universe_content(Rect::new(0, 0, 40, 18));
+        terminal
+            .draw(|frame| draw_ui(frame, &mut state))
+            .or_invariant("draw");
+        assert_eq!(
+            terminal.backend().buffer()[(content.x + 5, content.y + 1)].symbol(),
+            "▀"
+        );
+        assert_eq!(
+            terminal.backend().buffer()[(content.x, content.y)].symbol(),
+            " "
+        );
+    }
+
+    #[test]
+    fn minimum_layout_panels_do_not_overlap() {
+        for height in 12..=20 {
+            for width in 24..=80 {
+                let area = Rect::new(0, 0, width, height);
+                let [status, universe, footer] = panels(area);
+                assert_eq!(status.bottom(), universe.top());
+                assert_eq!(universe.bottom(), footer.top());
+                assert_eq!(footer.bottom(), area.bottom());
+                assert!(universe_content(area).height > 0);
+            }
         }
     }
 

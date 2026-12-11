@@ -48,6 +48,14 @@ impl CommandClient {
                 | ControlCommand::StepOne
                 | ControlCommand::AdvanceBy(_)
                 | ControlCommand::AdvanceTo(_)
+                | ControlCommand::FocusNext(_)
+                | ControlCommand::FocusPrevious(_)
+                | ControlCommand::ResetAutoFocus
+                | ControlCommand::Save(_)
+                | ControlCommand::ReplaceSource(_)
+                | ControlCommand::Classify { .. }
+                | ControlCommand::CancelClassification
+                | ControlCommand::ConfigureAnalysis { .. }
                 | ControlCommand::Shutdown
         );
         let old = state.interruption;

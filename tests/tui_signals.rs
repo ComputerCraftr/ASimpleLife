@@ -308,6 +308,22 @@ fn active_group_keys_and_help_render_in_a_real_terminal() -> TestResult {
 }
 
 #[test]
+fn space_cancels_a_pending_exact_advance_and_stays_paused() -> TestResult {
+    let mut process = TerminalProcess::start_with_size(true, 36, 180)?;
+    process.master.write_all(b"f")?;
+    process.wait_for_text(b"Forward> ")?;
+    process.master.write_all(b"9223372036854775808\r ")?;
+    process.wait_until("interrupted exact advance and paused state", |process| {
+        let contents = process.screen.screen().contents();
+        contents.contains("requested generation(s)")
+            && contents.contains("paused")
+            && !contents.contains("advanced 9223372036854775808 of")
+    })?;
+    process.master.write_all(b"q")?;
+    process.finish(0)
+}
+
+#[test]
 fn classification_scope_dialog_and_result_leave_paused_simulation_unchanged() -> TestResult {
     let mut process = TerminalProcess::start_with_size(true, 36, 180)?;
     process.master.write_all(b" ")?;

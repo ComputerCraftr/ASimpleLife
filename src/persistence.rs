@@ -7,6 +7,7 @@ use std::io::{BufRead, BufReader, Cursor, Read, Write};
 pub const LIFE_GRID_MAGIC: &str = "# life-grid v1";
 pub const HASHLIFE_SNAPSHOT_MAGIC: &str = "# hashlife-snapshot v1";
 const MAX_PERSISTENCE_HEADER_BYTES: usize = 256;
+const MAX_LIFE_GRID_RECORD_BYTES: usize = 4096;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PersistenceFormat {
@@ -83,44 +84,68 @@ pub fn deserialize_life_grid(s: &str) -> Result<BitGrid, PersistenceError> {
 }
 
 pub fn deserialize_life_grid_from_reader(reader: impl Read) -> Result<BitGrid, PersistenceError> {
-    let mut lines = BufReader::new(reader).lines();
-    match lines.next().transpose()? {
-        Some(line) if line == LIFE_GRID_MAGIC => {}
-        Some(other) => {
-            return Err(PersistenceError::new(format!(
-                "unrecognized life grid header: {other:?}"
-            )));
-        }
-        None => return Err(PersistenceError::new("empty life grid file")),
+    let mut reader = BufReader::new(reader);
+    let mut bytes = Vec::new();
+    if !read_life_grid_line(&mut reader, &mut bytes)? {
+        return Err(PersistenceError::new("empty life grid file"));
+    }
+    let header = std::str::from_utf8(&bytes).map_err(|error| {
+        PersistenceError::from(std::io::Error::new(std::io::ErrorKind::InvalidData, error))
+    })?;
+    if header != LIFE_GRID_MAGIC {
+        return Err(PersistenceError::new(format!(
+            "unrecognized life grid header: {header:?}"
+        )));
     }
     let mut cells = Vec::new();
-    for (lineno, line) in lines.enumerate() {
-        let line = line?;
-        let line = line.trim();
+    let mut lineno = 1_usize;
+    while read_life_grid_line(&mut reader, &mut bytes)? {
+        lineno += 1;
+        let line = std::str::from_utf8(&bytes)
+            .map_err(|error| {
+                PersistenceError::from(std::io::Error::new(std::io::ErrorKind::InvalidData, error))
+            })?
+            .trim();
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
         let (x_str, y_str) = line.split_once(' ').ok_or_else(|| {
-            PersistenceError::new(format!(
-                "line {}: expected \"x y\", got {line:?}",
-                lineno + 2
-            ))
+            PersistenceError::new(format!("line {lineno}: expected \"x y\", got {line:?}"))
         })?;
         let x = x_str.parse::<i64>().map_err(|_| {
-            PersistenceError::new(format!(
-                "line {}: invalid x coordinate {x_str:?}",
-                lineno + 2
-            ))
+            PersistenceError::new(format!("line {lineno}: invalid x coordinate {x_str:?}"))
         })?;
         let y = y_str.parse::<i64>().map_err(|_| {
-            PersistenceError::new(format!(
-                "line {}: invalid y coordinate {y_str:?}",
-                lineno + 2
-            ))
+            PersistenceError::new(format!("line {lineno}: invalid y coordinate {y_str:?}"))
         })?;
         cells.push((x, y));
     }
     Ok(BitGrid::from_cells(&cells))
+}
+
+fn read_life_grid_line(
+    reader: &mut impl BufRead,
+    bytes: &mut Vec<u8>,
+) -> Result<bool, PersistenceError> {
+    bytes.clear();
+    let read_limit = u64::try_from(MAX_LIFE_GRID_RECORD_BYTES + 1)
+        .map_err(|error| PersistenceError::new(error.to_string()))?;
+    reader.take(read_limit).read_until(b'\n', bytes)?;
+    if bytes.len() > MAX_LIFE_GRID_RECORD_BYTES {
+        return Err(PersistenceError::new(format!(
+            "life grid record exceeds {MAX_LIFE_GRID_RECORD_BYTES} bytes"
+        )));
+    }
+    if bytes.is_empty() {
+        return Ok(false);
+    }
+    if bytes.last() == Some(&b'\n') {
+        bytes.pop();
+        if bytes.last() == Some(&b'\r') {
+            bytes.pop();
+        }
+    }
+    Ok(true)
 }
 
 pub fn serialize_grid(
@@ -154,8 +179,7 @@ pub fn deserialize_grid(s: &str) -> Result<BitGrid, PersistenceError> {
 
 pub fn deserialize_grid_from_reader(reader: impl Read) -> Result<BitGrid, PersistenceError> {
     let mut reader = BufReader::new(reader);
-    let header = read_format_header(&mut reader)?;
-    let format = detect_format_bytes(&header)?;
+    let (format, header) = read_format_header(&mut reader)?;
     let replay = Cursor::new(header).chain(reader);
     match format {
         PersistenceFormat::LifeGrid => deserialize_life_grid_from_reader(replay),
@@ -164,29 +188,19 @@ pub fn deserialize_grid_from_reader(reader: impl Read) -> Result<BitGrid, Persis
     }
 }
 
-fn read_format_header(reader: &mut impl BufRead) -> Result<Vec<u8>, PersistenceError> {
+pub(crate) fn read_format_header(
+    reader: &mut impl BufRead,
+) -> Result<(PersistenceFormat, Vec<u8>), PersistenceError> {
     let mut header = Vec::with_capacity(32);
-    loop {
-        let available = reader.fill_buf()?;
-        if available.is_empty() {
-            break;
-        }
-        let consumed = available
-            .iter()
-            .position(|byte| *byte == b'\n')
-            .map_or(available.len(), |index| index + 1);
-        if header.len().saturating_add(consumed) > MAX_PERSISTENCE_HEADER_BYTES {
-            return Err(PersistenceError::new(format!(
-                "persistence header exceeds {MAX_PERSISTENCE_HEADER_BYTES} bytes"
-            )));
-        }
-        header.extend_from_slice(&available[..consumed]);
-        reader.consume(consumed);
-        if header.last() == Some(&b'\n') {
-            break;
-        }
+    let read_limit = u64::try_from(MAX_PERSISTENCE_HEADER_BYTES + 1)
+        .map_err(|error| PersistenceError::new(error.to_string()))?;
+    reader.take(read_limit).read_until(b'\n', &mut header)?;
+    if header.len() > MAX_PERSISTENCE_HEADER_BYTES {
+        return Err(PersistenceError::new(format!(
+            "persistence header exceeds {MAX_PERSISTENCE_HEADER_BYTES} bytes"
+        )));
     }
-    Ok(header)
+    Ok((detect_format_bytes(&header)?, header))
 }
 
 fn detect_format_bytes(bytes: &[u8]) -> Result<PersistenceFormat, PersistenceError> {
@@ -227,6 +241,26 @@ mod tests {
         assert_eq!(
             deserialize_life_grid(&serialized).or_invariant("required value"),
             grid
+        );
+    }
+
+    #[test]
+    fn life_grid_bounds_each_record_and_accepts_crlf() {
+        let allowed = format!(
+            "{LIFE_GRID_MAGIC}\r\n#{}\n0 0\n",
+            "x".repeat(MAX_LIFE_GRID_RECORD_BYTES - 2)
+        );
+        let grid = deserialize_life_grid(&allowed).or_invariant("bounded record and CRLF");
+        assert_eq!(grid, BitGrid::from_cells(&[(0, 0)]));
+        let oversized = format!(
+            "{LIFE_GRID_MAGIC}\n#{}\n",
+            "x".repeat(MAX_LIFE_GRID_RECORD_BYTES)
+        );
+        let error = deserialize_life_grid(&oversized).error_or_invariant("oversized record");
+        assert!(
+            error
+                .to_string()
+                .contains("life grid record exceeds 4096 bytes")
         );
     }
 

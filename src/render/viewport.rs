@@ -103,6 +103,9 @@ impl ViewportController {
     }
 
     pub fn set_mode(&mut self, mode: ViewportMode) {
+        if self.mode != mode {
+            self.preserve_origin_once = false;
+        }
         self.mode = mode;
     }
 
@@ -113,10 +116,10 @@ impl ViewportController {
     }
 
     pub fn toggle_auto(&mut self) {
-        self.mode = match self.mode {
+        self.set_mode(match self.mode {
             ViewportMode::Auto => ViewportMode::Manual,
             ViewportMode::Manual => ViewportMode::Auto,
-        };
+        });
     }
 
     /// Follow a discovered group without changing auto/manual mode or chasing
@@ -127,6 +130,7 @@ impl ViewportController {
         force: bool,
     ) -> Result<(), ViewportError> {
         if self.preserve_origin_once && !force {
+            self.preserve_origin_once = false;
             return Ok(());
         }
         let (width, height) = checked_world_dimensions(self.width, self.height)?;
@@ -302,7 +306,6 @@ impl ViewportController {
         if self.origin.is_none() {
             self.recenter(source)?;
         }
-        self.preserve_origin_once = false;
         sample_at(
             source,
             self.origin.unwrap_or((0, 0)),
@@ -617,6 +620,27 @@ mod tests {
 
         assert_ne!(moved.origin, first);
         assert_eq!(moved.grid.population(), 5);
+    }
+
+    #[test]
+    fn resize_preserves_center_through_sample_and_one_focus_refresh() {
+        let mut source = GridSource::new(BitGrid::from_cells(&[(100, 200), (110, 210)]));
+        let mut viewport = ViewportController::new(20, 10).or_invariant("viewport");
+        viewport.set_origin((100, 200));
+        viewport.set_mode(ViewportMode::Auto);
+        viewport.resize(30, 15).or_invariant("resize");
+        let preserved = viewport.origin();
+        viewport
+            .sample_focus(&mut source)
+            .or_invariant("resize sample");
+        viewport
+            .focus_group((900, 900, 901, 901), false)
+            .or_invariant("suppressed follow");
+        assert_eq!(viewport.origin(), preserved);
+        viewport
+            .focus_group((900, 900, 901, 901), false)
+            .or_invariant("next follow");
+        assert_ne!(viewport.origin(), preserved);
     }
 
     #[test]
