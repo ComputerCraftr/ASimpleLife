@@ -58,12 +58,19 @@ fn separator_crop_import_tracks_source() -> Result<(), String> {
     assert_ne!(original, import::crop::translate(&wrong_nibble)?);
     let out_of_bounds = SOURCE.replace("children[quadrant + 1]", "children[quadrant + 4]");
     assert!(import::crop::translate(&out_of_bounds).is_err());
-    let wrong_loop = SOURCE.replacen(
-        "for y in 0..8 {\n        let quadrant",
-        "for y in 0..9 {\n        let quadrant",
-        1,
-    );
-    assert!(import::crop::translate(&wrong_loop).is_err());
+    let lf = SOURCE.replace("\r\n", "\n");
+    let crlf = lf.replace('\n', "\r\n");
+    const CROP_FUNCTION: &str = "fn separator_center_16(";
+    for source in [&lf, &crlf] {
+        assert_eq!(original, import::crop::translate(source)?);
+        let (before, crop) = source
+            .split_once(CROP_FUNCTION)
+            .ok_or("missing crop donor")?;
+        let wrong_loop = crop.replacen("for y in 0..8 {", "for y in 0..9 {", 1);
+        assert_ne!(crop, wrong_loop);
+        let mutant = format!("{before}{CROP_FUNCTION}{wrong_loop}");
+        assert!(import::crop::translate(&mutant).is_err());
+    }
     Ok(())
 }
 
