@@ -211,11 +211,12 @@ impl HashLifeEngine {
                 stabilizer |= 1 << fixed.fingerprint_code();
             }
         }
+        let level = key.level;
         let input = key.children.map(to_occurrence);
         let perm = winner.inverse().quadrant_perm();
         let mut store = EngineStore {
             engine: self,
-            level: 3,
+            level,
             reclaim: false,
             lookup_only: false,
         };
@@ -226,14 +227,17 @@ impl HashLifeEngine {
                 .or_invariant("valid tile child");
         }
         debug_assert_eq!(
-            store
-                .engine
-                .canonical_key_prefix(
-                    store
-                        .engine
-                        .canonical_parent_key(3, children.map(from_occurrence))
-                )
-                .words[0],
+            crate::hashlife::kernels::d4_tile::expand_shallow_morton(
+                store
+                    .engine
+                    .canonical_key_prefix(
+                        store
+                            .engine
+                            .canonical_parent_key(level, children.map(from_occurrence)),
+                    )
+                    .words[0],
+                level,
+            ),
             minimum.word,
             "packed minimum must match the selected physical child order"
         );

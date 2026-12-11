@@ -224,13 +224,15 @@ impl HashLifeEngine {
             return existing;
         }
         #[cfg(feature = "authoritative-d4")]
-        if structural.level == 3 {
-            // Four complete child prefixes already encode this 8×8 tile.
+        if (1..=3).contains(&structural.level) {
+            // Complete child prefixes encode the cells without opening the DAG.
+            use crate::hashlife::kernels::d4_tile::{TileMinimum, expand_shallow_morton};
             let source = self.canonical_key_prefix(structural);
-            debug_assert!(source.complete && source.bit_len == 64);
-            let mut minima = [crate::hashlife::kernels::d4_tile::TileMinimum::default(); 1];
+            debug_assert!(source.complete);
+            let word = expand_shallow_morton(source.words[0], structural.level);
+            let mut minima = [TileMinimum::default(); 1];
             crate::hashlife::kernels::KernelSet::selected()
-                .normalize_d4_tiles(&[source.words[0]], &mut minima);
+                .normalize_d4_tiles(&[word], &mut minima);
             return self.intern_d4_packed_minimum(structural, minima[0]);
         }
         #[cfg(feature = "authoritative-d4")]

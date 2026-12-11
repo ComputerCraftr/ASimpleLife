@@ -80,6 +80,29 @@ pub(in crate::hashlife) fn row_major_to_morton(bits: u64) -> u64 {
     result
 }
 
+/// Expand each shallow Morton digit into a uniform square in the 8×8 tile.
+/// Replication preserves unsigned order, orientations, and exact ties.
+#[cfg(feature = "authoritative-d4")]
+pub(in crate::hashlife) fn expand_shallow_morton(word: u64, level: u32) -> u64 {
+    debug_assert!((1..=3).contains(&level));
+    match level {
+        1 => {
+            let bits = word >> 60;
+            let lanes = (bits & 1) | ((bits & 2) << 15) | ((bits & 4) << 30) | ((bits & 8) << 45);
+            lanes * 0xffff
+        }
+        2 => {
+            let bits = word >> 48;
+            let bits = (bits | (bits << 24)) & 0x0000_00ff_0000_00ff;
+            let bits = (bits | (bits << 12)) & 0x000f_000f_000f_000f;
+            let bits = (bits | (bits << 6)) & 0x0303_0303_0303_0303;
+            let lanes = (bits | (bits << 3)) & 0x1111_1111_1111_1111;
+            lanes * 0xf
+        }
+        _ => word,
+    }
+}
+
 pub(super) fn scalar(word: u64) -> TileMinimum {
     let t = transpose(word);
     let a = mx(word);
@@ -239,6 +262,43 @@ mod tests {
         }
         TileMinimum { word: best, ties }
     }
+    #[cfg(feature = "authoritative-d4")]
+    #[test]
+    fn expanded_shallow_words_match_coordinate_oracle_exhaustively() {
+        for level in 1..=2_u32 {
+            let side = 1_usize << level;
+            let patterns = 1_u32 << (side * side);
+            let scale = 8 / side;
+            for bits in 0..patterns {
+                let mut source = 0_u64;
+                let mut expected = 0_u64;
+                for y in 0..side {
+                    for x in 0..side {
+                        if bits & (1 << (y * side + x)) != 0 {
+                            let mut morton = 0;
+                            for bit in (0..level).rev() {
+                                morton = (morton << 2) | (((y >> bit) & 1) << 1) | ((x >> bit) & 1);
+                            }
+                            source |= 1_u64 << (63 - morton);
+                            for dy in 0..scale {
+                                for dx in 0..scale {
+                                    expected |= 1_u64 << index(x * scale + dx, y * scale + dy);
+                                }
+                            }
+                        }
+                    }
+                }
+                let expanded = expand_shallow_morton(source, level);
+                assert_eq!(expanded, expected, "level={level} bits={bits:#x}");
+                assert_eq!(
+                    scalar(expanded),
+                    oracle(expected),
+                    "level={level} bits={bits:#x}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn packed_scalar_and_native_match_coordinate_oracle_and_leave_tail() {
         let mut input = Vec::new();
