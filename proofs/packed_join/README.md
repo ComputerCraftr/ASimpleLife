@@ -5,9 +5,9 @@ seven-mask scalar separator compute the centered 8×8 Life result after one or
 two steps from four 8×8 input tiles. The centered result is independent of
 cells outside the 16×16 input. They also check the packed one-step parent
 join, crop bounds, unsupported horizons, D4 transport and repeated joins.
-The seven-mask candidate remains an explicit experimental control; these
-source-linked theorems do not establish scheduler dispatch, SIMD, arena or GC
-behavior, or performance qualification.
+The seven-mask candidate remains an explicit experimental control. Scheduler
+dispatch, SIMD, arena and GC behavior, and performance qualification have
+separate verification requirements.
 
 `Packed_Join`, `Boundary_Context`, `Separator_Circuit`, and
 `Separator_Geometry` specify the B3/S23 rule, bit-plane arithmetic,
@@ -58,6 +58,13 @@ The fresh combined `feaf8c2` run checked the same 44 theorem references and
 nine Rust source pins. The build took 89.992 seconds under the watchdog.
 The largest sampled Poly/ML heap was 2,970,615,808 bytes. Its receipt is under
 `target/future-measurements/faq-ai-mixed-seam/integration-evidence/faq-feaf8c2-final/`.
+The fresh `babf9fb` acceptance build included the unconditional seven-mask
+chain. Isabelle2026 checked all three sessions and 49 named theorem
+references from nine pinned Rust files. The watchdog reported 159.731 seconds
+and confirmed authenticated cleanup. The largest sampled Poly/ML heap was
+2,205,155,328 bytes. The build settings and source digest checks are recorded
+in `target/future-measurements/final-separator-cutover/isabelle-acceptance.json`.
+
 The bounded first-hit request has a separate Rust correctness and timing
 record. [First-hit scope](../../docs/future-recurrence.md#experimental-bounded-first-hit-demand)
 

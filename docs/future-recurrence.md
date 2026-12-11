@@ -271,6 +271,26 @@ approvals. Removing descriptive labels did not change any workload or split
 membership. The runner verifies both content digests and keeps the holdout
 closed while required evidence is incomplete.
 
+## Warm-hit and seven-mask replay
+
+The ordered separator and packed parent join remain the production defaults.
+The warm-hit shortcut and seven-mask replacement each produced the same
+boards on the frozen v3 holdout. Both fell short of the required 10%
+reduction in elapsed time.
+
+Apple Silicon release binaries from `4d51f48` compared the three settings
+with the compiled production defaults. The 57 comparisons used one excluded
+warmup and seven alternating fresh-process pairs each. All 399 measured pairs
+matched their exact result digests. Warm-hit reduced the warm median by
+0.2%, seven-mask reduced the cold median by 0.3%, and enabling both reduced
+the cold median by 1.2%. All other timing families stayed within the 5% limit.
+The largest conservative owned-memory ratio was 1.018. The two pressure
+cases reached at least 28,641,532 and 31,919,036 bytes within their
+32,000,000-byte cap. Only a Rust documentation line changed between the
+measured runtime and the source-linked proof integration at `babf9fb`.
+Receipts are under `target/future-measurements/exact-joins-4d51f48/`.
+[Frozen v3 holdout](../benchmarks/hashlife_cutover_pressure_v3.json)
+
 ## Closed four-tick actions
 
 Blocks stay still and blinkers alternate between two shapes. For a 16×16
