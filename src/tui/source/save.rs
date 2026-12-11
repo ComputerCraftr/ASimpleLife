@@ -19,16 +19,69 @@ impl Drop for Temporary {
 
 /// Commit a snapshot through a uniquely created file in the same directory.
 pub(in crate::tui) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    write_atomic_with_sequence(path, bytes, || {
-        NEXT_TEMPORARY.fetch_add(1, Ordering::Relaxed)
+    write_atomic_stream(path, |writer| {
+        writer.write_all(bytes).map_err(|error| error.to_string())
     })
+}
+
+pub(in crate::tui) fn write_atomic_stream(
+    path: &Path,
+    write: impl FnOnce(&mut dyn Write) -> Result<(), String>,
+) -> Result<(), String> {
+    write_atomic_with_sequence(
+        path,
+        write,
+        || Ok(()),
+        || NEXT_TEMPORARY.fetch_add(1, Ordering::Relaxed),
+    )
+}
+
+pub(in crate::tui) fn write_atomic_cancellable(
+    path: &Path,
+    cancelled: &std::sync::atomic::AtomicBool,
+    write: impl FnOnce(&mut dyn Write) -> Result<(), String>,
+) -> Result<(), String> {
+    struct Checked<'a> {
+        inner: &'a mut dyn Write,
+        cancelled: &'a std::sync::atomic::AtomicBool,
+    }
+    impl Write for Checked<'_> {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            if self.cancelled.load(Ordering::Relaxed) {
+                return Err(std::io::Error::other("save cancelled"));
+            }
+            self.inner.write(bytes)
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            self.inner.flush()
+        }
+    }
+    write_atomic_with_sequence(
+        path,
+        |writer| {
+            write(&mut Checked {
+                inner: writer,
+                cancelled,
+            })
+        },
+        || {
+            if cancelled.load(Ordering::Relaxed) {
+                Err("save cancelled".into())
+            } else {
+                Ok(())
+            }
+        },
+        || NEXT_TEMPORARY.fetch_add(1, Ordering::Relaxed),
+    )
 }
 
 fn write_atomic_with_sequence(
     path: &Path,
-    bytes: &[u8],
+    write: impl FnOnce(&mut dyn Write) -> Result<(), String>,
+    check: impl Fn() -> Result<(), String>,
     mut next_sequence: impl FnMut() -> u64,
 ) -> Result<(), String> {
+    let mut write = Some(write);
     let file_name = path
         .file_name()
         .ok_or_else(|| "save path must name a file".to_string())?;
@@ -66,15 +119,16 @@ fn write_atomic_with_sequence(
             Err(error) => return Err(format!("failed to create temporary snapshot: {error}")),
         };
         let mut writer = BufWriter::new(file);
+        write.take().ok_or("snapshot writer already used")?(&mut writer)?;
         writer
-            .write_all(bytes)
-            .and_then(|()| writer.flush())
+            .flush()
             .map_err(|error| format!("failed to write temporary snapshot: {error}"))?;
         writer
             .get_ref()
             .sync_all()
             .map_err(|error| format!("failed to sync temporary snapshot: {error}"))?;
         drop(writer);
+        check()?;
         fs::rename(&temporary.snapshot, path)
             .map_err(|error| format!("failed to commit snapshot: {error}"))?;
         return Ok(());
@@ -95,6 +149,46 @@ mod tests {
         ));
         fs::create_dir(&path).or_invariant("test directory");
         path
+    }
+
+    #[test]
+    fn cancelled_stream_write_fails_without_retrying() {
+        let dir = directory();
+        let path = dir.join("saved.hldb");
+        fs::write(&path, b"previous").or_invariant("previous content");
+        let cancelled = std::sync::atomic::AtomicBool::new(true);
+        let result = write_atomic_cancellable(&path, &cancelled, |writer| {
+            writer
+                .write_all(b"candidate")
+                .map_err(|error| error.to_string())
+        });
+        assert!(result.is_err());
+        assert_eq!(
+            fs::read(&path).or_invariant("original survives"),
+            b"previous"
+        );
+        fs::remove_dir_all(dir).or_invariant("cleanup");
+    }
+
+    #[test]
+    fn cancelled_stream_does_not_replace_destination() {
+        let dir = directory();
+        let path = dir.join("saved.hldb");
+        fs::write(&path, b"previous").or_invariant("previous content");
+        let cancelled = std::sync::atomic::AtomicBool::new(false);
+        let result = write_atomic_cancellable(&path, &cancelled, |writer| {
+            writer
+                .write_all(b"candidate")
+                .map_err(|error| error.to_string())?;
+            cancelled.store(true, Ordering::Relaxed);
+            Ok(())
+        });
+        assert!(result.is_err());
+        assert_eq!(
+            fs::read(&path).or_invariant("original survives"),
+            b"previous"
+        );
+        fs::remove_dir_all(dir).or_invariant("cleanup");
     }
 
     #[test]
@@ -125,11 +219,20 @@ mod tests {
         let collision = dir.join(format!(".asimplelife-save-{}-0", std::process::id()));
         symlink(&target, &collision).or_invariant("collision symlink");
         let mut sequence = 0;
-        write_atomic_with_sequence(&destination, b"snapshot", || {
-            let current = sequence;
-            sequence += 1;
-            current
-        })
+        write_atomic_with_sequence(
+            &destination,
+            |writer| {
+                writer
+                    .write_all(b"snapshot")
+                    .map_err(|error| error.to_string())
+            },
+            || Ok(()),
+            || {
+                let current = sequence;
+                sequence += 1;
+                current
+            },
+        )
         .or_invariant("save after collision");
         assert_eq!(fs::read(&target).or_invariant("target"), b"original");
         assert_eq!(fs::read(&destination).or_invariant("snapshot"), b"snapshot");

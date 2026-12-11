@@ -333,6 +333,39 @@ impl SimulationSession {
         Ok(())
     }
 
+    pub fn load_hashlife_binary_reader(
+        &mut self,
+        reader: impl Read,
+    ) -> Result<(), HashLifeConversionError> {
+        self.hashlife_session.load_binary_snapshot_reader(reader)?;
+        self.recurrence_lineage = Lineage::fresh();
+        self.preferred_backend = Some(SimulationBackend::HashLife);
+        self.authority = SimulationAuthority::HashLife;
+        self.state_revision = self.state_revision.wrapping_add(1);
+        Ok(())
+    }
+
+    pub fn write_hashlife_binary(
+        &mut self,
+        writer: &mut dyn Write,
+    ) -> Result<bool, crate::hashlife::HashLifeSnapshotError> {
+        match &self.authority {
+            SimulationAuthority::HashLife => self.hashlife_session.write_binary_snapshot(writer),
+            SimulationAuthority::Cell { grid, generation } => {
+                let mut session = crate::hashlife::HashLifeSession::new();
+                session
+                    .try_load_grid_at_generation(grid, *generation)
+                    .map_err(|error| {
+                        crate::hashlife::HashLifeSnapshotError::new(format!(
+                            "binary cell conversion failed: {error:?}"
+                        ))
+                    })?;
+                session.write_binary_snapshot(writer)
+            }
+            SimulationAuthority::Unloaded => Ok(false),
+        }
+    }
+
     pub fn load_hashlife_snapshot_owned(
         &mut self,
         snapshot: &crate::hashlife::OwnedHashLifeSnapshot,

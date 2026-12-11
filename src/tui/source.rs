@@ -16,7 +16,7 @@ use crate::persistence::{
 use super::protocol::PreparedSource;
 
 mod save;
-pub(super) use save::write_atomic;
+pub(super) use save::{write_atomic, write_atomic_cancellable, write_atomic_stream};
 
 pub(super) fn encode_session_rle(session: &mut SimulationSession) -> Result<String, String> {
     let generation = session.hashlife_generation();
@@ -60,7 +60,7 @@ pub fn prepare_named_source(name: &str, config: &Config) -> Result<PreparedSourc
             .map_err(|_| "configured width exceeds the Life coordinate domain".to_string())?;
         let height = crate::bitgrid::Coord::try_from(config.height)
             .map_err(|_| "configured height exceeds the Life coordinate domain".to_string())?;
-        random_soup(width, height, 30, config.seed)
+        random_soup(width.saturating_mul(2) / 3, height, 37, config.seed)
     } else {
         pattern_by_name(name).ok_or_else(|| format!("unknown Life seed {name:?}"))?
     };
@@ -109,8 +109,19 @@ pub fn prepare_file_source(path: &str) -> Result<PreparedSource, String> {
 fn prepare_file_reader(mut reader: impl BufRead, path: &str) -> Result<PreparedSource, String> {
     let (format, header) = read_format_header(&mut reader)
         .map_err(|error| format!("failed to read {path:?}: {error}"))?;
+    if format == PersistenceFormat::HashLifeBinary {
+        let mut session = SimulationSession::new();
+        session
+            .load_hashlife_binary_reader(Cursor::new(header).chain(reader))
+            .map_err(|error| format!("failed to load binary snapshot: {error:?}"))?;
+        return Ok(PreparedSource {
+            session,
+            label: path.to_string(),
+        });
+    }
     let source = Cursor::new(header).chain(reader);
     match format {
+        PersistenceFormat::HashLifeBinary => Err("invalid binary dispatch".into()),
         PersistenceFormat::HashLifeSnapshot => {
             let mut session = SimulationSession::new();
             session
@@ -196,6 +207,28 @@ mod tests {
         fs::remove_file(path).or_invariant("remove test pipe");
         let error = result.or_invariant("open must not wait for a writer");
         assert!(error.is_some_and(|error| error.contains("must be a regular file")));
+    }
+
+    #[test]
+    fn random_named_seed_matches_startup() {
+        let config = Config {
+            pattern: "random".into(),
+            seed: 17,
+            width: 48,
+            height: 24,
+            ..Config::default()
+        };
+        let expected = initial_grid(&config);
+        let mut prepared = prepare_named_source("random", &config).or_invariant("random seed");
+        let actual = prepared
+            .session
+            .sample_hashlife_state_grid(crate::hashlife::GridExtractionPolicy::FullGridIfUnder {
+                max_population: 100_000,
+                max_chunks: 100_000,
+                max_bounds_span: 100_000,
+            })
+            .or_invariant("sample random seed");
+        assert_eq!(actual, expected);
     }
 
     #[test]
