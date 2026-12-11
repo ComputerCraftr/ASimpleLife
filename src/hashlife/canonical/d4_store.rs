@@ -172,7 +172,10 @@ impl HashLifeEngine {
             return None;
         }
         let mut cursor = ParentCursor::new(key.children.map(to_occurrence));
-        let mut budget = 256;
+        // Keep all eight comparisons available for a shallow physical key
+        // after charging each expansion pair. Deep speculative lookups
+        // retain their smaller admission bound.
+        let mut budget = if key.level <= 4 { 512 } else { 256 };
         let mut store = EngineStore {
             engine: self,
             level: key.level,
