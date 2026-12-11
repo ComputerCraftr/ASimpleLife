@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "baselineRevision": "0a40d13f227df4589ea516525ad916f18ab670ff",
+  "corpusSha256": "0f11c5fb3e7533544c9df600701488b3fe4f22a68442cab154a4732d94e9e906",
+  "modes": ["h2-guard"],
+  "defaultCandidateMode": null,
+  "excludedWarmups": 1,
+  "measuredPairs": 7,
+  "targetFamily": {"h2-guard": "h2-empty"},
+  "familyRatio": "median of the per-case median paired timing ratios",
+  "targetTimingLimit": 0.9,
+  "otherTimingLimit": 1.05,
+  "ownedPeakLimit": 1.05,
+  "pressurePredicate": "solver-owned-lower-bound-at-least-75-percent",
+  "ownedPeakBoundScope": "interface8-logical-rust-heap-plus-engine-inline",
+  "pinInstructions": "Before holdout, add the timing and memory binary, controller, and supervisor SHA-256 pins to a separate immutable registration file. Baseline and candidate use identical workload-only harness code; baseline retains the pinned engine revision. The target must exercise attempts, shape checks, and hits in every fresh process."
+}

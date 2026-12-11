@@ -53,6 +53,24 @@ class QualificationTests(unittest.TestCase):
     def evaluate(self):
         return gate.evaluate_holdout(self.report, self.registration, self.corpus, 'frozen')
 
+    def test_h2_guard_requires_target_activity_for_every_pair(self):
+        self.registration['modes'] = self.report['modes'] = ['h2-guard']
+        self.registration['targetFamily'] = {'h2-guard': 'h2-empty'}
+        self.corpus['holdout'][0]['family'] = 'h2-empty'
+        for case in self.report['cases']:
+            case['mode'] = 'h2-guard'
+            if case['name'] == 'c':
+                case['family'] = 'h2-empty'
+                for pair in case['pairs']:
+                    pair['candidate']['measurement'].update({
+                        'h2EmptyGuardAttempts': 5, 'h2EmptyGuardHits': 2,
+                        'h2EmptyGuardShapeChecks': 3, 'h2EmptyGuardWaveHits': 0,
+                        'h2TableBuilds': 0,
+                    })
+        self.assertTrue(self.evaluate()['qualified'])
+        self.report['cases'][0]['pairs'][0]['candidate']['measurement']['h2EmptyGuardHits'] = 0
+        self.assertFalse(self.evaluate()['qualified'])
+
     def test_valid_and_regression(self):
         self.assertTrue(self.evaluate()['qualified'])
         for pair in self.report['cases'][1]['pairs']:

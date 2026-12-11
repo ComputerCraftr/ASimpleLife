@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 CORPUS = ROOT / 'benchmarks/hashlife_cutover_v1.json'
 MODES = {
     'baseline': (False, False, False, False, False, False),
+    'h2-guard': (False, False, False, False, False, False),
     'warm': (True, False, False, False, False, False),
     'packed': (False, True, False, False, False, False),
     'separator': (False, False, True, False, False, False),
@@ -120,6 +121,7 @@ def evaluate_holdout(report, registration, corpus, corpus_sha256):
             records[key] = case
         targets = {mode: ('warm' if mode in ('warm', 'direct-canonical', 'exhaustive-orientations') else 'cold')
                    for mode in MODES if mode != 'baseline'}
+        targets['h2-guard'] = 'h2-empty'
         for mode in modes:
             if mode not in targets or registration['targetFamily'][mode] != targets[mode]:
                 raise ValueError('missing or changed preregistered target family')
@@ -151,6 +153,16 @@ def evaluate_holdout(report, registration, corpus, corpus_sha256):
                     lm, rm = left['measurement'], right['measurement']
                     if not lm['exactDigest'] or lm['exactDigest'] != rm['exactDigest']:
                         raise ValueError(f'digest mismatch: {name}')
+                    if mode == 'h2-guard' and family == 'h2-empty':
+                        for counter in ('h2EmptyGuardAttempts', 'h2EmptyGuardHits',
+                                        'h2EmptyGuardShapeChecks'):
+                            value = rm.get(counter)
+                            if type(value) is not int or value <= 0:
+                                problems.append(f'H2 guard activity missing: {name}: {counter}')
+                        for counter in ('h2EmptyGuardWaveHits', 'h2TableBuilds'):
+                            value = rm.get(counter)
+                            if type(value) is not int or value < 0:
+                                problems.append(f'H2 guard counter missing: {name}: {counter}')
                     if mode == default_mode and name in dispatch_checks:
                         dispatches = rm.get(dispatch_checks[name])
                         if type(dispatches) is not int or dispatches <= 0:
@@ -272,6 +284,8 @@ def run(supervisor, binary, case, mode, directory, ordinal, omit_controls=False)
                'warmPrefix': False}
     if not omit_controls:
         request['controls'] = dict(zip(KEYS, MODES[mode]))
+        if mode == 'h2-guard':
+            request['controls']['h2EmptyGuard'] = True
     workspace = directory / str(ordinal)
     workspace.mkdir()
     request_path = workspace / 'request.json'
@@ -318,7 +332,7 @@ def main():
     parser.add_argument('--registration', type=Path, help='preregistered holdout limits for separate qualification')
     parser.add_argument('--split', choices=['selection', 'holdout'], required=True)
     parser.add_argument('--modes', nargs='+', choices=[m for m in MODES if m != 'baseline'],
-                        default=[m for m in MODES if m != 'baseline'])
+                        default=[m for m in MODES if m not in ('baseline', 'h2-guard')])
     parser.add_argument('--default-mode', choices=[m for m in MODES if m != 'baseline'],
                         help='measure the indicated candidate using its compiled defaults')
     args = parser.parse_args()
