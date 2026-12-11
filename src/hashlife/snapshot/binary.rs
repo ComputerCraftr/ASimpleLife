@@ -123,10 +123,7 @@ impl HashLifeEngine {
         writer.write_all(&generation.to_le_bytes())?;
         writer.write_all(&origin_x.to_le_bytes())?;
         writer.write_all(&origin_y.to_le_bytes())?;
-        let capacity = 16;
-        let mut indices = self
-            .try_transient_probe_table(capacity)
-            .ok_or_else(|| HashLifeSnapshotError::allocation(capacity as u128))?;
+        let mut indices = SnapshotIndices::default();
         let mut unused = Vec::new();
         let root_ref =
             self.snapshot_child_ref_for_node(root, &mut indices, &mut unused, Some(&mut *writer))?;

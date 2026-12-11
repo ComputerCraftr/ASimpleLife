@@ -192,7 +192,11 @@ impl HashLifeEngine {
         Some(values)
     }
 
-    fn try_reserve_transient_vec<T>(&mut self, values: &mut Vec<T>, additional: usize) -> bool {
+    pub(super) fn try_reserve_transient_vec<T>(
+        &mut self,
+        values: &mut Vec<T>,
+        additional: usize,
+    ) -> bool {
         let Some(required) = values.len().checked_add(additional) else {
             return self.reject_allocation(u128::MAX);
         };

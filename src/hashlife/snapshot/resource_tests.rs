@@ -101,8 +101,7 @@ fn snapshot_walk_frontier_depends_on_depth_not_unrelated_arena_rows() {
         engine.node_count() > 800,
         "fixture needs unrelated arena rows"
     );
-    let mut indices =
-        ProbeTable::try_with_capacity(ProbeMode::Mutable, 8).or_invariant("small export index");
+    let mut indices = SnapshotIndices::default();
     let mut nodes = Vec::new();
     let retained = engine.allocated_bytes() as u128;
     engine.begin_allocation_transaction(retained + 16 * 1024);

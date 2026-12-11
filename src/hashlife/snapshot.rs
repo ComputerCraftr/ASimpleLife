@@ -12,11 +12,13 @@ const MAX_SNAPSHOT_LINE_BYTES: usize = 4_096;
 const SNAPSHOT_PARSE_SCRATCH_BYTES: u128 = 32 * 1_024;
 
 mod binary;
+mod index;
 mod macrocell;
 mod macrocell_export;
 #[cfg(test)]
 mod resource_tests;
 use binary::{write_binary_node, write_binary_uniform};
+use index::SnapshotIndices;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OwnedHashLifeSnapshot {
@@ -431,7 +433,7 @@ impl HashLifeEngine {
     fn snapshot_child_ref_for_node(
         &mut self,
         node: NodeId,
-        indices: &mut ProbeTable<NodeId, u32>,
+        indices: &mut SnapshotIndices,
         nodes: &mut Vec<SnapshotNode>,
         mut binary: Option<&mut dyn Write>,
     ) -> Result<SnapshotChildRef, HashLifeSnapshotError> {
@@ -466,7 +468,7 @@ impl HashLifeEngine {
                         } else {
                             SnapshotNodeRef::LiveLeaf
                         }
-                    } else if let Some(index) = indices.get(&node) {
+                    } else if let Some(index) = indices.get(node) {
                         SnapshotNodeRef::Node(index)
                     } else {
                         // Keep the visited node in its physical frame. Finding a
@@ -549,7 +551,7 @@ impl HashLifeEngine {
 
     fn snapshot_index(
         &mut self,
-        indices: &mut ProbeTable<NodeId, u32>,
+        indices: &mut SnapshotIndices,
         node: NodeId,
         emitted: &mut u32,
     ) -> Result<u32, HashLifeSnapshotError> {
@@ -557,7 +559,7 @@ impl HashLifeEngine {
         *emitted = emitted.checked_add(1).ok_or_else(|| {
             HashLifeSnapshotError::new("snapshot node table exceeded u32 capacity")
         })?;
-        if !self.try_insert_transient_table(indices, node, index) {
+        if !indices.insert(self, node, index) {
             return Err(HashLifeSnapshotError::allocation(u128::from(*emitted)));
         }
         Ok(index)
@@ -663,9 +665,7 @@ pub(super) fn write_legacy_snapshot_fixture(
     writer: &mut impl Write,
 ) -> Result<(), HashLifeSnapshotError> {
     let capacity = engine.node_count().max(2);
-    let Some(mut indices) = engine.try_transient_probe_table(capacity) else {
-        return Err(HashLifeSnapshotError::allocation(capacity as u128));
-    };
+    let mut indices = SnapshotIndices::default();
     let Some(mut nodes) = engine.try_transient_vec(capacity) else {
         return Err(HashLifeSnapshotError::allocation(capacity as u128));
     };
