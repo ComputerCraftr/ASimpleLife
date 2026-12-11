@@ -3,6 +3,7 @@
 pub mod center_full;
 pub mod counts_full;
 pub mod crop;
+pub mod d4_composition;
 pub mod h1;
 pub mod h2_guard;
 pub mod join;

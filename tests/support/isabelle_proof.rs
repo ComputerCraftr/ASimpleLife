@@ -21,13 +21,14 @@ enum ProofMode {
     Typed,
 }
 
-const DONORS: [(&str, &str); 4] = [
+const DONORS: [(&str, &str); 5] = [
     (
         "separator.rs",
         "src/hashlife/scheduler/packed_parent/separator.rs",
     ),
     ("scalar_h1.rs", "src/hashlife/kernels/future.rs"),
     ("h2_guard.rs", "src/hashlife/canonical/h2_guard.rs"),
+    ("symmetry.rs", "src/symmetry.rs"),
     (
         "packed_parent.rs",
         "src/hashlife/scheduler/packed_parent.rs",
@@ -193,15 +194,16 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         commands.push_str("\"\n");
         contents.push(source);
     }
-    let [separator, h1, h2, parent] = contents.as_slice() else {
+    let [separator, h1, h2, symmetry, parent] = contents.as_slice() else {
         return Err("missing Rust donor".into());
     };
     let mut generated = rust_import::render_theory(separator, h1, parent)?;
     let h2_definition = rust_import::h2_guard::translate(h2)?;
+    let d4_definition = rust_import::d4_composition::render_composition(symmetry)?;
     let insertion = generated
         .rfind("\nend\n")
         .ok_or("generated Rust theory has no end")?;
-    generated.insert_str(insertion, &format!("\n{h2_definition}"));
+    generated.insert_str(insertion, &format!("\n{h2_definition}\n{d4_definition}"));
     let (imports, body) = generated
         .split_once("\nbegin\n")
         .ok_or("generated Rust theory has no body")?;
