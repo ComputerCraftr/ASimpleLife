@@ -5,10 +5,12 @@ Life result after one or two steps from four 8×8 input tiles. The centered
 result is independent of cells outside the 16×16 input. They also check the
 packed one-step parent join. Scheduler behavior and the experimental
 seven-mask separator are outside these source-linked correctness theorems.
-The candidate's Rust-derived wiring has a checked incidence theorem for every
-one-hot source and receiver coordinate. Isabelle also checks one imported
-word update in its saturating counter. The remaining chain must lift the
-wiring to arbitrary source words and verify the joined step and centered crop.
+The typed import covers the candidate wiring, saturating fold, tile, joined
+step, tick loop and crop. Isabelle checks the one-hot wiring incidence,
+union preservation of the neighbor moves, the saturating update, the crop,
+and rejection of unsupported horizons. Whole-step equivalence for arbitrary
+words remains open. The composition theorem gives center equivalence once
+that joined-step result is established.
 [Candidate geometry](direct/Rust_Candidate_Geometry.thy) ·
 [Candidate counter update](direct/Rust_Candidate_Fold.thy)
 
@@ -52,11 +54,11 @@ checked results. See the [Rust test driver](../../tests/isabelle_watchdog.rs) an
 the [importer and its trusted boundary](TYPED_IMPORT_README.md).
 
 On December 11, 2026, a fresh Isabelle2026 build checked all three sessions on
-Apple Silicon at revision `1424917`. The one-job, four-thread build took
-55.827 seconds under the watchdog. The largest sampled Poly/ML heap was
-554 MiB. The eight Rust source hashes, 27 theorem references, per-session heap
+Apple Silicon at revision `efdf0e4`. The one-job, four-thread build took
+70.975 seconds under the watchdog. The largest sampled Poly/ML heap was
+1,755,316,224 bytes. The nine Rust source hashes, 38 theorem references, per-session heap
 samples, and authenticated cleanup report are recorded in
-`target/future-measurements/native-integrated-proof-60fe38e/isabelle-acceptance.json`.
+`target/future-measurements/integrated-efdf0e4/isabelle-acceptance.json`.
 The bounded first-hit request has a separate Rust correctness and timing
 record. [First-hit scope](../../docs/future-recurrence.md#experimental-bounded-first-hit-demand)
 
