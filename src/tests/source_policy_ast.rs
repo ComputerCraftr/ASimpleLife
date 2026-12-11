@@ -3,7 +3,7 @@ use crate::test_support::attributes_are_test_only;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use crate::test_support::c::CSource;
+use crate::test_support::c::{CFunction, CSource};
 use syn::parse::Parser as _;
 use syn::punctuated::Punctuated;
 use syn::visit::{self, Visit};
@@ -549,17 +549,29 @@ pub(super) fn c_source_functions(path: &Path, source: &str) -> Vec<SourceFunctio
     let syntax = CSource::try_parse(source).unwrap_or_else(|error| {
         crate::invariant_failure!("failed to parse C source {}: {error}", path.display())
     });
-    c_source_functions_parsed(path, source, &syntax)
+    c_source_functions_parsed(path, source, &syntax.functions())
 }
 
 pub(super) fn c_source_functions_parsed(
     path: &Path,
     source: &str,
-    syntax: &CSource<'_>,
+    functions: &[CFunction<'_>],
 ) -> Vec<SourceFunction> {
-    let mut functions = Vec::new();
-    collect_c_functions(syntax.root(), source.as_bytes(), path, &mut functions);
     functions
+        .iter()
+        .map(|function| {
+            let name = function
+                .name
+                .utf8_text(source.as_bytes())
+                .or_invariant("C identifiers should be UTF-8")
+                .to_string();
+            SourceFunction {
+                path: path.to_path_buf(),
+                directly_recursive: c_body_calls_name(function.body, source.as_bytes(), &name),
+                name,
+            }
+        })
+        .collect()
 }
 
 pub(super) fn c_source_structs(path: &Path, source: &str) -> Vec<SourceStruct> {
@@ -615,51 +627,6 @@ fn c_field_declarator_count(declaration: Node<'_>) -> usize {
     declarators.max(1)
 }
 
-fn collect_c_functions(node: Node<'_>, source: &[u8], path: &Path, out: &mut Vec<SourceFunction>) {
-    let mut pending = vec![node];
-    while let Some(node) = pending.pop() {
-        if node.kind() == "function_definition" {
-            let declarator = node
-                .child_by_field_name("declarator")
-                .or_invariant("C function definition should have a declarator");
-            let name_node = c_declarator_identifier(declarator)
-                .or_invariant("C function definition should have an identifier");
-            let name = name_node
-                .utf8_text(source)
-                .or_invariant("C identifiers should be UTF-8")
-                .to_string();
-            let body = node
-                .child_by_field_name("body")
-                .or_invariant("C function definition should have a body");
-            out.push(SourceFunction {
-                path: path.to_path_buf(),
-                directly_recursive: c_body_calls_name(body, source, &name),
-                name,
-            });
-            continue;
-        }
-
-        let mut cursor = node.walk();
-        pending.extend(node.children(&mut cursor));
-    }
-}
-
-fn c_declarator_identifier(node: Node<'_>) -> Option<Node<'_>> {
-    let mut pending = vec![node];
-    while let Some(node) = pending.pop() {
-        if node.kind() == "identifier" {
-            return Some(node);
-        }
-        if let Some(declarator) = node.child_by_field_name("declarator") {
-            pending.push(declarator);
-            continue;
-        }
-        let mut cursor = node.walk();
-        pending.extend(node.named_children(&mut cursor));
-    }
-    None
-}
-
 fn c_body_calls_name(node: Node<'_>, source: &[u8], name: &str) -> bool {
     let mut pending = vec![node];
     while let Some(node) = pending.pop() {
@@ -709,7 +676,7 @@ fn c_declaration_names(declaration: Node<'_>, source: &[u8], name: &str) -> bool
     while let Some(node) = pending.pop() {
         if matches!(node.kind(), "init_declarator" | "declaration")
             && let Some(declarator) = node.child_by_field_name("declarator")
-            && c_declarator_identifier(declarator)
+            && CSource::declarator_identifier(declarator)
                 .and_then(|identifier| identifier.utf8_text(source).ok())
                 .is_some_and(|identifier| identifier == name)
         {
@@ -726,7 +693,7 @@ fn c_parameters_name(declarator: Node<'_>, source: &[u8], name: &str) -> bool {
     while let Some(node) = pending.pop() {
         if node.kind() == "parameter_declaration" {
             if let Some(parameter) = node.child_by_field_name("declarator")
-                && c_declarator_identifier(parameter)
+                && CSource::declarator_identifier(parameter)
                     .and_then(|identifier| identifier.utf8_text(source).ok())
                     .is_some_and(|identifier| identifier == name)
             {

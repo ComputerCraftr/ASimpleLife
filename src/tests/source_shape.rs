@@ -129,12 +129,13 @@ impl SourceInventory {
         let parsed = CSource::try_parse(source).unwrap_or_else(|error| {
             crate::invariant_failure!("failed to parse {}: {error}", path.display())
         });
+        let functions = parsed.functions();
         self.functions
-            .extend(c_source_functions_parsed(path, source, &parsed));
+            .extend(c_source_functions_parsed(path, source, &functions));
         self.structs
             .extend(c_source_structs_parsed(path, source, &parsed));
         self.mixers
-            .extend(c_inline_hash_mixers_parsed(path, source, &parsed));
+            .extend(c_inline_hash_mixers_parsed(path, source, &functions));
     }
 }
 

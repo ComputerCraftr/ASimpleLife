@@ -8,6 +8,13 @@ pub(crate) struct CSource<'a> {
     tree: Tree,
 }
 
+/// One function definition discovered in a parsed C translation unit.
+#[derive(Clone, Copy)]
+pub(crate) struct CFunction<'tree> {
+    pub(crate) name: Node<'tree>,
+    pub(crate) body: Node<'tree>,
+}
+
 impl<'a> CSource<'a> {
     pub(crate) fn parse(source: &'a str) -> Self {
         Self::try_parse(source).or_invariant("valid C syntax without parser recovery")
@@ -26,6 +33,47 @@ impl<'a> CSource<'a> {
         } else {
             Err(errors.join("\n"))
         }
+    }
+
+    /// Follow the declarator chain before searching named children. This also
+    /// handles pointers and parenthesized function declarators.
+    pub(crate) fn declarator_identifier(node: Node<'_>) -> Option<Node<'_>> {
+        let mut pending = vec![node];
+        while let Some(node) = pending.pop() {
+            if node.kind() == "identifier" {
+                return Some(node);
+            }
+            if let Some(declarator) = node.child_by_field_name("declarator") {
+                pending.push(declarator);
+                continue;
+            }
+            let mut cursor = node.walk();
+            pending.extend(node.named_children(&mut cursor));
+        }
+        None
+    }
+
+    /// Discover function definitions once for all policies inspecting a file.
+    pub(crate) fn functions(&self) -> Vec<CFunction<'_>> {
+        let mut result = Vec::new();
+        let mut pending = vec![self.root()];
+        while let Some(node) = pending.pop() {
+            if node.kind() == "function_definition" {
+                let declarator = node
+                    .child_by_field_name("declarator")
+                    .or_invariant("C function definition should have a declarator");
+                let name = Self::declarator_identifier(declarator)
+                    .or_invariant("C function definition should have an identifier");
+                let body = node
+                    .child_by_field_name("body")
+                    .or_invariant("C function definition should have a body");
+                result.push(CFunction { name, body });
+                continue;
+            }
+            let mut cursor = node.walk();
+            pending.extend(node.named_children(&mut cursor));
+        }
+        result
     }
 
     fn nodes(&self) -> Vec<Node<'_>> {
@@ -379,4 +427,22 @@ fn c_configuration_edits_select_unconditional_definitions_not_template_defaults(
     let source =
         CSource::parse("#if WIDTH > 63\n#error invalid width\n#endif\n#error invalid program\n");
     assert_eq!(source.unconditional_errors(), ["invalid program"]);
+}
+
+#[test]
+fn c_functions_find_declarator_names_and_ignore_prototypes() {
+    let source = "int declared(int); int *nested(int (*callback)(int)) { return 0; } int plain(void) { return 0; }";
+    let parsed = CSource::parse(source);
+    let mut names: Vec<_> = parsed
+        .functions()
+        .iter()
+        .map(|function| {
+            function
+                .name
+                .utf8_text(source.as_bytes())
+                .or_invariant("name")
+        })
+        .collect();
+    names.sort_unstable();
+    assert_eq!(names, ["nested", "plain"]);
 }

@@ -53,13 +53,13 @@ impl<'a> RustIndex<'a> {
     pub(crate) fn new(file: &'a syn::File) -> Self {
         let mut collector = Collector {
             index: Self::default(),
-            test_only: false,
+            test_only: attributes_are_test_only(&file.attrs),
             callable_depth: 0,
             block_depth: 0,
             owner_impl: None,
             owner_trait: None,
             modules: Vec::new(),
-            enclosing_attrs: Vec::new(),
+            enclosing_attrs: vec![&file.attrs],
         };
         collector.visit_file(file);
         collector.index
@@ -75,6 +75,55 @@ struct Collector<'a> {
     owner_trait: Option<&'a syn::ItemTrait>,
     modules: Vec<&'a syn::Ident>,
     enclosing_attrs: Vec<&'a [syn::Attribute]>,
+}
+
+impl<'ast> Collector<'ast> {
+    fn visit_callable(
+        &mut self,
+        signature: &'ast syn::Signature,
+        attrs: &'ast [syn::Attribute],
+        block: Option<&'ast syn::Block>,
+        kind: CallableKind,
+        visit_children: impl FnOnce(&mut Self),
+    ) {
+        let previous = self.test_only;
+        self.test_only |= attributes_are_test_only(attrs)
+            || attrs.iter().any(|attr| attr.path().is_ident("test"));
+        if let Some(block) = block {
+            self.index.callables.push(Callable {
+                signature,
+                attrs,
+                block,
+                test_only: self.test_only,
+                kind,
+                owner_impl: self.owner_impl,
+                owner_trait: self.owner_trait,
+                modules: self.modules.clone(),
+                enclosing_attrs: self.enclosing_attrs.clone(),
+                nested_callable: self.callable_depth != 0,
+                module_scope: self.block_depth == 0,
+            });
+        }
+        let nested = kind != CallableKind::TraitMethod;
+        if nested {
+            self.callable_depth += 1;
+            self.enclosing_attrs.push(attrs);
+        }
+        visit_children(self);
+        if nested {
+            self.enclosing_attrs.pop();
+            self.callable_depth -= 1;
+        }
+        self.test_only = previous;
+    }
+
+    fn record_type(&mut self, name: &'ast syn::Ident, attrs: &'ast [syn::Attribute]) {
+        self.index.types.push(DeclaredType {
+            name,
+            test_only: self.test_only || attributes_are_test_only(attrs),
+            module_scope: self.block_depth == 0,
+        });
+    }
 }
 
 impl<'ast> Visit<'ast> for Collector<'ast> {
@@ -123,94 +172,42 @@ impl<'ast> Visit<'ast> for Collector<'ast> {
         self.test_only = previous;
     }
     fn visit_item_fn(&mut self, item: &'ast syn::ItemFn) {
-        let previous = self.test_only;
-        self.test_only |= attributes_are_test_only(&item.attrs);
-        self.index.callables.push(Callable {
-            signature: &item.sig,
-            attrs: &item.attrs,
-            block: &item.block,
-            test_only: self.test_only,
-            kind: CallableKind::Function,
-            owner_impl: self.owner_impl,
-            owner_trait: self.owner_trait,
-            modules: self.modules.clone(),
-            enclosing_attrs: self.enclosing_attrs.clone(),
-            nested_callable: self.callable_depth != 0,
-            module_scope: self.block_depth == 0,
-        });
-        self.callable_depth += 1;
-        self.enclosing_attrs.push(&item.attrs);
-        visit::visit_item_fn(self, item);
-        self.enclosing_attrs.pop();
-        self.callable_depth -= 1;
-        self.test_only = previous;
+        self.visit_callable(
+            &item.sig,
+            &item.attrs,
+            Some(&item.block),
+            CallableKind::Function,
+            |visitor| visit::visit_item_fn(visitor, item),
+        );
     }
     fn visit_impl_item_fn(&mut self, item: &'ast syn::ImplItemFn) {
-        let previous = self.test_only;
-        self.test_only |= attributes_are_test_only(&item.attrs);
-        self.index.callables.push(Callable {
-            signature: &item.sig,
-            attrs: &item.attrs,
-            block: &item.block,
-            test_only: self.test_only,
-            kind: CallableKind::Method,
-            owner_impl: self.owner_impl,
-            owner_trait: self.owner_trait,
-            modules: self.modules.clone(),
-            enclosing_attrs: self.enclosing_attrs.clone(),
-            nested_callable: self.callable_depth != 0,
-            module_scope: self.block_depth == 0,
-        });
-        self.callable_depth += 1;
-        self.enclosing_attrs.push(&item.attrs);
-        visit::visit_impl_item_fn(self, item);
-        self.enclosing_attrs.pop();
-        self.callable_depth -= 1;
-        self.test_only = previous;
+        self.visit_callable(
+            &item.sig,
+            &item.attrs,
+            Some(&item.block),
+            CallableKind::Method,
+            |visitor| visit::visit_impl_item_fn(visitor, item),
+        );
     }
     fn visit_trait_item_fn(&mut self, item: &'ast syn::TraitItemFn) {
-        let previous = self.test_only;
-        self.test_only |= attributes_are_test_only(&item.attrs);
-        if let Some(block) = &item.default {
-            self.index.callables.push(Callable {
-                signature: &item.sig,
-                attrs: &item.attrs,
-                block,
-                test_only: self.test_only,
-                kind: CallableKind::TraitMethod,
-                owner_impl: self.owner_impl,
-                owner_trait: self.owner_trait,
-                modules: self.modules.clone(),
-                enclosing_attrs: self.enclosing_attrs.clone(),
-                nested_callable: self.callable_depth != 0,
-                module_scope: self.block_depth == 0,
-            });
-        }
-        visit::visit_trait_item_fn(self, item);
-        self.test_only = previous;
+        self.visit_callable(
+            &item.sig,
+            &item.attrs,
+            item.default.as_ref(),
+            CallableKind::TraitMethod,
+            |visitor| visit::visit_trait_item_fn(visitor, item),
+        );
     }
     fn visit_item_enum(&mut self, item: &'ast syn::ItemEnum) {
-        self.index.types.push(DeclaredType {
-            name: &item.ident,
-            test_only: self.test_only || attributes_are_test_only(&item.attrs),
-            module_scope: self.block_depth == 0,
-        });
+        self.record_type(&item.ident, &item.attrs);
         visit::visit_item_enum(self, item);
     }
     fn visit_item_union(&mut self, item: &'ast syn::ItemUnion) {
-        self.index.types.push(DeclaredType {
-            name: &item.ident,
-            test_only: self.test_only || attributes_are_test_only(&item.attrs),
-            module_scope: self.block_depth == 0,
-        });
+        self.record_type(&item.ident, &item.attrs);
         visit::visit_item_union(self, item);
     }
     fn visit_item_struct(&mut self, item: &'ast syn::ItemStruct) {
-        self.index.types.push(DeclaredType {
-            name: &item.ident,
-            test_only: self.test_only || attributes_are_test_only(&item.attrs),
-            module_scope: self.block_depth == 0,
-        });
+        self.record_type(&item.ident, &item.attrs);
         self.index.structs.push(Structure {
             item,
             module_scope: self.block_depth == 0,
@@ -223,6 +220,21 @@ impl<'ast> Visit<'ast> for Collector<'ast> {
 mod tests {
     use super::*;
     use crate::RequiredExt;
+
+    #[test]
+    fn file_test_cfg_and_test_attribute_propagate_to_nested_items() {
+        let file = syn::parse_file("#![cfg(test)]\nfn nested() { struct Local; }")
+            .or_invariant("fixture syntax");
+        let index = RustIndex::new(&file);
+        assert!(index.callables[0].test_only);
+        assert!(index.types[0].test_only);
+        assert!(!index.callables[0].enclosing_attrs.is_empty());
+        let file = syn::parse_file("#[test] fn example() { fn helper() {} }")
+            .or_invariant("fixture syntax");
+        let index = RustIndex::new(&file);
+        assert!(index.callables.iter().all(|callable| callable.test_only));
+        assert!(index.callables[1].nested_callable);
+    }
 
     #[test]
     fn indexes_nested_declarations_with_inherited_test_configuration() {

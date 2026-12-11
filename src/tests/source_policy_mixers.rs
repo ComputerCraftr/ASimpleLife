@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use crate::test_support::c::CSource;
+use crate::test_support::c::{CFunction, CSource};
 use syn::visit::{self, Visit};
 use tree_sitter::Node;
 
@@ -87,40 +87,33 @@ pub(super) fn c_inline_hash_mixers(path: &Path, source: &str) -> Vec<InlineHashM
     let syntax = CSource::try_parse(source).unwrap_or_else(|error| {
         crate::invariant_failure!("failed to parse C source {}: {error}", path.display())
     });
-    c_inline_hash_mixers_parsed(path, source, &syntax)
+    c_inline_hash_mixers_parsed(path, source, &syntax.functions())
 }
 
 pub(super) fn c_inline_hash_mixers_parsed(
     path: &Path,
     source: &str,
-    syntax: &CSource<'_>,
+    functions: &[CFunction<'_>],
 ) -> Vec<InlineHashMixer> {
     let mut mixers = Vec::new();
-    let mut pending = vec![syntax.root()];
-    while let Some(node) = pending.pop() {
-        if node.kind() == "function_definition" {
-            inspect_c_function(node, source.as_bytes(), path, &mut mixers);
-            continue;
-        }
-        let mut cursor = node.walk();
-        pending.extend(node.named_children(&mut cursor));
+    for function in functions {
+        inspect_c_function(*function, source.as_bytes(), path, &mut mixers);
     }
     mixers
 }
 
 fn inspect_c_function(
-    function: Node<'_>,
+    function: CFunction<'_>,
     source: &[u8],
     path: &Path,
     mixers: &mut Vec<InlineHashMixer>,
 ) {
-    let declarator = function
-        .child_by_field_name("declarator")
-        .or_invariant("C function should have a declarator");
-    let name = first_c_identifier(declarator, source).or_invariant("C function should have a name");
-    let body = function
-        .child_by_field_name("body")
-        .or_invariant("C function should have a body");
+    let name = function
+        .name
+        .utf8_text(source)
+        .or_invariant("C function name")
+        .to_string();
+    let body = function.body;
     let mut has_inline_xor_shift = false;
     let mut has_multiply = false;
     let mut pending = vec![body];
@@ -160,20 +153,4 @@ fn c_expression_contains_shift(node: Node<'_>, source: &[u8]) -> bool {
 
 fn c_binary_operator<'a>(node: Node<'_>, source: &'a [u8]) -> Option<&'a str> {
     node.child_by_field_name("operator")?.utf8_text(source).ok()
-}
-
-fn first_c_identifier(node: Node<'_>, source: &[u8]) -> Option<String> {
-    let mut pending = vec![node];
-    while let Some(node) = pending.pop() {
-        if node.kind() == "identifier" {
-            return node.utf8_text(source).ok().map(str::to_owned);
-        }
-        if let Some(declarator) = node.child_by_field_name("declarator") {
-            pending.push(declarator);
-            continue;
-        }
-        let mut cursor = node.walk();
-        pending.extend(node.named_children(&mut cursor));
-    }
-    None
 }
