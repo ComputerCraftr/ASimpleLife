@@ -85,6 +85,7 @@ fn tile(engine: &mut HashLifeEngine, bits: u64) -> NodeId {
 #[test]
 fn facts_are_conservative_when_disabled_and_rebuilt_from_live_children() {
     let mut engine = HashLifeEngine::default();
+    engine.future_state.experimental.h2_empty_guard = false;
     let older = tile(&mut engine, 1_u64 << 18);
     assert!(!engine.h2_empty_certified(older));
     engine.future_state.experimental.h2_empty_guard = true;
