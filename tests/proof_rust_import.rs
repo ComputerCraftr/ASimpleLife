@@ -798,6 +798,24 @@ fn seven_mask_candidate_wiring_lowering_tracks_diagonal_and_shift() -> Result<()
 }
 
 #[test]
+fn seven_mask_fold_lowering_tracks_semantic_mutations() -> Result<(), String> {
+    let source = include_str!("../src/hashlife/scheduler/packed_parent/separator_candidate.rs");
+    let original = import::candidate_fold::translate(source)?;
+    for (old, new) in [
+        ("a ^= contribution", "a |= contribution"),
+        ("c |= carry2", "c ^= carry2"),
+        ("a | h1.outer", "a & h1.outer"),
+    ] {
+        let mutant = source.replacen(old, new, 1);
+        assert_ne!(mutant, source);
+        assert_ne!(original, import::candidate_fold::translate(&mutant)?);
+    }
+    let mutant = source.replacen("let carry =", "let h1 =", 1);
+    assert!(import::candidate_fold::translate(&mutant).is_err());
+    Ok(())
+}
+
+#[test]
 fn seven_mask_geometry_rejects_conditional_and_qualified_inputs() {
     let source = include_str!("../src/hashlife/scheduler/packed_parent/separator_candidate.rs");
     for (old, new) in [

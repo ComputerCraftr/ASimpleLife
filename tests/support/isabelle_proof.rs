@@ -230,13 +230,14 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
     let d4_access = rust_import::d4_occurrence_access::render_accessors(occurrence)?;
     let d4_methods = rust_import::d4_occurrence_methods::render_methods(occurrence)?;
     let candidate_geometry = rust_import::candidate_geometry::translate(candidate)?;
+    let candidate_fold = rust_import::candidate_fold::translate(candidate)?;
     let insertion = generated
         .rfind("\nend\n")
         .ok_or("generated Rust theory has no end")?;
     generated.insert_str(
         insertion,
         &format!(
-            "\n{h2_definition}\n{d4_definition}\n{d4_codes}\n{d4_coordinates}\n{d4_normalization}\n{d4_new}\n{d4_access}\n{d4_methods}\n{candidate_geometry}"
+            "\n{h2_definition}\n{d4_definition}\n{d4_codes}\n{d4_coordinates}\n{d4_normalization}\n{d4_new}\n{d4_access}\n{d4_methods}\n{candidate_geometry}\n{candidate_fold}"
         ),
     );
     let (imports, body) = generated
