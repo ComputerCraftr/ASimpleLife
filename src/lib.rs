@@ -27,6 +27,7 @@ pub mod persistence;
 pub(crate) mod probe_table;
 pub mod recurrence;
 pub mod render;
+pub mod rle;
 mod simd_arithmetic;
 pub(crate) mod simd_layout;
 pub(crate) mod symmetry;

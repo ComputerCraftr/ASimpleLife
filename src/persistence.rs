@@ -13,6 +13,7 @@ const MAX_LIFE_GRID_RECORD_BYTES: usize = 4096;
 pub enum PersistenceFormat {
     LifeGrid,
     HashLifeSnapshot,
+    Rle,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -49,6 +50,12 @@ pub fn detect_format(s: &str) -> Result<PersistenceFormat, PersistenceError> {
     match header {
         LIFE_GRID_MAGIC => Ok(PersistenceFormat::LifeGrid),
         HASHLIFE_SNAPSHOT_MAGIC => Ok(PersistenceFormat::HashLifeSnapshot),
+        _ if header.trim().is_empty()
+            || header.trim_start().starts_with('#')
+            || header.trim_start().starts_with(['x', 'X']) =>
+        {
+            Ok(PersistenceFormat::Rle)
+        }
         _ => Err(PersistenceError::new(format!(
             "unrecognized persistence header: {header:?}"
         ))),
@@ -154,6 +161,7 @@ pub fn serialize_grid(
 ) -> Result<String, PersistenceError> {
     match format {
         PersistenceFormat::LifeGrid => Ok(serialize_life_grid(grid)),
+        PersistenceFormat::Rle => Err(PersistenceError::new("RLE export requires a generation")),
         PersistenceFormat::HashLifeSnapshot => hashlife::serialize_grid_snapshot(grid)
             .map_err(|error| PersistenceError::new(error.to_string())),
     }
@@ -166,6 +174,7 @@ pub fn serialize_grid_to_writer(
 ) -> Result<(), PersistenceError> {
     match format {
         PersistenceFormat::LifeGrid => serialize_life_grid_to_writer(grid, writer),
+        PersistenceFormat::Rle => Err(PersistenceError::new("RLE export requires a generation")),
         PersistenceFormat::HashLifeSnapshot => {
             hashlife::serialize_grid_snapshot_to_writer(grid, writer)
                 .map_err(|error| PersistenceError::new(error.to_string()))
@@ -183,9 +192,26 @@ pub fn deserialize_grid_from_reader(reader: impl Read) -> Result<BitGrid, Persis
     let replay = Cursor::new(header).chain(reader);
     match format {
         PersistenceFormat::LifeGrid => deserialize_life_grid_from_reader(replay),
+        PersistenceFormat::Rle => {
+            let pattern = read_rle(replay)?;
+            Ok(BitGrid::from_cells(&pattern.cells))
+        }
         PersistenceFormat::HashLifeSnapshot => hashlife::deserialize_snapshot_from_reader(replay)
             .map_err(|error| PersistenceError::new(error.to_string())),
     }
+}
+
+pub fn read_rle(reader: impl Read) -> Result<crate::rle::RlePattern, PersistenceError> {
+    let mut bytes = Vec::new();
+    reader
+        .take((crate::rle::MAX_RLE_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > crate::rle::MAX_RLE_BYTES {
+        return Err(PersistenceError::new("RLE input exceeds byte limit"));
+    }
+    let text =
+        std::str::from_utf8(&bytes).map_err(|_| PersistenceError::new("RLE is not UTF-8"))?;
+    crate::rle::parse_rle(text).map_err(PersistenceError::new)
 }
 
 pub(crate) fn read_format_header(
@@ -208,14 +234,13 @@ fn detect_format_bytes(bytes: &[u8]) -> Result<PersistenceFormat, PersistenceErr
         .map_err(|_| PersistenceError::new("persistence header is not valid UTF-8"))?
         .trim_end_matches('\n')
         .trim_end_matches('\r');
-    match header {
-        LIFE_GRID_MAGIC => Ok(PersistenceFormat::LifeGrid),
-        HASHLIFE_SNAPSHOT_MAGIC => Ok(PersistenceFormat::HashLifeSnapshot),
-        "" => Err(PersistenceError::new("empty persistence payload")),
-        _ => Err(PersistenceError::new(format!(
-            "unrecognized persistence header: {header:?}"
-        ))),
+    if bytes.is_empty() {
+        return Err(PersistenceError::new("empty persistence payload"));
     }
+    if header.trim().is_empty() {
+        return Ok(PersistenceFormat::Rle);
+    }
+    detect_format(header)
 }
 
 #[cfg(test)]

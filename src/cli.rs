@@ -22,6 +22,7 @@ pub struct Config {
     pub run_mode: RunMode,
     pub load: Option<String>,
     pub bf: Option<String>,
+    pub export_rle: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,6 +49,7 @@ impl Default for Config {
             run_mode: RunMode::Auto,
             load: None,
             bf: None,
+            export_rle: None,
         }
     }
 }
@@ -145,6 +147,7 @@ where
                 source_flag = Some("--load");
                 config.load = Some(next_string(&mut args, "--load")?);
             }
+            "--export-rle" => config.export_rle = Some(next_string(&mut args, "--export-rle")?),
             "--bf" => {
                 if source_flag.is_some() {
                     return Err(CliAction::Error(
@@ -230,6 +233,11 @@ where
 }
 
 fn validate(config: Config) -> Result<Config, CliAction> {
+    if config.export_rle.is_some() && (config.run_mode == RunMode::Tui || config.classify_only) {
+        return Err(CliAction::Error(
+            "--export-rle cannot be combined with --tui or --classify".into(),
+        ));
+    }
     if config.classify_only && config.run_mode == RunMode::Tui {
         return Err(CliAction::Error(
             "--classify and --tui are mutually exclusive; use c inside the TUI".to_string(),
@@ -321,7 +329,8 @@ pub fn print_help() {
     println!("  --steps <n>        number of generations to run");
     println!("  --tui              force the interactive TUI");
     println!("  --headless         force finite noninteractive rendering");
-    println!("  --load <file>      load a Life grid or HashLife snapshot");
+    println!("  --load <file>      load RLE, XRLE, a Life grid, or a HashLife snapshot");
+    println!("  --export-rle <file>  export the prepared state as XRLE and exit");
     println!("  --bf <src|file>    compile Brainfuck into a Life universe");
     println!("  --max-generations <n>  classifier generation horizon");
     println!("  --target-generation <n>  start rendering/classifying at generation n");

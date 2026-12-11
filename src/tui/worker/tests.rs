@@ -208,3 +208,38 @@ fn shutdown_reports_a_worker_panic() {
         "worker unwind must be visible to the UI"
     );
 }
+
+#[test]
+fn rle_save_captures_committed_generation() {
+    let handle = start_worker(prepared_block(), 1, 1_000);
+    let path = std::env::temp_dir().join(format!(
+        "asimplelife-worker-export-{}.rle",
+        std::process::id()
+    ));
+    let _ = fs::remove_file(&path);
+    let _ = handle.commands.send(ControlCommand::Pause);
+    let _ = handle.commands.send(ControlCommand::AdvanceBy(4));
+    let _ = handle.commands.send(ControlCommand::Save(path.clone()));
+    loop {
+        let event = handle
+            .events
+            .recv_timeout(Duration::from_secs(2))
+            .or_invariant("export worker response");
+        match event {
+            WorkerEvent::Saved { generation, .. } => {
+                assert_eq!(generation, 4);
+                break;
+            }
+            WorkerEvent::Error(error) => crate::invariant_failure("RLE export", &error),
+            _ => {}
+        }
+    }
+    let source = crate::tui::source::prepare_file_source(path.to_str().or_invariant("UTF-8 path"))
+        .or_invariant("read exported XRLE");
+    assert_eq!(source.session.hashlife_generation(), 4);
+    assert_eq!(
+        source.session.hashlife_population_count(),
+        Some(crate::hashlife::PopulationCount::Exact(4))
+    );
+    fs::remove_file(path).or_invariant("remove export");
+}

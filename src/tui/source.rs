@@ -10,13 +10,25 @@ use crate::cli::Config;
 use crate::engine::SimulationSession;
 use crate::generators::{pattern_by_name, random_soup};
 use crate::persistence::{
-    PersistenceFormat, deserialize_life_grid_from_reader, read_format_header,
+    PersistenceFormat, deserialize_life_grid_from_reader, read_format_header, read_rle,
 };
 
 use super::protocol::PreparedSource;
 
 mod save;
 pub(super) use save::write_atomic;
+
+pub(super) fn encode_session_rle(session: &mut SimulationSession) -> Result<String, String> {
+    let generation = session.hashlife_generation();
+    let grid = session
+        .sample_hashlife_state_grid(crate::hashlife::GridExtractionPolicy::FullGridIfUnder {
+            max_population: u128::from(crate::rle::MAX_PATTERN_CELLS),
+            max_chunks: 1024 * 1024,
+            max_bounds_span: i64::MAX,
+        })
+        .map_err(|error| format!("RLE export exceeds extraction limits: {error:?}"))?;
+    crate::rle::encode(&grid, generation)
+}
 
 pub fn prepare_config_source(config: &Config) -> Result<PreparedSource, String> {
     let mut prepared = if let Some(path) = config.load.as_deref() {
@@ -108,6 +120,14 @@ fn prepare_file_reader(mut reader: impl BufRead, path: &str) -> Result<PreparedS
                 session,
                 label: path.to_string(),
             })
+        }
+        PersistenceFormat::Rle => {
+            let pattern = read_rle(source).map_err(|error| error.to_string())?;
+            prepare_grid(
+                crate::bitgrid::BitGrid::from_cells(&pattern.cells),
+                path.to_string(),
+                pattern.generation,
+            )
         }
         PersistenceFormat::LifeGrid => {
             let grid =
