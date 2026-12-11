@@ -272,4 +272,42 @@ proof -
   show ?thesis using fold candidate_input_pieces_reconstruct[OF len] candidate_moves_zero[OF q] by simp
 qed
 
+text \<open>Generic finite count exchange, independent of Rust wiring.\<close>
+
+lemma candidate_distinct_map_filter:
+  assumes "distinct (map f xs)"
+  shows "distinct (map f (filter P xs))"
+  using assms by (induction xs) auto
+
+lemma candidate_distinct_subset_count:
+  assumes unique: "distinct selected" and domain: "distinct all"
+    and subset: "set selected \<subseteq> set all"
+  shows "length (filter (\<lambda>x. x \<in> set selected) all) = length selected"
+proof -
+  have sets: "set (filter (\<lambda>x. x \<in> set selected) all) = set selected"
+    using subset by auto
+  have filtered_distinct: "distinct (filter (\<lambda>x. x \<in> set selected) all)"
+    using domain by simp
+  have "length (filter (\<lambda>x. x \<in> set selected) all) =
+    card (set (filter (\<lambda>x. x \<in> set selected) all))"
+    using distinct_card[OF filtered_distinct] by simp
+  also have "... = card (set selected)" by (simp only: sets)
+  also have "... = length selected" using unique by (simp add: distinct_card)
+  finally show ?thesis .
+qed
+
+lemma candidate_filtered_incidence_count:
+  assumes unique: "distinct (map snd incidence)"
+    and bound: "\<And>source j. (source,j) \<in> set incidence \<Longrightarrow> j < 7"
+  shows "length (filter (\<lambda>j. j \<in> set (map snd (filter P incidence))) [0..<7]) =
+    length (filter P incidence)"
+proof -
+  have distinct: "distinct (map snd (filter P incidence))"
+    by (rule candidate_distinct_map_filter[OF unique])
+  have subset: "set (map snd (filter P incidence)) \<subseteq> set [0..<7]"
+    using bound by auto
+  have length: "length (map snd (filter P incidence)) = length (filter P incidence)" by simp
+  show ?thesis using candidate_distinct_subset_count[OF distinct _ subset] length by simp
+qed
+
 end
