@@ -41,20 +41,22 @@ impl HashLifeEngine {
         }
 
         self.stats.canonical_cache.direct_parent_winner_fallbacks += 1;
-        #[cfg(feature = "authoritative-d4")]
-        let owned = self.reuse_d4_owner(packed, base_symmetry, input_children, count_fallback);
-        #[cfg(not(feature = "authoritative-d4"))]
-        let owned = None;
-        let canonical = owned.unwrap_or_else(|| {
-            self.stats.canonical_fallback.symmetry_scan_fallbacks += 1;
+        let scan = |engine: &mut Self| {
+            engine.stats.canonical_fallback.symmetry_scan_fallbacks += 1;
             let (packed, symmetry, structural) =
-                self.canonical_transform_winner_fallback(packed, base_symmetry, count_fallback);
+                engine.canonical_transform_winner_fallback(packed, base_symmetry, count_fallback);
             CanonicalNodeIdentity {
                 packed,
                 structural,
                 symmetry,
             }
-        });
+        };
+        #[cfg(feature = "authoritative-d4")]
+        let canonical = self
+            .reuse_d4_owner(packed, base_symmetry, input_children, count_fallback)
+            .unwrap_or_else(|| scan(self));
+        #[cfg(not(feature = "authoritative-d4"))]
+        let canonical = scan(self);
         let used_cached_fingerprint =
             base_symmetry == Symmetry::Identity && canonical.symmetry == Symmetry::Identity;
         CanonicalNodeProbe {
