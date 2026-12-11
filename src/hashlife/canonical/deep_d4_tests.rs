@@ -548,3 +548,40 @@ fn asymmetric_work_cutoff_bounds_retry_work_without_extra_shapes() {
         baseline.orientation_resolved_signatures,
     );
 }
+
+#[cfg(feature = "authoritative-d4")]
+#[test]
+fn recursive_orbit_owner_preserves_ordered_child_frames_across_all_actions() {
+    for grid in [random_grid(16, 0xa076_1d64_78bd_642f, 91), symmetric_grid()] {
+        let mut engine = HashLifeEngine::default();
+        let mut orbit = None;
+        let mut expected_representative = None;
+        for action in Symmetry::ALL {
+            let physical = grid.transformed(action);
+            let node = node_from_grid(&mut engine, &physical);
+            let reference = engine.node_columns.identity_ref(node);
+            if let Some(expected) = orbit {
+                assert_eq!(reference.raw(), expected);
+            } else {
+                orbit = Some(reference.raw());
+            }
+            let physical_key = engine.oriented_shape_key(reference);
+            assert_eq!(
+                physical_key.children,
+                engine
+                    .node_columns
+                    .quadrants(node)
+                    .map(|child| engine.node_columns.identity_ref(child))
+            );
+            let meta = engine.canonical_caches.shapes[reference.index()];
+            if let Some(expected) = expected_representative {
+                assert_eq!(meta.key, expected);
+            } else {
+                expected_representative = Some(meta.key);
+            }
+            let normalized = engine.apply_shape_frame(reference, action.inverse());
+            let original = node_from_grid(&mut engine, &grid);
+            assert_eq!(normalized, engine.node_columns.identity_ref(original));
+        }
+    }
+}
