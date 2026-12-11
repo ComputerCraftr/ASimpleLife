@@ -516,4 +516,24 @@ next
     using candidate_moves_live_source[OF q len j] by simp
 qed
 
+lemma candidate_live_contribution_count:
+  assumes q: "receiver < 4" and lane: "lane < 64" and len: "length children = 4"
+  shows "length (filter (\<lambda>word. bit word lane) (candidate_moves receiver children)) =
+    length (filter (\<lambda>(source,index). bit (children ! fst source) (snd source))
+      (candidate_incidence receiver lane))"
+proof -
+  let ?moves = "candidate_moves receiver children"
+  let ?incidence = "candidate_incidence receiver lane"
+  let ?live = "\<lambda>(source,index). bit (children ! fst source) (snd source)"
+  have listed: "?moves = map (nth ?moves) [0..<7]"
+    using map_nth[of ?moves] candidate_moves_length[of receiver children] by simp
+  have indexed: "length (filter (\<lambda>word. bit word lane) ?moves) =
+    length (filter (\<lambda>j. bit (?moves ! j) lane) [0..<7])"
+    by (subst listed) (simp add: filter_map comp_def)
+  have selected: "filter (\<lambda>j. bit (?moves ! j) lane) [0..<7] =
+    filter (\<lambda>j. j \<in> set (map snd (filter ?live ?incidence))) [0..<7]"
+    by (rule filter_cong) (auto simp: candidate_live_incidence_member[OF q len])
+  show ?thesis using indexed selected candidate_live_incidence_count[OF q lane, where P="?live"] by simp
+qed
+
 end
