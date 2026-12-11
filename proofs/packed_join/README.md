@@ -87,3 +87,6 @@ runtime semantic prefix and the decoded Morton word. Rust tests exercise
 prefix acquisition, cached child facts, bounded GC, snapshot reload,
 cancellation, and scheduler dispatch. The Isabelle theorem covers the imported
 predicate and mathematical substitution and halo arguments.
+
+The donor can also be exported for an independent packed count and SMT
+cross-check of the two-tick discrepancy cones. [Offline guard check](h2/README.md)

@@ -9,6 +9,33 @@ const PARENT_SOURCE: &str = include_str!("../src/hashlife/scheduler/packed_paren
 const H2_SOURCE: &str = include_str!("../src/hashlife/canonical/h2_guard.rs");
 
 #[test]
+fn export_h2_sat_input_when_requested() -> Result<(), Box<dyn std::error::Error>> {
+    use sha2::{Digest, Sha256};
+    use std::fmt::Write as _;
+    use std::fs::OpenOptions;
+    use std::io::Write as _;
+
+    let Some(path) = std::env::var_os("ASL_H2_SAT_INPUT") else {
+        return Ok(());
+    };
+    let masks = import::h2_guard::import_masks(H2_SOURCE)?;
+    let mut source_sha256 = String::with_capacity(64);
+    for byte in Sha256::digest(H2_SOURCE) {
+        write!(source_sha256, "{byte:02x}")?;
+    }
+    let input = serde_json::json!({
+        "schema": "asimplelife-h2-donor-v1",
+        "sourceSha256": source_sha256,
+        "rowMajorNwLsb": format!("0x{:016x}", masks.base),
+        "mortonNwMsb": masks.morton.map(|mask| format!("0x{mask:016x}")),
+    });
+    let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
+    serde_json::to_writer_pretty(&mut file, &input)?;
+    writeln!(file)?;
+    Ok(())
+}
+
+#[test]
 fn h2_guard_import_tracks_mask_actions_and_closure() -> Result<(), String> {
     let original = import::h2_guard::translate(H2_SOURCE)?;
     assert!(original.contains("rust_h2_leaf_empty"));

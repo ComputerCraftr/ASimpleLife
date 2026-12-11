@@ -100,7 +100,12 @@ impl syn::visit_mut::VisitMut for EraseArms {
     }
 }
 
-pub fn translate(source: &str) -> Result<String, String> {
+pub struct GuardMasks {
+    pub base: u64,
+    pub morton: [u64; 8],
+}
+
+pub fn import_masks(source: &str) -> Result<GuardMasks, String> {
     let file = syn::parse_file(source).map_err(|e| e.to_string())?;
     let mut mask = None;
     let mut morton = None;
@@ -186,8 +191,8 @@ pub fn translate(source: &str) -> Result<String, String> {
     if array.elems.len() != 8 {
         return Err("wrong mask count".into());
     }
-    let mut output = Vec::new();
-    for call in &array.elems {
+    let mut output = [0; 8];
+    for (slot, call) in output.iter_mut().zip(&array.elems) {
         let Expr::Call(call) = call else {
             return Err("unsupported mask call".into());
         };
@@ -237,7 +242,7 @@ pub fn translate(source: &str) -> Result<String, String> {
                 transformed_mask |= 1u64 << (63 - position);
             }
         }
-        output.push(transformed_mask);
+        *slot = transformed_mask;
     }
     let guard = guard.ok_or("missing H2 predicate")?;
     if guard.sig.constness.is_some()
@@ -340,7 +345,15 @@ pub fn translate(source: &str) -> Result<String, String> {
     {
         return Err("invalid guard bindings or operations".into());
     }
-    let elements = output
+    Ok(GuardMasks {
+        base,
+        morton: output,
+    })
+}
+
+pub fn translate(source: &str) -> Result<String, String> {
+    let GuardMasks { base, morton } = import_masks(source)?;
+    let elements = morton
         .iter()
         .map(|n| format!("{n} :: 64 word"))
         .collect::<Vec<_>>()
