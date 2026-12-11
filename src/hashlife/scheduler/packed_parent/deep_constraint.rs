@@ -112,13 +112,38 @@ pub(super) fn transpose_words<const N: usize>(words: [u64; N], tiles_per_side: u
     result
 }
 
-fn normalize_with_transpose(words: [u64; 16]) -> ([u64; 16], bool) {
-    let (horizontal, h) = normalize_isolated_pair(words);
-    let (vertical_transposed, v) = normalize_isolated_pair(transpose_words(words, 4));
-    let vertical = transpose_words(vertical_transposed, 4);
-    // Each guard proves its removals separately; their guarded corners are
-    // pairwise at least eight cells apart except for a shared corner.
-    (std::array::from_fn(|i| horizontal[i] & vertical[i]), h || v)
+// Four disjoint radius-two guards, checked against the unmodified source.
+// Each checked live center dies, as do all other affected targets. The fixed
+// derivative mark is outside all four supports. At most 100 packed bits are
+// read, separately from the factor-value read budget.
+fn normalize_guarded_corners(words: [u64; 16]) -> ([u64; 16], bool) {
+    let bit = |x: usize, y: usize| -> bool {
+        words[(y / 8) * 4 + x / 8] & (1_u64 << ((y % 8) * 8 + x % 8)) != 0
+    };
+    let mut result = words;
+    let mut removed = 0;
+    for (cx, cy) in [(11_usize, 11_usize), (19, 11), (11, 19), (19, 19)] {
+        if !bit(cx, cy) {
+            continue;
+        }
+        let mut other = 0;
+        let mut occupied_inner = false;
+        for y in cy - 2..=cy + 2 {
+            for x in cx - 2..=cx + 2 {
+                if (x, y) == (cx, cy) || !bit(x, y) {
+                    continue;
+                }
+                occupied_inner |= x.abs_diff(cx) <= 1 && y.abs_diff(cy) <= 1;
+                other += 1;
+            }
+        }
+        if !occupied_inner && other <= 1 {
+            result[(cy / 8) * 4 + cx / 8] &= !(1_u64 << ((cy % 8) * 8 + cx % 8));
+            removed += 1;
+        }
+    }
+    // Existing pair receipt counts only sources with at least two removals.
+    (result, removed >= 2)
 }
 
 // Remove two isolated source corners only after checking their complete
@@ -128,6 +153,7 @@ fn normalize_with_transpose(words: [u64; 16]) -> ([u64; 16], bool) {
 // (15,15) is outside both guards.
 // Each orientation reads at most 50 packed bits; the two-orientation fixed
 // precheck is separate from VALUE_READ_BOUND's factor-value reads.
+#[cfg(test)]
 fn normalize_isolated_pair(mut words: [u64; 16]) -> ([u64; 16], bool) {
     let bit = |x: usize, y: usize| -> bool {
         words[(y / 8) * 4 + x / 8] & (1_u64 << ((y % 8) * 8 + x % 8)) != 0
@@ -422,7 +448,7 @@ pub(super) fn solve_with_memo(
     if !valid_placement(placement) {
         return None;
     }
-    let (words, normalized_pair) = normalize_with_transpose(binding.words);
+    let (words, normalized_pair) = normalize_guarded_corners(binding.words);
     if let Some((entry, transposed)) = memo.as_ref().and_then(|entry| {
         if entry.epoch != current_epoch {
             None
@@ -526,6 +552,64 @@ pub(super) mod tests {
         0,
         0,
     ];
+
+    #[test]
+    fn four_corner_aliases_preserve_full_next_state_in_every_port_context() {
+        let base = [13_usize, 21, 22, 23, 27, 31, 35, 37, 43, 56, 60, 76];
+        let ports = [(2, 1), (6, 1), (2, 4), (6, 4), (2, 7), (6, 7)];
+        let corners = [(11, 11), (19, 11), (11, 19), (19, 19)];
+        let set = |words: &mut [u64; 16], x: usize, y: usize| {
+            words[(y / 8) * 4 + x / 8] |= 1_u64 << ((y % 8) * 8 + x % 8);
+        };
+        let mut baseline = None;
+        for context in 0..64 {
+            for mask in 0..16 {
+                let mut words = [0_u64; 16];
+                for i in base {
+                    set(&mut words, 11 + i % 9, 11 + i / 9);
+                }
+                for (i, (x, y)) in ports.into_iter().enumerate() {
+                    if context & (1 << i) != 0 {
+                        set(&mut words, 11 + x, 11 + y);
+                    }
+                }
+                for (i, (x, y)) in corners.into_iter().enumerate() {
+                    if mask & (1 << i) != 0 {
+                        set(&mut words, x, y);
+                    }
+                }
+                let (normalized, _) = normalize_guarded_corners(words);
+                if context == 0 {
+                    if let Some(first) = baseline {
+                        assert_eq!(normalized, first);
+                    } else {
+                        baseline = Some(normalized);
+                    }
+                }
+                for marked in 0..2 {
+                    let board = |tiles: [u64; 16]| -> [u8; CELLS] {
+                        std::array::from_fn(|i| {
+                            let x = i % SIDE;
+                            let y = i / SIDE;
+                            if i == SOURCE_BIT {
+                                return marked;
+                            }
+                            u8::from(
+                                tiles[(y / 8) * 4 + x / 8] & (1_u64 << ((y % 8) * 8 + x % 8)) != 0,
+                            )
+                        })
+                    };
+                    let original = board(words);
+                    let replacement = board(normalized);
+                    for y in 1..SIDE - 1 {
+                        for x in 1..SIDE - 1 {
+                            assert_eq!(local(&original, x, y), local(&replacement, x, y));
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn isolated_source_pair_is_exact_for_all_contexts_and_rejects_bad_halo() {
