@@ -60,4 +60,58 @@ proof -
     by (simp add: xs ys rust_candidate_wiring_def; intro conjI; rule bit_eqI; simp add: bit_simps; blast)
 qed
 
+lemma candidate_bit_fold_union:
+  "bit (foldl (OR) seed words) i =
+    (bit seed i \<or> (\<exists>word \<in> set words. bit word i))"
+  for seed :: "64 word"
+  by (induction words arbitrary: seed) (auto simp: bit_or_iff)
+
+lemma candidate_word_as_onehot_union:
+  fixes w :: "64 word"
+  shows "w = foldl (OR) 0 (map (\<lambda>i. if bit w i then push_bit i 1 else 0) [0..<64])"
+proof (rule bit_eqI)
+  fix n assume possible: "possible_bit TYPE(64 word) n"
+  have bound: "n < 64" using possible by simp
+  let ?pieces = "(map (\<lambda>i. if bit w i then push_bit i 1 else 0) [0..<64] :: 64 word list)"
+  show "bit w n = bit (foldl (OR) 0 ?pieces) n"
+  proof (cases "bit w n")
+    case True
+    have "(if bit w n then push_bit n 1 else 0) \<in> set ?pieces"
+      by (simp only: set_map; rule imageI; use bound in simp)
+    then have member: "push_bit n (1 :: 64 word) \<in> set ?pieces" using True by simp
+    have bit: "bit (push_bit n (1 :: 64 word)) n" using possible by (simp add: bit_exp_iff)
+    have exists: "\<exists>word \<in> set ?pieces. bit word n"
+      using bit member by blast
+    have folded: "bit (foldl (OR) 0 ?pieces) n"
+      using exists by (simp only: candidate_bit_fold_union bit_0 simp_thms)
+    show ?thesis using True folded by simp
+  next
+    case False
+    have "\<not> (\<exists>word \<in> set ?pieces. bit word n)"
+      using False possible by (auto simp: bit_push_bit_iff bit_1_iff bit_exp_iff)
+    with False show ?thesis by (simp add: candidate_bit_fold_union)
+  qed
+qed
+
+definition candidate_onehot_contributions :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat list" where
+  "candidate_onehot_contributions receiver lane source source_lane =
+    (let wire = rust_candidate_wiring (candidate_onehot source source_lane) ! receiver;
+         neighbors = rust_candidate_neighbors (wire ! 1) (wire ! 2) (wire ! 3)
+     in map fst (filter (\<lambda>(index, word). bit word lane) (zip [0..<7] neighbors)))"
+
+definition candidate_contribution_sources :: "nat \<Rightarrow> nat \<Rightarrow> nat list" where
+  "candidate_contribution_sources receiver lane =
+    concat (map (\<lambda>source. concat (map (\<lambda>source_lane.
+      candidate_onehot_contributions receiver lane source source_lane) [0..<64])) [0..<4])"
+
+lemma rust_candidate_contributions_injective_certificate:
+  "list_all (\<lambda>receiver. list_all (\<lambda>lane.
+     distinct (candidate_contribution_sources receiver lane)) [0..<64]) [0..<4]"
+  by eval
+
+theorem rust_candidate_contributions_injective:
+  assumes "receiver < 4" "lane < 64"
+  shows "distinct (candidate_contribution_sources receiver lane)"
+  using rust_candidate_contributions_injective_certificate assms by (auto simp: list_all_iff)
+
 end
