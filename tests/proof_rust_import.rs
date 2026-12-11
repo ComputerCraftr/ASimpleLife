@@ -540,3 +540,39 @@ fn emit_checked_out_theory_when_requested() -> Result<(), String> {
     std::fs::write(output, theory).map_err(|e| e.to_string())?;
     Ok(())
 }
+
+#[test]
+fn d4_composition_import_tracks_rust_entries_and_rejects_changed_indexing() -> Result<(), String> {
+    let source = include_str!("../src/symmetry.rs");
+    let table = import::d4_composition::import_composition(source)?;
+    assert_eq!(table[0], [0, 1, 2, 3, 4, 5, 6, 7]);
+    let rendered = import::d4_composition::render_composition(source)?;
+    assert!(rendered.contains("rust_d4_composition_table ::"));
+    let changed = source.replacen(
+        "                Rotate180,\n                Rotate270,\n                Identity,",
+        "                Rotate90,\n                Rotate270,\n                Identity,",
+        1,
+    );
+    assert_ne!(changed, source);
+    assert_ne!(import::d4_composition::import_composition(&changed)?, table);
+    let changed_index = source.replace(
+        "COMPOSE[self as usize][next as usize]",
+        "COMPOSE[next as usize][self as usize]",
+    );
+    assert!(import::d4_composition::import_composition(&changed_index).is_err());
+    let cfg_method = source.replacen(
+        "    pub(crate) const fn then(",
+        "    #[cfg(test)]\n    pub(crate) const fn then(",
+        1,
+    );
+    assert_ne!(cfg_method, source);
+    assert!(import::d4_composition::import_composition(&cfg_method).is_err());
+    let reordered = source.replacen(
+        "    Identity,\n    Rotate90,",
+        "    Rotate90,\n    Identity,",
+        1,
+    );
+    assert_ne!(reordered, source);
+    assert!(import::d4_composition::import_composition(&reordered).is_err());
+    Ok(())
+}
