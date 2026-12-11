@@ -251,7 +251,12 @@ fn ordinary_and_packed_resident_hits_use_one_probe_and_preserve_frames() {
             let hits = engine.stats.result_cache.jump_result_cache_hits;
             let result = engine.advance_pow2(node, 0);
             assert_eq!(engine.level2_to_4x4_mask(result), reference(bits));
-            assert_eq!(engine.stats.simd.canonical_batch_lanes, lanes + 1);
+            // The authoritative owner serves a resident hit without a
+            // structural canonicalization lane; both paths probe once below.
+            assert_eq!(
+                engine.stats.simd.canonical_batch_lanes,
+                lanes + usize::from(!cfg!(feature = "authoritative-d4"))
+            );
             assert_eq!(
                 engine.stats.result_cache.jump_result_cache_lookups,
                 lookups + 1

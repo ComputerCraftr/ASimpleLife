@@ -55,24 +55,23 @@ impl FixtureStore {
     }
 
     fn bits(&self, occurrence: Occurrence, size: usize) -> u64 {
-        if size == 1 {
-            return u64::from(occurrence.orbit() == 1);
-        }
-        let expanded = self.expand(occurrence);
-        assert!(matches!(expanded, Some(Expanded::Children(_))));
-        let Some(Expanded::Children(children)) = expanded else {
-            return 0;
-        };
-        let half = size / 2;
+        let mut pending = vec![(occurrence, 0, 0, size)];
         let mut bits = 0;
-        for (i, child) in children.into_iter().enumerate() {
-            let sub = self.bits(child, half);
-            for y in 0..half {
-                for x in 0..half {
-                    if sub & (1 << (y * half + x)) != 0 {
-                        bits |= 1 << ((y + (i / 2) * half) * size + x + (i % 2) * half);
-                    }
+        while let Some((node, x, y, width)) = pending.pop() {
+            if width == 1 {
+                if node.orbit() == 1 {
+                    bits |= 1 << (y * size + x);
                 }
+                continue;
+            }
+            let expanded = self.expand(node);
+            assert!(matches!(expanded, Some(Expanded::Children(_))));
+            let Some(Expanded::Children(children)) = expanded else {
+                return 0;
+            };
+            let half = width / 2;
+            for (i, child) in children.into_iter().enumerate() {
+                pending.push((child, x + (i % 2) * half, y + (i / 2) * half, half));
             }
         }
         bits

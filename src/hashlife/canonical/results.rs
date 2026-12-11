@@ -589,7 +589,6 @@ mod tests {
     use super::*;
 
     #[cfg(feature = "authoritative-d4")]
-    #[cfg(feature = "authoritative-d4")]
     #[test]
     fn owned_hit_frames_match_legacy_probe_for_all_4x4_stabilizers() {
         let mut examples = [None; 256];
@@ -667,6 +666,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "authoritative-d4")]
     #[test]
     fn owned_representative_action_matches_independent_lowest_scan() {
         let mut engine = HashLifeEngine::default();
