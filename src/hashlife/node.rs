@@ -51,6 +51,8 @@ impl HashLifeEngine {
     }
 
     pub(super) fn centered_shell(&mut self, node: NodeId) -> NodeId {
+        #[cfg(feature = "resumable-gc")]
+        self.invalidate_incremental_mark_authority();
         let level = self.node_columns.level(node);
         let key = super::ShellKey {
             node,
@@ -599,6 +601,8 @@ impl HashLifeEngine {
     }
 
     pub(super) fn join(&mut self, nw: NodeId, ne: NodeId, sw: NodeId, se: NodeId) -> NodeId {
+        #[cfg(feature = "resumable-gc")]
+        self.invalidate_incremental_mark_authority();
         let level = self.node_columns.level(nw) + 1;
         let key = PackedNodeKey::new(level, [nw, ne, sw, se]);
         if let Some(existing) = self.intern.get(&key) {
@@ -631,6 +635,8 @@ impl HashLifeEngine {
         morton: u64,
         minimum: super::kernels::d4_tile::TileMinimum,
     ) -> NodeId {
+        #[cfg(feature = "resumable-gc")]
+        self.invalidate_incremental_mark_authority();
         let key = PackedNodeKey::new(3, children);
         if let Some(existing) = self.intern.get(&key) {
             return existing;
@@ -657,6 +663,8 @@ impl HashLifeEngine {
     }
 
     pub(super) fn intern_leaf(&mut self, alive: bool) -> NodeId {
+        #[cfg(feature = "resumable-gc")]
+        self.invalidate_incremental_mark_authority();
         let key = HashLifeEngine::packed_leaf_key(alive);
         if let Some(existing) = self.intern.get(&key) {
             return existing;
