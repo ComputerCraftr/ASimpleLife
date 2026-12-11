@@ -216,17 +216,6 @@ pub(super) fn required_root_size_for_jump(span: u128, jump: u128) -> u128 {
         .unwrap_or(u128::MAX)
 }
 
-pub(super) fn quadrant_end(
-    cells: &[EmbeddedCell],
-    start: usize,
-    end: usize,
-    bit_shift: u32,
-    quadrant: u128,
-) -> usize {
-    let upper = quadrant + 1;
-    start + cells[start..end].partition_point(|cell| ((cell.key >> bit_shift) & 0b11) < upper)
-}
-
 #[cfg(test)]
 mod mandatory_failure_tests {
     use super::*;
