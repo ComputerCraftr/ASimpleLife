@@ -72,6 +72,7 @@ pub(crate) struct ConstraintSeparatorStats {
     pub(crate) last_derivative: i8,
     pub(crate) normalized_pairs: usize,
     pub(crate) deep_memo_hits: usize,
+    pub(crate) deep_transposed_hits: usize,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -18,12 +18,14 @@ std::thread_local! {
     pub(in crate::hashlife) static WATCH_DEEP_HITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     pub(in crate::hashlife) static POISON_WATCHED_OPEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     pub(in crate::hashlife) static WATCH_DEEP_MISSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub(in crate::hashlife) static WATCH_DEEP_TRANSPOSE_HITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     pub(in crate::hashlife) static POISON_DEEP_OPEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// One bounded, full-source/full-crop entry; contains no arena handles.
 /// Every lookup first checks the implicit contract: level 5, exponent 2,
-/// standard Life, forward time, identity seam and the fixed observer.
+/// standard Life, forward time, identity seam and the fixed observer. The
+/// only nonidentity transport is diagonal transpose, which fixes that mark.
 /// Entries are pure values and remain valid if later output materialization
 /// is cancelled or denied; epoch mismatch prevents reuse across arena GC.
 #[derive(Clone, Copy, Debug)]
@@ -90,6 +92,33 @@ pub(super) struct Receipt {
     pub(super) readout_f1: u8,
     pub(super) normalized_pair: bool,
     pub(super) memo_hit: bool,
+    pub(super) transposed_hit: bool,
+}
+
+pub(super) fn transpose_words<const N: usize>(words: [u64; N], tiles_per_side: usize) -> [u64; N] {
+    let mut result = [0_u64; N];
+    for tile_y in 0..tiles_per_side {
+        for tile_x in 0..tiles_per_side {
+            let word = words[tile_y * tiles_per_side + tile_x];
+            let mut transposed = 0_u64;
+            for y in 0..8 {
+                for x in 0..8 {
+                    transposed |= ((word >> (y * 8 + x)) & 1) << (x * 8 + y);
+                }
+            }
+            result[tile_x * tiles_per_side + tile_y] = transposed;
+        }
+    }
+    result
+}
+
+fn normalize_with_transpose(words: [u64; 16]) -> ([u64; 16], bool) {
+    let (horizontal, h) = normalize_isolated_pair(words);
+    let (vertical_transposed, v) = normalize_isolated_pair(transpose_words(words, 4));
+    let vertical = transpose_words(vertical_transposed, 4);
+    // Each guard proves its removals separately; their guarded corners are
+    // pairwise at least eight cells apart except for a shared corner.
+    (std::array::from_fn(|i| horizontal[i] & vertical[i]), h || v)
 }
 
 // Remove two isolated source corners only after checking their complete
@@ -97,8 +126,8 @@ pub(super) struct Receipt {
 // every other affected target is initially dead with at most two neighbours.
 // Thus both sources are equal after one Life tick. The fixed derivative bit
 // (15,15) is outside both guards.
-// This fixed grammar precheck reads at most 50 packed bits, separately from
-// VALUE_READ_BOUND, which counts demand and successor factor-value reads.
+// Each orientation reads at most 50 packed bits; the two-orientation fixed
+// precheck is separate from VALUE_READ_BOUND's factor-value reads.
 fn normalize_isolated_pair(mut words: [u64; 16]) -> ([u64; 16], bool) {
     let bit = |x: usize, y: usize| -> bool {
         words[(y / 8) * 4 + x / 8] & (1_u64 << ((y % 8) * 8 + x % 8)) != 0
@@ -393,22 +422,37 @@ pub(super) fn solve_with_memo(
     if !valid_placement(placement) {
         return None;
     }
-    let (words, normalized_pair) = normalize_isolated_pair(binding.words);
-    if let Some(entry) = memo
-        .as_ref()
-        .filter(|entry| entry.epoch == current_epoch && entry.words == words)
-    {
+    let (words, normalized_pair) = normalize_with_transpose(binding.words);
+    if let Some((entry, transposed)) = memo.as_ref().and_then(|entry| {
+        if entry.epoch != current_epoch {
+            None
+        } else if entry.words == words {
+            Some((entry, false))
+        } else if entry.words == transpose_words(words, 4) {
+            Some((entry, true))
+        } else {
+            None
+        }
+    }) {
         #[cfg(test)]
         WATCH_DEEP_WORDS.with(|slot| {
             if slot.get() == Some(binding.words) {
                 WATCH_DEEP_HITS.with(|n| n.set(n.get() + 1));
+                if transposed {
+                    WATCH_DEEP_TRANSPOSE_HITS.with(|n| n.set(n.get() + 1));
+                }
             }
         });
         return Some((
-            entry.crop,
+            if transposed {
+                transpose_words(entry.crop, 2)
+            } else {
+                entry.crop
+            },
             Receipt {
                 normalized_pair,
                 memo_hit: true,
+                transposed_hit: transposed,
                 derivative: entry.derivative,
                 ..Receipt::default()
             },
@@ -502,6 +546,44 @@ pub(super) mod tests {
             }
             let (normalized, changed) = normalize_isolated_pair(words);
             assert!(changed);
+            let mut transpose_memo = None;
+            let mut transpose_binding = SourceBinding {
+                owner: NodeId::ZERO,
+                epoch: 7,
+                level: 5,
+                exponent: 2,
+                words,
+            };
+            let first = solve_with_memo(
+                transpose_binding,
+                NodeId::ZERO,
+                7,
+                GuardedPlacement::identity(),
+                VALUE_READ_BOUND,
+                &mut transpose_memo,
+            );
+            transpose_binding.words = transpose_words(normalized, 4);
+            let direct = solve(
+                transpose_binding,
+                NodeId::ZERO,
+                7,
+                GuardedPlacement::identity(),
+                VALUE_READ_BOUND,
+            );
+            let transported = solve_with_memo(
+                transpose_binding,
+                NodeId::ZERO,
+                7,
+                GuardedPlacement::identity(),
+                VALUE_READ_BOUND,
+                &mut transpose_memo,
+            );
+            assert_eq!(first.is_some(), direct.is_some());
+            assert_eq!(direct.is_some(), transported.is_some());
+            if let (Some((expected, _)), Some((actual, receipt))) = (direct, transported) {
+                assert_eq!(actual, expected);
+                assert!(receipt.memo_hit && receipt.transposed_hit);
+            }
             for (first_words, second_words) in [(words, normalized), (normalized, words)] {
                 let mut memo = None;
                 let mut binding = SourceBinding {

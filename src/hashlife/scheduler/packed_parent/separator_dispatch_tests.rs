@@ -628,7 +628,10 @@ fn isolated_pair_normalization_runs_for_two_distinct_source_nodes() {
             POISON_DEEP_OPEN.with(|slot| slot.set(false));
         }
     }
-    let mut engine = HashLifeEngine::default();
+    let mut engine = HashLifeEngine {
+        symmetry_gate_override: Some((0, 0)),
+        ..HashLifeEngine::default()
+    };
     engine.future_state.experimental.h2_empty_guard = false;
     engine.future_state.experimental.exact_separator_join = false;
     engine.future_state.experimental.exact_parent_join_h1 = false;
@@ -663,6 +666,10 @@ fn isolated_pair_normalization_runs_for_two_distinct_source_nodes() {
         words[(y / 8) * 4 + x / 8] &= !(1_u64 << ((y % 8) * 8 + x % 8));
     }
     let b = make(&mut engine, words);
+    let transpose_b = make(
+        &mut engine,
+        super::deep_constraint::transpose_words(words, 4),
+    );
     assert_ne!(a, b);
     let key = engine.canonical_jump_probe((a, 2)).key;
     let guard = PoisonGuard;
@@ -693,13 +700,30 @@ fn isolated_pair_normalization_runs_for_two_distinct_source_nodes() {
     engine.begin_allocation_transaction(u128::MAX);
     POISON_DEEP_OPEN.with(|slot| slot.set(true));
     let actual_b = engine.advance_pow2(b, 2);
+    let actual_transpose = engine.advance_pow2(transpose_b, 2);
     drop(guard);
     assert_eq!(actual_a, actual_b);
     assert_eq!(
         engine.stats.scheduler.constraint_separator.deep_memo_hits,
+        2
+    );
+    assert_eq!(
+        engine
+            .stats
+            .scheduler
+            .constraint_separator
+            .deep_transposed_hits,
         1
     );
     assert!(!engine.allocation_failed());
+    for y in 0..16 {
+        for x in 0..16 {
+            assert_eq!(
+                engine.node_cell_alive(actual_transpose, 0, 0, x, y),
+                engine.node_cell_alive(actual_a, 0, 0, y, x)
+            );
+        }
+    }
     for (source, expected) in [(a, original_words), (b, words)] {
         for y in 0..32 {
             for x in 0..32 {

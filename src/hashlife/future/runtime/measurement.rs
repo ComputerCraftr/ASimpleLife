@@ -83,6 +83,7 @@ pub struct ConstraintReceipt {
     pub last_derivative: i8,
     pub normalized_pairs: usize,
     pub deep_memo_hits: usize,
+    pub deep_transposed_hits: usize,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -176,6 +177,7 @@ pub(in crate::hashlife) fn report(
                     last_derivative: stats.last_derivative,
                     normalized_pairs: stats.normalized_pairs,
                     deep_memo_hits: stats.deep_memo_hits,
+                    deep_transposed_hits: stats.deep_transposed_hits,
                 }
             },
         },

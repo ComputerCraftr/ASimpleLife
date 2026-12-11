@@ -266,6 +266,7 @@ impl HashLifeEngine {
         stats.last_derivative = receipt.derivative;
         stats.normalized_pairs += usize::from(receipt.normalized_pair);
         stats.deep_memo_hits += usize::from(receipt.memo_hit);
+        stats.deep_transposed_hits += usize::from(receipt.transposed_hit);
         Some(result)
     }
 
