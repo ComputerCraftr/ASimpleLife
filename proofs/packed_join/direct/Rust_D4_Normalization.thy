@@ -217,4 +217,160 @@ proof -
   show thesis using that[OF new_fact orb frm] .
 qed
 
+
+lemma d4_identity_and_full_masks:
+  "d4_mask_is_subgroup 1" "d4_mask_is_subgroup 255"
+  by eval+
+
+lemma d4_identity_and_full_rows:
+  "rust_d4_normalized_table ! 1 = [0,1,2,3,4,5,6,7]"
+  "rust_d4_normalized_table ! 255 = [0,0,0,0,0,0,0,0]"
+  by eval+
+
+lemma rust_d4_valid_rep_bounded:
+  assumes "m < 256" "f < 8" "d4_mask_is_subgroup m"
+  shows "rust_d4_normalized_table ! m ! f < 8"
+proof -
+  have identity: "0 \<in> set (d4_mask_members m)"
+    using assms(3) by (simp add: d4_mask_is_subgroup_def)
+  have "rust_d4_normalized_table ! m ! f \<le> rust_d4_composition_table ! f ! 0"
+    using rust_d4_valid_mask_least_representative(2)[OF assms, of 0] identity by simp
+  also have "... = f" using d4_composition_identity_right[OF assms(2)] .
+  finally show ?thesis using assms(2) by simp
+qed
+
+theorem rust_occurrence_normalized_malformed:
+  fixes orbit :: "32 word" and frame mask :: nat
+  assumes orbit: "orbit \<noteq> 4294967295" and frame: "frame < 8"
+    and mask: "mask < 256" and invalid: "\<not> d4_mask_is_subgroup mask"
+  obtains raw where "rust_occurrence_new orbit frame = Some raw"
+    "rust_occurrence_normalized raw mask = None"
+proof -
+  obtain raw where new_fact: "rust_occurrence_new orbit frame = Some raw"
+    and orb: "rust_occurrence_orbit raw = Some orbit"
+    and frm: "rust_occurrence_frame raw = Some frame"
+    using rust_occurrence_constructor_accessor_roundtrip[OF orbit frame] by blast
+  have neq: "mask \<noteq> 1" "mask \<noteq> 255"
+    using invalid d4_identity_and_full_masks by auto
+  have code: "rust_d4_normalized_table ! mask ! frame = 255"
+    by (rule rust_d4_malformed_mask_rejected[OF mask frame invalid])
+  have "rust_occurrence_normalized raw mask = None"
+    using orb frm neq code by (simp add: rust_occurrence_normalized_def Let_def)
+  then show thesis using that[OF new_fact] by blast
+qed
+
+theorem rust_occurrence_normalized_valid:
+  fixes orbit :: "32 word" and frame mask :: nat
+  assumes orbit: "orbit \<noteq> 4294967295" and frame: "frame < 8"
+    and mask: "mask < 256" and valid: "d4_mask_is_subgroup mask"
+  obtains raw where "rust_occurrence_new orbit frame = Some raw"
+    "rust_occurrence_normalized raw mask =
+      rust_occurrence_new orbit (rust_d4_normalized_table ! mask ! frame)"
+proof -
+  obtain raw where new_fact: "rust_occurrence_new orbit frame = Some raw"
+    and orb: "rust_occurrence_orbit raw = Some orbit"
+    and frm: "rust_occurrence_frame raw = Some frame"
+    using rust_occurrence_constructor_accessor_roundtrip[OF orbit frame] by blast
+  have fcases: "frame=0 \<or> frame=1 \<or> frame=2 \<or> frame=3 \<or>
+    frame=4 \<or> frame=5 \<or> frame=6 \<or> frame=7" using frame by arith
+  have row1: "rust_d4_normalized_table ! 1 ! frame = frame"
+    using d4_identity_and_full_rows(1) fcases by auto
+  have row255: "rust_d4_normalized_table ! 255 ! frame = 0"
+    using d4_identity_and_full_rows(2) fcases by auto
+  have small: "rust_d4_normalized_table ! mask ! frame < 8"
+    by (rule rust_d4_valid_rep_bounded[OF mask frame valid])
+  have all: "rust_d4_all ! (rust_d4_normalized_table ! mask ! frame) =
+      rust_d4_normalized_table ! mask ! frame"
+    using rust_d4_source_codes_agree(1)[OF small] .
+  have result: "rust_occurrence_normalized raw mask =
+      rust_occurrence_new orbit (rust_d4_normalized_table ! mask ! frame)"
+    using orb frm new_fact row1 row255 small all
+    by (auto simp: rust_occurrence_normalized_def Let_def)
+  show thesis by (rule that[OF new_fact result])
+qed
+
+lemma d4_composition_entries_bounded:
+  "list_all (\<lambda>a. list_all (\<lambda>b. rust_d4_composition_table ! a ! b < 8)
+      [0..<8]) [0..<8]"
+  by eval
+
+lemma d4_composition_entry_bounded:
+  assumes "a < 8" "b < 8"
+  shows "rust_d4_composition_table ! a ! b < 8"
+  using d4_composition_entries_bounded assms by (auto simp: list_all_iff)
+
+theorem rust_occurrence_transform_refines:
+  fixes orbit :: "32 word" and frame action mask :: nat
+  assumes orbit: "orbit \<noteq> 4294967295" and frame: "frame < 8"
+    and action: "action < 8" and mask: "mask < 256"
+  obtains raw next_raw where "rust_occurrence_new orbit frame = Some raw"
+    "rust_occurrence_new orbit (rust_d4_composition_table ! action ! frame) = Some next_raw"
+    "rust_occurrence_transform raw action mask = rust_occurrence_normalized next_raw mask"
+proof -
+  obtain raw where new_fact: "rust_occurrence_new orbit frame = Some raw"
+    and orb: "rust_occurrence_orbit raw = Some orbit"
+    and frm: "rust_occurrence_frame raw = Some frame"
+    using rust_occurrence_constructor_accessor_roundtrip[OF orbit frame] by blast
+  have bound: "rust_d4_composition_table ! action ! frame < 8"
+    by (rule d4_composition_entry_bounded[OF action frame])
+  let ?next = "push_bit 3 (ucast orbit) OR
+      (of_nat (rust_d4_composition_table ! action ! frame) :: 64 word)"
+  have next_fact: "rust_occurrence_new orbit (rust_d4_composition_table ! action ! frame) = Some ?next"
+    using rust_occurrence_new_refines[OF bound] orbit by simp
+  have "rust_occurrence_transform raw action mask = rust_occurrence_normalized ?next mask"
+    using orb frm next_fact by (simp add: rust_occurrence_transform_def)
+  then show thesis using that[OF new_fact next_fact] by blast
+qed
+
+
+theorem rust_occurrence_transform_valid:
+  fixes orbit :: "32 word" and frame action mask :: nat
+  assumes orbit: "orbit \<noteq> 4294967295" and frame: "frame < 8"
+    and action: "action < 8" and mask: "mask < 256"
+    and valid: "d4_mask_is_subgroup mask"
+  obtains raw where "rust_occurrence_new orbit frame = Some raw"
+    "rust_occurrence_transform raw action mask =
+      rust_occurrence_new orbit (rust_d4_normalized_table ! mask !
+        (rust_d4_composition_table ! action ! frame))"
+proof -
+  let ?composed = "rust_d4_composition_table ! action ! frame"
+  have bound: "?composed < 8" by (rule d4_composition_entry_bounded[OF action frame])
+  obtain raw next_raw where new_fact: "rust_occurrence_new orbit frame = Some raw"
+    and next_fact: "rust_occurrence_new orbit ?composed = Some next_raw"
+    and transformed: "rust_occurrence_transform raw action mask = rust_occurrence_normalized next_raw mask"
+    using rust_occurrence_transform_refines[OF orbit frame action mask] by blast
+  obtain normalized_raw where new_composed: "rust_occurrence_new orbit ?composed = Some normalized_raw"
+    and normalized: "rust_occurrence_normalized normalized_raw mask =
+      rust_occurrence_new orbit (rust_d4_normalized_table ! mask ! ?composed)"
+    using rust_occurrence_normalized_valid[OF orbit bound mask valid] by blast
+  have "next_raw = normalized_raw" using next_fact new_composed by simp
+  then have result: "rust_occurrence_transform raw action mask =
+      rust_occurrence_new orbit (rust_d4_normalized_table ! mask ! ?composed)"
+    using transformed normalized by simp
+  show thesis by (rule that[OF new_fact result])
+qed
+
+theorem rust_occurrence_transform_malformed:
+  fixes orbit :: "32 word" and frame action mask :: nat
+  assumes orbit: "orbit \<noteq> 4294967295" and frame: "frame < 8"
+    and action: "action < 8" and mask: "mask < 256"
+    and invalid: "\<not> d4_mask_is_subgroup mask"
+  obtains raw where "rust_occurrence_new orbit frame = Some raw"
+    "rust_occurrence_transform raw action mask = None"
+proof -
+  let ?composed = "rust_d4_composition_table ! action ! frame"
+  have bound: "?composed < 8" by (rule d4_composition_entry_bounded[OF action frame])
+  obtain raw next_raw where new_fact: "rust_occurrence_new orbit frame = Some raw"
+    and next_fact: "rust_occurrence_new orbit ?composed = Some next_raw"
+    and transformed: "rust_occurrence_transform raw action mask = rust_occurrence_normalized next_raw mask"
+    using rust_occurrence_transform_refines[OF orbit frame action mask] by blast
+  obtain normalized_raw where new_composed: "rust_occurrence_new orbit ?composed = Some normalized_raw"
+    and normalized: "rust_occurrence_normalized normalized_raw mask = None"
+    using rust_occurrence_normalized_malformed[OF orbit bound mask invalid] by blast
+  have "next_raw = normalized_raw" using next_fact new_composed by simp
+  then have result: "rust_occurrence_transform raw action mask = None"
+    using transformed normalized by simp
+  show thesis by (rule that[OF new_fact result])
+qed
+
 end

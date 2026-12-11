@@ -24,9 +24,9 @@ and cancellation epochs have separate runtime verification obligations.
 
 The acceptance theory checks the Rust-imported D4 composition table, enum
 ordering, fingerprint codes, bounded coordinate actions, normalization
-table, and packed occurrence constructor against independent specifications. It does
-not yet prove the occurrence normalization and transform methods, arena
-ownership, or scheduler behavior.
+table, packed occurrence constructor, and `normalized` and `transform` methods
+against independent specifications for constructor-reachable values. Arena
+ownership, reclamation epochs, and scheduler behavior remain separate.
 [Composition theorem](direct/Rust_D4_Composition.thy) ·
 [Importer boundary](TYPED_IMPORT_README.md)
 

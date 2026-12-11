@@ -7,6 +7,7 @@ pub mod d4_composition;
 pub mod d4_coordinates;
 pub mod d4_normalization;
 pub mod d4_occurrence_access;
+pub mod d4_occurrence_methods;
 pub mod d4_occurrence_new;
 pub mod h1;
 pub mod h2_guard;
