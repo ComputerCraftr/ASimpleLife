@@ -215,6 +215,17 @@ The runtime alias has a separate formal obligation, and its timing evidence
 is scoped to the guarded fixtures.
 [Guarded crop implementation](../src/hashlife/scheduler/packed_parent/deep_constraint.rs)
 
+The packed-leaf trial acquired complete packed shapes and evaluated all four
+center cells together in the base kernel. On Apple Silicon, its 98 measured
+pairs matched exactly. Median elapsed time fell by 2.9% in the cold family and
+2.1% near pressure. Warm time rose by 0.2% and the conservative owned-memory
+ratio was at most 1.0487. The cold improvement fell short of 10%, two cold
+fixtures took the separator path without reaching the base kernel, and five
+of six pressure fixtures reached the registered memory floor. The production
+base path retained its existing dispatch. The archived candidate revision is
+`3cacd01`. Receipts are under
+`target/archived-worktree-evidence/hashlife-packed-leaf/packed-word-replay-3cacd01/`.
+
 ## Historical exact-join qualification
 
 In the Apple Silicon exact-join trial, elapsed-time medians in the completed
