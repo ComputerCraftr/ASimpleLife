@@ -266,7 +266,6 @@ impl HashLifeEngine {
             })
     }
 
-    #[cfg(test)]
     pub(in crate::hashlife) fn scan_canonical_transform_winner(
         &mut self,
         packed: PackedNodeKey,
@@ -418,23 +417,22 @@ impl HashLifeEngine {
         record_miss: bool,
     ) -> (PackedNodeKey, Symmetry, CanonicalStructKey) {
         self.stats.canonical_cache.direct_parent_winner_fallbacks += 1;
-        #[cfg(all(
-            feature = "authoritative-d4",
-            any(test, feature = "experimental-future")
-        ))]
-        let reuse_owned_winner = !self.future_state.experimental.exhaustive_orientations;
-        #[cfg(all(
-            feature = "authoritative-d4",
-            not(any(test, feature = "experimental-future"))
-        ))]
-        let reuse_owned_winner = true;
-        let (canonical_symmetry, canonical_entry, candidates) = self.resolve_d4_parent_winner(
-            packed,
-            base_symmetry,
-            record_miss,
-            #[cfg(feature = "authoritative-d4")]
-            reuse_owned_winner,
-        );
+        #[cfg(any(test, feature = "experimental-future"))]
+        let reuse_owned_winner = cfg!(feature = "authoritative-d4")
+            && !self.future_state.experimental.exhaustive_orientations;
+        #[cfg(not(any(test, feature = "experimental-future")))]
+        let reuse_owned_winner = cfg!(feature = "authoritative-d4");
+        let (canonical_symmetry, canonical_entry, candidates) = if reuse_owned_winner {
+            self.resolve_d4_parent_winner(
+                packed,
+                base_symmetry,
+                record_miss,
+                #[cfg(feature = "authoritative-d4")]
+                true,
+            )
+        } else {
+            self.scan_canonical_transform_winner(packed, base_symmetry, record_miss)
+        };
         if self.allocation_failed() {
             return (packed, Symmetry::Identity, canonical_entry.structural);
         }
