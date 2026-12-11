@@ -136,10 +136,11 @@ for rotations and reflections and carries an orientation for each occurrence.
 Native and scalar paths have separate work counters.
 [HashLife defaults and qualification](docs/future-recurrence.md)
 
-Build with `--features packed-leaf` to let the base kernel take a whole 4×4
-tile directly from the quadtree's packed shape. Suitable batches use SIMD
-to produce the centered 2×2 result. Existing result-cache hits still skip
-the kernel. [Packed tile scope](docs/future-recurrence.md#opt-in-packed-tile-simd)
+The base kernel takes a whole 4×4 tile directly from the quadtree's packed
+shape. Suitable batches use SIMD to produce the centered 2×2 result.
+Existing result-cache hits still skip the kernel. Use
+`--no-default-features` to select the previous tile acquisition path.
+[Packed tile scope](docs/future-recurrence.md#packed-tile-simd)
 
 The engine includes allocation accounting, pressure-driven GC, and fallible
 session advancement. Successful segments commit exact progress; resource or

@@ -223,9 +223,9 @@ The runtime alias has a separate formal obligation, and its timing evidence
 is scoped to the guarded fixtures.
 [Guarded crop implementation](../src/hashlife/scheduler/packed_parent/deep_constraint.rs)
 
-## Opt-in packed tile SIMD
+## Packed tile SIMD
 
-The `packed-leaf` Cargo feature feeds oriented, complete level-2 shapes
+The default `packed-leaf` Cargo feature feeds oriented, complete level-2 shapes
 directly to the existing one-tick base kernel. A level-2 tile is 4×4 and the
 centered output is 2×2. Four or more lanes use NEON or AVX2 on the
 supported hosts. Smaller batches and hosts without the selected SIMD
@@ -243,6 +243,19 @@ jump reused its result with packed acquisition disabled. The original
 pressure suite reached its registered floor in five of six cases.
 Receipts are under `target/future-measurements/packed-tile-simd-cutover/`.
 [Packed acquisition and tests](../src/hashlife/node/packed_leaf.rs)
+
+The [independent 128-tick campaign](../benchmarks/hashlife_packed_tile_128_v2.json)
+qualified this default under the version 2 policy. Cold time fell by 3.52%,
+2.63%, and 2.83% in three fresh-process trials. The largest target-family
+baseline control variation was 0.94%. All eight workload medians passed
+their regression allowances. The pressure case reached at least 29,526,476
+bytes and stayed within the 32 MiB cap. The largest conservative owned-memory
+ratio was 1.026. All results matched, every target showed native base lanes,
+and both resident fixtures skipped base dispatch. The earlier version 2
+campaign had a 96-tick case that took the separator path and failed its
+native lane requirement. Its receipt is retained separately under
+`target/future-measurements/packed-tile-simd-v2/`. The passing campaign is
+under `target/future-measurements/packed-tile-simd-v2-native128/`.
 
 The packed-leaf trial acquired complete packed shapes and evaluated all four
 center cells together in the base kernel. On Apple Silicon, its 98 measured
