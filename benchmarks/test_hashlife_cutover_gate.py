@@ -226,11 +226,11 @@ class D4QualificationTests(unittest.TestCase):
             self.registration[key] = self.report[key] = self.report[key + 'After'] = value
         def sample(limit, candidate, family, audit=False):
             measurement = {'exactDigest': 'same', 'elapsedNanos': 80 if candidate and family == 'd4-repeat' else 100,
-                'profile': 'interface8', 'h2EmptyGuardEnabled': True, 'packedParentEnabled': True,
+                'profile': 'interface8', 'pathReceipt': {'h2EmptyGuardEnabled': True, 'packedParentEnabled': True,
                 'separatorEnabled': True, 'authoritativeD4Enabled': candidate,
                 'authoritativeD4OrbitRecords': 1 if candidate else 0,
                 'authoritativeD4Transforms': 1 if candidate else 0,
-                'gcRuns': 1, 'gcEngineSliceCount': 1, 'gcEngineSliceMaxUnits': 4096,
+                'gcRuns': 1, 'gcEngineSliceCount': 1, 'gcEngineSliceMaxUnits': 4096},
                 'memoryEvidence': {'sampledOwnedPeakBytes': 24_000_000, 'lifetimeCoverageComplete': False}}
             sample = {'requestSha256': 'e' * 64, 'allocationAuditScope': 'd4-joint-v1',
                       'trackedMemoryLimitBytes': limit, 'observedRetainedHighWaterBytes': 24_000_000,
@@ -267,13 +267,13 @@ class D4QualificationTests(unittest.TestCase):
                 report = copy.deepcopy(self.report)
                 target = next(c for c in self.report['cases'] if c['family'] == 'd4-repeat')['pairs'][0]
                 pressure = next(c for c in self.report['cases'] if c['family'] == 'near-pressure')['pairs'][0]
-                if defect == 'orbit': target['candidate']['measurement']['authoritativeD4OrbitRecords'] = 0
-                if defect == 'transform': target['candidateMemory']['measurement']['authoritativeD4Transforms'] = 0
-                if defect == 'baseline_mode': target['baseline']['measurement']['authoritativeD4Enabled'] = True
-                if defect == 'h2': target['candidate']['measurement']['h2EmptyGuardEnabled'] = False
+                if defect == 'orbit': target['candidate']['measurement']['pathReceipt']['authoritativeD4OrbitRecords'] = 0
+                if defect == 'transform': target['candidateMemory']['measurement']['pathReceipt']['authoritativeD4Transforms'] = 0
+                if defect == 'baseline_mode': target['baseline']['measurement']['pathReceipt']['authoritativeD4Enabled'] = True
+                if defect == 'h2': target['candidate']['measurement']['pathReceipt']['h2EmptyGuardEnabled'] = False
                 if defect == 'scope': target['baselineMemory']['allocationAuditScope'] = None
-                if defect == 'gc': pressure['candidateMemory']['measurement']['gcEngineSliceCount'] = 0
-                if defect == 'slice': pressure['baseline']['measurement']['gcEngineSliceMaxUnits'] = 4097
+                if defect == 'gc': pressure['candidateMemory']['measurement']['pathReceipt']['gcEngineSliceCount'] = 0
+                if defect == 'slice': pressure['baseline']['measurement']['pathReceipt']['gcEngineSliceMaxUnits'] = 4097
                 if defect == 'pressure':
                     pressure['candidateMemory']['observedRetainedHighWaterBytes'] = 23_999_999
                     pressure['candidateMemory']['measurement']['memoryEvidence']['sampledOwnedPeakBytes'] = 23_999_999

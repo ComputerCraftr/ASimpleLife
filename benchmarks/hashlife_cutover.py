@@ -152,6 +152,11 @@ def validate_d4_corpus(corpus):
         raise ValueError('D4 selection and holdout overlap')
 
 
+def d4_receipt(measurement):
+    value = measurement.get('pathReceipt')
+    return value if isinstance(value, dict) else {}
+
+
 class ProcessBenchmarkError(ValueError):
     pass
 
@@ -289,9 +294,10 @@ def evaluate_holdout(report, registration, corpus, corpus_sha256):
                         raise ValueError(f'digest mismatch: {name}')
                     if mode == 'd4-joint':
                         for sample, enabled in ((left, False), (right, True)):
-                            dm = sample.get('measurement', {})
+                            measurement = sample.get('measurement', {})
+                            dm = d4_receipt(measurement)
                             if (sample.get('allocationAuditScope') != 'd4-joint-v1'
-                                    or dm.get('profile') != 'interface8'
+                                    or measurement.get('profile') != 'interface8'
                                     or any(dm.get(key) is not True for key in
                                            ('h2EmptyGuardEnabled', 'packedParentEnabled', 'separatorEnabled'))
                                     or dm.get('authoritativeD4Enabled') is not enabled):
@@ -305,7 +311,7 @@ def evaluate_holdout(report, registration, corpus, corpus_sha256):
                                     problems.append(f'sliced GC not attested: {name}')
                         if family == 'd4-repeat':
                             for key in ('authoritativeD4OrbitRecords', 'authoritativeD4Transforms'):
-                                if type(rm.get(key)) is not int or rm[key] <= 0:
+                                if type(d4_receipt(rm).get(key)) is not int or d4_receipt(rm)[key] <= 0:
                                     problems.append(f'D4 target activity missing: {name}: {key}')
                     if mode == 'h2-guard' and family == 'h2-empty':
                         for counter in ('h2EmptyGuardAttempts', 'h2EmptyGuardHits',
@@ -320,7 +326,8 @@ def evaluate_holdout(report, registration, corpus, corpus_sha256):
                         if rm.get('h2TableBuilds') != 0:
                             problems.append(f'H2 target built a table: {name}')
                     if mode == default_mode and name in dispatch_checks:
-                        dispatches = rm.get(dispatch_checks[name])
+                        dispatches = (d4_receipt(rm).get(dispatch_checks[name]) if mode == 'd4-joint'
+                                      else rm.get(dispatch_checks[name]))
                         if type(dispatches) is not int or dispatches <= 0:
                             problems.append(f'default dispatch not observed: {name}')
                     for sample in (left, right):
@@ -362,10 +369,11 @@ def evaluate_holdout(report, registration, corpus, corpus_sha256):
                     else:
                         for audit, timed in ((audit_left, left), (audit_right, right)):
                             if mode == 'd4-joint':
-                                am = audit.get('measurement', {})
+                                audit_measurement = audit.get('measurement', {})
+                                am = d4_receipt(audit_measurement)
                                 expected_enabled = timed is right
                                 if (audit.get('allocationAuditScope') != 'd4-joint-v1'
-                                        or am.get('profile') != 'interface8'
+                                        or audit_measurement.get('profile') != 'interface8'
                                         or am.get('authoritativeD4Enabled') is not expected_enabled
                                         or any(am.get(key) is not True for key in
                                                ('h2EmptyGuardEnabled', 'packedParentEnabled', 'separatorEnabled'))):
