@@ -28,8 +28,20 @@ digests matched. The ratios below are median paired binary/text elapsed times.
 | Dense | 856 | 509 | 1.002 | 1.004 |
 | Far sparse | 2,443 | 1,377 | 1.155 | 1.013 |
 
-The far-sparse export regression leaves binary writes opt-in. This run
-recorded child process RSS alongside time. The earlier in-memory comparison
-reports tracked engine storage. Local raw samples, digests, and source and
-executable pins are under
+This historical run recorded child process RSS alongside time. The earlier
+in-memory comparison reports tracked engine storage. Local raw samples,
+digests, and source and executable pins are under
 `target/future-measurements/binary-disk-fixtures/`.
+
+## Native writer migration
+
+Native saves switched to binary in `2059645`. The legacy text reader still
+opens existing files. The retired canonical text writer encoded the Golly-evolved
+Acorn at generation 5,206 in 10,730 bytes and the R-pentomino at generation
+1,103 in 3,706 bytes. The binary writer used 7,687 and 2,641 bytes respectively.
+
+For a synthetic 4,096-cell far-sparse state, supervised median legacy load plus
+binary save took 223.12 ms. Binary reopen plus resave took 252.10 ms. Peak child
+RSS was 142.43 and 167.87 MB respectively. Each timing includes process launch
+and the atomic disk write. On the same fixture, quitting during an in-progress
+native save took 15 ms and preserved the previous file in the release PTY test.

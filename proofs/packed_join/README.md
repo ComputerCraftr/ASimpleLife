@@ -18,11 +18,14 @@ The authoritative spatial IDs, guarded deep memo, and scheduler reclamation
 and cancellation epochs have separate runtime verification obligations.
 [Production and experimental status](../../docs/future-recurrence.md)
 
-The acceptance theory also checks the Rust-imported D4 composition table
-against independent integer-coordinate actions. This proves the table's
-composition order; it does not prove the Rust coordinate implementation,
-occurrence or stabilizer normalization, arena ownership, or scheduler behavior.
+The acceptance theory checks the Rust D4 composition table and coordinate
+transform against independent integer-coordinate actions. It also checks all
+2,048 entries of the source-derived normalization table. Valid masks form
+subgroups, the selected frame is the least representative in its class, and
+malformed masks are rejected. The `Occurrence` methods, arena ownership and
+scheduler refinement have separate proof obligations.
 [Composition theorem](direct/Rust_D4_Composition.thy) ·
+[Normalization theorem](direct/Rust_D4_Normalization.thy) ·
 [Importer boundary](TYPED_IMPORT_README.md)
 
 Run the full source-linked build from the repository root.
@@ -38,12 +41,12 @@ guard. The [acceptance theory](Rust_Separator_Acceptance.thy) lists the required
 checked results. See the [Rust test driver](../../tests/isabelle_watchdog.rs) and
 the [importer and its trusted boundary](TYPED_IMPORT_README.md).
 
-On December 11, 2026, a fresh Isabelle2026 build checked all three
-sessions on Apple Silicon at revision `4f63e4d`. The one-job, four-thread
-build took 76.299 seconds under the watchdog. The largest sampled Poly/ML
-heap was 500 MiB. The source hashes, 23 named theorems, per-session heap
+On December 11, 2026, a fresh Isabelle2026 build checked all three sessions on
+Apple Silicon at revision `1424917`. The one-job, four-thread build took
+55.827 seconds under the watchdog. The largest sampled Poly/ML heap was
+554 MiB. The eight Rust source hashes, 27 theorem references, per-session heap
 samples, and authenticated cleanup report are recorded in
-`target/future-measurements/typed-main-first-hit-bd14abc/isabelle-acceptance.json`.
+`target/future-measurements/native-integrated-proof-60fe38e/isabelle-acceptance.json`.
 The bounded first-hit request has a separate Rust correctness and timing
 record. [First-hit scope](../../docs/future-recurrence.md#experimental-bounded-first-hit-demand)
 
