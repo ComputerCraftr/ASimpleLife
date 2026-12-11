@@ -8,7 +8,8 @@ each shortcut checks and how the performance trials were run.
 
 ## Production Behavior
 
-Interface8/D4 is the default. For an 8x8 tile, the signature contains the
+The default Interface8 profile shares completed results across rotations and
+reflections. For an 8x8 tile, the signature contains the
 current two-cell border and the next state of the central 6x6. Under a common
 exterior, the border fixes the updates on and immediately outside the tile,
 and the central successor fixes the remaining updates. Replacing one child
@@ -42,6 +43,17 @@ by checked translation and generation updates, committed together. It does
 not assert a minimal period, and component observations alone cannot
 authorize a whole-universe skip.
 
+### Packed parent and ordered separator
+
+The packed parent join computes the centered one-tick result of an 8×8
+parent from four 4×4 children before opening overlap dependencies. The
+ordered separator computes the centered 8×8 crop from four 8×8 children
+of a 16×16 parent after one or two ticks, accounting for shared edges and
+diagonal corners. Both joins are enabled in builds with no Cargo features.
+The scheduler checks each join's supported level and jump before dispatch.
+[Production flags](../src/hashlife/scheduler/mod.rs) ·
+[Source-linked correctness scope](../proofs/packed_join/README.md)
+
 ## Two-tick empty shortcut
 
 Some small patterns vanish without affecting the rest of the board after two
@@ -72,6 +84,29 @@ The measured engine and harness revisions were `e3af663` and `c3ed712`.
 Raw selection, registration, and holdout records are under
 `target/future-measurements/h2-qualification/`.
 
+## Shared shape IDs for rotations and reflections
+
+Two copies of a shape can have different orientations on the board. The
+`authoritative-d4` build feature gives those copies a shared exact shape ID
+and records the orientation separately so seams and returned crops line up.
+The feature is opt-in.
+
+A historical frozen Apple Silicon comparison used source revision `5f0cabb` for both
+builds. All 112 measured pairs returned matching results. The median time
+fell by 13.2% for repeated queries, 9.5% for snapshot open, 14.6% for snapshot
+round trips, and 10.3% for the near-pressure family. Cold acquisition rose
+by 0.14%. The largest audited candidate owned-memory upper bound was 4.2%
+above the corresponding baseline lower bound. Both near-pressure cases
+fell short of the registered pressure floor. [Frozen workload corpus](../benchmarks/hashlife_d4_joint_v1.json) ·
+[Registration and limits](../benchmarks/hashlife_d4_joint_registration_v1.json)
+
+A separate replay with a 32 MiB cap and 24 MiB pressure floor qualified one
+of four cases. In that case, the median fell by 7.1% with matching results
+and a conservative owned-memory ratio of 0.9854. Two cases stayed below the
+floor and the baseline ran out of memory in the fourth. The feature remains
+opt-in. The local raw reports are under
+`target/archived-worktree-evidence/d4-joint-integration/`.
+
 ## Experimental Status
 
 The `experimental-future` feature exposes packed H1/H2 leaf and parent
@@ -80,17 +115,19 @@ a composed transducer. Decision diagrams are a test-only reference. Their
 deterministic work and storage regression uses a fixture owned by the test.
 
 The November 2026 M2 selection showed incremental successor reuse for packed
-H1. None of the four profiles is approved: primitive work and allocation
-lifetime coverage are incomplete, and the holdout has not been run. This is
-an inconclusive selection, not a measured rejection.
+H1. The four general packed profiles still lack complete primitive-work and
+allocation-lifetime evidence and a qualifying holdout.
 
-The packed parent join computes a centered one-tick
-successor from four exact child tiles before overlap expansion. Its cache
-classes and eligible horizons come from the existing scheduler. The ordered
-16x16 separator uses cyclic Chebyshev ports, including the diagonal at each
-shared corner, for guarded one- and two-tick crops. These two joins are the
-production defaults. The warm-hit shortcut and seven-mask separator remain
-experimental.
+The warm-hit shortcut and seven-mask separator are experimental controls.
+The guarded constraint-separator control is also off by default. On its
+admitted deep cases it can reuse an exact crop for another source with the
+same checked seam and mark, including the supported diagonal transpose.
+Public Rust tests exercise source acquisition, publication, and fallback.
+The runtime alias has a separate formal obligation, and its timing evidence
+is scoped to the guarded fixtures.
+[Guarded crop implementation](../src/hashlife/scheduler/packed_parent/deep_constraint.rs)
+
+## Historical exact-join qualification
 
 In the Apple Silicon exact-join trial, elapsed-time medians in the completed
 cold holdout pairs fell by 36.5% for packed parent, 63.0% for the ordered

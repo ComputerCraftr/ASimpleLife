@@ -44,8 +44,6 @@ cargo run --release --bin a_simple_life -- --pattern r_pentomino
 cargo run --release --bin a_simple_life -- --pattern random --seed 42
 ```
 
-Use `--pattern` for a named seed and `--load` for a file. In the TUI, `n` chooses a named seed and `o` opens a file; the current universe stays active until the replacement is ready. Esc discards a pending result, though a file read may finish in the background. The `random` seed uses the same dimensions, density, and `--seed` at startup and in the TUI.
-
 Attached stdin and stdout with no explicit `--steps` start an unlimited TUI.
 `--headless` selects finite mode, as does `--steps` in automatic mode. Explicit
 `--tui` overrides automatic mode selection, including an explicit frame count.
@@ -131,11 +129,12 @@ of extracting the whole universe. Manual mode does not recenter each generation.
 
 ## HashLife And Persistence
 
-HashLife retains a memoized DAG for large jumps, with exact D4 structural
-canonicalization, orientation/automorphism caching, and epoch-aware handles.
-Storage IDs and fingerprints are not structural ordering keys. Scalar fallbacks
-remain authoritative where an exact SIMD decision is unavailable; native and
-scalar work counters are reported separately.
+HashLife saves work by storing repeated parts of the board once and reusing
+completed advances. The default Interface8 future cache can reuse a result in a
+different orientation. The `authoritative-d4` feature adds shared spatial IDs
+for rotations and reflections and carries an orientation for each occurrence.
+Native and scalar paths have separate work counters.
+[HashLife defaults and qualification](docs/future-recurrence.md)
 
 The engine includes allocation accounting, pressure-driven GC, and fallible
 session advancement. Successful segments commit exact progress; resource or
@@ -144,13 +143,26 @@ delta. Population APIs distinguish `Exact(u128)` from a saturated lower bound.
 Tracked allocation budgets are not process-RSS guarantees, and compressible
 patterns do not imply a universal completion-time guarantee for arbitrary seeds.
 
-The application accepts Conway RLE and XRLE as well as two native versioned text formats:
+The application accepts Conway RLE and XRLE and three versioned native formats:
 
 - `# life-grid v1` stores explicit live coordinates.
 - `# hashlife-snapshot v1` stores generation, origin, root, and topological DAG
   records without expanding the complete state into cells.
+- `# hashlife-binary v1` writes the reachable DAG as binary records and packs
+  uniform regions directly. Binary writes are opt-in.
 
-RLE imports preserve XRLE `#CXRLE Pos` and `Gen`. Only Conway B3/S23 (or `23/3`) is accepted; files are limited to 16 MiB and eight million live cells, and the first line to 256 bytes. Oversized or unsupported patterns fail before replacing the current session. Export the prepared state with `--export-rle output.rle`; in the TUI, save to a `.rle` filename for XRLE, use `.hldb` for the experimental binary DAG snapshot, or another extension for the native text snapshot. `--export-binary output.hldb` exports the prepared DAG without expanding cells; `--export-snapshot output.hls` explicitly writes the legacy text DAG. Binary version 1 is opt-in pending qualification; its [wire format](docs/research/binary_snapshot_format.md) is documented for review. Empty exports use a 1×1 empty bounding box. Full-grid export is subject to extraction limits. Macrocell, Life 1.06 and plaintext are not supported.
+Use `--load` or the TUI's open command for RLE, XRLE, and the native formats.
+XRLE preserves its `#CXRLE Pos` and `Gen` fields. RLE support covers Conway
+B3/S23 and its `23/3` spelling, up to 16 MiB and 8,388,608 live cells. The first
+line is limited to 256 bytes. Invalid files leave the current session in place.
+
+Use `--export-rle output.rle` or save to a `.rle` filename in the TUI for XRLE.
+Use `--export-binary output.hldb` or save to a `.hldb` filename for the binary
+snapshot. Use `--export-snapshot output.hls` for the native text DAG. The TUI
+uses the native text snapshot for other filenames.
+Full-grid XRLE export has extraction limits and writes an empty state as a
+1×1 empty box. Macrocell, Life 1.06, and plaintext are outside the supported
+formats. Pass a file path to `--load` and a named seed to `--pattern`.
 
 TUI saves capture committed state, write to temporary storage in the destination
 directory, and rename the completed snapshot into place. Opening a file uses the

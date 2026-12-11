@@ -2,7 +2,7 @@ use super::*;
 
 // Opt-in comparison; measures actual text DAG and binary DAG codecs, not RLE.
 #[test]
-#[ignore]
+#[ignore = "non-release benchmark: repeated paired measurements of binary and text DAG codecs"]
 fn binary_benchmark_against_text_dag() {
     for family in ["uniform", "shared", "dense", "sparse"] {
         let mut measurements = Vec::new();

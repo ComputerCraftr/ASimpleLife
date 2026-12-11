@@ -12,6 +12,12 @@ synchronous evolution, and separator geometry. The direct proof session
 links these specifications to typed HOL definitions generated from the scalar
 Rust donors.
 
+The acceptance build also proves the scalar crop's D4 transport and the H2
+empty guard. Rust tests separately exercise the dispatcher and SIMD kernels.
+The authoritative spatial IDs, guarded deep memo, and scheduler reclamation
+and cancellation epochs have separate runtime verification obligations.
+[Production and experimental status](../../docs/future-recurrence.md)
+
 Run the full source-linked build from the repository root.
 
 ```sh
@@ -25,14 +31,12 @@ guard. The [acceptance theory](Rust_Separator_Acceptance.thy) lists the required
 checked results. See the [Rust test driver](../../tests/isabelle_watchdog.rs) and
 the [importer and its trusted boundary](TYPED_IMPORT_README.md).
 
-On December 10, 2026, the fresh acceptance build of Git tree
-`edd7f436da71dd00a024ac989f95aafb0f7a4e57` passed all three sessions on Apple
-Silicon in 50.396 seconds under the Rust watchdog. Isabelle's largest recorded
-Poly/ML heap sample was 500 MiB across the three sessions. The source digests,
-theorem names, session statistics, and watchdog receipt are recorded under
-`target/future-measurements/qualification-v3/`. The scalar H1 source has changed
-since this receipt was recorded. Run the command above for a fresh proof of the
-current checkout.
+On December 11, 2026, a fresh Isabelle2026 build at revision `cbc2bc4`
+checked all three sessions on Apple Silicon. The watchdog reported 79.601
+seconds and confirmed cleanup of all 19 registered worker groups. The
+largest sampled Poly/ML heap was 499 MiB. The source hashes, 20 named
+theorems, per-session heap samples, and watchdog status are recorded in
+`target/future-measurements/typed-main-cbc2bc4/isabelle-acceptance.json`.
 
 The producer contract includes an independent transition model: a request
 installs an owner for an empty action or attaches a consumer without replacing

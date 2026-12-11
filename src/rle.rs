@@ -204,14 +204,13 @@ pub fn parse_rle(text: &str) -> Result<RlePattern, String> {
 
 /// Encode the complete bounded grid as XRLE, preserving its world origin and generation.
 pub fn encode(grid: &crate::bitgrid::BitGrid, generation: u64) -> Result<String, String> {
-    if grid.population() as u64 > MAX_PATTERN_CELLS {
+    let population =
+        u64::try_from(grid.population()).map_err(|_| "RLE population exceeds limit")?;
+    if population > MAX_PATTERN_CELLS {
         return Err("RLE population exceeds limit".into());
     }
     let mut cells = grid.live_cells();
     cells.sort_unstable_by_key(|&(x, y)| (y, x));
-    if cells.len() as u64 > MAX_PATTERN_CELLS {
-        return Err("RLE population exceeds limit".into());
-    }
     let (min_x, max_x, min_y, max_y) = if cells.is_empty() {
         (0, 0, 0, 0)
     } else {

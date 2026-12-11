@@ -223,9 +223,9 @@ pub fn deserialize_grid_from_reader(reader: impl Read) -> Result<BitGrid, Persis
 
 pub fn read_rle(reader: impl Read) -> Result<crate::rle::RlePattern, PersistenceError> {
     let mut bytes = Vec::new();
-    reader
-        .take((crate::rle::MAX_RLE_BYTES + 1) as u64)
-        .read_to_end(&mut bytes)?;
+    let read_limit = u64::try_from(crate::rle::MAX_RLE_BYTES + 1)
+        .map_err(|error| PersistenceError::new(error.to_string()))?;
+    reader.take(read_limit).read_to_end(&mut bytes)?;
     if bytes.len() > crate::rle::MAX_RLE_BYTES {
         return Err(PersistenceError::new("RLE input exceeds byte limit"));
     }
