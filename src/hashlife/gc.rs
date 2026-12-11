@@ -537,6 +537,13 @@ impl HashLifeEngine {
     }
 
     #[cfg(feature = "resumable-gc")]
+    pub(super) fn invalidate_incremental_mark_authority(&mut self) {
+        if let Some(pending) = self.last_collection.pending_mark.take() {
+            self.record_reclamation_work(pending.cursor.work);
+        }
+    }
+
+    #[cfg(feature = "resumable-gc")]
     fn mark_snapshot(&self) -> MarkSnapshot {
         MarkSnapshot {
             epoch: self.arena_epoch,

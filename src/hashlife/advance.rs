@@ -94,6 +94,8 @@ impl HashLifeEngine {
     }
 
     pub(super) fn advance_pow2(&mut self, node: NodeId, step_exp: u32) -> NodeId {
+        #[cfg(feature = "resumable-gc")]
+        self.invalidate_incremental_mark_authority();
         debug_assert!(self.node_columns.level(node) >= 2);
         if self.node_columns.population(node) == 0 {
             return self.empty(self.node_columns.level(node) - 1);

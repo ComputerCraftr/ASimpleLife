@@ -61,6 +61,8 @@ impl HashLifeEngine {
     }
 
     pub(super) fn begin_allocation_transaction(&mut self, hard_limit: u128) {
+        #[cfg(feature = "resumable-gc")]
+        self.invalidate_incremental_mark_authority();
         debug_assert!(
             !self.allocation_transaction_active,
             "HashLife allocation transactions must not overlap"
