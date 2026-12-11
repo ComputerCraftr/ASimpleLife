@@ -74,3 +74,41 @@ fn snapshot_import_accounts_for_owned_records_and_mapping_simultaneously() {
     assert_eq!(generation, 7);
     assert_eq!(engine.take_allocation_failure(), None);
 }
+
+#[test]
+fn snapshot_walk_frontier_depends_on_depth_not_unrelated_arena_rows() {
+    let mut engine = HashLifeEngine::default();
+    let leaves = [engine.dead_leaf, engine.live_leaf];
+    let mut blocks = [engine.dead_leaf; 16];
+    for (bits, block) in blocks.iter_mut().enumerate() {
+        *block = engine.join(
+            leaves[bits & 1],
+            leaves[(bits >> 1) & 1],
+            leaves[(bits >> 2) & 1],
+            leaves[(bits >> 3) & 1],
+        );
+    }
+    for bits in 0..1024_usize {
+        engine.join(
+            blocks[bits & 15],
+            blocks[(bits >> 4) & 15],
+            blocks[(bits >> 8) & 15],
+            blocks[(bits >> 2) & 15],
+        );
+    }
+    let root = engine.empty(2);
+    assert!(
+        engine.node_count() > 800,
+        "fixture needs unrelated arena rows"
+    );
+    let mut indices =
+        ProbeTable::try_with_capacity(ProbeMode::Mutable, 8).or_invariant("small export index");
+    let mut nodes = Vec::new();
+    let retained = engine.allocated_bytes() as u128;
+    engine.begin_allocation_transaction(retained + 16 * 1024);
+    let result = engine
+        .snapshot_child_ref_for_node(root, &mut indices, &mut nodes)
+        .or_invariant("small depth-bounded frontier fits");
+    assert!(matches!(result.node, SnapshotNodeRef::Node(_)));
+    assert_eq!(engine.take_allocation_failure(), None);
+}
