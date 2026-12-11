@@ -19,6 +19,12 @@ impl HashLifeSession {
         self.engine.allocation_lifetime_snapshot()
     }
 
+    /// Finish the ordinary persistent run at a benchmark fixture boundary.
+    #[cfg(any(test, feature = "experimental-future"))]
+    pub(crate) fn benchmark_finish_active_run(&mut self) {
+        self.finish_active_run();
+    }
+
     #[cfg(any(test, feature = "experimental-future"))]
     pub(crate) fn future_profile(
         &mut self,
@@ -26,6 +32,15 @@ impl HashLifeSession {
     ) {
         self.engine.future_state.experimental.invalidate();
         self.engine.future_state.experimental.profile = profile;
+    }
+
+    #[cfg(any(test, feature = "experimental-future"))]
+    pub(crate) fn set_constraint_separator(&mut self, enabled: bool) {
+        self.engine
+            .future_state
+            .experimental
+            .constraint_separator
+            .enabled = enabled;
     }
 
     #[cfg(any(test, feature = "experimental-future"))]

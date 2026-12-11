@@ -1,4 +1,5 @@
 //! Experimental result reuse. No runtime policy can enable this in default builds.
+use super::ticket_key::{TicketJumpKey, TicketShapeKey};
 use super::*;
 use crate::hashlife::work::{PrimitiveWorkV1, WorkPhase};
 use serde::{Deserialize, Serialize};
@@ -94,9 +95,29 @@ const H1_CREDIT: usize = 1_280;
 
 #[derive(Clone, Copy, Debug)]
 struct CandidateTicket {
-    key: CanonicalJumpKey,
+    key: TicketJumpKey,
     frame: Frame,
     adapting: bool,
+}
+
+#[cfg(any(test, feature = "experimental-future"))]
+#[derive(Debug)]
+pub(in crate::hashlife) struct ConstraintSeparatorOptions {
+    pub(in crate::hashlife) enabled: bool,
+    pub(in crate::hashlife) read_limit: usize,
+    pub(in crate::hashlife) deep_memo:
+        Option<crate::hashlife::scheduler::packed_parent::deep_constraint::Memo>,
+}
+
+#[cfg(any(test, feature = "experimental-future"))]
+impl Default for ConstraintSeparatorOptions {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            read_limit: usize::MAX,
+            deep_memo: None,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -105,13 +126,15 @@ pub(in crate::hashlife) struct ExperimentalState {
     pub(in crate::hashlife) exact_parent_join_h1: bool,
     pub(in crate::hashlife) exact_separator_join: bool,
     pub(in crate::hashlife) exact_separator_candidate: bool,
+    #[cfg(any(test, feature = "experimental-future"))]
+    pub(in crate::hashlife) constraint_separator: ConstraintSeparatorOptions,
     pub(in crate::hashlife) exact_warm_hit: bool,
     pub(in crate::hashlife) h2_empty_guard: bool,
     pub(in crate::hashlife) direct_canonical_probe: bool,
     pub(in crate::hashlife) exhaustive_orientations: bool,
     registry: Registry,
     tickets: [Option<CandidateTicket>; RESULT_SLOTS],
-    inputs: [Option<(CanonicalStructKey, Frame)>; RESULT_SLOTS],
+    inputs: [Option<(TicketShapeKey, Frame)>; RESULT_SLOTS],
     last_leaf: Option<[CanonicalShapeId; 4]>,
     pub(super) hits: usize,
     pub(super) unavailable: usize,
@@ -131,6 +154,8 @@ impl Default for ExperimentalState {
             exact_parent_join_h1: crate::hashlife::scheduler::DEFAULT_EXACT_JOINS.1,
             exact_separator_join: crate::hashlife::scheduler::DEFAULT_EXACT_JOINS.0,
             exact_separator_candidate: false,
+            #[cfg(any(test, feature = "experimental-future"))]
+            constraint_separator: ConstraintSeparatorOptions::default(),
             exact_warm_hit: false,
             h2_empty_guard: DEFAULT_H2_EMPTY_GUARD,
             direct_canonical_probe: false,
@@ -215,10 +240,11 @@ impl ExperimentalState {
 
     fn input_slot(&self, key: CanonicalStructKey) -> Option<(usize, Option<Frame>)> {
         let home = usize::from(key.fingerprint().to_le_bytes()[0]) % RESULT_SLOTS;
+        let lookup = TicketShapeKey::from(key);
         for offset in 0..RESULT_SLOTS {
             let slot = (home + offset) % RESULT_SLOTS;
             match self.inputs[slot] {
-                Some((stored, frame)) if stored == key => return Some((slot, Some(frame))),
+                Some((stored, frame)) if stored == lookup => return Some((slot, Some(frame))),
                 None => return Some((slot, None)),
                 _ => {}
             }
@@ -272,7 +298,7 @@ impl HashLifeEngine {
             _ => return None,
         };
         let ticket = state.tickets[ticket_slot(key)]
-            .filter(|ticket| ticket.key == key && !ticket.adapting)?;
+            .filter(|ticket| ticket.key == key.into() && !ticket.adapting)?;
         Some(KnownFutureAction {
             key: KnownFutureActionKey {
                 contract,
@@ -392,7 +418,7 @@ impl HashLifeEngine {
                 self.note_packed_unavailable(key);
                 continue;
             }
-            let Some(shape) = self.canonical_caches.shape_intern.get(&key.structural) else {
+            let Some(shape) = self.lookup_owned_shape(key.structural) else {
                 continue;
             };
             let Some(bits) =
@@ -450,8 +476,11 @@ impl HashLifeEngine {
     fn resolve_packed_parent(&mut self, key: CanonicalJumpKey, horizon: u32) -> Option<Frame> {
         let children = self.future_state.experimental.registry.parent_children(
             &self.future_state.experimental,
-            &self.canonical_caches.shapes,
             key.structural.children,
+            |child| {
+                self.canonical_caches.shapes.get(child.index())?;
+                Some(self.oriented_shape_key(child))
+            },
         )?;
         let bound = if horizon == 1 {
             H1_CREDIT * 2
@@ -585,7 +614,7 @@ impl HashLifeEngine {
         };
         let state = &mut self.future_state.experimental;
         let frame = Frame { id, to_canonical };
-        state.inputs[input_slot] = Some((key.structural, frame));
+        state.inputs[input_slot] = Some((key.structural.into(), frame));
         state.merges += usize::from(merged);
         state.peak_bytes = state.peak_bytes.max(state.registry.allocated_bytes());
         if key.structural.level == 3 {
@@ -608,7 +637,7 @@ impl HashLifeEngine {
         let exponent = usize::try_from(key.step_exp).ok()?;
         let result = record.results.get(exponent).copied().flatten();
         state.tickets[ticket_slot(key)] = Some(CandidateTicket {
-            key,
+            key: key.into(),
             frame,
             adapting: result.is_some(),
         });
@@ -629,7 +658,7 @@ impl HashLifeEngine {
         }
         let state = &mut self.future_state.experimental;
         let ticket = &mut state.tickets[ticket_slot(key)];
-        if ticket.is_some_and(|ticket| ticket.key == key && ticket.adapting) {
+        if ticket.is_some_and(|ticket| ticket.key == key.into() && ticket.adapting) {
             *ticket = None;
             if succeeded {
                 state.hits += 1;
@@ -669,7 +698,8 @@ impl HashLifeEngine {
         }
         let state = &mut self.future_state.experimental;
         let slot = &mut state.tickets[ticket_slot(key)];
-        let Some(ticket) = slot.filter(|ticket| ticket.key == key && !ticket.adapting) else {
+        let Some(ticket) = slot.filter(|ticket| ticket.key == key.into() && !ticket.adapting)
+        else {
             return;
         };
         *slot = None;

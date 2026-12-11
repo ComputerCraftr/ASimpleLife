@@ -52,6 +52,8 @@ macro_rules! h1_vectors {
 }
 
 mod accounting;
+#[allow(unsafe_code)]
+pub(super) mod d4_tile;
 mod future;
 #[allow(
     unused_imports,
@@ -297,6 +299,15 @@ impl KernelSet {
         };
         accounting.primitive_work = accounting::d4_prefix(batch);
         (result, accounting)
+    }
+
+    #[cfg(feature = "authoritative-d4")]
+    pub(super) fn normalize_d4_tiles(self, input: &[u64], output: &mut [d4_tile::TileMinimum]) {
+        match self.flavor {
+            #[cfg(target_arch = "aarch64")]
+            KernelFlavor::Neon if input.len() >= 2 => d4_tile::normalize_neon(input, output),
+            _ => d4_tile::normalize_scalar(input, output),
+        }
     }
 
     pub(super) fn construct_d4_candidates(

@@ -5,6 +5,7 @@ use crate::hashlife::future::promotion::{CorpusCaseV1, WorkloadV1};
 use sha2::{Digest, Sha256};
 use std::hash::{BuildHasher, Hasher};
 
+mod d4_joint;
 mod oracle;
 
 fn pristine_engine(engine: &HashLifeEngine) -> bool {
@@ -46,6 +47,8 @@ struct Request {
     case: CorpusCaseV1,
     warm_prefix: bool,
     controls: Option<Controls>,
+    #[serde(default)]
+    allocation_audit_scope: Option<String>,
 }
 
 #[derive(Clone, Copy, Default, Deserialize)]
@@ -59,11 +62,16 @@ struct Controls {
     exhaustive_orientations: bool,
     #[serde(default)]
     h2_empty_guard: Option<bool>,
+    #[serde(default)]
+    constraint_separator: Option<bool>,
 }
 
 impl Controls {
     fn apply(self, engine: &mut HashLifeEngine) {
         let state = &mut engine.future_state.experimental;
+        if let Some(enabled) = self.constraint_separator {
+            state.constraint_separator.enabled = enabled;
+        }
         state.exact_warm_hit = self.warm_hit;
         if let Some(enabled) = self.h2_empty_guard {
             state.h2_empty_guard = enabled;
@@ -80,6 +88,8 @@ impl Controls {
 #[serde(rename_all = "camelCase")]
 struct Envelope {
     schema_version: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    allocation_audit_scope: Option<String>,
     request_sha256: String,
     warm_prefix_complete: bool,
     process_id: u32,
@@ -97,18 +107,30 @@ struct Envelope {
     engine_accounted_inline_upper_bound_bytes: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     solver_logical_allocation_peak_lower_bound_bytes: Option<usize>,
+    // Phase indexes: input grid, session, snapshot serialization, initial
+    // load, round-trip export, reopen, first advance, second advance, GC.
+    // Zero means that phase did not occur in this workload. Peaks and boundary
+    // samples include preexisting process-requested heap, not RSS.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    allocation_phase_requested_peak_bytes: Option<[usize; 9]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    allocation_phase_requested_live_bytes: Option<[usize; 9]>,
     measurement: Measurement,
 }
 
 pub enum AllocationAuditCheckpoint {
     BeforeSolver,
     AfterSolver,
+    #[cfg(feature = "future-memory-audit")]
+    Phase(usize),
 }
 
 pub struct AllocationAuditPeaks {
     pub process_upper_bound: usize,
     pub process_logical_upper_bound: usize,
     pub solver_lower_bound: usize,
+    pub phase_peaks: [usize; 9],
+    pub phase_live: [usize; 9],
 }
 
 pub fn measure_request_json(request: &str) -> Result<String, String> {
@@ -125,6 +147,19 @@ pub fn measure_request_json_with_allocation_bound(
     measure_request(request, observe)
 }
 
+fn d4_inline_upper(workload: &WorkloadV1) -> Option<usize> {
+    match workload {
+        WorkloadV1::D4Orbit { .. } => Some(std::mem::size_of::<HashLifeEngine>()),
+        WorkloadV1::D4Session { operation, .. } if operation == "snapshot-open" => {
+            std::mem::size_of::<HashLifeSession>().checked_mul(2)
+        }
+        WorkloadV1::D4Session { .. } | WorkloadV1::SeededSoup { .. } => {
+            Some(std::mem::size_of::<HashLifeSession>())
+        }
+        _ => None,
+    }
+}
+
 fn measure_request(
     request: &str,
     observe: fn(AllocationAuditCheckpoint) -> Option<AllocationAuditPeaks>,
@@ -133,6 +168,24 @@ fn measure_request(
         return Err("measurement request too large".into());
     }
     let parsed: Request = serde_json::from_str(request).map_err(|error| error.to_string())?;
+    if parsed
+        .allocation_audit_scope
+        .as_deref()
+        .is_some_and(|scope| scope != "d4-joint-v1")
+    {
+        return Err("unsupported allocation audit scope".into());
+    }
+    let d4_inline = if parsed.allocation_audit_scope.as_deref() == Some("d4-joint-v1") {
+        if parsed.profile != ExecutionProfile::Interface8 {
+            return Err("unsupported D4 profile for allocation scope".into());
+        }
+        Some(
+            d4_inline_upper(&parsed.case.workload)
+                .ok_or("unsupported D4 workload for allocation scope")?,
+        )
+    } else {
+        None
+    };
     if parsed.schema_version != 1 {
         return Err("unsupported measurement schema".into());
     }
@@ -148,6 +201,7 @@ fn measure_request(
     nonce.write_u32(std::process::id());
     let envelope = Envelope {
         schema_version: 1,
+        allocation_audit_scope: parsed.allocation_audit_scope.clone(),
         request_sha256: digest(request.as_bytes()),
         warm_prefix_complete: parsed.warm_prefix,
         process_id: std::process::id(),
@@ -166,10 +220,12 @@ fn measure_request(
         engine_accounted_inline_upper_bound_bytes: peaks
             .as_ref()
             .filter(|_| parsed.profile == ExecutionProfile::Interface8)
-            .map(|_| std::mem::size_of::<FutureState>()),
+            .map(|_| d4_inline.unwrap_or(std::mem::size_of::<FutureState>())),
         solver_logical_allocation_peak_lower_bound_bytes: peaks
             .as_ref()
             .map(|evidence| evidence.solver_lower_bound),
+        allocation_phase_requested_peak_bytes: peaks.as_ref().map(|evidence| evidence.phase_peaks),
+        allocation_phase_requested_live_bytes: peaks.as_ref().map(|evidence| evidence.phase_live),
         measurement,
     };
     serde_json::to_string(&envelope).map_err(|error| error.to_string())
@@ -197,6 +253,9 @@ fn measure_case(
             measure_grid(request, grid, *generations, checkpoint)
         }
         WorkloadV1::SeededSoup { side, generations } => {
+            if request.allocation_audit_scope.as_deref() == Some("d4-joint-v1") {
+                return d4_joint::measure_session(request, "soup", *side, *generations, checkpoint);
+            }
             if !(1..=64).contains(side) {
                 return Err("soup side exceeds bounded validation domain".into());
             }
@@ -260,6 +319,26 @@ fn measure_case(
                 checkpoint,
             )
         }
+        WorkloadV1::D4Orbit {
+            bits,
+            shape_class,
+            level,
+            exponent,
+            repetitions,
+        } => d4_joint::measure_orbit(
+            request,
+            *bits,
+            shape_class,
+            *level,
+            *exponent,
+            *repetitions,
+            checkpoint,
+        ),
+        WorkloadV1::D4Session {
+            operation,
+            side,
+            generations,
+        } => d4_joint::measure_session(request, operation, *side, *generations, checkpoint),
         WorkloadV1::TileFamily {
             base,
             variable_bits,
@@ -301,6 +380,9 @@ fn measure_grid(
     if let Some(controls) = request.controls {
         if let Some(enabled) = controls.h2_empty_guard {
             session.set_h2_empty_guard(enabled);
+        }
+        if let Some(enabled) = controls.constraint_separator {
+            session.set_constraint_separator(enabled);
         }
         session.future_cutover_controls(
             controls.warm_hit,
@@ -384,6 +466,8 @@ fn measure_tiles(
         allocation_hard_limit: allocation_limit(&request.case),
         ..HashLifeEngine::default()
     };
+    #[cfg(feature = "authoritative-d4")]
+    let acquisition_epoch = engine.arena_epoch;
     let mut observed_retained_high_water_bytes = engine.allocated_bytes() as u128;
     let zero = pristine_engine(&engine);
     engine.future_state.experimental.profile = request.profile;
@@ -393,8 +477,25 @@ fn measure_tiles(
     let mut roots = [engine.dead_leaf; 16];
     let mut results = [engine.dead_leaf; 16];
     let count = inputs.bits.len();
+    #[cfg(feature = "authoritative-d4")]
+    {
+        crate::hashlife::scheduler::packed_parent::tile_nodes_8x8(
+            &mut engine,
+            inputs.bits,
+            &mut roots[..count],
+        );
+        if engine.allocation_failed() {
+            return Err("mandatory tile acquisition allocation failed".into());
+        }
+    }
     for (index, (&bits, root)) in inputs.bits.iter().zip(&mut roots).enumerate() {
+        #[cfg(not(feature = "authoritative-d4"))]
         let leaf = tile_node(&mut engine, bits, 8);
+        #[cfg(feature = "authoritative-d4")]
+        let leaf = {
+            let _ = bits;
+            *root
+        };
         *root = leaf;
         observed_retained_high_water_bytes =
             observed_retained_high_water_bytes.max(engine.allocated_bytes() as u128);
@@ -435,6 +536,33 @@ fn measure_tiles(
         elapsed,
         &[],
     )?;
+    #[cfg(feature = "authoritative-d4")]
+    if engine.arena_epoch == acquisition_epoch
+        && !engine.future_state.experimental.exhaustive_orientations
+    {
+        // Read the acquired occurrences after timing. Distinct physical roots
+        // with one owner and a nonidentity frame attest actual D4 use even
+        // when every frame was restored without an uncached orientation request.
+        let acquired = &roots[..count];
+        let shared = acquired
+            .iter()
+            .enumerate()
+            .filter(|&(i, &root)| {
+                if acquired[..i].contains(&root) {
+                    return false;
+                }
+                let frame = engine.node_columns.identity_ref(root);
+                frame.frame() != crate::symmetry::D4Symmetry::Identity
+                    && acquired.iter().any(|&other| {
+                        root != other
+                            && engine.node_columns.identity_ref(other).raw() == frame.raw()
+                    })
+            })
+            .count();
+        let path = &mut measurement.cutover_counters.path_receipt;
+        path.authoritative_d4_shared_nonidentity_roots = shared;
+        path.authoritative_d4_transforms += shared;
+    }
     measurement.exact_digest = digest(&validate_tiles(
         &engine,
         inputs,
@@ -591,6 +719,9 @@ fn measure_family(
 mod tests {
     use super::*;
 
+    // This frozen future-profile corpus is for the production shape owner.
+    // Authoritative D4 has a separate paired workload and pressure gate.
+    #[cfg(not(feature = "authoritative-d4"))]
     #[test]
     fn frozen_selection_pressure_applies_and_reaches_its_declared_limit() -> Result<(), String> {
         let manifest: crate::hashlife::future::promotion::ApprovalManifestV1 =

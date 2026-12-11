@@ -3,25 +3,60 @@ use crate::hashlife::cache_lifecycle::clear_reclamation_table;
 use crate::hashlife::gc::GC_SLICE_UNITS;
 use crate::hashlife::work::WorkPhase;
 
+#[cfg(feature = "authoritative-d4")]
+fn pullback_packed_morton_prefix(mut word: u64, level: u32, frame: Symmetry) -> u64 {
+    // The same permutation acts independently on each two-bit Morton digit.
+    let digit_masks = [
+        (1, 0x1111_1111_1111_1111_u64),
+        (4, 0x000f_000f_000f_000f),
+        (16, 0x0000_0000_0000_ffff),
+    ];
+    let permutation = frame.quadrant_perm();
+    let digits = usize::try_from(level).or_invariant("packed Morton depth fits");
+    for &(span, mask) in &digit_masks[..digits] {
+        let mut reordered = 0;
+        for (output, input) in permutation.into_iter().enumerate() {
+            let bits = (word >> ((3 - input) * span)) & mask;
+            reordered |= bits << ((3 - output) * span);
+        }
+        word = reordered;
+    }
+    word
+}
+
 impl HashLifeEngine {
     pub(in crate::hashlife) fn canonical_parent_key(
         &self,
         level: u32,
         children: [CanonicalNodeRef; 4],
     ) -> CanonicalStructKey {
-        let child_fingerprints =
-            children.map(|child| self.canonical_caches.shapes[child.index()].key.fingerprint);
+        #[cfg(feature = "authoritative-d4")]
+        let fingerprint = {
+            debug_assert!(
+                children
+                    .iter()
+                    .all(|child| child.index() < self.canonical_caches.shapes.len())
+            );
+            crate::hashing::labelled_node_fingerprint(level, children.map(u64::from))
+        };
+        #[cfg(not(feature = "authoritative-d4"))]
+        let fingerprint = structural_node_fingerprint(
+            level,
+            children.map(|child| self.canonical_caches.shapes[child.index()].key.fingerprint),
+        );
         CanonicalStructKey {
             level,
             children,
-            fingerprint: structural_node_fingerprint(level, child_fingerprints),
+            fingerprint,
         }
     }
 
+    #[cfg(not(feature = "authoritative-d4"))]
     fn canonical_prefix(&self, shape: CanonicalNodeRef) -> SemanticPrefix {
         self.canonical_caches.shapes[shape.index()].prefix
     }
 
+    #[cfg(not(feature = "authoritative-d4"))]
     pub(super) fn canonical_key_prefix(&self, key: CanonicalStructKey) -> SemanticPrefix {
         if key.level == 0 {
             SemanticPrefix::leaf(key.children[0] != CanonicalShapeId::DEAD)
@@ -30,6 +65,65 @@ impl HashLifeEngine {
         }
     }
 
+    #[cfg(feature = "authoritative-d4")]
+    pub(super) fn canonical_prefix(&self, mut shape: CanonicalNodeRef) -> SemanticPrefix {
+        loop {
+            let meta = self.canonical_caches.shapes[shape.index()];
+            let frame = shape.frame();
+            if frame == Symmetry::Identity || meta.key.level == 0 {
+                return meta.prefix;
+            }
+            if meta.key.level <= 3 {
+                return SemanticPrefix {
+                    words: [
+                        pullback_packed_morton_prefix(meta.prefix.words[0], meta.key.level, frame),
+                        0,
+                    ],
+                    ..meta.prefix
+                };
+            }
+            if meta.key.level == 4 {
+                return self.physical_parent_prefix(4, self.oriented_shape_children(shape));
+            }
+            // At deeper levels the first 128 bits all come from the leading child.
+            let leading = meta.key.children[frame.quadrant_perm()[0]];
+            shape = self.apply_shape_frame(leading, frame);
+        }
+    }
+
+    #[cfg(feature = "authoritative-d4")]
+    pub(super) fn canonical_key_prefix(&self, key: CanonicalStructKey) -> SemanticPrefix {
+        if key.level == 0 {
+            return SemanticPrefix::leaf(key.children[0] != CanonicalShapeId::DEAD);
+        }
+        self.physical_parent_prefix(key.level, key.children)
+    }
+
+    #[cfg(feature = "authoritative-d4")]
+    fn physical_parent_prefix(
+        &self,
+        level: u32,
+        children: [CanonicalNodeRef; 4],
+    ) -> SemanticPrefix {
+        match level {
+            1..=3 => SemanticPrefix::parent(children.map(|child| self.canonical_prefix(child))),
+            4 => {
+                let left = self.canonical_prefix(children[0]);
+                let right = self.canonical_prefix(children[1]);
+                SemanticPrefix {
+                    words: [left.words[0], right.words[0]],
+                    bit_len: 128,
+                    complete: false,
+                }
+            }
+            _ => SemanticPrefix {
+                complete: false,
+                ..self.canonical_prefix(children[0])
+            },
+        }
+    }
+
+    #[cfg(not(feature = "authoritative-d4"))]
     fn compare_canonical_shapes(
         &self,
         mut left: CanonicalNodeRef,
@@ -65,6 +159,33 @@ impl HashLifeEngine {
         Ordering::Equal
     }
 
+    #[cfg(feature = "authoritative-d4")]
+    fn compare_canonical_shapes(
+        &self,
+        mut left: CanonicalNodeRef,
+        mut right: CanonicalNodeRef,
+    ) -> std::cmp::Ordering {
+        while left != right {
+            let a = self.oriented_shape_key(left);
+            let b = self.oriented_shape_key(right);
+            let level_order = a.level.cmp(&b.level);
+            if level_order != std::cmp::Ordering::Equal {
+                return level_order;
+            }
+            if a.level == 0 {
+                return a.children[0].raw().cmp(&b.children[0].raw());
+            }
+            let Some((next_left, next_right)) =
+                a.children.into_iter().zip(b.children).find(|(x, y)| x != y)
+            else {
+                return std::cmp::Ordering::Equal;
+            };
+            left = next_left;
+            right = next_right;
+        }
+        std::cmp::Ordering::Equal
+    }
+
     pub(in crate::hashlife) fn compare_canonical_keys(
         &self,
         left: CanonicalStructKey,
@@ -87,12 +208,38 @@ impl HashLifeEngine {
         std::cmp::Ordering::Equal
     }
 
+    #[cfg(not(feature = "authoritative-d4"))]
+    pub(in crate::hashlife) fn lookup_owned_shape(
+        &mut self,
+        key: CanonicalStructKey,
+    ) -> Option<CanonicalNodeRef> {
+        self.canonical_caches.shape_intern.get(&key)
+    }
+
     pub(in crate::hashlife) fn intern_canonical_shape(
         &mut self,
         structural: CanonicalStructKey,
     ) -> CanonicalNodeRef {
         if let Some(existing) = self.canonical_caches.shape_intern.get(&structural) {
             return existing;
+        }
+        #[cfg(feature = "authoritative-d4")]
+        if (1..=3).contains(&structural.level) {
+            // Complete child prefixes encode the cells without opening the DAG.
+            use crate::hashlife::kernels::d4_tile::{TileMinimum, expand_shallow_morton};
+            let source = self.canonical_key_prefix(structural);
+            debug_assert!(source.complete);
+            let word = expand_shallow_morton(source.words[0], structural.level);
+            let mut minima = [TileMinimum::default(); 1];
+            crate::hashlife::kernels::KernelSet::selected()
+                .normalize_d4_tiles(&[word], &mut minima);
+            return self.intern_d4_packed_minimum(structural, minima[0]);
+        }
+        #[cfg(feature = "authoritative-d4")]
+        if structural.level != 0 {
+            let mut budget = GC_SLICE_UNITS;
+            let mut started = std::time::Instant::now();
+            return self.intern_d4_shape(structural, false, &mut budget, &mut started);
         }
         if self.canonical_caches.shapes.len() >= self.id_capacity.canonical_count {
             self.reject_canonical_reference_exhaustion();
@@ -197,6 +344,10 @@ impl HashLifeEngine {
         budget: &mut usize,
         started: &mut std::time::Instant,
     ) -> CanonicalNodeRef {
+        #[cfg(feature = "authoritative-d4")]
+        if key.level != 0 {
+            return self.intern_d4_shape(key, true, budget, started);
+        }
         let candidate = CanonicalNodeRef::try_from(self.canonical_caches.shapes.len())
             .or_invariant("prevalidated canonical reference capacity");
         let mut insertion = self
@@ -298,6 +449,29 @@ impl HashLifeEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "authoritative-d4")]
+    #[test]
+    fn packed_morton_prefix_pullbacks_match_scalar_coordinates() {
+        let morton = |x, y, depth| {
+            (0..depth).fold(0, |bits, digit| {
+                bits | ((x >> digit) & 1) << (2 * digit) | ((y >> digit) & 1) << (2 * digit + 1)
+            })
+        };
+        for depth in 1..=3 {
+            let side = 1_usize << depth;
+            for frame in Symmetry::ALL {
+                for y in 0..side {
+                    for x in 0..side {
+                        let (ox, oy) = frame.inverse().transform_coords(x, y, side - 1);
+                        let input = 1_u64 << (63 - morton(x, y, depth));
+                        let expected = 1_u64 << (63 - morton(ox, oy, depth));
+                        assert_eq!(pullback_packed_morton_prefix(input, depth, frame), expected);
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn structural_key_equality_does_not_use_fingerprints() {
@@ -455,6 +629,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(not(feature = "authoritative-d4"))]
     fn canonical_shape_ids_follow_metadata_length_after_intern_tombstones() {
         let mut engine = HashLifeEngine::default();
         let dead = CanonicalShapeId::DEAD;

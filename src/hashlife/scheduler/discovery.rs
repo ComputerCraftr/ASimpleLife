@@ -3,11 +3,18 @@ use super::*;
 use crate::RequiredExt;
 
 mod arena;
+#[cfg(any(test, feature = "experimental-future"))]
+mod constraint_wave;
 mod h2_empty;
 mod owners;
 #[cfg(any(test, feature = "experimental-future"))]
 pub(super) mod packed;
 mod schedule;
+
+#[cfg(test)]
+std::thread_local! {
+    pub(in crate::hashlife::scheduler) static POISON_DEPENDENCY_EXPANSION: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 
 impl HashLifeEngine {
     pub(in crate::hashlife::scheduler) fn advance_power_of_two_recursive_impl(
@@ -47,6 +54,13 @@ impl HashLifeEngine {
             }
             return result;
         }
+        #[cfg(test)]
+        POISON_DEPENDENCY_EXPANSION.with(|poison| {
+            assert!(
+                !poison.get() || self.node_columns.level(root_node) != 4 || root_step_exp != 1,
+                "eligible dependency expansion was poisoned"
+            );
+        });
         let level = self.node_columns.level(root_node) as usize;
         let task_capacity = 1usize << level.saturating_sub(root_step_exp as usize + 1).min(10);
         let Some(mut discover) = self.try_transient_vec(task_capacity.max(8)) else {
@@ -149,6 +163,17 @@ impl HashLifeEngine {
                     return self.dead_leaf;
                 }
                 #[cfg(any(test, feature = "experimental-future"))]
+                if self.future_state.experimental.constraint_separator.enabled
+                    && !self.complete_constraint_wave(
+                        &batch[..batch_len],
+                        &mut discovered_present[..batch_len],
+                        &task_index,
+                        &action_owners,
+                    )
+                {
+                    return self.dead_leaf;
+                }
+                #[cfg(any(test, feature = "experimental-future"))]
                 let packed_handled = if self.packed_future_discovery_enabled()
                     && discovered_present[..batch_len]
                         .iter()
@@ -215,6 +240,21 @@ impl HashLifeEngine {
                     }
 
                     let discovered_level = self.node_columns.level(discovered_node);
+                    #[cfg(test)]
+                    POISON_DEPENDENCY_EXPANSION.with(|poison| {
+                        assert!(
+                            !poison.get() || discovered_level != 4 || discovered_step_exp != 1,
+                            "eligible wave dependency expansion was poisoned"
+                        );
+                    });
+                    #[cfg(test)]
+                    crate::hashlife::future::POISON_DEEP_KEY.with(|poison| {
+                        assert_ne!(
+                            poison.get(),
+                            Some(canonical_task),
+                            "deep dependency expansion was poisoned"
+                        )
+                    });
                     let discovered_population = self.node_columns.population(discovered_node);
                     assert!(discovered_level >= 2);
 

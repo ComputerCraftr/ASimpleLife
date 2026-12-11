@@ -61,6 +61,18 @@ pub(crate) enum WorkloadV1 {
         exponent: u32,
         repetitions: u32,
     },
+    D4Orbit {
+        bits: u64,
+        shape_class: String,
+        level: u32,
+        exponent: u32,
+        repetitions: u32,
+    },
+    D4Session {
+        operation: String,
+        side: u32,
+        generations: u64,
+    },
     TileFamily {
         base: u64,
         variable_bits: u64,

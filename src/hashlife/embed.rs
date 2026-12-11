@@ -1,4 +1,3 @@
-use super::advance::quadrant_end;
 use super::geometry::{HashLifeGeometryError, RootGeometry, ValidatedLevel};
 #[cfg(test)]
 use super::{EmbedLayoutCacheKey, EmbeddedJump};
@@ -9,6 +8,45 @@ use crate::hashing::morton_interleave_u64_batch;
 use crate::simd_layout::{AlignedU64Batch, SIMD_BATCH_LANES};
 
 const HASHLIFE_LINEAR_SPLIT_THRESHOLD: usize = 32;
+
+trait EmbeddedItem: Copy {
+    const LEVEL: u32;
+
+    fn key(&self) -> u128;
+    fn node(&self, engine: &HashLifeEngine) -> NodeId;
+}
+
+impl EmbeddedItem for EmbeddedCell {
+    const LEVEL: u32 = 0;
+
+    fn key(&self) -> u128 {
+        self.key
+    }
+
+    fn node(&self, engine: &HashLifeEngine) -> NodeId {
+        engine.live_leaf
+    }
+}
+
+#[cfg(feature = "authoritative-d4")]
+#[derive(Clone, Copy)]
+struct EmbeddedTile {
+    key: u128,
+    node: NodeId,
+}
+
+#[cfg(feature = "authoritative-d4")]
+impl EmbeddedItem for EmbeddedTile {
+    const LEVEL: u32 = 3;
+
+    fn key(&self) -> u128 {
+        self.key
+    }
+
+    fn node(&self, _engine: &HashLifeEngine) -> NodeId {
+        self.node
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct HashLifeEmbedError {
@@ -110,6 +148,17 @@ impl HashLifeEngine {
         let origin_x = geometry.origin_x;
         let origin_y = geometry.origin_y;
 
+        #[cfg(feature = "authoritative-d4")]
+        if level >= EmbeddedTile::LEVEL
+            && origin_x.rem_euclid(8) == 0
+            && origin_y.rem_euclid(8) == 0
+            && grid.chunk_count().saturating_mul(size_of::<EmbeddedTile>())
+                <= grid.population().saturating_mul(size_of::<EmbeddedCell>())
+        {
+            let root = self.embed_aligned_tiles(grid, geometry)?;
+            return Ok((root, origin_x, origin_y));
+        }
+
         let Some(translated_workspace) = self.try_transient_vec(grid.population()) else {
             return Err(HashLifeEmbedError { axis: "allocation" });
         };
@@ -118,12 +167,63 @@ impl HashLifeEngine {
         Ok((root, origin_x, origin_y))
     }
 
+    #[cfg(feature = "authoritative-d4")]
+    fn embed_aligned_tiles(
+        &mut self,
+        grid: &BitGrid,
+        geometry: RootGeometry,
+    ) -> Result<NodeId, HashLifeEmbedError> {
+        use super::scheduler::packed_parent::tile_nodes_8x8;
+        use crate::bitgrid::CHUNK_SIZE;
+
+        let Some(mut tiles) = self.try_transient_vec(grid.chunk_count()) else {
+            return Err(HashLifeEmbedError { axis: "allocation" });
+        };
+        let mut chunks = grid.occupied_chunks().filter(|(_, word)| *word != 0);
+        let size = i128::from(CHUNK_SIZE);
+        let origin_x = i128::from(geometry.origin_x);
+        let origin_y = i128::from(geometry.origin_y);
+        loop {
+            let mut xs = AlignedU64Batch::default();
+            let mut ys = AlignedU64Batch::default();
+            let mut words = [0; SIMD_BATCH_LANES];
+            let mut count = 0;
+            for ((cx, cy), word) in chunks.by_ref().take(SIMD_BATCH_LANES) {
+                xs.0[count] = u64::try_from(i128::from(cx) * size - origin_x)
+                    .map_err(|_| HashLifeEmbedError { axis: "x" })?;
+                ys.0[count] = u64::try_from(i128::from(cy) * size - origin_y)
+                    .map_err(|_| HashLifeEmbedError { axis: "y" })?;
+                words[count] = word;
+                count += 1;
+            }
+            if count == 0 {
+                break;
+            }
+            let mut nodes = [self.dead_leaf; SIMD_BATCH_LANES];
+            tile_nodes_8x8(self, &words[..count], &mut nodes[..count]);
+            if self.allocation_failed() {
+                return Ok(self.dead_leaf);
+            }
+            let keys = morton_interleave_u64_batch(xs.0, ys.0);
+            tiles.extend((0..count).map(|lane| EmbeddedTile {
+                key: keys[lane],
+                node: nodes[lane],
+            }));
+        }
+        tiles.sort_unstable_by_key(EmbeddedItem::key);
+        Ok(self.build_node_from_items(&tiles, geometry.level.get()))
+    }
+
     pub(super) fn build_node_from_cells_iterative(
         &mut self,
         cells: &[EmbeddedCell],
         level: u32,
     ) -> NodeId {
-        let depth_capacity = usize::try_from(level)
+        self.build_node_from_items(cells, level)
+    }
+
+    fn build_node_from_items<T: EmbeddedItem>(&mut self, cells: &[T], level: u32) -> NodeId {
+        let depth_capacity = usize::try_from(level.saturating_sub(T::LEVEL))
             .unwrap_or(usize::MAX)
             .saturating_add(1)
             .saturating_mul(5)
@@ -328,9 +428,9 @@ struct BuildFrame {
     bit_shift: u32,
 }
 
-fn process_build_enter_impl(
+fn process_build_enter_impl<T: EmbeddedItem>(
     oracle: &mut HashLifeEngine,
-    cells: &[EmbeddedCell],
+    cells: &[T],
     frame: BuildFrame,
     ops: &mut Vec<BuildOp>,
     results: &mut Vec<NodeId>,
@@ -347,8 +447,9 @@ fn process_build_enter_impl(
         return;
     }
 
-    if level == 0 {
-        results.push(oracle.live_leaf);
+    if level == T::LEVEL {
+        debug_assert!(T::LEVEL == 0 || end - start == 1);
+        results.push(cells[start].node(oracle));
         return;
     }
 
@@ -382,33 +483,78 @@ fn process_build_enter_impl(
     });
 }
 
-fn split_quadrants(
-    cells: &[EmbeddedCell],
+fn split_quadrants<T: EmbeddedItem>(
+    cells: &[T],
     start: usize,
     end: usize,
     bit_shift: u32,
 ) -> (usize, usize, usize) {
+    let quadrant = |cell: &T| (cell.key() >> bit_shift) & 0b11;
     let len = end - start;
     let mut q0_end;
     let mut q1_end;
     let mut q2_end;
     if len <= HASHLIFE_LINEAR_SPLIT_THRESHOLD {
         q0_end = start;
-        while q0_end < end && ((cells[q0_end].key >> bit_shift) & 0b11) == 0 {
+        while q0_end < end && quadrant(&cells[q0_end]) == 0 {
             q0_end += 1;
         }
         q1_end = q0_end;
-        while q1_end < end && ((cells[q1_end].key >> bit_shift) & 0b11) == 1 {
+        while q1_end < end && quadrant(&cells[q1_end]) == 1 {
             q1_end += 1;
         }
         q2_end = q1_end;
-        while q2_end < end && ((cells[q2_end].key >> bit_shift) & 0b11) == 2 {
+        while q2_end < end && quadrant(&cells[q2_end]) == 2 {
             q2_end += 1;
         }
     } else {
-        q0_end = quadrant_end(cells, start, end, bit_shift, 0);
-        q1_end = quadrant_end(cells, q0_end, end, bit_shift, 1);
-        q2_end = quadrant_end(cells, q1_end, end, bit_shift, 2);
+        q0_end = start + cells[start..end].partition_point(|cell| quadrant(cell) < 1);
+        q1_end = q0_end + cells[q0_end..end].partition_point(|cell| quadrant(cell) < 2);
+        q2_end = q1_end + cells[q1_end..end].partition_point(|cell| quadrant(cell) < 3);
     }
     (q0_end, q1_end, q2_end)
+}
+
+#[cfg(all(test, feature = "authoritative-d4"))]
+mod packed_tests {
+    use super::*;
+
+    #[test]
+    fn packed_embedding_matches_cell_builder_at_aligned_and_unaligned_origins() {
+        for (x, y) in [(-24, 40), (-23, 40)] {
+            let grid = BitGrid::from_cells(&[
+                (x, y),
+                (x + 1, y + 3),
+                (x + 6, y + 7),
+                (x + 15, y),
+                (x + 13, y + 2),
+                (x + 14, y + 4),
+                (x, y + 15),
+                (x + 3, y + 9),
+                (x + 4, y + 11),
+            ]);
+            let mut engine = HashLifeEngine::default();
+            let (node, root_x, root_y) = engine
+                .try_embed_grid_state(&grid)
+                .or_invariant("fixture fits an exact 16 by 16 root");
+            let packed_frames = engine.stats.scheduler.builder_frames;
+            assert_eq!((root_x, root_y), (x, y));
+            let cells =
+                translated_embedded_cells(&grid, x, y, Vec::with_capacity(grid.population()))
+                    .or_invariant("fixture cells fit the root");
+            let legacy = engine.build_node_from_cells_iterative(&cells, 4);
+            let legacy_frames = engine.stats.scheduler.builder_frames - packed_frames;
+            if x.rem_euclid(8) == 0 {
+                assert_eq!(grid.chunk_count(), 3, "one pair and one scalar tail");
+                assert!(packed_frames < legacy_frames, "use whole aligned tiles");
+            } else {
+                assert_eq!(
+                    packed_frames, legacy_frames,
+                    "unaligned geometry uses cells"
+                );
+            }
+            assert_eq!(node, legacy);
+            assert_eq!(engine.node_to_grid_all(node, x, y), grid);
+        }
+    }
 }

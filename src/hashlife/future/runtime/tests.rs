@@ -27,7 +27,7 @@ fn runtime_probe_and_adapter_emit_separate_phase_receipts() {
     engine.future_state.experimental.profile = ExecutionProfile::Candidate;
     let slot = usize::from(key.fingerprint().to_le_bytes()[0]) % RESULT_SLOTS;
     engine.future_state.experimental.tickets[slot] = Some(CandidateTicket {
-        key,
+        key: key.into(),
         frame,
         adapting: true,
     });
@@ -593,5 +593,36 @@ fn parent_h2_runtime_serves_exact_alias_from_legitimate_ordinary_credits() -> Re
         (credits_after as u128).saturating_add(candidate_work as u128)
             <= (credits_before as u128).saturating_add(newly_earned)
     );
+    Ok(())
+}
+
+#[test]
+fn pointed_constraint_request_emits_solver_receipt() -> Result<(), String> {
+    let request = serde_json::json!({
+        "schemaVersion": 1, "profile": "structural-only", "warmPrefix": false,
+        "controls": {"warmHit": false, "packedParent": false, "separator": false,
+            "separatorCandidate": false, "directCanonical": false, "exhaustiveOrientations": false,
+            "h2EmptyGuard": false, "constraintSeparator": true},
+        "case": {"name": "constraint", "family": "cold", "seed": 7,
+            "workload": {"kind": "tile-pair", "bits_a": 1189717487919824509_u64,
+                "bits_b": 4703819598718174243_u64, "level": 4, "exponent": 1, "repetitions": 1}}
+    });
+    let json: serde_json::Value =
+        serde_json::from_str(&measure_request_json(&request.to_string())?)
+            .map_err(|error| error.to_string())?;
+    let receipt = &json["measurement"]["constraintReceipt"];
+    assert!(receipt["hits"].as_u64().is_some_and(|hits| hits > 0));
+    assert!(
+        receipt["variables"]
+            .as_u64()
+            .is_some_and(|vars| vars >= 308)
+    );
+    assert!(
+        receipt["variableReads"]
+            .as_u64()
+            .is_some_and(|reads| reads >= 1520)
+    );
+    serde_json::from_value::<Measurement>(json["measurement"].clone())
+        .map_err(|error| error.to_string())?;
     Ok(())
 }

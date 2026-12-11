@@ -55,6 +55,56 @@ pub struct CutoverCounters {
     pub orientation_cache_hits: usize,
     pub d4_candidate_requests: usize,
     pub d4_duplicate_candidates: usize,
+    pub path_receipt: CutoverPathReceipt,
+    pub constraint_receipt: ConstraintReceipt,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct CutoverPathReceipt {
+    pub authoritative_d4_enabled: bool,
+    pub authoritative_d4_orbit_records: usize,
+    /// Uncached orientation requests plus attested acquired root frames.
+    pub authoritative_d4_transforms: usize,
+    pub authoritative_d4_shared_nonidentity_roots: usize,
+    pub gc_runs: usize,
+    pub gc_engine_slice_count: usize,
+    pub gc_engine_slice_max_units: usize,
+    pub gc_cache_slice_count: usize,
+    pub gc_cache_slice_max_units: usize,
+    pub gc_elapsed_nanos: u64,
+    pub gc_slice_max_elapsed_nanos: u64,
+    pub h2_empty_guard_enabled: bool,
+    pub packed_parent_enabled: bool,
+    pub separator_enabled: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+pub struct ConstraintReceipt {
+    pub attempts: usize,
+    pub hits: usize,
+    pub refusals: usize,
+    pub variables: usize,
+    pub life_factors: usize,
+    pub seam_factors: usize,
+    pub propagated: usize,
+    pub variable_reads: usize,
+    pub storage_bytes: usize,
+    pub deep_attempts: usize,
+    pub deep_hits: usize,
+    pub demand_source_variables: usize,
+    pub demand_factors: usize,
+    pub demand_max_width: usize,
+    pub demand_reads: usize,
+    pub successor_factors: usize,
+    pub successor_reads: usize,
+    pub reused_nonempty: usize,
+    pub transports: usize,
+    pub last_derivative: i8,
+    pub normalized_pairs: usize,
+    pub deep_memo_hits: usize,
+    pub deep_transposed_hits: usize,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -65,6 +115,9 @@ pub struct MemoryEvidence {
     pub replacement_bound_peak_bytes: u128,
     pub reservation_bound_peak_bytes: u128,
     pub lifetime_coverage_complete: bool,
+    #[cfg(feature = "future-memory-audit")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) scoped_peak_attribution: Option<crate::hashlife::memory::EngineOwnedAttribution>,
 }
 
 pub fn measure(profile: ExecutionProfile, fixture: &str) -> Result<Measurement, String> {
@@ -89,6 +142,7 @@ pub(in crate::hashlife) fn report(
     let state = &engine.future_state.experimental;
     let lifetime = engine.allocation_lifetime;
     let owned_bytes = engine.allocated_bytes() as u128;
+    let authoritative_d4_enabled = cfg!(feature = "authoritative-d4");
     Ok(Measurement {
         profile,
         fixture: fixture.to_owned(),
@@ -123,6 +177,62 @@ pub(in crate::hashlife) fn report(
             orientation_cache_hits: engine.stats.transform.orientation_cache_hits,
             d4_candidate_requests: engine.stats.transform.d4_candidate_requests,
             d4_duplicate_candidates: engine.stats.transform.d4_duplicate_candidates,
+            path_receipt: CutoverPathReceipt {
+                authoritative_d4_enabled,
+                authoritative_d4_orbit_records: if authoritative_d4_enabled {
+                    // The two leaf records exist before acquiring any input.
+                    engine.canonical_caches.shapes.len().saturating_sub(2)
+                } else {
+                    0
+                },
+                authoritative_d4_transforms: if authoritative_d4_enabled
+                    && !state.exhaustive_orientations
+                {
+                    engine.stats.transform.orientation_uncached_requests
+                } else {
+                    0
+                },
+                authoritative_d4_shared_nonidentity_roots: 0,
+                gc_runs: engine.stats.gc.gc_runs,
+                gc_engine_slice_count: engine.stats.gc.gc_engine_slice_count,
+                gc_engine_slice_max_units: engine.stats.gc.gc_engine_slice_max_units,
+                gc_cache_slice_count: engine.stats.gc.gc_cache_slice_count,
+                gc_cache_slice_max_units: engine.stats.gc.gc_cache_slice_max_units,
+                gc_elapsed_nanos: u64::try_from(engine.stats.gc.gc_elapsed_ns).unwrap_or(u64::MAX),
+                gc_slice_max_elapsed_nanos: u64::try_from(engine.stats.gc.gc_slice_max_elapsed_ns)
+                    .unwrap_or(u64::MAX),
+                h2_empty_guard_enabled: engine.future_state.h2_guard_enabled(),
+                packed_parent_enabled: state.exact_parent_join_h1,
+                separator_enabled: state.exact_separator_join,
+            },
+            constraint_receipt: {
+                let stats = engine.stats.scheduler.constraint_separator;
+                ConstraintReceipt {
+                    attempts: stats.attempts,
+                    hits: stats.hits,
+                    refusals: stats.refusals,
+                    variables: stats.variables,
+                    life_factors: stats.life_factors,
+                    seam_factors: stats.seam_factors,
+                    propagated: stats.propagated,
+                    variable_reads: stats.variable_reads,
+                    storage_bytes: stats.storage_bytes,
+                    deep_attempts: stats.deep_attempts,
+                    deep_hits: stats.deep_hits,
+                    demand_source_variables: stats.demand_source_variables,
+                    demand_factors: stats.demand_factors,
+                    demand_max_width: stats.demand_max_width,
+                    demand_reads: stats.demand_reads,
+                    successor_factors: stats.successor_factors,
+                    successor_reads: stats.successor_reads,
+                    reused_nonempty: stats.reused_nonempty,
+                    transports: stats.transports,
+                    last_derivative: stats.last_derivative,
+                    normalized_pairs: stats.normalized_pairs,
+                    deep_memo_hits: stats.deep_memo_hits,
+                    deep_transposed_hits: stats.deep_transposed_hits,
+                }
+            },
         },
         native_lanes: engine.stats.simd.kernel.native_avx2_lanes
             + engine.stats.simd.kernel.native_neon_lanes,
@@ -152,6 +262,8 @@ pub(in crate::hashlife) fn report(
             replacement_bound_peak_bytes: lifetime.replacement_bound_peak_bytes,
             reservation_bound_peak_bytes: lifetime.reservation_bound_peak_bytes,
             lifetime_coverage_complete: lifetime.lifetime_coverage_complete,
+            #[cfg(feature = "future-memory-audit")]
+            scoped_peak_attribution: lifetime.scoped_peak_attribution,
         },
     })
 }
@@ -288,7 +400,9 @@ mod tests {
         let mut json = serde_json::to_value(measurement).map_err(|error| error.to_string())?;
         let current: Measurement =
             serde_json::from_value(json.clone()).map_err(|error| error.to_string())?;
-        assert_eq!(current.cutover_counters, CutoverCounters::default());
+        let mut old_counters = current.cutover_counters;
+        old_counters.path_receipt = CutoverPathReceipt::default();
+        assert_eq!(old_counters, CutoverCounters::default());
         let object = json.as_object_mut().ok_or("measurement is not an object")?;
         let fields = [
             "packedParentJoins",
@@ -305,9 +419,20 @@ mod tests {
             assert_eq!(object.remove(field), Some(serde_json::json!(0)), "{field}");
         }
         assert!(!object.contains_key("cutoverCounters"));
+        assert!(
+            object
+                .get("pathReceipt")
+                .is_some_and(serde_json::Value::is_object)
+        );
+        object.remove("pathReceipt");
+        assert!(object.remove("constraintReceipt").is_some());
         let decoded: Measurement =
             serde_json::from_value(json.clone()).map_err(|error| error.to_string())?;
         assert_eq!(decoded.cutover_counters, CutoverCounters::default());
+        assert_eq!(
+            decoded.cutover_counters.path_receipt,
+            CutoverPathReceipt::default()
+        );
         json["unexpectedField"] = serde_json::json!(true);
         assert!(serde_json::from_value::<Measurement>(json).is_err());
         Ok(())

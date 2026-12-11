@@ -216,6 +216,11 @@ fn assert_deep_case(case: &str, grid: &OracleGrid) {
         let stabilizer = oracle_stabilizer(canonical);
 
         let result = engine.canonicalize_packed_direct(packed, base, false);
+        #[cfg(feature = "authoritative-d4")]
+        {
+            assert_eq!(engine.stats.transform.d4_semantic_prefix_cache_bypasses, 1);
+            assert_eq!(engine.stats.transform.d4_candidate_requests, 0);
+        }
         assert_eq!(
             result.node.symmetry,
             Symmetry::ALL[winner_index],
@@ -472,6 +477,7 @@ fn partial_rotational_proofs_store_closed_subgroups_on_both_resolvers() {
 }
 
 #[test]
+#[cfg(not(feature = "authoritative-d4"))]
 fn asymmetric_work_cutoff_bounds_retry_work_without_extra_shapes() {
     let grid = random_grid(64, 0x7612_0459_a38b_09cf, 127);
     for transform in Symmetry::ALL.into_iter().skip(1) {
@@ -546,4 +552,41 @@ fn asymmetric_work_cutoff_bounds_retry_work_without_extra_shapes() {
         stats.orientation_resolved_signatures,
         baseline.orientation_resolved_signatures,
     );
+}
+
+#[cfg(feature = "authoritative-d4")]
+#[test]
+fn recursive_orbit_owner_preserves_ordered_child_frames_across_all_actions() {
+    for grid in [random_grid(16, 0xa076_1d64_78bd_642f, 91), symmetric_grid()] {
+        let mut engine = HashLifeEngine::default();
+        let mut orbit = None;
+        let mut expected_representative = None;
+        for action in Symmetry::ALL {
+            let physical = grid.transformed(action);
+            let node = node_from_grid(&mut engine, &physical);
+            let reference = engine.node_columns.identity_ref(node);
+            if let Some(expected) = orbit {
+                assert_eq!(reference.raw(), expected);
+            } else {
+                orbit = Some(reference.raw());
+            }
+            let physical_key = engine.oriented_shape_key(reference);
+            assert_eq!(
+                physical_key.children,
+                engine
+                    .node_columns
+                    .quadrants(node)
+                    .map(|child| engine.node_columns.identity_ref(child))
+            );
+            let meta = engine.canonical_caches.shapes[reference.index()];
+            if let Some(expected) = expected_representative {
+                assert_eq!(meta.key, expected);
+            } else {
+                expected_representative = Some(meta.key);
+            }
+            let normalized = engine.apply_shape_frame(reference, action.inverse());
+            let original = node_from_grid(&mut engine, &grid);
+            assert_eq!(normalized, engine.node_columns.identity_ref(original));
+        }
+    }
 }

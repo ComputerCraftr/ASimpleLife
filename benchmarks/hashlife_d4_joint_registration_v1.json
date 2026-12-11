@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "corpusSha256": "2dcec4e972f2141aab77688488a8470f9e8fa7c6e6ab4c83f7813a5aae3afa9b",
+  "modes": [
+    "d4-joint"
+  ],
+  "defaultCandidateMode": "d4-joint",
+  "targetFamily": {
+    "d4-joint": "d4-repeat"
+  },
+  "excludedWarmups": 1,
+  "measuredPairs": 7,
+  "familyRatio": "median of the per-case median paired timing ratios",
+  "targetTimingLimit": 0.9,
+  "otherTimingLimit": 1.05,
+  "ownedPeakLimit": 1.05,
+  "pressurePredicate": "engine-sampled-owned-highwater-at-least-75-percent",
+  "ownedPeakBoundScope": "d4-joint-logical-rust-heap-plus-full-inline",
+  "fixtureScope": "d4-joint-v1",
+  "pressureHardLimitBytes": 32000000,
+  "pressureRequirement": "both timing and audit requests must run sliced GC; actual engine-accounted sampled or operation-boundary retained high-water must reach 75 percent of 32M cap, within cap and independently bounded by audit",
+  "targetDispatchRequirement": "candidate authoritativeD4Enabled true, authoritativeD4OrbitRecords and authoritativeD4Transforms positive in every target timed and audit sample; baseline feature disabled",
+  "productionControls": "Interface8 profile and production H2, packed-parent, separator defaults, no overrides",
+  "pins": "Before holdout, create an immutable registration adding candidate and baseline timing/audit binary, controller, supervisor SHA-256 pins and source revisions.",
+  "defaultDispatchCounters": {
+    "holdout-d4-repeat-asymmetric-0": "authoritativeD4OrbitRecords",
+    "holdout-d4-repeat-asymmetric-1": "authoritativeD4OrbitRecords",
+    "holdout-d4-repeat-symmetric-0": "authoritativeD4OrbitRecords",
+    "holdout-d4-repeat-symmetric-1": "authoritativeD4OrbitRecords"
+  }
+}

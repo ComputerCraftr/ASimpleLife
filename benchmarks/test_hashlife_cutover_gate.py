@@ -211,5 +211,83 @@ class QualificationTests(unittest.TestCase):
                 self.assertTrue(all(not mode['lifetimeCoverageComplete'] for mode in result['modes'].values()))
 
 
+class D4QualificationTests(unittest.TestCase):
+    def setUp(self):
+        root = Path(__file__).resolve().parent
+        self.corpus = json.loads((root / 'hashlife_d4_joint_v1.json').read_text())
+        self.registration = json.loads((root / 'hashlife_d4_joint_registration_v1.json').read_text())
+        self.report = {'split': 'holdout', 'corpusSha256': self.registration['corpusSha256'],
+                       'platform': 'macOS-27.2.1-arm64-arm-64bit-Mach-O', 'machine': 'arm64',
+                       'warmups': 1, 'measuredPairs': 7, 'modes': ['d4-joint'],
+                       'defaultCandidateMode': 'd4-joint', 'complete': True, 'unavailableCases': [], 'cases': []}
+        for index, key in enumerate(('baselineBinarySha256', 'binarySha256', 'baselineMemoryBinarySha256',
+                                     'candidateMemoryBinarySha256', 'controllerSha256', 'supervisorSha256')):
+            value = str(index) * 64
+            self.registration[key] = self.report[key] = self.report[key + 'After'] = value
+        def sample(limit, candidate, family, audit=False):
+            measurement = {'exactDigest': 'same', 'elapsedNanos': 80 if candidate and family == 'd4-repeat' else 100,
+                'profile': 'interface8', 'pathReceipt': {'h2EmptyGuardEnabled': True, 'packedParentEnabled': True,
+                'separatorEnabled': True, 'authoritativeD4Enabled': candidate,
+                'authoritativeD4OrbitRecords': 1 if candidate else 0,
+                'authoritativeD4Transforms': 1 if candidate else 0,
+                'gcRuns': 1, 'gcEngineSliceCount': 1, 'gcEngineSliceMaxUnits': 4096},
+                'memoryEvidence': {'sampledOwnedPeakBytes': 24_000_000, 'lifetimeCoverageComplete': False}}
+            sample = {'requestSha256': 'e' * 64, 'allocationAuditScope': 'd4-joint-v1',
+                      'trackedMemoryLimitBytes': limit, 'observedRetainedHighWaterBytes': 24_000_000,
+                      'measurement': measurement}
+            if audit:
+                sample.update({'processRustAllocationPeakUpperBoundBytes': 24_000_000,
+                               'processRustLogicalPeakUpperBoundBytes': 24_000_000,
+                               'solverLogicalAllocationPeakLowerBoundBytes': 24_000_000,
+                               'engineAccountedInlineUpperBoundBytes': 1})
+            return sample
+        for case in self.corpus['holdout']:
+            limit = case.get('allocationHardLimitBytes', 896 * 1024 * 1024)
+            pairs = []
+            for index in range(8):
+                pairs.append({'excluded': index == 0, 'baselineFirst': index % 2 == 0,
+                              'baseline': sample(limit, False, case['family']),
+                              'candidate': sample(limit, True, case['family']),
+                              'baselineMemory': sample(limit, False, case['family'], True),
+                              'candidateMemory': sample(limit, True, case['family'], True)})
+            self.report['cases'].append({'name': case['name'], 'family': case['family'], 'mode': 'd4-joint', 'pairs': pairs})
+
+    def evaluate(self):
+        return gate.evaluate_holdout(self.report, self.registration, self.corpus, self.registration['corpusSha256'])
+
+    def test_frozen_corpus_and_valid_evidence(self):
+        gate.validate_d4_corpus(self.corpus)
+        result = self.evaluate()
+        self.assertTrue(result['qualified'], result)
+        self.assertFalse(result['modes']['d4-joint']['lifetimeCoverageComplete'])
+
+    def test_missing_dispatch_defaults_scope_and_gc_fail_closed(self):
+        for defect in ('orbit', 'transform', 'baseline_mode', 'h2', 'scope', 'gc', 'slice', 'pressure'):
+            with self.subTest(defect=defect):
+                report = copy.deepcopy(self.report)
+                target = next(c for c in self.report['cases'] if c['family'] == 'd4-repeat')['pairs'][0]
+                pressure = next(c for c in self.report['cases'] if c['family'] == 'near-pressure')['pairs'][0]
+                if defect == 'orbit': target['candidate']['measurement']['pathReceipt']['authoritativeD4OrbitRecords'] = 0
+                if defect == 'transform': target['candidateMemory']['measurement']['pathReceipt']['authoritativeD4Transforms'] = 0
+                if defect == 'baseline_mode': target['baseline']['measurement']['pathReceipt']['authoritativeD4Enabled'] = True
+                if defect == 'h2': target['candidate']['measurement']['pathReceipt']['h2EmptyGuardEnabled'] = False
+                if defect == 'scope': target['baselineMemory']['allocationAuditScope'] = None
+                if defect == 'gc': pressure['candidateMemory']['measurement']['pathReceipt']['gcEngineSliceCount'] = 0
+                if defect == 'slice': pressure['baseline']['measurement']['pathReceipt']['gcEngineSliceMaxUnits'] = 4097
+                if defect == 'pressure':
+                    pressure['candidateMemory']['observedRetainedHighWaterBytes'] = 23_999_999
+                    pressure['candidateMemory']['measurement']['memoryEvidence']['sampledOwnedPeakBytes'] = 23_999_999
+                self.assertFalse(self.evaluate()['qualified'])
+                self.report = report
+
+    def test_d4_orbit_overlap_and_wrong_class_are_rejected(self):
+        corpus = copy.deepcopy(self.corpus)
+        corpus['holdout'][0]['workload']['bits'] = corpus['selection'][0]['workload']['bits']
+        with self.assertRaises(ValueError): gate.validate_d4_corpus(corpus)
+        corpus = copy.deepcopy(self.corpus)
+        corpus['holdout'][0]['workload']['shape_class'] = 'symmetric'
+        with self.assertRaises(ValueError): gate.validate_d4_corpus(corpus)
+
+
 if __name__ == '__main__':
     unittest.main()

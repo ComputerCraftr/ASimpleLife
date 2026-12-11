@@ -1,4 +1,5 @@
 //! Constant-space admission hints. Nothing in this module proves equivalence.
+use super::ticket_key::TicketJumpKey;
 use super::*;
 
 const BOOTSTRAP: u128 = 4_096;
@@ -313,7 +314,7 @@ impl Admission {
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct AnalysisTicket {
-    pub(super) key: CanonicalJumpKey,
+    pub(super) key: TicketJumpKey,
     pub(super) orientation: FutureOrientation,
     pub(super) epoch: u64,
     pub(super) scheduler_start: usize,
@@ -330,7 +331,7 @@ impl HashLifeEngine {
         }
         let slot = usize::from(key.fingerprint().to_le_bytes()[0]);
         if let Some(ticket) = self.future_state.tickets[slot]
-            && ticket.key == key
+            && ticket.key == key.into()
             && ticket.epoch == self.future_state.registry_epoch
         {
             self.stats.future.economics.orientation_hits += 1;
@@ -344,6 +345,8 @@ impl HashLifeEngine {
             crate::hashlife::work::WorkPhase::AdmissionProbing,
             shape_receipt,
         );
+        #[cfg(feature = "authoritative-d4")]
+        let shape = shape.or_else(|| self.lookup_owned_shape(key.structural));
         let shape = shape?;
         let (orbit, orientation_receipt) = self.future_state.orientations.get_metered(&shape);
         self.future_state.admission.record_probe_receipt(
@@ -397,7 +400,7 @@ impl HashLifeEngine {
         let orbit = if ready {
             self.future_orbit_from_known_children(key.structural, &mut budget)
         } else {
-            let shape = self.canonical_caches.shape_intern.get(&key.structural)?;
+            let shape = self.lookup_owned_shape(key.structural)?;
             self.future_orbit_for_shape(shape, &mut budget)
         };
         let retained = self
@@ -478,12 +481,12 @@ impl HashLifeEngine {
     ) {
         let index = usize::from(key.fingerprint().to_le_bytes()[0]);
         if self.future_state.tickets[index].is_some_and(|ticket| {
-            ticket.key == key && ticket.epoch == self.future_state.registry_epoch
+            ticket.key == key.into() && ticket.epoch == self.future_state.registry_epoch
         }) {
             return;
         }
         self.future_state.tickets[index] = Some(AnalysisTicket {
-            key,
+            key: key.into(),
             orientation,
             epoch: self.future_state.registry_epoch,
             scheduler_start: self.stats.scheduler.scheduler_tasks,
@@ -494,7 +497,7 @@ impl HashLifeEngine {
     pub(super) fn take_future_ticket(&mut self, key: CanonicalJumpKey) -> Option<AnalysisTicket> {
         let index = usize::from(key.fingerprint().to_le_bytes()[0]);
         let ticket = self.future_state.tickets[index]?;
-        if ticket.key != key || ticket.epoch != self.future_state.registry_epoch {
+        if ticket.key != key.into() || ticket.epoch != self.future_state.registry_epoch {
             return None;
         }
         self.future_state.tickets[index] = None;
@@ -504,7 +507,7 @@ impl HashLifeEngine {
     pub(super) fn mark_future_candidate_hit(&mut self, key: CanonicalJumpKey, estimate: usize) {
         let index = usize::from(key.fingerprint().to_le_bytes()[0]);
         if let Some(ticket) = &mut self.future_state.tickets[index]
-            && ticket.key == key
+            && ticket.key == key.into()
             && ticket.epoch == self.future_state.registry_epoch
         {
             ticket.hit_estimate = estimate;

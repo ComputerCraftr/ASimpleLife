@@ -100,15 +100,15 @@ impl Registry {
     pub(super) fn parent_children(
         &self,
         state: &ExperimentalState,
-        shapes: &[CanonicalShapeMeta],
         children: [CanonicalShapeId; 4],
+        mut exact_key: impl FnMut(CanonicalShapeId) -> Option<CanonicalStructKey>,
     ) -> Option<[Frame; 4]> {
         let mut frames = [Frame {
             id: FutureClass(0),
             to_canonical: Symmetry::Identity,
         }; 4];
         for (child, frame) in children.into_iter().zip(&mut frames) {
-            let exact = shapes.get(child.index())?.key;
+            let exact = exact_key(child)?;
             *frame = state.input_slot(exact)?.1?;
         }
         Some(frames)

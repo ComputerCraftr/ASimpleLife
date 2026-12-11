@@ -39,6 +39,15 @@ pub(in crate::hashlife) mod promotion;
 mod runner;
 #[cfg(any(test, feature = "experimental-future"))]
 pub(crate) mod runtime;
+mod ticket_key;
+#[cfg(test)]
+std::thread_local! {
+    pub(in crate::hashlife) static POISON_FUTURE_ACQUISITION: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    pub(in crate::hashlife) static POISON_DEEP_KEY: std::cell::Cell<Option<CanonicalJumpKey>> = const { std::cell::Cell::new(None) };
+    pub(in crate::hashlife) static DEEP_TARGET_SOLVED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    pub(in crate::hashlife) static DEEP_TARGET_NORMALIZED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 use admission::{Admission, AnalysisTicket};
 use orientation::{FutureOrbit, FutureOrientation, FutureRecord};
 pub(in crate::hashlife) use orientation::{KnownFutureAction, KnownFutureActionKey};
@@ -472,18 +481,21 @@ impl HashLifeEngine {
         shape: CanonicalShapeId,
         budget: &mut FutureProofBudget,
     ) -> Option<u64> {
-        let root = self.canonical_caches.shapes.get(shape.index())?.key;
+        self.canonical_caches.shapes.get(shape.index())?;
+        let root = self.oriented_shape_key(shape);
         if root.level != 3 || !budget.visit_child_slots(4) {
             return None;
         }
         let mut bits = 0_u64;
         for (quadrant_4x4, shape_4x4) in root.children.into_iter().enumerate() {
-            let node_4x4 = self.canonical_caches.shapes.get(shape_4x4.index())?.key;
+            self.canonical_caches.shapes.get(shape_4x4.index())?;
+            let node_4x4 = self.oriented_shape_key(shape_4x4);
             if node_4x4.level != 2 || !budget.visit_child_slots(4) {
                 return None;
             }
             for (quadrant_2x2, shape_2x2) in node_4x4.children.into_iter().enumerate() {
-                let node_2x2 = self.canonical_caches.shapes.get(shape_2x2.index())?.key;
+                self.canonical_caches.shapes.get(shape_2x2.index())?;
+                let node_2x2 = self.oriented_shape_key(shape_2x2);
                 if node_2x2.level != 1 || !budget.visit_child_slots(4) {
                     return None;
                 }
@@ -504,6 +516,21 @@ impl HashLifeEngine {
         key: CanonicalJumpKey,
         admit: bool,
     ) -> Option<PackedSymmetryKey> {
+        #[cfg(test)]
+        POISON_FUTURE_ACQUISITION.with(|poison| {
+            assert!(
+                !poison.get() || key.structural.level != 4 || key.step_exp != 1,
+                "eligible future acquisition was poisoned"
+            );
+        });
+        #[cfg(test)]
+        POISON_DEEP_KEY.with(|poison| {
+            assert_ne!(
+                poison.get(),
+                Some(key),
+                "deep future acquisition was poisoned"
+            )
+        });
         let policy = if admit {
             FutureLookup::Admitted
         } else {

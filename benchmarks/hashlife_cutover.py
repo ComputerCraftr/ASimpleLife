@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Run preregistered paired cutover workloads with a fresh child per measurement."""
 import argparse
+import copy
 import hashlib
 import json
 import math
@@ -16,6 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 CORPUS = ROOT / 'benchmarks/hashlife_cutover_v1.json'
 MODES = {
     'baseline': (False, False, False, False, False, False),
+    'd4-joint': (False, True, True, False, False, False),
     'h2-guard': (False, True, True, False, False, False),
     'warm': (True, False, False, False, False, False),
     'packed': (False, True, False, False, False, False),
@@ -86,6 +88,75 @@ def validate_h2_targets(corpus):
         raise ValueError('H2 target words overlap selection and holdout')
 
 
+def d4_tile_orbit(bits):
+    result = set()
+    for reflected in (False, True):
+        for rotations in range(4):
+            word = 0
+            for y in range(8):
+                for x in range(8):
+                    if (bits >> (y * 8 + x)) & 1:
+                        a, b = (7 - x if reflected else x), y
+                        for _ in range(rotations):
+                            a, b = 7 - b, a
+                        word |= 1 << (b * 8 + a)
+            result.add(word)
+    return result
+
+
+def validate_d4_corpus(corpus):
+    families = {'d4-acquire': 4, 'd4-repeat': 4, 'snapshot-open': 2,
+                'snapshot-round-trip': 2, 'near-pressure': 2, 'soup': 2}
+    split_orbits = []
+    split_seeds = []
+    for split in ('selection', 'holdout'):
+        cases = corpus[split]
+        if len(cases) != 16 or any(sum(c['family'] == name for c in cases) != count
+                                   for name, count in families.items()):
+            raise ValueError(f'invalid D4 family inventory: {split}')
+        if len({c['name'] for c in cases}) != len(cases):
+            raise ValueError('duplicate D4 case name')
+        seeds, orbits = set(), set()
+        for case in cases:
+            family = case['family']
+            work = case['workload']
+            if type(case['seed']) is not int or not 0 <= case['seed'] < 1 << 64:
+                raise ValueError('invalid D4 case seed')
+            seeds.add(case['seed'])
+            if family in ('d4-acquire', 'd4-repeat'):
+                bits = work['bits']
+                if (work['kind'] != 'd4-orbit' or type(bits) is not int or not 0 < bits < 1 << 64
+                        or work['repetitions'] != (1 if family == 'd4-acquire' else 256)):
+                    raise ValueError('invalid D4 orbit workload')
+                orbit = d4_tile_orbit(bits)
+                if ((work['shape_class'] == 'asymmetric' and len(orbit) != 8)
+                        or (work['shape_class'] == 'symmetric' and not 2 <= len(orbit) <= 7)
+                        or work['shape_class'] not in ('asymmetric', 'symmetric')):
+                    raise ValueError('invalid D4 shape class')
+                if case['seed'] != bits or min(orbit) in orbits:
+                    raise ValueError('reused D4 orbit')
+                orbits.add(min(orbit))
+            elif family in ('snapshot-open', 'snapshot-round-trip', 'near-pressure'):
+                operation = 'pressure-gc' if family == 'near-pressure' else family
+                if (work['kind'] != 'd4-session' or work['operation'] != operation
+                        or work['side'] != 32 or work['generations'] != 128
+                        or (family == 'near-pressure' and case.get('allocationHardLimitBytes') != 32_000_000)):
+                    raise ValueError('invalid D4 session workload')
+            elif work['kind'] != 'seeded-soup' or work['side'] != 32 or work['generations'] != 128:
+                raise ValueError('invalid D4 soup workload')
+        if len(seeds) != len(cases):
+            raise ValueError('reused D4 case seed')
+        split_orbits.append(orbits)
+        split_seeds.append(seeds)
+    if split_orbits[0] & split_orbits[1] or split_seeds[0] & split_seeds[1]:
+        raise ValueError('D4 selection and holdout overlap')
+
+
+def d4_receipt(measurement):
+    value = measurement.get('pathReceipt')
+    return value if isinstance(value, dict) else {}
+
+
 class ProcessBenchmarkError(ValueError):
     pass
 
@@ -126,7 +197,8 @@ def evaluate_holdout(report, registration, corpus, corpus_sha256):
             raise ValueError('missing or changed preregistered pair counts')
         result['limits'] = limits
         memory_scope = registration.get('ownedPeakBoundScope')
-        logical_owned = memory_scope == 'interface8-logical-rust-heap-plus-engine-inline'
+        logical_owned = memory_scope in ('interface8-logical-rust-heap-plus-engine-inline',
+                                         'd4-joint-logical-rust-heap-plus-full-inline')
         if not logical_owned and memory_scope != 'interface8-rust-heap-plus-engine-inline':
             errors.append('missing or unsupported owned peak bound scope')
         platform_name = report.get('platform')
@@ -148,14 +220,26 @@ def evaluate_holdout(report, registration, corpus, corpus_sha256):
             raise ValueError('empty or duplicate holdout cases')
         pressure_predicate = registration.get('pressurePredicate')
         solver_pressure = pressure_predicate == 'solver-owned-lower-bound-at-least-75-percent'
-        if ('near-pressure' in expected.values() and not solver_pressure
+        engine_pressure = pressure_predicate == 'engine-sampled-owned-highwater-at-least-75-percent'
+        if ('d4-joint' in report['modes'] and any(
+                family == 'near-pressure' and expected_limits[name] != 32_000_000
+                for name, family in expected.items())):
+            errors.append('D4 pressure hard cap changed')
+        if ('near-pressure' in expected.values() and not solver_pressure and not engine_pressure
                 and pressure_predicate != 'retained-high-water-at-least-75-percent'):
             errors.append('missing or changed registered pressure predicate')
         modes = report['modes']
         if 'h2-guard' in modes:
             validate_h2_targets(corpus)
+        if 'd4-joint' in modes:
+            validate_d4_corpus(corpus)
         if not modes or len(set(modes)) != len(modes):
             raise ValueError('missing or duplicate modes')
+        if 'd4-joint' in modes and (modes != ['d4-joint']
+                or registration.get('fixtureScope') != 'd4-joint-v1'
+                or memory_scope != 'd4-joint-logical-rust-heap-plus-full-inline'
+                or pressure_predicate != 'engine-sampled-owned-highwater-at-least-75-percent'):
+            errors.append('missing D4 scope, memory bound or pressure registration')
         if registration.get('modes') != modes:
             errors.append('modes differ from registration')
         default_mode = registration.get('defaultCandidateMode')
@@ -176,6 +260,7 @@ def evaluate_holdout(report, registration, corpus, corpus_sha256):
         targets = {mode: ('warm' if mode in ('warm', 'direct-canonical', 'exhaustive-orientations') else 'cold')
                    for mode in MODES if mode != 'baseline'}
         targets['h2-guard'] = 'h2-empty'
+        targets['d4-joint'] = 'd4-repeat'
         for mode in modes:
             if mode not in targets or registration['targetFamily'][mode] != targets[mode]:
                 raise ValueError('missing or changed preregistered target family')
@@ -207,6 +292,27 @@ def evaluate_holdout(report, registration, corpus, corpus_sha256):
                     lm, rm = left['measurement'], right['measurement']
                     if not lm['exactDigest'] or lm['exactDigest'] != rm['exactDigest']:
                         raise ValueError(f'digest mismatch: {name}')
+                    if mode == 'd4-joint':
+                        for sample, enabled in ((left, False), (right, True)):
+                            measurement = sample.get('measurement', {})
+                            dm = d4_receipt(measurement)
+                            if (sample.get('allocationAuditScope') != 'd4-joint-v1'
+                                    or measurement.get('profile') != 'interface8'
+                                    or any(dm.get(key) is not True for key in
+                                           ('h2EmptyGuardEnabled', 'packedParentEnabled', 'separatorEnabled'))
+                                    or dm.get('authoritativeD4Enabled') is not enabled):
+                                problems.append(f'D4 mode or production defaults not attested: {name}')
+                            if family == 'near-pressure':
+                                runs = dm.get('gcRuns')
+                                slices = dm.get('gcEngineSliceCount')
+                                maximum = dm.get('gcEngineSliceMaxUnits')
+                                if (type(runs) is not int or runs <= 0 or type(slices) is not int
+                                        or slices <= 0 or type(maximum) is not int or not 0 < maximum <= 4096):
+                                    problems.append(f'sliced GC not attested: {name}')
+                        if family == 'd4-repeat':
+                            for key in ('authoritativeD4OrbitRecords', 'authoritativeD4Transforms'):
+                                if type(d4_receipt(rm).get(key)) is not int or d4_receipt(rm)[key] <= 0:
+                                    problems.append(f'D4 target activity missing: {name}: {key}')
                     if mode == 'h2-guard' and family == 'h2-empty':
                         for counter in ('h2EmptyGuardAttempts', 'h2EmptyGuardHits',
                                         'h2EmptyGuardShapeChecks'):
@@ -220,7 +326,8 @@ def evaluate_holdout(report, registration, corpus, corpus_sha256):
                         if rm.get('h2TableBuilds') != 0:
                             problems.append(f'H2 target built a table: {name}')
                     if mode == default_mode and name in dispatch_checks:
-                        dispatches = rm.get(dispatch_checks[name])
+                        dispatches = (d4_receipt(rm).get(dispatch_checks[name]) if mode == 'd4-joint'
+                                      else rm.get(dispatch_checks[name]))
                         if type(dispatches) is not int or dispatches <= 0:
                             problems.append(f'default dispatch not observed: {name}')
                     for sample in (left, right):
@@ -240,12 +347,20 @@ def evaluate_holdout(report, registration, corpus, corpus_sha256):
                         problems.append(f'unproved owned peak: {name}')
                     else:
                         peaks.append(rp / lp)
+                    if mode == 'd4-joint':
+                        for sample in (left, right):
+                            peak = sample.get('measurement', {}).get('memoryEvidence', {}).get('sampledOwnedPeakBytes')
+                            limit = sample.get('trackedMemoryLimitBytes')
+                            if type(peak) is not int or type(limit) is not int or not 0 < peak <= limit:
+                                problems.append(f'invalid D4 engine owned sample: {name}')
                     if family == 'near-pressure' and not solver_pressure:
                         for sample in (left, right):
                             retained = sample['observedRetainedHighWaterBytes']
                             cap = expected_limits[name]
-                            if (type(retained) is not int or type(cap) is not int
-                                    or cap <= 0 or retained * 4 < cap * 3):
+                            peak = sample['measurement']['memoryEvidence']['sampledOwnedPeakBytes']
+                            lower = max(retained, peak) if engine_pressure and type(peak) is int else retained
+                            if (type(lower) is not int or type(cap) is not int
+                                    or cap <= 0 or lower * 4 < cap * 3):
                                 problems.append(f'pressure predicate failed: {name}')
                     audit_left = pair.get('baselineMemory')
                     audit_right = pair.get('candidateMemory')
@@ -253,6 +368,27 @@ def evaluate_holdout(report, registration, corpus, corpus_sha256):
                         problems.append(f'missing separate memory audit: {name}')
                     else:
                         for audit, timed in ((audit_left, left), (audit_right, right)):
+                            if mode == 'd4-joint':
+                                audit_measurement = audit.get('measurement', {})
+                                am = d4_receipt(audit_measurement)
+                                expected_enabled = timed is right
+                                if (audit.get('allocationAuditScope') != 'd4-joint-v1'
+                                        or audit_measurement.get('profile') != 'interface8'
+                                        or am.get('authoritativeD4Enabled') is not expected_enabled
+                                        or any(am.get(key) is not True for key in
+                                               ('h2EmptyGuardEnabled', 'packedParentEnabled', 'separatorEnabled'))):
+                                    problems.append(f'D4 audit mode not attested: {name}')
+                                if expected_enabled and family == 'd4-repeat':
+                                    for key in ('authoritativeD4OrbitRecords', 'authoritativeD4Transforms'):
+                                        if type(am.get(key)) is not int or am[key] <= 0:
+                                            problems.append(f'D4 audit activity missing: {name}: {key}')
+                                if family == 'near-pressure':
+                                    runs = am.get('gcRuns')
+                                    slices = am.get('gcEngineSliceCount')
+                                    maximum = am.get('gcEngineSliceMaxUnits')
+                                    if (type(runs) is not int or runs <= 0 or type(slices) is not int
+                                            or slices <= 0 or type(maximum) is not int or not 0 < maximum <= 4096):
+                                        problems.append(f'D4 audit sliced GC missing: {name}')
                             request_hash = timed.get('requestSha256')
                             if (not isinstance(request_hash, str)
                                     or not re.fullmatch(r'[0-9a-f]{64}', request_hash)
@@ -280,8 +416,16 @@ def evaluate_holdout(report, registration, corpus, corpus_sha256):
                                     or not solver_lower <= logical_upper <= upper
                                     or logical_upper + inline < aretained):
                                 problems.append(f'invalid logical memory audit bounds: {name}')
+                            if mode == 'd4-joint':
+                                sampled = audit.get('measurement', {}).get('memoryEvidence', {}).get('sampledOwnedPeakBytes')
+                                timed_sampled = timed.get('measurement', {}).get('memoryEvidence', {}).get('sampledOwnedPeakBytes')
+                                if (type(sampled) is not int or type(alimit) is not int or not 0 < sampled <= alimit
+                                        or type(logical_upper) is not int or type(inline) is not int
+                                        or sampled > logical_upper + inline or type(timed_sampled) is not int
+                                        or timed_sampled > logical_upper + inline):
+                                    problems.append(f'invalid D4 audit owned sample: {name}')
                             if family == 'near-pressure':
-                                lower = aretained
+                                lower = max(aretained, sampled) if engine_pressure and type(aretained) is int and type(sampled) is int else aretained
                                 if solver_pressure and type(aretained) is int and type(solver_lower) is int:
                                     lower = max(aretained, solver_lower)
                                 if type(lower) is not int or type(alimit) is not int or lower * 4 < alimit * 3:
@@ -335,9 +479,26 @@ def evaluate_holdout(report, registration, corpus, corpus_sha256):
     return result
 
 
-def run(supervisor, binary, case, mode, directory, ordinal, omit_controls=False):
+def evaluate_d4_selection(report, registration, corpus, corpus_sha256):
+    if report.get('split') != 'selection':
+        return {'qualified': False, 'modes': {}, 'errors': ['selection report split mismatch']}
+    selection = copy.deepcopy(report)
+    selection['split'] = 'holdout'
+    selected_corpus = copy.deepcopy(corpus)
+    selected_corpus['selection'], selected_corpus['holdout'] = corpus['holdout'], corpus['selection']
+    selected_registration = copy.deepcopy(registration)
+    selected_registration['defaultDispatchCounters'] = {
+        case['name']: 'authoritativeD4OrbitRecords' for case in corpus['selection']
+        if case['family'] == 'd4-repeat'
+    }
+    return evaluate_holdout(selection, selected_registration, selected_corpus, corpus_sha256)
+
+
+def run(supervisor, binary, case, mode, directory, ordinal, omit_controls=False, audit_scope=None):
     request = {'schemaVersion': 1, 'profile': 'interface8', 'case': case,
                'warmPrefix': False}
+    if audit_scope is not None:
+        request['allocationAuditScope'] = audit_scope
     if not omit_controls:
         request['controls'] = dict(zip(KEYS, MODES[mode]))
         if mode == 'h2-guard':
@@ -386,14 +547,17 @@ def main():
     parser.add_argument('--baseline-binary', type=Path, help='staged baseline executable without experimental controls')
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--registration', type=Path, help='preregistered holdout limits for separate qualification')
+    parser.add_argument('--selection-report', type=Path, help='sealed qualifying D4 selection report')
     parser.add_argument('--split', choices=['selection', 'holdout'], required=True)
     parser.add_argument('--modes', nargs='+', choices=[m for m in MODES if m != 'baseline'],
-                        default=[m for m in MODES if m not in ('baseline', 'h2-guard')])
+                        default=[m for m in MODES if m not in ('baseline', 'h2-guard', 'd4-joint')])
     parser.add_argument('--default-mode', choices=[m for m in MODES if m != 'baseline'],
                         help='measure the indicated candidate using its compiled defaults')
     args = parser.parse_args()
     if args.default_mode is not None and args.default_mode not in args.modes:
         parser.error('default mode must be among the measured modes')
+    if 'd4-joint' in args.modes and (args.modes != ['d4-joint'] or args.default_mode != 'd4-joint' or args.baseline_binary is None):
+        parser.error('d4-joint requires a separate production baseline and candidate defaults')
     binary = args.binary.resolve(strict=True)
     supervisor = args.supervisor.resolve(strict=True)
     baseline_binary = args.baseline_binary.resolve(strict=True) if args.baseline_binary else binary
@@ -401,6 +565,12 @@ def main():
     corpus = json.loads(corpus_path.read_text())
     if 'h2-guard' in args.modes:
         validate_h2_targets(corpus)
+    if 'd4-joint' in args.modes:
+        validate_d4_corpus(corpus)
+    if 'd4-joint' in args.modes and (args.candidate_memory_binary is None or args.baseline_memory_binary is None):
+        parser.error('d4-joint requires separate timing and memory-audit binaries')
+    if 'd4-joint' in args.modes and args.split == 'holdout' and args.registration is None:
+        parser.error('d4-joint holdout requires preregistration')
     if (args.candidate_memory_binary is None) != (args.baseline_memory_binary is None):
         parser.error('both memory binaries are required together')
     candidate_memory_binary = (args.candidate_memory_binary.resolve(strict=True)
@@ -430,6 +600,20 @@ def main():
                 or registration.get('modes') != args.modes
                 or registration.get('defaultCandidateMode') != args.default_mode):
             parser.error('holdout preregistration pins or modes do not match current inputs')
+    if args.split == 'holdout' and 'd4-joint' in args.modes and args.selection_report is not None:
+        if args.registration is None:
+            parser.error('D4 selection reference requires preregistration')
+        selection_path = args.selection_report.resolve(strict=True)
+        registration = json.loads(args.registration.read_text())
+        selection_digest = digest(selection_path)
+        if registration.get('selectionReportSha256') != selection_digest:
+            parser.error('D4 selection report digest differs from preregistration')
+        selection = json.loads(selection_path.read_text())
+        selection_result = evaluate_d4_selection(selection, registration, corpus, pins['corpusSha256'])
+        if digest(selection_path) != selection_digest:
+            parser.error('D4 selection report changed during validation')
+        report['selectionReportSha256'] = selection_digest
+        report['selectionQualification'] = selection_result
     seen_processes = set()
     with tempfile.TemporaryDirectory(prefix='hashlife-cutover-') as temp:
         directory = Path(temp)
@@ -448,7 +632,8 @@ def main():
                             measurements[current] = run(
                                 supervisor, executable, case, current, directory, ordinal,
                                 (current == 'baseline' and args.baseline_binary is not None)
-                                or current == args.default_mode)
+                                or current == args.default_mode,
+                                'd4-joint-v1' if mode == 'd4-joint' else None)
                         except ProcessBenchmarkError as error:
                             report['unavailableCases'].append({
                                 'name': case['name'], 'family': case['family'], 'mode': mode,
@@ -476,7 +661,8 @@ def main():
                                 memory_measurements[current] = run(
                                     supervisor, executable, case, current, directory, ordinal,
                                     (current == 'baseline' and args.baseline_binary is not None)
-                                    or current == args.default_mode)
+                                    or current == args.default_mode,
+                                'd4-joint-v1' if mode == 'd4-joint' else None)
                             except ProcessBenchmarkError as error:
                                 report['unavailableCases'].append({
                                     'name': case['name'], 'family': case['family'], 'mode': mode,

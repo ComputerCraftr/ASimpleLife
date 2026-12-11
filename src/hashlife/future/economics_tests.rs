@@ -33,7 +33,7 @@ fn ticket_collisions_lose_only_optional_publication() {
     assert!(engine.take_future_ticket(first).is_none());
     assert_eq!(
         engine.take_future_ticket(second).map(|ticket| ticket.key),
-        Some(second)
+        Some(second.into())
     );
     assert_eq!(engine.stats.future.proof_visits, before);
     engine.retain_future_ticket(first, orientation);

@@ -2,6 +2,12 @@
 use super::*;
 
 mod closed_action;
+#[cfg(any(test, feature = "experimental-future"))]
+mod constraint_separator;
+#[cfg(any(test, feature = "experimental-future"))]
+pub(in crate::hashlife) mod deep_constraint;
+#[cfg(any(test, feature = "experimental-future"))]
+mod port_transport;
 mod separator;
 #[cfg(any(test, feature = "experimental-future"))]
 mod separator_candidate;
@@ -41,10 +47,60 @@ pub(super) fn packed_parent_h1(children: [u16; 4]) -> u16 {
     crop
 }
 
+/// Materialize already-packed row-major tiles in input order. A complete
+/// pair uses the selected native kernel; a singleton uses the scalar tail.
+#[cfg(feature = "authoritative-d4")]
+pub(in crate::hashlife) fn tile_nodes_8x8(
+    engine: &mut HashLifeEngine,
+    input: &[u64],
+    output: &mut [NodeId],
+) {
+    assert!(output.len() >= input.len());
+    for (words, results) in input.chunks(2).zip(output.chunks_mut(2)) {
+        let mut morton = [0_u64; 2];
+        let mut minimum = [crate::hashlife::kernels::d4_tile::TileMinimum::default(); 2];
+        for (i, word) in words.iter().enumerate() {
+            morton[i] = crate::hashlife::kernels::d4_tile::row_major_to_morton(*word);
+        }
+        crate::hashlife::kernels::KernelSet::selected()
+            .normalize_d4_tiles(&morton[..words.len()], &mut minimum[..words.len()]);
+        for i in 0..words.len() {
+            results[i] = tile_node_impl(engine, words[i], 8, Some((morton[i], minimum[i])));
+            if engine.allocation_failed() {
+                return;
+            }
+        }
+    }
+}
+
 pub(in crate::hashlife) fn tile_node(
     engine: &mut HashLifeEngine,
     bits: u64,
     width: usize,
+) -> NodeId {
+    #[cfg(feature = "authoritative-d4")]
+    if width == 8 {
+        let mut output = [engine.dead_leaf];
+        tile_nodes_8x8(engine, &[bits], &mut output);
+        return output[0];
+    }
+    tile_node_impl(
+        engine,
+        bits,
+        width,
+        #[cfg(feature = "authoritative-d4")]
+        None,
+    )
+}
+
+fn tile_node_impl(
+    engine: &mut HashLifeEngine,
+    bits: u64,
+    width: usize,
+    #[cfg(feature = "authoritative-d4")] packed_hint: Option<(
+        u64,
+        crate::hashlife::kernels::d4_tile::TileMinimum,
+    )>,
 ) -> NodeId {
     let mut rows = [engine.dead_leaf; 64];
     for (index, node) in rows[..width * width].iter_mut().enumerate() {
@@ -58,12 +114,23 @@ pub(in crate::hashlife) fn tile_node(
         for y in 0..next {
             for x in 0..next {
                 let offset = 2 * y * side + 2 * x;
-                rows[y * next + x] = engine.join(
+                let children = [
                     rows[offset],
                     rows[offset + 1],
                     rows[offset + side],
                     rows[offset + side + 1],
-                );
+                ];
+                #[cfg(feature = "authoritative-d4")]
+                let value = if side == 2
+                    && let Some((morton, minimum)) = packed_hint
+                {
+                    engine.join_packed_tile8(children, morton, minimum)
+                } else {
+                    engine.join(children[0], children[1], children[2], children[3])
+                };
+                #[cfg(not(feature = "authoritative-d4"))]
+                let value = engine.join(children[0], children[1], children[2], children[3]);
+                rows[y * next + x] = value;
             }
         }
         side = next;
@@ -90,6 +157,22 @@ impl HashLifeEngine {
             self.future_state.experimental.exact_separator_join,
             self.future_state.experimental.exact_parent_join_h1,
         );
+        #[cfg(any(test, feature = "experimental-future"))]
+        if self.future_state.experimental.constraint_separator.enabled
+            && step_exp == 1
+            && self.node_columns.level(node) == 4
+            && let Some(result) = self.try_constraint_separator_parent(node)
+        {
+            return Some(result);
+        }
+        #[cfg(any(test, feature = "experimental-future"))]
+        if self.future_state.experimental.constraint_separator.enabled
+            && step_exp == 2
+            && self.node_columns.level(node) == 5
+            && let Some(result) = self.try_deep_constraint_parent(node)
+        {
+            return Some(result);
+        }
         if step_exp == 2
             && self.node_columns.level(node) == 4
             && (1..=16).contains(&self.node_columns.population(node))
@@ -153,6 +236,147 @@ impl HashLifeEngine {
         Some(result)
     }
 
+    #[cfg(any(test, feature = "experimental-future"))]
+    pub(in crate::hashlife) fn try_deep_constraint_parent(
+        &mut self,
+        node: NodeId,
+    ) -> Option<NodeId> {
+        if self.poll_advance_cancellation() {
+            return Some(self.dead_leaf);
+        }
+        self.stats.scheduler.constraint_separator.deep_attempts += 1;
+        if self
+            .future_state
+            .experimental
+            .constraint_separator
+            .read_limit
+            < deep_constraint::VALUE_READ_BOUND
+        {
+            self.stats.scheduler.constraint_separator.refusals += 1;
+            return None;
+        }
+        let mut words = [0_u64; 16];
+        for (quadrant, child) in self.node_columns.quadrants(node).into_iter().enumerate() {
+            for (local, word) in self.packed_parent_words(child).into_iter().enumerate() {
+                let x = (quadrant % 2) * 2 + local % 2;
+                let y = (quadrant / 2) * 2 + local / 2;
+                words[y * 4 + x] = word;
+            }
+        }
+        let epoch = self.arena_epoch;
+        let binding = deep_constraint::SourceBinding {
+            owner: node,
+            epoch,
+            level: self.node_columns.level(node),
+            exponent: 2,
+            words,
+        };
+        let read_limit = self
+            .future_state
+            .experimental
+            .constraint_separator
+            .read_limit;
+        let Some((crop, receipt)) = deep_constraint::solve_with_memo(
+            binding,
+            node,
+            epoch,
+            deep_constraint::GuardedPlacement::identity(),
+            read_limit,
+            &mut self
+                .future_state
+                .experimental
+                .constraint_separator
+                .deep_memo,
+        ) else {
+            self.stats.scheduler.constraint_separator.refusals += 1;
+            return None;
+        };
+        if self.arena_epoch != epoch || self.poll_advance_cancellation() {
+            return Some(self.dead_leaf);
+        }
+        let mut children = [self.dead_leaf; 4];
+        for (out, bits) in children.iter_mut().zip(crop) {
+            *out = tile_node(self, bits, 8);
+            if self.allocation_failed() {
+                return Some(self.dead_leaf);
+            }
+        }
+        let result = self.join(children[0], children[1], children[2], children[3]);
+        if self.allocation_failed() || self.poll_advance_cancellation() {
+            return Some(self.dead_leaf);
+        }
+        #[cfg(test)]
+        if let Some(target) = crate::hashlife::future::POISON_DEEP_KEY.with(|slot| slot.get()) {
+            let solved = self.canonical_jump_probe((node, 2)).key;
+            if solved == target {
+                crate::hashlife::future::DEEP_TARGET_SOLVED.with(|slot| slot.set(true));
+                crate::hashlife::future::DEEP_TARGET_NORMALIZED
+                    .with(|slot| slot.set(receipt.normalized_pair));
+            }
+        }
+        let stats = &mut self.stats.scheduler.constraint_separator;
+        stats.deep_hits += 1;
+        stats.demand_source_variables += receipt.source_variables;
+        stats.demand_factors += receipt.demand_factors;
+        stats.demand_max_width = stats.demand_max_width.max(receipt.max_demand_width);
+        stats.demand_reads += receipt.demand_reads;
+        stats.successor_factors += receipt.successor_factors;
+        stats.successor_reads += receipt.successor_reads;
+        stats.reused_nonempty += receipt.reused_nonempty;
+        stats.transports += receipt.transports;
+        stats.last_derivative = receipt.derivative;
+        stats.normalized_pairs += usize::from(receipt.normalized_pair);
+        stats.deep_memo_hits += usize::from(receipt.memo_hit);
+        stats.deep_transposed_hits += usize::from(receipt.transposed_hit);
+        Some(result)
+    }
+
+    #[cfg(any(test, feature = "experimental-future"))]
+    pub(in crate::hashlife) fn try_constraint_separator_parent(
+        &mut self,
+        node: NodeId,
+    ) -> Option<NodeId> {
+        if self.poll_advance_cancellation() {
+            return Some(self.dead_leaf);
+        }
+        let mut limits = constraint_separator::Limits::exact();
+        limits.reads = limits.reads.min(
+            self.future_state
+                .experimental
+                .constraint_separator
+                .read_limit,
+        );
+        self.stats.scheduler.constraint_separator.attempts += 1;
+        if limits.reads < constraint_separator::Limits::exact().reads {
+            self.stats.scheduler.constraint_separator.refusals += 1;
+            return None;
+        }
+        let words = self.packed_parent_words(node);
+        let (crop, receipt) = match constraint_separator::solve(words, &[], limits) {
+            Ok(solved) => solved,
+            Err(_) => {
+                self.stats.scheduler.constraint_separator.refusals += 1;
+                return None;
+            }
+        };
+        let stats = &mut self.stats.scheduler.constraint_separator;
+        stats.variables = stats.variables.saturating_add(receipt.variables);
+        stats.life_factors = stats.life_factors.saturating_add(receipt.life_factors);
+        stats.seam_factors = stats.seam_factors.saturating_add(receipt.seam_factors);
+        stats.propagated = stats.propagated.saturating_add(receipt.propagated);
+        stats.variable_reads = stats.variable_reads.saturating_add(receipt.variable_reads);
+        stats.storage_bytes = stats.storage_bytes.max(receipt.storage_bytes);
+        if self.poll_advance_cancellation() {
+            return Some(self.dead_leaf);
+        }
+        let result = tile_node(self, crop, 8);
+        if self.allocation_failed() || self.poll_advance_cancellation() {
+            return Some(self.dead_leaf);
+        }
+        self.stats.scheduler.constraint_separator.hits += 1;
+        Some(result)
+    }
+
     fn try_exact_separator_parent(&mut self, node: NodeId, ticks: u8) -> Option<NodeId> {
         if self.poll_advance_cancellation() {
             return Some(self.dead_leaf);
@@ -187,6 +411,9 @@ impl HashLifeEngine {
         Some(result)
     }
 }
+
+#[cfg(all(test, feature = "authoritative-d4"))]
+mod tile_batch_tests;
 
 #[cfg(test)]
 mod tests {

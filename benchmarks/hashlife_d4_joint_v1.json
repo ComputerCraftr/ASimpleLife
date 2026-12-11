@@ -1,0 +1,393 @@
+{
+  "schemaVersion": 1,
+  "warmups": 1,
+  "measuredPairs": 7,
+  "selection": [
+    {
+      "name": "selection-d4-acquire-asymmetric-0",
+      "family": "d4-acquire",
+      "seed": 12816651773576916420,
+      "workload": {
+        "kind": "d4-orbit",
+        "bits": 12816651773576916420,
+        "shape_class": "asymmetric",
+        "level": 4,
+        "exponent": 1,
+        "repetitions": 1
+      }
+    },
+    {
+      "name": "selection-d4-acquire-asymmetric-1",
+      "family": "d4-acquire",
+      "seed": 11478671536979235563,
+      "workload": {
+        "kind": "d4-orbit",
+        "bits": 11478671536979235563,
+        "shape_class": "asymmetric",
+        "level": 6,
+        "exponent": 3,
+        "repetitions": 1
+      }
+    },
+    {
+      "name": "selection-d4-acquire-symmetric-0",
+      "family": "d4-acquire",
+      "seed": 14339317682967347043,
+      "workload": {
+        "kind": "d4-orbit",
+        "bits": 14339317682967347043,
+        "shape_class": "symmetric",
+        "level": 4,
+        "exponent": 1,
+        "repetitions": 1
+      }
+    },
+    {
+      "name": "selection-d4-acquire-symmetric-1",
+      "family": "d4-acquire",
+      "seed": 18400150609533491967,
+      "workload": {
+        "kind": "d4-orbit",
+        "bits": 18400150609533491967,
+        "shape_class": "symmetric",
+        "level": 6,
+        "exponent": 3,
+        "repetitions": 1
+      }
+    },
+    {
+      "name": "selection-d4-repeat-asymmetric-0",
+      "family": "d4-repeat",
+      "seed": 10431895269999622072,
+      "workload": {
+        "kind": "d4-orbit",
+        "bits": 10431895269999622072,
+        "shape_class": "asymmetric",
+        "level": 4,
+        "exponent": 1,
+        "repetitions": 256
+      }
+    },
+    {
+      "name": "selection-d4-repeat-asymmetric-1",
+      "family": "d4-repeat",
+      "seed": 3883723002918990680,
+      "workload": {
+        "kind": "d4-orbit",
+        "bits": 3883723002918990680,
+        "shape_class": "asymmetric",
+        "level": 6,
+        "exponent": 3,
+        "repetitions": 256
+      }
+    },
+    {
+      "name": "selection-d4-repeat-symmetric-0",
+      "family": "d4-repeat",
+      "seed": 4251254671923937116,
+      "workload": {
+        "kind": "d4-orbit",
+        "bits": 4251254671923937116,
+        "shape_class": "symmetric",
+        "level": 4,
+        "exponent": 1,
+        "repetitions": 256
+      }
+    },
+    {
+      "name": "selection-d4-repeat-symmetric-1",
+      "family": "d4-repeat",
+      "seed": 15270571502906365899,
+      "workload": {
+        "kind": "d4-orbit",
+        "bits": 15270571502906365899,
+        "shape_class": "symmetric",
+        "level": 6,
+        "exponent": 3,
+        "repetitions": 256
+      }
+    },
+    {
+      "name": "selection-snapshot-open-0",
+      "family": "snapshot-open",
+      "seed": 5420517616356651743,
+      "workload": {
+        "kind": "d4-session",
+        "operation": "snapshot-open",
+        "side": 32,
+        "generations": 128
+      }
+    },
+    {
+      "name": "selection-snapshot-open-1",
+      "family": "snapshot-open",
+      "seed": 13952839119861185371,
+      "workload": {
+        "kind": "d4-session",
+        "operation": "snapshot-open",
+        "side": 32,
+        "generations": 128
+      }
+    },
+    {
+      "name": "selection-snapshot-round-trip-0",
+      "family": "snapshot-round-trip",
+      "seed": 1587804722243385022,
+      "workload": {
+        "kind": "d4-session",
+        "operation": "snapshot-round-trip",
+        "side": 32,
+        "generations": 128
+      }
+    },
+    {
+      "name": "selection-snapshot-round-trip-1",
+      "family": "snapshot-round-trip",
+      "seed": 713211953323154838,
+      "workload": {
+        "kind": "d4-session",
+        "operation": "snapshot-round-trip",
+        "side": 32,
+        "generations": 128
+      }
+    },
+    {
+      "name": "selection-pressure-gc-0",
+      "family": "near-pressure",
+      "seed": 8010844654791652507,
+      "workload": {
+        "kind": "d4-session",
+        "operation": "pressure-gc",
+        "side": 32,
+        "generations": 128
+      },
+      "allocationHardLimitBytes": 32000000
+    },
+    {
+      "name": "selection-pressure-gc-1",
+      "family": "near-pressure",
+      "seed": 1176912535263970086,
+      "workload": {
+        "kind": "d4-session",
+        "operation": "pressure-gc",
+        "side": 32,
+        "generations": 128
+      },
+      "allocationHardLimitBytes": 32000000
+    },
+    {
+      "name": "selection-soup-0",
+      "family": "soup",
+      "seed": 10565309388534211879,
+      "workload": {
+        "kind": "seeded-soup",
+        "side": 32,
+        "generations": 128
+      }
+    },
+    {
+      "name": "selection-soup-1",
+      "family": "soup",
+      "seed": 5994799283888111713,
+      "workload": {
+        "kind": "seeded-soup",
+        "side": 32,
+        "generations": 128
+      }
+    }
+  ],
+  "holdout": [
+    {
+      "name": "holdout-d4-acquire-asymmetric-0",
+      "family": "d4-acquire",
+      "seed": 681748576638433570,
+      "workload": {
+        "kind": "d4-orbit",
+        "bits": 681748576638433570,
+        "shape_class": "asymmetric",
+        "level": 4,
+        "exponent": 1,
+        "repetitions": 1
+      }
+    },
+    {
+      "name": "holdout-d4-acquire-asymmetric-1",
+      "family": "d4-acquire",
+      "seed": 11900638063729401225,
+      "workload": {
+        "kind": "d4-orbit",
+        "bits": 11900638063729401225,
+        "shape_class": "asymmetric",
+        "level": 6,
+        "exponent": 3,
+        "repetitions": 1
+      }
+    },
+    {
+      "name": "holdout-d4-acquire-symmetric-0",
+      "family": "d4-acquire",
+      "seed": 18363251506397506431,
+      "workload": {
+        "kind": "d4-orbit",
+        "bits": 18363251506397506431,
+        "shape_class": "symmetric",
+        "level": 4,
+        "exponent": 1,
+        "repetitions": 1
+      }
+    },
+    {
+      "name": "holdout-d4-acquire-symmetric-1",
+      "family": "d4-acquire",
+      "seed": 13654907861180874429,
+      "workload": {
+        "kind": "d4-orbit",
+        "bits": 13654907861180874429,
+        "shape_class": "symmetric",
+        "level": 6,
+        "exponent": 3,
+        "repetitions": 1
+      }
+    },
+    {
+      "name": "holdout-d4-repeat-asymmetric-0",
+      "family": "d4-repeat",
+      "seed": 2222598450705990448,
+      "workload": {
+        "kind": "d4-orbit",
+        "bits": 2222598450705990448,
+        "shape_class": "asymmetric",
+        "level": 4,
+        "exponent": 1,
+        "repetitions": 256
+      }
+    },
+    {
+      "name": "holdout-d4-repeat-asymmetric-1",
+      "family": "d4-repeat",
+      "seed": 4937632933428015490,
+      "workload": {
+        "kind": "d4-orbit",
+        "bits": 4937632933428015490,
+        "shape_class": "asymmetric",
+        "level": 6,
+        "exponent": 3,
+        "repetitions": 256
+      }
+    },
+    {
+      "name": "holdout-d4-repeat-symmetric-0",
+      "family": "d4-repeat",
+      "seed": 12246413080367452053,
+      "workload": {
+        "kind": "d4-orbit",
+        "bits": 12246413080367452053,
+        "shape_class": "symmetric",
+        "level": 4,
+        "exponent": 1,
+        "repetitions": 256
+      }
+    },
+    {
+      "name": "holdout-d4-repeat-symmetric-1",
+      "family": "d4-repeat",
+      "seed": 17869152944933298159,
+      "workload": {
+        "kind": "d4-orbit",
+        "bits": 17869152944933298159,
+        "shape_class": "symmetric",
+        "level": 6,
+        "exponent": 3,
+        "repetitions": 256
+      }
+    },
+    {
+      "name": "holdout-snapshot-open-0",
+      "family": "snapshot-open",
+      "seed": 2158331896180554125,
+      "workload": {
+        "kind": "d4-session",
+        "operation": "snapshot-open",
+        "side": 32,
+        "generations": 128
+      }
+    },
+    {
+      "name": "holdout-snapshot-open-1",
+      "family": "snapshot-open",
+      "seed": 13625787367278357421,
+      "workload": {
+        "kind": "d4-session",
+        "operation": "snapshot-open",
+        "side": 32,
+        "generations": 128
+      }
+    },
+    {
+      "name": "holdout-snapshot-round-trip-0",
+      "family": "snapshot-round-trip",
+      "seed": 5287358404146860040,
+      "workload": {
+        "kind": "d4-session",
+        "operation": "snapshot-round-trip",
+        "side": 32,
+        "generations": 128
+      }
+    },
+    {
+      "name": "holdout-snapshot-round-trip-1",
+      "family": "snapshot-round-trip",
+      "seed": 4476193630699276643,
+      "workload": {
+        "kind": "d4-session",
+        "operation": "snapshot-round-trip",
+        "side": 32,
+        "generations": 128
+      }
+    },
+    {
+      "name": "holdout-pressure-gc-0",
+      "family": "near-pressure",
+      "seed": 1983850979789973263,
+      "workload": {
+        "kind": "d4-session",
+        "operation": "pressure-gc",
+        "side": 32,
+        "generations": 128
+      },
+      "allocationHardLimitBytes": 32000000
+    },
+    {
+      "name": "holdout-pressure-gc-1",
+      "family": "near-pressure",
+      "seed": 12714613769914144593,
+      "workload": {
+        "kind": "d4-session",
+        "operation": "pressure-gc",
+        "side": 32,
+        "generations": 128
+      },
+      "allocationHardLimitBytes": 32000000
+    },
+    {
+      "name": "holdout-soup-0",
+      "family": "soup",
+      "seed": 4543929578747143411,
+      "workload": {
+        "kind": "seeded-soup",
+        "side": 32,
+        "generations": 128
+      }
+    },
+    {
+      "name": "holdout-soup-1",
+      "family": "soup",
+      "seed": 16672584763139739669,
+      "workload": {
+        "kind": "seeded-soup",
+        "side": 32,
+        "generations": 128
+      }
+    }
+  ]
+}

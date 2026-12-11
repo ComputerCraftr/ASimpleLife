@@ -88,11 +88,22 @@ pub(crate) fn structural_leaf_fingerprint(alive: bool) -> StructuralFingerprint 
     structural_fingerprint(0, [StructuralFingerprint::default(); 4], u64::from(alive))
 }
 
+#[cfg(any(test, not(feature = "authoritative-d4")))]
 pub(crate) fn structural_node_fingerprint(
     level: u32,
     children: [StructuralFingerprint; 4],
 ) -> StructuralFingerprint {
     structural_fingerprint(level, children, 0)
+}
+
+/// Engine-local probe hint for exact labelled child references of one epoch.
+#[cfg(feature = "authoritative-d4")]
+pub(crate) fn labelled_node_fingerprint(level: u32, children: [u64; 4]) -> StructuralFingerprint {
+    let words = std::iter::once(u64::from(level)).chain(children);
+    StructuralFingerprint {
+        lo: hash_words(STRUCTURAL_FP_LO_DOMAIN, words.clone()),
+        hi: hash_words(STRUCTURAL_FP_HI_DOMAIN, words),
+    }
 }
 
 fn structural_fingerprint(

@@ -3,10 +3,12 @@ use crate::RequiredExt;
 use crate::bitgrid::BitGrid;
 use crate::bitgrid::Coord;
 use crate::cache_policy::should_run_active_hashlife_gc;
+#[cfg(any(test, not(feature = "authoritative-d4")))]
+use crate::hashing::structural_node_fingerprint;
 use crate::hashing::{
     StructuralFingerprint, hash_packed_jump_fingerprint, hash_packed_node_fingerprint,
     hash_u64_words_with_level, hash_u64_words_with_level_batch, hash_words, mix64,
-    structural_leaf_fingerprint, structural_node_fingerprint,
+    structural_leaf_fingerprint,
 };
 use crate::probe_table::{
     ProbeKey, ProbeKeyEqualityReceipt, ProbeMode, ProbePrimitiveReceipt, ProbeTable,
@@ -211,30 +213,34 @@ impl SemanticPrefix {
     }
 
     fn parent(children: [Self; 4]) -> Self {
-        let mut result = Self::default();
+        let mut prefix = 0_u128;
         let mut output_bit = 0_usize;
         for child in children {
-            let child_len = usize::from(child.bit_len);
-            for child_bit in 0..child_len {
-                if output_bit == Self::LIMIT {
-                    break;
-                }
-                let bit = (child.words[child_bit / 64] >> (63 - child_bit % 64)) & 1;
-                result.words[output_bit / 64] |= bit << (63 - output_bit % 64);
-                output_bit += 1;
+            let count = usize::from(child.bit_len).min(Self::LIMIT - output_bit);
+            if count == 0 {
+                continue;
             }
+            let bits = u128::from(child.words[0]) << 64 | u128::from(child.words[1]);
+            let keep = u128::MAX << (Self::LIMIT - count);
+            prefix |= (bits & keep) >> output_bit;
+            output_bit += count;
             if output_bit == Self::LIMIT {
                 break;
             }
         }
-        result.bit_len = u16::try_from(output_bit).or_invariant("semantic prefix exceeds 128 bits");
-        result.complete = children.iter().all(|child| child.complete)
-            && children
-                .iter()
-                .map(|child| usize::from(child.bit_len))
-                .sum::<usize>()
-                <= Self::LIMIT;
-        result
+        Self {
+            words: [
+                u64::try_from(prefix >> 64).or_invariant("prefix high word fits"),
+                u64::try_from(prefix & u128::from(u64::MAX)).or_invariant("prefix low word fits"),
+            ],
+            bit_len: u16::try_from(output_bit).or_invariant("semantic prefix exceeds 128 bits"),
+            complete: children.iter().all(|child| child.complete)
+                && children
+                    .iter()
+                    .map(|child| usize::from(child.bit_len))
+                    .sum::<usize>()
+                    <= Self::LIMIT,
+        }
     }
 }
 
@@ -813,8 +819,20 @@ impl HashLifeEngine {
         }
         let identity_ref =
             self.build_node_identity_ref(level, [nw, ne, sw, se], population.value());
+        self.push_node_with_identity(level, population, [nw, ne, sw, se], identity_ref)
+    }
+
+    fn push_node_with_identity(
+        &mut self,
+        level: u32,
+        population: PopulationStat,
+        children: [NodeId; 4],
+        identity_ref: CanonicalNodeRef,
+    ) -> NodeId {
+        let node_id = NodeId::try_from(self.node_count())
+            .or_invariant("HashLife node arena exceeded u32 capacity");
         self.node_columns
-            .push(level, population, [nw, ne, sw, se], identity_ref);
+            .push(level, population, children, identity_ref);
         node_id
     }
 

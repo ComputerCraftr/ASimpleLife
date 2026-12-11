@@ -24,6 +24,8 @@ pub(crate) struct ResultCacheStats {
 pub(crate) struct SchedulerTraversalStats {
     pub(crate) certified: CertifiedActionStats,
     pub(crate) h2_guard: H2GuardStats,
+    #[cfg(any(test, feature = "experimental-future"))]
+    pub(crate) constraint_separator: ConstraintSeparatorStats,
     pub(crate) packed_parent_cold_joins: usize,
     pub(crate) closed_action_guards: usize,
     pub(crate) closed_action_hits: usize,
@@ -43,6 +45,34 @@ pub(crate) struct SchedulerTraversalStats {
     pub(crate) phase2_ready_max: usize,
     pub(crate) cache_probe_batches: usize,
     pub(crate) scheduler_probe_batches: usize,
+}
+
+#[cfg(any(test, feature = "experimental-future"))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ConstraintSeparatorStats {
+    pub(crate) attempts: usize,
+    pub(crate) hits: usize,
+    pub(crate) refusals: usize,
+    pub(crate) variables: usize,
+    pub(crate) life_factors: usize,
+    pub(crate) seam_factors: usize,
+    pub(crate) propagated: usize,
+    pub(crate) variable_reads: usize,
+    pub(crate) storage_bytes: usize,
+    pub(crate) deep_attempts: usize,
+    pub(crate) deep_hits: usize,
+    pub(crate) demand_source_variables: usize,
+    pub(crate) demand_factors: usize,
+    pub(crate) demand_max_width: usize,
+    pub(crate) demand_reads: usize,
+    pub(crate) successor_factors: usize,
+    pub(crate) successor_reads: usize,
+    pub(crate) reused_nonempty: usize,
+    pub(crate) transports: usize,
+    pub(crate) last_derivative: i8,
+    pub(crate) normalized_pairs: usize,
+    pub(crate) deep_memo_hits: usize,
+    pub(crate) deep_transposed_hits: usize,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
