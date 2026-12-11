@@ -783,6 +783,44 @@ fn emit_c_super_keeps_a_change_to_the_loop_guard_in_the_memo_key() {
 }
 
 #[test]
+fn emit_c_super_oversized_dynamic_loop_keeps_the_full_exact_body() {
+    let mut body = vec![BfIr::Add(-1)];
+    body.extend(std::iter::repeat_n(
+        BfIr::Square {
+            src: 1,
+            dst: 1,
+            preserve_src: true,
+            set_dst: true,
+        },
+        usize::from(u16::MAX) + 1,
+    ));
+    let program = [
+        BfIr::Add(1),
+        BfIr::MovePtr(1),
+        BfIr::Add(3),
+        BfIr::MovePtr(-1),
+        BfIr::Loop(body),
+        BfIr::MovePtr(1),
+        BfIr::Output,
+    ];
+    let c = emit_c_super(
+        &program,
+        CodegenOpts {
+            io_mode: IoMode::Number,
+            ..default_c_opts()
+        },
+    );
+    let source = CSource::parse(&c);
+    assert!(!source.has_identifier_prefix("dynamic_spec_"));
+    let c = source
+        .replace_define("BF_TEMPLATE_DYNAMIC_HOT_THRESHOLD", "1")
+        .or_invariant("unique hot threshold definition");
+    let output = compile_and_run_c_source(&c);
+    // Repeated squaring takes the cell from 3 to 1 modulo 256.
+    assert_eq!(split_super_c_payload(&output).trim_end(), "1");
+}
+
+#[test]
 fn emit_c_super_repeated_loop_regions_do_less_work_than_plain_c() {
     assert_super_c_does_less_work_than_plain_c(
         "++++[--]++++[--]++++[--]",

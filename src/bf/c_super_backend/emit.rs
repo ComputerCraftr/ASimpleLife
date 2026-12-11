@@ -18,7 +18,13 @@ mod polynomial;
 use polynomial::{emit_powered_loop_apply, emit_symbolic_transfer_apply, render_symbolic_transfer};
 mod reachable;
 use reachable::executable_nodes;
-type DynamicLoopOps = Vec<(u8, i32, i32, i32, u8)>;
+type DynamicOp = (u8, i32, i32, i32, u8);
+
+struct DynamicLoopOps {
+    ops: Vec<DynamicOp>,
+    op_count: u16,
+}
+
 fn lower_dynamic_loop_ops(engine: &EmitterEngine, body: NodeId) -> Option<DynamicLoopOps> {
     let mut ops = Vec::new();
     let mut stack = vec![body];
@@ -74,8 +80,14 @@ fn lower_dynamic_loop_ops(engine: &EmitterEngine, body: NodeId) -> Option<Dynami
             NodeKind::Seq(children) => stack.extend(children.iter().rev().copied()),
             _ => return None,
         }
+        // The generated DynamicLoopSpec stores this count as uint16_t.
+        // Reject oversized traces while expanding the body.
+        if ops.len() > usize::from(u16::MAX) {
+            return None;
+        }
     }
-    if ops.is_empty() {
+    let op_count = u16::try_from(ops.len()).ok()?;
+    if op_count == 0 {
         return None;
     }
     let mut pointer = 0i32;
@@ -100,7 +112,7 @@ fn lower_dynamic_loop_ops(engine: &EmitterEngine, body: NodeId) -> Option<Dynami
     let span_minus_one = max_offset.checked_sub(min_offset)?;
     let window_max = i32::try_from(RUNTIME_SUMMARY_WINDOW_MAX).ok()?;
     (pointer == 0 && span_minus_one < window_max).then_some(())?;
-    matches!(guard_delta, -1 | 1).then_some(ops)
+    matches!(guard_delta, -1 | 1).then_some(DynamicLoopOps { ops, op_count })
 }
 fn stable_node_hash(engine: &EmitterEngine, body: NodeId) -> u64 {
     stable_summary_hash(&format!("{:?}", engine.interner.get(body)))
@@ -118,7 +130,7 @@ fn emit_dynamic_loop_spec(
         0,
         &format!("static const DynamicOp dynamic_ops_{}[] = {{", loop_id.0),
     );
-    for (kind, a, b, c, flags) in ops {
+    for (kind, a, b, c, flags) in &ops.ops {
         push_c_line(out, 1, &format!("{{ {kind}U, {a}, {b}, {c}, {flags}U }},"));
     }
     push_c_line(out, 0, "};");
@@ -132,7 +144,7 @@ fn emit_dynamic_loop_spec(
             stable_node_hash(engine, body),
             exact.window.start,
             exact.window.len,
-            ops.len(),
+            ops.op_count,
             loop_id.0
         ),
     );
@@ -817,4 +829,31 @@ pub fn emit_c_super(program: &[BfIr], opts: CodegenOpts) -> String {
     expand_runtime_fragments(crate::bf::c_support::SUPER_RUNTIME_TEMPLATE)
         .replace("/* @BF_CONFIG */", config.trim_end())
         .replace("/* @BF_FUNCTIONS */", functions.trim_end())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dynamic_loop_op_count_honors_both_sides_of_the_u16_limit() {
+        let mut engine = EmitterEngine::new();
+        let guard = engine.interner.intern(NodeKind::Add(-1));
+        let square = engine.interner.intern(NodeKind::Square {
+            src: 1,
+            dst: 1,
+            preserve_src: true,
+            set_dst: true,
+        });
+        let mut children = vec![square; usize::from(u16::MAX)];
+        children[0] = guard;
+        let body = engine.build_tiled_seq(&children);
+        let ops = lower_dynamic_loop_ops(&engine, body).or_invariant("maximum count must fit");
+        assert_eq!(ops.op_count, u16::MAX);
+        assert_eq!(ops.ops.len(), usize::from(ops.op_count));
+
+        children.push(square);
+        let body = engine.build_tiled_seq(&children);
+        assert!(lower_dynamic_loop_ops(&engine, body).is_none());
+    }
 }
