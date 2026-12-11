@@ -43,6 +43,7 @@ fn initial_grid_uses_named_pattern() {
         run_mode: crate::cli::RunMode::Headless,
         load: None,
         bf: None,
+        export_rle: None,
     };
 
     let grid = initial_grid(&config);
@@ -71,6 +72,7 @@ fn initial_grid_random_soup_respects_config_dimensions() {
         run_mode: crate::cli::RunMode::Headless,
         load: None,
         bf: None,
+        export_rle: None,
     };
 
     let grid = initial_grid(&config);

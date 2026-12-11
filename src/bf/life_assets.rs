@@ -15,7 +15,6 @@ use std::path::{Component, Path, PathBuf};
 const MANIFEST_SCHEMA: &str = "asimplelife/bf-life-assets/v1";
 const REPOSITORY_MANIFEST: &str = "assets/bf_life/manifest.json";
 const MAX_ASSET_BYTES: u64 = 64 * 1024 * 1024;
-const MAX_PATTERN_CELLS: u64 = 8 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -675,117 +674,7 @@ fn parse_coordinates(text: &str) -> Result<Vec<(i64, i64)>, String> {
 }
 
 fn parse_rle(text: &str) -> Result<Vec<(i64, i64)>, String> {
-    let mut lines = text
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty() && !line.starts_with('#'));
-    let header = lines
-        .next()
-        .ok_or_else(|| "missing RLE header".to_owned())?;
-    let mut width = None;
-    let mut height = None;
-    for field in header.split(',') {
-        let (key, value) = field
-            .split_once('=')
-            .ok_or_else(|| "malformed RLE header".to_owned())?;
-        match key.trim().to_ascii_lowercase().as_str() {
-            "x" => {
-                width = Some(
-                    value
-                        .trim()
-                        .parse::<u64>()
-                        .map_err(|_| "invalid RLE width".to_owned())?,
-                )
-            }
-            "y" => {
-                height = Some(
-                    value
-                        .trim()
-                        .parse::<u64>()
-                        .map_err(|_| "invalid RLE height".to_owned())?,
-                )
-            }
-            "rule" if value.trim().eq_ignore_ascii_case("B3/S23") => {}
-            "rule" => return Err("only Conway B3/S23 patterns are accepted".into()),
-            _ => return Err(format!("unknown RLE header field {:?}", key.trim())),
-        }
-    }
-    let (width, height) = (
-        width.ok_or_else(|| "missing RLE width".to_owned())?,
-        height.ok_or_else(|| "missing RLE height".to_owned())?,
-    );
-    if width == 0
-        || height == 0
-        || width > i64::MAX.unsigned_abs()
-        || height > i64::MAX.unsigned_abs()
-    {
-        return Err("RLE dimensions are out of range".into());
-    }
-    let body = lines.collect::<String>();
-    let mut cells = Vec::new();
-    let (mut x, mut y, mut run) = (0_u64, 0_u64, 0_u64);
-    let mut terminated = false;
-    for byte in body.bytes().filter(|byte| !byte.is_ascii_whitespace()) {
-        if terminated {
-            return Err("RLE pattern has data after ! terminator".into());
-        }
-        if byte.is_ascii_digit() {
-            run = run
-                .checked_mul(10)
-                .and_then(|n| n.checked_add(u64::from(byte - b'0')))
-                .ok_or_else(|| "RLE run length overflow".to_owned())?;
-            continue;
-        }
-        let count = if run == 0 { 1 } else { run };
-        run = 0;
-        match byte.to_ascii_lowercase() {
-            b'b' | b'o' => {
-                let end = x
-                    .checked_add(count)
-                    .ok_or_else(|| "RLE row overflow".to_owned())?;
-                if y >= height || end > width {
-                    return Err("RLE data exceeds declared dimensions".into());
-                }
-                if byte.eq_ignore_ascii_case(&b'o') {
-                    let expanded = u64::try_from(cells.len())
-                        .map_err(|_| "RLE live-cell count exceeds u64".to_owned())?
-                        .checked_add(count)
-                        .ok_or_else(|| "RLE live-cell count overflow".to_owned())?;
-                    if expanded > MAX_PATTERN_CELLS {
-                        return Err(format!("RLE live-cell count exceeds {MAX_PATTERN_CELLS}"));
-                    }
-                    let live_y =
-                        i64::try_from(y).map_err(|_| "RLE y coordinate exceeds i64".to_owned())?;
-                    for live_x in x..end {
-                        let live_x = i64::try_from(live_x)
-                            .map_err(|_| "RLE x coordinate exceeds i64".to_owned())?;
-                        cells.push((live_x, live_y));
-                    }
-                }
-                x = end;
-            }
-            b'$' => {
-                y = y
-                    .checked_add(count)
-                    .ok_or_else(|| "RLE row overflow".to_owned())?;
-                x = 0;
-                if y > height {
-                    return Err("RLE data exceeds declared dimensions".into());
-                }
-            }
-            b'!' if count == 1 => {
-                terminated = true;
-            }
-            b'!' => return Err("RLE terminator cannot have a run length".into()),
-            other => return Err(format!("invalid RLE token {:?}", char::from(other))),
-        }
-    }
-    if !terminated {
-        return Err("RLE pattern is missing ! terminator".into());
-    }
-    cells.sort_unstable();
-    cells.dedup();
-    Ok(cells)
+    crate::rle::parse_rle(text).map(|pattern| pattern.cells)
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {

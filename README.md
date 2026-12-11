@@ -142,11 +142,13 @@ delta. Population APIs distinguish `Exact(u128)` from a saturated lower bound.
 Tracked allocation budgets are not process-RSS guarantees, and compressible
 patterns do not imply a universal completion-time guarantee for arbitrary seeds.
 
-Two versioned text formats are supported:
+The application accepts Conway RLE and XRLE as well as two native versioned text formats:
 
 - `# life-grid v1` stores explicit live coordinates.
 - `# hashlife-snapshot v1` stores generation, origin, root, and topological DAG
   records without expanding the complete state into cells.
+
+RLE imports preserve XRLE `#CXRLE Pos` and `Gen`. Only Conway B3/S23 (or `23/3`) is accepted; files are limited to 16 MiB and eight million live cells, and the first line to 256 bytes. Oversized or unsupported patterns fail before replacing the current session. Export the prepared state with `--export-rle output.rle`; in the TUI, save to a `.rle` filename for XRLE, or use another extension for the native snapshot. Empty exports use a 1×1 empty bounding box. Full-grid export is subject to extraction limits. Macrocell, Life 1.06 and plaintext are not supported.
 
 TUI saves capture committed state, write to temporary storage in the destination
 directory, and rename the completed snapshot into place. Opening a file uses the

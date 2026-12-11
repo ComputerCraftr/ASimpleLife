@@ -736,7 +736,23 @@ fn save_committed_snapshot(state: &mut WorkerState, path: PathBuf, events: &Send
     }
     let generation = state.simulation.hashlife_generation();
     let mut bytes = Vec::new();
-    match state.simulation.write_hashlife_snapshot(&mut bytes) {
+    let rle = path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("rle"));
+    let written = if rle {
+        super::source::encode_session_rle(&mut state.simulation)
+            .map(|text| {
+                bytes = text.into_bytes();
+                true
+            })
+            .map_err(|error| error.to_string())
+    } else {
+        state
+            .simulation
+            .write_hashlife_snapshot(&mut bytes)
+            .map_err(|error| error.to_string())
+    };
+    match written {
         Ok(true) => {
             state.status = format!("saving committed generation {generation}");
             let sender = events.clone();

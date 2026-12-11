@@ -13,6 +13,11 @@ use super::source::prepare_config_source;
 
 pub fn run_headless_source(config: &Config) -> Result<(), String> {
     let mut prepared = prepare_config_source(config)?;
+    if let Some(path) = &config.export_rle {
+        let bytes = super::source::encode_session_rle(&mut prepared.session)?;
+        super::source::write_atomic(std::path::Path::new(path), bytes.as_bytes())?;
+        return Ok(());
+    }
     if config.classify_only {
         let cancelled = std::sync::Arc::new(AtomicBool::new(false));
         let capture = prepared
