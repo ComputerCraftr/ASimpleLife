@@ -704,3 +704,21 @@ fn d4_normalization_interprets_actual_bounded_source() -> Result<(), String> {
     assert!(import::d4_normalization::import_normalization(&unsupported, symmetry).is_err());
     Ok(())
 }
+
+#[test]
+fn d4_occurrence_constructor_lowering_tracks_operations() -> Result<(), String> {
+    let source = include_str!("../src/hashlife/canonical/d4_occurrence.rs");
+    let rendered = import::d4_occurrence_new::render_new(source)?;
+    let shadowed = format!("{source}\ntype u64 = u32;\n");
+    assert!(import::d4_occurrence_new::render_new(&shadowed).is_err());
+    let changed = source.replacen("u64::from(orbit) << 3", "u64::from(orbit) << 4", 1);
+    assert_ne!(changed, source);
+    assert_ne!(rendered, import::d4_occurrence_new::render_new(&changed)?);
+    let guard = source.replacen("orbit != u32::MAX", "orbit == u32::MAX", 1);
+    assert_ne!(guard, source);
+    assert_ne!(rendered, import::d4_occurrence_new::render_new(&guard)?);
+    let unsupported = source.replacen("u64::from(orbit) << 3", "u64::from(orbit) + 3", 1);
+    assert_ne!(unsupported, source);
+    assert!(import::d4_occurrence_new::render_new(&unsupported).is_err());
+    Ok(())
+}

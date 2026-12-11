@@ -55,3 +55,9 @@ proof. The bounded AST interpreter and Isabelle finite-evaluation mechanism are
 part of this result's trusted boundary. The `Occurrence::normalized` and
 `Occurrence::transform` methods themselves, GC epochs, and scheduler or Life
 transport are not established by this table theorem.
+
+The source-linked occurrence constructor is lowered separately from its Rust
+boolean guard, word conversion, shift, bitwise OR, and `Option` construction.
+Its checked contract covers all 32-bit orbit values and valid frame indices,
+including rejection of the reserved orbit sentinel. It does not yet establish
+the `normalized` or `transform` methods.

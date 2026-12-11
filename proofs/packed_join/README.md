@@ -5,6 +5,10 @@ Life result after one or two steps from four 8×8 input tiles. The centered
 result is independent of cells outside the 16×16 input. They also check the
 packed one-step parent join. Scheduler behavior and the experimental
 seven-mask separator are outside these source-linked correctness theorems.
+The seven-mask candidate still needs typed imports and refinement proofs for
+its actual `joined_tile`, `joined_step`, and centered-crop chain. The existing
+scalar H1 and saturated-count lemmas are available for that work; the candidate
+remains an experimental control while the proof and qualification are incomplete.
 
 `Packed_Join`, `Boundary_Context`, `Separator_Circuit`, and
 `Separator_Geometry` specify the B3/S23 rule, bit-plane arithmetic,
@@ -18,10 +22,11 @@ The authoritative spatial IDs, guarded deep memo, and scheduler reclamation
 and cancellation epochs have separate runtime verification obligations.
 [Production and experimental status](../../docs/future-recurrence.md)
 
-The acceptance theory also checks the Rust-imported D4 composition table
-against independent integer-coordinate actions. This proves the table's
-composition order; it does not prove the Rust coordinate implementation,
-occurrence or stabilizer normalization, arena ownership, or scheduler behavior.
+The acceptance theory checks the Rust-imported D4 composition table, enum
+ordering, fingerprint codes, bounded coordinate actions, normalization
+table, and packed occurrence constructor against independent specifications. It does
+not yet prove the occurrence normalization and transform methods, arena
+ownership, or scheduler behavior.
 [Composition theorem](direct/Rust_D4_Composition.thy) ·
 [Importer boundary](TYPED_IMPORT_README.md)
 
