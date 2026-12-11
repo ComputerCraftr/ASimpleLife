@@ -134,4 +134,61 @@ next
   show ?case using Cons.IH[OF next_len rest] nth_eq by simp
 qed
 
+definition candidate_input_pieces :: "64 word list \<Rightarrow> 64 word list list" where
+  "candidate_input_pieces children = concat (map (\<lambda>source.
+     map (\<lambda>lane. if bit (children ! source) lane then candidate_onehot source lane else replicate 4 0)
+       [0..<64]) [0..<4])"
+
+lemma candidate_fold_zero_words:
+  fixes initial :: "64 word"
+  shows "foldl (OR) initial (map (\<lambda>_. 0) indexes) = initial"
+  by (induction indexes arbitrary: initial) simp_all
+
+lemma candidate_fold_union_length:
+  assumes "length seed = 4" "\<And>piece. piece \<in> set pieces \<Longrightarrow> length piece = 4"
+  shows "length (foldl (map2 (OR)) seed pieces) = 4"
+  using assms
+proof (induction pieces arbitrary: seed)
+  case Nil
+  then show ?case by simp
+next
+  case (Cons piece rest)
+  have plen: "length piece = 4" by (rule Cons.prems(2)) simp
+  have rest: "\<And>p. p \<in> set rest \<Longrightarrow> length p = 4" by (rule Cons.prems(2)) simp
+  have next_len: "length (map2 (OR) seed piece) = 4" using Cons.prems(1) plen by simp
+  show ?case using Cons.IH[OF next_len rest] by simp
+qed
+
+lemma candidate_piece_nth:
+  fixes w :: "64 word"
+  assumes "source < 4" "index < 4"
+  shows "(if bit w lane then candidate_onehot source lane else replicate 4 0) ! index =
+    (if source = index \<and> bit w lane then push_bit lane 1 else 0)"
+  using assms by (cases "bit w lane"; simp add: candidate_onehot_def nth_list_update)
+
+lemma candidate_input_pieces_reconstruct:
+  assumes len: "length children = 4"
+  shows "foldl (map2 (OR)) (replicate 4 0) (candidate_input_pieces children) = children"
+proof (rule nth_equalityI)
+  have pieces: "\<And>piece. piece \<in> set (candidate_input_pieces children) \<Longrightarrow> length piece = 4"
+    by (auto simp: candidate_input_pieces_def candidate_onehot_def)
+  have total: "length (foldl (map2 (OR)) (replicate 4 0) (candidate_input_pieces children)) = 4"
+    by (rule candidate_fold_union_length) (simp_all add: pieces)
+  show "length (foldl (map2 (OR)) (replicate 4 0) (candidate_input_pieces children)) = length children"
+    using total len by simp
+  fix i assume "i < length (foldl (map2 (OR)) (replicate 4 0) (candidate_input_pieces children))"
+  then have index: "i < 4" using total by simp
+  have nth: "foldl (map2 (OR)) (replicate 4 0) (candidate_input_pieces children) ! i =
+      foldl (OR) 0 (map (\<lambda>piece. piece ! i) (candidate_input_pieces children))"
+    using candidate_nth_fold_union[of "replicate 4 0" "candidate_input_pieces children" i] pieces index by simp
+  have four: "[0..<4] = [0,1,2,3]" by eval
+  have icases: "i = 0 \<or> i = 1 \<or> i = 2 \<or> i = 3" using index by arith
+  have folded: "foldl (OR) 0 (map (\<lambda>piece. piece ! i) (candidate_input_pieces children)) = children ! i"
+    using icases
+    by (elim disjE; hypsubst; simp add: candidate_input_pieces_def candidate_onehot_def four
+       comp_def candidate_piece_nth foldl_append candidate_fold_zero_words candidate_word_as_onehot_union[symmetric])
+  show "foldl (map2 (OR)) (replicate 4 0) (candidate_input_pieces children) ! i = children ! i"
+    using nth folded by simp
+qed
+
 end
