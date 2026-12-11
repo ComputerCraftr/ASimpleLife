@@ -53,6 +53,13 @@ class QualificationTests(unittest.TestCase):
     def evaluate(self):
         return gate.evaluate_holdout(self.report, self.registration, self.corpus, 'frozen')
 
+    def test_h2_guard_preserves_production_default_controls(self):
+        self.assertEqual(dict(zip(gate.KEYS, gate.MODES['h2-guard'])), {
+            'warmHit': False, 'packedParent': True, 'separator': True,
+            'separatorCandidate': False, 'directCanonical': False,
+            'exhaustiveOrientations': False,
+        })
+
     def test_h2_guard_requires_target_activity_for_every_pair(self):
         self.registration['modes'] = self.report['modes'] = ['h2-guard']
         self.registration['targetFamily'] = {'h2-guard': 'h2-empty'}

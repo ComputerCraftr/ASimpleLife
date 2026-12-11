@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 CORPUS = ROOT / 'benchmarks/hashlife_cutover_v1.json'
 MODES = {
     'baseline': (False, False, False, False, False, False),
-    'h2-guard': (False, False, False, False, False, False),
+    'h2-guard': (False, True, True, False, False, False),
     'warm': (True, False, False, False, False, False),
     'packed': (False, True, False, False, False, False),
     'separator': (False, False, True, False, False, False),
