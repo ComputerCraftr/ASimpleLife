@@ -12,6 +12,7 @@ struct FixtureStore {
     records: Vec<Record>,
     keys: HashMap<Children, u32>,
     collide: bool,
+    inconsistent_complete: bool,
     collision_keys: Vec<(Children, u32)>,
 }
 
@@ -27,6 +28,7 @@ impl FixtureStore {
             ],
             keys: HashMap::new(),
             collide: false,
+            inconsistent_complete: false,
             collision_keys: Vec::new(),
         }
     }
@@ -102,6 +104,10 @@ impl OrbitStore for FixtureStore {
             .records
             .get(usize::try_from(occurrence.orbit()).ok()?)?;
         occurrence.transform(action, record.stabilizer)
+    }
+
+    fn compare_complete(&self, _left: Occurrence, _right: Occurrence) -> Option<Ordering> {
+        self.inconsistent_complete.then_some(Ordering::Equal)
     }
 
     fn intern_step(
@@ -297,4 +303,20 @@ fn colliding_probes_are_resumed_and_keep_exact_keys() {
         .or_invariant("retained key");
     let same = store.parent(last, 16);
     assert_eq!(same.orbit(), previous.orbit());
+}
+
+#[test]
+fn inconsistent_complete_prefix_never_publishes_an_orbit() {
+    let mut store = FixtureStore::new();
+    store.inconsistent_complete = true;
+    let a = FixtureStore::leaf(false);
+    let b = FixtureStore::leaf(true);
+    let mut cursor = ParentCursor::new([a, b, b, b]);
+    let mut budget = 256;
+    assert_eq!(
+        cursor.step(&mut store, &mut budget),
+        Err(NormalizeError::Compare(CompareError::InvalidEquality))
+    );
+    assert!(store.keys.is_empty());
+    assert_eq!(store.records.len(), 2);
 }

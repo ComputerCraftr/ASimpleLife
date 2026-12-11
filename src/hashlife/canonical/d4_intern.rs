@@ -115,6 +115,9 @@ impl<P> ParentCursor<P> {
                     // Charge both packed-prefix transforms in this slice.
                     *budget -= 64;
                     if let Some(order) = store.compare_complete(left, right) {
+                        if order == Ordering::Equal {
+                            return Err(NormalizeError::Compare(CompareError::InvalidEquality));
+                        }
                         if order == Ordering::Less {
                             self.best = self.candidate;
                         }
