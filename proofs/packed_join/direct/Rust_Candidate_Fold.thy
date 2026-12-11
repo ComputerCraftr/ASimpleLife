@@ -24,6 +24,84 @@ proof -
   show ?thesis by (simp only: rust_candidate_tile_def adds)
 qed
 
+lemma candidate_result_is_boundary_result:
+  "rust_candidate_tile_result inner outer (a,b,c) =
+    rust_separator_boundary_result inner a b c outer"
+  by (simp add: rust_candidate_tile_result_def rust_separator_boundary_result_def
+      rust_separator_border_def)
+
+lemma rust_candidate_tile_boundary_cell:
+  fixes tile h v d :: "64 word" and x y :: nat
+  assumes xy: "x < 8" "y < 8" and boundary: "square_border 8 (x,y)"
+  shows "bit (rust_candidate_tile tile h v d) (y * 8 + x) =
+    life_rule (finite_tile_grid tile (int x,int y))
+      ([finite_tile_grid tile (int x - 1,int y), finite_tile_grid tile (int x + 1,int y),
+        finite_tile_grid tile (int x,int y - 1), finite_tile_grid tile (int x,int y + 1),
+        finite_tile_grid tile (int x - 1,int y - 1), finite_tile_grid tile (int x - 1,int y + 1),
+        finite_tile_grid tile (int x + 1,int y - 1), finite_tile_grid tile (int x + 1,int y + 1)] @
+       replicate (length (filter (\<lambda>w. bit w (y * 8 + x)) (rust_candidate_neighbors h v d))) True)"
+proof -
+  let ?i = "y * 8 + x"
+  let ?inside = "[finite_tile_grid tile (int x - 1,int y), finite_tile_grid tile (int x + 1,int y),
+    finite_tile_grid tile (int x,int y - 1), finite_tile_grid tile (int x,int y + 1),
+    finite_tile_grid tile (int x - 1,int y - 1), finite_tile_grid tile (int x - 1,int y + 1),
+    finite_tile_grid tile (int x + 1,int y - 1), finite_tile_grid tile (int x + 1,int y + 1)]"
+  let ?ns = "rust_candidate_neighbors h v d"
+  have range: "?i < 64" using xy by arith
+  have border: "bit rust_separator_border ?i"
+    using imported_border_mask_geometry[OF xy] boundary by simp
+  obtain outer a b c inner where h1: "rust_scalar_h1 tile = (outer,(a,b,c),inner)"
+    by (cases "rust_scalar_h1 tile") auto
+  obtain p q r where folded: "foldl add_word (a,b,c) ?ns = (p,q,r)"
+    by (cases "foldl add_word (a,b,c) ?ns") auto
+  have count: "decode_planes (plane_at ?i (p,q,r)) =
+      min 4 (decode_planes (plane_at ?i (a,b,c)) + length (filter (\<lambda>w. bit w ?i) ?ns))"
+    using fold_word_bits[OF range, where s="(a,b,c)" and ns="?ns"]
+    by (simp add: folded decode_fold_plane filter_map)
+  have h1_count: "decode_planes (plane_at ?i (a,b,c)) = min 4 (length (filter id ?inside))"
+    using imported_h1_border_count(2)[OF range border, where bits=tile]
+    by (simp only: h1 fst_conv snd_conv tile_neighbour_wiring[OF xy, where tile=tile])
+  have outer: "bit outer ?i = bit tile ?i"
+    using imported_h1_border_count(1)[OF range border, where bits=tile] h1 by simp
+  have interior: "\<not> bit inner ?i"
+    using imported_h1_border_interior_zero[OF xy boundary, where tile=tile] h1 by simp
+  have result: "rust_candidate_tile tile h v d = rust_separator_boundary_result inner p q r outer"
+    by (simp add: rust_candidate_tile_saturated_fold h1 folded candidate_result_is_boundary_result Let_def)
+  have bit_rule: "bit (rust_candidate_tile tile h v d) ?i =
+      (decode_planes (plane_at ?i (p,q,r)) = 3 \<or>
+       (bit outer ?i \<and> decode_planes (plane_at ?i (p,q,r)) = 2))"
+    unfolding result by (rule imported_boundary_rule[OF range border interior])
+  have center: "finite_tile_grid tile (int x,int y) = bit tile ?i"
+    using xy by (simp add: finite_tile_grid_def)
+  show ?thesis using bit_rule count h1_count outer center
+    by (auto simp: life_rule_def filter_append min_def; arith)
+qed
+
+lemma rust_candidate_tile_interior_cell:
+  fixes tile h v d :: "64 word" and x y :: nat
+  assumes xy: "x < 8" "y < 8" and interior: "\<not> square_border 8 (x,y)"
+  shows "bit (rust_candidate_tile tile h v d) (y * 8 + x) =
+    synchronous_step (finite_tile_grid tile) (int x,int y)"
+proof -
+  let ?i = "y * 8 + x"
+  have bounds: "0 < x" "x < 7" "0 < y" "y < 7"
+    using xy interior unfolding square_border_def by auto
+  have not_border: "\<not> bit rust_separator_border ?i"
+    using imported_border_mask_geometry[OF xy] interior by simp
+  obtain outer a b c inner where h1: "rust_scalar_h1 tile = (outer,(a,b,c),inner)"
+    by (cases "rust_scalar_h1 tile") auto
+  obtain p q r where folded: "foldl add_word (a,b,c) (rust_candidate_neighbors h v d) = (p,q,r)"
+    by (cases "foldl add_word (a,b,c) (rust_candidate_neighbors h v d)") auto
+  have result: "rust_candidate_tile tile h v d = rust_separator_boundary_result inner p q r outer"
+    by (simp add: rust_candidate_tile_saturated_fold h1 folded candidate_result_is_boundary_result Let_def)
+  have "bit (rust_candidate_tile tile h v d) ?i = bit inner ?i"
+    unfolding result using not_border
+    by (simp add: rust_separator_boundary_result_def bit_or_iff bit_and_iff)
+  also have "... = synchronous_step (finite_tile_grid tile) (int x,int y)"
+    using imported_h1_interior_grid[OF bounds, where tile=tile] h1 by simp
+  finally show ?thesis .
+qed
+
 lemma rust_candidate_joined_step_length:
   "length (rust_candidate_joined_step children) = 4"
   by (simp add: rust_candidate_joined_step_def rust_candidate_wiring_def)
