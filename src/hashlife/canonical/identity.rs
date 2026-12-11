@@ -108,6 +108,13 @@ impl HashLifeEngine {
                 .canonical_fallback
                 .canonical_transform_root_reconstructions += 1;
             let transformed = self.transform_packed_node_key(packed, base_symmetry.then(winner));
+            if self.allocation_failed() {
+                return Some(CanonicalNodeIdentity {
+                    packed,
+                    structural: owner.key,
+                    symmetry: Symmetry::Identity,
+                });
+            }
             self.packed_root_from_transform_id(transformed)
         };
         let result = CanonicalNodeIdentity {

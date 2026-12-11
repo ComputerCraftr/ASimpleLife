@@ -770,7 +770,7 @@ fn mandatory_node_growth_is_rejected_before_publication_at_hard_limit() {
 }
 
 #[test]
-fn scheduler_workspace_is_rejected_before_allocation_at_hard_limit() {
+fn scheduler_refuses_released_transform_scratch_at_hard_limit() {
     let mut engine = HashLifeEngine::default();
     let quadrant = engine.join(
         engine.live_leaf,
@@ -779,6 +779,8 @@ fn scheduler_workspace_is_rejected_before_allocation_at_hard_limit() {
         engine.dead_leaf,
     );
     let root = engine.join(quadrant, quadrant, quadrant, quadrant);
+    // Make the cap exact after reclaiming the optional storage.
+    engine.release_optional_cache_storage();
     let retained = super::super::memory::wide_allocated_bytes(engine.allocated_bytes());
     engine.begin_allocation_transaction(retained);
 

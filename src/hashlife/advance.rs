@@ -304,29 +304,19 @@ mod mandatory_failure_tests {
     }
 
     #[test]
-    fn scheduler_scratch_failure_does_not_publish_a_sentinel() {
+    fn denied_scheduler_preparation_does_not_publish_a_sentinel() {
         let mut engine = HashLifeEngine::default();
         let source = node_from_8x8_bits(&mut engine, 1_u64 << (3 * 8 + 3));
+        // Exercise scheduler scratch even when the exact 8×8 join needs none.
+        engine.future_state.experimental.exact_parent_join_h1 = false;
+        engine.release_optional_cache_storage();
         let retained = crate::hashlife::memory::wide_allocated_bytes(engine.allocated_bytes());
         engine.begin_allocation_transaction(retained);
 
         let result = engine.advance_pow2(source, 0);
-        if engine.allocation_failed() {
-            assert_eq!(result, engine.dead_leaf);
-            assert_eq!(engine.active_jump_results.len(), 0);
-            assert_eq!(engine.result_caches.jump.len(), 0);
-        } else {
-            #[cfg(not(feature = "authoritative-d4"))]
-            assert!(
-                engine.allocation_failed(),
-                "baseline fixture must exercise failure"
-            );
-            // The D4 owner can already contain all required empty rows.
-            assert_eq!(
-                engine.node_columns.level(result),
-                engine.node_columns.level(source) - 1
-            );
-            assert_eq!(engine.node_columns.population(result), 0);
-        }
+        assert!(engine.allocation_failed());
+        assert_eq!(result, engine.dead_leaf);
+        assert_eq!(engine.active_jump_results.len(), 0);
+        assert_eq!(engine.result_caches.jump.len(), 0);
     }
 }
