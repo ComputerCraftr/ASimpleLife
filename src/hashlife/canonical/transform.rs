@@ -242,6 +242,11 @@ impl HashLifeEngine {
                     child_ids[perm[3]],
                 ],
             );
+            // A zero transform ID is also the dead leaf. Never memoize it
+            // when mandatory construction failed: a later retry must rebuild.
+            if self.allocation_failed() {
+                return PackedTransformId::ZERO;
+            }
             self.publish_optional_cache(
                 |engine| &engine.transform_state.canonical_cache,
                 |engine| &mut engine.transform_state.canonical_cache,
@@ -358,6 +363,9 @@ impl HashLifeEngine {
                 )
             });
             let node = self.join(children[0], children[1], children[2], children[3]);
+            if self.allocation_failed() {
+                return self.dead_leaf;
+            }
             self.transform_state.materialized[current.index()] = Some(node);
         }
         self.transform_state.materialized[id.index()]
@@ -419,6 +427,9 @@ impl HashLifeEngine {
                 transform_node.level,
                 child_roots.map(|child| self.materialize_packed_node_key_internal(child)),
             );
+            if self.allocation_failed() {
+                return PackedNodeKey::new(0, [NodeId::ZERO; 4]);
+            }
             self.transform_state.packed_roots[current.index()] = Some(packed);
         }
         self.transform_state.packed_roots[id.index()]
