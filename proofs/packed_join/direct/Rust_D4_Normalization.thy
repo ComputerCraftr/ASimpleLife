@@ -16,6 +16,22 @@ definition d4_mask_is_subgroup :: "nat \<Rightarrow> bool" where
        (rust_d4_composition_table ! a ! b) \<in> set (d4_mask_members m))
        (d4_mask_members m)) (d4_mask_members m)"
 
+definition d4_mask_has_inverses :: "nat \<Rightarrow> bool" where
+  "d4_mask_has_inverses m \<longleftrightarrow>
+    list_all (\<lambda>a. list_ex (\<lambda>b.
+      rust_d4_composition_table ! a ! b = 0 \<and>
+      rust_d4_composition_table ! b ! a = 0)
+      (d4_mask_members m)) (d4_mask_members m)"
+
+lemma d4_finite_subgroup_inverses:
+  "list_all (\<lambda>m. d4_mask_is_subgroup m \<longrightarrow> d4_mask_has_inverses m) [0..<256]"
+  by eval
+
+theorem d4_valid_masks_have_inverses:
+  assumes "m < 256" "d4_mask_is_subgroup m"
+  shows "d4_mask_has_inverses m"
+  using d4_finite_subgroup_inverses assms by (auto simp: list_all_iff)
+
 definition d4_expected_row :: "nat \<Rightarrow> nat list" where
   "d4_expected_row m = (if d4_mask_is_subgroup m then
     map (\<lambda>f. fold min (map (\<lambda>h. rust_d4_composition_table ! f ! h)
