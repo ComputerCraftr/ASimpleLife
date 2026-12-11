@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""Keep workstation execution evidence out of tracked benchmarks and docs."""
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parent.parent
+LOCAL_JSON_KEYS = {
+    "baselineBinarySha256", "binarySha256", "candidateBinarySha256", "baselineMemoryBinarySha256",
+    "candidateMemoryBinarySha256", "baselineMeasurementRevision", "baselineRevision",
+    "baselineGitTree", "candidateGitTree", "supervisorSha256", "controllerSha256",
+    "sourceRevision", "registrationSha256", "preregisteredPlatform", "processNonce",
+    "processId", "observedRetainedHighWaterBytes", "installedIsabellePath", "checkedTheorems",
+    "elapsedNanos", "holdoutQualification", "heapSamples",
+}
+LOCAL_KEYS = {key.casefold().replace("_", "") for key in LOCAL_JSON_KEYS}
+LOCAL_DOC_PATH = re.compile(
+    r"/(?:Users|home)/[^/\s]+/|/private/var/folders/|"
+    r"target/(?:future-measurements|archived-worktree-evidence|leased-\d)"
+)
+ARTIFACT_SUFFIXES = {".log", ".jsonl", ".db", ".sqlite", ".zip", ".whl", ".exe", ".bin"}
+
+
+def execution_key(value):
+    if isinstance(value, dict):
+        for key, child in value.items():
+            if key.casefold().replace("_", "") in LOCAL_KEYS:
+                return key
+            found = execution_key(child)
+            if found is not None:
+                return found
+    elif isinstance(value, list):
+        for child in value:
+            found = execution_key(child)
+            if found is not None:
+                return found
+    return None
+
+
+def leak(path, read_text):
+    under_checks = path.parts[0] in {"benchmarks", "proofs"}
+    if (path.parts[0] in {"target", "evidence"}
+            or under_checks and "evidence" in path.parts[1:]
+            or under_checks and path.suffix in ARTIFACT_SUFFIXES
+            or under_checks and path.name.endswith((".local.json", ".receipt.json"))):
+        return "generated evidence belongs under an ignored output directory"
+    if under_checks and path.suffix == ".json":
+        contents = read_text()
+        field = execution_key(json.loads(contents))
+        if field is not None:
+            return f"local execution field {field}"
+        if LOCAL_DOC_PATH.search(contents):
+            return "machine-local path in benchmark or proof definition"
+    if path.suffix == ".md" and LOCAL_DOC_PATH.search(read_text()):
+        return "machine-local evidence path in public documentation"
+    return None
+
+
+def main():
+    tracked = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT)
+    failures = []
+    for raw in tracked.split(b"\0"):
+        if raw:
+            path = Path(raw.decode())
+            finding = leak(path, (ROOT / path).read_text)
+            if finding:
+                failures.append(f"{path}: {finding}")
+    if failures:
+        print("\n".join(failures), file=sys.stderr)
+    return int(bool(failures))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

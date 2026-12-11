@@ -27,3 +27,14 @@ target/
 
 # MSVC Windows builds of rustc generate these, which store debugging information
 *.pdb
+
+# Machine-specific benchmark and proof evidence
+/target/evidence/
+/benchmarks/evidence/
+/proofs/packed_join/evidence/
+/benchmarks/*.local.json
+/benchmarks/*.receipt.json
+/benchmarks/*.log
+/benchmarks/hashlife_h2_guard_registration_v1.json
+/benchmarks/hashlife_h2_guard_registration_v2.json
+/docs/research/binary_snapshot_benchmark.md

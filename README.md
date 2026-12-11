@@ -28,7 +28,7 @@ See [interactive controls](#interactive-session) for opening and saving files.
 | --- | --- |
 | Build, run, save, or classify a pattern | [Build and run](#build-and-run), [persistence](#hashlife-and-persistence), and [classification](#optional-classification) |
 | Contribute a change or check it locally | [Contributor standards](CONTRIBUTING.md) and [CI coverage](docs/test-build-inventory.md) |
-| Understand how and when the engine skips ahead | [Future recurrence and benchmark evidence](docs/future-recurrence.md) |
+| Understand how and when the engine skips ahead | [Future recurrence and performance checks](docs/future-recurrence.md) |
 | See what Isabelle checks against the Rust source | [Packed join proofs](proofs/packed_join/README.md) |
 | Check dependency history or Brainfuck circuit status | [Dependency validation](docs/dependency-upgrade-status.md) and [circuit assets](assets/bf_life/README.md) |
 
@@ -162,7 +162,8 @@ The application accepts Conway RLE, XRLE, Golly Macrocell, and three versioned n
 - `# hashlife-snapshot v1` stores generation, origin, root, and topological DAG
   records without expanding the complete state into cells. This legacy format is read-only.
 - `# hashlife-binary v1` writes the reachable DAG as binary records and packs
-  uniform regions directly. Native saves write this format.
+  uniform regions directly. Native saves write this format without expanding
+  shared nodes into individual cells.
 
 Use `--load` or the TUI's open command for these formats.
 XRLE preserves its `#CXRLE Pos` and `Gen` fields. RLE support covers Conway

@@ -20,7 +20,10 @@ explanation. Link to the relevant command, source file, or recorded result.
   its path, branch, and commit. Use `git worktree list` to confirm the path.
   Before retiring it, confirm that useful changes are integrated or saved in
   a named recovery ref. Keep Finder metadata, build outputs, and raw validation
-  logs out of commits. See [.gitignore](.gitignore).
+  logs out of commits. Save local execution evidence under
+  `target/evidence/` and keep portable policies and inputs in Git. Run
+  `python3 -B benchmarks/check_evidence.py` before sharing benchmark changes.
+  See [.gitignore](.gitignore).
 
 ## Run the checks that cover the change
 

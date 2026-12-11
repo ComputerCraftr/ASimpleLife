@@ -1,6 +1,5 @@
 {
   "schemaVersion": 1,
-  "baselineRevision": "0a40d13f227df4589ea516525ad916f18ab670ff",
   "corpusSha256": "676c5d6fa6c6abc44036f6873c1179eb1452c8a4f59d275631d8ad523d6cd9b7",
   "modes": [
     "h2-guard"
@@ -18,8 +17,6 @@
   "pressurePredicate": "solver-owned-lower-bound-at-least-75-percent",
   "ownedPeakBoundScope": "interface8-logical-rust-heap-plus-engine-inline",
   "pinInstructions": "Before holdout, add the timing and memory binary, controller, and supervisor SHA-256 pins to a separate immutable registration file. Baseline and candidate use identical workload-only harness code; baseline retains the pinned engine revision. The target must exercise attempts, shape checks, and hits in every fresh process.",
-  "baselineMeasurementRevision": "c3ed71239b5d229bda22d6fe1cb15127012a9b15",
-  "supersedes": "v1 misregistered: target words were not subsets of the sufficient D4 masks; v1 selection is retained and holdout unopened",
   "targetWordConstruction": "all row-major nonzero subsets of 0x1008240000 D4 images with at least two bits, numerically sorted; selection uses first 16 even indices, holdout first 16 odd indices",
   "targetPeriodicCases": "levels 5 exponent 2 and 7 exponent 4, periodic tiling of eligible target words"
 }

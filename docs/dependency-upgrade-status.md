@@ -24,8 +24,8 @@ still uses the 0.61 line of `windows-sys`.
 
 ## Validation
 
-At that revision, all 11 pseudo-terminal tests, strict all-target and all-feature
-Clippy, and the Windows MSVC library cross-check passed on macOS with Rust 1.99.1.
+Use the locked terminal tests and Clippy checks below to validate the
+dependency set.
 
 ```sh
 cargo test --locked --release --test tui_signals -- --test-threads=2

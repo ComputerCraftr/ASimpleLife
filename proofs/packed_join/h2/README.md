@@ -18,10 +18,10 @@ Run from the repository root with Cargo and the Python `z3` package installed.
 Choose new output paths for each run.
 
 ```sh
-mkdir -p target/future-measurements/h2-qualification
-ASL_H2_SAT_INPUT="$PWD/target/future-measurements/h2-qualification/h2-source-input.json" \
+mkdir -p target/evidence/h2
+ASL_H2_SAT_INPUT="$PWD/target/evidence/h2/h2-source-input.json" \
   cargo test --locked --test proof_rust_import export_h2_sat_input_when_requested -- --exact
 python3 -B proofs/packed_join/h2/verify_cones.py \
-  target/future-measurements/h2-qualification/h2-source-input.json \
-  target/future-measurements/h2-qualification/h2-offline-counts.json --cross-check
+  target/evidence/h2/h2-source-input.json \
+  target/evidence/h2/h2-offline-counts.json --cross-check
 ```

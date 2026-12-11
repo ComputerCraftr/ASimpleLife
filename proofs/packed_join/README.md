@@ -48,22 +48,10 @@ guard. The [acceptance theory](Rust_Separator_Acceptance.thy) lists the required
 checked results. See the [Rust test driver](../../tests/isabelle_watchdog.rs) and
 the [importer and its trusted boundary](TYPED_IMPORT_README.md).
 
-On December 11, 2026, a fresh Isabelle2026 build checked all three sessions on
-Apple Silicon at revision `b3d893a`. The one-job, four-thread build took
-75.211 seconds under the watchdog. The largest sampled Poly/ML heap was
-2,056,257,536 bytes. The nine Rust source hashes, 44 theorem references, per-session heap
-samples, and authenticated cleanup report are recorded in
-`target/future-measurements/integrated-b3d893a/isabelle-acceptance.json`.
-The fresh combined `feaf8c2` run checked the same 44 theorem references and
-nine Rust source pins. The build took 89.992 seconds under the watchdog.
-The largest sampled Poly/ML heap was 2,970,615,808 bytes. Its receipt is under
-`target/future-measurements/faq-ai-mixed-seam/integration-evidence/faq-feaf8c2-final/`.
-The fresh `babf9fb` acceptance build included the unconditional seven-mask
-chain. Isabelle2026 checked all three sessions and 49 named theorem
-references from nine pinned Rust files. The watchdog reported 159.731 seconds
-and confirmed authenticated cleanup. The largest sampled Poly/ML heap was
-2,205,155,328 bytes. The build settings and source digest checks are recorded
-in `target/future-measurements/final-separator-cutover/isabelle-acceptance.json`.
+The acceptance build checks both scalar separators against the independent
+Life specification and verifies the packed parent and source-linked guards.
+Keep fresh build output and process-cleanup receipts in local ignored
+storage.
 
 The bounded first-hit request has a separate Rust correctness and timing
 record. [First-hit scope](../../docs/future-recurrence.md#experimental-bounded-first-hit-demand)
@@ -84,12 +72,6 @@ crop with the corresponding transformed bits. Refining the Rust scheduler to
 this model remains open. That includes certificate construction, publication
 order, and liveness under GC, cancellation, and allocation failure.
 
-The review acceptance run checked the three sessions, including the new
-arbitration and transport theorems, in 61.954 seconds on native Apple Silicon.
-It used one build job, four Isabelle threads, and the heap settings below.
-The source snapshots, proof log, and authenticated cleanup receipt are under
-`target/future-measurements/quotient-review/typed-proof-verified/`.
-
 The Rust driver defaults to the native Isabelle2026 installation on macOS.
 Set `ISABELLE` to select another executable. It creates fresh output and a
 fresh Isabelle user directory under `target/packed-join-proof/`. An explicit
@@ -97,8 +79,7 @@ fresh Isabelle user directory under `target/packed-join-proof/`. An explicit
 
 The same Rust watchdog supervises compiler, generated-C, benchmark, and Isabelle
 checks. The Isabelle build uses one job, four threads, a 300-second deadline,
-a 1 GiB Java maximum heap, and a 4 GiB Poly/ML maximum heap. The historical
-receipt reports individual heap measurements. Aggregate process RSS was unmeasured.
+a 1 GiB Java maximum heap, and a 4 GiB Poly/ML maximum heap. The heap ceilings govern the separate runtimes.
 Linux uses a private subreaper and Windows uses a suspended
 Job Object. Darwin authenticates the built-in Isabelle helper groups before
 forwarding worker PIDs. Native generated-C payloads on Darwin inherit the
