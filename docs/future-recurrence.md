@@ -1,5 +1,11 @@
 # HashLife Future Reuse and Recurrence
 
+The engine speeds up repeated work in two ways. When parts of the board have
+matching edges and matching next states, it can reuse a previous calculation.
+When the entire board repeats, including a pattern that has moved, it can skip
+whole periods after checking that the repeat is exact. This page explains what
+each shortcut checks and how the performance trials were run.
+
 ## Production Behavior
 
 Interface8/D4 is the default. For an 8x8 tile, the signature contains the
@@ -51,7 +57,8 @@ allocation-lifetime coverage. Isabelle2026 checked the ordered separator,
 packed parent, centered result, and D4 transport in the source-linked
 acceptance build. [Isabelle proof scope](../proofs/packed_join/README.md)
 
-The second, independently frozen holdout completed all 54 case and candidate
+The [second frozen holdout](../benchmarks/hashlife_cutover_pressure_v2.json)
+completed all 54 case and candidate
 comparisons. The ordered separator and packed parent combination was 63.8%
 faster in the cold family, with the other family medians inside the timing
 limits. The pressure tile reached 43.1% of its 3,600,000-byte cap, below
@@ -110,6 +117,8 @@ to a different filename inside ignored storage. Redirect standalone
 Build the baseline and candidate `future_measure` binaries with separate Cargo
 target directories. Build the shared Rust supervisor with
 `cargo test --locked --test isabelle_watchdog --no-run`.
+The [cutover controller](../benchmarks/hashlife_cutover.py) can run the
+[original registered corpus](../benchmarks/hashlife_cutover_v1.json).
 
 ```sh
 python3 -B benchmarks/hashlife_cutover.py \

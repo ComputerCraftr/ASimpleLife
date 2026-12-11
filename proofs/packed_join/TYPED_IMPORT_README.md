@@ -1,6 +1,10 @@
 # Typed Rust import for packed joins
 
-The frontend in `tests/proof_rust_import/` parses the checked-out scalar H1,
+The importer translates a small part of the actual Rust engine into definitions
+Isabelle can reason about. The build checks that the proof uses the same source
+files that were translated.
+
+The [Rust importer](../../tests/proof_rust_import/) parses the checked-out scalar H1,
 packed 8×8 parent join, and ordered 16×16 separator donors with `syn`. It
 emits typed HOL words, finite array operations, bounded folds, and explicit
 option propagation for the supported constructs. The Rust driver stages

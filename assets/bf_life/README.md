@@ -1,5 +1,10 @@
 # BF-to-Life Physical Component Assets
 
+This directory tracks what would be needed to run a Brainfuck program inside
+the Game of Life. The missing pieces are verified Life patterns that can do
+jobs such as storing a bit, routing a signal, and producing output. The working
+compiler translates Brainfuck into C that you can compile and run.
+
 ## Current Status
 
 No executable component library is currently vendored in this directory.
@@ -24,7 +29,7 @@ registry-validation tests is not proof of independently executing BF in Life.
 
 ## Registry Contract
 
-`manifest.json` is the machine-readable production registry. The registry
+[manifest.json](manifest.json) is the machine-readable production registry. The
 loader validates repository-local paths and pattern SHA-256 digests, parses RLE
 or coordinate patterns, and checks provenance, licensing, ports, bounds,
 period, phase, isolation, and independent-verification evidence. It exposes

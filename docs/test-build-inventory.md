@@ -1,6 +1,8 @@
 # Test Build Inventory
 
-The optimization preserves configurations, not just matching test names.
+Some bugs only appear on a particular operating system, processor, or compiler.
+This inventory shows which configuration runs each check and what that check
+covers. See the [CI workflow](../.github/workflows/ci.yml) for the commands.
 
 | Retained Gate | Configuration and Coverage |
 | --- | --- |
@@ -14,11 +16,12 @@ The optimization preserves configurations, not just matching test names.
 | Quality | Formatting, structured CI policy checks, source policies and all-target/all-feature strict Clippy |
 | Miri | Nightly scalar storage/allocation/kernel checks retain their exact filters |
 
-Only the redundant standalone x86_64 MSVC artifact build was merged into the
-Windows job. The three utility binaries without unit tests have `test = false`;
-the ordinary-binary inventory gate prevents that from removing their compilation
-coverage. Filtered library tests select `--lib`, avoiding irrelevant binary test
-harnesses. Full Cargo test invocations still include integration tests/doctests.
+The Windows job inspects the MSVC artifacts from its ordinary release build.
+Four utility binaries use `test = false` in the
+[Cargo manifest](../Cargo.toml), including the feature-gated `future_measure`.
+The [ordinary-binary inventory check](../.github/scripts/verify_ci_binaries.py)
+still compiles each of them. Filtered library tests select `--lib`. Full Cargo
+test invocations include integration tests and doctests.
 
 Generated-C polynomial semantic fixtures run on every platform, including
 Windows. ASan/UBSan variants run on Linux and macOS, matching the existing
@@ -75,7 +78,9 @@ bypasses from failed reuse.
 ## Linux Under Colima
 
 The Linux checks can run against the current checkout without sharing macOS build
-artifacts. From the repository root with Colima running:
+artifacts. Start Colima and run the following from the repository root. The
+example pins Rust 1.100.1 on Debian Bookworm.
+[Official Rust image tags](https://hub.docker.com/_/rust?tab=tags)
 
 ```sh
 docker run -d --init --name asimplelife-colima-tests --cpus=2 --memory=2560m \
@@ -83,7 +88,7 @@ docker run -d --init --name asimplelife-colima-tests --cpus=2 --memory=2560m \
   --mount type=volume,source=asimplelife-colima-target,target=/target \
   --mount type=volume,source=asimplelife-colima-registry,target=/usr/local/cargo/registry \
   -e CARGO_TARGET_DIR=/target -e CARGO_BUILD_JOBS=1 -e RUST_TEST_THREADS=2 \
-  -w /workspace rust:1.98-bookworm sleep infinity
+  -w /workspace rust:1.100.1-bookworm sleep infinity
 docker exec asimplelife-colima-tests rustup component add clippy rustfmt
 docker exec asimplelife-colima-tests cargo test --locked --lib test_support::compiled_c
 docker exec asimplelife-colima-tests cargo test --locked --lib bf::tests
@@ -91,7 +96,6 @@ docker exec asimplelife-colima-tests cargo test --locked --release --no-run
 docker exec asimplelife-colima-tests cargo test --locked --release
 docker exec asimplelife-colima-tests cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 docker exec asimplelife-colima-tests python3 .github/scripts/verify_ci_binaries.py
-docker rm -f asimplelife-colima-tests
 ```
 
 The image supplies GCC and Python for the generated-C and process-lifecycle
@@ -110,3 +114,9 @@ docker exec -e ASIMPLELIFE_C_TEST_STATS=1 asimplelife-colima-tests \
 An unchanged cache-eligible warm run must report zero `compiler_invocations`
 while retaining every `execution_attempts`. Preprocessing and toolchain validation
 still run and are reported separately. Unverified configurations bypass reuse.
+Remove the container after the checks. The named volumes keep the caches for
+later runs.
+
+```sh
+docker rm -f asimplelife-colima-tests
+```

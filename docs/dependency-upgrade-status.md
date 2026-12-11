@@ -1,4 +1,9 @@
-# Rust dependency refresh
+# Rust dependency refresh record
+
+This records the December 10, 2026, package update in `09a9c47`. The update
+also changed how the terminal tests validate window sizes. The current package
+requirements and resolved versions are in the [manifest](../Cargo.toml) and
+[lockfile](../Cargo.lock).
 
 The manifest and lockfile update the runtime versions of `serde`,
 `serde_json`, `sha2`, `wide`, `ctrlc`, and `signal-hook`. Development
@@ -19,8 +24,8 @@ still uses the 0.61 line of `windows-sys`.
 
 ## Validation
 
-The refresh passed all 11 PTY tests, strict all-target and all-feature Clippy,
-and the Windows MSVC library cross-check on macOS with Rust 1.99.1.
+At that revision, all 11 pseudo-terminal tests, strict all-target and all-feature
+Clippy, and the Windows MSVC library cross-check passed on macOS with Rust 1.99.1.
 
 ```sh
 cargo test --locked --release --test tui_signals -- --test-threads=2
