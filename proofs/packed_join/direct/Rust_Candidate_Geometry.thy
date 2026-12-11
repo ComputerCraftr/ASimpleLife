@@ -37,4 +37,12 @@ theorem rust_candidate_onehot_external_count:
     (if candidate_external_neighbour receiver lane source source_lane then 1 else 0)"
   using rust_candidate_onehot_certificate assms by (auto simp: list_all_iff)
 
+text \<open>The imported neighbor moves preserve bitwise unions. This is a
+building block for lifting the one-hot certificate to arbitrary source words.\<close>
+
+lemma rust_candidate_neighbors_union:
+  "rust_candidate_neighbors (h OR h') (v OR v') (d OR d') =
+   map2 (OR) (rust_candidate_neighbors h v d) (rust_candidate_neighbors h' v' d')"
+  by (simp add: rust_candidate_neighbors_def; intro conjI; rule bit_eqI; simp add: bit_simps; blast)
+
 end
