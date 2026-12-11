@@ -18,6 +18,7 @@ pub mod generators;
 pub(crate) mod hashing;
 pub mod hashlife;
 mod invariant;
+mod legacy_life;
 pub mod life;
 pub mod memo;
 pub mod normalize;

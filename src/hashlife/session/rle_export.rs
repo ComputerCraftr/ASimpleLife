@@ -2,6 +2,16 @@ use super::*;
 
 const SPARSE_CELLS_MAX: usize = 8_192;
 
+trait LiveSpan {
+    fn live_span(&mut self, start: i128, end: i128, y: Coord) -> Result<(), String>;
+}
+
+impl LiveSpan for crate::rle::Stream<'_> {
+    fn live_span(&mut self, start: i128, end: i128, y: Coord) -> Result<(), String> {
+        crate::rle::Stream::live_span(self, start, end, y)
+    }
+}
+
 impl HashLifeSession {
     pub(crate) fn write_rle(&mut self, writer: &mut dyn Write) -> Result<bool, String> {
         let Some(root) = self.current_root else {
@@ -37,12 +47,63 @@ impl HashLifeSession {
         Ok(true)
     }
 
+    pub(crate) fn write_legacy(
+        &mut self,
+        writer: &mut dyn Write,
+        plaintext: bool,
+    ) -> Result<bool, String> {
+        let Some(root) = self.current_root else {
+            return Ok(false);
+        };
+        if self.current_generation != 0 {
+            return Err("legacy formats cannot preserve generation; use XRLE or .hldb".into());
+        }
+        let population = self.engine.node_columns.population(root);
+        if population > u128::from(crate::rle::MAX_PATTERN_CELLS) {
+            return Err("legacy pattern population exceeds limit".into());
+        }
+        let bounds = self.try_bounds().map_err(|error| format!("{error:?}"))?;
+        if plaintext && let Some((min_x, min_y, max_x, max_y)) = bounds {
+            if min_x < 0 || min_y < 0 {
+                return Err(
+                    "plaintext cannot preserve negative coordinates; use XRLE or .hldb".into(),
+                );
+            }
+            let size = (i128::from(max_x) + 2) * (i128::from(max_y) + 1);
+            if size
+                > i128::try_from(crate::rle::MAX_RLE_BYTES)
+                    .map_err(|_| "legacy output limit overflow")?
+            {
+                return Err("plaintext output exceeds limit; use XRLE or .hldb".into());
+            }
+        }
+        let mut stream = LegacyStream::new(writer, plaintext)?;
+        if let Some((_, min_y, _, max_y)) = bounds {
+            let size = 1_i64 << self.engine.node_columns.level(root);
+            let count = usize::try_from(population).map_err(|_| "legacy population overflow")?;
+            if !self.try_write_sparse_rle(root, size, count, &mut stream)? {
+                let rows = RleRows {
+                    engine: &self.engine,
+                    origin: (self.current_origin_x, self.current_origin_y),
+                };
+                rows.write_rows(
+                    (root, 0, 0, size),
+                    min_y - self.current_origin_y,
+                    max_y - self.current_origin_y,
+                    &mut stream,
+                )?;
+            }
+        }
+        stream.finish()?;
+        Ok(true)
+    }
+
     fn try_write_sparse_rle(
         &mut self,
         root: NodeId,
         size: Coord,
         count: usize,
-        stream: &mut crate::rle::Stream<'_>,
+        stream: &mut impl LiveSpan,
     ) -> Result<bool, String> {
         if count > SPARSE_CELLS_MAX || size < 4_096 {
             return Ok(false);
@@ -76,6 +137,84 @@ impl HashLifeSession {
         };
         self.memory_budget.release_candidate(bytes);
         result
+    }
+}
+
+struct LegacyStream<'a> {
+    writer: &'a mut dyn Write,
+    plaintext: bool,
+    x: i128,
+    y: i64,
+    bytes: usize,
+}
+impl<'a> LegacyStream<'a> {
+    fn new(writer: &'a mut dyn Write, plaintext: bool) -> Result<Self, String> {
+        let header = if plaintext {
+            "!Name: ASimpleLife\n"
+        } else {
+            "#Life 1.06\n"
+        };
+        writer
+            .write_all(header.as_bytes())
+            .map_err(|e| e.to_string())?;
+        Ok(Self {
+            writer,
+            plaintext,
+            x: 0,
+            y: 0,
+            bytes: header.len(),
+        })
+    }
+    fn emit(&mut self, text: &str) -> Result<(), String> {
+        self.bytes = self
+            .bytes
+            .checked_add(text.len())
+            .ok_or("legacy output overflow")?;
+        if self.bytes > crate::rle::MAX_RLE_BYTES {
+            return Err("legacy output exceeds limit; use XRLE or .hldb".into());
+        }
+        self.writer
+            .write_all(text.as_bytes())
+            .map_err(|e| e.to_string())
+    }
+    fn finish(&mut self) -> Result<(), String> {
+        if self.plaintext {
+            self.emit("\n")?;
+        }
+        Ok(())
+    }
+}
+impl LiveSpan for LegacyStream<'_> {
+    fn live_span(&mut self, start: i128, end: i128, y: Coord) -> Result<(), String> {
+        if self.plaintext {
+            while self.y < y {
+                if self.x == 0 {
+                    self.emit(".")?;
+                }
+                self.emit("\n")?;
+                self.y += 1;
+                self.x = 0;
+            }
+            const DEAD: &str = "................................................................";
+            const LIVE: &str = "OOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOO";
+            while self.x < start {
+                let count = usize::try_from((start - self.x).min(64))
+                    .map_err(|_| "plaintext span overflow")?;
+                self.emit(&DEAD[..count])?;
+                self.x += i128::try_from(count).map_err(|_| "plaintext span overflow")?;
+            }
+            while self.x < end {
+                let count = usize::try_from((end - self.x).min(64))
+                    .map_err(|_| "plaintext span overflow")?;
+                self.emit(&LIVE[..count])?;
+                self.x += i128::try_from(count).map_err(|_| "plaintext span overflow")?;
+            }
+        } else {
+            for x in start..end {
+                self.emit(&format!("{x} {y}\n"))?;
+            }
+        }
+        Ok(())
     }
 }
 
@@ -126,7 +265,7 @@ impl RleRows<'_> {
         root: Region,
         mut row: Coord,
         last_row: Coord,
-        stream: &mut crate::rle::Stream<'_>,
+        stream: &mut impl LiveSpan,
     ) -> Result<(), String> {
         let mut stack = [root; FRONTIER_CAPACITY];
         while row <= last_row {
@@ -177,6 +316,52 @@ impl RleRows<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn legacy_export_preserves_coordinates_and_rejects_metadata_loss() {
+        let grid = BitGrid::from_cells(&[(1, 3), (2, 3), (0, 5)]);
+        let mut session = HashLifeSession::new();
+        session
+            .try_load_grid(&grid)
+            .or_invariant("load legacy fixture");
+        for plaintext in [false, true] {
+            let mut bytes = Vec::new();
+            assert!(
+                session
+                    .write_legacy(&mut bytes, plaintext)
+                    .or_invariant("export legacy")
+            );
+            let restored =
+                crate::legacy_life::read(&bytes[..], !plaintext).or_invariant("read legacy");
+            assert_eq!(restored, grid);
+            assert_eq!(session.sample_materializations(), 0);
+        }
+        session
+            .try_load_grid_at_generation(&grid, 1)
+            .or_invariant("load generation");
+        assert!(session.write_legacy(&mut Vec::new(), false).is_err());
+        let negative = BitGrid::from_cells(&[(-1, 0)]);
+        session
+            .try_load_grid(&negative)
+            .or_invariant("load negative");
+        assert!(session.write_legacy(&mut Vec::new(), true).is_err());
+        session
+            .try_load_grid(&BitGrid::empty())
+            .or_invariant("load empty");
+        for plaintext in [false, true] {
+            let mut bytes = Vec::new();
+            assert!(
+                session
+                    .write_legacy(&mut bytes, plaintext)
+                    .or_invariant("export empty legacy")
+            );
+            assert!(
+                crate::legacy_life::read(&bytes[..], !plaintext)
+                    .or_invariant("read empty legacy")
+                    .is_empty()
+            );
+        }
+    }
 
     #[test]
     fn streaming_rle_preserves_seams_gaps_and_world_metadata() {

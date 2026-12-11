@@ -13,6 +13,21 @@ use super::source::prepare_config_source;
 
 pub fn run_headless_source(config: &Config) -> Result<(), String> {
     let mut prepared = prepare_config_source(config)?;
+    if let Some((path, plaintext)) = config
+        .export_life106
+        .as_ref()
+        .map(|p| (p, false))
+        .or_else(|| config.export_plaintext.as_ref().map(|p| (p, true)))
+    {
+        super::source::write_atomic_stream(std::path::Path::new(path), |writer| {
+            if prepared.session.write_legacy(writer, plaintext)? {
+                Ok(())
+            } else {
+                Err("no state loaded".into())
+            }
+        })?;
+        return Ok(());
+    }
     if let Some(path) = &config.export_macrocell {
         super::source::write_atomic_stream(std::path::Path::new(path), |writer| {
             if prepared

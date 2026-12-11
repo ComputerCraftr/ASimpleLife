@@ -401,6 +401,24 @@ impl SimulationSession {
         }
     }
 
+    pub(crate) fn write_legacy(
+        &mut self,
+        writer: &mut dyn Write,
+        plaintext: bool,
+    ) -> Result<bool, String> {
+        match &self.authority {
+            SimulationAuthority::HashLife => self.hashlife_session.write_legacy(writer, plaintext),
+            SimulationAuthority::Cell { grid, generation } => {
+                let mut session = crate::hashlife::HashLifeSession::new();
+                session
+                    .try_load_grid_at_generation(grid, *generation)
+                    .map_err(|e| format!("legacy conversion failed: {e:?}"))?;
+                session.write_legacy(writer, plaintext)
+            }
+            SimulationAuthority::Unloaded => Ok(false),
+        }
+    }
+
     pub fn write_hashlife_macrocell(
         &mut self,
         writer: &mut dyn Write,

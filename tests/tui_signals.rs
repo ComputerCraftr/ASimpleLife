@@ -736,6 +736,72 @@ fn legacy_snapshot_open_and_native_binary_save() -> TestResult {
 }
 
 #[test]
+fn legacy_pattern_open_and_save_in_terminal() -> TestResult {
+    let dir = std::env::temp_dir().join(format!("asimplelife-pty-legacy-{}", std::process::id()));
+    std::fs::create_dir_all(&dir)?;
+    let source = dir.join("input.cells");
+    let output = dir.join("output.lif");
+    let invalid = dir.join("invalid.lif");
+    std::fs::write(&invalid, "#Life 1.06\n#P 7 7\n1 1\n")?;
+    std::fs::write(&source, "!Name: glider\n.O.\n..O\nOOO\n")?;
+    let mut process = TerminalProcess::start_with_size(true, 36, 180)?;
+    process.master.write_all(b" ")?;
+    process.wait_for_text(b"paused")?;
+    process.master.write_all(b"o")?;
+    process.wait_for_text(b"Open>")?;
+    process
+        .master
+        .write_all(source.to_str().ok_or("source path UTF-8")?.as_bytes())?;
+    process.master.write_all(b"\r")?;
+    process.wait_until("legacy pattern loaded", |p| {
+        let screen = p.screen.screen().contents();
+        screen.contains(&format!("source={}", source.display())) && screen.contains("population=5")
+    })?;
+    process.master.write_all(b"o")?;
+    process.wait_until("second open prompt", |p| {
+        p.screen.screen().contents().contains("Open>")
+    })?;
+    process
+        .master
+        .write_all(invalid.to_str().ok_or("invalid path UTF-8")?.as_bytes())?;
+    process.master.write_all(b"\r")?;
+    process.wait_for_text(b"current universe unchanged")?;
+    assert!(
+        process
+            .screen
+            .screen()
+            .contents()
+            .contains(source.to_string_lossy().as_ref())
+    );
+    process.master.write_all(b"o")?;
+    process.wait_until("open prompt before cancellation", |p| {
+        p.screen.screen().contents().contains("Open>")
+    })?;
+    process.resize(32, 160, "Open>")?;
+    process.master.write_all(b"\x1b")?;
+    process.wait_until("cancel preserves source", |p| {
+        let screen = p.screen.screen().contents();
+        !screen.contains("Open>") && screen.contains(source.to_string_lossy().as_ref())
+    })?;
+    process.master.write_all(b"\x13")?;
+    process.wait_for_text(b"Save>")?;
+    process.master.write_all(&[0x7f; 10])?;
+    process
+        .master
+        .write_all(output.to_str().ok_or("output path UTF-8")?.as_bytes())?;
+    process.master.write_all(b"\r")?;
+    process.wait_until("legacy pattern saved", |_| output.exists())?;
+    process.master.write_all(b"q")?;
+    process.finish(0)?;
+    let grid = a_simple_life::persistence::deserialize_grid(&std::fs::read_to_string(&output)?)?;
+    assert_eq!(grid.population(), 5);
+    assert!(grid.get(1, 0));
+    assert!(grid.get(2, 1));
+    std::fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
+#[test]
 fn native_save_stop_during_stream_is_bounded_and_atomic() -> TestResult {
     let Some(source) = std::env::var_os("ASL_NATIVE_STOP_FIXTURE") else {
         return Ok(());

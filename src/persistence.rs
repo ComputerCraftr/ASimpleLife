@@ -17,6 +17,8 @@ pub enum PersistenceFormat {
     HashLifeBinary,
     Macrocell,
     Rle,
+    LegacyLife106,
+    Plaintext,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -60,6 +62,8 @@ pub fn detect_format(s: &str) -> Result<PersistenceFormat, PersistenceError> {
         LIFE_GRID_MAGIC => Ok(PersistenceFormat::LifeGrid),
         HASHLIFE_SNAPSHOT_MAGIC => Ok(PersistenceFormat::HashLifeSnapshot),
         HASHLIFE_BINARY_MAGIC => Ok(PersistenceFormat::HashLifeBinary),
+        "#Life 1.06" => Ok(PersistenceFormat::LegacyLife106),
+        _ if header.starts_with(['!', '.', 'O']) => Ok(PersistenceFormat::Plaintext),
         _ if is_macrocell_header(header) => Ok(PersistenceFormat::Macrocell),
         _ if header.starts_with("# hashlife-binary") => {
             Err(PersistenceError::new("unsupported binary snapshot version"))
@@ -178,7 +182,10 @@ pub fn serialize_grid(
         PersistenceFormat::Macrocell => {
             Err(PersistenceError::new("Macrocell export is unsupported"))
         }
-        PersistenceFormat::Rle | PersistenceFormat::HashLifeBinary => Err(PersistenceError::new(
+        PersistenceFormat::LegacyLife106
+        | PersistenceFormat::Plaintext
+        | PersistenceFormat::Rle
+        | PersistenceFormat::HashLifeBinary => Err(PersistenceError::new(
             "binary and RLE export require a session",
         )),
         PersistenceFormat::HashLifeSnapshot => Err(PersistenceError::new(
@@ -197,7 +204,9 @@ pub fn serialize_grid_to_writer(
         PersistenceFormat::Macrocell => {
             Err(PersistenceError::new("Macrocell export is unsupported"))
         }
-        PersistenceFormat::Rle => Err(PersistenceError::new("RLE export requires a session")),
+        PersistenceFormat::LegacyLife106
+        | PersistenceFormat::Plaintext
+        | PersistenceFormat::Rle => Err(PersistenceError::new("pattern export requires a session")),
         PersistenceFormat::HashLifeBinary => {
             hashlife::serialize_grid_snapshot_to_writer(grid, writer)
                 .map_err(|error| PersistenceError::new(error.to_string()))
@@ -230,6 +239,10 @@ pub fn deserialize_grid_from_reader(reader: impl Read) -> Result<BitGrid, Persis
             session
                 .sample_grid()
                 .map_err(|error| PersistenceError::new(format!("DAG extraction failed: {error:?}")))
+        }
+        PersistenceFormat::LegacyLife106 | PersistenceFormat::Plaintext => {
+            crate::legacy_life::read(replay, format == PersistenceFormat::LegacyLife106)
+                .map_err(PersistenceError::new)
         }
         PersistenceFormat::Rle => {
             let pattern = read_rle(replay)?;
@@ -265,6 +278,36 @@ pub(crate) fn read_format_header(
             "persistence header exceeds {MAX_PERSISTENCE_HEADER_BYTES} bytes"
         )));
     }
+    if !header.is_empty() && header.iter().all(u8::is_ascii_whitespace) {
+        while header.len() <= MAX_PERSISTENCE_HEADER_BYTES {
+            let mut next = Vec::new();
+            let remaining = MAX_PERSISTENCE_HEADER_BYTES + 1 - header.len();
+            (&mut *reader)
+                .take(
+                    u64::try_from(remaining)
+                        .map_err(|error| PersistenceError::new(error.to_string()))?,
+                )
+                .read_until(b'\n', &mut next)?;
+            if next.is_empty() {
+                break;
+            }
+            let nonblank = !next.iter().all(u8::is_ascii_whitespace);
+            header.extend_from_slice(&next);
+            if nonblank {
+                if matches!(next.first(), Some(b'!' | b'.' | b'O')) {
+                    return Ok((PersistenceFormat::Plaintext, header));
+                }
+                if next.starts_with(b"#Life 1.06") {
+                    return Ok((PersistenceFormat::LegacyLife106, header));
+                }
+                break;
+            }
+            if header.len() > MAX_PERSISTENCE_HEADER_BYTES {
+                break;
+            }
+        }
+        return Ok((PersistenceFormat::Rle, header));
+    }
     Ok((detect_format_bytes(&header)?, header))
 }
 
@@ -287,6 +330,13 @@ mod tests {
     use super::*;
     use crate::bitgrid::BitGrid;
     use crate::generators::pattern_by_name;
+
+    #[test]
+    fn rle_preamble_lookahead_preserves_split_utf8_comment() {
+        let input = format!("\n#C{}\nx = 1, y = 1, rule = B3/S23\no!\n", "é".repeat(200));
+        let grid = deserialize_grid(&input).or_invariant("RLE with long Unicode comment");
+        assert!(grid.get(0, 0));
+    }
 
     #[test]
     fn life_grid_roundtrip_empty_grid() {

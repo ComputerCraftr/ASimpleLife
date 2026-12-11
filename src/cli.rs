@@ -25,6 +25,8 @@ pub struct Config {
     pub export_rle: Option<String>,
     pub export_binary: Option<String>,
     pub export_macrocell: Option<String>,
+    pub export_life106: Option<String>,
+    pub export_plaintext: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -54,6 +56,8 @@ impl Default for Config {
             export_rle: None,
             export_binary: None,
             export_macrocell: None,
+            export_life106: None,
+            export_plaintext: None,
         }
     }
 }
@@ -150,6 +154,12 @@ where
                 }
                 source_flag = Some("--load");
                 config.load = Some(next_string(&mut args, "--load")?);
+            }
+            "--export-life106" => {
+                config.export_life106 = Some(next_string(&mut args, "--export-life106")?)
+            }
+            "--export-plaintext" => {
+                config.export_plaintext = Some(next_string(&mut args, "--export-plaintext")?)
             }
             "--export-macrocell" => {
                 config.export_macrocell = Some(next_string(&mut args, "--export-macrocell")?)
@@ -251,13 +261,17 @@ fn validate(config: Config) -> Result<Config, CliAction> {
     if usize::from(config.export_rle.is_some())
         + usize::from(config.export_binary.is_some())
         + usize::from(config.export_macrocell.is_some())
+        + usize::from(config.export_life106.is_some())
+        + usize::from(config.export_plaintext.is_some())
         > 1
     {
         return Err(CliAction::Error("choose one export format".into()));
     }
     if (config.export_rle.is_some()
         || config.export_binary.is_some()
-        || config.export_macrocell.is_some())
+        || config.export_macrocell.is_some()
+        || config.export_life106.is_some()
+        || config.export_plaintext.is_some())
         && (config.run_mode == RunMode::Tui || config.classify_only)
     {
         return Err(CliAction::Error(
@@ -368,6 +382,8 @@ pub fn print_help() {
     println!("  --headless         force finite noninteractive rendering");
     println!("  --load <file>      load RLE, XRLE, Golly Macrocell, or a native file");
     println!("  --export-macrocell <file>  export the prepared state as Golly Macrocell");
+    println!("  --export-life106 <file>    export generation zero in Life 1.06 format");
+    println!("  --export-plaintext <file>  export generation zero in plaintext format");
     println!("  --export-binary <file>  export the prepared state as a binary DAG and exit");
     println!("  --export-rle <file>  export the prepared state as XRLE and exit");
     println!("  --bf <src|file>    compile Brainfuck into a Life universe");

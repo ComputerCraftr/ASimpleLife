@@ -171,14 +171,19 @@ B3/S23 and its `23/3` spelling, up to 16 MiB and 8,388,608 live cells. The first
 line is limited to 256 bytes. Invalid files leave the current session in place.
 
 Use `--export-rle output.rle` or save to a `.rle` filename in the TUI for XRLE.
+Life 1.06 and plaintext can be loaded and exported using `--export-life106`/`.lif`
+and `--export-plaintext`/`.cells`. Legacy import accepts at most 16 MiB and
+131,072 occupied 8×8 chunks; unsupported Life directives must be converted to
+XRLE first. Both legacy formats omit generation, so export requires generation
+zero. Plaintext has no origin metadata and exports only nonnegative coordinates
+within the bounded output limit; use XRLE or native snapshots for other states.
 Use `--export-binary output.hldb` for a native snapshot or `--export-macrocell output.mc` for Golly Macrocell. The TUI saves binary by default and selects Macrocell for `.mc`. Legacy `.hls` files remain readable; text snapshot export has been retired.
 XRLE export reads live runs from the shared board. The CLI writes the output
 as it walks the board. The TUI hands the bounded, encoded file to its background
 save worker. Export is limited to 16 MiB and 8,388,608 live cells. An empty state
 is saved as a 1×1 empty box. Two-state Conway `[M2]` Macrocell files open directly as
 a shared DAG, with their generation and Golly's centered coordinate
-convention. Macrocell export preserves shared nodes and can pad a root by whole empty quadrants; roots whose origins cannot be aligned this way are rejected, with native snapshots or XRLE available for those cases. Life 1.06 and
-plaintext are outside the supported formats. Pass a file path to
+convention. Macrocell export preserves shared nodes and can pad a root by whole empty quadrants; roots whose origins cannot be aligned this way are rejected, with native snapshots or XRLE available for those cases. Pass a file path to
 `--load` and a named seed to `--pattern`.
 
 TUI saves capture committed state, write to temporary storage in the destination

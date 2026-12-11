@@ -587,7 +587,7 @@ fn open_prompt(state: &mut UiState, kind: PromptKind) -> bool {
     }
     state.notice = match kind {
         PromptKind::Seed => "Named seed: glider, block, blinker, pulsar, random, and others; current universe stays until ready".into(),
-        PromptKind::Open => "Open RLE, XRLE, Life grid, or snapshot; current universe stays until ready".into(),
+        PromptKind::Open => "Open Life pattern or snapshot; current universe stays until ready".into(),
         _ => state.notice.clone(),
     };
     state.prompt = Some(Prompt {

@@ -121,6 +121,11 @@ fn prepare_file_reader(mut reader: impl BufRead, path: &str) -> Result<PreparedS
         PersistenceFormat::Macrocell => prepare_hashlife_file(path, |session| {
             session.load_hashlife_macrocell_reader(source)
         }),
+        PersistenceFormat::LegacyLife106 | PersistenceFormat::Plaintext => {
+            let grid =
+                crate::legacy_life::read(source, format == PersistenceFormat::LegacyLife106)?;
+            prepare_grid(grid, path.to_string(), 0)
+        }
         PersistenceFormat::Rle => {
             let pattern = read_rle(source).map_err(|error| error.to_string())?;
             prepare_grid(

@@ -31,6 +31,30 @@ pub(super) fn save_committed_snapshot(
         ));
         return;
     }
+    let plaintext = path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("cells"));
+    let life106 = path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("lif"));
+    if plaintext || life106 {
+        let result = write_atomic_cancellable(&path, stop_requested, |writer| {
+            if state.simulation.write_legacy(writer, plaintext)? {
+                Ok(())
+            } else {
+                Err("no loaded state".into())
+            }
+        });
+        match result {
+            Ok(()) => {
+                let _ = events.send(WorkerEvent::Saved { path, generation });
+            }
+            Err(error) => {
+                let _ = events.send(WorkerEvent::Error(format!("save failed: {error}")));
+            }
+        }
+        return;
+    }
     if !rle {
         let result = write_atomic_cancellable(&path, stop_requested, |writer| {
             let written = if macrocell {
