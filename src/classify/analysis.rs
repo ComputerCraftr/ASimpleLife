@@ -44,10 +44,17 @@ pub(crate) fn classify_session(
         if cancelled.load(Ordering::Relaxed) {
             return Err(AnalysisFailure::Cancelled);
         }
-        let observation = session.try_recurrence_observation(lineage);
         let empty = session
             .population_count()
             .is_some_and(|count| count.lower_bound() == 0);
+        let observation = if empty {
+            None
+        } else {
+            Some(session.try_recurrence_observation(lineage))
+        };
+        if let Some(report) = evidence.observe_exact(observed, observation, empty) {
+            return Ok(report);
+        }
         // Optional heuristics see only a complete, bounded independent universe.
         let grid = session
             .extract_grid(crate::hashlife::GridExtractionPolicy::FullGridIfUnder {
@@ -56,7 +63,7 @@ pub(crate) fn classify_session(
                 max_bounds_span: 4096,
             })
             .ok();
-        if let Some(report) = evidence.observe(observed, observation, empty, grid.as_ref()) {
+        if let Some(report) = evidence.observe_remaining(observed, grid.as_ref()) {
             return Ok(report);
         }
         if cancelled.load(Ordering::Relaxed) {

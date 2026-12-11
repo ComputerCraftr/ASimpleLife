@@ -110,6 +110,30 @@ fn classification_cache_rejects_limit_dependent_outcomes() {
 }
 
 #[test]
+fn cached_exact_result_does_not_bypass_shorter_observation_horizon() {
+    let grid = separated_blocks(2, 100);
+    let mut cache = ClassificationCache::default();
+    let mut memo = Memo::default();
+    let long = classify_seed_report_cached(
+        &grid,
+        &ClassificationLimits {
+            max_generations: 16,
+        },
+        &mut memo,
+        &mut cache,
+    );
+    assert_eq!(long.outcome, ClassificationOutcome::StillLife);
+    let short = classify_seed_report_cached(
+        &grid,
+        &ClassificationLimits { max_generations: 0 },
+        &mut memo,
+        &mut cache,
+    );
+    assert_eq!(short.outcome, ClassificationOutcome::Unresolved);
+    assert_eq!(short.observed_through, 0);
+}
+
+#[test]
 fn classification_cache_is_independent_from_transition_cache_collection() {
     let grid = separated_blocks(1, 4);
     let signature = normalize(&grid).0;

@@ -31,6 +31,17 @@ impl EvidenceEvaluator {
         empty: bool,
         grid: Option<&BitGrid>,
     ) -> Option<ClassificationReport> {
+        self.observe_exact(generation, Some(observation), empty)
+            .or_else(|| self.observe_remaining(generation, grid))
+    }
+
+    /// Process decisive exact evidence before requesting optional grid data.
+    pub(crate) fn observe_exact(
+        &mut self,
+        generation: u64,
+        observation: Option<Result<Observation, crate::recurrence::RecurrenceUnavailable>>,
+        empty: bool,
+    ) -> Option<ClassificationReport> {
         if empty {
             return Some(ClassificationReport::from_legacy(
                 &Classification::DiesOut {
@@ -38,7 +49,9 @@ impl EvidenceEvaluator {
                 },
             ));
         }
-        if let ObserveOutcome::Repeated(certificate) = self.recurrence.observe_result(observation) {
+        if let Some(ObserveOutcome::Repeated(certificate)) =
+            observation.map(|observation| self.recurrence.observe_result(observation))
+        {
             let (dx, dy) = certificate.delta();
             if let Some(delta) = Coord::try_from(dx).ok().zip(Coord::try_from(dy).ok()) {
                 let result = if delta == (0, 0) {
@@ -57,6 +70,14 @@ impl EvidenceEvaluator {
                 return Some(ClassificationReport::from_legacy(&result));
             }
         }
+        None
+    }
+
+    pub(crate) fn observe_remaining(
+        &mut self,
+        generation: u64,
+        grid: Option<&BitGrid>,
+    ) -> Option<ClassificationReport> {
         if let Some(grid) = grid {
             self.generation_limit = self.generation_limit.max(effective_generation_limit(
                 &self.limits,
@@ -107,6 +128,57 @@ impl EvidenceEvaluator {
 mod tests {
     use super::*;
     use crate::RequiredExt;
+    #[test]
+    fn split_evidence_matches_complete_evaluation_for_exact_recurrence() {
+        let grid = BitGrid::from_cells(&[(0, 0), (1, 0), (0, 1), (1, 1)]);
+        let limits = ClassificationLimits {
+            max_generations: 16,
+        };
+        let lineage = Lineage::fresh();
+        let mut combined =
+            EvidenceEvaluator::new(ExactRecurrenceTracker::new(lineage), &limits, 16);
+        let mut split = EvidenceEvaluator::new(ExactRecurrenceTracker::new(lineage), &limits, 16);
+        for generation in 0..=1 {
+            let expected = combined.observe(
+                generation,
+                Observation::from_grid(lineage, generation, &grid),
+                false,
+                Some(&grid),
+            );
+            let actual = split
+                .observe_exact(
+                    generation,
+                    Some(Observation::from_grid(lineage, generation, &grid)),
+                    false,
+                )
+                .or_else(|| split.observe_remaining(generation, Some(&grid)));
+            assert_eq!(actual, expected);
+            if generation == 1 {
+                assert!(matches!(
+                    actual.map(|report| report.outcome),
+                    Some(ClassificationOutcome::StillLife)
+                ));
+            }
+        }
+    }
+
+    #[test]
+    fn extinction_needs_no_recurrence_observation() {
+        let limits = ClassificationLimits {
+            max_generations: 16,
+        };
+        let mut evidence =
+            EvidenceEvaluator::new(ExactRecurrenceTracker::new(Lineage::fresh()), &limits, 16);
+        let report = evidence
+            .observe_exact(3, None, true)
+            .or_invariant("extinction report");
+        assert_eq!(report.outcome, ClassificationOutcome::Extinct);
+        assert_eq!(
+            report.evidence,
+            ClassificationEvidence::Extinction { at_generation: 3 }
+        );
+    }
+
     #[test]
     fn horizon_reports_the_last_observed_state_without_an_extra_step() {
         let limits = ClassificationLimits { max_generations: 0 };

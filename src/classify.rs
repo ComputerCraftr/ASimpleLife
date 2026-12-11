@@ -4,7 +4,7 @@ pub(crate) mod analysis;
 mod evaluator;
 
 use crate::bitgrid::{BitGrid, Cell, Coord};
-use crate::life::step_grid_with_changes_and_memo;
+use crate::life::{CellStepWorkspace, step_grid_state_only_with_workspace};
 use crate::memo::Memo;
 use crate::normalize::{NormalizedGridSignature, normalize};
 use crate::recurrence::{ExactRecurrenceTracker, Lineage, Observation, ObserveOutcome};
@@ -266,18 +266,40 @@ impl ClassificationReport {
 
 #[derive(Clone, Debug, Default)]
 pub struct ClassificationCache {
-    exact: HashMap<NormalizedGridSignature, ClassificationReport>,
+    exact: HashMap<NormalizedGridSignature, (ClassificationReport, Option<u64>)>,
 }
 
 impl ClassificationCache {
     #[must_use]
     pub fn get(&self, signature: &NormalizedGridSignature) -> Option<ClassificationReport> {
-        self.exact.get(signature).cloned()
+        self.exact.get(signature).map(|(report, _)| report.clone())
     }
 
     pub fn insert(&mut self, signature: NormalizedGridSignature, report: ClassificationReport) {
         if report.certainty == ClassificationCertainty::Exact {
-            self.exact.insert(signature, report);
+            self.exact.insert(signature, (report, None));
+        }
+    }
+
+    fn get_for_limit(
+        &self,
+        signature: &NormalizedGridSignature,
+        max_generations: u64,
+    ) -> Option<ClassificationReport> {
+        self.exact
+            .get(signature)
+            .and_then(|(report, limit)| (*limit == Some(max_generations)).then(|| report.clone()))
+    }
+
+    fn insert_for_limit(
+        &mut self,
+        signature: NormalizedGridSignature,
+        report: ClassificationReport,
+        max_generations: u64,
+    ) {
+        if report.certainty == ClassificationCertainty::Exact {
+            self.exact
+                .insert(signature, (report, Some(max_generations)));
         }
     }
 
@@ -385,12 +407,14 @@ pub fn classify_seed_report_cached(
     classification_cache: &mut ClassificationCache,
 ) -> ClassificationReport {
     let (seed_signature, _) = normalize(seed);
-    if let Some(cached) = classification_cache.get(&seed_signature) {
+    if let Some(cached) =
+        classification_cache.get_for_limit(&seed_signature, limits.max_generations)
+    {
         return cached;
     }
 
     let result = classify_seed_report(seed, limits, transition_memo);
-    classification_cache.insert(seed_signature, result.clone());
+    classification_cache.insert_for_limit(seed_signature, result.clone(), limits.max_generations);
     result
 }
 
@@ -418,6 +442,7 @@ fn run_classification_from_state(
     memo: &mut Memo,
 ) -> (Classification, ClassificationCheckpoint) {
     let mut evidence = evaluator::EvidenceEvaluator::new(recurrence, limits, generation_limit);
+    let mut workspace = CellStepWorkspace::default();
     loop {
         let observation = Observation::from_grid(evidence.recurrence.lineage(), generation, &grid);
         if let Some(report) =
@@ -432,7 +457,7 @@ fn run_classification_from_state(
                 },
             );
         }
-        grid = step_grid_with_changes_and_memo(&grid, memo).0;
+        grid = step_grid_state_only_with_workspace(&grid, memo, &mut workspace);
         // The evaluator returns a horizon result before the u64 boundary.
         generation += 1;
     }
@@ -564,37 +589,26 @@ fn detect_persistent_expansion(
         neg_y: y_negative_front,
     };
 
-    let frontier_gliders = count_detached_frontier_gliders(grid, &fronts);
-    let trailing_blinkers = count_trailing_blinker_ash(grid, &fronts);
-    let detached_gliders = count_detached_gliders_anywhere(grid);
-    let detached_blinkers = count_detached_blinkers_anywhere(grid);
-    let confirmed_detached_emitter_signal = current_span >= PERSISTENT_EXPANSION_MIN_EMITTER_SPAN
-        && (frontier_gliders >= 3
-            || trailing_blinkers >= 3
-            || detached_gliders >= 3
-            || detached_blinkers >= 3);
-
-    if generation >= PERSISTENT_EXPANSION_EMITTER_BURN_IN
-        && monotone_population
-        && fronts.any()
-        && confirmed_detached_emitter_signal
-    {
-        return Some(Classification::LikelyInfinite {
-            reason: "persistent_expansion",
-            detected_at: generation,
-        });
+    // Both growth outcomes require monotone growth and a moving frontier.
+    // Skip connected components when neither can fire.
+    if !monotone_population || !fronts.any() {
+        return None;
+    }
+    let detached_eligible = current_span >= PERSISTENT_EXPANSION_MIN_EMITTER_SPAN;
+    let scaled_eligible = generation >= PERSISTENT_EXPANSION_BURN_IN
+        && current_population >= PERSISTENT_EXPANSION_MIN_EMITTER_SCALE_POPULATION;
+    if !detached_eligible && !scaled_eligible {
+        return None;
     }
 
-    let emitter_scale_population =
-        current_population >= PERSISTENT_EXPANSION_MIN_EMITTER_SCALE_POPULATION;
-    let confirmed_emitter_signal =
-        emitter_scale_population && (frontier_gliders >= 2 || trailing_blinkers >= 2);
-
-    if generation >= PERSISTENT_EXPANSION_BURN_IN
-        && monotone_population
-        && fronts.any()
-        && confirmed_emitter_signal
-    {
+    let components = connected_components(grid);
+    if has_detached_emitter_signal(
+        grid,
+        &fronts,
+        &components,
+        detached_eligible,
+        scaled_eligible,
+    ) {
         return Some(Classification::LikelyInfinite {
             reason: "persistent_expansion",
             detected_at: generation,
@@ -634,181 +648,110 @@ fn edge_advances(
         && recent_orthogonal <= FRONTIER_MAX_ORTHOGONAL_SPAN_GROWTH_PER_WINDOW
 }
 
-fn count_detached_frontier_gliders(grid: &BitGrid, fronts: &FrontierDirections) -> usize {
-    let Some((global_min_x, global_min_y, global_max_x, global_max_y)) = grid.bounds() else {
-        return 0;
-    };
-    let components = connected_components(grid);
+// Count only evidence used by an eligible decision. Ties for the largest
+// component use its coordinates, so one stable main component is used for all
+// tests instead of depending on independently randomized HashSet iteration.
+fn has_detached_emitter_signal(
+    grid: &BitGrid,
+    fronts: &FrontierDirections,
+    components: &[Vec<Cell>],
+    detached_eligible: bool,
+    scaled_eligible: bool,
+) -> bool {
     if components.len() < 2 {
-        return 0;
+        return false;
     }
-
-    let main = components
+    let Some((global_min_x, global_min_y, global_max_x, global_max_y)) = grid.bounds() else {
+        return false;
+    };
+    let Some(main) = components
         .iter()
-        .max_by_key(|component| component.len())
-        .cloned()
-        .unwrap_or_default();
-    let (main_min_x, main_min_y, main_max_x, main_max_y) = component_bounds(&main);
-
-    components
-        .into_iter()
-        .filter(|component| {
-            if component == &main || component.len() != GLIDER_COMPONENT_CELLS {
-                return false;
+        .max_by_key(|component| (component.len(), component_bounds(component)))
+    else {
+        return false;
+    };
+    let (main_min_x, main_min_y, main_max_x, main_max_y) = component_bounds(main);
+    let (mut frontier_gliders, mut trailing_blinkers) = (0, 0);
+    let (mut detached_gliders, mut detached_blinkers) = (0, 0);
+    for component in components {
+        if std::ptr::eq(component, main) {
+            continue;
+        }
+        let is_glider = component.len() == GLIDER_COMPONENT_CELLS;
+        let is_blinker = component.len() == BLINKER_COMPONENT_CELLS;
+        if !is_glider && !is_blinker {
+            continue;
+        }
+        let (min_x, min_y, max_x, max_y) = component_bounds(component);
+        let (width, height) = (max_x - min_x + 1, max_y - min_y + 1);
+        let separated = max_x < main_min_x - DETACHED_PATTERN_MIN_GAP_FROM_MAIN
+            || min_x > main_max_x + DETACHED_PATTERN_MIN_GAP_FROM_MAIN
+            || max_y < main_min_y - DETACHED_PATTERN_MIN_GAP_FROM_MAIN
+            || min_y > main_max_y + DETACHED_PATTERN_MIN_GAP_FROM_MAIN;
+        if !separated {
+            continue;
+        }
+        if is_glider
+            && width <= GLIDER_MAX_COMPONENT_SPAN
+            && height <= GLIDER_MAX_COMPONENT_SPAN
+            && matches_glider(component)
+        {
+            if detached_eligible {
+                detached_gliders += 1;
             }
-            let (min_x, min_y, max_x, max_y) = component_bounds(component);
-            let width = max_x - min_x + 1;
-            let height = max_y - min_y + 1;
-            if width > GLIDER_MAX_COMPONENT_SPAN || height > GLIDER_MAX_COMPONENT_SPAN {
-                return false;
-            }
-
-            if !matches_glider(component) {
-                return false;
-            }
-
             let near_front = (fronts.pos_x && global_max_x - max_x <= GLIDER_FRONT_MARGIN)
                 || (fronts.neg_x && min_x - global_min_x <= GLIDER_FRONT_MARGIN)
                 || (fronts.pos_y && global_max_y - max_y <= GLIDER_FRONT_MARGIN)
                 || (fronts.neg_y && min_y - global_min_y <= GLIDER_FRONT_MARGIN);
-
-            let separated = max_x < main_min_x - DETACHED_PATTERN_MIN_GAP_FROM_MAIN
-                || min_x > main_max_x + DETACHED_PATTERN_MIN_GAP_FROM_MAIN
-                || max_y < main_min_y - DETACHED_PATTERN_MIN_GAP_FROM_MAIN
-                || min_y > main_max_y + DETACHED_PATTERN_MIN_GAP_FROM_MAIN;
-
-            near_front && separated
-        })
-        .count()
-}
-
-fn count_trailing_blinker_ash(grid: &BitGrid, fronts: &FrontierDirections) -> usize {
-    let Some((global_min_x, global_min_y, global_max_x, global_max_y)) = grid.bounds() else {
-        return 0;
-    };
-    let components = connected_components(grid);
-    if components.len() < 3 {
-        return 0;
+            if near_front {
+                frontier_gliders += 1;
+            }
+        }
+        if is_blinker
+            && width <= BLINKER_MAX_COMPONENT_SPAN
+            && height <= BLINKER_MAX_COMPONENT_SPAN
+            && matches_blinker(component)
+        {
+            if detached_eligible {
+                detached_blinkers += 1;
+            }
+            // The original trailing-ash test requires at least three components.
+            let near_trail = components.len() >= 3
+                && ((fronts.pos_x && min_x - global_min_x <= BLINKER_TRAIL_MARGIN)
+                    || (fronts.neg_x && global_max_x - max_x <= BLINKER_TRAIL_MARGIN)
+                    || (fronts.pos_y && min_y - global_min_y <= BLINKER_TRAIL_MARGIN)
+                    || (fronts.neg_y && global_max_y - max_y <= BLINKER_TRAIL_MARGIN));
+            if near_trail {
+                trailing_blinkers += 1;
+            }
+        }
+        if (detached_eligible
+            && (frontier_gliders >= 3
+                || trailing_blinkers >= 3
+                || detached_gliders >= 3
+                || detached_blinkers >= 3))
+            || (scaled_eligible && (frontier_gliders >= 2 || trailing_blinkers >= 2))
+        {
+            return true;
+        }
     }
-
-    let main = components
-        .iter()
-        .max_by_key(|component| component.len())
-        .cloned()
-        .unwrap_or_default();
-    let (main_min_x, main_min_y, main_max_x, main_max_y) = component_bounds(&main);
-
-    components
-        .into_iter()
-        .filter(|component| {
-            if component == &main || component.len() != BLINKER_COMPONENT_CELLS {
-                return false;
-            }
-            let (min_x, min_y, max_x, max_y) = component_bounds(component);
-            let width = max_x - min_x + 1;
-            let height = max_y - min_y + 1;
-            if width > BLINKER_MAX_COMPONENT_SPAN || height > BLINKER_MAX_COMPONENT_SPAN {
-                return false;
-            }
-            if !matches_blinker(component) {
-                return false;
-            }
-
-            let near_trail = (fronts.pos_x && min_x - global_min_x <= BLINKER_TRAIL_MARGIN)
-                || (fronts.neg_x && global_max_x - max_x <= BLINKER_TRAIL_MARGIN)
-                || (fronts.pos_y && min_y - global_min_y <= BLINKER_TRAIL_MARGIN)
-                || (fronts.neg_y && global_max_y - max_y <= BLINKER_TRAIL_MARGIN);
-
-            let separated = max_x < main_min_x - DETACHED_PATTERN_MIN_GAP_FROM_MAIN
-                || min_x > main_max_x + DETACHED_PATTERN_MIN_GAP_FROM_MAIN
-                || max_y < main_min_y - DETACHED_PATTERN_MIN_GAP_FROM_MAIN
-                || min_y > main_max_y + DETACHED_PATTERN_MIN_GAP_FROM_MAIN;
-
-            near_trail && separated
-        })
-        .count()
-}
-
-fn count_detached_gliders_anywhere(grid: &BitGrid) -> usize {
-    let components = connected_components(grid);
-    if components.len() < 2 {
-        return 0;
-    }
-
-    let main = components
-        .iter()
-        .max_by_key(|component| component.len())
-        .cloned()
-        .unwrap_or_default();
-    let (main_min_x, main_min_y, main_max_x, main_max_y) = component_bounds(&main);
-
-    components
-        .into_iter()
-        .filter(|component| {
-            if component == &main || component.len() != GLIDER_COMPONENT_CELLS {
-                return false;
-            }
-            let (min_x, min_y, max_x, max_y) = component_bounds(component);
-            let width = max_x - min_x + 1;
-            let height = max_y - min_y + 1;
-            if width > GLIDER_MAX_COMPONENT_SPAN || height > GLIDER_MAX_COMPONENT_SPAN {
-                return false;
-            }
-            let separated = max_x < main_min_x - DETACHED_PATTERN_MIN_GAP_FROM_MAIN
-                || min_x > main_max_x + DETACHED_PATTERN_MIN_GAP_FROM_MAIN
-                || max_y < main_min_y - DETACHED_PATTERN_MIN_GAP_FROM_MAIN
-                || min_y > main_max_y + DETACHED_PATTERN_MIN_GAP_FROM_MAIN;
-
-            separated && matches_glider(component)
-        })
-        .count()
-}
-
-fn count_detached_blinkers_anywhere(grid: &BitGrid) -> usize {
-    let components = connected_components(grid);
-    if components.len() < 2 {
-        return 0;
-    }
-
-    let main = components
-        .iter()
-        .max_by_key(|component| component.len())
-        .cloned()
-        .unwrap_or_default();
-    let (main_min_x, main_min_y, main_max_x, main_max_y) = component_bounds(&main);
-
-    components
-        .into_iter()
-        .filter(|component| {
-            if component == &main || component.len() != BLINKER_COMPONENT_CELLS {
-                return false;
-            }
-            let (min_x, min_y, max_x, max_y) = component_bounds(component);
-            let width = max_x - min_x + 1;
-            let height = max_y - min_y + 1;
-            if width > BLINKER_MAX_COMPONENT_SPAN || height > BLINKER_MAX_COMPONENT_SPAN {
-                return false;
-            }
-            let separated = max_x < main_min_x - DETACHED_PATTERN_MIN_GAP_FROM_MAIN
-                || min_x > main_max_x + DETACHED_PATTERN_MIN_GAP_FROM_MAIN
-                || max_y < main_min_y - DETACHED_PATTERN_MIN_GAP_FROM_MAIN
-                || min_y > main_max_y + DETACHED_PATTERN_MIN_GAP_FROM_MAIN;
-
-            separated && matches_blinker(component)
-        })
-        .count()
+    false
 }
 
 fn matches_glider(component: &[Cell]) -> bool {
     let normalized = normalize(&BitGrid::from_cells(component)).0.cells;
-    glider_variants()
+    static VARIANTS: std::sync::OnceLock<Vec<Vec<Cell>>> = std::sync::OnceLock::new();
+    VARIANTS
+        .get_or_init(glider_variants)
         .iter()
         .any(|variant| variant == &normalized)
 }
 
 fn matches_blinker(component: &[Cell]) -> bool {
     let normalized = normalize(&BitGrid::from_cells(component)).0.cells;
-    blinker_variants()
+    static VARIANTS: std::sync::OnceLock<Vec<Vec<Cell>>> = std::sync::OnceLock::new();
+    VARIANTS
+        .get_or_init(blinker_variants)
         .iter()
         .any(|variant| variant == &normalized)
 }
@@ -881,13 +824,16 @@ fn blinker_variants() -> Vec<Vec<Cell>> {
 }
 
 fn connected_components(grid: &BitGrid) -> Vec<Vec<Cell>> {
-    let mut remaining = grid.live_cells().into_iter().collect::<HashSet<_>>();
+    let seeds = grid.live_cells();
+    let mut remaining = seeds.iter().copied().collect::<HashSet<_>>();
     let mut components = Vec::new();
 
-    while let Some(&start) = remaining.iter().next() {
+    for start in seeds {
+        if !remaining.remove(&start) {
+            continue;
+        }
         let mut queue = VecDeque::from([start]);
         let mut component = Vec::new();
-        remaining.remove(&start);
 
         while let Some((x, y)) = queue.pop_front() {
             component.push((x, y));
@@ -921,4 +867,56 @@ fn component_bounds(component: &[Cell]) -> (Coord, Coord, Coord, Coord) {
         max_y = max_y.max(y);
     }
     (min_x, min_y, max_x, max_y)
+}
+
+#[cfg(test)]
+mod component_tests {
+    use super::*;
+
+    #[test]
+    fn shared_component_evidence_respects_guards_and_stable_ties() {
+        let mut cells = vec![(0, 0), (1, 0), (2, 0), (0, 1), (1, 1), (2, 1)];
+        for x in [20, 40, 60] {
+            cells.extend([(x, 0), (x + 1, 0), (x + 2, 0)]);
+        }
+        let grid = BitGrid::from_cells(&cells);
+        let mut components = connected_components(&grid);
+        let fronts = FrontierDirections {
+            pos_x: true,
+            neg_x: false,
+            pos_y: false,
+            neg_y: false,
+        };
+        assert!(has_detached_emitter_signal(
+            &grid,
+            &fronts,
+            &components,
+            true,
+            false
+        ));
+        assert!(!has_detached_emitter_signal(
+            &grid,
+            &fronts,
+            &components,
+            false,
+            true
+        ));
+        components.reverse();
+        assert!(has_detached_emitter_signal(
+            &grid,
+            &fronts,
+            &components,
+            true,
+            false
+        ));
+
+        let tied = BitGrid::from_cells(&cells[6..]);
+        let mut tied_components = connected_components(&tied);
+        let expected = has_detached_emitter_signal(&tied, &fronts, &tied_components, true, false);
+        tied_components.reverse();
+        assert_eq!(
+            has_detached_emitter_signal(&tied, &fronts, &tied_components, true, false),
+            expected
+        );
+    }
 }
