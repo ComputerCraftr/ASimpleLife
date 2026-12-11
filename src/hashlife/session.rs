@@ -22,6 +22,10 @@ pub use collection::{
     HashLifeTailReclamation,
 };
 mod conversion;
+#[cfg(any(test, feature = "experimental-future"))]
+mod faq_demand;
+#[cfg(test)]
+pub(in crate::hashlife) use faq_demand::POISON_FAQ_SOURCE;
 mod inspection;
 mod macrocell;
 mod measurement;

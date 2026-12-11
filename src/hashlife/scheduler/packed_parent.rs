@@ -6,6 +6,8 @@ mod closed_action;
 mod constraint_separator;
 #[cfg(any(test, feature = "experimental-future"))]
 pub(in crate::hashlife) mod deep_constraint;
+#[cfg(any(test, feature = "experimental-future"))]
+pub(in crate::hashlife) mod faq_four_tick;
 #[cfg(test)]
 mod independent_port_tests;
 #[cfg(any(test, feature = "experimental-future"))]
@@ -216,6 +218,11 @@ impl HashLifeEngine {
     }
 
     fn packed_parent_words(&self, node: NodeId) -> [u64; 4] {
+        #[cfg(test)]
+        assert!(
+            !faq_four_tick::POISON_FAQ_PACKED.with(|poison| poison.get()),
+            "marked seam opened a packed source"
+        );
         self.node_columns.quadrants(node).map(|child| {
             packed_parent_tile(
                 self.node_columns
@@ -223,6 +230,32 @@ impl HashLifeEngine {
                     .map(|grandchild| self.level2_to_4x4_mask(grandchild)),
             )
         })
+    }
+
+    /// A bounded marked response, distinct from a complete successor crop.
+    /// The exact owner remains borrowed for all six physical source reads.
+    #[cfg(any(test, feature = "experimental-future"))]
+    pub(in crate::hashlife) fn try_faq_marked_seam(
+        &mut self,
+        node: NodeId,
+        demand: deep_constraint::faq_ai::Demand,
+    ) -> Option<deep_constraint::faq_ai::Readout> {
+        let options = &self.future_state.experimental.constraint_separator;
+        if !options.enabled
+            || options.read_limit < 6
+            || self.node_columns.level(node) != 4
+            || self.poll_advance_cancellation()
+        {
+            return None;
+        }
+        let epoch = self.arena_epoch;
+        let result = deep_constraint::faq_ai::bind(demand, |x, y| {
+            self.node_cell_alive(node, 0, 0, i64::from(x), i64::from(y))
+        })?;
+        if self.arena_epoch != epoch || self.poll_advance_cancellation() {
+            return None;
+        }
+        Some(result)
     }
 
     fn try_closed_parent_action(&mut self, node: NodeId) -> Option<NodeId> {

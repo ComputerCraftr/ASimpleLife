@@ -575,7 +575,9 @@ fn valid_workload(workload: &WorkloadV1) -> bool {
         WorkloadV1::H2EmptyQuadrants { .. }
         | WorkloadV1::D4Orbit { .. }
         | WorkloadV1::D4Session { .. }
-        | WorkloadV1::ThroughFirstHit { .. } => false,
+        | WorkloadV1::ThroughFirstHit { .. }
+        | WorkloadV1::FaqMarkedSeam { .. }
+        | WorkloadV1::FaqFourTick { .. } => false,
         WorkloadV1::TileFamily {
             base,
             variable_bits,

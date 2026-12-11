@@ -1,0 +1,303 @@
+//! Experimental explicitly requested marked continuation; no ordinary advance
+//! or full successor is implied by this bounded response.
+use super::HashLifeSession;
+use crate::bitgrid::Coord;
+use crate::hashlife::scheduler::packed_parent::faq_four_tick::{self, Demand, Response};
+
+#[cfg(test)]
+thread_local! {
+    pub(in crate::hashlife) static POISON_FAQ_SOURCE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+impl HashLifeSession {
+    pub(in crate::hashlife) fn try_faq_four_tick(
+        &mut self,
+        origin: (Coord, Coord),
+        demand: Demand,
+        budget: usize,
+    ) -> Option<Response> {
+        if !self
+            .engine
+            .future_state
+            .experimental
+            .constraint_separator
+            .faq_marked
+            || budget
+                > self
+                    .engine
+                    .future_state
+                    .experimental
+                    .constraint_separator
+                    .read_limit
+            || self.engine.poll_advance_cancellation()
+        {
+            return None;
+        }
+        origin.0.checked_add(15)?;
+        origin.1.checked_add(15)?;
+        let root = self.current_root?;
+        let epoch = self.engine.arena_epoch;
+        if budget == 0 {
+            return None;
+        }
+        let source_origin = (self.current_origin_x, self.current_origin_y);
+        let memo = self
+            .engine
+            .future_state
+            .experimental
+            .constraint_separator
+            .faq_memo;
+        if let Some(memo) = memo
+            && memo.owner == root
+            && memo.epoch == epoch
+            && memo.generation == self.current_generation
+            && memo.source_origin == source_origin
+            && memo.chart_origin == origin
+            && memo.demand == demand
+        {
+            if self.engine.poll_advance_cancellation() {
+                return None;
+            }
+            let mut result = memo.response;
+            result.source_reads = 0;
+            result.factors = 0;
+            result.work_bound = 1;
+            result.cache_hit = true;
+            return Some(result);
+        }
+        // The fixed cone has 93 non-port source sites. Each lookup can visit
+        // at most one node per level in the current source root.
+        let node_visit_bound = faq_four_tick::FIXED_SOURCE_READS
+            .checked_mul(usize::try_from(self.engine.node_columns.level(root)).ok()?)?;
+        let factor_budget = budget.checked_sub(node_visit_bound)?;
+        let mut result = faq_four_tick::solve(demand, factor_budget, |x, y| {
+            #[cfg(test)]
+            POISON_FAQ_SOURCE
+                .with(|poison| assert!(!poison.get(), "FAQ source acquisition was poisoned"));
+            self.engine.node_cell_alive(
+                root,
+                self.current_origin_x,
+                self.current_origin_y,
+                origin.0 + Coord::from(x),
+                origin.1 + Coord::from(y),
+            )
+        })?;
+        result.work_bound = result.work_bound.checked_add(node_visit_bound)?;
+        if self.engine.arena_epoch != epoch || self.engine.poll_advance_cancellation() {
+            return None;
+        }
+        self.engine
+            .future_state
+            .experimental
+            .constraint_separator
+            .faq_memo = Some(faq_four_tick::Memo {
+            owner: root,
+            epoch,
+            generation: self.current_generation,
+            source_origin,
+            chart_origin: origin,
+            demand,
+            response: result,
+        });
+        Some(result)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bitgrid::BitGrid;
+    use crate::hashlife::future::POISON_FUTURE_ACQUISITION;
+    use crate::hashlife::scheduler::POISON_DEPENDENCY_EXPANSION;
+    use crate::hashlife::scheduler::packed_parent::deep_constraint::POISON_DEEP_OPEN;
+    use crate::hashlife::scheduler::packed_parent::faq_four_tick::POISON_FAQ_PACKED;
+    use crate::hashlife::scheduler::packed_parent::tile_node;
+
+    #[test]
+    fn faq_four_tick_session_matches_literal_ordered_witnesses_without_opening_children()
+    -> Result<(), String> {
+        struct Reset;
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                POISON_FUTURE_ACQUISITION.with(|v| v.set(false));
+                POISON_DEPENDENCY_EXPANSION.with(|v| v.set(false));
+                POISON_FAQ_PACKED.with(|v| v.set(false));
+                POISON_DEEP_OPEN.with(|v| v.set(false));
+            }
+        }
+        let live = [0, 8, 13, 21, 22, 23, 27, 31, 35, 37, 43, 56, 60, 76];
+        let ports = [(5_usize, 4_usize), (9, 4), (5, 7), (9, 7), (5, 10), (9, 10)];
+        let mut grid = BitGrid::empty();
+        for i in live {
+            grid.set(3 + i % 9, 3 + i / 9, true);
+        }
+        let mut session = HashLifeSession::default();
+        session
+            .try_load_grid(&grid)
+            .map_err(|e| format!("load: {e:?}"))?;
+        session
+            .engine
+            .future_state
+            .experimental
+            .constraint_separator
+            .faq_marked = true;
+        let demand = Demand {
+            frame: 0,
+            seam: [0, 1, 2, 3, 4, 5],
+            marks: [(6, 7), (8, 7)],
+            weights: [2, 5],
+        };
+        let reset = Reset;
+        POISON_FUTURE_ACQUISITION.with(|v| v.set(true));
+        POISON_DEPENDENCY_EXPANSION.with(|v| v.set(true));
+        POISON_FAQ_PACKED.with(|v| v.set(true));
+        POISON_DEEP_OPEN.with(|v| v.set(true));
+        let result = session
+            .try_faq_four_tick((0, 0), demand, 10_000)
+            .ok_or("four tick refused")?;
+        POISON_FAQ_SOURCE.with(|flag| flag.set(true));
+        let cached = session
+            .try_faq_four_tick((0, 0), demand, 10_000)
+            .ok_or("warm hit refused")?;
+        assert!(cached.cache_hit);
+        assert_eq!((cached.source_reads, cached.factors), (0, 0));
+        POISON_FAQ_SOURCE.with(|flag| flag.set(false));
+        let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        session.engine.advance_cancellation = Some([cancel.clone(), cancel]);
+        assert!(session.try_faq_four_tick((0, 0), demand, 10_000).is_none());
+        session.engine.advance_cancellation = None;
+        let _ = session.engine.take_allocation_failure();
+        assert!(
+            session
+                .try_faq_four_tick((0, 0), demand, 10_000)
+                .is_some_and(|hit| hit.cache_hit)
+        );
+        let mut forward_counts = [0; 3];
+        let mut reverse_counts = [0; 3];
+        for assignment in 0_u8..64 {
+            if !(2..=4).contains(&assignment.count_ones()) {
+                continue;
+            }
+            let mut board = [[false; 16]; 16];
+            for i in live {
+                board[usize::try_from(3 + i / 9).map_err(|_| "row")?]
+                    [usize::try_from(3 + i % 9).map_err(|_| "column")?] = true;
+            }
+            for (i, (x, y)) in ports.into_iter().enumerate() {
+                board[y][x] = assignment & (1 << i) != 0;
+            }
+            let mut expected = [0_u8; 2];
+            for tick in 1..=4 {
+                let mut next = [[false; 16]; 16];
+                for y in 1..15 {
+                    for x in 1..15 {
+                        let mut n = 0;
+                        for dy in 0..3 {
+                            for dx in 0..3 {
+                                if (dx, dy) != (1, 1) {
+                                    n += u8::from(board[y + dy - 1][x + dx - 1]);
+                                }
+                            }
+                        }
+                        next[y][x] = n == 3 || (n == 2 && board[y][x]);
+                    }
+                }
+                board = next;
+                if tick == 2 || tick == 4 {
+                    let weight = 2 * u16::from(board[7][6]) + 5 * u16::from(board[7][8]);
+                    expected[tick / 2 - 1] =
+                        u8::try_from((weight * weight.saturating_sub(1) / 2) % 25)
+                            .map_err(|_| "coefficient")?;
+                }
+            }
+            assert_eq!(result.coefficients[usize::from(assignment)], expected);
+            let trace = |cs: [u8; 2]| {
+                let (mut a, mut b) = (1_u16, 2_u16);
+                for (i, c) in cs.into_iter().enumerate() {
+                    (a, b) = ((a * u16::from(c) + b) % 25, a);
+                    if a == 3 {
+                        return i + 1;
+                    }
+                }
+                0
+            };
+            let forward = trace(expected);
+            let reverse = trace([expected[1], expected[0]]);
+            assert_eq!(
+                usize::from(result.forward[usize::from(assignment)]),
+                forward
+            );
+            assert_eq!(
+                usize::from(result.reverse[usize::from(assignment)]),
+                reverse
+            );
+            forward_counts[forward] += 1;
+            reverse_counts[reverse] += 1;
+        }
+        assert_eq!(forward_counts, [36, 14, 0]);
+        assert_eq!(reverse_counts, [34, 8, 8]);
+        assert_eq!(result.coefficients[5], [1, 10]);
+        let mut wrong = demand;
+        wrong.seam.swap(0, 1);
+        assert!(session.try_faq_four_tick((0, 0), wrong, 10_000).is_none());
+        wrong = demand;
+        wrong.marks.swap(0, 1);
+        assert!(session.try_faq_four_tick((0, 0), wrong, 10_000).is_none());
+        assert!(session.try_faq_four_tick((0, 0), demand, 0).is_none());
+        drop(reset);
+        grid.set(4, 4, true);
+        session
+            .try_load_grid(&grid)
+            .map_err(|e| format!("reload: {e:?}"))?;
+        let changed = session
+            .try_faq_four_tick((0, 0), demand, 10_000)
+            .ok_or("reloaded demand refused")?;
+        assert!(!changed.cache_hit);
+        assert_eq!(changed.source_reads, 93);
+        Ok(())
+    }
+
+    #[test]
+    fn faq_memo_does_not_survive_a_real_compacting_epoch() -> Result<(), String> {
+        let mut grid = BitGrid::empty();
+        grid.set(3, 3, true);
+        grid.set(7, 4, true);
+        let mut session = HashLifeSession::default();
+        session
+            .try_load_grid(&grid)
+            .map_err(|e| format!("load: {e:?}"))?;
+        session
+            .engine
+            .future_state
+            .experimental
+            .constraint_separator
+            .faq_marked = true;
+        let demand = Demand {
+            frame: 0,
+            seam: [0, 1, 2, 3, 4, 5],
+            marks: [(6, 7), (8, 7)],
+            weights: [2, 5],
+        };
+        let first = session
+            .try_faq_four_tick((0, 0), demand, 10_000)
+            .ok_or("cold demand")?;
+        assert!(!first.cache_hit);
+        for bits in 1..128 {
+            let _ = tile_node(&mut session.engine, bits, 8);
+        }
+        let epoch = session.engine.arena_epoch;
+        session.limits.soft_memory_bytes = 0;
+        session.limits.hard_memory_bytes = session.allocated_bytes();
+        session.collect_before_allocation();
+        assert!(session.engine.arena_epoch > epoch, "fixture must compact");
+        let after = session
+            .try_faq_four_tick((0, 0), demand, 10_000)
+            .ok_or("post-GC demand")?;
+        assert!(!after.cache_hit);
+        assert_eq!(
+            (first.coefficients, first.forward, first.reverse),
+            (after.coefficients, after.forward, after.reverse)
+        );
+        Ok(())
+    }
+}

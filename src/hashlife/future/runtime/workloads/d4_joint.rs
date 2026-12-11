@@ -101,6 +101,9 @@ pub(super) fn measure_session(
         if let Some(enabled) = controls.h2_empty_guard {
             session.set_h2_empty_guard(enabled);
         }
+        if let Some(enabled) = controls.constraint_separator {
+            session.set_constraint_separator(enabled);
+        }
         session.future_cutover_controls(
             controls.warm_hit,
             controls.packed_parent,

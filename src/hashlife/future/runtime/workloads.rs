@@ -6,6 +6,8 @@ use sha2::{Digest, Sha256};
 use std::hash::{BuildHasher, Hasher};
 
 mod d4_joint;
+mod faq_four_tick;
+mod faq_marked_seam;
 mod oracle;
 mod through_first_hit;
 
@@ -66,6 +68,8 @@ struct Controls {
     #[serde(default)]
     constraint_separator: Option<bool>,
     #[serde(default)]
+    faq_marked: Option<bool>,
+    #[serde(default)]
     through_sector: Option<bool>,
 }
 
@@ -74,6 +78,9 @@ impl Controls {
         let state = &mut engine.future_state.experimental;
         if let Some(enabled) = self.constraint_separator {
             state.constraint_separator.enabled = enabled;
+        }
+        if let Some(enabled) = self.faq_marked {
+            state.constraint_separator.faq_marked = enabled;
         }
         if let Some(enabled) = self.through_sector {
             state.constraint_separator.through_sector = enabled;
@@ -111,6 +118,10 @@ struct Envelope {
     process_rust_logical_peak_upper_bound_bytes: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     engine_accounted_inline_upper_bound_bytes: Option<usize>,
+    /// Inline fields that the engine accounting actually charges and that
+    /// are disjoint from allocator-requested heap while the session exists.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    engine_accounted_inline_lower_bound_bytes: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     solver_logical_allocation_peak_lower_bound_bytes: Option<usize>,
     // Phase indexes: input grid, session, snapshot serialization, initial
@@ -162,6 +173,7 @@ fn d4_inline_upper(workload: &WorkloadV1) -> Option<usize> {
         WorkloadV1::D4Session { .. } | WorkloadV1::SeededSoup { .. } => {
             Some(std::mem::size_of::<HashLifeSession>())
         }
+        WorkloadV1::FaqFourTick { .. } => Some(std::mem::size_of::<HashLifeSession>()),
         _ => None,
     }
 }
@@ -177,13 +189,18 @@ fn measure_request(
     if parsed
         .allocation_audit_scope
         .as_deref()
-        .is_some_and(|scope| scope != "d4-joint-v1")
+        .is_some_and(|scope| !matches!(scope, "d4-joint-v1" | "faq-four-v1"))
     {
         return Err("unsupported allocation audit scope".into());
     }
-    let d4_inline = if parsed.allocation_audit_scope.as_deref() == Some("d4-joint-v1") {
+    let d4_inline = if parsed.allocation_audit_scope.is_some() {
         if parsed.profile != ExecutionProfile::Interface8 {
             return Err("unsupported D4 profile for allocation scope".into());
+        }
+        if parsed.allocation_audit_scope.as_deref() == Some("d4-joint-v1")
+            && matches!(&parsed.case.workload, WorkloadV1::FaqFourTick { .. })
+        {
+            return Err("unsupported D4 workload for allocation scope".into());
         }
         Some(
             d4_inline_upper(&parsed.case.workload)
@@ -227,6 +244,26 @@ fn measure_request(
             .as_ref()
             .filter(|_| parsed.profile == ExecutionProfile::Interface8)
             .map(|_| d4_inline.unwrap_or(std::mem::size_of::<FutureState>())),
+        engine_accounted_inline_lower_bound_bytes: {
+            #[cfg(feature = "future-memory-audit")]
+            {
+                if parsed.allocation_audit_scope.as_deref() == Some("faq-four-v1")
+                    && peaks.is_some()
+                    && matches!(
+                        &parsed.case.workload,
+                        WorkloadV1::FaqFourTick { .. } | WorkloadV1::D4Session { .. }
+                    )
+                {
+                    Some(FutureState::accounted_inline_lower_bound())
+                } else {
+                    None
+                }
+            }
+            #[cfg(not(feature = "future-memory-audit"))]
+            {
+                None
+            }
+        },
         solver_logical_allocation_peak_lower_bound_bytes: peaks
             .as_ref()
             .map(|evidence| evidence.solver_lower_bound),
@@ -290,6 +327,51 @@ fn measure_case(
             *repetitions,
             checkpoint,
         ),
+        WorkloadV1::FaqFourTick {
+            words,
+            frame,
+            seam,
+            marks,
+            weights,
+            work_budget,
+            repetitions,
+            background_side,
+            prelude_generations,
+        } => {
+            let demand = crate::hashlife::scheduler::packed_parent::faq_four_tick::Demand {
+                frame: *frame,
+                seam: *seam,
+                marks: *marks,
+                weights: *weights,
+            };
+            faq_four_tick::measure(
+                request,
+                *words,
+                demand,
+                *work_budget,
+                *repetitions,
+                (*background_side, *prelude_generations),
+                checkpoint,
+            )
+        }
+        WorkloadV1::FaqMarkedSeam {
+            words,
+            frame,
+            seam,
+            marks,
+            weights,
+            live_range,
+        } => {
+            let demand =
+                crate::hashlife::scheduler::packed_parent::deep_constraint::faq_ai::Demand {
+                    frame: *frame,
+                    seam: *seam,
+                    marks: *marks,
+                    weights: *weights,
+                    live_range: *live_range,
+                };
+            faq_marked_seam::measure(request, *words, demand, checkpoint)
+        }
         WorkloadV1::ThroughFirstHit {
             words,
             frames,

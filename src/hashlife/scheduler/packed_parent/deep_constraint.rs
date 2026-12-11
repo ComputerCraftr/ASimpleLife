@@ -5,6 +5,9 @@
 //! or claim of asymptotic compressed width.
 use super::{NodeId, port_transport};
 
+#[cfg(any(test, feature = "experimental-future"))]
+pub(in crate::hashlife) mod faq_ai;
+
 const SIDE: usize = 32;
 const CELLS: usize = SIDE * SIDE;
 const STEPS: usize = 4;

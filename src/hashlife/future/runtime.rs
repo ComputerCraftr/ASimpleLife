@@ -104,10 +104,13 @@ struct CandidateTicket {
 #[derive(Debug)]
 pub(in crate::hashlife) struct ConstraintSeparatorOptions {
     pub(in crate::hashlife) enabled: bool,
+    pub(in crate::hashlife) faq_marked: bool,
     pub(in crate::hashlife) read_limit: usize,
     pub(in crate::hashlife) through_sector: bool,
     pub(in crate::hashlife) deep_memo:
         Option<crate::hashlife::scheduler::packed_parent::deep_constraint::Memo>,
+    pub(in crate::hashlife) faq_memo:
+        Option<crate::hashlife::scheduler::packed_parent::faq_four_tick::Memo>,
 }
 
 #[cfg(any(test, feature = "experimental-future"))]
@@ -115,9 +118,11 @@ impl Default for ConstraintSeparatorOptions {
     fn default() -> Self {
         Self {
             enabled: false,
+            faq_marked: false,
             read_limit: usize::MAX,
             through_sector: false,
             deep_memo: None,
+            faq_memo: None,
         }
     }
 }
@@ -200,6 +205,10 @@ impl ExperimentalState {
         self.inputs.fill(None);
         self.last_leaf = None;
         self.registry = Registry::default();
+        #[cfg(any(test, feature = "experimental-future"))]
+        {
+            self.constraint_separator.faq_memo = None;
+        }
     }
 
     pub(super) fn clear_results(&mut self) {

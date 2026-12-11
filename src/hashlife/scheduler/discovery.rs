@@ -13,7 +13,7 @@ mod schedule;
 
 #[cfg(test)]
 std::thread_local! {
-    pub(in crate::hashlife::scheduler) static POISON_DEPENDENCY_EXPANSION: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    pub(in crate::hashlife) static POISON_DEPENDENCY_EXPANSION: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 impl HashLifeEngine {

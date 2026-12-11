@@ -81,6 +81,28 @@ pub(crate) enum WorkloadV1 {
         prior: u16,
         physical_seam: [u8; 4],
     },
+    FaqMarkedSeam {
+        words: [u64; 4],
+        frame: u8,
+        seam: [u8; 6],
+        marks: [(u8, u8); 2],
+        weights: [u8; 2],
+        live_range: [i16; 2],
+    },
+    FaqFourTick {
+        words: [u64; 4],
+        frame: u8,
+        seam: [u8; 6],
+        marks: [(u8, u8); 2],
+        weights: [u8; 2],
+        work_budget: usize,
+        #[serde(default)]
+        repetitions: u32,
+        #[serde(default)]
+        background_side: u32,
+        #[serde(default)]
+        prelude_generations: u64,
+    },
     TileFamily {
         base: u64,
         variable_bits: u64,

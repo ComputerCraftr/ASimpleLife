@@ -3,6 +3,8 @@ use super::*;
 mod deps;
 mod discovery;
 #[cfg(test)]
+pub(in crate::hashlife) use discovery::POISON_DEPENDENCY_EXPANSION;
+#[cfg(test)]
 mod failure_tests;
 mod flush;
 pub(in crate::hashlife) mod packed_parent;

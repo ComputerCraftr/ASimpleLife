@@ -198,6 +198,15 @@ pub(super) struct FutureState {
 }
 
 impl FutureState {
+    /// Disjoint inline fields explicitly included in `allocated_bytes`.
+    /// Requested heap allocations do not include this in-place storage.
+    #[cfg(feature = "future-memory-audit")]
+    pub(in crate::hashlife) const fn accounted_inline_lower_bound() -> usize {
+        std::mem::size_of::<Admission>()
+            + std::mem::size_of::<[Option<AnalysisTicket>; 256]>()
+            + std::mem::size_of::<runtime::ExperimentalState>()
+    }
+
     #[inline]
     pub(in crate::hashlife) fn h2_guard_enabled(&self) -> bool {
         #[cfg(any(test, feature = "experimental-future"))]
