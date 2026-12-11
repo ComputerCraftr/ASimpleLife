@@ -1,5 +1,7 @@
 use super::*;
 
+#[cfg(feature = "resumable-gc")]
+mod shape_reclaim;
 #[cfg(all(test, feature = "resumable-gc"))]
 mod shape_tests;
 #[cfg(feature = "resumable-gc")]
@@ -8,6 +10,8 @@ mod tail;
 mod tail_advance;
 #[cfg(feature = "resumable-gc")]
 pub use crate::hashlife::gc::shape_mark::HashLifeShapeMarkPoll;
+#[cfg(feature = "resumable-gc")]
+pub use shape_reclaim::{HashLifeShapeReclaimPoll, HashLifeShapeReclamation};
 #[cfg(feature = "resumable-gc")]
 pub use tail::{HashLifeOwnedTailReclamation, HashLifeTailPoll, HashLifeTailReclamation};
 #[cfg(feature = "resumable-gc")]
@@ -97,6 +101,13 @@ impl HashLifeSession {
             .poll_incremental_shape_mark(self.limits.hard_memory_bytes);
         self.memory_budget.sync_retained(self.allocated_bytes());
         result
+    }
+
+    /// Exclusively filter dead canonical rows after a completed current mark.
+    /// Published free rows are not yet consumed by normal allocation.
+    #[cfg(feature = "resumable-gc")]
+    pub fn begin_gc_shape_reclamation(&mut self) -> Option<HashLifeShapeReclamation<'_>> {
+        shape_reclaim::begin(self)
     }
 
     /// Advance one mark slice and report trailing arena segments containing no

@@ -30,15 +30,29 @@ pub(in crate::hashlife) struct ShapeMarkCursor {
     node_cursor: usize,
     seed: usize,
     live: usize,
+    complete: bool,
 }
 
 impl ShapeMarkCursor {
     pub(in crate::hashlife) fn allocated_bytes(&self) -> usize {
         self.words.capacity() * size_of::<u64>() + self.stack.capacity() * size_of::<ShapeFrame>()
     }
+
+    pub(in crate::hashlife) fn contains(&self, index: usize) -> bool {
+        self.words
+            .get(index / 64)
+            .is_some_and(|word| word & (1_u64 << (index % 64)) != 0)
+    }
 }
 
 impl HashLifeEngine {
+    pub(in crate::hashlife) fn completed_shape_mark(&self) -> bool {
+        self.last_collection
+            .pending_shape_mark
+            .as_ref()
+            .is_some_and(|cursor| cursor.complete && cursor.snapshot == self.mark_snapshot())
+    }
+
     /// Resume only while the node-mark authority, shape registry and retained
     /// roots have the same epoch/revisions. An allocation failure is a clean
     /// refusal and does not poison the active Life allocation state.
@@ -72,6 +86,7 @@ impl HashLifeEngine {
         let started = std::time::Instant::now();
         let mut budget = GC_SLICE_UNITS;
         let status = self.shape_mark_slice(&mut cursor, &mut budget);
+        cursor.complete = matches!(status, HashLifeShapeMarkPoll::Complete { .. });
         self.record_gc_engine_slice(GC_SLICE_UNITS, budget);
         self.stats.gc.record_slice_elapsed(started);
         if status != HashLifeShapeMarkPoll::Unavailable {
@@ -139,6 +154,7 @@ impl HashLifeEngine {
             node_cursor: 0,
             seed: 0,
             live: 0,
+            complete: false,
         })
     }
 

@@ -120,6 +120,10 @@ impl CanonicalCaches {
     pub(super) fn allocated_bytes(&self) -> usize {
         let Self {
             shape_epoch: _,
+            #[cfg(feature = "resumable-gc")]
+                free_shape_head: _,
+            #[cfg(feature = "resumable-gc")]
+                free_shape_count: _,
             shape_intern,
             shapes,
             node,
@@ -155,6 +159,10 @@ impl CanonicalCaches {
         // Mandatory shape registry state and budgets survive optional cache lifecycle changes.
         let Self {
             shape_epoch: _,
+            #[cfg(feature = "resumable-gc")]
+                free_shape_head: _,
+            #[cfg(feature = "resumable-gc")]
+                free_shape_count: _,
             shape_intern: _,
             shapes: _,
             node,

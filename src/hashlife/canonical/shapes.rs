@@ -286,6 +286,11 @@ impl HashLifeEngine {
         let slices = clear_reclamation_table(&mut self.canonical_caches.shape_intern);
         self.stats.gc.record_cache_slices(slices);
         self.canonical_caches.shapes.clear();
+        #[cfg(feature = "resumable-gc")]
+        {
+            self.canonical_caches.free_shape_head = None;
+            self.canonical_caches.free_shape_count = 0;
+        }
         let slices = clear_reclamation_table(&mut self.canonical_caches.symmetry_refs);
         self.stats.gc.record_cache_slices(slices);
         let mut budget = GC_SLICE_UNITS;

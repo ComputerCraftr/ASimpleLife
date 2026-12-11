@@ -19,7 +19,7 @@ mod collection;
 #[cfg(feature = "resumable-gc")]
 pub use collection::{
     HashLifeAdvancePoll, HashLifeOwnedAdvance, HashLifeOwnedTailReclamation, HashLifeShapeMarkPoll,
-    HashLifeTailPoll, HashLifeTailReclamation,
+    HashLifeShapeReclaimPoll, HashLifeShapeReclamation, HashLifeTailPoll, HashLifeTailReclamation,
 };
 mod conversion;
 #[cfg(any(test, feature = "experimental-future"))]
