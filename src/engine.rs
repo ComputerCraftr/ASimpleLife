@@ -376,6 +376,17 @@ impl SimulationSession {
         }
     }
 
+    pub(crate) fn write_rle(&mut self, writer: &mut dyn Write) -> Result<bool, String> {
+        match &self.authority {
+            SimulationAuthority::HashLife => self.hashlife_session.write_rle(writer),
+            SimulationAuthority::Cell { grid, generation } => {
+                crate::rle::write_grid(grid, *generation, writer)?;
+                Ok(true)
+            }
+            SimulationAuthority::Unloaded => Ok(false),
+        }
+    }
+
     pub fn write_hashlife_macrocell(
         &mut self,
         writer: &mut dyn Write,

@@ -1,7 +1,7 @@
 use std::fs::{self, OpenOptions};
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 static NEXT_TEMPORARY: AtomicU64 = AtomicU64::new(0);
 
@@ -18,7 +18,8 @@ impl Drop for Temporary {
 }
 
 /// Commit a snapshot through a uniquely created file in the same directory.
-pub(in crate::tui) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+#[cfg(test)]
+fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     write_atomic_stream(path, |writer| {
         writer.write_all(bytes).map_err(|error| error.to_string())
     })
@@ -36,14 +37,14 @@ pub(in crate::tui) fn write_atomic_stream(
     )
 }
 
-pub(in crate::tui) fn write_atomic_cancellable(
-    path: &Path,
-    cancelled: &std::sync::atomic::AtomicBool,
-    write: impl FnOnce(&mut dyn Write) -> Result<(), String>,
-) -> Result<(), String> {
+pub(in crate::tui) fn with_cancellable_writer<T>(
+    writer: &mut dyn Write,
+    cancelled: &AtomicBool,
+    write: impl FnOnce(&mut dyn Write) -> Result<T, String>,
+) -> Result<T, String> {
     struct Checked<'a> {
         inner: &'a mut dyn Write,
-        cancelled: &'a std::sync::atomic::AtomicBool,
+        cancelled: &'a AtomicBool,
     }
     impl Write for Checked<'_> {
         fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
@@ -52,18 +53,25 @@ pub(in crate::tui) fn write_atomic_cancellable(
             }
             self.inner.write(bytes)
         }
+
         fn flush(&mut self) -> std::io::Result<()> {
             self.inner.flush()
         }
     }
+    write(&mut Checked {
+        inner: writer,
+        cancelled,
+    })
+}
+
+pub(in crate::tui) fn write_atomic_cancellable(
+    path: &Path,
+    cancelled: &AtomicBool,
+    write: impl FnOnce(&mut dyn Write) -> Result<(), String>,
+) -> Result<(), String> {
     write_atomic_with_sequence(
         path,
-        |writer| {
-            write(&mut Checked {
-                inner: writer,
-                cancelled,
-            })
-        },
+        |writer| with_cancellable_writer(writer, cancelled, write),
         || {
             if cancelled.load(Ordering::Relaxed) {
                 Err("save cancelled".into())

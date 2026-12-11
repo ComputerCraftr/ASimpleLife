@@ -42,8 +42,13 @@ pub fn run_headless_source(config: &Config) -> Result<(), String> {
         return Ok(());
     }
     if let Some(path) = &config.export_rle {
-        let bytes = super::source::encode_session_rle(&mut prepared.session)?;
-        super::source::write_atomic(std::path::Path::new(path), bytes.as_bytes())?;
+        super::source::write_atomic_stream(std::path::Path::new(path), |writer| {
+            if prepared.session.write_rle(writer)? {
+                Ok(())
+            } else {
+                Err("no state loaded".into())
+            }
+        })?;
         return Ok(());
     }
     if config.classify_only {

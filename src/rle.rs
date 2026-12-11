@@ -1,3 +1,5 @@
+use std::io::Write;
+
 pub const MAX_RLE_BYTES: usize = 16 * 1024 * 1024;
 pub(crate) const MAX_PATTERN_CELLS: u64 = 8 * 1024 * 1024;
 
@@ -209,80 +211,144 @@ pub(crate) fn parse_rle_with_cell_limit(text: &str, max_cells: u64) -> Result<Rl
 
 /// Encode the complete bounded grid as XRLE, preserving its world origin and generation.
 pub fn encode(grid: &crate::bitgrid::BitGrid, generation: u64) -> Result<String, String> {
-    let population =
-        u64::try_from(grid.population()).map_err(|_| "RLE population exceeds limit")?;
-    if population > MAX_PATTERN_CELLS {
+    let mut bytes = Vec::new();
+    write_grid(grid, generation, &mut bytes)?;
+    String::from_utf8(bytes).map_err(|error| error.to_string())
+}
+
+pub(crate) fn write_grid(
+    grid: &crate::bitgrid::BitGrid,
+    generation: u64,
+    writer: &mut dyn Write,
+) -> Result<(), String> {
+    if u64::try_from(grid.population()).map_or(true, |count| count > MAX_PATTERN_CELLS) {
         return Err("RLE population exceeds limit".into());
     }
     let mut cells = grid.live_cells();
     cells.sort_unstable_by_key(|&(x, y)| (y, x));
-    let (min_x, max_x, min_y, max_y) = if cells.is_empty() {
-        (0, 0, 0, 0)
+    let bounds = if let (Some(first), Some(last)) = (cells.first(), cells.last()) {
+        let min_x = cells.iter().map(|&(x, _)| x).min().ok_or("missing x")?;
+        let max_x = cells.iter().map(|&(x, _)| x).max().ok_or("missing x")?;
+        (min_x, first.1, max_x, last.1)
     } else {
-        (
-            cells.iter().map(|p| p.0).min().ok_or("missing x")?,
-            cells.iter().map(|p| p.0).max().ok_or("missing x")?,
-            cells[0].1,
-            cells[cells.len() - 1].1,
-        )
+        (0, 0, 0, 0)
     };
-    let width = i128::from(max_x) - i128::from(min_x) + 1;
-    let height = i128::from(max_y) - i128::from(min_y) + 1;
-    if width > i128::from(i64::MAX) || height > i128::from(i64::MAX) {
-        return Err("RLE dimensions exceed limit".into());
+    let mut stream = Stream::new(writer, generation, bounds)?;
+    for (x, y) in cells {
+        stream.live_span(i128::from(x), i128::from(x) + 1, y)?;
     }
-    let mut out = format!(
-        "#CXRLE Pos={min_x},{min_y} Gen={generation}\nx = {width}, y = {height}, rule = B3/S23\n"
-    );
-    let (mut x, mut y) = (i128::from(min_x), min_y);
-    let mut column = 0_usize;
-    let mut cells = cells.into_iter().peekable();
-    while let Some((cx, cy)) = cells.next() {
-        if cy != y {
-            token(&mut out, &mut column, i128::from(cy) - i128::from(y), '$')?;
-            y = cy;
-            x = i128::from(min_x);
-        }
-        let gap = i128::from(cx) - x;
-        if gap > 0 {
-            token(&mut out, &mut column, gap, 'b')?;
-        }
-        let mut count = 1_i128;
-        while cells
-            .peek()
-            .is_some_and(|&(nx, ny)| ny == cy && i128::from(nx) == i128::from(cx) + count)
-        {
-            cells.next();
-            count += 1;
-        }
-        token(&mut out, &mut column, count, 'o')?;
-        x = i128::from(cx) + count;
-    }
-    token(&mut out, &mut column, 1, '!')?;
-    out.push('\n');
-    Ok(out)
+    stream.finish()
 }
 
-fn token(out: &mut String, column: &mut usize, count: i128, symbol: char) -> Result<(), String> {
-    let token = if count == 1 {
-        symbol.to_string()
-    } else {
-        format!("{count}{symbol}")
-    };
-    if *column + token.len() > 70 {
-        out.push('\n');
-        *column = 0;
+/// A row-major encoder with one pending live run and no occurrence buffer.
+pub(crate) struct Stream<'a> {
+    writer: &'a mut dyn Write,
+    origin_x: i128,
+    x: i128,
+    y: i64,
+    pending: Option<(i128, i128, i64)>,
+    bytes: usize,
+    column: usize,
+}
+
+impl<'a> Stream<'a> {
+    pub(crate) fn new(
+        writer: &'a mut dyn Write,
+        generation: u64,
+        (min_x, min_y, max_x, max_y): (i64, i64, i64, i64),
+    ) -> Result<Self, String> {
+        let width = i128::from(max_x) - i128::from(min_x) + 1;
+        let height = i128::from(max_y) - i128::from(min_y) + 1;
+        if width > i128::from(i64::MAX) || height > i128::from(i64::MAX) {
+            return Err("RLE dimensions exceed limit".into());
+        }
+        let header = format!(
+            "#CXRLE Pos={min_x},{min_y} Gen={generation}\nx = {width}, y = {height}, rule = B3/S23\n"
+        );
+        writer
+            .write_all(header.as_bytes())
+            .map_err(|error| error.to_string())?;
+        Ok(Self {
+            writer,
+            origin_x: i128::from(min_x),
+            x: i128::from(min_x),
+            y: min_y,
+            pending: None,
+            bytes: header.len(),
+            column: 0,
+        })
     }
-    if out
-        .len()
-        .checked_add(token.len())
-        .is_none_or(|n| n + 1 > MAX_RLE_BYTES)
-    {
-        return Err("RLE output exceeds byte limit".into());
+
+    pub(crate) fn live_span(&mut self, start: i128, end: i128, y: i64) -> Result<(), String> {
+        debug_assert!(start < end);
+        if let Some((_, pending_end, pending_y)) = &mut self.pending
+            && *pending_y == y
+            && *pending_end == start
+        {
+            *pending_end = end;
+            return Ok(());
+        }
+        self.flush_span()?;
+        self.pending = Some((start, end, y));
+        Ok(())
     }
-    out.push_str(&token);
-    *column += token.len();
-    Ok(())
+
+    fn flush_span(&mut self) -> Result<(), String> {
+        let Some((start, end, y)) = self.pending.take() else {
+            return Ok(());
+        };
+        debug_assert!(y >= self.y && (y > self.y || start >= self.x));
+        if y > self.y {
+            self.token(i128::from(y) - i128::from(self.y), b'$')?;
+            self.y = y;
+            self.x = self.origin_x;
+        }
+        if start > self.x {
+            self.token(start - self.x, b'b')?;
+        }
+        self.token(end - start, b'o')?;
+        self.x = end;
+        Ok(())
+    }
+
+    pub(crate) fn finish(mut self) -> Result<(), String> {
+        self.flush_span()?;
+        self.token(1, b'!')?;
+        self.writer
+            .write_all(b"\n")
+            .map_err(|error| error.to_string())
+    }
+
+    fn token(&mut self, count: i128, symbol: u8) -> Result<(), String> {
+        let mut number = u64::try_from(count).map_err(|_| "RLE count out of range")?;
+        let mut buf = [0_u8; 22];
+        let mut start = buf.len() - 1;
+        buf[start] = symbol;
+        if number != 1 {
+            while number != 0 {
+                start -= 1;
+                buf[start] =
+                    b"0123456789"[usize::try_from(number % 10).map_err(|_| "RLE digit")?];
+                number /= 10;
+            }
+        }
+        let len = buf.len() - start;
+        if self.column + len > 70 {
+            start -= 1;
+            buf[start] = b'\n';
+            self.column = 0;
+        }
+        let token = &buf[start..];
+        if self.bytes + token.len() >= MAX_RLE_BYTES {
+            return Err("RLE output exceeds byte limit".into());
+        }
+        self.writer
+            .write_all(token)
+            .map_err(|error| error.to_string())?;
+        self.bytes += token.len();
+        self.column += len;
+        Ok(())
+    }
 }
 
 #[cfg(test)]
