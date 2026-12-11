@@ -41,10 +41,60 @@ pub(super) fn packed_parent_h1(children: [u16; 4]) -> u16 {
     crop
 }
 
+/// Materialize already-packed row-major tiles in input order. A complete
+/// pair uses the selected native kernel; a singleton uses the scalar tail.
+#[cfg(feature = "authoritative-d4")]
+pub(in crate::hashlife) fn tile_nodes_8x8(
+    engine: &mut HashLifeEngine,
+    input: &[u64],
+    output: &mut [NodeId],
+) {
+    assert!(output.len() >= input.len());
+    for (words, results) in input.chunks(2).zip(output.chunks_mut(2)) {
+        let mut morton = [0_u64; 2];
+        let mut minimum = [crate::hashlife::kernels::d4_tile::TileMinimum::default(); 2];
+        for (i, word) in words.iter().enumerate() {
+            morton[i] = crate::hashlife::kernels::d4_tile::row_major_to_morton(*word);
+        }
+        crate::hashlife::kernels::KernelSet::selected()
+            .normalize_d4_tiles(&morton[..words.len()], &mut minimum[..words.len()]);
+        for i in 0..words.len() {
+            results[i] = tile_node_impl(engine, words[i], 8, Some((morton[i], minimum[i])));
+            if engine.allocation_failed() {
+                return;
+            }
+        }
+    }
+}
+
 pub(in crate::hashlife) fn tile_node(
     engine: &mut HashLifeEngine,
     bits: u64,
     width: usize,
+) -> NodeId {
+    #[cfg(feature = "authoritative-d4")]
+    if width == 8 {
+        let mut output = [engine.dead_leaf];
+        tile_nodes_8x8(engine, &[bits], &mut output);
+        return output[0];
+    }
+    tile_node_impl(
+        engine,
+        bits,
+        width,
+        #[cfg(feature = "authoritative-d4")]
+        None,
+    )
+}
+
+fn tile_node_impl(
+    engine: &mut HashLifeEngine,
+    bits: u64,
+    width: usize,
+    #[cfg(feature = "authoritative-d4")] packed_hint: Option<(
+        u64,
+        crate::hashlife::kernels::d4_tile::TileMinimum,
+    )>,
 ) -> NodeId {
     let mut rows = [engine.dead_leaf; 64];
     for (index, node) in rows[..width * width].iter_mut().enumerate() {
@@ -58,12 +108,23 @@ pub(in crate::hashlife) fn tile_node(
         for y in 0..next {
             for x in 0..next {
                 let offset = 2 * y * side + 2 * x;
-                rows[y * next + x] = engine.join(
+                let children = [
                     rows[offset],
                     rows[offset + 1],
                     rows[offset + side],
                     rows[offset + side + 1],
-                );
+                ];
+                #[cfg(feature = "authoritative-d4")]
+                let value = if side == 2
+                    && let Some((morton, minimum)) = packed_hint
+                {
+                    engine.join_packed_tile8(children, morton, minimum)
+                } else {
+                    engine.join(children[0], children[1], children[2], children[3])
+                };
+                #[cfg(not(feature = "authoritative-d4"))]
+                let value = engine.join(children[0], children[1], children[2], children[3]);
+                rows[y * next + x] = value;
             }
         }
         side = next;
@@ -187,6 +248,9 @@ impl HashLifeEngine {
         Some(result)
     }
 }
+
+#[cfg(all(test, feature = "authoritative-d4"))]
+mod tile_batch_tests;
 
 #[cfg(test)]
 mod tests {

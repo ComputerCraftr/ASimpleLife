@@ -596,6 +596,38 @@ impl HashLifeEngine {
         node_id
     }
 
+    #[cfg(feature = "authoritative-d4")]
+    pub(in crate::hashlife) fn join_packed_tile8(
+        &mut self,
+        children: [NodeId; 4],
+        morton: u64,
+        minimum: super::kernels::d4_tile::TileMinimum,
+    ) -> NodeId {
+        let key = PackedNodeKey::new(3, children);
+        if let Some(existing) = self.intern.get(&key) {
+            return existing;
+        }
+        let population = super::PopulationStat::sum(
+            children.map(|child| self.node_columns.population_stat(child)),
+        );
+        if !self.prepare_mandatory_node_growth() {
+            return self.dead_leaf;
+        }
+        let structural = self.canonical_parent_key(
+            3,
+            children.map(|child| self.node_columns.identity_ref(child)),
+        );
+        let identity = self.intern_d4_packed_tile(structural, morton, minimum);
+        if self.allocation_failed() {
+            return self.dead_leaf;
+        }
+        let node = self.push_node_with_identity(3, population, children, identity);
+        self.intern
+            .try_insert(key, node)
+            .or_invariant("reserved tile index insertion failed");
+        node
+    }
+
     pub(super) fn intern_leaf(&mut self, alive: bool) -> NodeId {
         let key = HashLifeEngine::packed_leaf_key(alive);
         if let Some(existing) = self.intern.get(&key) {

@@ -1,0 +1,81 @@
+use super::*;
+use crate::hashlife::{EngineIdCapacity, Symmetry};
+
+fn assert_cells(engine: &HashLifeEngine, node: NodeId, bits: u64) {
+    for y in 0..8 {
+        for x in 0..8 {
+            assert_eq!(
+                engine.node_cell_alive(node, 0, 0, x, y),
+                bits & (1 << (8 * y + x)) != 0
+            );
+        }
+    }
+}
+
+#[test]
+fn packed_batch_and_scalar_interning_agree_with_physical_cells() {
+    let mut seed = 77_u64;
+    for length in 0..=9 {
+        let mut input = Vec::new();
+        for i in 0..length {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            input.push(match i {
+                0 => 0,
+                1 => u64::MAX,
+                2 => 1,
+                _ => seed,
+            });
+        }
+        let mut fast = HashLifeEngine::default();
+        let mut reference = HashLifeEngine::default();
+        let mut output = vec![NodeId::MAX; length + 1];
+        tile_nodes_8x8(&mut fast, &input, &mut output);
+        assert_eq!(output[length], NodeId::MAX);
+        for (index, &bits) in input.iter().enumerate() {
+            let expected = tile_node_impl(&mut reference, bits, 8, None);
+            let actual = output[index];
+            assert_cells(&fast, actual, bits);
+            let a = fast.node_columns.identity_ref(actual);
+            let b = reference.node_columns.identity_ref(expected);
+            let am = fast.canonical_caches.shapes[a.index()];
+            let bm = reference.canonical_caches.shapes[b.index()];
+            assert_eq!(am.prefix, bm.prefix);
+            assert_eq!(am.stabilizer, bm.stabilizer);
+            assert_eq!(a.frame(), b.frame());
+            for action in Symmetry::ALL {
+                let x = fast.transform_node(actual, action);
+                let y = reference.transform_node(expected, action);
+                assert_eq!(
+                    fast.node_columns.population(x),
+                    reference.node_columns.population(y)
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn packed_batch_handles_capacity_failure_and_collection_retry() {
+    let mut engine = HashLifeEngine::default();
+    let words = [0x0123_4567_89ab_cdef, 0x3141_5926_5358_9793];
+    let mut output = [engine.dead_leaf; 2];
+    let retained = engine.allocated_bytes() as u128;
+    engine.begin_allocation_transaction(retained);
+    tile_nodes_8x8(&mut engine, &words, &mut output);
+    assert!(engine.take_allocation_failure().is_some());
+    engine.id_capacity = EngineIdCapacity::FULL;
+    engine.begin_allocation_transaction(u128::MAX);
+    tile_nodes_8x8(&mut engine, &words, &mut output);
+    assert_eq!(engine.take_allocation_failure(), None);
+    for i in 0..2 {
+        assert_cells(&engine, output[i], words[i]);
+    }
+    engine.record_retained_root(output[0]);
+    let epoch = engine.arena_epoch;
+    engine.maybe_garbage_collect_with_budget("budget_pressure", 0);
+    if engine.arena_epoch != epoch {
+        assert_cells(&engine, engine.retained_roots[0], words[0]);
+    }
+}

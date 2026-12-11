@@ -181,6 +181,54 @@ impl OrbitStore for EngineStore<'_> {
 }
 
 impl HashLifeEngine {
+    /// Consume a minimum computed directly from the caller's packed 8×8 input.
+    /// Children still own all physical nodes; this only selects the orbit key.
+    pub(in crate::hashlife) fn intern_d4_packed_tile(
+        &mut self,
+        key: CanonicalStructKey,
+        source: u64,
+        minimum: crate::hashlife::kernels::d4_tile::TileMinimum,
+    ) -> CanonicalNodeRef {
+        debug_assert_eq!(key.level, 3);
+        debug_assert_eq!(self.canonical_key_prefix(key).words[0], source);
+        if let Some(existing) = self.canonical_caches.shape_intern.get(&key) {
+            return existing;
+        }
+        let index = usize::try_from(minimum.ties.trailing_zeros()).or_invariant("nonempty D4 ties");
+        let winner = Symmetry::ALL[index].inverse();
+        let mut stabilizer = 0_u8;
+        for (i, action) in Symmetry::ALL.into_iter().enumerate() {
+            if minimum.ties & (1 << i) != 0 {
+                let fixed = action.inverse().then(winner.inverse());
+                stabilizer |= 1 << fixed.fingerprint_code();
+            }
+        }
+        let input = key.children.map(to_occurrence);
+        let perm = winner.inverse().quadrant_perm();
+        let mut store = EngineStore {
+            engine: self,
+            level: 3,
+            reclaim: false,
+            lookup_only: false,
+        };
+        let mut children = input;
+        for i in 0..4 {
+            children[i] = store
+                .transform(input[perm[i]], winner)
+                .or_invariant("valid tile child");
+        }
+        let mut probe = None;
+        let mut budget = GC_SLICE_UNITS;
+        let result = store.intern_step(children, stabilizer, 0, &mut probe, &mut budget);
+        match result {
+            Ok(Some(orbit)) => Occurrence::new(orbit, winner.inverse())
+                .and_then(|value| value.normalized(stabilizer))
+                .map(from_occurrence)
+                .or_invariant("valid tile orbit"),
+            _ => CanonicalNodeRef::DEAD,
+        }
+    }
+
     pub(in crate::hashlife) fn lookup_owned_shape(
         &mut self,
         key: CanonicalStructKey,

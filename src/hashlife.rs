@@ -815,8 +815,20 @@ impl HashLifeEngine {
         }
         let identity_ref =
             self.build_node_identity_ref(level, [nw, ne, sw, se], population.value());
+        self.push_node_with_identity(level, population, [nw, ne, sw, se], identity_ref)
+    }
+
+    fn push_node_with_identity(
+        &mut self,
+        level: u32,
+        population: PopulationStat,
+        children: [NodeId; 4],
+        identity_ref: CanonicalNodeRef,
+    ) -> NodeId {
+        let node_id = NodeId::try_from(self.node_count())
+            .or_invariant("HashLife node arena exceeded u32 capacity");
         self.node_columns
-            .push(level, population, [nw, ne, sw, se], identity_ref);
+            .push(level, population, children, identity_ref);
         node_id
     }
 
