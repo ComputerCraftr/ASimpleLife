@@ -69,3 +69,21 @@ Linux uses a private subreaper and Windows uses a suspended
 Job Object. Darwin authenticates the built-in Isabelle helper groups before
 forwarding worker PIDs. Native generated-C payloads on Darwin inherit the
 owned group and run in a sandbox that denies process creation.
+
+## Two-tick empty guard
+
+The full typed build also checks the H2 shortcut. The Rust importer evaluates
+the bounded mask generator from the pinned donor and translates the membership
+test to a 64-bit word predicate. Isabelle checks the eight masks against
+independent D4 geometry and proves that testing positive makes the decoded
+8×8 tile interchangeable with an empty tile after two ticks under any common
+exterior. Translated tile certificates compose over four disjoint quadrants.
+The centered dependency halo gives the empty crop for each supported power of
+two. [Required theorems](Rust_Separator_Acceptance.thy)
+
+The trusted boundary includes the Rust AST importer, finite mask evaluation,
+Rust name resolution, the compiler, and the correspondence between the
+runtime semantic prefix and the decoded Morton word. Rust tests exercise
+prefix acquisition, cached child facts, bounded GC, snapshot reload,
+cancellation, and scheduler dispatch. The Isabelle theorem covers the imported
+predicate and mathematical substitution and halo arguments.

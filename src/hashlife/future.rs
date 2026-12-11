@@ -43,7 +43,7 @@ use admission::{Admission, AnalysisTicket};
 use orientation::{FutureOrbit, FutureOrientation, FutureRecord};
 pub(in crate::hashlife) use orientation::{KnownFutureAction, KnownFutureActionKey};
 
-pub(in crate::hashlife) const DEFAULT_H2_EMPTY_GUARD: bool = false;
+pub(in crate::hashlife) const DEFAULT_H2_EMPTY_GUARD: bool = true;
 
 const FUTURE_PROOF_MAX_VISITS: usize = 4_096;
 const FUTURE_OPTIONAL_MAX_BYTES: usize = 24 * 1024 * 1024;

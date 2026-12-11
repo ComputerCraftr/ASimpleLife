@@ -42,6 +42,36 @@ by checked translation and generation updates, committed together. It does
 not assert a minimal period, and component observations alone cannot
 authorize a whole-universe skip.
 
+## Two-tick empty shortcut
+
+Some small patterns vanish without affecting the rest of the board after two
+Life ticks. HashLife can skip their centered evolution while keeping the
+current cells available to inspect and to advance by one tick.
+
+At level 3, the engine tests the complete Morton-order word against the eight
+orientations of the row-major mask `0x1008240000`. The union admits 63 words.
+For larger squares, the fact follows from four certified child squares.
+It authorizes an empty centered result for `2^step_exp` ticks with
+`1 <= step_exp <= level - 2`. The shortcut checks before canonical jump
+preparation and before discovery opens child dependencies or builds an H2 table.
+GC rebuilds the fact from the live shapes within its ordinary slice budget.
+[Source-linked proof and trust boundary](../proofs/packed_join/README.md#two-tick-empty-guard)
+
+The frozen Apple Silicon holdout measured 26 workloads with one excluded
+warmup and seven alternating fresh-process pairs per workload. With only the
+H2 control added to the existing defaults, the target median fell by 69.5%.
+The largest non-target family regression was 0.7%, the conservative
+owned-memory ratio was at most 1.018, and the pressure and result-digest
+checks passed. Every target hit was at the root and built zero H2 tables.
+The first registration used ineligible target words. Its selection is
+archived and its holdout stayed closed. The passing registration froze a
+separate corpus checked against the eight masks before timing.
+[Frozen holdout inputs](../benchmarks/hashlife_h2_guard_v2.json)
+
+The measured engine and harness revisions were `e3af663` and `c3ed712`.
+Raw selection, registration, and holdout records are under
+`target/future-measurements/h2-qualification/`.
+
 ## Experimental Status
 
 The `experimental-future` feature exposes packed H1/H2 leaf and parent
