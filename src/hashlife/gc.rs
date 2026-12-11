@@ -17,12 +17,30 @@ pub(super) struct LastCollection {
     pub(super) needs_repack: bool,
 }
 
+#[derive(Debug)]
 struct MarkCursor {
     clear_word: usize,
     root: usize,
     next_node: usize,
     live: usize,
     work: PrimitiveWorkV1,
+}
+
+#[cfg(feature = "resumable-gc")]
+#[derive(Debug, PartialEq, Eq)]
+struct MarkSnapshot {
+    epoch: u64,
+    nodes: usize,
+    empty_levels: usize,
+    retained_root: Option<NodeId>,
+}
+
+#[cfg(feature = "resumable-gc")]
+#[derive(Debug)]
+pub(super) struct PendingMark {
+    snapshot: MarkSnapshot,
+    cursor: MarkCursor,
+    complete: bool,
 }
 
 /// An exclusive marking pass. The borrow keeps roots and arena topology stable
@@ -456,8 +474,8 @@ impl HashLifeEngine {
         self.filter_future_results_to_live_nodes();
     }
 
-    fn begin_mark_session(&mut self) -> MarkSession<'_> {
-        let cursor = MarkCursor {
+    fn new_mark_cursor(&self) -> MarkCursor {
+        MarkCursor {
             clear_word: 0,
             root: 0,
             next_node: self.node_count(),
@@ -466,7 +484,11 @@ impl HashLifeEngine {
                 word_store_64: self.node_columns.capacity().div_ceil(64) as u128,
                 ..PrimitiveWorkV1::default()
             },
-        };
+        }
+    }
+
+    fn begin_mark_session(&mut self) -> MarkSession<'_> {
+        let cursor = self.new_mark_cursor();
         MarkSession {
             engine: self,
             cursor,
@@ -475,12 +497,67 @@ impl HashLifeEngine {
     }
 
     pub(super) fn mark_live_nodes(&mut self) -> usize {
+        #[cfg(feature = "resumable-gc")]
+        if let Some(pending) = self.pending_mark.take() {
+            self.record_reclamation_work(pending.cursor.work);
+            if pending.complete
+                && self.retained_roots.len() <= 1
+                && pending.snapshot == self.mark_snapshot()
+            {
+                return pending.cursor.live;
+            }
+        }
         let mut session = self.begin_mark_session();
         loop {
             if let Some(live) = session.poll(GC_SLICE_UNITS) {
                 return live;
             }
         }
+    }
+
+    #[cfg(feature = "resumable-gc")]
+    fn mark_snapshot(&self) -> MarkSnapshot {
+        MarkSnapshot {
+            epoch: self.arena_epoch,
+            nodes: self.node_count(),
+            empty_levels: self.empty_by_level.len(),
+            retained_root: self.retained_roots.first().copied(),
+        }
+    }
+
+    /// Advance marking only at a quiescent boundary. Node records are immutable
+    /// between compactions; arena size, epoch and published roots therefore
+    /// identify the graph being marked. A changed graph restarts the pass.
+    #[cfg(feature = "resumable-gc")]
+    pub(super) fn poll_incremental_mark(&mut self) -> Option<usize> {
+        if !self.at_gc_safepoint() || self.retained_roots.len() > 1 {
+            if let Some(pending) = self.pending_mark.take() {
+                self.record_reclamation_work(pending.cursor.work);
+            }
+            return None;
+        }
+        let snapshot = self.mark_snapshot();
+        let mut pending = match self.pending_mark.take() {
+            Some(pending) if pending.snapshot == snapshot => pending,
+            stale => {
+                if let Some(stale) = stale {
+                    self.record_reclamation_work(stale.cursor.work);
+                }
+                PendingMark {
+                    snapshot,
+                    cursor: self.new_mark_cursor(),
+                    complete: false,
+                }
+            }
+        };
+        if !pending.complete {
+            let started = std::time::Instant::now();
+            pending.complete = self.mark_live_nodes_slice(&mut pending.cursor, GC_SLICE_UNITS);
+            self.stats.gc.record_slice_elapsed(started);
+        }
+        let result = pending.complete.then_some(pending.cursor.live);
+        self.pending_mark = Some(pending);
+        result
     }
 
     fn mark_live_nodes_slice(&mut self, cursor: &mut MarkCursor, mut budget: usize) -> bool {

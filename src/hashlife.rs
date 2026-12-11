@@ -656,6 +656,8 @@ pub struct HashLifeEngine {
     live_leaf: NodeId,
     arena_epoch: u64,
     last_collection: gc::LastCollection,
+    #[cfg(feature = "resumable-gc")]
+    pending_mark: Option<gc::PendingMark>,
     scheduler_active: bool,
     allocation_transaction_active: bool,
     allocation_hard_limit: u128,
@@ -731,6 +733,8 @@ impl Default for HashLifeEngine {
             live_leaf: NodeId::ZERO,
             arena_epoch: 0,
             last_collection: gc::LastCollection::default(),
+            #[cfg(feature = "resumable-gc")]
+            pending_mark: None,
             scheduler_active: false,
             allocation_transaction_active: false,
             allocation_hard_limit: u128::MAX,

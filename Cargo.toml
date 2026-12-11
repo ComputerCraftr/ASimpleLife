@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [features]
+resumable-gc = []
 experimental-future = []
 future-work-audit = ["experimental-future"]
 future-memory-audit = ["experimental-future"]

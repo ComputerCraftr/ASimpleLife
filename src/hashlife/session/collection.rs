@@ -1,8 +1,18 @@
 use super::*;
 
 impl HashLifeSession {
+    /// Perform at most one bounded marking slice at a committed boundary.
+    /// Returns the live-node count when the current graph has been marked.
+    /// A later graph change restarts marking before its result can be reused.
+    #[cfg(feature = "resumable-gc")]
+    pub fn poll_gc_mark(&mut self) -> Option<usize> {
+        self.engine.poll_incremental_mark()
+    }
+
     /// Reclaim only at a committed boundary, before a transaction reserves new storage.
     pub(super) fn collect_before_allocation(&mut self) {
+        #[cfg(feature = "resumable-gc")]
+        let _ = self.poll_gc_mark();
         let epoch = self.engine.arena_epoch;
         self.current_root = self.engine.maybe_collect_active_run(
             self.current_root,
@@ -69,6 +79,45 @@ mod tests {
                 engine.join(cells[0], cells[1], cells[2], cells[3])
             });
             engine.join(children[0], children[1], children[2], children[3]);
+        }
+    }
+
+    #[cfg(feature = "resumable-gc")]
+    #[test]
+    fn public_mark_poll_restarts_after_replacement_and_preserves_evolution() {
+        let mut session = HashLifeSession::new();
+        session
+            .try_load_grid(&BitGrid::from_cells(&[(0, 0)]))
+            .or_invariant("initial state loads");
+        add_unreachable_patterns(&mut session.engine);
+        assert_eq!(session.poll_gc_mark(), None);
+        let replacement = BitGrid::from_cells(&[(3, 4), (4, 4), (3, 5), (4, 5)]);
+        session
+            .try_load_grid(&replacement)
+            .or_invariant("replacement loads");
+        let mut polls = 0;
+        let marked = loop {
+            polls += 1;
+            if let Some(live) = session.poll_gc_mark() {
+                break live;
+            }
+            assert!(polls < 1000);
+        };
+        assert!(polls > 1);
+        assert_eq!(session.engine.mark_live_nodes(), marked);
+        let reused_marks: Vec<_> = (0..session.engine.node_count())
+            .map(|index| session.engine.node_columns.is_marked(index))
+            .collect();
+        assert_eq!(session.engine.mark_live_nodes(), marked);
+        assert_eq!(
+            reused_marks,
+            (0..session.engine.node_count())
+                .map(|index| session.engine.node_columns.is_marked(index))
+                .collect::<Vec<_>>()
+        );
+        session.advance_root(1).or_invariant("advance succeeds");
+        for (x, y) in [(3, 4), (4, 4), (3, 5), (4, 5)] {
+            assert_eq!(session.sample_cell(x, y), Some(true));
         }
     }
 
