@@ -207,7 +207,7 @@ pub(in crate::hashlife) fn report(
                 h2_empty_guard_enabled: engine.future_state.h2_guard_enabled(),
                 packed_parent_enabled: state.exact_parent_join_h1,
                 packed_leaf_enabled: cfg!(feature = "packed-leaf"),
-                base_transition_lanes: engine.stats.simd.base_transition_kernel_lanes,
+                base_transition_lanes: engine.stats.simd.kernel.base_transition_kernel_lanes,
                 separator_enabled: state.exact_separator_join,
             },
             constraint_receipt: {
