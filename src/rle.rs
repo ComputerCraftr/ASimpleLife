@@ -1,5 +1,5 @@
 pub const MAX_RLE_BYTES: usize = 16 * 1024 * 1024;
-const MAX_PATTERN_CELLS: u64 = 8 * 1024 * 1024;
+pub(crate) const MAX_PATTERN_CELLS: u64 = 8 * 1024 * 1024;
 
 #[derive(Debug)]
 pub struct RlePattern {
@@ -16,10 +16,10 @@ pub fn parse_rle(text: &str) -> Result<RlePattern, String> {
     let (mut seen_pos, mut seen_gen) = (false, false);
     let mut comment_rule: Option<&str> = None;
     for line in text.lines().map(str::trim) {
-        if let Some(rule) = line.strip_prefix("#r ") {
-            if comment_rule.replace(rule.trim()).is_some() {
-                return Err("duplicate RLE comment rule".into());
-            }
+        if let Some(rule) = line.strip_prefix("#r ")
+            && comment_rule.replace(rule.trim()).is_some()
+        {
+            return Err("duplicate RLE comment rule".into());
         }
         if let Some(meta) = line.strip_prefix("#CXRLE") {
             if seen_metadata {

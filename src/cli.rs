@@ -329,7 +329,7 @@ pub fn print_help() {
     println!("  --steps <n>        number of generations to run");
     println!("  --tui              force the interactive TUI");
     println!("  --headless         force finite noninteractive rendering");
-    println!("  --load <file>      load a Life grid or HashLife snapshot");
+    println!("  --load <file>      load RLE, XRLE, a Life grid, or a HashLife snapshot");
     println!("  --export-rle <file>  export the prepared state as XRLE and exit");
     println!("  --bf <src|file>    compile Brainfuck into a Life universe");
     println!("  --max-generations <n>  classifier generation horizon");

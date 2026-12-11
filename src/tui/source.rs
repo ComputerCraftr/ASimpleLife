@@ -22,7 +22,7 @@ pub(super) fn encode_session_rle(session: &mut SimulationSession) -> Result<Stri
     let generation = session.hashlife_generation();
     let grid = session
         .sample_hashlife_state_grid(crate::hashlife::GridExtractionPolicy::FullGridIfUnder {
-            max_population: 8 * 1024 * 1024,
+            max_population: u128::from(crate::rle::MAX_PATTERN_CELLS),
             max_chunks: 1024 * 1024,
             max_bounds_span: i64::MAX,
         })
