@@ -520,3 +520,78 @@ fn legacy_snapshot_open_and_native_binary_save() -> TestResult {
     std::fs::remove_dir_all(dir)?;
     Ok(())
 }
+
+#[test]
+fn native_save_stop_during_stream_is_bounded_and_atomic() -> TestResult {
+    let Some(source) = std::env::var_os("ASL_NATIVE_STOP_FIXTURE") else {
+        return Ok(());
+    };
+    let source = std::path::PathBuf::from(source);
+    let dir = std::env::temp_dir().join(format!("asimplelife-pty-stop-{}", std::process::id()));
+    std::fs::create_dir_all(&dir)?;
+    let output = dir.join("state.hldb");
+    std::fs::write(&output, b"previous")?;
+    let mut process = TerminalProcess::start_with_size(true, 36, 180)?;
+    process.master.write_all(b" ")?;
+    process.wait_for_text(b"paused")?;
+    process.master.write_all(b"o")?;
+    process.wait_for_text(b"Open>")?;
+    process
+        .master
+        .write_all(source.to_str().ok_or("fixture path UTF-8")?.as_bytes())?;
+    process.master.write_all(b"\r")?;
+    process.wait_until("stress source loaded", |p| {
+        p.screen
+            .screen()
+            .contents()
+            .contains(source.to_string_lossy().as_ref())
+    })?;
+    process.master.write_all(b"\x13")?;
+    process.wait_for_text(b"Save>")?;
+    process.master.write_all(&[0x7f; 10])?;
+    process
+        .master
+        .write_all(output.to_str().ok_or("output path UTF-8")?.as_bytes())?;
+    process.master.write_all(b"\r")?;
+    let deadline = Instant::now() + TIMEOUT;
+    let observed = loop {
+        let active = std::fs::read_dir(&dir)?
+            .filter_map(Result::ok)
+            .any(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(".asimplelife-save-")
+            });
+        if active {
+            break true;
+        }
+        if Instant::now() >= deadline || process.child.try_wait()?.is_some() {
+            break false;
+        }
+        process.drain()?;
+        std::thread::yield_now();
+    };
+    assert!(observed, "could not observe an in-progress native save");
+    let started = Instant::now();
+    process.master.write_all(b"q")?;
+    process.finish(0)?;
+    let elapsed = started.elapsed();
+    let bytes = std::fs::read(&output)?;
+    let outcome = if bytes == b"previous" {
+        "cancelled-before-publication"
+    } else {
+        assert!(bytes.starts_with(a_simple_life::persistence::HASHLIFE_BINARY_MAGIC.as_bytes()));
+        let mut session = a_simple_life::hashlife::HashLifeSession::new();
+        session
+            .load_snapshot_reader(bytes.as_slice())
+            .map_err(|error| format!("saved snapshot invalid: {error:?}"))?;
+        "completed-before-stop"
+    };
+    println!(
+        "native-save-stop elapsed_ms={} outcome={outcome}",
+        elapsed.as_millis()
+    );
+    std::fs::remove_dir_all(dir)?;
+    Ok(())
+}
