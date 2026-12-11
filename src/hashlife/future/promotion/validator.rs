@@ -572,7 +572,9 @@ fn valid_workload(workload: &WorkloadV1) -> bool {
                 && (1..=8192).contains(repetitions)
         }
         // Compiled guard trials use the exact-join paired gate.
-        WorkloadV1::H2EmptyQuadrants { .. } => false,
+        WorkloadV1::H2EmptyQuadrants { .. }
+        | WorkloadV1::D4Orbit { .. }
+        | WorkloadV1::D4Session { .. } => false,
         WorkloadV1::TileFamily {
             base,
             variable_bits,

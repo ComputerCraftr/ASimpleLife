@@ -5,6 +5,7 @@ use crate::hashlife::future::promotion::{CorpusCaseV1, WorkloadV1};
 use sha2::{Digest, Sha256};
 use std::hash::{BuildHasher, Hasher};
 
+mod d4_joint;
 mod oracle;
 
 fn pristine_engine(engine: &HashLifeEngine) -> bool {
@@ -46,6 +47,8 @@ struct Request {
     case: CorpusCaseV1,
     warm_prefix: bool,
     controls: Option<Controls>,
+    #[serde(default)]
+    allocation_audit_scope: Option<String>,
 }
 
 #[derive(Clone, Copy, Default, Deserialize)]
@@ -80,6 +83,8 @@ impl Controls {
 #[serde(rename_all = "camelCase")]
 struct Envelope {
     schema_version: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    allocation_audit_scope: Option<String>,
     request_sha256: String,
     warm_prefix_complete: bool,
     process_id: u32,
@@ -133,6 +138,13 @@ fn measure_request(
         return Err("measurement request too large".into());
     }
     let parsed: Request = serde_json::from_str(request).map_err(|error| error.to_string())?;
+    if parsed
+        .allocation_audit_scope
+        .as_deref()
+        .is_some_and(|scope| scope != "d4-joint-v1")
+    {
+        return Err("unsupported allocation audit scope".into());
+    }
     if parsed.schema_version != 1 {
         return Err("unsupported measurement schema".into());
     }
@@ -148,6 +160,7 @@ fn measure_request(
     nonce.write_u32(std::process::id());
     let envelope = Envelope {
         schema_version: 1,
+        allocation_audit_scope: parsed.allocation_audit_scope.clone(),
         request_sha256: digest(request.as_bytes()),
         warm_prefix_complete: parsed.warm_prefix,
         process_id: std::process::id(),
@@ -166,7 +179,14 @@ fn measure_request(
         engine_accounted_inline_upper_bound_bytes: peaks
             .as_ref()
             .filter(|_| parsed.profile == ExecutionProfile::Interface8)
-            .map(|_| std::mem::size_of::<FutureState>()),
+            .map(|_| {
+                if parsed.allocation_audit_scope.as_deref() == Some("d4-joint-v1") {
+                    std::mem::size_of::<HashLifeEngine>()
+                        .max(2 * std::mem::size_of::<HashLifeSession>())
+                } else {
+                    std::mem::size_of::<FutureState>()
+                }
+            }),
         solver_logical_allocation_peak_lower_bound_bytes: peaks
             .as_ref()
             .map(|evidence| evidence.solver_lower_bound),
@@ -197,6 +217,9 @@ fn measure_case(
             measure_grid(request, grid, *generations, checkpoint)
         }
         WorkloadV1::SeededSoup { side, generations } => {
+            if request.allocation_audit_scope.as_deref() == Some("d4-joint-v1") {
+                return d4_joint::measure_session(request, "soup", *side, *generations, checkpoint);
+            }
             if !(1..=64).contains(side) {
                 return Err("soup side exceeds bounded validation domain".into());
             }
@@ -260,6 +283,26 @@ fn measure_case(
                 checkpoint,
             )
         }
+        WorkloadV1::D4Orbit {
+            bits,
+            shape_class,
+            level,
+            exponent,
+            repetitions,
+        } => d4_joint::measure_orbit(
+            request,
+            *bits,
+            shape_class,
+            *level,
+            *exponent,
+            *repetitions,
+            checkpoint,
+        ),
+        WorkloadV1::D4Session {
+            operation,
+            side,
+            generations,
+        } => d4_joint::measure_session(request, operation, *side, *generations, checkpoint),
         WorkloadV1::TileFamily {
             base,
             variable_bits,
