@@ -411,14 +411,39 @@ impl HashLifeEngine {
     }
 
     pub(super) fn prepare_mandatory_node_batch_growth(&mut self, additional: usize) -> bool {
+        self.prepare_mandatory_node_growth_inner(additional, false)
+    }
+
+    pub(super) fn prepare_mandatory_node_for_children(&mut self, children: [NodeId; 4]) -> bool {
+        #[cfg(feature = "resumable-gc")]
+        let reusable = self
+            .node_columns
+            .reusable_node_after(
+                children
+                    .iter()
+                    .map(|child| child.index())
+                    .max()
+                    .unwrap_or(0),
+            )
+            .is_some();
+        #[cfg(not(feature = "resumable-gc"))]
+        let reusable = {
+            let _ = children;
+            false
+        };
+        self.prepare_mandatory_node_growth_inner(1, reusable)
+    }
+
+    fn prepare_mandatory_node_growth_inner(&mut self, additional: usize, reusable: bool) -> bool {
         if self.allocation_failure.is_some() {
             return false;
         }
-        if self
-            .node_columns
-            .len()
-            .checked_add(additional)
-            .is_none_or(|required| required > self.id_capacity.node_count)
+        if !reusable
+            && self
+                .node_columns
+                .len()
+                .checked_add(additional)
+                .is_none_or(|required| required > self.id_capacity.node_count)
         {
             return self.reject_node_id_exhaustion();
         }
@@ -426,7 +451,10 @@ impl HashLifeEngine {
             Some(reservation) => reservation,
             None => return false,
         };
-        let arena_bytes = self.node_columns.growth_reservation_bytes_for(additional);
+        let arena_additional = if reusable { 0 } else { additional };
+        let arena_bytes = self
+            .node_columns
+            .growth_reservation_bytes_for(arena_additional);
         let intern_bytes = match self.intern.reservation_bytes(additional) {
             Ok(bytes) => bytes,
             Err(_) => return self.reject_allocation(u128::MAX),
@@ -490,7 +518,9 @@ impl HashLifeEngine {
 
         let arena_start = wide_allocated_bytes(self.allocated_bytes())
             .saturating_add(self.allocation_lifetime.scoped_transient_bytes);
-        let (arena_result, receipt) = self.node_columns.try_reserve_nodes_with_receipt(additional);
+        let (arena_result, receipt) = self
+            .node_columns
+            .try_reserve_nodes_with_receipt(arena_additional);
         self.allocation_lifetime.replacement_bound_peak_bytes = self
             .allocation_lifetime
             .replacement_bound_peak_bytes

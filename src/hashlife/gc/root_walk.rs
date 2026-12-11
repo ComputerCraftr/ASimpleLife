@@ -1,0 +1,158 @@
+use super::*;
+
+#[derive(Clone, Copy, Debug)]
+struct Frame {
+    node: NodeId,
+    next_child: u8,
+}
+
+#[derive(Debug)]
+pub(super) struct RootWalk {
+    stack: [Frame; 256],
+    depth: usize,
+    pub(super) fallback: bool,
+}
+
+impl Default for RootWalk {
+    fn default() -> Self {
+        Self {
+            stack: [Frame {
+                node: NodeId::ZERO,
+                next_child: 0,
+            }; 256],
+            depth: 0,
+            fallback: false,
+        }
+    }
+}
+
+impl HashLifeEngine {
+    pub(super) fn publish_reusable_slots(&mut self) {
+        let slices = clear_reclamation_table(&mut self.active_jump_results);
+        self.stats.gc.record_cache_slices(slices);
+        self.clear_future_tickets();
+        let mut cursor = 0;
+        loop {
+            let started = std::time::Instant::now();
+            let mut budget = GC_SLICE_UNITS;
+            let done = self
+                .node_columns
+                .publish_free_slots_slice(&mut cursor, &mut budget);
+            self.record_gc_engine_slice(GC_SLICE_UNITS, budget);
+            self.stats.gc.record_slice_elapsed(started);
+            if done {
+                break;
+            }
+        }
+    }
+
+    fn root_walk_add(&mut self, cursor: &mut MarkCursor, node: NodeId) {
+        cursor.work.logical_compare += 3;
+        cursor.work.word_load_64 += 1;
+        if node == NodeId::MAX
+            || node.index() >= self.node_count()
+            || self.node_columns.is_marked(node.index())
+        {
+            return;
+        }
+        self.node_columns.mark(node);
+        cursor.live += 1;
+        cursor.work.logical_compare += 1;
+        cursor.work.logical_boolean += 1;
+        cursor.work.word_load_64 += 1;
+        cursor.work.word_store_64 += 1;
+        self.stats.gc.gc_mark_batches += 1;
+        if self.node_columns.level(node) == 0 {
+            return;
+        }
+        if cursor.walk.depth == cursor.walk.stack.len() {
+            cursor.walk.fallback = true;
+            cursor.live = 0;
+            return;
+        }
+        cursor.walk.stack[cursor.walk.depth] = Frame {
+            node,
+            next_child: 0,
+        };
+        cursor.walk.depth += 1;
+    }
+
+    pub(super) fn root_walk_slice(&mut self, cursor: &mut MarkCursor, mut budget: usize) -> bool {
+        let limit = budget;
+        if !self
+            .node_columns
+            .clear_marks_slice(&mut cursor.clear_word, &mut budget)
+        {
+            self.record_gc_engine_slice(limit, budget);
+            return false;
+        }
+        let empty_count = self.empty_by_level.len();
+        let retained_end = empty_count + self.retained_roots.len();
+        let root_count = retained_end + 2;
+        while budget >= 5 && !cursor.walk.fallback {
+            budget -= 5;
+            cursor.work.logical_compare += 2;
+            if cursor.walk.depth != 0 {
+                let index = cursor.walk.depth - 1;
+                let frame = cursor.walk.stack[index];
+                if frame.next_child == 4 {
+                    cursor.walk.depth -= 1;
+                    continue;
+                }
+                cursor.walk.stack[index].next_child += 1;
+                let child = self.node_columns.quadrants(frame.node)[usize::from(frame.next_child)];
+                cursor.work.word_load_64 += 4;
+                debug_assert!(child.precedes(frame.node));
+                self.root_walk_add(cursor, child);
+            } else if cursor.root < root_count {
+                let root = if cursor.root < empty_count {
+                    self.empty_by_level[cursor.root]
+                } else if cursor.root < retained_end {
+                    self.retained_roots[cursor.root - empty_count]
+                } else if cursor.root == retained_end {
+                    self.dead_leaf
+                } else {
+                    self.live_leaf
+                };
+                cursor.root += 1;
+                self.root_walk_add(cursor, root);
+            } else {
+                break;
+            }
+        }
+        self.record_gc_engine_slice(limit, budget);
+        !cursor.walk.fallback && cursor.root == root_count && cursor.walk.depth == 0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn full_stack_falls_back_to_dense_marking() {
+        let mut engine = HashLifeEngine::default();
+        let root = engine.join(
+            engine.live_leaf,
+            engine.dead_leaf,
+            engine.live_leaf,
+            engine.live_leaf,
+        );
+        engine.record_retained_root(root);
+        let mut cursor = engine.new_mark_cursor();
+        let mut budget = usize::MAX;
+        assert!(
+            engine
+                .node_columns
+                .clear_marks_slice(&mut cursor.clear_word, &mut budget)
+        );
+        cursor.root = engine.empty_by_level.len() + engine.retained_roots.len() + 2;
+        cursor.walk.depth = cursor.walk.stack.len();
+        engine.root_walk_add(&mut cursor, root);
+        assert!(cursor.walk.fallback);
+        while !engine.mark_live_nodes_slice(&mut cursor, 5) {}
+        assert!(engine.node_columns.is_marked(root.index()));
+        let expected = engine.mark_live_nodes();
+        assert_eq!(cursor.live, expected);
+    }
+}

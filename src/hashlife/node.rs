@@ -585,7 +585,7 @@ impl HashLifeEngine {
             self.node_columns.population_stat(se),
         ]);
 
-        if !self.prepare_mandatory_node_growth() {
+        if !self.prepare_mandatory_node_for_children([nw, ne, sw, se]) {
             return self.dead_leaf;
         }
 
@@ -610,7 +610,7 @@ impl HashLifeEngine {
         let population = super::PopulationStat::sum(
             children.map(|child| self.node_columns.population_stat(child)),
         );
-        if !self.prepare_mandatory_node_growth() {
+        if !self.prepare_mandatory_node_for_children(children) {
             return self.dead_leaf;
         }
         let structural = self.canonical_parent_key(

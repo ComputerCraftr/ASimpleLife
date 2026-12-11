@@ -1,8 +1,25 @@
 use super::*;
+use crate::cache_policy::hashlife_gc_reason;
 
 impl HashLifeEngine {
+    pub(super) fn gc_reason(
+        &self,
+        previous_root: Option<NodeId>,
+        current_root: Option<NodeId>,
+    ) -> &'static str {
+        let root_changed = previous_root != current_root;
+        #[cfg(feature = "resumable-gc")]
+        let root_changed = root_changed
+            || self.last_collection.run_slot_revision != self.node_columns.slot_revision();
+        hashlife_gc_reason(root_changed, self.node_count(), self.last_collection.nodes)
+    }
+
     pub(super) fn begin_persistent_run(&mut self) -> Option<NodeId> {
         self.stats = HashLifeStats::default();
+        #[cfg(feature = "resumable-gc")]
+        {
+            self.last_collection.run_slot_revision = self.node_columns.slot_revision();
+        }
         self.retained_roots.last().copied()
     }
 
@@ -42,6 +59,10 @@ impl HashLifeEngine {
                 self.stats.gc.gc_elapsed_ns += started.elapsed().as_nanos();
             }
             return current_root;
+        }
+        #[cfg(feature = "resumable-gc")]
+        if changed {
+            let _ = self.poll_incremental_mark();
         }
         let urgent = near_hard_limit && (changed || allocated > hard_memory_bytes);
         let active_gc_needed = urgent

@@ -825,6 +825,23 @@ impl HashLifeEngine {
         children: [NodeId; 4],
         identity_ref: CanonicalNodeRef,
     ) -> NodeId {
+        #[cfg(feature = "resumable-gc")]
+        if level != 0 {
+            let minimum = children
+                .iter()
+                .map(|child| child.index())
+                .max()
+                .unwrap_or(0);
+            if let Some(reused) = self.node_columns.reuse_node_after(
+                minimum,
+                level,
+                population,
+                children,
+                identity_ref,
+            ) {
+                return reused;
+            }
+        }
         let node_id = NodeId::try_from(self.node_count())
             .or_invariant("HashLife node arena exceeded u32 capacity");
         self.node_columns
