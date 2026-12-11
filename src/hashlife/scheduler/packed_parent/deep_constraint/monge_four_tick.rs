@@ -22,6 +22,7 @@ pub(in crate::hashlife) struct CostResult {
     pub(in crate::hashlife) life_factors: usize,
     pub(in crate::hashlife) work_bound: usize,
     pub(in crate::hashlife) carry_minors: Option<[i16; 2]>,
+    pub(in crate::hashlife) certified: bool,
 }
 
 fn valid_order(order: [u8; 4]) -> bool {
@@ -59,7 +60,8 @@ pub(in crate::hashlife) fn solve<F: FnMut(u8, u8) -> bool>(
         let ports = [u64::MAX, 0, 0b1100, 0b1010, 0, u64::MAX];
         let observation = faq_four_tick::observe(demand.chart, budget, ports, None, read)?;
         let values = observation.values.map(|row| row.map(|mask| mask & 0xf));
-        let mut result = summarize_carry(demand, values, true)?;
+        let mut result = summarize_carry(demand, values, true)
+            .or_else(|| summarize_carry(demand, values, false))?;
         result.source_reads = observation.source_reads;
         result.life_factors = observation.factors;
         result.work_bound = observation.work_bound;
@@ -85,7 +87,8 @@ pub(in crate::hashlife) fn solve<F: FnMut(u8, u8) -> bool>(
     let values = observation
         .values
         .map(|row| row.map(|mask| mask & u64::from(u32::MAX)));
-    let mut result = summarize(demand, values, true)?;
+    let mut result =
+        summarize(demand, values, true).or_else(|| summarize(demand, values, false))?;
     result.source_reads = observation.source_reads;
     result.life_factors = observation.factors;
     result.work_bound = observation.work_bound;
@@ -138,6 +141,7 @@ fn summarize_carry(
         life_factors: 0,
         work_bound: 0,
         carry_minors: Some(minors),
+        certified: require_monge,
     })
 }
 
@@ -208,6 +212,7 @@ fn summarize(
         life_factors: 0,
         work_bound: 0,
         carry_minors: None,
+        certified: require_monge,
     })
 }
 
@@ -276,7 +281,7 @@ mod tests {
         assert!(
             solve(natural, 10_000, |x, y| source[usize::from(y)]
                 [usize::from(x)])
-            .is_none()
+            .is_some_and(|result| !result.certified)
         );
         let wrong = CostDemand {
             rows: [0, 0, 2, 3],

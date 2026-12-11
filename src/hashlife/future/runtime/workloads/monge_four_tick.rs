@@ -144,10 +144,13 @@ pub(super) fn measure(
     session.future_profile(request.profile);
     let requested = request
         .controls
-        .and_then(|c| c.constraint_separator)
+        .and_then(|c| c.monge_marked)
         .unwrap_or(false);
     if let Some(controls) = request.controls {
-        session.set_constraint_separator(requested);
+        if let Some(enabled) = controls.constraint_separator {
+            session.set_constraint_separator(enabled);
+        }
+        session.set_monge_marked(requested);
         session.future_cutover_controls(
             controls.warm_hit,
             controls.packed_parent,
@@ -180,10 +183,10 @@ pub(super) fn measure(
         let admitted = requested
             .then(|| session.try_monge_four_tick(origin, demand, budget))
             .flatten();
-        optimized |= admitted.is_some();
         let value = match admitted {
             Some(value) => {
-                successful += 1;
+                optimized |= value.certified;
+                successful += u32::from(value.certified);
                 reads += value.source_reads;
                 factors += value.life_factors;
                 probes += value.probes;
@@ -230,6 +233,7 @@ pub(super) fn measure(
     measurement.exact_digest = digest(&bytes);
     measurement.work.as_object_mut().ok_or("receipt object")?.insert("mongeFourTick".into(),
         serde_json::json!({"cost":result.min_cost,"witnesses":result.witnesses,"optimized":optimized,
+          "factorFallback":requested && !optimized && chart.is_none(),
           "carryMinors":result.carry_minors,"rowMinima":result.row_minima,
           "successfulCertificateSquareChecks":if demand.carry_sector { successful } else {9 * successful},
           "successfulCertificateCostEvaluations":if demand.carry_sector {8 * successful} else {72 * successful},
@@ -272,7 +276,7 @@ mod tests {
                     "kind":"monge-four-tick","words":words,"frame":frame,"seam":[0,1,2,3,4,5],
                     "marks":marks,"weights":[3,5],"rows":[1,0,2,3],"columns":[1,3,2,0],"work_budget":10000}},
                   "controls":{"warmHit":false,"packedParent":false,"separator":false,"separatorCandidate":false,
-                    "directCanonical":false,"exhaustiveOrientations":false,"h2EmptyGuard":false,"constraintSeparator":true}});
+                    "directCanonical":false,"exhaustiveOrientations":false,"h2EmptyGuard":false,"mongeMarked":true}});
                 POISON_FUTURE_ACQUISITION.with(|p| p.set(true));
                 POISON_DEPENDENCY_EXPANSION.with(|p| p.set(true));
                 POISON_FAQ_PACKED.with(|p| p.set(true));
@@ -300,12 +304,12 @@ mod tests {
                 } else {
                     reference = Some(digest.clone());
                 }
-                request["controls"]["constraintSeparator"] = false.into();
+                request["controls"]["mongeMarked"] = false.into();
                 let baseline: serde_json::Value =
                     serde_json::from_str(&measure_request_json(&request.to_string())?)
                         .map_err(|e| e.to_string())?;
                 assert_eq!(digest, baseline["measurement"]["exactDigest"]);
-                request["controls"]["constraintSeparator"] = true.into();
+                request["controls"]["mongeMarked"] = true.into();
                 request["case"]["workload"]["rows"] = serde_json::json!([0, 1, 2, 3]);
                 request["case"]["workload"]["columns"] = serde_json::json!([0, 1, 2, 3]);
                 let fallback: serde_json::Value =
@@ -314,6 +318,10 @@ mod tests {
                 assert_eq!(
                     fallback["measurement"]["work"]["mongeFourTick"]["optimized"],
                     false
+                );
+                assert_eq!(
+                    fallback["measurement"]["work"]["mongeFourTick"]["factorFallback"],
+                    true
                 );
                 assert_eq!(digest, fallback["measurement"]["exactDigest"]);
                 request["case"]["workload"]["seam"] = serde_json::json!([1, 0, 2, 3, 4, 5]);
@@ -351,7 +359,7 @@ mod tests {
                     "marks":marks,"weights":[2,5],"rows":[0,1,2,3],"columns":[0,1,2,3],
                     "work_budget":10000,"carry_sector":true}},
                   "controls":{"warmHit":false,"packedParent":false,"separator":false,"separatorCandidate":false,
-                    "directCanonical":false,"exhaustiveOrientations":false,"h2EmptyGuard":false,"constraintSeparator":true}});
+                    "directCanonical":false,"exhaustiveOrientations":false,"h2EmptyGuard":false,"mongeMarked":true}});
                 POISON_FUTURE_ACQUISITION.with(|p| p.set(true));
                 POISON_DEPENDENCY_EXPANSION.with(|p| p.set(true));
                 POISON_FAQ_PACKED.with(|p| p.set(true));
@@ -394,7 +402,8 @@ mod tests {
                     assert_eq!(receipt["fixedSourceReads"], 93);
                     assert_eq!(receipt["literalChartReads"], 0);
                 } else {
-                    assert_eq!(receipt["literalChartReads"], 256);
+                    assert_eq!(receipt["literalChartReads"], 0);
+                    assert_eq!(receipt["factorFallback"], true);
                 }
             }
         }

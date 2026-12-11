@@ -10,6 +10,7 @@ pub(in crate::hashlife) struct Minimum {
     pub(in crate::hashlife) witnesses: u16,
     pub(in crate::hashlife) row_minima: [u8; 4],
     pub(in crate::hashlife) probes: usize,
+    pub(in crate::hashlife) certified: bool,
 }
 
 fn add(planes: &mut [u16; 4], input: u16) {
@@ -104,12 +105,24 @@ pub(in crate::hashlife) fn solve<F: FnMut(u8, u8) -> bool>(
     }
     let factors = source_factors(faq_ai::source_binding(demand, read)?);
     let evaluate = |row, col| cost(factors, demand.weights, row, col);
-    if !certify(&evaluate) {
-        return None;
-    }
+    let certified = certify(&evaluate);
     let mut rows = [0_u8; 4];
     let mut probes = 0;
-    row_minima(&evaluate, 0..4, 0..=3, &mut rows, &mut probes);
+    if certified {
+        row_minima(&evaluate, 0..4, 0..=3, &mut rows, &mut probes);
+    } else {
+        for (row, winner) in rows.iter_mut().enumerate() {
+            let mut best = u16::MAX;
+            for column in 0..4 {
+                let value = evaluate(row, column);
+                probes += 1;
+                if value < best {
+                    best = value;
+                    *winner = u8::try_from(column).ok()?;
+                }
+            }
+        }
+    }
     let minimum = rows
         .into_iter()
         .enumerate()
@@ -140,6 +153,7 @@ pub(in crate::hashlife) fn solve<F: FnMut(u8, u8) -> bool>(
         witnesses,
         row_minima: rows,
         probes,
+        certified,
     })
 }
 

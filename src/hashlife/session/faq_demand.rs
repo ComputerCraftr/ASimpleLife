@@ -20,7 +20,7 @@ impl HashLifeSession {
         crate::hashlife::scheduler::packed_parent::deep_constraint::monge_four_tick::CostResult,
     > {
         let options = &self.engine.future_state.experimental.constraint_separator;
-        if !options.enabled
+        if !options.monge_marked
             || budget > options.read_limit
             || self.engine.poll_advance_cancellation()
         {
@@ -69,7 +69,7 @@ impl HashLifeSession {
         demand: crate::hashlife::scheduler::packed_parent::deep_constraint::faq_ai::Demand,
     ) -> Option<crate::hashlife::scheduler::packed_parent::deep_constraint::monge::Minimum> {
         let options = &self.engine.future_state.experimental.constraint_separator;
-        if !options.enabled || self.engine.poll_advance_cancellation() {
+        if !options.monge_marked || self.engine.poll_advance_cancellation() {
             return None;
         }
         origin.0.checked_add(15)?;
@@ -205,12 +205,58 @@ impl HashLifeSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::RequiredExt;
     use crate::bitgrid::BitGrid;
     use crate::hashlife::future::POISON_FUTURE_ACQUISITION;
     use crate::hashlife::scheduler::POISON_DEPENDENCY_EXPANSION;
     use crate::hashlife::scheduler::packed_parent::deep_constraint::POISON_DEEP_OPEN;
     use crate::hashlife::scheduler::packed_parent::faq_four_tick::POISON_FAQ_PACKED;
     use crate::hashlife::scheduler::packed_parent::tile_node;
+
+    #[test]
+    fn monge_demand_refuses_cancellation_and_source_budget_then_retries() {
+        let mut session = HashLifeSession::default();
+        session
+            .try_load_grid(&BitGrid::from_cells(&[(7, 7), (8, 7)]))
+            .or_invariant("fixture loads");
+        session
+            .engine
+            .future_state
+            .experimental
+            .constraint_separator
+            .monge_marked = true;
+        let demand = crate::hashlife::scheduler::packed_parent::deep_constraint::faq_ai::Demand {
+            frame: 0,
+            seam: [0, 1, 2, 3, 4, 5],
+            marks: [(7, 7), (8, 7)],
+            weights: [3, 5],
+            live_range: [0, 6],
+        };
+        session
+            .engine
+            .future_state
+            .experimental
+            .constraint_separator
+            .read_limit = 0;
+        assert!(session.try_monge_marked_seam((0, 0), demand).is_none());
+        session
+            .engine
+            .future_state
+            .experimental
+            .constraint_separator
+            .read_limit = usize::MAX;
+        let cancelled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        session.engine.advance_cancellation = Some([cancelled.clone(), cancelled]);
+        assert!(session.try_monge_marked_seam((0, 0), demand).is_none());
+        session.engine.advance_cancellation = None;
+        let _ = session.engine.take_allocation_failure();
+        assert!(
+            session
+                .try_monge_marked_seam((0, 0), demand)
+                .is_some_and(|r| r.certified)
+        );
+        assert_eq!(session.generation(), 0);
+    }
 
     #[test]
     fn faq_four_tick_session_matches_literal_ordered_witnesses_without_opening_children()

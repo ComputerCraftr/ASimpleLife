@@ -53,6 +53,15 @@ impl HashLifeSession {
     }
 
     #[cfg(any(test, feature = "experimental-future"))]
+    pub(crate) fn set_monge_marked(&mut self, enabled: bool) {
+        self.engine
+            .future_state
+            .experimental
+            .constraint_separator
+            .monge_marked = enabled;
+    }
+
+    #[cfg(any(test, feature = "experimental-future"))]
     pub(crate) fn set_through_sector(&mut self, enabled: bool) {
         self.engine
             .future_state

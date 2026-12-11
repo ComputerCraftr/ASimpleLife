@@ -129,10 +129,13 @@ pub(super) fn measure(
     session.future_profile(request.profile);
     let requested = request
         .controls
-        .and_then(|c| c.constraint_separator)
+        .and_then(|c| c.monge_marked)
         .unwrap_or(false);
     if let Some(controls) = request.controls {
-        session.set_constraint_separator(requested);
+        if let Some(enabled) = controls.constraint_separator {
+            session.set_constraint_separator(enabled);
+        }
+        session.set_monge_marked(requested);
         session.future_cutover_controls(
             controls.warm_hit,
             controls.packed_parent,
@@ -167,9 +170,9 @@ pub(super) fn measure(
         let admitted = requested
             .then(|| session.try_monge_marked_seam(origin, demand))
             .flatten();
-        optimized |= admitted.is_some();
         let current = match admitted {
             Some(minimum) => {
+                optimized |= minimum.certified;
                 probes += minimum.probes;
                 row_minima = Some(minimum.row_minima);
                 (minimum.cost, minimum.witnesses)
@@ -208,6 +211,7 @@ pub(super) fn measure(
         .insert(
             "mongeMarkedSeam".into(),
         serde_json::json!({"cost":result.0,"witnesses":result.1,"optimized":optimized,"rowMinima":row_minima,
+                           "factorFallback":requested && !optimized && chart.is_none(),
                            "successfulCertificateSquareChecks":if optimized {9 * repetitions.max(1)} else {0},
                            "successfulCertificateCostEvaluations":if optimized {36 * repetitions.max(1)} else {0},
                            "fixedSourceReads":reads,"minimizationProbes":probes,
@@ -255,7 +259,7 @@ mod tests {
                 });
                 assert_eq!(reads, 6);
                 if let Some(result) = result {
-                    admitted += 1;
+                    admitted += usize::from(result.certified);
                     assert_eq!(
                         Some((result.cost, result.witnesses)),
                         literal(words, demand)
@@ -273,7 +277,7 @@ mod tests {
                 "kind":"monge-marked-seam","words":[0,0,0,0],"frame":0,"seam":[0,1,2,3,4,5],
                 "marks":[[7,7],[8,7]],"weights":[3,5]}},
             "controls":{"warmHit":false,"packedParent":false,"separator":false,"separatorCandidate":false,
-                "directCanonical":false,"exhaustiveOrientations":false,"h2EmptyGuard":false,"constraintSeparator":true}});
+                "directCanonical":false,"exhaustiveOrientations":false,"h2EmptyGuard":false,"mongeMarked":true}});
         for frame in 0..8 {
             let mut words = [0_u64; 4];
             let marks =
@@ -285,7 +289,7 @@ mod tests {
             request["case"]["workload"]["words"] = serde_json::json!(words);
             request["case"]["workload"]["frame"] = frame.into();
             request["case"]["workload"]["marks"] = serde_json::json!(marks);
-            request["controls"]["constraintSeparator"] = true.into();
+            request["controls"]["mongeMarked"] = true.into();
             POISON_FAQ_PACKED.with(|v| v.set(true));
             POISON_DEEP_OPEN.with(|v| v.set(true));
             let result = measure_request_json(&request.to_string());
@@ -300,7 +304,7 @@ mod tests {
             assert_eq!(receipt["fixedSourceReads"], 6);
             assert_eq!(receipt["literalChartReads"], 0);
             assert!(receipt["minimizationProbes"].as_u64().unwrap_or(16) < 16);
-            request["controls"]["constraintSeparator"] = false.into();
+            request["controls"]["mongeMarked"] = false.into();
             let baseline: serde_json::Value =
                 serde_json::from_str(&measure_request_json(&request.to_string())?)
                     .map_err(|e| e.to_string())?;
@@ -310,7 +314,7 @@ mod tests {
             );
         }
 
-        request["controls"]["constraintSeparator"] = true.into();
+        request["controls"]["mongeMarked"] = true.into();
         request["case"]["workload"]["words"] = serde_json::json!([0, 0, 0, 0]);
         request["case"]["workload"]["frame"] = 0.into();
         request["case"]["workload"]["marks"] = serde_json::json!([[7, 7], [8, 7]]);
@@ -320,6 +324,10 @@ mod tests {
         assert_eq!(
             fallback["measurement"]["work"]["mongeMarkedSeam"]["optimized"],
             false
+        );
+        assert_eq!(
+            fallback["measurement"]["work"]["mongeMarkedSeam"]["factorFallback"],
+            true
         );
         request["case"]["workload"]["seam"] = serde_json::json!([1, 0, 2, 3, 4, 5]);
         assert!(measure_request_json(&request.to_string()).is_err());

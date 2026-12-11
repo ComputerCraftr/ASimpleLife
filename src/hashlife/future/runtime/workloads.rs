@@ -72,6 +72,8 @@ struct Controls {
     #[serde(default)]
     faq_marked: Option<bool>,
     #[serde(default)]
+    monge_marked: Option<bool>,
+    #[serde(default)]
     through_sector: Option<bool>,
 }
 
@@ -83,6 +85,9 @@ impl Controls {
         }
         if let Some(enabled) = self.faq_marked {
             state.constraint_separator.faq_marked = enabled;
+        }
+        if let Some(enabled) = self.monge_marked {
+            state.constraint_separator.monge_marked = enabled;
         }
         if let Some(enabled) = self.through_sector {
             state.constraint_separator.through_sector = enabled;
