@@ -2,6 +2,16 @@ use super::*;
 use crate::tui::protocol::ProtocolError;
 use std::sync::Mutex;
 
+pub(super) fn panic_message(panic: Box<dyn std::any::Any + Send + 'static>) -> String {
+    if let Some(message) = panic.downcast_ref::<&str>() {
+        (*message).to_string()
+    } else if let Some(message) = panic.downcast_ref::<String>() {
+        message.clone()
+    } else {
+        "unknown panic payload".to_string()
+    }
+}
+
 pub(super) struct Envelope {
     pub id: u64,
     pub command: ControlCommand,

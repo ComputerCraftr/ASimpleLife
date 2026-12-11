@@ -14,8 +14,14 @@ use crate::recurrence::{
 use std::fmt;
 use std::io::{Cursor, Read, Write};
 
+#[cfg(feature = "resumable-gc")]
+mod gc_worker;
 #[cfg(test)]
 mod recurrence_tests;
+#[cfg(feature = "resumable-gc")]
+use gc_worker::HashLifeSlot;
+#[cfg(not(feature = "resumable-gc"))]
+type HashLifeSlot = HashLifeSession;
 
 const HYBRID_PREFIX_LIMIT: u64 = 64;
 const EXACT_REPEAT_SKIP_GENERATION_LIMIT: u64 = 4_096;
@@ -75,7 +81,7 @@ pub struct AdvanceStats {
 
 #[derive(Debug, Default)]
 pub struct SimulationSession {
-    hashlife_session: HashLifeSession,
+    hashlife_session: HashLifeSlot,
     preferred_backend: Option<SimulationBackend>,
     authority: SimulationAuthority,
     state_revision: u64,
@@ -152,6 +158,9 @@ impl SimulationSession {
 
     pub fn with_hashlife_limits(limits: HashLifeLimits) -> Self {
         Self {
+            #[cfg(feature = "resumable-gc")]
+            hashlife_session: HashLifeSlot::new(HashLifeSession::with_limits(limits)),
+            #[cfg(not(feature = "resumable-gc"))]
             hashlife_session: HashLifeSession::with_limits(limits),
             ..Self::default()
         }
@@ -159,6 +168,11 @@ impl SimulationSession {
 
     pub fn set_hashlife_limits(&mut self, limits: HashLifeLimits) {
         self.hashlife_session.set_limits(limits);
+    }
+
+    #[cfg(feature = "resumable-gc")]
+    pub fn hashlife_execution_stats(&self) -> crate::hashlife::HashLifeExecutionStats {
+        self.hashlife_session.execution_stats()
     }
 
     pub fn configure_hashlife_allocation_failure(

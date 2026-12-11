@@ -19,10 +19,15 @@ enum Phase {
     Done,
 }
 
+enum Owner {
+    Session(HashLifeSession),
+    Reclaim(HashLifeOwnedTailReclamation),
+    Vacant,
+}
+
 /// Owns the session while optional bounded reclamation yields between polls.
 pub struct HashLifeOwnedAdvance {
-    session: Option<HashLifeSession>,
-    reclaim: Option<HashLifeOwnedTailReclamation>,
+    owner: Owner,
     generations: u64,
     phase: Phase,
     result: Option<Result<SessionAdvanceStats, HashLifeAdvanceError>>,
@@ -51,8 +56,7 @@ pub(super) fn begin(
         && !urgent;
     let starting_generation = session.current_generation;
     HashLifeOwnedAdvance {
-        session: Some(session),
-        reclaim: None,
+        owner: Owner::Session(session),
         generations,
         phase: if mark { Phase::Mark } else { Phase::Advance },
         result: None,
@@ -63,6 +67,10 @@ pub(super) fn begin(
 }
 
 impl HashLifeOwnedAdvance {
+    pub(crate) fn is_reclaiming(&self) -> bool {
+        self.phase == Phase::Reclaim
+    }
+
     /// Poll at most one GC slice. Once GC preparation is finished, the Life
     /// advance is synchronous and may take longer than a GC slice.
     pub fn poll(&mut self) -> HashLifeAdvancePoll {
@@ -72,9 +80,13 @@ impl HashLifeOwnedAdvance {
                 .as_ref()
                 .is_some_and(|tokens| tokens.iter().any(|token| token.load(Ordering::Relaxed)))
         {
-            if let Some(reclaim) = self.reclaim.take() {
+            if matches!(self.owner, Owner::Reclaim(_)) {
+                let Owner::Reclaim(reclaim) = std::mem::replace(&mut self.owner, Owner::Vacant)
+                else {
+                    crate::invariant_failure!("owned reclamation exists");
+                };
                 self.released_bytes = reclaim.released_bytes();
-                self.session = Some(reclaim.into_session());
+                self.owner = Owner::Session(reclaim.into_session());
             }
             let result = Err(HashLifeAdvanceError::Cancelled {
                 starting_generation: self.starting_generation,
@@ -88,37 +100,47 @@ impl HashLifeOwnedAdvance {
         }
         match self.phase {
             Phase::Mark => {
-                let session = self.session.as_mut().or_invariant("owned session exists");
+                let Owner::Session(session) = &mut self.owner else {
+                    crate::invariant_failure!("owned session exists");
+                };
                 let Some(dead) = session.poll_gc_dead_tail_segments() else {
                     return HashLifeAdvancePoll::Pending;
                 };
                 if dead == 0 {
                     self.phase = Phase::Advance;
                 } else {
-                    let session = self.session.take().or_invariant("owned session exists");
-                    self.reclaim = Some(session.into_gc_dead_tail_reclamation());
+                    let Owner::Session(session) = std::mem::replace(&mut self.owner, Owner::Vacant)
+                    else {
+                        crate::invariant_failure!("owned session exists");
+                    };
+                    self.owner = Owner::Reclaim(session.into_gc_dead_tail_reclamation());
                     self.phase = Phase::Reclaim;
                 }
                 HashLifeAdvancePoll::Pending
             }
             Phase::Reclaim => {
-                let reclaim = self
-                    .reclaim
-                    .as_mut()
-                    .or_invariant("owned reclamation exists");
+                let Owner::Reclaim(reclaim) = &mut self.owner else {
+                    crate::invariant_failure!("owned reclamation exists");
+                };
                 match reclaim.poll() {
                     HashLifeTailPoll::Pending => HashLifeAdvancePoll::Pending,
                     HashLifeTailPoll::Complete | HashLifeTailPoll::Unavailable => {
-                        let reclaim = self.reclaim.take().or_invariant("owned reclamation exists");
+                        let Owner::Reclaim(reclaim) =
+                            std::mem::replace(&mut self.owner, Owner::Vacant)
+                        else {
+                            crate::invariant_failure!("owned reclamation exists");
+                        };
                         self.released_bytes = reclaim.released_bytes();
-                        self.session = Some(reclaim.into_session());
+                        self.owner = Owner::Session(reclaim.into_session());
                         self.phase = Phase::Advance;
                         HashLifeAdvancePoll::Pending
                     }
                 }
             }
             Phase::Advance => {
-                let session = self.session.as_mut().or_invariant("owned session exists");
+                let Owner::Session(session) = &mut self.owner else {
+                    crate::invariant_failure!("owned session exists");
+                };
                 let result = match &self.cancellation {
                     Some([pause, stop]) => {
                         session.advance_root_interruptible(self.generations, pause, stop)
@@ -141,10 +163,10 @@ impl HashLifeOwnedAdvance {
 
     /// Return the last committed session, cancelling any unfinished advance.
     pub fn into_session(self) -> HashLifeSession {
-        if let Some(reclaim) = self.reclaim {
-            reclaim.into_session()
-        } else {
-            self.session.or_invariant("owned session exists")
+        match self.owner {
+            Owner::Session(session) => session,
+            Owner::Reclaim(reclaim) => reclaim.into_session(),
+            Owner::Vacant => crate::invariant_failure!("owned session exists"),
         }
     }
 }
