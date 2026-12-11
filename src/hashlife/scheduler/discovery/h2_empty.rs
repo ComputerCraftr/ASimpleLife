@@ -76,7 +76,7 @@ mod tests {
     use std::sync::{Arc, atomic::AtomicBool};
 
     // Three free sites yield a nonempty result at one tick.
-    const INPUT: u64 = (1 << 18) | (1 << 21) | (1 << 27);
+    const INPUT: u64 = (1 << 18) | (1 << 27) | (1 << 36);
 
     fn enabled_engine() -> HashLifeEngine {
         let mut engine = HashLifeEngine::default();
@@ -157,7 +157,9 @@ mod tests {
             Some(EngineAllocationFailure::Allocation { .. })
         ));
 
+        engine.begin_allocation_transaction(u128::MAX);
         assert!(engine.complete_h2_empty_wave(&batch, &mut present, &task_index));
+        assert_eq!(engine.take_allocation_failure(), None);
         assert_eq!(present, [true]);
         assert_eq!(engine.result_caches.jump.len(), 0);
         assert_eq!(engine.active_jump_results.len(), 1);

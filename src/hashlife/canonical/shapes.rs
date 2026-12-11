@@ -148,15 +148,22 @@ impl HashLifeEngine {
             (dead_shape, live_shape),
             (CanonicalShapeId::DEAD, CanonicalShapeId::LIVE)
         );
+        // Charge the additional fixed guard work only when acquisition is enabled.
+        // The allowance covers eight mask checks or four child fact reads.
+        let node_work = if self.future_state.h2_guard_enabled() {
+            96
+        } else {
+            32
+        };
         for index in 0..self.node_columns.len() {
-            if budget < 48 {
+            if budget < node_work {
                 self.record_gc_engine_slice(GC_SLICE_UNITS, budget);
                 self.stats.gc.record_slice_elapsed(started);
                 std::thread::yield_now();
                 budget = GC_SLICE_UNITS;
                 started = std::time::Instant::now();
             }
-            budget -= 48;
+            budget -= node_work;
             let node =
                 NodeId::try_from(index).or_invariant("HashLife node arena exceeded u32 capacity");
             let level = self.node_columns.level(node);
