@@ -413,3 +413,32 @@ sector, including acquisition in both arms. It covers one small family and
 does not qualify a general simulator speedup, a pressure limit, a physical
 seam transport, or an XOR-complement quotient at higher moduli. The sector
 and the separate packed-parity experiment remain disabled by default.
+
+## Experimental marked seam demands
+
+The opt-in `faqMarked` control enables an explicitly requested, bounded
+marked observation; ordinary Life advances do not request it. The one-tick
+mixed-seam request binds two ordered receivers and six inlet labels to one
+physical chart, reads the six remaining fixed cells, and uses bounded
+three-coordinate count ranges. The four-tick request evaluates only the
+backward cones of those receivers at ticks two and four across 64 Boolean
+lanes, retaining the 50 inlet assignments with population two through four.
+It records both chronological first-hit directions and never substitutes a
+marked observation for a complete successor crop. A common D4 frame carries
+the chart and ordered marks together; the admitted physical seam has identity
+inlet labels. Other seams, mismatched marks, cancellation and insufficient
+work budget refuse or use the exact literal fallback. A one-slot memo is keyed
+by source root, arena epoch, generation, source and chart origins, and the
+complete demand. The option remains disabled by default.
+
+The independently registered V3 held-out diagnostic compared this explicit
+marked demand with its literal baseline, including source acquisition. On the
+separately pinned replay commit `d6e6c408ea77bb69ec09e759ee3b90760373f71b`,
+the repeated-demand family ratio was 0.10253 and the maximum conservative
+requested-heap-plus-inline ratio was 1.02109. Both actual evolved-root
+pressure cases exceeded 24 MiB of sampled engine-accounted capacity under a
+32 MiB cap in timing and audit arms. The local raw report is
+`target/future-measurements/faq-ai-mixed-seam/v3-joint-replay/holdout-report.json`.
+Those results belong to that replay pin; the later merged source has not been
+rebenchmarked. They do not establish a general simulator speedup, a default
+change, unrestricted FAQ-AI width, or a proof of all Rust separator paths.
