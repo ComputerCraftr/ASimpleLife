@@ -9,6 +9,28 @@ normalization loops, Rust coordinate implementation, GC, or the scheduler.\<clos
 definition rust_d4_action :: "nat \<Rightarrow> symmetry" where
   "rust_d4_action i = [Id, R90, R180, R270, Mirror, AntiDiag, OtherMirror, Diag] ! i"
 
+theorem rust_d4_source_codes_agree:
+  assumes "i < 8"
+  shows "rust_d4_all ! i = i" "rust_d4_fingerprints ! i = i"
+proof -
+  have "i=0 \<or> i=1 \<or> i=2 \<or> i=3 \<or> i=4 \<or> i=5 \<or> i=6 \<or> i=7"
+    using assms by arith
+  then show "rust_d4_all ! i = i" "rust_d4_fingerprints ! i = i"
+    by (auto simp: rust_d4_all_def rust_d4_fingerprints_def)
+qed
+
+theorem rust_d4_coordinate_refines:
+  fixes i :: nat and l x y :: int
+  assumes "i < 8" "0 \<le> x" "x \<le> l" "0 \<le> y" "y \<le> l"
+    "l < 2^64"
+  shows "rust_d4_coordinate i l x y = integer_square_map (rust_d4_action i) l (x,y)"
+proof -
+  have "i=0 \<or> i=1 \<or> i=2 \<or> i=3 \<or> i=4 \<or> i=5 \<or> i=6 \<or> i=7"
+    using assms(1) by arith
+  then show ?thesis
+    by (auto simp: rust_d4_action_def rust_d4_coordinate_def integer_square_map_def Let_def)
+qed
+
 theorem rust_d4_composition_matches_geometry:
   fixes a b :: nat and l x y :: int
   assumes "a < 8" "b < 8"

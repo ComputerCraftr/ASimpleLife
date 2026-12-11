@@ -139,3 +139,183 @@ pub fn render_composition(source: &str) -> Result<String, String> {
         rows.join(", ")
     ))
 }
+
+/// Extract the enum-valued `ALL` array used by the occurrence table.
+pub fn import_all(source: &str) -> Result<[u8; 8], String> {
+    let file = syn::parse_file(source).map_err(|e| e.to_string())?;
+    let constants: Vec<_> = file
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Impl(imp)
+                if tokens(&imp.self_ty) == "D4Symmetry"
+                    && imp.attrs.is_empty()
+                    && imp.trait_.is_none() =>
+            {
+                Some(imp)
+            }
+            _ => None,
+        })
+        .flat_map(|imp| imp.items.iter())
+        .filter_map(|item| match item {
+            ImplItem::Const(item) if item.ident == "ALL" => Some(item),
+            _ => None,
+        })
+        .collect();
+    let [item] = constants.as_slice() else {
+        return Err("ambiguous symmetry ALL".into());
+    };
+    let expected_type: syn::Type = syn::parse_quote!([Self; 8]);
+    if !item.attrs.is_empty()
+        || tokens(&item.ty) != tokens(&expected_type)
+        || tokens(&item.vis) != "pub (crate)"
+    {
+        return Err("unsupported symmetry ALL declaration".into());
+    }
+    let Expr::Array(array) = &item.expr else {
+        return Err("unsupported symmetry ALL expression".into());
+    };
+    if array.elems.len() != 8 {
+        return Err("invalid symmetry ALL length".into());
+    }
+    let mut values = [0; 8];
+    for (slot, expr) in values.iter_mut().zip(&array.elems) {
+        let Expr::Path(path) = expr else {
+            return Err("unsupported symmetry ALL value".into());
+        };
+        if path.qself.is_some()
+            || path.path.leading_colon.is_some()
+            || path.path.segments.len() != 2
+            || path.path.segments[0].ident != "Self"
+            || path
+                .path
+                .segments
+                .iter()
+                .any(|p| !matches!(p.arguments, syn::PathArguments::None))
+        {
+            return Err("unsupported symmetry ALL path".into());
+        }
+        let index = NAMES
+            .iter()
+            .position(|name| path.path.segments[1].ident == *name)
+            .ok_or("unknown symmetry ALL value")?;
+        *slot = u8::try_from(index).map_err(|_| "invalid symmetry ALL index")?;
+    }
+    Ok(values)
+}
+
+/// Extract the implementation's enum-to-integer fingerprint mapping.
+pub fn import_fingerprint(source: &str) -> Result<[u64; 8], String> {
+    let file = syn::parse_file(source).map_err(|e| e.to_string())?;
+    if !file.attrs.is_empty() {
+        return Err("unsupported hashlife source attributes".into());
+    }
+    let expected_use: syn::ItemUse = syn::parse_quote!(
+        use crate::symmetry::D4Symmetry as Symmetry;
+    );
+    if file
+        .items
+        .iter()
+        .filter(
+            |item| matches!(item, Item::Use(use_item) if tokens(use_item) == tokens(&expected_use)),
+        )
+        .count()
+        != 1
+    {
+        return Err("missing unique D4 symmetry import".into());
+    }
+    let mut found = Vec::new();
+    for item in &file.items {
+        let Item::Impl(imp) = item else { continue };
+        if tokens(&imp.self_ty) != "Symmetry" || imp.trait_.is_some() {
+            continue;
+        }
+        for member in &imp.items {
+            if let ImplItem::Fn(method) = member
+                && method.sig.ident == "fingerprint_code"
+            {
+                if !imp.attrs.is_empty() {
+                    return Err("configured fingerprint implementation".into());
+                }
+                found.push(method);
+            }
+        }
+    }
+    let [method] = found.as_slice() else {
+        return Err("ambiguous fingerprint implementation".into());
+    };
+    let signature: syn::Signature = syn::parse_quote!(const fn fingerprint_code(self) -> u64);
+    if !method.attrs.is_empty()
+        || tokens(&method.sig) != tokens(&signature)
+        || !matches!(method.vis, syn::Visibility::Inherited)
+        || method.block.stmts.len() != 1
+    {
+        return Err("unsupported fingerprint signature".into());
+    }
+    let Stmt::Expr(Expr::Match(selection), None) = &method.block.stmts[0] else {
+        return Err("unsupported fingerprint body".into());
+    };
+    if !selection.attrs.is_empty()
+        || !matches!(selection.expr.as_ref(), Expr::Path(p) if p.path.is_ident("self"))
+        || selection.arms.len() != 8
+    {
+        return Err("unsupported fingerprint match".into());
+    }
+    let mut values = [None; 8];
+    for arm in &selection.arms {
+        if !arm.attrs.is_empty() {
+            return Err("unsupported fingerprint arm".into());
+        }
+        let syn::Pat::Path(pattern) = &arm.pat else {
+            return Err("unsupported fingerprint pattern".into());
+        };
+        if pattern.qself.is_some()
+            || pattern.path.leading_colon.is_some()
+            || pattern.path.segments.len() != 2
+            || pattern.path.segments[0].ident != "Self"
+            || pattern
+                .path
+                .segments
+                .iter()
+                .any(|p| !matches!(p.arguments, syn::PathArguments::None))
+        {
+            return Err("unsupported fingerprint variant".into());
+        }
+        let index = NAMES
+            .iter()
+            .position(|name| pattern.path.segments[1].ident == *name)
+            .ok_or("unknown fingerprint variant")?;
+        let Expr::Lit(literal) = arm.body.as_ref() else {
+            return Err("unsupported fingerprint value".into());
+        };
+        let syn::Lit::Int(integer) = &literal.lit else {
+            return Err("noninteger fingerprint value".into());
+        };
+        if !literal.attrs.is_empty() || !integer.suffix().is_empty() {
+            return Err("unsupported fingerprint literal".into());
+        }
+        let value = integer.base10_parse::<u64>().map_err(|e| e.to_string())?;
+        if values[index].replace(value).is_some() {
+            return Err("duplicate fingerprint arm".into());
+        }
+    }
+    values
+        .into_iter()
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(|| "incomplete fingerprint".to_string())?
+        .try_into()
+        .map_err(|_| "invalid fingerprint length".into())
+}
+
+/// Emit source-derived order and fingerprint values as separate typed HOL data.
+pub fn render_codes(symmetry: &str, hashlife: &str) -> Result<String, String> {
+    let all = import_all(symmetry)?
+        .map(|value| value.to_string())
+        .join(", ");
+    let codes = import_fingerprint(hashlife)?
+        .map(|value| value.to_string())
+        .join(", ");
+    Ok(format!(
+        "definition rust_d4_all :: \"nat list\" where\n  \"rust_d4_all = [{all}]\"\n\ndefinition rust_d4_fingerprints :: \"nat list\" where\n  \"rust_d4_fingerprints = [{codes}]\"\n"
+    ))
+}
