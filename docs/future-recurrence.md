@@ -1,83 +1,163 @@
-# Exact Future Interfaces and Recurrence
+# HashLife Future Reuse and Recurrence
 
-These are separate optimizations. Neither changes structural node identity,
-snapshot semantics, or present-state inspection.
+## Production Behavior
 
-## Positive-Time Interfaces
+Interface8/D4 is the default. For an 8x8 tile, the signature contains the
+current two-cell border and the next state of the central 6x6. Under a common
+exterior, the border fixes the updates on and immediately outside the tile,
+and the central successor fixes the remaining updates. Replacing one child
+at a time under a common exterior proves the ordered parent tuple is a
+congruence for synchronous radius-one Conway Life.
 
-The rule contract is synchronous binary Conway Life, B3/S23, on the radius-one
-Moore neighborhood. For an 8 by 8 tile, the interface contains:
+The cache reuses only completed positive-time successors in a compatible
+relative crop, adapting the result to the caller's orientation. Structural
+identity still determines current-state inspection, population, snapshots,
+and overlap construction.
 
+The separate recurrence tracker confirms exact normalized whole-universe
+equality at two committed generations. Cell and DAG witnesses preserve
+orientation and record a world anchor. A certificate can apply whole periods
+by checked translation and generation updates, committed together. It does
+not assert a minimal period, and component observations alone cannot
+authorize a whole-universe skip.
+
+## Experimental Status
+
+The `experimental-future` feature exposes packed H1/H2 leaf and parent
+measurement profiles. Parent tuples prove substitution; they do not evaluate
+a composed transducer. Decision diagrams are a test-only reference. Their
+deterministic work and storage regression uses a fixture owned by the test.
+
+The November 2026 M2 selection showed incremental successor reuse for packed
+H1. None of the four profiles is approved: primitive work and allocation
+lifetime coverage are incomplete, and the holdout has not been run. This is
+an inconclusive selection, not a measured rejection.
+
+The packed parent join computes a centered one-tick
+successor from four exact child tiles before overlap expansion. Its cache
+classes and eligible horizons come from the existing scheduler. The ordered
+16x16 separator uses cyclic Chebyshev ports, including the diagonal at each
+shared corner, for guarded one- and two-tick crops. These two joins are the
+production defaults. The warm-hit shortcut and seven-mask separator remain
+experimental.
+
+In the Apple Silicon exact-join trial, elapsed-time medians in the completed
+cold holdout pairs fell by 36.5% for packed parent, 63.0% for the ordered
+separator, and 62.8% for seven-mask. The warm-hit shortcut was 0.5% slower in
+warm selection. The frozen tile-pressure case failed mandatory allocation in
+the baseline at 500,000 bytes. Its missing pairs leave the exact-join holdout
+incomplete. The measured pairs reported sampled owned peaks with incomplete
+allocation-lifetime coverage. Isabelle2026 checked the ordered separator,
+packed parent, centered result, and D4 transport in the source-linked
+acceptance build. [Isabelle proof scope](../proofs/packed_join/README.md)
+
+The second, independently frozen holdout completed all 54 case and candidate
+comparisons. The ordered separator and packed parent combination was 63.8%
+faster in the cold family, with the other family medians inside the timing
+limits. The pressure tile reached 43.1% of its 3,600,000-byte cap, below
+the registered 75% pressure floor. The allocator-overlap memory bound reached
+109.2% of the baseline lower bound in the pattern case. All three candidates
+failed qualification in that exercise.
+
+The third holdout measured 57 case and candidate comparisons, each with
+one excluded warmup and seven alternating pairs. The combined setting used
+its compiled defaults and exercised both dispatch paths. Its cold median
+fell by 64.6%, every non-target family passed the 5% regression gate, and its
+conservative owned-peak ratio was at most 1.018. The two 32,000,000-byte
+pressure cases demonstrated at least 28,641,532 and 31,919,036 bytes of
+live solver allocations across both sides. All result digests and absolute
+allocation checks passed. Receipts are under
+`target/future-measurements/qualification-v3/`.
+
+The [frozen promotion corpus](../benchmarks/future_promotion_v1.json) is the
+machine-readable source of workload inputs, split digests, run counts, and
+approvals. Removing descriptive labels did not change any workload or split
+membership; the previous serialization and measurement evidence are
+archived locally. The runner verifies both content digests and does not open
+the holdout while required evidence is incomplete.
+
+## Local Measurements
+
+Keep raw reports, detailed logs, and archived evidence in ignored
+`target/future-measurements/`. Historical reports already in `target/`
+can stay there. Neither the default build nor the normal tests require a
+previously generated report.
+
+Build `future_measure` in release mode with `future-work-audit` and
+`experimental-future` separately; retain both executables in ignored storage.
+Run the controller with their absolute paths:
+
+```sh
+ASIMPLELIFE_FUTURE_PROMOTION_RUN=1 \
+ASIMPLELIFE_FUTURE_AUDIT_EXE=/absolute/path/to/audit/future_measure \
+ASIMPLELIFE_FUTURE_TIMING_EXE=/absolute/path/to/timing/future_measure \
+cargo test --locked --release --features experimental-future --lib \
+  hashlife::future::promotion::runner::promotion_pipeline_controller \
+  -- --exact --nocapture --test-threads=1
 ```
-B2 = {(x,y) | min(x,y,7-x,7-y) < 2}
-I6 = {(x,y) | 1 <= x,y <= 6}
-Interface8(A) = current_A(B2) + next_A(I6)
+
+The controller uses fresh processes and writes
+`target/future-measurements/promotion-report.json`. The isolated profile
+controller with `ASIMPLELIFE_FUTURE_ISOLATED_BENCH=1` writes
+`target/future-measurements/profile-report.json`. Both refuse to replace
+existing reports. To retain another run, set
+`ASIMPLELIFE_FUTURE_PROMOTION_OUTPUT` or `ASIMPLELIFE_FUTURE_ISOLATED_OUTPUT`
+to a different filename inside ignored storage. Redirect standalone
+`future_measure` JSON and diagnostic logs there when collecting them.
+
+## Exact Join Cutover Measurements
+
+Build the baseline and candidate `future_measure` binaries with separate Cargo
+target directories. Build the shared Rust supervisor with
+`cargo test --locked --test isabelle_watchdog --no-run`.
+
+```sh
+python3 -B benchmarks/hashlife_cutover.py \
+  --supervisor /absolute/path/to/isabelle_watchdog-test \
+  --baseline-binary /absolute/path/to/baseline/future_measure \
+  --binary /absolute/path/to/candidate/future_measure \
+  --split selection --output target/future-measurements/cutover-selection.json
 ```
 
-The overlap is intentional. Under any identical exterior, equal `B2` gives
-equal next states on the tile boundary and immediately adjacent exterior.
-Equal `next(I6)` covers the rest of the tile. The complete universes are
-therefore identical after one generation, and determinism preserves equality.
+The controller sends each launch request to the Rust supervisor. Each paired
+sample attests its request hash, process identity and result digest. The
+controller excludes one warmup pair and alternates execution order across
+seven measured pairs. Use a separate report path for the frozen holdout.
 
-Smaller interfaces use exact structural identity. Larger interfaces contain
-ordered child interfaces: replace children one at a time, using the preceding
-common-exterior property at each replacement. This proves parent congruence
-without assuming that matching sampled futures imply equivalence.
+For the holdout, pass `--registration` with the frozen corpus hash, the
+controller and supervisor hashes, the baseline and candidate executable
+hashes, the preregistered target family for each candidate, and the recorded
+pair counts and thresholds. The
+`holdoutQualification` field evaluates the family timing ratios, matching
+results, tracked memory limits, and the owned-memory bound.
+`complete` reports collection status.
 
-The cache answers only legal positive centered successors, after ordinary
-structural/D4 caches miss. A jump exponent of zero means **one generation**.
-Input/output orientation and centered output geometry remain part of the
-successor contract. No interface can answer population, overlap construction,
-cropping, serialization, or any other generation-zero query.
+Build the baseline and candidate again with `future-memory-audit` for the
+separate `--baseline-memory-binary` and `--candidate-memory-binary` arguments.
+Register their digests with the ordinary timing binaries. The audited and
+timed requests must match and return the same exact result digest. Timed
+pairs use the ordinary binaries.
 
-Derivation has a 4,096 child-slot work limit. Optional interface/cache storage
-has a 32 MiB cap within HashLife accounting. Exact-key comparison, not hash
-equality, establishes equivalence. Registry IDs are append-only until a
-quiescent reset; reset discards every dependent mapping and result. Cached
-results are weak references, not collection roots.
+The audit begins after request parsing and input construction and ends before
+result extraction and the independent oracle. The measured scope contains
+synchronous solver construction and operations, including their Rust scratch
+allocations. Foreign allocator threads invalidate the evidence. The baseline
+lower bound takes the larger of sampled retained capacity and confirmed live
+solver allocations after subtracting all live Rust allocations at scope entry.
+The candidate upper bound includes all Rust-owned live allocations in that
+scope and the engine's modeled inline storage. The separate hard-cap bound
+also charges possible overlap inside the allocator during reallocation.
+These measures concern requested allocation bytes.
 
-Nodes below 8 by 8 use the structural cache only: a second exact cache cannot
-add reuse there. Unproductive future searches use deterministic cooldowns;
-these bypasses are counted separately from proved misses and successful reuse.
-Interface interior evolution reuses the packed Conway kernel, not per-cell
-neighborhood reconstruction.
+The [third independent corpus](../benchmarks/hashlife_cutover_pressure_v3.json)
+uses two seeded session cases capped at 32,000,000 bytes. Each run must
+demonstrate at least 24,000,000 bytes of retained or confirmed live solver
+allocations. This pressure floor comes from the original selection
+session calibration. The corpus also keeps a high-depth tile case in a
+separate family. The earlier frozen corpora and their failed gates remain
+part of the qualification record.
 
-## Whole-Universe Recurrence
-
-The shared tracker compares exact normalized observations from distinct
-committed generations. A fingerprint only selects candidates for equality.
-The anchor is `(minimum live x, minimum live y)`; empty states use `(0,0)`.
-
-Cell witnesses carry shifted bits between chunk words and compare sorted
-normalized chunks. HashLife witnesses reblock the DAG into a smallest enclosing
-power-of-two square at local zero. They retain world-axis orientation, so D4
-orbit equality alone cannot certify recurrence. Normalization does not extract
-a cell list or full grid, and unavailable optional evidence is not simulation
-failure.
-
-Owned evidence is capped at 4,096 entries and 8 MiB. Weak DAG evidence records
-its session and arena epoch and is retired when that identity domain changes.
-It cannot keep an old universe alive through GC. A proved certificate instead
-belongs to a source lineage; replacing the source invalidates it, while true
-representation conversion preserves the lineage.
-
-Clipped inspection cannot replace authoritative state. Only a complete,
-validated representation conversion preserves both the universe and its
-recurrence lineage.
-
-If `U(g+p) = translate(d,U(g))`, determinism and translation equivariance give
-the same recurrence at every later phase. For a current generation `h >= g+p`:
-
-```
-k = floor((target-h)/p)
-U(h+k*p) = translate(k*d,U(h))
-```
-
-All products and coordinate calculations are checked. Translation and time
-commit together only after the candidate is valid. Remaining generations run
-normally. A certificate does not assert that its observed period is minimal.
-
-Component-model discovery uses the equality verifier, but isolated component
-proofs are not whole-universe skip authority. Existing component-composition
-checks remain separate. Emitters, puffers, behavioral transducers, and general
-contextual minimization are not implemented by this interface.
+The multi-segment reclamation test reports total synchronous collection time,
+engine and cache slice counts, maximum units, and maximum observed slice
+duration. Total time includes allocator calls and yields. The collector
+holds its arena and indexes exclusively until publication.

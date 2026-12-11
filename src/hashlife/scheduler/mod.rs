@@ -8,7 +8,7 @@ mod flush;
 pub(in crate::hashlife) mod packed_parent;
 
 // (ordered separator, packed H1)
-pub(in crate::hashlife) const DEFAULT_EXACT_JOINS: (bool, bool) = (false, false);
+pub(in crate::hashlife) const DEFAULT_EXACT_JOINS: (bool, bool) = (true, true);
 
 pub(super) struct RecursiveSchedulerState<'a> {
     pub(super) discover: &'a mut Vec<DiscoveredJumpTask>,
