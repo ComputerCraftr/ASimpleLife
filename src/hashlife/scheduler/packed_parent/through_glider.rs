@@ -258,6 +258,21 @@ mod tests {
         let mut bad = source;
         put(&mut bad, 4, 7, 7);
         assert!(first_hit(bad, demand).is_none());
+
+        // Sum-zero weights do not identify Boolean complements modulo eight.
+        let mut complement = [0_u64; 16];
+        for (px, py) in PORTS.into_iter().skip(1) {
+            for (x, y) in GLIDER {
+                put(&mut complement, 4, px + x, py + y);
+            }
+        }
+        let mut mod8 = demand;
+        mod8.frames = [[0, 1, 2, 3], [0, 1, 2, 3]];
+        mod8.modulus = 8;
+        let left = first_hit(source, mod8).or_invariant("source mask one");
+        let right = first_hit(complement, mod8).or_invariant("complement source");
+        assert_eq!((left.values[0], right.values[0]), (2, 0));
+        assert_ne!(left.source_mask, right.source_mask);
     }
 
     #[test]
