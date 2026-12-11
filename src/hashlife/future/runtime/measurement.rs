@@ -63,7 +63,9 @@ pub struct CutoverCounters {
 pub struct CutoverPathReceipt {
     pub authoritative_d4_enabled: bool,
     pub authoritative_d4_orbit_records: usize,
+    /// Uncached orientation requests plus attested acquired root frames.
     pub authoritative_d4_transforms: usize,
+    pub authoritative_d4_shared_nonidentity_roots: usize,
     pub gc_runs: usize,
     pub gc_engine_slice_count: usize,
     pub gc_engine_slice_max_units: usize,
@@ -161,6 +163,7 @@ pub(in crate::hashlife) fn report(
                 } else {
                     0
                 },
+                authoritative_d4_shared_nonidentity_roots: 0,
                 gc_runs: engine.stats.gc.gc_runs,
                 gc_engine_slice_count: engine.stats.gc.gc_engine_slice_count,
                 gc_engine_slice_max_units: engine.stats.gc.gc_engine_slice_max_units,

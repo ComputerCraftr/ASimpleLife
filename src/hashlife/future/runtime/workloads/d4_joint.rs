@@ -199,6 +199,31 @@ mod tests {
     }
 
     #[test]
+    fn bounded_orbit_attests_shared_nonidentity_frames() -> Result<(), String> {
+        // This symmetric orbit exercises saved frames without needing a scan.
+        let request = serde_json::json!({"schemaVersion": 1, "profile": "interface8",
+        "warmPrefix": false, "allocationAuditScope": "d4-joint-v1", "case": {
+            "name": "symmetric-root-frames", "family": "d4-repeat", "seed": 23,
+            "workload": {"kind": "d4-orbit", "bits": 17869152944933298159_u64,
+                "shape_class": "symmetric", "level": 6, "exponent": 3, "repetitions": 2}
+        }});
+        let reply: serde_json::Value =
+            serde_json::from_str(&super::super::measure_request_json(&request.to_string())?)
+                .map_err(|error| error.to_string())?;
+        let path = &reply["measurement"]["pathReceipt"];
+        let shared = path["authoritativeD4SharedNonidentityRoots"]
+            .as_u64()
+            .ok_or("missing acquired-frame attestation")?;
+        assert_eq!(shared > 0, cfg!(feature = "authoritative-d4"));
+        assert!(
+            path["authoritativeD4Transforms"]
+                .as_u64()
+                .is_some_and(|n| n >= shared)
+        );
+        Ok(())
+    }
+
+    #[test]
     fn d4_fixture_codecs_validate_orbits_and_snapshot_operations() -> Result<(), String> {
         let cases = [
             serde_json::json!({"kind": "d4-orbit", "bits": 12816651773576916420_u64,

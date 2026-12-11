@@ -458,6 +458,8 @@ fn measure_tiles(
         allocation_hard_limit: allocation_limit(&request.case),
         ..HashLifeEngine::default()
     };
+    #[cfg(feature = "authoritative-d4")]
+    let acquisition_epoch = engine.arena_epoch;
     let mut observed_retained_high_water_bytes = engine.allocated_bytes() as u128;
     let zero = pristine_engine(&engine);
     engine.future_state.experimental.profile = request.profile;
@@ -526,6 +528,33 @@ fn measure_tiles(
         elapsed,
         &[],
     )?;
+    #[cfg(feature = "authoritative-d4")]
+    if engine.arena_epoch == acquisition_epoch
+        && !engine.future_state.experimental.exhaustive_orientations
+    {
+        // Read the acquired occurrences after timing. Distinct physical roots
+        // with one owner and a nonidentity frame attest actual D4 use even
+        // when every frame was restored without an uncached orientation request.
+        let acquired = &roots[..count];
+        let shared = acquired
+            .iter()
+            .enumerate()
+            .filter(|&(i, &root)| {
+                if acquired[..i].contains(&root) {
+                    return false;
+                }
+                let frame = engine.node_columns.identity_ref(root);
+                frame.frame() != crate::symmetry::D4Symmetry::Identity
+                    && acquired.iter().any(|&other| {
+                        root != other
+                            && engine.node_columns.identity_ref(other).raw() == frame.raw()
+                    })
+            })
+            .count();
+        let path = &mut measurement.cutover_counters.path_receipt;
+        path.authoritative_d4_shared_nonidentity_roots = shared;
+        path.authoritative_d4_transforms += shared;
+    }
     measurement.exact_digest = digest(&validate_tiles(
         &engine,
         inputs,
