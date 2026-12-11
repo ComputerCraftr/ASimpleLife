@@ -241,10 +241,18 @@ fn session_id(pid: i32) -> io::Result<i32> {
     }
 }
 
-fn admit(mut channel: UnixStream, shared: &Shared) -> io::Result<()> {
+fn read_registration_request(channel: &mut UnixStream) -> io::Result<[u8; 66]> {
+    // Darwin can inherit O_NONBLOCK from the listener. A registration may
+    // arrive in several writes, so use the bounded blocking read.
+    channel.set_nonblocking(false)?;
     channel.set_read_timeout(Some(Duration::from_secs(2)))?;
     let mut payload = [0_u8; 66];
     channel.read_exact(&mut payload)?;
+    Ok(payload)
+}
+
+fn admit(mut channel: UnixStream, shared: &Shared) -> io::Result<()> {
+    let payload = read_registration_request(&mut channel)?;
     let peer = identity(peer_pid(&channel)?)?;
     let mut state = shared
         .state
@@ -773,6 +781,27 @@ impl Drop for Session {
 #[cfg(test)]
 mod cleanup_tests {
     use super::*;
+
+    #[test]
+    fn registration_reads_a_split_request_on_a_nonblocking_socket() -> io::Result<()> {
+        let (mut peer, mut channel) = UnixStream::pair()?;
+        channel.set_nonblocking(true)?;
+        let mut payload = [b'a'; 66];
+        payload[0] = b'L';
+        payload[65] = b'\n';
+        peer.write_all(&payload[..1])?;
+
+        thread::scope(|scope| -> io::Result<()> {
+            let writer = scope.spawn(move || {
+                thread::sleep(Duration::from_millis(30));
+                peer.write_all(&payload[1..])
+            });
+            assert_eq!(read_registration_request(&mut channel)?, payload);
+            writer
+                .join()
+                .map_err(|_| io::Error::other("registration fixture writer panicked"))?
+        })
+    }
 
     #[test]
     fn registered_group_transient_query_error_then_gone_is_confirmed() {
