@@ -393,6 +393,9 @@ impl HashLifeEngine {
                 .canonical_transform_root_reconstructions += 1;
             let canonical_id =
                 self.transform_packed_node_key(packed, base_symmetry.then(canonical_symmetry));
+            if self.allocation_failed() {
+                return (packed, Symmetry::Identity, canonical_entry.structural);
+            }
             self.packed_root_from_transform_id(canonical_id)
         };
         if !self.allocation_failed() {

@@ -82,6 +82,24 @@ impl HashLifeEngine {
         Some(used.saturating_sub(keep))
     }
 
+    /// A completed mark may authorize a nonmoving publication only while the
+    /// same root, arena epoch and slot generations are still current.
+    #[cfg(feature = "resumable-gc")]
+    pub(in crate::hashlife) fn completed_scattered_dead_slots(&self) -> Option<usize> {
+        if !self.at_gc_safepoint()
+            || self.retained_roots.len() > 1
+            || self.node_columns.has_free_slots()
+        {
+            return None;
+        }
+        let pending = self.last_collection.pending_mark.as_ref()?;
+        if !pending.complete || pending.snapshot != self.mark_snapshot() {
+            return None;
+        }
+        let dead = self.node_count().saturating_sub(pending.cursor.live);
+        (dead != 0).then_some(dead)
+    }
+
     #[cfg(feature = "resumable-gc")]
     pub(in crate::hashlife) fn completed_dead_tail_cutoff(&self) -> Option<usize> {
         if !self.at_gc_safepoint()

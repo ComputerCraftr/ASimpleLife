@@ -801,7 +801,6 @@ fn scheduler_workspace_is_rejected_before_allocation_at_hard_limit() {
 fn hard_pressure_releases_transform_backing_storage_and_reinitializes_lazily() {
     let mut engine = HashLifeEngine::default();
     engine.transform_state.nodes.reserve(16_384);
-    engine.transform_state.materialized.reserve(16_384);
     engine.transform_state.packed_roots.reserve(16_384);
     let bytes_before = engine.allocated_bytes();
 

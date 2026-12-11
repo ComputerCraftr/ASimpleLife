@@ -301,7 +301,7 @@ struct PackedTransformShapeKey {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct PackedTransformNode {
     level: u32,
-    leaf_population: u64,
+    leaf_alive: bool,
     children: [PackedTransformId; 4],
     canonical_ref: CanonicalNodeRef,
 }
@@ -631,7 +631,6 @@ struct TransformState {
     canonical_cache: ProbeTable<PackedSymmetryKey, PackedTransformId>,
     intern: ProbeTable<PackedTransformShapeKey, PackedTransformId>,
     nodes: Vec<PackedTransformNode>,
-    materialized: Vec<Option<NodeId>>,
     packed_roots: Vec<Option<PackedNodeKey>>,
 }
 
@@ -718,7 +717,6 @@ impl Default for HashLifeEngine {
                 canonical_cache: ProbeTable::new(ProbeMode::RebuildOnGc),
                 intern: ProbeTable::new(ProbeMode::AppendOnly),
                 nodes: Vec::new(),
-                materialized: Vec::new(),
                 packed_roots: Vec::new(),
             },
             canonical_caches: CanonicalCaches {

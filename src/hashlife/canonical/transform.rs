@@ -20,7 +20,6 @@ impl HashLifeEngine {
         self.transform_state.canonical_cache.release_storage();
         self.transform_state.intern.release_storage();
         self.transform_state.nodes = Vec::new();
-        self.transform_state.materialized = Vec::new();
         self.transform_state.packed_roots = Vec::new();
         #[cfg(test)]
         {
@@ -49,7 +48,6 @@ impl HashLifeEngine {
         report.merge(lifecycle.apply(&mut self.transform_state.canonical_cache));
         report.merge(lifecycle.apply(&mut self.transform_state.intern));
         self.transform_state.nodes.clear();
-        self.transform_state.materialized.clear();
         self.transform_state.packed_roots.clear();
         report
     }
@@ -65,10 +63,9 @@ impl HashLifeEngine {
                 self.reject_allocation(u128::MAX);
                 return;
             };
-            let population = u64::from(alive);
             self.transform_state.nodes.push(PackedTransformNode {
                 level: 0,
-                leaf_population: population,
+                leaf_alive: alive,
                 children: [PackedTransformId::ZERO; 4],
                 canonical_ref: if alive {
                     CanonicalShapeId::LIVE
@@ -76,11 +73,6 @@ impl HashLifeEngine {
                     CanonicalShapeId::DEAD
                 },
             });
-            self.transform_state.materialized.push(Some(if alive {
-                self.live_leaf
-            } else {
-                self.dead_leaf
-            }));
             self.transform_state
                 .packed_roots
                 .push(Some(PackedNodeKey::new(
@@ -145,15 +137,13 @@ impl HashLifeEngine {
         }
         self.transform_state.nodes.push(PackedTransformNode {
             level,
-            leaf_population: 0,
+            leaf_alive: false,
             children,
             canonical_ref,
         });
-        self.transform_state.materialized.push(None);
         self.transform_state.packed_roots.push(None);
         if self.transform_state.intern.try_insert(shape, id).is_err() {
             self.transform_state.nodes.pop();
-            self.transform_state.materialized.pop();
             self.transform_state.packed_roots.pop();
             self.reject_allocation(1);
             return PackedTransformId::ZERO;
@@ -285,7 +275,7 @@ impl HashLifeEngine {
             let right_node = self.transform_state.nodes[current_right.index()];
             let node_ordering = left_node.level.cmp(&right_node.level).then_with(|| {
                 if left_node.level == 0 {
-                    left_node.leaf_population.cmp(&right_node.leaf_population)
+                    left_node.leaf_alive.cmp(&right_node.leaf_alive)
                 } else {
                     std::cmp::Ordering::Equal
                 }
@@ -315,64 +305,6 @@ impl HashLifeEngine {
     }
 }
 
-#[cfg(test)]
-impl HashLifeEngine {
-    fn materialize_packed_transform_node_internal(&mut self, id: PackedTransformId) -> NodeId {
-        if let Some(node) = self.transform_state.materialized[id.index()] {
-            return node;
-        }
-        let mut stack = [(id, false); 256];
-        let mut stack_len = 1;
-        while stack_len != 0 {
-            stack_len -= 1;
-            let (current, ready) = stack[stack_len];
-            if self.transform_state.materialized[current.index()].is_some() {
-                continue;
-            }
-            let transform_node = self.transform_state.nodes[current.index()];
-            debug_assert!(transform_node.level != 0);
-            if !ready {
-                if stack_len + 5 > stack.len() {
-                    crate::invariant_failure!(
-                        "validated packed-root depth exceeded fixed workspace"
-                    );
-                }
-                stack[stack_len] = (current, true);
-                stack_len += 1;
-                for child in transform_node.children {
-                    if self.transform_state.materialized[child.index()].is_none() {
-                        if self.transform_state.nodes[child.index()].level == 0 {
-                            let alive =
-                                self.transform_state.nodes[child.index()].leaf_population != 0;
-                            self.transform_state.materialized[child.index()] = Some(if alive {
-                                self.live_leaf
-                            } else {
-                                self.dead_leaf
-                            });
-                        } else {
-                            stack[stack_len] = (child, false);
-                            stack_len += 1;
-                        }
-                    }
-                }
-                continue;
-            }
-            let children = transform_node.children.map(|child| {
-                self.transform_state.materialized[child.index()].or_invariant(
-                    "iterative transform materialization must resolve child before parent",
-                )
-            });
-            let node = self.join(children[0], children[1], children[2], children[3]);
-            if self.allocation_failed() {
-                return self.dead_leaf;
-            }
-            self.transform_state.materialized[current.index()] = Some(node);
-        }
-        self.transform_state.materialized[id.index()]
-            .or_invariant("iterative transform materialization must resolve target")
-    }
-}
-
 impl HashLifeEngine {
     pub(super) fn packed_root_from_transform_id(&mut self, id: PackedTransformId) -> PackedNodeKey {
         if let Some(packed) = self.transform_state.packed_roots[id.index()] {
@@ -399,13 +331,12 @@ impl HashLifeEngine {
                 for child in transform_node.children {
                     if self.transform_state.packed_roots[child.index()].is_none() {
                         if self.transform_state.nodes[child.index()].level == 0 {
-                            let leaf_population =
-                                self.transform_state.nodes[child.index()].leaf_population;
+                            let leaf_alive = self.transform_state.nodes[child.index()].leaf_alive;
                             self.transform_state.packed_roots[child.index()] =
                                 Some(PackedNodeKey::new(
                                     0,
                                     [
-                                        NodeId::from(leaf_population != 0),
+                                        NodeId::from(leaf_alive),
                                         NodeId::ZERO,
                                         NodeId::ZERO,
                                         NodeId::ZERO,
@@ -451,7 +382,11 @@ impl HashLifeEngine {
         id: PackedTransformId,
     ) -> NodeId {
         self.stats.transform.packed_cache_result_materializations += 1;
-        self.materialize_packed_transform_node_internal(id)
+        let packed = self.packed_root_from_transform_id(id);
+        if self.allocation_failed() {
+            return self.dead_leaf;
+        }
+        self.materialize_packed_node_key_internal(packed)
     }
 }
 
@@ -629,14 +564,13 @@ mod allocation_tests {
     #[test]
     fn packed_transform_reset_preflights_all_mandatory_columns() {
         let mut engine = HashLifeEngine::default();
-        engine.release_packed_transform_state();
+        engine.release_optional_cache_storage();
         let retained = super::super::super::memory::wide_allocated_bytes(engine.allocated_bytes());
         engine.begin_allocation_transaction(retained);
 
         engine.ensure_packed_transform_state();
 
         assert!(engine.transform_state.nodes.is_empty());
-        assert!(engine.transform_state.materialized.is_empty());
         assert!(engine.transform_state.packed_roots.is_empty());
         assert!(
             matches!(
@@ -649,7 +583,6 @@ mod allocation_tests {
         engine.begin_allocation_transaction(u128::MAX);
         engine.ensure_packed_transform_state();
         assert_eq!(engine.transform_state.nodes.len(), 2);
-        assert_eq!(engine.transform_state.materialized.len(), 2);
         assert_eq!(engine.transform_state.packed_roots.len(), 2);
         assert!(engine.take_allocation_failure().is_none());
     }

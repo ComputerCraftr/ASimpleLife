@@ -43,17 +43,13 @@ pub(super) fn begin(
 ) -> HashLifeOwnedAdvance {
     let allocated = session.allocated_bytes();
     let limits = session.limits();
-    let urgent = allocated
-        >= limits
-            .hard_memory_bytes
-            .saturating_sub(limits.hard_memory_bytes / 5);
     let mark = generations != 0
         && session.current_root.is_some()
         && session.engine.at_gc_safepoint()
         && session.engine.retained_roots.len() <= 1
         && session.engine.retained_roots.first().copied() == session.current_root
         && allocated >= limits.soft_memory_bytes
-        && !urgent;
+        && allocated <= limits.hard_memory_bytes;
     let starting_generation = session.current_generation;
     HashLifeOwnedAdvance {
         owner: Owner::Session(session),
@@ -106,14 +102,25 @@ impl HashLifeOwnedAdvance {
                 let Some(dead) = session.poll_gc_dead_tail_segments() else {
                     return HashLifeAdvancePoll::Pending;
                 };
-                if dead == 0 {
+                let scattered = dead == 0
+                    && session.engine.completed_scattered_dead_slots().is_some()
+                    && session.allocated_bytes()
+                        >= session
+                            .limits
+                            .hard_memory_bytes
+                            .saturating_sub(session.limits.hard_memory_bytes / 5);
+                if dead == 0 && !scattered {
                     self.phase = Phase::Advance;
                 } else {
                     let Owner::Session(session) = std::mem::replace(&mut self.owner, Owner::Vacant)
                     else {
                         crate::invariant_failure!("owned session exists");
                     };
-                    self.owner = Owner::Reclaim(session.into_gc_dead_tail_reclamation());
+                    self.owner = Owner::Reclaim(if scattered {
+                        super::tail::begin_scattered_owned(session)
+                    } else {
+                        session.into_gc_dead_tail_reclamation()
+                    });
                     self.phase = Phase::Reclaim;
                 }
                 HashLifeAdvancePoll::Pending

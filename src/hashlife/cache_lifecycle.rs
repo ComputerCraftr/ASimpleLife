@@ -1,6 +1,6 @@
 use super::gc::GC_SLICE_UNITS;
 use super::{
-    CanonicalCaches, CanonicalShapeMeta, NodeId, PackedNodeKey, PackedTransformNode, ResultCaches,
+    CanonicalCaches, CanonicalShapeMeta, PackedNodeKey, PackedTransformNode, ResultCaches,
     TransformState,
 };
 use crate::probe_table::{ProbeTable, SliceReport};
@@ -193,7 +193,6 @@ impl TransformState {
             canonical_cache,
             intern,
             nodes,
-            materialized,
             packed_roots,
         } = self;
         // Test-only transform cache storage is intentionally outside the engine memory model.
@@ -201,7 +200,6 @@ impl TransformState {
         canonical_cache.allocated_bytes()
             + intern.allocated_bytes()
             + nodes.capacity() * std::mem::size_of::<PackedTransformNode>()
-            + materialized.capacity() * std::mem::size_of::<Option<NodeId>>()
             + packed_roots.capacity() * std::mem::size_of::<Option<PackedNodeKey>>()
     }
 }
@@ -385,7 +383,6 @@ mod tests {
         assert_eq!(engine.allocated_bytes(), engine_bytes_without_test_cache);
 
         engine.transform_state.nodes.reserve(128);
-        engine.transform_state.materialized.reserve(128);
         engine.transform_state.packed_roots.reserve(128);
 
         let owner_bytes_before = engine.result_caches.allocated_bytes()

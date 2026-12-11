@@ -358,7 +358,7 @@ mod tests {
         session.engine.last_collection.nodes = session.engine.node_count();
         let limits = session.limits();
         session.set_limits(HashLifeLimits {
-            hard_memory_bytes: session.allocated_bytes() + 1_024,
+            hard_memory_bytes: session.allocated_bytes() + 256,
             ..limits
         });
         let before_transforms = session.engine.stats.transform.packed_inverse_transform_hits;

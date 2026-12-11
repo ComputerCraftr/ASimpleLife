@@ -1,0 +1,199 @@
+use super::{HashLifeEngine, PackedTransformId, vector_growth, wide_allocated_bytes};
+use crate::hashlife::{PackedNodeKey, PackedTransformNode};
+use std::mem::size_of;
+
+#[derive(Clone, Copy)]
+pub(super) struct TransformGrowth {
+    pub(super) nodes: (usize, u128),
+    pub(super) packed_roots: (usize, u128),
+    pub(super) bytes: u128,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum GrowthMode {
+    Geometric,
+    #[cfg(feature = "resumable-gc")]
+    Fractional,
+    #[cfg(feature = "resumable-gc")]
+    Exact,
+}
+
+fn growth<T>(
+    len: usize,
+    capacity: usize,
+    additional: usize,
+    mode: GrowthMode,
+) -> Option<(usize, u128)> {
+    let required = len.checked_add(additional)?;
+    if required <= capacity {
+        return Some((0, 0));
+    }
+    let target = match mode {
+        GrowthMode::Geometric => return vector_growth::<T>(len, capacity, additional),
+        #[cfg(feature = "resumable-gc")]
+        GrowthMode::Fractional => required.max(capacity.checked_add((capacity / 32).max(1))?),
+        #[cfg(feature = "resumable-gc")]
+        GrowthMode::Exact => required,
+    };
+    // Account the complete replacement while its old allocation remains live.
+    Some((
+        target.checked_sub(len)?,
+        (target as u128).checked_mul(size_of::<T>() as u128)?,
+    ))
+}
+
+impl HashLifeEngine {
+    pub(super) fn transform_growth(
+        &self,
+        additional: usize,
+        mode: GrowthMode,
+    ) -> Option<TransformGrowth> {
+        let state = &self.transform_state;
+        let nodes = growth::<PackedTransformNode>(
+            state.nodes.len(),
+            state.nodes.capacity(),
+            additional,
+            mode,
+        )?;
+        let packed_roots = growth::<Option<PackedNodeKey>>(
+            state.packed_roots.len(),
+            state.packed_roots.capacity(),
+            additional,
+            mode,
+        )?;
+        let intern = state.intern.reservation_bytes(additional).ok()?;
+        #[cfg(not(feature = "resumable-gc"))]
+        let bytes = nodes.1.checked_add(packed_roots.1)?.checked_add(intern)?;
+        #[cfg(feature = "resumable-gc")]
+        let bytes = {
+            // Each old column is released before the next replacement begins.
+            // Keep the old allocation charged in the starting retained total,
+            // then add each completed column's actual target delta to later peaks.
+            let node_old = (state.nodes.capacity() as u128)
+                .checked_mul(size_of::<PackedTransformNode>() as u128)?;
+            let packed_old = (state.packed_roots.capacity() as u128)
+                .checked_mul(size_of::<Option<PackedNodeKey>>() as u128)?;
+            let node_delta = if nodes.1 == 0 {
+                0
+            } else {
+                nodes.1.checked_sub(node_old)?
+            };
+            let packed_delta = if packed_roots.1 == 0 {
+                0
+            } else {
+                packed_roots.1.checked_sub(packed_old)?
+            };
+            let after_packed = node_delta.checked_add(packed_delta)?;
+            let bytes = nodes
+                .1
+                .max(node_delta.checked_add(packed_roots.1)?)
+                .max(after_packed.checked_add(intern)?);
+            bytes
+        };
+        Some(TransformGrowth {
+            nodes,
+            packed_roots,
+            bytes,
+        })
+    }
+
+    pub(in crate::hashlife) fn prepare_mandatory_transform_growth(
+        &mut self,
+        additional: usize,
+    ) -> bool {
+        if self.allocation_failure.is_some() {
+            return false;
+        }
+        if self
+            .transform_state
+            .nodes
+            .len()
+            .checked_add(additional)
+            .is_none_or(|len| len >= PackedTransformId::MAX_COUNT)
+        {
+            return self.reject_allocation(u128::MAX);
+        }
+        let Some(growth) = self.transform_growth(additional, GrowthMode::Geometric) else {
+            return self.reject_allocation(u128::MAX);
+        };
+        let retained = wide_allocated_bytes(self.allocated_bytes());
+        let fits = |bytes: u128| {
+            retained
+                .checked_add(self.allocation_transient_reserved)
+                .and_then(|used| used.checked_add(bytes))
+                .is_some_and(|projected| projected <= self.allocation_hard_limit)
+        };
+        #[cfg(feature = "resumable-gc")]
+        let growth = if fits(growth.bytes) {
+            growth
+        } else {
+            let Some(fractional) = self.transform_growth(additional, GrowthMode::Fractional) else {
+                return self.reject_allocation(u128::MAX);
+            };
+            let Some(exact) = self.transform_growth(additional, GrowthMode::Exact) else {
+                return self.reject_allocation(u128::MAX);
+            };
+            let releasable = self.canonical_caches.releasable_mapping_bytes();
+            let after_release = retained.checked_sub(releasable);
+            let fits_after_release = |bytes: u128| {
+                after_release
+                    .and_then(|used| used.checked_add(self.allocation_transient_reserved))
+                    .and_then(|used| used.checked_add(bytes))
+                    .is_some_and(|projected| projected <= self.allocation_hard_limit)
+            };
+            if fits(fractional.bytes) {
+                fractional
+            } else if fits(exact.bytes) {
+                exact
+            } else if releasable != 0 && fits_after_release(fractional.bytes) {
+                fractional
+            } else {
+                exact
+            }
+        };
+        #[cfg(feature = "resumable-gc")]
+        if !self.ensure_mandatory_reservation(growth.bytes) {
+            return false;
+        }
+        #[cfg(not(feature = "resumable-gc"))]
+        if !fits(growth.bytes) {
+            return self.reject_allocation(growth.bytes);
+        }
+        let candidate = growth.bytes;
+        let nodes = growth.nodes;
+        let packed_roots = growth.packed_roots;
+        self.record_reservation_bound(candidate);
+        let before = wide_allocated_bytes(self.allocated_bytes());
+        let old = (self.transform_state.nodes.capacity() as u128)
+            * size_of::<PackedTransformNode>() as u128;
+        let nodes_result = self.transform_state.nodes.try_reserve_exact(nodes.0);
+        let new = (self.transform_state.nodes.capacity() as u128)
+            * size_of::<PackedTransformNode>() as u128;
+        self.record_retained_replacement(before, old, new);
+        if nodes_result.is_err() {
+            return self.reject_allocation(candidate);
+        }
+        let before = wide_allocated_bytes(self.allocated_bytes());
+        let old = (self.transform_state.packed_roots.capacity() as u128)
+            * size_of::<Option<PackedNodeKey>>() as u128;
+        let roots_result = self
+            .transform_state
+            .packed_roots
+            .try_reserve_exact(packed_roots.0);
+        let new = (self.transform_state.packed_roots.capacity() as u128)
+            * size_of::<Option<PackedNodeKey>>() as u128;
+        self.record_retained_replacement(before, old, new);
+        if roots_result.is_err() {
+            return self.reject_allocation(candidate);
+        }
+        let before = wide_allocated_bytes(self.allocated_bytes());
+        let old = wide_allocated_bytes(self.transform_state.intern.allocated_bytes());
+        let intern_result = self.transform_state.intern.try_reserve(additional);
+        let new = wide_allocated_bytes(self.transform_state.intern.allocated_bytes());
+        self.record_retained_replacement(before, old, new);
+        if intern_result.is_err() {
+            return self.reject_allocation(candidate);
+        }
+        true
+    }
+}
