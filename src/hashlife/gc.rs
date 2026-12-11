@@ -9,6 +9,9 @@ use crate::cache_policy::{
 use crate::hashlife::work::{PrimitiveWorkV1, WorkPhase};
 use crate::probe_table::{ProbeInsertCursor, SliceReport};
 
+#[cfg(feature = "resumable-gc")]
+mod root_walk;
+
 pub(super) const GC_SLICE_UNITS: usize = 4096;
 
 #[derive(Debug, Default)]
@@ -24,6 +27,8 @@ struct MarkCursor {
     next_node: usize,
     live: usize,
     work: PrimitiveWorkV1,
+    #[cfg(feature = "resumable-gc")]
+    walk: root_walk::RootWalk,
 }
 
 #[cfg(feature = "resumable-gc")]
@@ -484,6 +489,8 @@ impl HashLifeEngine {
                 word_store_64: self.node_columns.capacity().div_ceil(64) as u128,
                 ..PrimitiveWorkV1::default()
             },
+            #[cfg(feature = "resumable-gc")]
+            walk: root_walk::RootWalk::default(),
         }
     }
 
@@ -561,7 +568,15 @@ impl HashLifeEngine {
         result
     }
 
-    fn mark_live_nodes_slice(&mut self, cursor: &mut MarkCursor, mut budget: usize) -> bool {
+    fn mark_live_nodes_slice(&mut self, cursor: &mut MarkCursor, budget: usize) -> bool {
+        #[cfg(feature = "resumable-gc")]
+        if !cursor.walk.fallback {
+            return self.root_walk_slice(cursor, budget);
+        }
+        self.mark_live_nodes_dense_slice(cursor, budget)
+    }
+
+    fn mark_live_nodes_dense_slice(&mut self, cursor: &mut MarkCursor, mut budget: usize) -> bool {
         let limit = budget;
         if !self
             .node_columns

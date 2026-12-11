@@ -21,6 +21,8 @@ fn mark_cursor_resumes_through_clear_roots_and_nodes() {
         next_node: engine.node_count(),
         live: 0,
         work: PrimitiveWorkV1::default(),
+        #[cfg(feature = "resumable-gc")]
+        walk: root_walk::RootWalk::default(),
     };
     let mut slices = 0;
     while !engine.mark_live_nodes_slice(&mut cursor, 5) {
@@ -82,6 +84,75 @@ fn mark_session_yields_and_cancellation_restarts_from_current_roots() {
             .collect::<Vec<_>>(),
         expected_marks
     );
+}
+
+#[cfg(feature = "resumable-gc")]
+#[test]
+fn incremental_mark_discards_progress_during_allocation_transaction() {
+    let mut engine = HashLifeEngine::default();
+    let root = engine.join(
+        engine.live_leaf,
+        engine.dead_leaf,
+        engine.live_leaf,
+        engine.live_leaf,
+    );
+    engine.record_retained_root(root);
+    let _ = engine.poll_incremental_mark();
+    assert!(engine.pending_mark.is_some());
+    engine.begin_allocation_transaction(u128::MAX);
+    assert_eq!(engine.poll_incremental_mark(), None);
+    assert!(engine.pending_mark.is_none());
+    assert!(engine.take_allocation_failure().is_none());
+    let live = loop {
+        if let Some(live) = engine.poll_incremental_mark() {
+            break live;
+        }
+    };
+    assert_eq!(engine.mark_live_nodes(), live);
+    assert!(engine.node_columns.is_marked(root.index()));
+}
+
+#[cfg(feature = "resumable-gc")]
+#[test]
+fn root_walk_matches_dense_marks_with_sparse_shared_graph() {
+    let mut engine = HashLifeEngine::default();
+    for bits in 0..4096_u32 {
+        let children = std::array::from_fn::<_, 4, _>(|quadrant| {
+            let cell = std::array::from_fn::<_, 4, _>(|index| {
+                if bits & (1 << (4 * quadrant + index)) == 0 {
+                    engine.dead_leaf
+                } else {
+                    engine.live_leaf
+                }
+            });
+            engine.join(cell[0], cell[1], cell[2], cell[3])
+        });
+        engine.join(children[0], children[1], children[2], children[3]);
+    }
+    let root = engine.join(
+        engine.live_leaf,
+        engine.dead_leaf,
+        engine.live_leaf,
+        engine.dead_leaf,
+    );
+    engine.record_retained_root(root);
+    assert!(engine.node_count() > 1000);
+    let mut dense = engine.new_mark_cursor();
+    while !engine.mark_live_nodes_dense_slice(&mut dense, GC_SLICE_UNITS) {}
+    let expected: Vec<_> = (0..engine.node_count())
+        .map(|i| engine.node_columns.is_marked(i))
+        .collect();
+    let before = engine.stats.gc.gc_engine_slice_count;
+    let actual = engine.mark_live_nodes();
+    let root_slices = engine.stats.gc.gc_engine_slice_count - before;
+    assert_eq!(actual, dense.live);
+    assert_eq!(
+        expected,
+        (0..engine.node_count())
+            .map(|i| engine.node_columns.is_marked(i))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(root_slices, 1, "sparse walk should not scan the arena");
 }
 
 #[test]
