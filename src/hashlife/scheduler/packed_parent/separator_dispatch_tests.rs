@@ -579,6 +579,22 @@ fn isolated_pair_normalization_runs_for_two_distinct_source_nodes() {
         1
     );
     POISON_DEEP_KEY.with(|slot| slot.set(None));
+    engine.advance_cancellation = Some([
+        std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
+        std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+    ]);
+    engine.begin_allocation_transaction(u128::MAX);
+    engine.advance_pow2(b, 2);
+    assert_eq!(
+        engine.take_allocation_failure(),
+        Some(EngineAllocationFailure::Cancelled)
+    );
+    assert_eq!(
+        engine.stats.scheduler.constraint_separator.deep_memo_hits,
+        0
+    );
+    engine.advance_cancellation = None;
+    engine.begin_allocation_transaction(u128::MAX);
     POISON_DEEP_OPEN.with(|slot| slot.set(true));
     let actual_b = engine.advance_pow2(b, 2);
     drop(guard);
