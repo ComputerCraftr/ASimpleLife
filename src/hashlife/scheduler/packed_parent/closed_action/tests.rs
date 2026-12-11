@@ -145,3 +145,51 @@ fn export_closed_action_sat_query_when_requested() -> Result<(), Box<dyn std::er
     }
     Ok(())
 }
+
+#[test]
+fn two_tick_marked_collar_refuses_four_tick_closed_power() {
+    use super::super::{HashLifeEngine, tile_node};
+    use crate::RequiredExt;
+
+    let fixed = [1, 3, 5, 14, 15, 20, 25, 28, 29, 30, 34, 39, 42, 46, 48];
+    let ports = [23, 24];
+    let mut two_ticks = [0; 4];
+    let mut four_ticks = [0; 4];
+    for (assignment, (two, four)) in two_ticks.iter_mut().zip(&mut four_ticks).enumerate() {
+        let mut words = [0_u64; 4];
+        let active_ports = ports
+            .into_iter()
+            .enumerate()
+            .filter_map(|(bit, port)| (assignment & (1 << bit) != 0).then_some(port));
+        for index in fixed.into_iter().chain(active_ports) {
+            let x = 4 + index % 7;
+            let y = 4 + index / 7;
+            words[(y / 8) * 2 + x / 8] |= 1 << ((y % 8) * 8 + x % 8);
+        }
+
+        assert_eq!(centered_crop(words, 4, false), None);
+        assert_eq!(centered_crop(words, 4, true), None);
+        let mut engine = HashLifeEngine::default();
+        let [nw, ne, sw, se] = words.map(|word| tile_node(&mut engine, word, 8));
+        let source = engine.join(nw, ne, sw, se);
+        let mut reference = GameOfLife::new(input_grid(words));
+        for (exponent, observation) in [(1, two), (2, four)] {
+            reference.step();
+            reference.step();
+            let result = engine.advance_power_of_two_recursive(source, exponent);
+            let expected = tile_node(&mut engine, crop_grid(reference.grid()), 8);
+            assert_eq!(result, expected);
+            for (bit, port) in ports.into_iter().enumerate() {
+                let x = i64::try_from(port % 7).or_invariant("collar port x");
+                let y = i64::try_from(port / 7).or_invariant("collar port y");
+                *observation |= usize::from(engine.node_cell_alive(result, 0, 0, x, y)) << bit;
+            }
+        }
+    }
+
+    assert_eq!(two_ticks, [1, 2, 3, 0]);
+    let abstract_square = two_ticks.map(|first| two_ticks[first]);
+    assert_eq!(abstract_square, [2, 3, 0, 1]);
+    assert_eq!(four_ticks, [0, 1, 3, 0]);
+    assert_ne!(four_ticks, abstract_square);
+}
