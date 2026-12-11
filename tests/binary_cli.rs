@@ -8,6 +8,7 @@ fn cli_binary_roundtrip_and_rejection() {
     let input = dir.join("input.rle");
     let binary = dir.join("state.hldb");
     let output = dir.join("output.rle");
+    let text = dir.join("state.hls");
     fs::write(
         &input,
         "#CXRLE Pos=-3,4 Gen=17\nx=3,y=3,rule=B3/S23\nbob$2bo$3o!\n",
@@ -42,6 +43,41 @@ fn cli_binary_roundtrip_and_rejection() {
     );
     assert_eq!(
         fs::read_to_string(&output).or_invariant("XRLE"),
+        "#CXRLE Pos=-3,4 Gen=17\nx = 3, y = 3, rule = B3/S23\nbo$2bo$3o!\n"
+    );
+    let text_export = Command::new(exe)
+        .arg("--headless")
+        .arg("--load")
+        .arg(&binary)
+        .arg("--export-snapshot")
+        .arg(&text)
+        .output()
+        .or_invariant("text DAG export");
+    assert!(
+        text_export.status.success(),
+        "{}",
+        String::from_utf8_lossy(&text_export.stderr)
+    );
+    assert!(
+        fs::read(&text)
+            .or_invariant("text DAG")
+            .starts_with(b"# hashlife-snapshot v1\n")
+    );
+    let text_read = Command::new(exe)
+        .arg("--headless")
+        .arg("--load")
+        .arg(&text)
+        .arg("--export-rle")
+        .arg(&output)
+        .output()
+        .or_invariant("text DAG import");
+    assert!(
+        text_read.status.success(),
+        "{}",
+        String::from_utf8_lossy(&text_read.stderr)
+    );
+    assert_eq!(
+        fs::read_to_string(&output).or_invariant("text roundtrip"),
         "#CXRLE Pos=-3,4 Gen=17\nx = 3, y = 3, rule = B3/S23\nbo$2bo$3o!\n"
     );
     fs::write(&binary, b"# hashlife-binary v2\n").or_invariant("unsupported version");
