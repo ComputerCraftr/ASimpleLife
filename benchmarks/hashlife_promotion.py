@@ -1,0 +1,321 @@
+#!/usr/bin/env python3
+"""Register and run version 2 paired HashLife default qualification."""
+import argparse
+import json
+import math
+from pathlib import Path
+import platform
+import statistics
+import subprocess
+
+import hashlife_cutover as cutover
+
+TRIALS = 3
+WARMUPS = 1
+PAIRS = 7
+NEGLIGIBLE_REGRESSION = 1.01
+MAX_REGRESSION = 1.03
+MIN_TARGET_SIGNAL = 1.0025
+MAX_OWNED_RATIO = 1.05
+PRESSURE_CAP = 32 * 1024 * 1024
+PRESSURE_FLOOR = PRESSURE_CAP * 3 // 4
+ARTIFACTS = ("baseline", "candidate", "baseline_audit", "candidate_audit", "supervisor")
+
+
+def positive(value):
+    return type(value) in (int, float) and math.isfinite(value) and value > 0
+
+
+def qualify_timing(campaign, trials):
+    """Compare paired median log changes against the preregistered A/A control."""
+    families = {item["case"]["name"]: item["case"]["family"] for item in campaign["cases"]}
+    targets = [name for name, family in families.items() if family == campaign["targetFamily"]]
+    if len(targets) < 2 or len(trials) != TRIALS:
+        raise ValueError("promotion requires independent trials and multiple target cases")
+    candidate = {name: [] for name in families}
+    control = {name: [] for name in families}
+    for trial in trials:
+        if set(trial) != set(families):
+            raise ValueError("trial cases differ from registration")
+        for name, comparisons in trial.items():
+            for kind, samples in (("candidate", candidate), ("control", control)):
+                ratios = comparisons[kind]
+                if len(ratios) != PAIRS or not all(map(positive, ratios)):
+                    raise ValueError("trial requires seven valid measured pairs")
+                samples[name].append(statistics.median(map(math.log, ratios)))
+
+    target_changes = [statistics.median(candidate[name][i] for name in targets) for i in range(TRIALS)]
+    target_controls = [statistics.median(control[name][i] for name in targets) for i in range(TRIALS)]
+    target_noise = max(math.log(MIN_TARGET_SIGNAL), *map(abs, target_controls))
+    workloads = {}
+    for name in families:
+        noise = max(map(abs, control[name]))
+        tolerance = min(math.log(MAX_REGRESSION), max(math.log(NEGLIGIBLE_REGRESSION), noise))
+        change = statistics.median(candidate[name])
+        workloads[name] = {
+            "trialRatios": list(map(math.exp, candidate[name])),
+            "controlRatios": list(map(math.exp, control[name])),
+            "observedNoiseRatio": math.exp(noise),
+            "medianRatio": math.exp(change),
+            "maxAllowedRatio": math.exp(tolerance),
+            "regressionGatePassed": change <= tolerance,
+        }
+    target_passes = all(change < -target_noise for change in target_changes)
+    return {
+        "targetTrialRatios": list(map(math.exp, target_changes)),
+        "targetControlRatios": list(map(math.exp, target_controls)),
+        "targetNoiseRatio": math.exp(target_noise),
+        "repeatableTargetWin": target_passes,
+        "workloads": workloads,
+        "qualified": target_passes and all(w["regressionGatePassed"] for w in workloads.values()),
+    }
+
+
+def source_revision():
+    if subprocess.check_output(["git", "status", "--porcelain"], cwd=cutover.ROOT):
+        raise ValueError("register and measure from a clean checkout")
+    return subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=cutover.ROOT, text=True
+    ).strip()
+
+
+def validate_binary_source(revision):
+    source = subprocess.check_output(
+        ["git", "rev-parse", "--verify", f"{revision}^{{commit}}"], cwd=cutover.ROOT, text=True
+    ).strip()
+    subprocess.run(["git", "diff", "--quiet", source, "HEAD", "--",
+                    "Cargo.toml", "Cargo.lock", "build.rs", "src"], cwd=cutover.ROOT, check=True)
+    return source
+
+
+def validate_campaign(campaign):
+    if (campaign["schemaVersion"] != 2 or campaign["trials"] != TRIALS
+            or campaign["warmups"] != WARMUPS or campaign["measuredPairs"] != PAIRS):
+        raise ValueError("invalid version 2 trial counts")
+    if (type(campaign["requireNativeBaseTarget"]) is not bool
+            or any(not path or not all(type(value) is bool for value in path.values())
+                   for path in (campaign["baselinePath"], campaign["candidatePath"]))):
+        raise ValueError("registered dispatch path flags must be boolean")
+    names = set()
+    pressure = 0
+    native_targets = 0
+    for item in campaign["cases"]:
+        case = item["case"]
+        if case["name"] in names or item["baseDispatch"] not in ("native", "none", "unrestricted"):
+            raise ValueError("duplicate case name or unrecognized base dispatch check")
+        names.add(case["name"])
+        if case["family"] == "near-pressure":
+            if case.get("allocationHardLimitBytes") != PRESSURE_CAP:
+                raise ValueError("near-pressure workloads must use the registered 32 MiB cap")
+            pressure += 1
+        if case["family"] == campaign["targetFamily"] and item["baseDispatch"] == "native":
+            native_targets += 1
+    if not pressure or (campaign["requireNativeBaseTarget"] and native_targets < 2):
+        raise ValueError("required pressure or native target controls are missing")
+
+
+def write_json(path, data):
+    with path.open("x") as output:
+        json.dump(data, output, indent=2, allow_nan=False)
+        output.write("\n")
+
+
+def register(args):
+    manifest = args.campaign.resolve(strict=True)
+    campaign = json.loads(manifest.read_text())
+    validate_campaign(campaign)
+    artifacts = {key: getattr(args, key).resolve(strict=True) for key in ARTIFACTS}
+    candidate_source = source_revision()
+    if artifacts["baseline"] == artifacts["candidate"]:
+        raise ValueError("register distinct baseline and candidate executables")
+    args.output.mkdir()
+    registration = {
+        "schemaVersion": 2,
+        "revision": candidate_source,
+        "binarySourceRevision": validate_binary_source(args.binary_source_revision),
+        "platform": platform.platform(),
+        "machine": platform.machine(),
+        "campaign": str(manifest),
+        "campaignSha256": cutover.digest(manifest),
+        "driverSha256": cutover.digest(Path(__file__)),
+        "controllerSha256": cutover.digest(Path(cutover.__file__)),
+        "artifacts": {key: {"path": str(path), "sha256": cutover.digest(path)}
+                      for key, path in artifacts.items()},
+    }
+    write_json(args.output / "registration.json", registration)
+
+
+def validate_registration(registration):
+    if (registration["schemaVersion"] != 2 or registration["machine"] != "arm64"
+            or platform.system() != "Darwin" or platform.platform() != registration["platform"]
+            or source_revision() != registration["revision"]):
+        raise ValueError("registered source or platform differs")
+    validate_binary_source(registration["binarySourceRevision"])
+    manifest = Path(registration["campaign"])
+    if (cutover.digest(manifest) != registration["campaignSha256"]
+            or cutover.digest(Path(__file__)) != registration["driverSha256"]
+            or cutover.digest(Path(cutover.__file__)) != registration["controllerSha256"]):
+        raise ValueError("registered campaign or runner differs")
+    artifacts = {key: Path(registration["artifacts"][key]["path"]) for key in ARTIFACTS}
+    if any(cutover.digest(path) != registration["artifacts"][key]["sha256"] for key, path in artifacts.items()):
+        raise ValueError("registered executable differs")
+    campaign = json.loads(manifest.read_text())
+    validate_campaign(campaign)
+    return campaign, artifacts
+
+
+def measured_ratio(left, right):
+    a = left["measurement"]["elapsedNanos"]
+    b = right["measurement"]["elapsedNanos"]
+    if not (positive(a) and positive(b)):
+        raise ValueError("missing positive elapsed time")
+    return b / a
+
+
+def audit_bounds(sample):
+    upper = sample["processRustAllocationPeakUpperBoundBytes"]
+    logical = sample["processRustLogicalPeakUpperBoundBytes"]
+    inline = sample["engineAccountedInlineUpperBoundBytes"]
+    solver = sample["solverLogicalAllocationPeakLowerBoundBytes"]
+    retained = sample["observedRetainedHighWaterBytes"]
+    if (any(type(value) is not int for value in (upper, logical, inline, solver, retained))
+            or not 0 < solver <= logical <= upper or not 0 < inline
+            or not 0 < retained <= logical + inline
+            or upper + inline > sample["trackedMemoryLimitBytes"]):
+        raise ValueError("invalid allocation audit bounds")
+    return logical + inline, max(solver, retained)
+
+
+def validate_pair(samples, item, campaign, previous_digest):
+    case = item["case"]
+    cap = case.get("allocationHardLimitBytes", 896 * 1024 * 1024)
+    digests = {sample["measurement"]["exactDigest"] for sample in samples.values()}
+    if len(digests) != 1 or not all(digests) or (previous_digest is not None and previous_digest not in digests):
+        raise ValueError("exact outputs differ across the registered workload")
+    request_pins = {sample["requestSha256"] for sample in samples.values()}
+    if len(request_pins) != 1:
+        raise ValueError("timing, control and memory requests differ")
+    pressure_passes = True
+    for role, sample in samples.items():
+        measurement = sample["measurement"]
+        path = measurement["pathReceipt"]
+        base = path["baseTransitionLanes"]
+        native = path["nativeBaseTransitionLanes"]
+        if type(base) is not int or type(native) is not int or not 0 <= native <= base:
+            raise ValueError("invalid base kernel accounting")
+        if item["baseDispatch"] == "native" and native < 4:
+            raise ValueError("native base dispatch did not occur")
+        if item["baseDispatch"] == "none" and base:
+            raise ValueError("warm control dispatched the base kernel")
+        expected_path = campaign["candidatePath"] if role.startswith("candidate") else campaign["baselinePath"]
+        if any(path.get(key) is not value for key, value in expected_path.items()):
+            raise ValueError("compiled path did not match registration")
+        peak = measurement["memoryEvidence"]["sampledOwnedPeakBytes"]
+        retained = sample["observedRetainedHighWaterBytes"]
+        if (type(peak) is not int or type(retained) is not int or not 0 < peak <= cap
+                or not 0 <= retained <= cap or sample["trackedMemoryLimitBytes"] != cap):
+            raise ValueError("engine-owned allocation exceeds registration")
+        if measurement["fullGridMaterializations"] != 0:
+            raise ValueError("advancement materialized a full grid")
+        if case["family"] == "near-pressure" and (peak < PRESSURE_FLOOR or path["gcRuns"] <= 0):
+            pressure_passes = False
+    candidate_upper, _ = audit_bounds(samples["candidate_audit"])
+    _, baseline_lower = audit_bounds(samples["baseline_audit"])
+    return digests.pop(), candidate_upper / baseline_lower, pressure_passes
+
+
+def run(args):
+    registration_file = args.registration.resolve(strict=True)
+    registration_hash = cutover.digest(registration_file)
+    registration = json.loads(registration_file.read_text())
+    campaign, artifacts = validate_registration(registration)
+    out = registration_file.parent
+    tasks = campaign["cases"]
+    ordinal = 0
+    seen = set()
+    raw = out / "children"
+    raw.mkdir()
+    digests = {}
+    max_owned_ratio = 0
+    pressure_failures = set()
+    trials = []
+    with (out / "pairs.jsonl").open("x") as pair_log:
+        for trial in range(TRIALS):
+            ratios = {}
+            trials.append(ratios)
+            for item in tasks[trial:] + tasks[:trial]:
+                case = item["case"]
+                name = case["name"]
+                ratios[name] = {"control": [], "candidate": []}
+                for pair in range(WARMUPS + PAIRS):
+                    groups = [
+                        [("baseline", "baseline"), ("candidate", "candidate")],
+                        [("control_left", "baseline"), ("control_right", "baseline")],
+                        [("baseline_audit", "baseline_audit"), ("candidate_audit", "candidate_audit")],
+                    ]
+                    reverse = (pair + trial) % 2
+                    if reverse:
+                        groups[0], groups[1] = groups[1], groups[0]
+                    samples = {}
+                    for group in groups:
+                        for role, binary in (reversed(group) if reverse else group):
+                            ordinal += 1
+                            sample = cutover.run(artifacts["supervisor"], artifacts[binary], case,
+                                                 "baseline", raw, ordinal, omit_controls=True,
+                                                 audit_scope=campaign["auditScope"])
+                            identity = (sample["processId"], sample["processNonce"])
+                            if identity in seen:
+                                raise ValueError("process identity reused")
+                            seen.add(identity)
+                            samples[role] = sample
+                    pair_log.write(json.dumps({"trial": trial, "case": name, "pair": pair,
+                                               "excluded": pair < WARMUPS, "samples": samples}) + "\n")
+                    pair_log.flush()
+                    digest, owned_ratio, pressure_passes = validate_pair(samples, item, campaign, digests.get(name))
+                    if not pressure_passes:
+                        pressure_failures.add(name)
+                    digests[name] = digest
+                    max_owned_ratio = max(max_owned_ratio, owned_ratio)
+                    control = measured_ratio(samples["control_left"], samples["control_right"])
+                    candidate = measured_ratio(samples["baseline"], samples["candidate"])
+                    if pair >= WARMUPS:
+                        ratios[name]["control"].append(control)
+                        ratios[name]["candidate"].append(candidate)
+                print(f"trial {trial + 1} {name}: {statistics.median(ratios[name]['candidate']):.5f}"
+                      f" A/A={statistics.median(ratios[name]['control']):.5f}", flush=True)
+    if cutover.digest(registration_file) != registration_hash:
+        raise ValueError("registration changed during measurement")
+    validate_registration(registration)
+    timing = qualify_timing(campaign, trials)
+    report = {
+        "schemaVersion": 2, "registrationSha256": registration_hash,
+        "revision": registration["revision"], "timing": timing, "trials": trials,
+        "exactDigests": digests, "maxConservativeOwnedRatio": max_owned_ratio,
+        "memoryGatePassed": max_owned_ratio <= MAX_OWNED_RATIO,
+        "pressureGatePassed": not pressure_failures,
+        "pressureFailures": sorted(pressure_failures),
+        "qualified": timing["qualified"] and max_owned_ratio <= MAX_OWNED_RATIO and not pressure_failures,
+    }
+    write_json(out / "report.json", report)
+    print(json.dumps({key: val for key, val in report.items() if key != "trials"}, indent=2))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(required=True)
+    create = commands.add_parser("register")
+    create.add_argument("--campaign", type=Path, required=True)
+    create.add_argument("--output", type=Path, required=True)
+    create.add_argument("--binary-source-revision", required=True)
+    for key in ARTIFACTS:
+        create.add_argument("--" + key.replace("_", "-"), type=Path, required=True)
+    create.set_defaults(action=register)
+    measure = commands.add_parser("run")
+    measure.add_argument("--registration", type=Path, required=True)
+    measure.set_defaults(action=run)
+    args = parser.parse_args()
+    args.action(args)
+
+
+if __name__ == "__main__":
+    main()

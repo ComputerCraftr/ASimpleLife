@@ -1,0 +1,153 @@
+{
+  "schemaVersion": 2,
+  "name": "packed-tile-native-v2",
+  "targetFamily": "cold",
+  "trials": 3,
+  "warmups": 1,
+  "measuredPairs": 7,
+  "auditScope": "d4-joint-v1",
+  "requireNativeBaseTarget": true,
+  "baselinePath": {
+    "authoritativeD4Enabled": false,
+    "h2EmptyGuardEnabled": true,
+    "packedParentEnabled": true,
+    "separatorEnabled": true,
+    "packedLeafEnabled": false
+  },
+  "candidatePath": {
+    "authoritativeD4Enabled": false,
+    "h2EmptyGuardEnabled": true,
+    "packedParentEnabled": true,
+    "separatorEnabled": true,
+    "packedLeafEnabled": true
+  },
+  "cases": [
+    {
+      "case": {
+        "name": "cold-alpha",
+        "family": "cold",
+        "seed": 16315525935909922758,
+        "workload": {
+          "kind": "seeded-soup",
+          "side": 32,
+          "generations": 128
+        }
+      },
+      "baseDispatch": "native"
+    },
+    {
+      "case": {
+        "name": "cold-beta",
+        "family": "cold",
+        "seed": 12668802320186122992,
+        "workload": {
+          "kind": "seeded-soup",
+          "side": 32,
+          "generations": 128
+        }
+      },
+      "baseDispatch": "native"
+    },
+    {
+      "case": {
+        "name": "cold-gamma",
+        "family": "cold",
+        "seed": 16045926143010777905,
+        "workload": {
+          "kind": "seeded-soup",
+          "side": 32,
+          "generations": 96
+        }
+      },
+      "baseDispatch": "native"
+    },
+    {
+      "case": {
+        "name": "cold-delta",
+        "family": "cold",
+        "seed": 10034652387241754106,
+        "workload": {
+          "kind": "seeded-soup",
+          "side": 32,
+          "generations": 160
+        }
+      },
+      "baseDispatch": "native"
+    },
+    {
+      "case": {
+        "name": "separator-only",
+        "family": "separator",
+        "seed": 9093059019768591014,
+        "workload": {
+          "kind": "seeded-soup",
+          "side": 64,
+          "generations": 96
+        }
+      },
+      "baseDispatch": "unrestricted"
+    },
+    {
+      "case": {
+        "name": "resident-oblique",
+        "family": "warm",
+        "seed": 13132809436239479416,
+        "workload": {
+          "kind": "d4-orbit",
+          "bits": 13132809436239479416,
+          "shape_class": "asymmetric",
+          "level": 4,
+          "exponent": 1,
+          "repetitions": 256
+        }
+      },
+      "baseDispatch": "none"
+    },
+    {
+      "case": {
+        "name": "resident-diagonal",
+        "family": "warm",
+        "seed": 72624976668147840,
+        "workload": {
+          "kind": "d4-orbit",
+          "bits": 72624976668147840,
+          "shape_class": "symmetric",
+          "level": 4,
+          "exponent": 1,
+          "repetitions": 256
+        }
+      },
+      "baseDispatch": "none"
+    },
+    {
+      "case": {
+        "name": "pressure-epsilon",
+        "family": "near-pressure",
+        "seed": 531201808188308995,
+        "workload": {
+          "kind": "d4-session",
+          "operation": "pressure-gc",
+          "side": 32,
+          "generations": 144
+        },
+        "allocationHardLimitBytes": 33554432
+      },
+      "baseDispatch": "unrestricted"
+    },
+    {
+      "case": {
+        "name": "pressure-zeta",
+        "family": "near-pressure",
+        "seed": 7662185906537614469,
+        "workload": {
+          "kind": "d4-session",
+          "operation": "pressure-gc",
+          "side": 32,
+          "generations": 160
+        },
+        "allocationHardLimitBytes": 33554432
+      },
+      "baseDispatch": "unrestricted"
+    }
+  ]
+}

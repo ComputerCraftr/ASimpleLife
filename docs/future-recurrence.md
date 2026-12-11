@@ -363,6 +363,57 @@ existing reports. To retain another run, set
 to a different filename inside ignored storage. Redirect standalone
 `future_measure` JSON and diagnostic logs there when collecting them.
 
+## Default promotion from repeatable speedups
+
+New version 2 registrations can qualify a small speedup if it repeats and each
+workload stays within its allowed regression. Keep earlier registrations and
+their original 10% target, timing, and memory gates when reproducing a receipt.
+
+Freeze the workload inputs, target family, and checks for actual dispatch
+before collecting any version 2 timings. Use independent inputs for a new
+qualification. The controller pins the clean source revision, campaign,
+timing and memory-audit binaries, and shared Rust supervisor. The
+[packed-tile campaign](../benchmarks/hashlife_packed_tile_v2.json) is the
+first version 2 registration.
+
+Run three trials. Each trial takes one excluded warmup and seven alternating
+fresh-process pairs per case, with both candidate-vs-baseline and
+baseline-vs-baseline pairs. Alternate which comparison comes first and rotate
+the case order between trials. Memory-audit processes use the same requests.
+
+- Within each trial, compute each case median of the paired log time ratios.
+  Each of the three target-family medians must beat baseline by more than
+  the largest absolute target-family control median or 0.25%, whichever
+  is larger. A single unusually fast trial cannot qualify an implementation.
+- For every workload, compare its median across the three trials with its own
+  baseline-vs-baseline noise. Allow a 1% negligible regression or the
+  largest absolute control median, with a hard 3% ceiling. Each workload has
+  its own gate, including target workloads, so another case cannot hide a
+  regression.
+- Require exact outputs, the registered native dispatch and warm bypass, no
+  full-grid solver materialization, the absolute memory cap, and a
+  conservative owned-memory ratio at most 1.05. Near-pressure cases must
+  reach 24 MiB under a 32 MiB cap and exercise collection. Correctness,
+  cancellation, and applicable source-linked proof checks are separate
+  prerequisites for changing the production default.
+
+Use the [version 2 controller](../benchmarks/hashlife_promotion.py) to
+register the recorded executable paths before measurement. Keep registration,
+raw pairs and reports under `target/`. The original controller remains
+available for historical receipts.
+
+```sh
+python3 -B benchmarks/hashlife_promotion.py register \
+  --campaign benchmarks/hashlife_packed_tile_v2.json \
+  --binary-source-revision COMPILED_REVISION \
+  --baseline /path/to/baseline/future_measure --candidate /path/to/candidate/future_measure \
+  --baseline-audit /path/to/audit/baseline/future_measure \
+  --candidate-audit /path/to/audit/candidate/future_measure \
+  --supervisor /path/to/isabelle_watchdog-test --output target/packed-tile-v2
+python3 -B benchmarks/hashlife_promotion.py run \
+  --registration target/packed-tile-v2/registration.json
+```
+
 ## Exact Join Cutover Measurements
 
 Build the baseline and candidate `future_measure` binaries with separate Cargo
