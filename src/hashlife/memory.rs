@@ -723,6 +723,11 @@ impl HashLifeEngine {
         #[cfg(feature = "future-memory-audit")]
         {
             let site = std::panic::Location::caller();
+            self.allocation_lifetime.last_denial_reclaimable = Some((
+                self.canonical_caches.releasable_mapping_bytes(),
+                self.result_caches.releasable_secondary_bytes(),
+                self.result_caches.jump.allocated_bytes() as u128,
+            ));
             self.allocation_lifetime.last_denial = Some((
                 site.file(),
                 site.line(),

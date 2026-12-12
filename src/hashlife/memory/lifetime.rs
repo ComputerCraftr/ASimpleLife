@@ -14,6 +14,10 @@ pub(crate) struct EngineAllocationLifetime {
     pub(crate) pressure_retries: u64,
     #[cfg(feature = "future-memory-audit")]
     pub(crate) last_denial: Option<(&'static str, u32, u128, u128, u128)>,
+    /// Canonical mappings, non-jump secondary caches, and resident jump bytes
+    /// at the precise denial site, before rollback or later cleanup.
+    #[cfg(feature = "future-memory-audit")]
+    pub(crate) last_denial_reclaimable: Option<(u128, u128, u128)>,
     pub(crate) sampled_owned_bytes: u128,
     pub(crate) sampled_owned_peak_bytes: u128,
     /// Capacity acquired through scratch helpers and held until their enclosing scope ends.

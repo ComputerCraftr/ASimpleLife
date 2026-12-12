@@ -184,3 +184,41 @@ fn active_growth_reclaims_only_sufficient_non_jump_caches() {
         }
     }
 }
+
+#[cfg(feature = "future-memory-audit")]
+#[test]
+fn denial_attribution_captures_pre_cleanup_reclaimable_bytes() {
+    let mut engine = HashLifeEngine::default();
+    engine
+        .canonical_caches
+        .node
+        .try_reserve(128)
+        .or_invariant("canonical cache");
+    engine
+        .result_caches
+        .overlap
+        .try_reserve(256)
+        .or_invariant("secondary cache");
+    engine
+        .result_caches
+        .jump
+        .try_reserve(64)
+        .or_invariant("resident cache");
+    let expected = (
+        engine.canonical_caches.releasable_mapping_bytes(),
+        engine.result_caches.releasable_secondary_bytes(),
+        engine.result_caches.jump.allocated_bytes() as u128,
+    );
+    assert!(expected.0 > 0 && expected.1 > 0 && expected.2 > 0);
+    engine.begin_allocation_transaction(engine.allocated_bytes() as u128);
+    assert!(!engine.reject_allocation(7));
+    assert!(matches!(
+        engine.take_allocation_failure(),
+        Some(EngineAllocationFailure::Allocation { requested_bytes: 7 })
+    ));
+    engine.release_optional_cache_storage();
+    assert_eq!(
+        engine.allocation_lifetime.last_denial_reclaimable,
+        Some(expected)
+    );
+}
