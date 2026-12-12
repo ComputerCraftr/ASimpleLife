@@ -259,7 +259,7 @@ lemma rust_monge_caller_rejects:
     rust_monge_caller carry rows cols observation summarize = None"
   "observation = None \<Longrightarrow>
     rust_monge_caller carry rows cols observation summarize = None"
-  by (simp_all add: rust_monge_caller_def)
+  by (auto simp: rust_monge_caller_def)
 
 theorem rust_monge_caller_guarded_global:
   fixes cost :: "nat \<Rightarrow> nat"
@@ -276,8 +276,10 @@ theorem rust_monge_caller_guarded_global:
      (\<lambda>_. \<lambda>g. if g then (if rust_monge_certify cell then Some (rust_monge_schedule scan) else None)
        else Some (rust_monge_full scan)) = Some selected"
     and "rust_monge_row_cost cell selected = Min (cost ` {0..<32})"
-  using rust_monge_guarded_global_cost[OF rows cols, where cost=cost] rows cols observed
-  by (simp_all add: rust_monge_caller_def cell_def scan_def w_def selected_def)
+  unfolding rust_monge_caller_def observed cell_def scan_def w_def selected_def
+  using rust_monge_guarded_global_cost[OF rows cols, where cost=cost]
+  by (simp_all only: rows cols option.case if_True if_False not_True_eq_False
+     simp_thms)
 
 (* The implementation records the best completions for every cell.  A global
    witness is obtained by retaining just those whose cost is the global minimum;

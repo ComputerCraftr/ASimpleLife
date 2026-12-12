@@ -47,7 +47,7 @@ proof (cases "n \<in> M")
   case True
   then have "N = M" "rest = todo" using v by (simp_all add: rust_walk_visit_def)
   then show ?thesis using True f unfolding gc_frontier_def by auto
-new_gen
+next
   case False
   then have step: "N = insert n M" "rest = ch n @ todo"
     using v by (simp_all add: rust_walk_visit_def)
@@ -99,7 +99,17 @@ fun gc_debit :: "nat \<Rightarrow> nat \<Rightarrow> nat option" where
 
 lemma gc_debit_balance:
   "gc_debit k b = Some rest \<Longrightarrow> rest + k * rust_walk_charge = b"
-  by (induction k arbitrary: b) (auto split: if_splits; arith)
+proof (induction k arbitrary: b)
+  case 0
+  then show ?case by simp
+next
+  case (Suc k)
+  have enough: "rust_walk_charge \<le> b"
+    using Suc.prems by (auto split: if_splits)
+  have prior: "gc_debit k (b - rust_walk_charge) = Some rest"
+    using Suc.prems enough by simp
+  show ?case using Suc.IH[OF prior] enough by (simp add: add.assoc[symmetric])
+qed
 
 theorem rust_walk_slice_charges:
   assumes "cleared \<le> rust_gc_slice_units"

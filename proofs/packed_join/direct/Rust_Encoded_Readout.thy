@@ -205,15 +205,32 @@ proof -
     "rust_apply_interval (of_nat inlet) (of_nat prior) g [1,-1,0,0] 8 = Some (reverse_mid,reverse_value)"
     "rust_apply_interval reverse_mid reverse_value f [1,-1,0,0] 8 = Some (reverse_last,reverse_final)"
     using rust_encoded_two_steps_total[OF second first, where inlet="of_nat inlet" and prior="of_nat prior"] by blast
-  note forward_hit = rust_encoded_physical_first_hit[OF source inlet seam prior first second index forward]
-  note reverse_hit = rust_encoded_physical_first_hit[OF source inlet seam prior second first index reverse]
+  have fc: "rust_caller_values (of_nat inlet) (of_nat prior) f g [1,-1,0,0] 8 = Some (first_residue,final_value)"
+    using rust_encoded_selected_values_exact[OF prior inlet first second] forward
+    by (simp add: rust_sequential_interval_values_def)
+  have rc: "rust_caller_values (of_nat inlet) (of_nat prior) g f [1,-1,0,0] 8 = Some (reverse_value,reverse_final)"
+    using rust_encoded_selected_values_exact[OF prior inlet second first] reverse
+    by (simp add: rust_sequential_interval_values_def)
+  obtain a b where fm:
+    "rust_mask_fold (of_nat prior) f g [1,-1,0,0] 8 = Some (a,b)"
+    "bit a inlet \<longleftrightarrow> first_residue = 0"
+    "bit b inlet \<longleftrightarrow> first_residue = 0 \<and> final_value = 0"
+    using rust_encoded_selected_mask_bits[OF inlet first second fc] by blast
+  obtain c d where rm:
+    "rust_mask_fold (of_nat prior) g f [1,-1,0,0] 8 = Some (c,d)"
+    "bit c inlet \<longleftrightarrow> reverse_value = 0"
+    "bit d inlet \<longleftrightarrow> reverse_value = 0 \<and> reverse_final = 0"
+    using rust_encoded_selected_mask_bits[OF inlet second first rc] by blast
   show ?thesis
     apply (rule exI[where x=mid], rule exI[where x=first_residue],
            rule exI[where x=final_channels], rule exI[where x=final_value],
            rule exI[where x=reverse_mid], rule exI[where x=reverse_value],
            rule exI[where x=reverse_last], rule exI[where x=reverse_final])
-    using forward reverse forward_hit reverse_hit
-    by blast
+    apply (rule exI[where x=a], rule exI[where x=b], rule exI[where x=c], rule exI[where x=d])
+    using forward reverse fc rc fm rm
+      rust_encoded_physical_channel_readouts[OF source inlet seam prior first second index forward]
+      rust_encoded_physical_channel_readouts[OF source inlet seam prior second first index reverse]
+    by (auto simp: rust_two_value_first_hit_def)
 qed
 
 end

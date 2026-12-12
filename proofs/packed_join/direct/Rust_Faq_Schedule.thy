@@ -67,7 +67,7 @@ next
     have tail: "distinct (map fst entries)" using Cons.prems by simp
     have len: "k < length (faq_schedule_write current buf entry)" using Cons.prems by simp
     show ?thesis using False Cons.prems
-      by (simp only: foldl_Cons Cons.IH[OF tail len], simp add: entry)
+      by (simp only: foldl_Cons Cons.IH[OF tail len], simp add: entry faq_schedule_write_def split: option.splits)
   qed
 qed
 
