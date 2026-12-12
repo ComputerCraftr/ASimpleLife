@@ -1,0 +1,56 @@
+//! Optional per-segment attribution. No user data or filesystem paths are logged.
+use super::HashLifeSession;
+use std::sync::OnceLock;
+use std::time::Instant;
+
+static ENABLED: OnceLock<bool> = OnceLock::new();
+
+pub(super) struct Progress {
+    previous: Option<Instant>,
+}
+
+impl Progress {
+    pub(super) fn new() -> Self {
+        let enabled = *ENABLED.get_or_init(|| {
+            std::env::var_os("ASL_TRACE_HASHLIFE_MEMORY").as_deref()
+                == Some(std::ffi::OsStr::new("1"))
+        });
+        Self {
+            previous: enabled.then(Instant::now),
+        }
+    }
+
+    pub(super) fn report(&mut self, session: &HashLifeSession, phase: &str, start: u64, exp: u32) {
+        let Some(previous) = self.previous else {
+            return;
+        };
+        let now = Instant::now();
+        self.previous = Some(now);
+        let e = &session.engine;
+        let denial = e
+            .allocation_lifetime
+            .last_denial
+            .map(|(_, _, request, retained, transient)| (request, retained, transient));
+        eprintln!(
+            "hashlife_segment phase={phase} start={start} generation={} exponent={exp} elapsed_ns={} owned={} nodes={} shape_rows={} arena={} node_index={} shape_index={} canonical={} transform={} result={} active={} gc_runs_total={} gc_reason={} retries_total={} jump_hits_total={} jump_misses_total={} orientation_requests_total={} last_denial={denial:?}",
+            session.current_generation,
+            now.duration_since(previous).as_nanos(),
+            session.allocated_bytes(),
+            e.node_count(),
+            e.canonical_caches.shapes.len(),
+            e.node_columns.allocated_bytes(),
+            e.intern.allocated_bytes(),
+            e.canonical_caches.shape_intern.allocated_bytes(),
+            e.canonical_caches.allocated_bytes(),
+            e.transform_state.allocated_bytes(),
+            e.result_caches.allocated_bytes(),
+            e.active_jump_results.allocated_bytes(),
+            e.stats.gc.gc_runs,
+            e.stats.gc.gc_reason,
+            e.allocation_lifetime.pressure_retries,
+            e.stats.result_cache.jump_result_cache_hits,
+            e.stats.result_cache.jump_result_cache_misses,
+            e.stats.transform.orientation_requests,
+        );
+    }
+}

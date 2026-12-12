@@ -31,10 +31,13 @@ pub(in crate::hashlife) use faq_demand::POISON_FAQ_SOURCE;
 mod inspection;
 mod macrocell;
 mod measurement;
+#[cfg(all(feature = "pressure-jump-backoff", feature = "future-memory-audit"))]
+mod pressure_progress;
 #[cfg(feature = "pressure-jump-backoff")]
 mod pressure_retry;
 mod recurrence;
 mod rle_export;
+mod session_errors;
 
 const MAX_COORD_STEP_EXP: u32 = MAX_COORD_ROOT_LEVEL - 2;
 
@@ -332,6 +335,8 @@ impl HashLifeSession {
         }
         self.ensure_active_run();
         let mut remaining = generations;
+        #[cfg(all(feature = "pressure-jump-backoff", feature = "future-memory-audit"))]
+        let mut progress = pressure_progress::Progress::new();
         #[cfg(feature = "pressure-jump-backoff")]
         let mut retry_step_cap = MAX_COORD_STEP_EXP;
         while remaining != 0 {
@@ -458,7 +463,11 @@ impl HashLifeSession {
                     {
                         return Err(cancelled);
                     }
+                    #[cfg(feature = "future-memory-audit")]
+                    progress.report(self, "denied", segment_generation, step_exp);
                     self.reclaim_failed_jump();
+                    #[cfg(feature = "future-memory-audit")]
+                    progress.report(self, "reclaimed", segment_generation, step_exp);
                     if let Some(cancelled) =
                         self.pressure_retry_cancellation(starting_generation, generations)
                     {
@@ -553,6 +562,8 @@ impl HashLifeSession {
                     limit_bytes: self.limits.hard_memory_bytes,
                 });
             }
+            #[cfg(all(feature = "pressure-jump-backoff", feature = "future-memory-audit"))]
+            progress.report(self, "committed", segment_generation, step_exp);
         }
         let arena_epoch = self.engine.arena_epoch;
         self.current_root = self.engine.maybe_collect_active_run(
@@ -587,21 +598,6 @@ impl HashLifeSession {
             starting_generation,
             reached_generation: self.current_generation,
         })
-    }
-
-    fn coordinate_error(
-        &self,
-        requested_delta: u64,
-        starting_generation: u64,
-        required_level: u32,
-    ) -> HashLifeAdvanceError {
-        HashLifeAdvanceError::CoordinateRangeExceeded {
-            starting_generation,
-            requested_delta,
-            completed_generations: self.current_generation - starting_generation,
-            reached_generation: self.current_generation,
-            required_level,
-        }
     }
 
     fn restore_segment_state(
