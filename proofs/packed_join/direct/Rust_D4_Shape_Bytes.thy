@@ -13,10 +13,15 @@ lemma rust_shape_raw_full_roundtrip:
   "rust_shape_raw_bytes (rust_shape_new_bytes orbit) = orbit"
 proof (rule bit_eqI)
   fix n assume pos: "possible_bit TYPE(32 word) n"
-  have guard: "bit (orbit :: 32 word) n \<Longrightarrow> n < 32" by (drule bit_imp_le_length) simp
-  from pos guard show "bit (rust_shape_raw_bytes (rust_shape_new_bytes orbit)) n = bit orbit n"
-    by (simp add: rust_shape_raw_bytes_def rust_shape_new_bytes_def bit_or_iff bit_push_bit_iff
-         bit_ucast_iff bit_drop_bit_eq le_add_diff_inverse cong: conj_cong; presburger)
+  have range: "[0..<32] = [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31]" by eval
+  have member: "n \<in> set [0..<32]" using pos by simp
+  have high: "\<And>i. 32 \<le> i \<Longrightarrow> \<not> bit (orbit :: 32 word) i"
+    using bit_imp_le_length[where w=orbit] by auto
+  from member[unfolded range set_simps insert_iff empty_iff]
+  show "bit (rust_shape_raw_bytes (rust_shape_new_bytes orbit)) n = bit orbit n"
+    by (elim disjE; simp add: rust_shape_raw_bytes_def rust_shape_widen_def
+         rust_shape_replace_frame_def rust_shape_new_bytes_def bit_or_iff bit_push_bit_iff
+         bit_ucast_iff bit_drop_bit_eq high)
 qed
 
 lemma rust_shape_frame_replacement_preserves_raw:
@@ -56,10 +61,15 @@ lemma rust_shape_widen_full_layout:
     ((ucast orbit :: 64 word) OR push_bit 32 (ucast frame))"
 proof (rule bit_eqI)
   fix n assume pos: "possible_bit TYPE(64 word) n"
-  have guard: "bit (orbit :: 32 word) n \<Longrightarrow> n < 32" by (drule bit_imp_le_length) simp
-  from pos guard show "bit (rust_shape_widen (rust_shape_replace_frame (rust_shape_new_bytes orbit) frame)) n = bit ((ucast orbit :: 64 word) OR push_bit 32 (ucast frame)) n"
-    by (simp add: rust_shape_widen_def rust_shape_replace_frame_def rust_shape_new_bytes_def bit_or_iff bit_push_bit_iff
-         bit_ucast_iff bit_drop_bit_eq le_add_diff_inverse cong: conj_cong; presburger)
+  have range: "[0..<64] = [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63]" by eval
+  have member: "n \<in> set [0..<64]" using pos by simp
+  have high: "\<And>i. 32 \<le> i \<Longrightarrow> \<not> bit (orbit :: 32 word) i"
+    using bit_imp_le_length[where w=orbit] by auto
+  from member[unfolded range set_simps insert_iff empty_iff]
+  show "bit (rust_shape_widen (rust_shape_replace_frame (rust_shape_new_bytes orbit) frame)) n = bit ((ucast orbit :: 64 word) OR push_bit 32 (ucast frame)) n"
+    by (elim disjE; simp add: rust_shape_raw_bytes_def rust_shape_widen_def
+         rust_shape_replace_frame_def rust_shape_new_bytes_def bit_or_iff bit_push_bit_iff
+         bit_ucast_iff bit_drop_bit_eq high)
 qed
 
 lemma rust_shape_bytes_injective:
