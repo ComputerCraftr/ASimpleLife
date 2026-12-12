@@ -182,6 +182,10 @@ impl JoinPreflight {
 pub(in crate::hashlife) struct ReservedJoin {
     key: PackedNodeKey,
     cursor: JoinPreflight,
+    #[cfg(not(feature = "authoritative-d4"))]
+    shape: Option<crate::hashlife::canonical::shape_preflight::ShapePreflight>,
+    #[cfg(not(feature = "authoritative-d4"))]
+    shape_result: Option<crate::hashlife::canonical::shape_preflight::ShapePreflightPoll>,
 }
 
 impl ReservedJoin {
@@ -191,6 +195,10 @@ impl ReservedJoin {
         Self {
             key,
             cursor: JoinPreflight::new(key),
+            #[cfg(not(feature = "authoritative-d4"))]
+            shape: None,
+            #[cfg(not(feature = "authoritative-d4"))]
+            shape_result: None,
         }
     }
 
@@ -207,8 +215,42 @@ impl ReservedJoin {
                 index_slot,
                 examined,
             } => {
-                // This reservation only limits preflight work. Shape acquisition
-                // below is synchronous and is not a complete poll-work bound.
+                #[cfg(not(feature = "authoritative-d4"))]
+                let identity = {
+                    use crate::hashlife::canonical::shape_preflight::{
+                        ShapePreflight, ShapePreflightPoll,
+                    };
+                    if self.shape.is_none() {
+                        let refs = self
+                            .key
+                            .children
+                            .map(|child| engine.node_columns.identity_ref(child));
+                        let key = engine.canonical_parent_key(self.key.level, refs);
+                        self.shape = Some(ShapePreflight::new(engine, key));
+                    }
+                    if self.shape_result.is_none() {
+                        match self
+                            .shape
+                            .as_mut()
+                            .or_invariant("shape preflight")
+                            .poll(engine, budget)
+                        {
+                            ShapePreflightPoll::Pending => return None,
+                            ShapePreflightPoll::Invalidated => {
+                                crate::invariant_failure!("shape preflight invalidated")
+                            }
+                            result => self.shape_result = Some(result),
+                        }
+                    }
+                    match self.shape_result.or_invariant("shape result") {
+                        ShapePreflightPoll::Found(shape) => Some(shape),
+                        _ => None,
+                    }
+                };
+                #[cfg(feature = "authoritative-d4")]
+                let identity = None;
+                // A novel shape and the D4 owner still use synchronous shape
+                // acquisition; the reserved units do not bound that work.
                 if *budget < 256 {
                     return None;
                 }
@@ -250,7 +292,7 @@ pub(super) fn existing(engine: &mut HashLifeEngine, key: PackedNodeKey) -> Optio
                 examined,
             } => {
                 engine.record_reusable_slot_search(examined);
-                return engine.intern_preselected_parent(key, node, index_slot);
+                return engine.intern_preselected_parent(key, node, index_slot, None);
             }
             JoinPreflightPoll::Unavailable => return None,
             JoinPreflightPoll::Invalidated => {
@@ -266,6 +308,7 @@ impl HashLifeEngine {
         key: PackedNodeKey,
         reusable: Option<NodeId>,
         index_slot: PreparedVacancy,
+        known_identity: Option<CanonicalNodeRef>,
     ) -> Option<NodeId> {
         if self.intern.reservation_bytes(1).ok()? != 0
             || !self.intern.prepared_is_current(index_slot)
@@ -282,7 +325,9 @@ impl HashLifeEngine {
         if !self.prepare_mandatory_node_growth_inner(1, reusable.is_some()) {
             return Some(self.dead_leaf);
         }
-        let identity = self.build_node_identity_ref(key.level, key.children, population.value());
+        let identity = known_identity.unwrap_or_else(|| {
+            self.build_node_identity_ref(key.level, key.children, population.value())
+        });
         if self.allocation_failed() {
             return Some(self.dead_leaf);
         }

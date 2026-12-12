@@ -19,6 +19,8 @@ pub(super) mod orientations;
 mod parents;
 pub(super) mod results;
 mod shape_index;
+#[cfg(feature = "reserved-gc-step")]
+pub(in crate::hashlife) mod shape_preflight;
 mod shapes;
 mod transform;
 
