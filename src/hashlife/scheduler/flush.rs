@@ -369,9 +369,22 @@ impl HashLifeEngine {
                 self.stats.scheduler.join_shortcut_avoided += 1;
                 lane_state.fallback
             };
+            let physical = self.node_columns.packed_key(lane_state.result);
+            let owner = if provisional.physical_to_owner == Symmetry::Identity {
+                physical
+            } else {
+                self.oriented_packed_result(
+                    physical,
+                    Symmetry::Identity,
+                    provisional.physical_to_owner,
+                )
+            };
+            if self.allocation_failed() {
+                return;
+            }
             lane_state.packed_input = PackedSymmetryKey {
-                packed: self.node_columns.packed_key(lane_state.result),
-                symmetry: provisional.physical_to_owner,
+                packed: owner,
+                symmetry: Symmetry::Identity,
             };
             self.stats.simd.scalar_commit_lanes += 1;
         }
