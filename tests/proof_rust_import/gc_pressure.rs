@@ -62,7 +62,7 @@ pub fn translate(mandatory: &str, discovery: &str) -> Result<String, String> {
         }
         true
     });
-    if *method(&mandatory, "ensure_mandatory_reservation")?.block != expected {
+    if method(&mandatory, "ensure_mandatory_reservation")?.block != expected {
         return Err("mandatory preflight changed".into());
     }
     let body = &method(&discovery, "probe_jump_cache_presence_batch")?
