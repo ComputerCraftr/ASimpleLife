@@ -32,11 +32,23 @@ pub(crate) struct ProbeInsertCursor<K, V> {
     groups_remaining: usize,
     first_deleted: Option<usize>,
     receipt: ProbeWorkReceipt,
+    #[cfg(feature = "compact-shape-index")]
+    read_only: bool,
 }
 
 impl<K, V> ProbeInsertCursor<K, V> {
     pub(crate) fn take_receipt(&mut self) -> ProbeWorkReceipt {
         std::mem::take(&mut self.receipt)
+    }
+
+    #[cfg(feature = "compact-shape-index")]
+    pub(crate) fn set_read_only(&mut self) {
+        self.read_only = true;
+    }
+
+    #[cfg(feature = "compact-shape-index")]
+    pub(crate) fn is_read_only(&self) -> bool {
+        self.read_only
     }
 }
 
@@ -87,6 +99,8 @@ impl<K: Copy + Eq, V: Copy> ProbeTable<K, V> {
             groups_remaining: self.controls.len(),
             first_deleted: None,
             receipt,
+            #[cfg(feature = "compact-shape-index")]
+            read_only: false,
         })
     }
 
@@ -181,6 +195,10 @@ impl<K: Copy + Eq, V: Copy> ProbeTable<K, V> {
                 };
                 if empty != 0 {
                     cursor.receipt.add(arithmetic, 3);
+                }
+                #[cfg(feature = "compact-shape-index")]
+                if cursor.read_only {
+                    return Ok(Some(None));
                 }
                 self.write_entry(
                     index,

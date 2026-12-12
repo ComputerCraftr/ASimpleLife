@@ -381,7 +381,13 @@ impl HashLifeEngine {
         let candidate = CanonicalNodeRef::try_from(self.canonical_caches.shapes.len())
             .or_invariant("prevalidated canonical reference capacity");
         #[cfg(feature = "compact-shape-index")]
-        {
+        let stage_row = self.canonical_caches.shapes.len()
+            < self.canonical_caches.shapes.capacity()
+            && self.canonical_caches.shapes.len() < self.id_capacity.canonical_count;
+        #[cfg(not(feature = "compact-shape-index"))]
+        let stage_row = true;
+        #[cfg(feature = "compact-shape-index")]
+        if stage_row {
             if *budget < 32 {
                 self.record_gc_engine_slice(GC_SLICE_UNITS, *budget);
                 self.stats.gc.record_slice_elapsed(*started);
@@ -390,7 +396,6 @@ impl HashLifeEngine {
                 *started = std::time::Instant::now();
             }
             *budget -= 32;
-            assert!(self.canonical_caches.shapes.len() < self.canonical_caches.shapes.capacity());
             let prefix = self.canonical_key_prefix(key);
             let h2_empty = self.h2_shape_fact(key, prefix);
             self.canonical_caches.shapes.push(CanonicalShapeMeta {
@@ -400,16 +405,16 @@ impl HashLifeEngine {
                 h2_empty,
             });
         }
-        let insertion_result = self.begin_shape_index_slice(key, candidate);
+        let insertion_result = self.begin_shape_index_slice(key, candidate, stage_row);
         #[cfg(feature = "compact-shape-index")]
-        if insertion_result.is_err() {
+        if stage_row && insertion_result.is_err() {
             self.canonical_caches.shapes.pop();
         }
         let mut insertion = insertion_result.or_invariant("prevalidated shape table has storage");
         let existing = loop {
             let result = self.shape_index_slice(key, &mut insertion, budget);
             #[cfg(feature = "compact-shape-index")]
-            if result.is_err() {
+            if stage_row && result.is_err() {
                 self.canonical_caches.shapes.pop();
             }
             if let Some(existing) = result.or_invariant("prevalidated shape table has capacity") {
@@ -426,9 +431,16 @@ impl HashLifeEngine {
             .record_probe_receipt(WorkPhase::Reclamation, insertion.take_receipt());
         if let Some(existing) = existing {
             #[cfg(feature = "compact-shape-index")]
-            self.canonical_caches.shapes.pop();
+            if stage_row {
+                self.canonical_caches.shapes.pop();
+            }
             return existing;
         }
+        #[cfg(feature = "compact-shape-index")]
+        assert!(
+            stage_row,
+            "novel shape exceeds prevalidated metadata capacity"
+        );
         #[cfg(not(feature = "compact-shape-index"))]
         {
             assert!(

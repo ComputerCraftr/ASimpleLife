@@ -129,24 +129,25 @@ impl OrbitStore for EngineStore<'_> {
             let id = CanonicalNodeRef::try_from(self.engine.canonical_caches.shapes.len())
                 .map_err(|_| ())?;
             #[cfg(feature = "compact-shape-index")]
-            {
+            let stage_row = self.engine.canonical_caches.shapes.len()
+                < self.engine.canonical_caches.shapes.capacity()
+                && self.engine.canonical_caches.shapes.len()
+                    < self.engine.id_capacity.canonical_count;
+            #[cfg(not(feature = "compact-shape-index"))]
+            let stage_row = true;
+            #[cfg(feature = "compact-shape-index")]
+            if stage_row {
                 let work = 64_usize.saturating_add(
                     32_usize.saturating_mul(usize::try_from(key.level).map_err(|_| ())?),
                 );
-                let required = work.checked_add(probe_units).ok_or(())?;
-                if required > GC_SLICE_UNITS {
+                if work > GC_SLICE_UNITS {
                     return Err(());
                 }
-                if *budget < required {
+                if *budget < work {
                     *budget = 0;
                     return Ok(None);
                 }
                 *budget -= work;
-                if self.engine.canonical_caches.shapes.len()
-                    >= self.engine.canonical_caches.shapes.capacity()
-                {
-                    return Err(());
-                }
                 let prefix = self.engine.canonical_key_prefix(key);
                 let h2_empty = self.engine.h2_shape_fact(key, prefix);
                 self.engine
@@ -159,17 +160,19 @@ impl OrbitStore for EngineStore<'_> {
                         h2_empty,
                     });
             }
-            let start = self.engine.begin_shape_index_slice(key, id);
+            let start = self.engine.begin_shape_index_slice(key, id, stage_row);
             #[cfg(feature = "compact-shape-index")]
-            if start.is_err() {
+            if stage_row && start.is_err() {
                 self.engine.canonical_caches.shapes.pop();
             }
             *probe = Some(start.map_err(|_| ())?);
         }
         let cursor = probe.as_mut().or_invariant("active orbit insertion");
+        #[cfg(feature = "compact-shape-index")]
+        let read_only = cursor.is_read_only();
         let result = self.engine.shape_index_slice(key, cursor, budget);
         #[cfg(feature = "compact-shape-index")]
-        if result.is_err() {
+        if !read_only && result.is_err() {
             self.engine.canonical_caches.shapes.pop();
         }
         let result = result.map_err(|_| ())?;
@@ -181,12 +184,17 @@ impl OrbitStore for EngineStore<'_> {
             None => Ok(None),
             Some(Some(existing)) => {
                 #[cfg(feature = "compact-shape-index")]
-                self.engine.canonical_caches.shapes.pop();
+                if !read_only {
+                    self.engine.canonical_caches.shapes.pop();
+                }
                 Ok(Some(existing.raw()))
             }
             Some(None) => {
                 #[cfg(feature = "compact-shape-index")]
                 {
+                    if read_only {
+                        return Err(());
+                    }
                     Ok(Some(
                         u32::try_from(self.engine.canonical_caches.shapes.len() - 1)
                             .map_err(|_| ())?,
@@ -385,6 +393,60 @@ impl HashLifeEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "compact-shape-index")]
+    #[test]
+    fn full_metadata_capacity_allows_duplicate_orbit_but_not_a_novel_orbit() {
+        let mut engine = HashLifeEngine::default();
+        let node = engine.join(
+            engine.live_leaf,
+            engine.dead_leaf,
+            engine.dead_leaf,
+            engine.dead_leaf,
+        );
+        let original = engine.node_columns.identity_ref(node);
+        let key = engine.canonical_caches.shapes[original.index()].key;
+        engine.canonical_caches.shapes = std::mem::take(&mut engine.canonical_caches.shapes)
+            .into_boxed_slice()
+            .into_vec();
+        assert_eq!(
+            engine.canonical_caches.shapes.len(),
+            engine.canonical_caches.shapes.capacity()
+        );
+        let rows = engine.canonical_caches.shapes.len();
+        let entries = engine.canonical_caches.shape_intern.len();
+        let mut budget = GC_SLICE_UNITS;
+        let mut started = std::time::Instant::now();
+        let duplicate = engine.intern_d4_shape(key, true, &mut budget, &mut started);
+        assert_eq!(duplicate.raw(), original.raw());
+        assert_eq!(engine.canonical_caches.shapes.len(), rows);
+        assert_eq!(engine.canonical_caches.shape_intern.len(), entries);
+
+        let missing = engine.canonical_parent_key(1, [CanonicalNodeRef::LIVE; 4]);
+        assert!(engine.find_canonical_shape(&missing).is_none());
+        let mut store = EngineStore {
+            engine: &mut engine,
+            level: 1,
+            reclaim: true,
+            lookup_only: false,
+        };
+        let mut probe = None;
+        let mut budget = GC_SLICE_UNITS;
+        assert!(
+            store
+                .intern_step(
+                    missing.children.map(to_occurrence),
+                    u8::MAX,
+                    0,
+                    &mut probe,
+                    &mut budget
+                )
+                .is_err()
+        );
+        assert_eq!(store.engine.canonical_caches.shapes.len(), rows);
+        assert_eq!(store.engine.canonical_caches.shape_intern.len(), entries);
+        assert!(store.engine.find_canonical_shape(&missing).is_none());
+    }
 
     #[test]
     fn owned_lookup_restores_frames_without_allocating() {

@@ -113,18 +113,25 @@ impl HashLifeEngine {
         &self,
         key: CanonicalStructKey,
         id: CanonicalNodeRef,
+        stage_row: bool,
     ) -> Result<ShapeInsertCursor, crate::probe_table::ProbeReserveError> {
         #[cfg(not(feature = "compact-shape-index"))]
         {
+            let _ = stage_row;
             self.canonical_caches
                 .shape_intern
                 .begin_insert_slice(key, key.fingerprint(), id)
         }
         #[cfg(feature = "compact-shape-index")]
         {
-            self.canonical_caches
-                .shape_intern
-                .begin_insert_slice((), key.fingerprint(), id)
+            let mut cursor =
+                self.canonical_caches
+                    .shape_intern
+                    .begin_insert_slice((), key.fingerprint(), id)?;
+            if !stage_row {
+                cursor.set_read_only();
+            }
+            Ok(cursor)
         }
     }
 

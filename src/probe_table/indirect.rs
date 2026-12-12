@@ -178,6 +178,27 @@ mod tests {
             }
         }
         assert!(slices > 1);
+        let before = table.len();
+        let mut lookup = table
+            .begin_insert_slice((), 17, 777)
+            .or_invariant("start lookup");
+        lookup.set_read_only();
+        loop {
+            let mut budget = INDIRECT_GROUP_UNITS;
+            let result = table
+                .insert_slice_matching(&mut lookup, &mut budget, |_, id| ProbeKeyEqualityReceipt {
+                    equal: id == 777,
+                    primitives: ProbePrimitiveReceipt::default(),
+                    complete: false,
+                })
+                .or_invariant("lookup has capacity");
+            if let Some(found) = result {
+                assert_eq!(found, None);
+                break;
+            }
+        }
+        assert_eq!(table.len(), before);
+        assert_eq!(table.get_matching_fingerprint(17, |id| id == 777), None);
         #[cfg(feature = "resumable-gc")]
         let mut retain = ProbeRetainCursor::default();
         #[cfg(feature = "resumable-gc")]
