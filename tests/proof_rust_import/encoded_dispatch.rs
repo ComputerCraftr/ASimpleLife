@@ -135,3 +135,53 @@ definition rust_encoded_dispatch :: "bool \<Rightarrow> bool \<Rightarrow> nat \
        if epoch_after \<noteq> epoch_before \<or> cancelled_after then None else Some value)"
 "#.to_string())
 }
+
+/// Bind the bounded direct-chart demand guard and its chart-decoding callees.
+pub fn render_direct_admission(source: &str) -> Result<String, String> {
+    let file = syn::parse_file(source).map_err(|e| e.to_string())?;
+    let expected_dihedral: syn::ItemFn = parse_quote! {
+        fn chart_is_dihedral(frame: [u8; 4]) -> bool {
+            (0..4_u8).any(|rotation| {
+                (0..4).all(|i| frame[i] == (u8::try_from(i).unwrap_or(u8::MAX) + rotation) % 4)
+                    || (0..4).all(|i| frame[i] == (rotation + 4 - u8::try_from(i).unwrap_or(u8::MAX)) % 4)
+            })
+        }
+    };
+    let expected_frame: syn::ItemFn = parse_quote! {
+        fn chart_frame(frame: [u8; 4]) -> Option<[u8; 4]> {
+            if chart_is_dihedral(frame) {
+                Some(frame)
+            } else {
+                super::port_transport::encoded_chart(frame).map(|(_, chart)| chart)
+            }
+        }
+    };
+    for expected in [expected_dihedral, expected_frame] {
+        let found: Vec<_> = file
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Fn(function) if function.sig.ident == expected.sig.ident => Some(function),
+                _ => None,
+            })
+            .collect();
+        if !matches!(found.as_slice(), [actual] if **actual == expected) {
+            return Err(format!(
+                "encoded chart callee changed: {}",
+                expected.sig.ident
+            ));
+        }
+    }
+    Ok(r#"
+definition rust_encoded_direct_chart :: "8 word list \<Rightarrow> bool" where
+  "rust_encoded_direct_chart frame = (length frame = 4 \<and>
+    (\<exists>rotation<4. frame = map (\<lambda>i. of_nat ((i+rotation) mod 4)) [0..<4] \<or>
+      frame = map (\<lambda>i. of_nat ((rotation+4-i) mod 4)) [0..<4]))"
+definition rust_encoded_bounded_admission :: "64 word list \<Rightarrow> 8 word list \<Rightarrow> nat \<Rightarrow> 8 word list \<Rightarrow> 8 word list \<Rightarrow> 8 word option" where
+  "rust_encoded_bounded_admission words seam prior first second =
+    (if seam \<noteq> [0,1,2,3] \<or> prior = 0 \<or> prior \<ge> 8 \<or>
+       \<not> rust_encoded_direct_chart first \<or> \<not> rust_encoded_direct_chart second \<or>
+       (rust_encoded_chart first = None) \<noteq> (rust_encoded_chart second = None)
+     then None else rust_source_authenticate words)"
+"#.into())
+}

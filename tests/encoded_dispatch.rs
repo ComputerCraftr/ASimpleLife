@@ -85,3 +85,27 @@ fn check(source: &str, deep: &str, leaf: &str) -> Result<String, String> {
     assert!(encoded_dispatch::render(source, &bound, leaf).is_err());
     Ok(original)
 }
+
+#[test]
+fn direct_chart_callees_are_source_bound() -> Result<(), String> {
+    let source = include_str!("../src/hashlife/scheduler/packed_parent/through_glider.rs");
+    let expected = encoded_dispatch::render_direct_admission(source)?;
+    assert!(expected.contains("rust_encoded_bounded_admission"));
+    assert_eq!(
+        expected,
+        encoded_dispatch::render_direct_admission(&donor_mutation::alternate_endings(source))?
+    );
+    for (before, after) in [
+        ("(0..4_u8).any(|rotation|", "(0..3_u8).any(|rotation|"),
+        (
+            "if chart_is_dihedral(frame) {",
+            "if !chart_is_dihedral(frame) {",
+        ),
+        ("Some(frame)\n    } else", "None\n    } else"),
+    ] {
+        let changed = source.replacen(before, after, 1);
+        assert_ne!(changed, source);
+        assert!(encoded_dispatch::render_direct_admission(&changed).is_err());
+    }
+    Ok(())
+}
