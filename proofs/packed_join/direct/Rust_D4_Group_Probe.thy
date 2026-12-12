@@ -23,6 +23,16 @@ lemma rust_group_miss_does_not_fabricate_value:
   "rust_group_owner_lookup True key frame None (Some (legacy_key,legacy_frame,None)) = Some (legacy_key,legacy_frame,None)"
   by (simp add: rust_group_owner_lookup_def)
 
+text \<open>Fast-hit equivalence requires the exact owner key, transported frame and
+payload to agree with the canonical lookup. The fallback branch does not need
+that premise because it uses the canonical lookup directly.\<close>
+
+lemma rust_group_owner_refines_legacy_lookup:
+  assumes exact: "\<And>value. allowed \<Longrightarrow> owner_hit = Some value \<Longrightarrow>
+    fallback = Some (owner_key, inverse_frame, Some value)"
+  shows "rust_group_owner_lookup allowed owner_key inverse_frame owner_hit fallback = fallback"
+  using exact by (cases owner_hit) (auto simp: rust_group_owner_lookup_def)
+
 lemma rust_group_adapter_identity_cache:
   assumes "requested < 8"
   shows "rust_group_adapter 0 requested = requested"

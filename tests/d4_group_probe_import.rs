@@ -57,3 +57,61 @@ fn grouped_owner_probe_and_fallback_reject_mutations() -> Result<(), String> {
     }
     Ok(())
 }
+
+#[test]
+fn grouped_probe_rejects_shadowing_reordering_and_decoys() -> Result<(), String> {
+    let builders = include_str!("../src/hashlife/simd/builders.rs");
+    let results = include_str!("../src/hashlife/canonical/results.rs");
+    d4_group_probe::translate(builders, results)?;
+    let before = "let output_symmetry = unique_queries[index].inverse_symmetry;";
+    let changed = builders.replacen(
+        before,
+        &format!("{before}\n            let output_symmetry = Symmetry::Identity;"),
+        1,
+    );
+    assert_ne!(changed, builders);
+    assert!(
+        d4_group_probe::translate(&changed, results).is_err(),
+        "shadowed frame"
+    );
+    let before = "self.record_kernel_accounting(probe_accounting);";
+    let changed = builders.replacen(before, &format!("{before}\n        cached[0] = None;"), 1);
+    assert_ne!(changed, builders);
+    assert!(
+        d4_group_probe::translate(&changed, results).is_err(),
+        "inserted cache mutation"
+    );
+    let before = "unique_queries[index].cache_key = probe.key;";
+    let changed = builders.replacen(
+        before,
+        &format!(
+            "{before}\n                unique_queries[index].cache_key = CanonicalJumpKey::empty();"
+        ),
+        1,
+    );
+    assert_ne!(changed, builders);
+    assert!(
+        d4_group_probe::translate(&changed, results).is_err(),
+        "fallback overwrite"
+    );
+    let beginning = "#[cfg(feature = \"authoritative-d4\")]\n                let owned = if";
+    let end = "#[cfg(not(feature = \"authoritative-d4\"))]";
+    let start = builders.find(beginning).ok_or("owned block start")?;
+    let stop = builders[start..].find(end).ok_or("owned block end")? + start;
+    let original = &builders[start..stop];
+    let wrong = original.replace(
+        "Some((key, symmetry.inverse(), key.fingerprint()))",
+        "Some((key, symmetry, key.fingerprint()))",
+    );
+    assert_ne!(wrong, original);
+    let mut changed = builders.to_owned();
+    changed.replace_range(
+        start..stop,
+        &format!("if false {{\n{original}\n}}\n{wrong}"),
+    );
+    assert!(
+        d4_group_probe::translate(&changed, results).is_err(),
+        "unreachable correct decoy"
+    );
+    Ok(())
+}

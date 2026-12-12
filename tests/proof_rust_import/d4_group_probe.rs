@@ -1,13 +1,224 @@
 //! Source-checked grouped owner probe, miss fallback, and frame adaptation.
 use syn::{ImplItem, Item, Stmt, parse_quote, visit::Visit};
 fn method<'a>(file: &'a syn::File, name: &str) -> Result<&'a syn::ImplItemFn, String> {
-    let mut fs=file.items.iter().filter_map(|i|match i {Item::Impl(x) if x.trait_.is_none() && matches!(x.self_ty.as_ref(),syn::Type::Path(p) if p.qself.is_none() && p.path.is_ident("HashLifeEngine"))=>Some(&x.items),_=>None}).flatten().filter_map(|i|match i {ImplItem::Fn(f) if f.sig.ident==name=>Some(f),_=>None});
-    let f = fs.next().ok_or_else(|| format!("missing {name}"))?;
-    if fs.next().is_some() {
-        return Err(format!("ambiguous {name}"));
+    let mut found = None;
+    for item in &file.items {
+        let Item::Impl(imp) = item else { continue };
+        if imp.trait_.is_some()
+            || !matches!(imp.self_ty.as_ref(),syn::Type::Path(p) if p.qself.is_none() && p.path.is_ident("HashLifeEngine"))
+        {
+            continue;
+        }
+        for item in &imp.items {
+            if let ImplItem::Fn(f) = item
+                && f.sig.ident == name
+            {
+                if !imp.attrs.is_empty() || found.replace(f).is_some() {
+                    return Err(format!("configured or ambiguous {name}"));
+                }
+            }
+        }
     }
-    Ok(f)
+    found.ok_or_else(|| format!("missing {name}"))
 }
+fn check_signature(f: &syn::ImplItemFn, mut expected: syn::Signature) -> Result<(), String> {
+    let mut actual = f.sig.clone();
+    if actual.inputs.trailing_punct() {
+        actual.inputs.pop_punct();
+    }
+    if expected.inputs.trailing_punct() {
+        expected.inputs.pop_punct();
+    }
+    if actual != expected {
+        return Err(format!("changed signature {}", f.sig.ident));
+    }
+    Ok(())
+}
+// A closed syntax slice for the dataflow that owns the proof: unlike a byte
+// fingerprint this is parsed as Rust AST, so formatting and comments are
+// irrelevant while added statements, decoys and reordered effects fail closed.
+const RESOLVE_BLOCK: &str = r###"{
+        debug_assert!(active_lanes <= N);
+        let mut results = [NodeId::ZERO; N];
+        if active_lanes == 0 || self.allocation_failed() {
+            return results;
+        }
+        let mut unique_queries = [UniqueJumpQueryRecord {
+            query: JumpQuery {
+                node: NodeId::ZERO,
+                step_exp: 0,
+            },
+            cache_key: CanonicalJumpKey::empty(),
+            inverse_symmetry: Symmetry::Identity,
+            fingerprint: 0,
+        }; N];
+        let mut unique_count = 0;
+        #[cfg(feature = "authoritative-d4")]
+        let mut owned_queries = [false; N];
+        #[cfg(not(feature = "authoritative-d4"))]
+        let owned_queries = [false; N];
+        let mut lane_to_unique = [usize::MAX; N];
+        let Some(mut unique_lookup) = self.try_transient_probe_table::<JumpQuery, usize>(N.max(4))
+        else {
+            return results;
+        };
+        for lane in 0..active_lanes {
+            let query = queries[lane];
+            if let Some(index) = unique_lookup.get(&query) {
+                self.stats.canonical_fallback.jump_batch_reused_queries += 1;
+                lane_to_unique[lane] = index;
+            } else {
+                #[cfg(feature = "authoritative-d4")]
+                let owned = if self.allow_grouped_owner_probe(query.node) {
+                    self.record_symmetry_gate_decision(query.node);
+                    let occurrence = self.node_columns.identity_ref(query.node);
+                    let symmetry = self.owned_representative_action(occurrence);
+                    let key = CanonicalJumpKey {
+                        structural: self.canonical_caches.shapes[occurrence.index()].key,
+                        step_exp: query.step_exp,
+                        symmetry_admitted: true,
+                    };
+                    self.record_fingerprint_probe(symmetry == Symmetry::Identity, 1);
+                    owned_queries[unique_count] = true;
+                    #[cfg(any(test, feature = "future-memory-audit"))]
+                    {
+                        self.stats.scheduler.frames.grouped_owned_probes += 1;
+                    }
+                    Some((key, symmetry.inverse(), key.fingerprint()))
+                } else {
+                    None
+                };
+                #[cfg(not(feature = "authoritative-d4"))]
+                let owned: Option<(CanonicalJumpKey, Symmetry, u64)> = None;
+                let (cache_key, inverse_symmetry, fingerprint) = if let Some(owned) = owned {
+                    owned
+                } else {
+                    let jump_probe = self.canonical_jump_probe((query.node, query.step_exp));
+                    if self.allocation_failed() {
+                        return results;
+                    }
+                    self.record_fingerprint_probe(jump_probe.used_cached_fingerprint, 1);
+                    (
+                        jump_probe.key,
+                        jump_probe.node.symmetry.inverse(),
+                        jump_probe.fingerprint,
+                    )
+                };
+                lane_to_unique[lane] = unique_count;
+                unique_queries[unique_count] = UniqueJumpQueryRecord {
+                    query,
+                    cache_key,
+                    inverse_symmetry,
+                    fingerprint,
+                };
+                if !self.try_insert_transient_table(&mut unique_lookup, query, unique_count) {
+                    return results;
+                }
+                unique_count += 1;
+                self.stats.canonical_fallback.jump_batch_unique_queries += 1;
+            }
+        }
+
+        self.stats.scheduler.cache_probe_batches += 1;
+        let mut unique_cache_keys = [CanonicalJumpKey::empty(); N];
+        let mut unique_fingerprints = [0_u64; N];
+        for (index, record) in unique_queries[..unique_count].iter().enumerate() {
+            unique_cache_keys[index] = record.cache_key;
+            unique_fingerprints[index] = record.fingerprint;
+        }
+        let (mut cached, probe_accounting) = Self::probe_table_many(
+            &self.result_caches.jump,
+            &unique_cache_keys,
+            &unique_fingerprints,
+            unique_count,
+        );
+        self.record_kernel_accounting(probe_accounting);
+        for index in 0..unique_count {
+            if cached[index].is_none() {
+                cached[index] = self
+                    .active_jump_results
+                    .get_with_fingerprint(&unique_cache_keys[index], unique_fingerprints[index]);
+            }
+        }
+        // The direct owner probe is only authoritative on a hit. Preserve the
+        // existing canonical probe and missing-entry behavior on every miss.
+        for index in 0..unique_count {
+            if cached[index].is_none() && owned_queries[index] {
+                let Some((probe, entry)) =
+                    self.fallback_grouped_owner_query(unique_queries[index].query)
+                else {
+                    return results;
+                };
+                unique_queries[index].cache_key = probe.key;
+                unique_queries[index].fingerprint = probe.fingerprint;
+                unique_queries[index].inverse_symmetry = probe.node.symmetry.inverse();
+                cached[index] = entry;
+            }
+        }
+        self.stats.result_cache.jump_result_cache_lookups += unique_count;
+        let mut unique_to_oriented = [usize::MAX; N];
+        let mut oriented_results = [UniqueOrientedResultRecord {
+            packed: PackedNodeKey::new(0, [NodeId::ZERO; 4]),
+            symmetry: Symmetry::Identity,
+            node: NodeId::ZERO,
+        }; N];
+        let mut oriented_count = 0;
+        let Some(mut oriented_lookup) =
+            self.try_transient_probe_table::<PackedSymmetryKey, usize>(unique_count.max(4))
+        else {
+            return results;
+        };
+        for index in 0..unique_count {
+            let Some(cached_entry) = cached[index] else {
+                self.stats.result_cache.jump_result_cache_misses += 1;
+                crate::invariant_failure!(
+                    "missing HashLife jump result for grouped batch node={:?} step_exp={}",
+                    unique_queries[index].query.node,
+                    unique_queries[index].query.step_exp,
+                );
+            };
+            self.stats.result_cache.jump_result_cache_hits += 1;
+            let output_symmetry = unique_queries[index].inverse_symmetry;
+            let combined = cached_entry.symmetry.inverse().then(output_symmetry);
+            if combined != Symmetry::Identity {
+                self.stats.result_cache.symmetric_jump_result_cache_hits += 1;
+            }
+            let oriented_key = PackedSymmetryKey {
+                packed: cached_entry.packed,
+                symmetry: combined,
+            };
+            unique_to_oriented[index] = if let Some(oriented) = oriented_lookup.get(&oriented_key) {
+                oriented
+            } else {
+                let oriented = oriented_count;
+                oriented_results[oriented] = UniqueOrientedResultRecord {
+                    packed: cached_entry.packed,
+                    symmetry: combined,
+                    node: NodeId::ZERO,
+                };
+                if !self.try_insert_transient_table(&mut oriented_lookup, oriented_key, oriented) {
+                    return results;
+                }
+                oriented_count += 1;
+                oriented
+            };
+        }
+        for oriented in &mut oriented_results[..oriented_count] {
+            oriented.node = self.materialize_oriented_packed_result(
+                oriented.packed,
+                Symmetry::Identity,
+                oriented.symmetry,
+            );
+            if self.allocation_failed() {
+                return results;
+            }
+        }
+        for lane in 0..active_lanes {
+            results[lane] = oriented_results[unique_to_oriented[lane_to_unique[lane]]].node;
+        }
+        results
+    }"###;
+
 #[derive(Default)]
 struct Statements<'a> {
     all: Vec<&'a Stmt>,
@@ -22,6 +233,10 @@ pub fn translate(builders: &str, results: &str) -> Result<String, String> {
     let builders = syn::parse_file(builders).map_err(|e| e.to_string())?;
     let results = syn::parse_file(results).map_err(|e| e.to_string())?;
     let allow = method(&builders, "allow_grouped_owner_probe")?;
+    check_signature(
+        allow,
+        parse_quote!(fn allow_grouped_owner_probe(&self, node: NodeId) -> bool),
+    )?;
     let expected: syn::Block = parse_quote!({
         if !self.should_symmetry_canonicalize_jump_node(node) {
             return false;
@@ -37,6 +252,10 @@ pub fn translate(builders: &str, results: &str) -> Result<String, String> {
         return Err("owner probe guard".into());
     }
     let representative = method(&results, "owned_representative_action")?;
+    check_signature(
+        representative,
+        parse_quote!(fn owned_representative_action(&self, occurrence: CanonicalNodeRef) -> Symmetry),
+    )?;
     let rep_expected: syn::Block = parse_quote!({
         let frame = occurrence.frame();
         if frame == Symmetry::Identity {
@@ -60,6 +279,10 @@ pub fn translate(builders: &str, results: &str) -> Result<String, String> {
         return Err("owner representative".into());
     }
     let fallback = method(&builders, "fallback_grouped_owner_query")?;
+    check_signature(
+        fallback,
+        parse_quote!(fn fallback_grouped_owner_query(&mut self, query: JumpQuery) -> Option<(CanonicalJumpProbe, Option<PackedSymmetryKey>)>),
+    )?;
     let fallback_expected: syn::Block = parse_quote!({
         #[cfg(any(test, feature = "future-memory-audit"))]
         {
@@ -90,10 +313,19 @@ pub fn translate(builders: &str, results: &str) -> Result<String, String> {
         };
         Some((probe, entry))
     });
-    if fallback.block != fallback_expected {
+    if !fallback.attrs.is_empty() || fallback.block != fallback_expected {
         return Err("grouped canonical fallback".into());
     }
     let resolve = method(&builders, "resolve_jump_result_query_batch")?;
+    check_signature(
+        resolve,
+        parse_quote!(fn resolve_jump_result_query_batch<const N: usize>(&mut self, queries: [JumpQuery; N], active_lanes: usize) -> [NodeId; N]),
+    )?;
+    let expected_resolve: syn::Block = syn::parse_str(RESOLVE_BLOCK).map_err(|e| e.to_string())?;
+    if !resolve.attrs.is_empty() || resolve.block != expected_resolve {
+        return Err("grouped lookup control/dataflow changed".into());
+    }
+
     let mut nodes = Statements::default();
     nodes.visit_block(&resolve.block);
     let owned: Stmt = parse_quote!(#[cfg(feature="authoritative-d4")]
