@@ -263,6 +263,15 @@ impl HashLifeEngine {
         let mut unique_count = 0;
         for lane in lanes.iter_mut() {
             let packed_input = lane.packed_input;
+            // Phase-two results are computed in the canonical task frame.
+            // Preserve that exact physical result and frame in the existing
+            // cache instead of canonicalizing its output a second time.
+            #[cfg(feature = "authoritative-d4")]
+            if packed_input.symmetry == Symmetry::Identity {
+                lane.unique_input_index = usize::MAX;
+                lane.canonical_entry = packed_input;
+                continue;
+            }
             if !lane.key.symmetry_admitted {
                 lane.unique_input_index = usize::MAX;
                 lane.canonical_entry = packed_input;
@@ -702,6 +711,47 @@ mod tests {
                 "action={action:?}"
             );
         }
+        engine.result_caches.jump.release_storage();
+        engine.active_jump_results.release_storage();
+        let packed = PackedSymmetryKey {
+            packed: engine.node_columns.packed_key(result),
+            symmetry: Symmetry::Identity,
+        };
+        let mut lanes = [Phase2CommitLane {
+            key: probe.key,
+            fallback: result,
+            result,
+            unique_input_index: 0,
+            packed_input: packed,
+            canonical_entry: packed,
+        }];
+        let before = engine
+            .stats
+            .canonical_fallback
+            .canonical_transform_root_reconstructions;
+        engine.canonicalize_phase2_commit_lanes(&mut lanes);
+        assert_eq!(lanes[0].canonical_entry, packed);
+        assert_eq!(
+            engine
+                .stats
+                .canonical_fallback
+                .canonical_transform_root_reconstructions,
+            before
+        );
+        engine.record_and_publish_jump_entry(
+            probe.key,
+            probe.key.fingerprint(),
+            lanes[0].canonical_entry,
+        );
+        for action in Symmetry::ALL {
+            let transformed = engine.transform_node(canonical, action);
+            let expected = engine.transform_node(result, action);
+            assert_eq!(
+                engine.cached_jump_result((transformed, 0)),
+                Some(expected),
+                "phase2 action={action:?}"
+            );
+        }
     }
 
     #[cfg(feature = "authoritative-d4")]
@@ -843,8 +893,17 @@ mod tests {
         engine.canonicalize_phase2_commit_lanes(&mut lanes[..2]);
 
         assert_eq!(lanes[0].canonical_entry, lanes[1].canonical_entry);
-        assert_eq!(lanes[0].unique_input_index, 0);
-        assert_eq!(lanes[1].unique_input_index, 0);
+        #[cfg(not(feature = "authoritative-d4"))]
+        {
+            assert_eq!(lanes[0].unique_input_index, 0);
+            assert_eq!(lanes[1].unique_input_index, 0);
+        }
+        #[cfg(feature = "authoritative-d4")]
+        {
+            assert_eq!(lanes[0].unique_input_index, usize::MAX);
+            assert_eq!(lanes[1].unique_input_index, usize::MAX);
+            assert_eq!(lanes[0].canonical_entry, packed_input);
+        }
         for lane in &lanes[2..] {
             assert_eq!(lane.unique_input_index, 777);
             assert_eq!(lane.canonical_entry, sentinel_entry);
