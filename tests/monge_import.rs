@@ -48,3 +48,59 @@ fn elimination_preserves_ties_and_tracks_operands() -> Result<(), String> {
     assert!(lower(&SOURCE.replace("first.min(second)", "first.max(second)")).is_err());
     Ok(())
 }
+
+#[test]
+fn cost_import_binds_each_bit_to_its_own_weight() -> Result<(), String> {
+    let lower = monge::cost_definition;
+    let expected = lower(SOURCE)?;
+    for (before, after) in [
+        ("factors[0] >> index", "factors[1] >> index"),
+        ("weights[1])", "weights[0])"),
+    ] {
+        assert_ne!(lower(&SOURCE.replacen(before, after, 1))?, expected);
+    }
+    for after in [
+        "factors[0] << index",
+        "factors[0] >> 64",
+        "factors[2] >> index",
+    ] {
+        assert!(lower(&SOURCE.replacen("factors[0] >> index", after, 1)).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn fallback_keeps_the_same_observations_and_demand() -> Result<(), String> {
+    let lower = monge::fallback_definition;
+    let expected = lower(SOURCE)?;
+    for name in ["summarize", "summarize_carry"] {
+        let entry = format!("{name}(demand, values, false)");
+        assert_ne!(
+            lower(&SOURCE.replace(&entry, &format!("{name}(demand, values, true)")))?,
+            expected
+        );
+        assert!(lower(&SOURCE.replace(&entry, &format!("{name}(other, values, false)"))).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn witnesses_use_natural_labels_for_both_flags() -> Result<(), String> {
+    let lower = monge::witness_definition;
+    let expected = lower(SOURCE)?;
+    assert_eq!(
+        lower(&SOURCE.replace("if left {", "if   left   {"))?,
+        expected
+    );
+    for (a, b) in [
+        ("if left {", "if right {"),
+        ("1 << lane(a, b, 0)", "1 << lane(b, a, 0)"),
+        ("1 << lane(a, b, 1)", "1 << lane(a, b, 0)"),
+        ("for b in 0..4", "for b in 0..3"),
+        ("eliminate(first, second);", "eliminate(second, first);"),
+        ("witnesses |= 1", "witnesses ^= 1"),
+    ] {
+        assert!(lower(&SOURCE.replace(a, b)).is_err(), "{a}");
+    }
+    Ok(())
+}

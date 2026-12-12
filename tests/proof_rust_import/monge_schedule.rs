@@ -137,7 +137,7 @@ pub fn schedule_definition(source: &str) -> Result<String, String> {
 // This recognises the supported mutation/iteration construct structurally. Every
 // operation that contributes to the generated fold is checked; other bodies
 // fail closed instead of receiving a handwritten replacement semantics.
-fn ident_expr(expr: &Expr) -> Option<String> {
+pub(super) fn ident_expr(expr: &Expr) -> Option<String> {
     match expr {
         Expr::Path(p)
             if p.attrs.is_empty()
@@ -150,7 +150,7 @@ fn ident_expr(expr: &Expr) -> Option<String> {
         _ => None,
     }
 }
-fn binding(local: &syn::Local, mutable: bool) -> Result<(String, &Expr), String> {
+pub(super) fn binding(local: &syn::Local, mutable: bool) -> Result<(String, &Expr), String> {
     let Pat::Ident(p) = &local.pat else {
         return Err("scanner binding pattern".into());
     };
@@ -166,7 +166,7 @@ fn binding(local: &syn::Local, mutable: bool) -> Result<(String, &Expr), String>
     }
     Ok((p.ident.to_string(), &init.expr))
 }
-fn parameter(p: &Pat) -> Result<String, String> {
+pub(super) fn parameter(p: &Pat) -> Result<String, String> {
     let p = match p {
         Pat::Ident(p) => p,
         Pat::Type(t) if t.attrs.is_empty() => match t.pat.as_ref() {
@@ -335,13 +335,13 @@ pub fn scanner_definition(source: &str) -> Result<String, String> {
     }
     Ok("definition rust_monge_scan :: \"(nat \\<Rightarrow> nat \\<Rightarrow> nat) \\<Rightarrow> nat \\<Rightarrow> nat \\<Rightarrow> nat \\<Rightarrow> (nat \\<times> nat)\" where\n  \"rust_monge_scan cost row low_col high_col = (let best = foldl (\\<lambda>best col. if cost row col < cost row best then col else best) low_col [Suc low_col..<Suc high_col] in (best, Suc (length [Suc low_col..<Suc high_col])))\"\n".into())
 }
-fn is_number(expr: &Expr, expected: u8) -> bool {
+pub(super) fn is_number(expr: &Expr, expected: u8) -> bool {
     matches!(expr, Expr::Lit(lit) if lit.attrs.is_empty() &&
         matches!(&lit.lit, syn::Lit::Int(n)
             if n.suffix().is_empty() && n.base10_parse::<u8>().ok() == Some(expected)))
 }
 
-fn minor_loop(stmt: &Stmt) -> Result<(String, &[Stmt]), String> {
+pub(super) fn range_loop(stmt: &Stmt, end: u8) -> Result<(String, &[Stmt]), String> {
     let Stmt::Expr(Expr::ForLoop(loop_), _) = stmt else {
         return Err("Monge certificate loop".into());
     };
@@ -356,7 +356,10 @@ fn minor_loop(stmt: &Stmt) -> Result<(String, &[Stmt]), String> {
             .start
             .as_deref()
             .is_some_and(|expr| is_number(expr, 0))
-        || !range.end.as_deref().is_some_and(|expr| is_number(expr, 3))
+        || !range
+            .end
+            .as_deref()
+            .is_some_and(|expr| is_number(expr, end))
     {
         return Err("Monge certificate loop bounds".into());
     }
@@ -425,7 +428,7 @@ pub fn certificate_definition(source: &str) -> Result<String, String> {
     let [outer, Stmt::Expr(success, None)] = f.block.stmts.as_slice() else {
         return Err("Monge certificate body".into());
     };
-    let (row, [inner]) = minor_loop(outer)? else {
+    let (row, [inner]) = range_loop(outer, 3)? else {
         return Err("Monge certificate outer body".into());
     };
     let (
@@ -435,7 +438,7 @@ pub fn certificate_definition(source: &str) -> Result<String, String> {
             Stmt::Local(crossed),
             Stmt::Expr(Expr::If(reject), _),
         ],
-    ) = minor_loop(inner)?
+    ) = range_loop(inner, 3)?
     else {
         return Err("Monge certificate inner body".into());
     };

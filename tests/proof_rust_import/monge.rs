@@ -191,3 +191,382 @@ pub fn elimination_definition(source: &str) -> Result<String, String> {
         flag(&tuple.elems[2])?
     ))
 }
+
+fn receiver_index(expr: &Expr, name: &str) -> Result<usize, String> {
+    let Expr::Index(access) = expr else {
+        return Err("expected receiver index".into());
+    };
+    if !access.attrs.is_empty()
+        || !matches!(&*access.expr, Expr::Path(p) if p.attrs.is_empty() && p.qself.is_none() && p.path.is_ident(name))
+    {
+        return Err("unexpected receiver array".into());
+    }
+    match &*access.index {
+        Expr::Lit(l) if l.attrs.is_empty() => match &l.lit {
+            syn::Lit::Int(i) if i.suffix().is_empty() => i
+                .base10_parse()
+                .ok()
+                .filter(|v| *v < 2)
+                .ok_or("invalid mark".into()),
+            _ => Err("unsupported receiver index".into()),
+        },
+        _ => Err("unbounded receiver index".into()),
+    }
+}
+
+fn widen(expr: &Expr) -> Result<&Expr, String> {
+    let Expr::Call(call) = expr else {
+        return Err("missing u16 conversion".into());
+    };
+    if call.attrs.is_empty()
+        && call.args.len() == 1
+        && matches!(&*call.func,Expr::Path(p) if p.attrs.is_empty() && p.qself.is_none() && p.path.leading_colon.is_none() && p.path.segments.len()==2 && p.path.segments[0].ident=="u16" && p.path.segments[1].ident=="from" && p.path.segments.iter().all(|s|matches!(s.arguments,syn::PathArguments::None)))
+    {
+        Ok(&call.args[0])
+    } else {
+        Err("unsupported widening".into())
+    }
+}
+
+fn selected_cost(expr: &Expr) -> Result<String, String> {
+    let Expr::Binary(product) = expr else {
+        return Err("missing receiver product".into());
+    };
+    let Expr::Binary(test) = widen(&product.left)? else {
+        return Err("missing receiver test".into());
+    };
+    let Expr::Binary(mask) = &*test.left else {
+        return Err("missing bit mask".into());
+    };
+    let Expr::Paren(group) = &*mask.left else {
+        return Err("missing shift group".into());
+    };
+    let Expr::Binary(shift) = &*group.expr else {
+        return Err("missing shift".into());
+    };
+    let literal = |e: &Expr, value: u64| matches!(e,Expr::Lit(l) if l.attrs.is_empty() && matches!(&l.lit,syn::Lit::Int(i) if i.suffix().is_empty() && i.base10_parse::<u64>().ok()==Some(value)));
+    if !group.attrs.is_empty()
+        || [product, test, mask, shift]
+            .iter()
+            .any(|b| !b.attrs.is_empty())
+        || !matches!(product.op, BinOp::Mul(_))
+        || !matches!(test.op, BinOp::Ne(_))
+        || !matches!(mask.op, BinOp::BitAnd(_))
+        || !matches!(shift.op, BinOp::Shr(_))
+        || !literal(&test.right, 0)
+        || !literal(&mask.right, 1)
+        || !matches!(&*shift.right,Expr::Path(p) if p.attrs.is_empty() && p.qself.is_none() && p.path.is_ident("index"))
+    {
+        return Err("unsupported cost arithmetic".into());
+    }
+    let m = receiver_index(&shift.left, "factors")?;
+    let w = receiver_index(widen(&product.right)?, "weights")?;
+    Ok(format!("(if bit f{m} i then unat w{w} else 0)"))
+}
+
+pub fn cost_definition(source: &str) -> Result<String, String> {
+    use quote::ToTokens;
+    let file = syn::parse_file(source).map_err(|e| e.to_string())?;
+    let mut functions = file.items.iter().filter_map(|item| match item {
+        Item::Fn(f) if f.sig.ident == "completion_cost" => Some(f),
+        _ => None,
+    });
+    let f = functions.next().ok_or("missing completion cost")?;
+    let signature: syn::Signature =
+        syn::parse_quote!(fn completion_cost(factors:[u64;2],weights:[u8;2],index:usize)->u16);
+    let [Stmt::Expr(Expr::Binary(sum), None)] = f.block.stmts.as_slice() else {
+        return Err("missing sum".into());
+    };
+    if functions.next().is_some()
+        || !f.attrs.is_empty()
+        || file.attrs.iter().any(|a| !a.path().is_ident("doc"))
+        || signature.to_token_stream().to_string() != f.sig.to_token_stream().to_string()
+        || !sum.attrs.is_empty()
+        || !matches!(sum.op, BinOp::Add(_))
+    {
+        return Err("unsupported cost signature or sum".into());
+    }
+    Ok(format!(
+        r#"definition rust_monge_cost :: "64 word \<Rightarrow> 64 word \<Rightarrow> 8 word \<Rightarrow> 8 word \<Rightarrow> nat \<Rightarrow> nat" where
+  "rust_monge_cost f0 f1 w0 w1 i = {} + {}"
+"#,
+        selected_cost(&sum.left)?,
+        selected_cost(&sum.right)?
+    ))
+}
+
+fn mode(expr: &Expr, callee: &str, factors: &syn::Ident) -> Result<bool, String> {
+    let Expr::Call(c) = expr else {
+        return Err("expected solver call".into());
+    };
+    let name = |e: &Expr, id: &str| matches!(e,Expr::Path(p) if p.attrs.is_empty() && p.qself.is_none() && p.path.is_ident(id));
+    if !c.attrs.is_empty()
+        || !name(&c.func, callee)
+        || c.args.len() != 3
+        || !name(&c.args[0], "demand")
+        || !name(&c.args[1], &factors.to_string())
+    {
+        return Err("changed fallback source or demand".into());
+    }
+    if let Expr::Lit(l) = &c.args[2]
+        && l.attrs.is_empty()
+        && let syn::Lit::Bool(value) = &l.lit
+    {
+        return Ok(value.value);
+    }
+    Err("unknown solver mode".into())
+}
+
+fn mode_pair(stmts: &[Stmt], callee: &str) -> Result<String, String> {
+    let [
+        ..,
+        Stmt::Local(factors),
+        Stmt::Local(result),
+        _,
+        _,
+        _,
+        Stmt::Expr(_, _),
+    ] = stmts
+    else {
+        return Err("expected solver tail".into());
+    };
+    let Pat::Ident(binding) = &factors.pat else {
+        return Err("expected observation binding".into());
+    };
+    let init = result.init.as_ref().ok_or("missing projection")?;
+    let Expr::Try(t) = &*init.expr else {
+        return Err("missing propagation".into());
+    };
+    let Expr::MethodCall(call) = &*t.expr else {
+        return Err("expected fallback".into());
+    };
+    if !factors.attrs.is_empty()
+        || !binding.attrs.is_empty()
+        || binding.by_ref.is_some()
+        || binding.mutability.is_some()
+        || binding.subpat.is_some()
+        || binding.ident == "demand"
+        || !result.attrs.is_empty()
+        || init.diverge.is_some()
+        || !t.attrs.is_empty()
+        || !call.attrs.is_empty()
+        || call.method != "or_else"
+        || call.turbofish.is_some()
+        || call.args.len() != 1
+    {
+        return Err("invalid fallback binding".into());
+    }
+    let Expr::Closure(fallback) = &call.args[0] else {
+        return Err("missing fallback closure".into());
+    };
+    if !fallback.attrs.is_empty()
+        || !fallback.inputs.is_empty()
+        || fallback.capture.is_some()
+        || fallback.constness.is_some()
+        || fallback.asyncness.is_some()
+        || fallback.lifetimes.is_some()
+        || !matches!(fallback.output, ReturnType::Default)
+    {
+        return Err("unsupported fallback closure".into());
+    }
+    let flag = |e: &Expr| mode(e, callee, &binding.ident).map(|v| if v { "True" } else { "False" });
+    Ok(format!(
+        r"(case solve {} of None \<Rightarrow> solve {} | Some result \<Rightarrow> Some result)",
+        flag(&call.receiver)?,
+        flag(&fallback.body)?
+    ))
+}
+
+pub fn fallback_definition(source: &str) -> Result<String, String> {
+    let file = syn::parse_file(source).map_err(|e| e.to_string())?;
+    let mut functions = file.items.iter().filter_map(|item| match item {
+        Item::Fn(f) if f.sig.ident == "solve" => Some(f),
+        _ => None,
+    });
+    let f = functions.next().ok_or("missing solve")?;
+    let [_, Stmt::Expr(Expr::If(branch), _), ..] = f.block.stmts.as_slice() else {
+        return Err("missing carry sector".into());
+    };
+    if functions.next().is_some()
+        || !f.attrs.is_empty()
+        || file.attrs.iter().any(|a| !a.path().is_ident("doc"))
+        || !branch.attrs.is_empty()
+        || branch.else_branch.is_some()
+        || !matches!(&*branch.cond,Expr::Field(field) if field.attrs.is_empty() && matches!(&field.member,syn::Member::Named(id) if id=="carry_sector") && matches!(&*field.base,Expr::Path(p) if p.qself.is_none() && p.attrs.is_empty() && p.path.is_ident("demand")))
+    {
+        return Err("unsupported sector choice".into());
+    }
+    Ok(format!(
+        r#"definition rust_monge_attempt :: "bool \<Rightarrow> (bool \<Rightarrow> 'a option) \<Rightarrow> 'a option" where
+  "rust_monge_attempt carry solve = (if carry then {} else {})"
+"#,
+        mode_pair(&branch.then_branch.stmts, "summarize_carry")?,
+        mode_pair(&f.block.stmts, "summarize")?
+    ))
+}
+
+use super::monge_schedule::{binding, ident_expr, is_number, parameter, range_loop};
+
+fn arguments<'a>(
+    e: &'a Expr,
+    callee: &str,
+    count: usize,
+) -> Result<&'a syn::punctuated::Punctuated<Expr, syn::Token![,]>, String> {
+    if let Expr::Call(call) = e
+        && call.attrs.is_empty()
+        && ident_expr(&call.func).as_deref() == Some(callee)
+        && call.args.len() == count
+    {
+        Ok(&call.args)
+    } else {
+        Err(format!("unexpected {callee} application"))
+    }
+}
+
+fn physical_lane(e: &Expr, row: &str, col: &str, bit: u8) -> Result<(), String> {
+    let a = arguments(e, "lane", 3)?;
+    if ident_expr(&a[0]).as_deref() != Some(row)
+        || ident_expr(&a[1]).as_deref() != Some(col)
+        || !is_number(&a[2], bit)
+    {
+        return Err("changed physical completion labels".into());
+    }
+    Ok(())
+}
+
+fn witness_write(
+    stmt: &Stmt,
+    mask: &str,
+    flag: &str,
+    row: &str,
+    col: &str,
+    bit: u8,
+) -> Result<(), String> {
+    let Stmt::Expr(Expr::If(branch), _) = stmt else {
+        return Err("missing witness test".into());
+    };
+    let [Stmt::Expr(Expr::Binary(store), Some(_))] = branch.then_branch.stmts.as_slice() else {
+        return Err("missing witness store".into());
+    };
+    let Expr::Binary(shift) = store.right.as_ref() else {
+        return Err("missing witness shift".into());
+    };
+    if !branch.attrs.is_empty()
+        || branch.else_branch.is_some()
+        || ident_expr(&branch.cond).as_deref() != Some(flag)
+        || !store.attrs.is_empty()
+        || !matches!(store.op, BinOp::BitOrAssign(_))
+        || ident_expr(&store.left).as_deref() != Some(mask)
+        || !shift.attrs.is_empty()
+        || !matches!(shift.op, BinOp::Shl(_))
+        || !is_number(&shift.left, 1)
+    {
+        return Err("changed witness write".into());
+    }
+    physical_lane(&shift.right, row, col, bit)
+}
+
+/// Set semantics for OR of one-hot bits. The lane proof separately bounds each
+/// shift and the representation theorem checks that distinct labels do not alias.
+pub fn witness_definition(source: &str) -> Result<String, String> {
+    let file = syn::parse_file(source).map_err(|e| e.to_string())?;
+    let mut functions = file.items.iter().filter_map(|item| match item {
+        Item::Fn(f) if f.sig.ident == "summarize" => Some(f),
+        _ => None,
+    });
+    let f = functions.next().ok_or("missing summary")?;
+    let [
+        _,
+        Stmt::Local(out),
+        Stmt::Local(weights),
+        _,
+        _,
+        _,
+        _,
+        _,
+        Stmt::Local(mask),
+        outer,
+        Stmt::Expr(Expr::Call(result), None),
+    ] = f.block.stmts.as_slice()
+    else {
+        return Err("summary structure".into());
+    };
+    let (output, _) = binding(out, false)?;
+    let (weights, _) = binding(weights, false)?;
+    let (mask, zero) = binding(mask, true)?;
+    let (row, [inner]) = range_loop(outer, 4)? else {
+        return Err("witness outer loop".into());
+    };
+    let (
+        col,
+        [
+            Stmt::Local(a),
+            Stmt::Local(b),
+            Stmt::Local(flags),
+            left,
+            right,
+        ],
+    ) = range_loop(inner, 4)?
+    else {
+        return Err("witness inner loop".into());
+    };
+    let mut names = vec![
+        output.clone(),
+        weights.clone(),
+        mask.clone(),
+        row.clone(),
+        col.clone(),
+    ];
+    for (bit, local) in [(0, a), (1, b)] {
+        let (name, expr) = binding(local, false)?;
+        let args = arguments(expr, "completion_cost", 3)?;
+        if ident_expr(&args[0]).as_ref() != Some(&output)
+            || ident_expr(&args[1]).as_ref() != Some(&weights)
+        {
+            return Err("different observation or weights".into());
+        }
+        physical_lane(&args[2], &row, &col, bit)?;
+        names.push(name);
+    }
+    let Pat::Tuple(t) = &flags.pat else {
+        return Err("missing witness tuple".into());
+    };
+    let init = flags.init.as_ref().ok_or("missing witness call")?;
+    let args = arguments(&init.expr, "eliminate", 2)?;
+    if functions.next().is_some()
+        || !f.attrs.is_empty()
+        || file.attrs.iter().any(|a| !a.path().is_ident("doc"))
+        || !matches!(zero,Expr::Lit(l) if l.attrs.is_empty() && matches!(&l.lit,syn::Lit::Int(i) if i.suffix()=="u32" && i.base10_parse::<u32>().ok()==Some(0)))
+        || !flags.attrs.is_empty()
+        || !t.attrs.is_empty()
+        || t.elems.len() != 3
+        || !matches!(t.elems[0], Pat::Wild(_))
+        || init.diverge.is_some()
+        || ident_expr(&args[0]).as_ref() != Some(&names[5])
+        || ident_expr(&args[1]).as_ref() != Some(&names[6])
+    {
+        return Err("changed witness operands".into());
+    }
+    for (bit, stmt) in [(0, left), (1, right)] {
+        let flag = parameter(&t.elems[usize::from(bit) + 1])?;
+        witness_write(stmt, &mask, &flag, &row, &col, bit)?;
+        names.push(flag);
+    }
+    names.sort();
+    if names.windows(2).any(|p| p[0] == p[1])
+        || !result.attrs.is_empty()
+        || ident_expr(&result.func).as_deref() != Some("Some")
+        || result.args.len() != 1
+        || !matches!(&result.args[0], Expr::Struct(s) if s.attrs.is_empty() && s.path.is_ident("CostResult") && s.fields.iter().any(|field|field.attrs.is_empty() && matches!(&field.member,syn::Member::Named(id) if id=="witnesses") && ident_expr(&field.expr).as_ref()==Some(&mask)))
+    {
+        return Err("witness publication".into());
+    }
+    Ok(
+        r#"definition rust_monge_witnesses :: "(nat \<Rightarrow> nat) \<Rightarrow> nat set" where
+  "rust_monge_witnesses cost = (\<Union>r<4. \<Union>c<4.
+    let k = (r * 4 + c) * 2; flags = snd (rust_monge_eliminate (cost k) (cost (k+1)))
+    in (if fst flags then {k} else {}) \<union> (if snd flags then {k+1} else {}))"
+"#
+        .into(),
+    )
+}

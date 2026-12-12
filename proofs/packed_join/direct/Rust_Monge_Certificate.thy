@@ -126,4 +126,62 @@ proof -
   qed
 qed
 
+
+lemma rust_monge_cost_width:
+  "rust_monge_cost a b u v i \<le> 510"
+proof -
+  have bounds: "unat u < 2 ^ LENGTH(8)" "unat v < 2 ^ LENGTH(8)" by (rule unsigned_less)+
+  have u: "unat u < 256" and v: "unat v < 256" using bounds by simp_all
+  show ?thesis using u v by (auto simp: rust_monge_cost_def split: if_splits; arith)
+qed
+
+lemma rust_monge_receiver_projection:
+  fixes rows cols :: "nat \<Rightarrow> nat" and i j :: nat
+    and a b :: "64 word" and u v :: "8 word"
+  assumes r: "rows i < 4" and c: "cols j < 4"
+  defines "base \<equiv> (rows i * 4 + cols j) * 2"
+    and "value \<equiv> \<lambda>k. (if bit a k then unat u else 0) + (if bit b k then unat v else 0)"
+  shows "base + 1 < 32 \<and>
+    rust_monge_eliminate (rust_monge_cost a b u v base) (rust_monge_cost a b u v (base+1)) =
+      (min (value base) (value (base+1)), value base \<le> value (base+1),
+       value (base+1) \<le> value base)"
+  using r c by (simp add: base_def value_def rust_monge_eliminate_def rust_monge_cost_def; arith)
+
+
+lemma rust_monge_fallback_modes:
+  "solver True = None \<Longrightarrow> rust_monge_attempt sector solver = solver False"
+  "solver True = Some result \<Longrightarrow> rust_monge_attempt sector solver = Some result"
+  by (simp_all add: rust_monge_attempt_def)
+
+
+lemma rust_monge_all_witness_bits:
+  fixes r c z :: nat and cost :: "nat \<Rightarrow> nat"
+  assumes "r < 4" "c < 4" "z < 2"
+  defines "k \<equiv> (r * 4 + c) * 2"
+  shows "k + z \<in> rust_monge_witnesses cost \<longleftrightarrow>
+         cost (k+z) = min (cost k) (cost (k+1))"
+proof -
+  have same: "(i * 4 + j) * 2 + t = k + z \<Longrightarrow> j < 4 \<Longrightarrow> t < 2 \<Longrightarrow>
+        (i * 4 + j) * 2 = k \<and> t = z" for i j t
+    using assms(2,3) unfolding k_def by presburger
+  show ?thesis
+  proof
+    assume member: "k + z \<in> rust_monge_witnesses cost"
+    then obtain i j where i: "i < 4" and j: "j < 4" and choice:
+      "(k+z = (i*4+j)*2 \<and> cost ((i*4+j)*2) \<le> cost ((i*4+j)*2+1)) \<or>
+       (k+z = (i*4+j)*2+1 \<and> cost ((i*4+j)*2+1) \<le> cost ((i*4+j)*2))"
+      by (auto simp: rust_monge_witnesses_def Let_def rust_monge_eliminate_def split: if_splits)
+    show "cost (k+z) = min (cost k) (cost (k+1))"
+      using choice same[of i j 0] same[of i j 1] j by (auto simp: min_def)
+  next
+    assume h: "cost (k+z) = min (cost k) (cost (k+1))"
+    show "k+z \<in> rust_monge_witnesses cost"
+      unfolding rust_monge_witnesses_def
+      apply (rule UN_I[OF lessThan_iff[THEN iffD2, OF assms(1)]])
+      apply (rule UN_I[OF lessThan_iff[THEN iffD2, OF assms(2)]])
+      using h assms(3) unfolding k_def
+      by (cases "z=0"; auto simp: Let_def rust_monge_eliminate_def min_def)
+  qed
+qed
+
 end

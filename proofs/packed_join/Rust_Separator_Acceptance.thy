@@ -84,6 +84,10 @@ rust_checked rust_faq_trace_matches_ordered_reference rust_faq_trace_order_witne
     rust_monge_certify_orders_leftmost
     rust_monge_all_completions
     rust_monge_labelled_completions
+    rust_monge_cost_width
+    rust_monge_all_witness_bits
+    rust_monge_fallback_modes
+    rust_monge_receiver_projection
     rust_monge_certified_matches_full_scan
     birth_cost_not_monge
     rust_faq_next_cell_life
