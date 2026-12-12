@@ -1,6 +1,51 @@
 //! Decode the packed inlet assignments at the two actual observe calls.
 use super::monge_schedule::binding;
-use syn::{Expr, Item, Stmt, parse_quote};
+use syn::{Expr, Item, Stmt, parse_quote, visit_mut::VisitMut};
+
+fn normalize_order(function: &syn::ItemFn) -> Result<syn::ItemFn, String> {
+    let Some(syn::FnArg::Typed(input)) = function.sig.inputs.first() else {
+        return Err("order argument".into());
+    };
+    let syn::Pat::Ident(input) = &*input.pat else {
+        return Err("order argument pattern".into());
+    };
+    let [Stmt::Local(local), Stmt::Expr(Expr::ForLoop(loop_), _), ..] =
+        function.block.stmts.as_slice()
+    else {
+        return Err("order loop shape".into());
+    };
+    let syn::Pat::Ident(local) = &local.pat else {
+        return Err("order bitmap pattern".into());
+    };
+    let syn::Pat::Ident(item) = &*loop_.pat else {
+        return Err("order item pattern".into());
+    };
+    let names = [
+        input.ident.to_string(),
+        local.ident.to_string(),
+        item.ident.to_string(),
+    ];
+    if names
+        .iter()
+        .any(|name| matches!(name.as_str(), "u8" | "valid_order"))
+        || names[0] == names[1]
+        || names[0] == names[2]
+        || names[1] == names[2]
+    {
+        return Err("shadowed or reserved order binding".into());
+    }
+    struct Rename([String; 3]);
+    impl VisitMut for Rename {
+        fn visit_ident_mut(&mut self, ident: &mut syn::Ident) {
+            if let Some(index) = self.0.iter().position(|name| *ident == name.as_str()) {
+                *ident = syn::Ident::new(["order", "used", "item"][index], ident.span());
+            }
+        }
+    }
+    let mut normalized = function.clone();
+    Rename(names).visit_item_fn_mut(&mut normalized);
+    Ok(normalized)
+}
 
 fn word(e: &Expr) -> Result<u64, String> {
     if *e == parse_quote!(u64::MAX) {
@@ -247,7 +292,7 @@ pub fn summaries(source: &str) -> Result<String, String> {
             true
         }
     };
-    if orders.next().is_some() || *order != expected {
+    if orders.next().is_some() || normalize_order(order)? != expected {
         return Err("unsupported order validator".into());
     }
     let [

@@ -132,6 +132,12 @@ fn physical_masks_and_latent_position_are_source_bound() -> Result<(), String> {
 fn cost_publication_and_guard_are_checked() -> Result<(), String> {
     let lower = rust_import::monge_inlets::summaries;
     let expected = lower(SOURCE)?;
+    let renamed = SOURCE.replace(
+        "fn valid_order(order: [u8; 4]) -> bool {\n    let mut used = 0_u8;\n    for item in order {\n        if item >= 4 || used & (1 << item) != 0 {\n            return false;\n        }\n        used |= 1 << item;\n    }\n    true\n}",
+        "fn valid_order(input: [u8; 4]) -> bool {\n    let mut seen = 0_u8;\n    for value in input {\n        if value >= 4 || seen & (1 << value) != 0 {\n            return false;\n        }\n        seen |= 1 << value;\n    }\n    true\n}",
+    );
+    assert_ne!(renamed, SOURCE);
+    assert_eq!(lower(&renamed)?, expected);
     assert_ne!(lower(&SOURCE.replace("cost(3)?", "cost(2)?"))?, expected);
     for (before, after) in [
         ("item >= 4 || used", "item > 4 || used"),
