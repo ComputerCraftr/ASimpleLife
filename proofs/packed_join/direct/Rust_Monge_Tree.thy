@@ -165,8 +165,8 @@ proof -
       rust_faq_required_budget + rust_monge_session_node_work False level)"
     apply (rule monge_session_publish[OF space])
     using rust_monge_summary_attempt_exact[OF rows cols, where cost=cost] rows cols
-      rust_faq_monge_latent_schedule(1)[OF valid room, where output=cost]
-    by (simp add: rust_monge_caller_def cell_def w_def selected_def)
+    by (simp add: rust_faq_monge_latent_schedule(1)[OF valid room]
+        rust_monge_caller_def cell_def w_def selected_def)
   show "cost i =
       (if synchronous_ticks 4 (monge_chart_from_tree False frame pop child level root ox oy cx cy outside i)
         (faq_xy 118) then unat u else 0) +
