@@ -135,6 +135,11 @@ impl HashLifeSession {
             e.stats.scheduler.frames.grouped_owned_fallbacks,
         );
         eprintln!(
+            "hashlife_framed_publications phase={phase} count={} physical_child_labels={}",
+            e.stats.scheduler.frames.framed_publications,
+            e.stats.scheduler.frames.physical_child_labels,
+        );
+        eprintln!(
             "hashlife_components phase={phase} nodes={} arena={} node_index={} shapes={} shape_index={} canonical={} transform={} results={} active={} future={} scoped_peak={:?} denial={:?}",
             e.node_count(),
             e.node_columns.allocated_bytes(),

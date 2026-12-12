@@ -59,6 +59,19 @@ impl HashLifeEngine {
         result: NodeId,
         frame: Symmetry,
     ) {
+        #[cfg(feature = "authoritative-d4")]
+        if key.symmetry_admitted && frame != Symmetry::Identity {
+            let entry = PackedSymmetryKey {
+                packed: self.node_columns.packed_key(result),
+                symmetry: frame.inverse(),
+            };
+            #[cfg(any(test, feature = "future-memory-audit"))]
+            {
+                self.stats.scheduler.frames.framed_publications += 1;
+            }
+            self.record_and_publish_jump_entry(key, key.fingerprint(), entry);
+            return;
+        }
         let owner = if frame == Symmetry::Identity {
             result
         } else {
@@ -370,6 +383,15 @@ impl HashLifeEngine {
                 lane_state.fallback
             };
             let physical = self.node_columns.packed_key(lane_state.result);
+            #[cfg(feature = "authoritative-d4")]
+            let (owner, owner_symmetry) = {
+                #[cfg(any(test, feature = "future-memory-audit"))]
+                if provisional.physical_to_owner != Symmetry::Identity {
+                    self.stats.scheduler.frames.framed_publications += 1;
+                }
+                (physical, provisional.physical_to_owner.inverse())
+            };
+            #[cfg(not(feature = "authoritative-d4"))]
             let owner = if provisional.physical_to_owner == Symmetry::Identity {
                 physical
             } else {
@@ -379,12 +401,14 @@ impl HashLifeEngine {
                     provisional.physical_to_owner,
                 )
             };
+            #[cfg(not(feature = "authoritative-d4"))]
+            let owner_symmetry = Symmetry::Identity;
             if self.allocation_failed() {
                 return;
             }
             lane_state.packed_input = PackedSymmetryKey {
                 packed: owner,
-                symmetry: Symmetry::Identity,
+                symmetry: owner_symmetry,
             };
             self.stats.simd.scalar_commit_lanes += 1;
         }
@@ -416,5 +440,43 @@ impl HashLifeEngine {
             .scheduler
             .scheduler_ready_max
             .max(state.ready.len());
+    }
+}
+
+#[cfg(all(test, feature = "authoritative-d4"))]
+mod framed_publication_tests {
+    use super::*;
+    use crate::hashlife::scheduler::packed_parent::tile_node;
+
+    #[test]
+    fn physical_result_publication_keeps_frame_without_reorientation() {
+        let mut engine = HashLifeEngine::default();
+        let source = tile_node(&mut engine, 0x92a1_6e80_34f2_9105, 8);
+        let result = tile_node(&mut engine, 0x7285, 4);
+        let mut nonidentity = 0;
+        for action in Symmetry::ALL {
+            let physical_source = engine.transform_node(source, action);
+            let physical_result = engine.transform_node(result, action);
+            let [task] = engine.discovered_jump_tasks_from_nodes([physical_source], 0);
+            assert!(task.key.symmetry_admitted);
+            let frame = engine.step0_physical_to_owner(task);
+            let transforms = engine.transform_state.nodes.len();
+            let before = engine.stats.scheduler.frames.framed_publications;
+            engine.publish_step0_task(task.key, physical_result, frame);
+            assert!(!engine.allocation_failed());
+            assert_eq!(engine.transform_state.nodes.len(), transforms);
+            if frame != Symmetry::Identity {
+                nonidentity += 1;
+                assert_eq!(
+                    engine.stats.scheduler.frames.framed_publications,
+                    before + 1
+                );
+            }
+            assert_eq!(
+                engine.cached_jump_result((physical_source, 0)),
+                Some(physical_result)
+            );
+        }
+        assert!(nonidentity > 0, "must publish a nonidentity frame");
     }
 }

@@ -17,16 +17,22 @@ lemma rust_d4_carrier_fallback_frame:
 
 lemma rust_d4_carrier_publication:
   assumes "transform 0 physical = physical"
-  shows "rust_d4_carrier_publish False transform frame physical = Some (transform frame physical, 0)"
+  shows "rust_d4_carrier_publish False False admitted transform frame physical = Some (transform frame physical, 0)"
   using assms by (auto simp: rust_d4_carrier_publish_def)
 
 lemma rust_d4_carrier_allocation_refusal:
-  "rust_d4_carrier_publish True transform frame physical = None"
+  "rust_d4_carrier_publish True authoritative admitted transform frame physical = None"
   by (simp add: rust_d4_carrier_publish_def)
 
 lemma rust_d4_carrier_identity_no_transform:
-  "rust_d4_carrier_publish False transform 0 physical = Some (physical, 0)"
+  "rust_d4_carrier_publish False authoritative admitted transform 0 physical = Some (physical, 0)"
   by (simp add: rust_d4_carrier_publish_def)
+
+lemma rust_d4_carrier_framed_publication:
+  assumes "frame \<noteq> 0"
+  shows "rust_d4_carrier_publish False True True transform frame physical =
+    Some (physical, rust_d4_inverse_code frame)"
+  using assms by (simp add: rust_d4_carrier_publish_def)
 
 theorem rust_d4_carrier_life_transport:
   fixes physical owner :: "(int \<times> int) \<Rightarrow> bool"

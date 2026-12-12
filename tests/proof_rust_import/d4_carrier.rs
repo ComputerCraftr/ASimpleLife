@@ -82,6 +82,19 @@ pub fn translate(
     }
     let publish = method(&flush, "publish_step0_task")?;
     let expected: syn::Block = parse_quote!({
+        #[cfg(feature = "authoritative-d4")]
+        if key.symmetry_admitted && frame != Symmetry::Identity {
+            let entry = PackedSymmetryKey {
+                packed: self.node_columns.packed_key(result),
+                symmetry: frame.inverse(),
+            };
+            #[cfg(any(test, feature = "future-memory-audit"))]
+            {
+                self.stats.scheduler.frames.framed_publications += 1;
+            }
+            self.record_and_publish_jump_entry(key, key.fingerprint(), entry);
+            return;
+        }
         let owner = if frame == Symmetry::Identity {
             result
         } else {
@@ -103,9 +116,24 @@ pub fn translate(
         #[cfg(feature = "authoritative-d4")]
         if task.key.symmetry_admitted {
             let occurrence = self.node_columns.identity_ref(task.source_node);
+            let packed = self.node_columns.packed_key(task.source_node);
+            let structural = if occurrence.frame() == Symmetry::Identity || packed.level == 0 {
+                self.oriented_shape_key(occurrence)
+            } else {
+                #[cfg(any(test, feature = "future-memory-audit"))]
+                {
+                    self.stats.scheduler.frames.physical_child_labels += 1;
+                }
+                self.canonical_parent_key(
+                    packed.level,
+                    packed
+                        .children
+                        .map(|child| self.node_columns.identity_ref(child)),
+                )
+            };
             return Some(CanonicalNodeIdentity {
-                packed: self.node_columns.packed_key(task.source_node),
-                structural: self.oriented_shape_key(occurrence),
+                packed,
+                structural,
                 symmetry: Symmetry::Identity,
             });
         }
@@ -279,7 +307,16 @@ pub fn translate(
     let phase2 = method(&flush, "commit_phase2_provisional_batch")?;
     let mut pn = Nodes::default();
     pn.visit_block(&phase2.block);
-    let expected_owner: Stmt = parse_quote!(let owner = if provisional.physical_to_owner == Symmetry::Identity {
+    let expected_framed: Stmt = parse_quote!(#[cfg(feature = "authoritative-d4")]
+    let (owner, owner_symmetry) = {
+        #[cfg(any(test, feature = "future-memory-audit"))]
+        if provisional.physical_to_owner != Symmetry::Identity {
+            self.stats.scheduler.frames.framed_publications += 1;
+        }
+        (physical, provisional.physical_to_owner.inverse())
+    };);
+    let expected_owner: Stmt = parse_quote!(#[cfg(not(feature = "authoritative-d4"))]
+    let owner = if provisional.physical_to_owner == Symmetry::Identity {
         physical
     } else {
         self.oriented_packed_result(
@@ -291,7 +328,7 @@ pub fn translate(
     let mut matching = pn
         .loops
         .iter()
-        .filter(|f| f.body.stmts.contains(&expected_owner));
+        .filter(|f| f.body.stmts.contains(&expected_framed));
     let lane = matching.next().ok_or("owner projection")?;
     if matching.next().is_some() {
         return Err("ambiguous owner projection".into());
@@ -300,25 +337,30 @@ pub fn translate(
         .body
         .stmts
         .iter()
-        .position(|s| *s == expected_owner)
+        .position(|s| *s == expected_framed)
         .ok_or("owner projection")?;
     if i == 0
         || lane.body.stmts.get(i - 1)
             != Some(&parse_quote!(let physical = self.node_columns.packed_key(lane_state.result);))
-        || lane.body.stmts.get(i + 1)
+        || lane.body.stmts.get(i + 1) != Some(&expected_owner)
+        || lane.body.stmts.get(i + 2)
+            != Some(
+                &parse_quote!(#[cfg(not(feature = "authoritative-d4"))] let owner_symmetry = Symmetry::Identity;),
+            )
+        || lane.body.stmts.get(i + 3)
             != Some(&parse_quote!(if self.allocation_failed() {
                 return;
             }))
-        || lane.body.stmts.get(i + 2)
+        || lane.body.stmts.get(i + 4)
             != Some(
-                &parse_quote!(lane_state.packed_input = PackedSymmetryKey { packed: owner, symmetry: Symmetry::Identity, };),
+                &parse_quote!(lane_state.packed_input = PackedSymmetryKey { packed: owner, symmetry: owner_symmetry, };),
             )
     {
         return Err("owner publication ordering".into());
     }
     Ok(r#"definition rust_d4_carrier_frame :: "bool \<Rightarrow> bool \<Rightarrow> nat \<Rightarrow> nat" where
   "rust_d4_carrier_frame authoritative admitted frame = (if authoritative \<and> admitted then rust_d4_inverse_code frame else 0)"
-definition rust_d4_carrier_publish :: "bool \<Rightarrow> (nat \<Rightarrow> 'a \<Rightarrow> 'a) \<Rightarrow> nat \<Rightarrow> 'a \<Rightarrow> ('a \<times> nat) option" where
-  "rust_d4_carrier_publish failed transform frame physical = (if failed then None else Some ((if frame = 0 then physical else transform frame physical),0))"
+definition rust_d4_carrier_publish :: "bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> (nat \<Rightarrow> 'a \<Rightarrow> 'a) \<Rightarrow> nat \<Rightarrow> 'a \<Rightarrow> ('a \<times> nat) option" where
+  "rust_d4_carrier_publish failed authoritative admitted transform frame physical = (if failed then None else if authoritative \<and> admitted \<and> frame \<noteq> 0 then Some (physical,rust_d4_inverse_code frame) else Some ((if frame = 0 then physical else transform frame physical),0))"
 "#.into())
 }

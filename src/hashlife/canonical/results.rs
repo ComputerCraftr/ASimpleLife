@@ -262,11 +262,10 @@ impl HashLifeEngine {
         let mut unique_count = 0;
         for lane in lanes.iter_mut() {
             let packed_input = lane.packed_input;
-            // Phase-two results are computed in the canonical task frame.
-            // Preserve that exact physical result and frame in the existing
-            // cache instead of canonicalizing its output a second time.
+            // Keep the physical result and its exact owner-frame tag in the
+            // existing cache; a consumer applies the relative frame.
             #[cfg(feature = "authoritative-d4")]
-            if packed_input.symmetry == Symmetry::Identity {
+            if packed_input.symmetry == Symmetry::Identity || lane.key.symmetry_admitted {
                 lane.unique_input_index = usize::MAX;
                 lane.canonical_entry = packed_input;
                 continue;
@@ -910,6 +909,36 @@ mod tests {
             assert_eq!(lane.unique_input_index, 777);
             assert_eq!(lane.canonical_entry, sentinel_entry);
         }
+    }
+
+    #[test]
+    #[cfg(feature = "authoritative-d4")]
+    fn phase2_preserves_nonidentity_physical_result_frame() {
+        let mut engine = HashLifeEngine::default();
+        let source = engine.empty(2);
+        let result = engine.empty(1);
+        let key = engine.canonical_jump_probe((source, 0)).key;
+        assert!(key.symmetry_admitted);
+        let packed_input = PackedSymmetryKey {
+            packed: engine.node_columns.packed_key(result),
+            symmetry: Symmetry::Rotate90,
+        };
+        let mut lanes = [Phase2CommitLane {
+            key,
+            fallback: result,
+            result,
+            unique_input_index: 0,
+            packed_input,
+            canonical_entry: PackedSymmetryKey {
+                packed: PackedNodeKey::new(0, [NodeId::ZERO; 4]),
+                symmetry: Symmetry::Identity,
+            },
+        }];
+        let transforms_before = engine.transform_state.nodes.len();
+        engine.canonicalize_phase2_commit_lanes(&mut lanes);
+        assert_eq!(lanes[0].canonical_entry, packed_input);
+        assert_eq!(lanes[0].unique_input_index, usize::MAX);
+        assert_eq!(engine.transform_state.nodes.len(), transforms_before);
     }
 
     #[test]

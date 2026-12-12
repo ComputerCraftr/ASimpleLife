@@ -894,6 +894,59 @@ fn recursive_ids_do_not_erase_physical_frame_at_three_cell_seam() {
 
 #[test]
 #[cfg(feature = "authoritative-d4")]
+fn physical_overlap_labels_use_existing_children_in_all_frames() {
+    let mut engine = HashLifeEngine::default();
+    let original = random_grid(16, 0x9f61_8112_5c2e_11a7, 91);
+    let mut nonidentity = 0;
+    for frame in Symmetry::ALL {
+        let physical_grid = original.transformed(frame);
+        let node = node_from_grid(&mut engine, &physical_grid);
+        let [task] = engine.discovered_jump_tasks_from_nodes([node], 1);
+        assert!(task.key.symmetry_admitted);
+        let occurrence = engine.node_columns.identity_ref(node);
+        let expected = engine.oriented_shape_key(occurrence);
+        let transforms_before = engine.transform_state.nodes.len();
+        let before = engine.stats.scheduler.frames.physical_child_labels;
+        let actual = engine
+            .physical_discovered_identity(task)
+            .or_invariant("live task");
+        assert_eq!(actual.structural, expected, "{frame:?}");
+        assert_eq!(actual.packed, engine.node_columns.packed_key(node));
+        assert_eq!(engine.transform_state.nodes.len(), transforms_before);
+        let overlaps = engine
+            .probe_and_build_canonical_overlaps_staged(&[actual], &[expected.fingerprint()], 1)
+            .or_invariant("physical nine-overlap construction");
+        assert_eq!(engine.transform_state.nodes.len(), transforms_before);
+        for (slot, &overlap) in overlaps[0].iter().enumerate() {
+            let mut expected_crop = OracleGrid::empty(8);
+            for y in 0..8 {
+                for x in 0..8 {
+                    expected_crop.set(
+                        x,
+                        y,
+                        physical_grid.get(x + (slot % 3) * 4, y + (slot / 3) * 4),
+                    );
+                }
+            }
+            assert_eq!(
+                grid_from_node(&engine, overlap, 8),
+                expected_crop,
+                "{frame:?} overlap {slot}"
+            );
+        }
+        if occurrence.frame() != Symmetry::Identity {
+            nonidentity += 1;
+            assert_eq!(
+                engine.stats.scheduler.frames.physical_child_labels,
+                before + 1
+            );
+        }
+    }
+    assert!(nonidentity > 0, "must exercise nonidentity physical labels");
+}
+
+#[test]
+#[cfg(feature = "authoritative-d4")]
 fn scheduler_identity_uses_packed_map_and_rebuilds_after_eviction() {
     let mut engine = HashLifeEngine::default();
     let node = node_from_grid(&mut engine, &random_grid(8, 0x719c_0a51_3d17_fae3, 91));

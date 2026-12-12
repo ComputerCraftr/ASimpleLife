@@ -60,7 +60,7 @@ pub fn translate(results: &str, flush: &str) -> Result<String, String> {
     };
     let expected_fast: Stmt = parse_quote!(
         #[cfg(feature = "authoritative-d4")]
-        if packed_input.symmetry == Symmetry::Identity {
+        if packed_input.symmetry == Symmetry::Identity || lane.key.symmetry_admitted {
             lane.unique_input_index = usize::MAX;
             lane.canonical_entry = packed_input;
             continue;
@@ -124,9 +124,18 @@ pub fn translate(results: &str, flush: &str) -> Result<String, String> {
     let commit = method(&flush, "commit_phase2_provisional_batch")?;
     let set_input: Stmt = parse_quote!(lane_state.packed_input = PackedSymmetryKey {
         packed: owner, // Preserve source punctuation.
-        symmetry: Symmetry::Identity,
+        symmetry: owner_symmetry,
     };);
-    let set_owner: Stmt = parse_quote!(let owner = if provisional.physical_to_owner == Symmetry::Identity {
+    let set_owner_d4: Stmt = parse_quote!(#[cfg(feature = "authoritative-d4")]
+    let (owner, owner_symmetry) = {
+        #[cfg(any(test, feature = "future-memory-audit"))]
+        if provisional.physical_to_owner != Symmetry::Identity {
+            self.stats.scheduler.frames.framed_publications += 1;
+        }
+        (physical, provisional.physical_to_owner.inverse())
+    };);
+    let set_owner: Stmt = parse_quote!(#[cfg(not(feature = "authoritative-d4"))]
+    let owner = if provisional.physical_to_owner == Symmetry::Identity {
         physical
     } else {
         self.oriented_packed_result(
@@ -141,17 +150,20 @@ pub fn translate(results: &str, flush: &str) -> Result<String, String> {
     });
     let producer = producers.next().ok_or("phase packing loop")?;
     if producers.next().is_some()
-        || producer.body.stmts.len() != 7
+        || producer.body.stmts.len() != 9
         || producer.body.stmts[1]
             != parse_quote!(lane_state.result = if let Some(resolved) = resolved[lane] { resolved } else { self.stats.scheduler.join_shortcut_avoided += 1; lane_state.fallback };)
         || producer.body.stmts[2]
             != parse_quote!(let physical = self.node_columns.packed_key(lane_state.result);)
-        || producer.body.stmts[3] != set_owner
-        || producer.body.stmts[4]
+        || producer.body.stmts[3] != set_owner_d4
+        || producer.body.stmts[4] != set_owner
+        || producer.body.stmts[5]
+            != parse_quote!(#[cfg(not(feature = "authoritative-d4"))] let owner_symmetry = Symmetry::Identity;)
+        || producer.body.stmts[6]
             != parse_quote!(if self.allocation_failed() {
                 return;
             })
-        || producer.body.stmts[5] != set_input
+        || producer.body.stmts[7] != set_input
         || !commit
             .contains(&parse_quote!(self.canonicalize_phase2_commit_lanes(&mut lanes[..active]);))
     {
@@ -160,7 +172,7 @@ pub fn translate(results: &str, flush: &str) -> Result<String, String> {
     Ok(r#"definition rust_task_frame_single :: "bool \<Rightarrow> bool \<Rightarrow> 'a \<Rightarrow> ('a \<times> nat) \<Rightarrow> ('a \<times> nat)" where
   "rust_task_frame_single enabled admitted packed fallback = (if enabled then (packed,0) else if admitted then fallback else (packed,0))"
 definition rust_task_frame_phase :: "bool \<Rightarrow> bool \<Rightarrow> ('a \<times> nat) \<Rightarrow> ('a \<times> nat) \<Rightarrow> ('a \<times> nat)" where
-  "rust_task_frame_phase enabled admitted input fallback = (if enabled \<and> snd input = 0 then input else if \<not> admitted then input else fallback)"
+  "rust_task_frame_phase enabled admitted input fallback = (if enabled \<and> (snd input = 0 \<or> admitted) then input else if \<not> admitted then input else fallback)"
 definition rust_task_frame_adapter :: "nat \<Rightarrow> nat \<Rightarrow> nat" where
   "rust_task_frame_adapter cached requested = rust_d4_composition_table ! (rust_d4_inverse_code cached) ! requested"
 "#.into())
