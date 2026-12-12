@@ -22,21 +22,7 @@ impl HashLifeEngine {
         root_node: NodeId,
         root_step_exp: u32,
     ) -> NodeId {
-        if self.future_state.h2_guard_enabled()
-            && let Some(result) = self.try_h2_empty_crop(root_node, root_step_exp)
-        {
-            return result;
-        }
         let root_key = (root_node, root_step_exp);
-        if let Some(result) = self.cached_jump_result(root_key) {
-            if self.poll_advance_cancellation() {
-                return self.dead_leaf;
-            }
-            return result;
-        }
-        if self.poll_advance_cancellation() {
-            return self.dead_leaf;
-        }
         if let Some(result) = self.dispatch_packed_parent_h1(root_node, root_step_exp) {
             self.insert_jump_result(root_key, result);
             if !self.allocation_failed() {

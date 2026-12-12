@@ -32,6 +32,12 @@ fn spatial_guard_and_same_exponent_reject_mutations() -> Result<(), String> {
     }
     for (before, after) in [
         ("level(root_node) >= 16", "level(root_node) >= 15"),
+        ("engine.future_state.h2_guard_enabled()", "false"),
+        (
+            "engine.cached_jump_result((root_node, root_step_exp))",
+            "None",
+        ),
+        ("engine.poll_advance_cancellation()", "false"),
         ("recursive_in_scope::<true>", "recursive_in_scope::<false>"),
         (
             "cfg!(feature = \"spatial-jump\")",
