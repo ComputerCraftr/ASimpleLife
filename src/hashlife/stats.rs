@@ -34,6 +34,7 @@ pub(crate) struct FrameDispatchStats {
     pub(crate) framed_publications: usize,
     pub(crate) physical_child_labels: usize,
     pub(crate) packed_nibble_reuses: usize,
+    pub(crate) uniform_parent_owners: usize,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

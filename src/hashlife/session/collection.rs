@@ -135,10 +135,11 @@ impl HashLifeSession {
             e.stats.scheduler.frames.grouped_owned_fallbacks,
         );
         eprintln!(
-            "hashlife_framed_publications phase={phase} count={} physical_child_labels={} packed_nibble_reuses={}",
+            "hashlife_framed_publications phase={phase} count={} physical_child_labels={} packed_nibble_reuses={} uniform_parent_owners={}",
             e.stats.scheduler.frames.framed_publications,
             e.stats.scheduler.frames.physical_child_labels,
             e.stats.scheduler.frames.packed_nibble_reuses,
+            e.stats.scheduler.frames.uniform_parent_owners,
         );
         eprintln!(
             "hashlife_components phase={phase} nodes={} arena={} node_index={} shapes={} shape_index={} canonical={} transform={} results={} active={} future={} scoped_peak={:?} denial={:?}",

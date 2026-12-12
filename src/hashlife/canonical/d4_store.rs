@@ -376,6 +376,37 @@ impl HashLifeEngine {
         budget: &mut usize,
         started: &mut std::time::Instant,
     ) -> CanonicalNodeRef {
+        // A parent made of four identical physical children has exactly the
+        // child's orbit and stabilizer.  Form its owner from the existing
+        // child representative without scanning eight parent images.
+        if !reclaim && *budget > 0 && key.children.iter().all(|child| *child == key.children[0]) {
+            let child = key.children[0];
+            let stabilizer = self.canonical_caches.shapes[child.index()].stabilizer;
+            let representative = child.with_frame(Symmetry::Identity);
+            let children = [to_occurrence(representative); 4];
+            let mut store = EngineStore {
+                engine: self,
+                level: key.level,
+                reclaim: false,
+                lookup_only: false,
+            };
+            let mut probe = None;
+            let result = store.intern_step(children, stabilizer, 0, &mut probe, budget);
+            if let Ok(Some(orbit)) = result {
+                #[cfg(any(test, feature = "future-memory-audit"))]
+                {
+                    store.engine.stats.scheduler.frames.uniform_parent_owners += 1;
+                }
+                return Occurrence::new(orbit, to_occurrence(child).frame())
+                    .and_then(|value| value.normalized(stabilizer))
+                    .map(from_occurrence)
+                    .or_invariant("valid uniform parent orbit");
+            }
+            if !store.engine.allocation_failed() {
+                store.engine.reject_allocation(u128::MAX);
+            }
+            return CanonicalNodeRef::DEAD;
+        }
         let mut cursor = ParentCursor::new(key.children.map(to_occurrence));
         let metadata_reserve = if reclaim && !cfg!(feature = "compact-shape-index") {
             64_usize.saturating_add(
@@ -435,6 +466,57 @@ impl HashLifeEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn uniform_parent_fast_path_matches_complete_orbit_and_frame() {
+        use crate::hashlife::scheduler::packed_parent::tile_node;
+        let mut engine = HashLifeEngine::default();
+        let mut exercised = 0;
+        for bits in [0x92a1_6e80_34f2_9105, 0x1818_0000_0018_1800, u64::MAX, 0] {
+            let base = tile_node(&mut engine, bits, 8);
+            for action in Symmetry::ALL {
+                let physical = engine.transform_node(base, action);
+                let child = engine.node_columns.identity_ref(physical);
+                let key = engine.canonical_parent_key(4, [child; 4]);
+                let mut budget = GC_SLICE_UNITS;
+                let mut started = std::time::Instant::now();
+                let before = engine.stats.scheduler.frames.uniform_parent_owners;
+                let fast = engine.intern_d4_shape(key, false, &mut budget, &mut started);
+                assert!(!engine.allocation_failed());
+                assert_eq!(
+                    engine.stats.scheduler.frames.uniform_parent_owners,
+                    before + 1
+                );
+                let expected = {
+                    let mut cursor = ParentCursor::new(key.children.map(to_occurrence));
+                    let mut store = EngineStore {
+                        engine: &mut engine,
+                        level: key.level,
+                        reclaim: false,
+                        lookup_only: false,
+                    };
+                    let mut remaining = GC_SLICE_UNITS;
+                    cursor
+                        .step(&mut store, &mut remaining)
+                        .or_invariant("generic parent scan")
+                        .or_invariant("parent scan completed")
+                };
+                assert_eq!(
+                    fast,
+                    from_occurrence(expected),
+                    "bits={bits:x} action={action:?}"
+                );
+                assert_eq!(
+                    engine.canonical_caches.shapes[fast.index()].stabilizer,
+                    engine.canonical_caches.shapes[child.index()].stabilizer
+                );
+                let joined = engine.join(physical, physical, physical, physical);
+                assert_eq!(engine.node_columns.identity_ref(joined), fast);
+                exercised += 1;
+            }
+        }
+        assert_eq!(exercised, 32);
+    }
 
     #[test]
     fn paired_visit_matches_full_physical_expansion_for_all_two_by_two_frames() {
