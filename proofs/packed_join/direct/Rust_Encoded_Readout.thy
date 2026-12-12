@@ -7,6 +7,27 @@ world. The first chart selects the physical ports at four ticks; the second
 chart selects from that first frame at eight ticks. This theorem is restricted
 to the source-linked glider placements and the identity physical seam.\<close>
 
+definition encoded_parent_read :: "64 word list \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool" where
+  "encoded_parent_read words x y =
+    bit (words ! ((y div 8) * 4 + x div 8)) ((y mod 8) * 8 + x mod 8)"
+
+lemma rust_encoded_packed_source_cells_finite:
+  "list_all (\<lambda>inlet. let cells = rust_source_cells (of_nat inlet);
+       words = rust_source_expected (of_nat inlet)
+    in list_all (\<lambda>y. list_all (\<lambda>x.
+       encoded_parent_read words x y \<longleftrightarrow> (int x, int y) \<in> set cells)
+       [0..<32]) [0..<32]) [0..<16]"
+  by eval
+
+lemma rust_encoded_authenticated_parent_read:
+  fixes words :: "64 word list"
+  assumes source: "rust_source_authenticate words = Some (of_nat inlet)"
+    and inlet: "inlet < 16" and x: "x < 32" and y: "y < 32"
+  shows "encoded_parent_read words x y \<longleftrightarrow>
+    (int x, int y) \<in> set (rust_source_cells (of_nat inlet))"
+  using rust_encoded_packed_source_cells_finite rust_source_admission_exact_patches[OF source]
+    inlet x y by (auto simp: list_all_iff rust_source_expected_def Let_def)
+
 definition encoded_marker :: "8 word list \<Rightarrow> nat \<Rightarrow> int \<Rightarrow> (int \<times> int)" where
   "encoded_marker frame i shift =
     (let port = rust_glider_ports ! unat (frame ! i)
