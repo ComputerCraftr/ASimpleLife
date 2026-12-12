@@ -1,0 +1,43 @@
+#[path = "proof_rust_import/faq_session.rs"]
+mod faq_session;
+
+#[test]
+fn public_session_caller_rejects_budget_epoch_and_reader_mutations() -> Result<(), String> {
+    let source = include_str!("../src/hashlife/session/faq_demand.rs");
+    let original = faq_session::translate(source)?;
+    assert!(original.contains("rust_faq_session_caller"));
+    let formatted = source.replacen(
+        "budget.checked_sub(node_visit_bound)?",
+        "budget /* debit */ .checked_sub(node_visit_bound)?",
+        1,
+    );
+    assert_ne!(source, formatted);
+    assert_eq!(original, faq_session::translate(&formatted)?);
+    for (before, after) in [
+        (
+            "checked_sub(node_visit_bound)?",
+            "checked_add(node_visit_bound)?",
+        ),
+        (
+            "checked_add(node_visit_bound)?",
+            "checked_sub(node_visit_bound)?",
+        ),
+        ("memo.epoch == epoch", "memo.epoch != epoch"),
+        ("memo.chart_origin == origin", "memo.chart_origin != origin"),
+        (
+            "self.engine.arena_epoch != epoch",
+            "self.engine.arena_epoch == epoch",
+        ),
+        ("origin.0.checked_add(15)?", "origin.0.checked_add(14)?"),
+        ("origin.0 + Coord::from(x)", "origin.0 + Coord::from(y)"),
+        ("poll_advance_cancellation()", "other_poll()"),
+    ] {
+        let mutant = source.replacen(before, after, 1);
+        assert_ne!(source, mutant, "missing mutation target: {before}");
+        assert!(
+            faq_session::translate(&mutant).is_err(),
+            "accepted mutation: {before}"
+        );
+    }
+    Ok(())
+}
