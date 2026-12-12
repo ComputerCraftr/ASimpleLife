@@ -10,6 +10,8 @@ pub(in crate::hashlife) mod deep_constraint;
 pub(in crate::hashlife) mod faq_four_tick;
 #[cfg(test)]
 mod independent_port_tests;
+#[cfg(feature = "parent-miss-kernel")]
+mod parent_miss;
 #[cfg(any(test, feature = "experimental-future"))]
 mod port_transport;
 mod separator;
@@ -196,6 +198,14 @@ impl HashLifeEngine {
         }
         let children = self.node_columns.quadrants(node);
         let inputs = children.map(|child| self.level2_to_4x4_mask(child));
+        #[cfg(feature = "parent-miss-kernel")]
+        let crop = if cfg!(feature = "packed-leaf") {
+            self.stats.scheduler.packed_parent_word_kernel_lanes += 1;
+            parent_miss::step(packed_parent_tile(inputs))
+        } else {
+            packed_parent_h1(inputs)
+        };
+        #[cfg(not(feature = "parent-miss-kernel"))]
         let crop = packed_parent_h1(inputs);
         if self.poll_advance_cancellation() {
             return Some(self.dead_leaf);
@@ -532,14 +542,41 @@ impl HashLifeEngine {
         let words = self.packed_parent_words(node);
         let stats = &mut self.stats.scheduler;
         stats.packed_separator_inputs = stats.packed_separator_inputs.saturating_add(words.len());
-        #[cfg(any(test, feature = "experimental-future"))]
-        let crop = if self.future_state.experimental.exact_separator_candidate {
-            separator_candidate::separator_center_16_candidate(words, ticks)?
+        #[cfg(all(
+            feature = "parent-miss-kernel",
+            any(test, feature = "experimental-future")
+        ))]
+        let use_word = ticks == 1 && !self.future_state.experimental.exact_separator_candidate;
+        #[cfg(all(
+            feature = "parent-miss-kernel",
+            not(any(test, feature = "experimental-future"))
+        ))]
+        let use_word = ticks == 1;
+        #[cfg(feature = "parent-miss-kernel")]
+        let word_crop = if use_word {
+            self.stats.scheduler.packed_parent_word_kernel_lanes += 4;
+            Some(parent_miss::step_parent(words))
         } else {
-            separator::separator_center_16(words, ticks)?
+            None
         };
-        #[cfg(not(any(test, feature = "experimental-future")))]
-        let crop = separator::separator_center_16(words, ticks)?;
+        #[cfg(not(feature = "parent-miss-kernel"))]
+        let word_crop: Option<u64> = None;
+        let crop = if let Some(crop) = word_crop {
+            crop
+        } else {
+            #[cfg(any(test, feature = "experimental-future"))]
+            {
+                if self.future_state.experimental.exact_separator_candidate {
+                    separator_candidate::separator_center_16_candidate(words, ticks)?
+                } else {
+                    separator::separator_center_16(words, ticks)?
+                }
+            }
+            #[cfg(not(any(test, feature = "experimental-future")))]
+            {
+                separator::separator_center_16(words, ticks)?
+            }
+        };
         let stats = &mut self.stats.scheduler;
         stats.packed_separator_ticks = stats
             .packed_separator_ticks

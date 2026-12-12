@@ -16,6 +16,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 mod cancellation;
 pub(crate) mod capture;
 mod collection;
+#[cfg(feature = "parent-miss-kernel")]
+mod parent_miss;
 #[cfg(feature = "resumable-gc")]
 pub use collection::{
     HashLifeAdvancePoll, HashLifeOwnedAdvance, HashLifeOwnedTailReclamation, HashLifeShapeMarkPoll,
@@ -63,6 +65,8 @@ pub struct HashLifeSession {
     current_origin_y: Coord,
     current_generation: u64,
     root_is_centered: bool,
+    #[cfg(feature = "parent-miss-kernel")]
+    parent_miss_witness: Option<parent_miss::Witness>,
     sampled_bounds: Option<Option<(Coord, Coord, Coord, Coord)>>,
     sampled_checkpoint: Option<Option<HashLifeStateCheckpoint>>,
     checkpoint_session: u64,
@@ -103,6 +107,8 @@ impl Default for HashLifeSession {
             current_origin_y: 0,
             current_generation: 0,
             root_is_centered: false,
+            #[cfg(feature = "parent-miss-kernel")]
+            parent_miss_witness: None,
             sampled_bounds: None,
             sampled_checkpoint: None,
             checkpoint_session: NEXT_CHECKPOINT_SESSION.fetch_add(1, Ordering::Relaxed),
@@ -280,6 +286,10 @@ impl HashLifeSession {
         &mut self,
         generations: u64,
     ) -> Result<SessionAdvanceStats, HashLifeAdvanceError> {
+        #[cfg(feature = "parent-miss-kernel")]
+        {
+            self.parent_miss_witness = None;
+        }
         let starting_generation = self.current_generation;
         let Some(_) = self.current_root else {
             return Err(HashLifeAdvanceError::NotLoaded {
@@ -415,7 +425,20 @@ impl HashLifeSession {
                 );
                 return Err(self.coordinate_error(generations, starting_generation, level));
             };
+            #[cfg(feature = "parent-miss-kernel")]
+            let epoch_before = self.engine.arena_epoch;
+            #[cfg(feature = "parent-miss-kernel")]
+            {
+                self.engine.future_state.parent_miss_probe = None;
+                self.engine.future_state.parent_miss_watch =
+                    (generations == 1 && step_exp == 0).then_some(root);
+            }
             let advanced = self.engine.advance_pow2(root, step_exp);
+            #[cfg(feature = "parent-miss-kernel")]
+            let observed_probe = {
+                self.engine.future_state.parent_miss_watch = None;
+                self.engine.future_state.parent_miss_probe.take()
+            };
             if let Some(error) =
                 self.take_segment_allocation_error(saved_segment, starting_generation, generations)
             {
@@ -456,6 +479,19 @@ impl HashLifeSession {
                 });
             }
 
+            #[cfg(feature = "parent-miss-kernel")]
+            if let (Some(source), Some(probe)) = (segment_root, observed_probe)
+                && self.engine.arena_epoch == epoch_before
+            {
+                self.parent_miss_witness = Some(parent_miss::Witness::new(
+                    &self.engine,
+                    source,
+                    segment_origin_x,
+                    segment_origin_y,
+                    segment_centered,
+                    probe,
+                ));
+            }
             self.current_origin_x = staged_origin_x;
             self.current_origin_y = staged_origin_y;
             self.current_root = Some(advanced);
@@ -478,6 +514,10 @@ impl HashLifeSession {
                 allocated_bytes = wide_allocated_bytes(self.engine.allocated_bytes());
             }
             if allocated_bytes > self.limits.hard_memory_bytes {
+                #[cfg(feature = "parent-miss-kernel")]
+                {
+                    self.parent_miss_witness = None;
+                }
                 return Err(HashLifeAdvanceError::MemoryBudgetExceeded {
                     starting_generation,
                     requested_delta: generations,
@@ -501,6 +541,10 @@ impl HashLifeSession {
         }
         let allocated_bytes = wide_allocated_bytes(self.engine.allocated_bytes());
         if allocated_bytes > self.limits.hard_memory_bytes {
+            #[cfg(feature = "parent-miss-kernel")]
+            {
+                self.parent_miss_witness = None;
+            }
             return Err(HashLifeAdvanceError::MemoryBudgetExceeded {
                 starting_generation,
                 requested_delta: generations,

@@ -15,6 +15,10 @@ impl HashLifeSession {
         cancelled: &std::sync::Arc<std::sync::atomic::AtomicBool>,
         stop: &std::sync::Arc<std::sync::atomic::AtomicBool>,
     ) -> Result<SessionAdvanceStats, HashLifeAdvanceError> {
+        #[cfg(feature = "parent-miss-kernel")]
+        {
+            self.parent_miss_witness = None;
+        }
         if cancelled.load(Ordering::Relaxed) || stop.load(Ordering::Relaxed) {
             return Err(HashLifeAdvanceError::Cancelled {
                 starting_generation: self.current_generation,
@@ -29,6 +33,10 @@ impl HashLifeSession {
         ]);
         let result = self.advance_root(delta);
         self.engine.advance_cancellation = None;
+        #[cfg(feature = "parent-miss-kernel")]
+        if result.is_err() {
+            self.parent_miss_witness = None;
+        }
         result
     }
 }

@@ -690,6 +690,11 @@ impl SimulationSession {
             return SimulationBackend::SimdChunk;
         }
 
+        #[cfg(feature = "parent-miss-kernel")]
+        if self.hashlife_loaded() && generations == 1 && self.hashlife_session.parent_miss_cached()
+        {
+            return SimulationBackend::HashLife;
+        }
         match self.preferred_backend {
             Some(SimulationBackend::HashLife) if self.hashlife_loaded() && generations > 1 => {
                 return SimulationBackend::HashLife;

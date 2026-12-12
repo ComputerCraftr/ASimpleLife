@@ -76,6 +76,7 @@ pub struct CutoverPathReceipt {
     pub gc_slice_max_elapsed_nanos: u64,
     pub h2_empty_guard_enabled: bool,
     pub packed_parent_enabled: bool,
+    pub packed_parent_word_kernel_lanes: usize,
     pub packed_leaf_enabled: bool,
     pub base_transition_lanes: usize,
     pub native_base_transition_lanes: usize,
@@ -207,6 +208,10 @@ pub(in crate::hashlife) fn report(
                     .unwrap_or(u64::MAX),
                 h2_empty_guard_enabled: engine.future_state.h2_guard_enabled(),
                 packed_parent_enabled: state.exact_parent_join_h1,
+                packed_parent_word_kernel_lanes: engine
+                    .stats
+                    .scheduler
+                    .packed_parent_word_kernel_lanes,
                 packed_leaf_enabled: cfg!(feature = "packed-leaf"),
                 base_transition_lanes: engine.stats.simd.kernel.base_transition_kernel_lanes,
                 native_base_transition_lanes: engine
