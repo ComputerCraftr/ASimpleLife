@@ -91,7 +91,7 @@ lemma rust_monge_labelled_completions:
   shows "rust_monge_eliminate (x False) (x True) =
     (Min (range x), (\<forall>z. x False \<le> x z), (\<forall>z. x True \<le> x z))"
 proof -
-  have "range x = {x False, x True}" by (auto simp: image_iff ex_bool_eq)
+  have "range x = {x False, x True}" by (auto simp: image_iff ex_bool_eq; metis bool.exhaust)
   then show ?thesis by (simp add: rust_monge_eliminate_def all_bool_eq min.commute)
 qed
 
