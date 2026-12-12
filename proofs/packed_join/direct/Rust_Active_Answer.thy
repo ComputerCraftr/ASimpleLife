@@ -27,6 +27,8 @@ lemma rust_flat_flags_decode:
   using rust_flat_flag_certificate assms by (auto simp: list_all_iff)
 
 lemma rust_flat_new_roundtrip:
+  fixes children result_children :: "32 word list" and level exponent result_level :: "32 word"
+    and fingerprint :: "64 word" and admitted :: bool
   assumes "frames < 4096" "symmetry < 8"
   defines "row \<equiv> rust_flat_new children level exponent (of_nat frames) admitted fingerprint result_children result_level (of_nat symmetry)"
   shows "rust_flat_key row = (children,level,exponent,of_nat frames,admitted)"
@@ -58,10 +60,17 @@ lemma rust_flat_replace_preserves_fingerprint:
 lemma rust_flat_replace_preserves_key:
   "rust_flat_key (rust_flat_replace row children level symmetry) = rust_flat_key row"
 proof -
+  have positions: "\<And>i. possible_bit TYPE(16 word) i \<Longrightarrow> i \<in> set [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]"
+  proof -
+    fix i assume "possible_bit TYPE(16 word) i"
+    then have "i \<in> set [0..<16]" by simp
+    moreover have "[0..<16] = [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]" by eval
+    ultimately show "i \<in> set [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]" by simp
+  qed
   have low: "((flat_flags row AND 8191) OR push_bit 13 symmetry) AND 4095 = flat_flags row AND 4095"
-    by (rule bit_eqI) (auto simp: bit_and_iff bit_or_iff bit_push_bit_iff bit_numeral_iff; arith)
+    by (rule bit_eqI; drule positions; auto simp: bit_and_iff bit_or_iff bit_push_bit_iff)
   have admission: "((flat_flags row AND 8191) OR push_bit 13 symmetry) AND 4096 = flat_flags row AND 4096"
-    by (rule bit_eqI) (auto simp: bit_and_iff bit_or_iff bit_push_bit_iff bit_numeral_iff; arith)
+    by (rule bit_eqI; drule positions; auto simp: bit_and_iff bit_or_iff bit_push_bit_iff)
   show ?thesis using low admission by (simp add: rust_flat_replace_def rust_flat_key_def)
 qed
 

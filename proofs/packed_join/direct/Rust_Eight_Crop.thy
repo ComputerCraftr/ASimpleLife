@@ -29,9 +29,8 @@ lemma rust_eight_row_matches_life_rule:
     [bit (push_bit 1 north) column, bit north column, bit (drop_bit 1 north) column,
      bit (push_bit 1 center) column, bit (drop_bit 1 center) column,
      bit (push_bit 1 south) column, bit south column, bit (drop_bit 1 south) column]"
-  using eight_boolean_rule[of "bit (push_bit 1 north) column" "bit north column" "bit (drop_bit 1 north) column"
-    "bit (push_bit 1 center) column" "bit (drop_bit 1 center) column"
-    "bit (push_bit 1 south) column" "bit south column" "bit (drop_bit 1 south) column" "bit center column"] assms
+  apply (subst eight_boolean_rule[symmetric])
+  using assms
   by (simp add: rust_eight_row_def rust_eight_triple_def Let_def bit_xor_iff bit_and_iff bit_or_iff bit_not_iff)
 
 lemma rust_eight_rows_step_cell:
@@ -54,11 +53,13 @@ lemma rust_eight_ping_pong_schedule:
   by (induction n arbitrary: rows) (simp_all add: mult_Suc)
 
 lemma rust_eight_packing_bounds:
+  fixes q y :: nat
   assumes "q < 4" "y < 8"
   shows "9 + 8 * (q div 2) + y < 33" "1 + q mod 2 < 4" "8*y < 64"
   using assms by arith+
 
 lemma rust_eight_input_geometry:
+  fixes x y :: nat
   assumes "x < 32" "y < 32"
   shows "4 * (y div 8) + x div 8 < 16" "x mod 8 < 8" "y mod 8 < 8"
   using assms by arith+
@@ -69,7 +70,7 @@ lemma rust_eight_center_exterior_independent:
   shows "synchronous_ticks 8 a (x,y) = synchronous_ticks 8 b (x,y)"
 proof (rule h2_ticks_locality)
   fix q assume span: "h2_span 8 (x,y) q"
-  show "a q = b q" by (rule agreement) (use span assms in \<open>auto simp: h2_span_def; arith\<close>)
+  show "a q = b q" by (rule agreement; use span assms in \<open>auto simp: h2_span_def; arith\<close>)
 qed
 
 end

@@ -70,7 +70,7 @@ lemma eight_step_grid_inside:
     synchronous_step (eight_rows_grid rows) (int x,int y)"
 proof -
   have row: "0 < y+1" "y+1 < 33" "x < 32" using assms by arith+
-  have eq = rust_eight_rows_step_cell[OF row, where rows=rows]
+  note eq = rust_eight_rows_step_cell[OF row, where rows=rows]
   show ?thesis using eq assms
     by (simp add: eight_rows_grid_def synchronous_step_def nat_diff_distrib' nat_add_distrib
         bit_push_bit_iff bit_drop_bit_eq)
@@ -136,10 +136,12 @@ proof -
     have packed: "bit (rust_eight_crop words ! q) (8*y+x) =
       eight_rows_grid (rust_eight_rows_ticks 8 (rust_eight_rows_init words)) (?x,?y)"
       by (rule eight_result_bit[OF len bounds])
+    have initial: "eight_rows_grid (rust_eight_rows_init words) = eight_words_grid words"
+      by (rule ext; rule eight_initial_grid)
     have evolution: "eight_rows_grid (rust_eight_rows_ticks 8 (rust_eight_rows_init words)) (?x,?y) =
       synchronous_ticks 8 (eight_words_grid words) (?x,?y)"
       using eight_shrinking_region[where n=8 and rows="rust_eight_rows_init words" and x=?x and y=?y] safe
-      by (simp add: eight_initial_grid)
+      by (simp only: initial; simp)
     have outside: "synchronous_ticks 8 (eight_words_grid words) (?x,?y) = synchronous_ticks 8 world (?x,?y)"
       by (rule rust_eight_center_exterior_independent[OF safe exterior])
     show ?thesis using packed evolution outside by simp
