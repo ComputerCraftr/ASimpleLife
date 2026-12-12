@@ -49,7 +49,7 @@ lemma gc_stage_prefix_bound:
   assumes "gc_stage_prefix n b xs"
   shows "length xs \<le> n \<and> sum_list (map (\<lambda>(tile,j). rust_reserved_cost tile + j) xs) \<le> b"
   using assms
-  by (induction n b xs rule: gc_stage_prefix.induct) (auto; arith)
+  by (induction n b xs rule: gc_stage_prefix.induct; auto; arith)
 
 theorem rust_reserved_stage_debits:
   assumes "gc_stage_prefix rust_reserved_stages rust_gc_slice_units xs"

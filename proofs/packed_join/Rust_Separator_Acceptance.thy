@@ -1,5 +1,5 @@
 theory Rust_Separator_Acceptance
-  imports Rust_Faq_Schedule Rust_Encoded_Readout Rust_Encoded_Physical Rust_GC_Walk Rust_Sat_Scheduler Rust_Sat_Caller Rust_Encoded_Terminal Rust_Faq_Fallback Rust_Faq_Response Rust_Encoded_Source Rust_Monge_Physical Rust_Encoded_Chronology_Exact Rust_Separator_Proof Rust_Encoded_Cycle Rust_Encoded_Mask_Bits Rust_Encoded_Seam Rust_Monge_Lane Rust_Monge_Certificate
+  imports Rust_Faq_Session Rust_Faq_Schedule Rust_Encoded_Readout Rust_Encoded_Physical Rust_GC_Walk Rust_Sat_Scheduler Rust_Sat_Caller Rust_Encoded_Terminal Rust_Faq_Fallback Rust_Faq_Response Rust_Encoded_Source Rust_Monge_Physical Rust_Encoded_Chronology_Exact Rust_Separator_Proof Rust_Encoded_Cycle Rust_Encoded_Mask_Bits Rust_Encoded_Seam Rust_Monge_Lane Rust_Monge_Certificate
     Rust_Encoded_Masks Rust_Faq_Masks Rust_Chart_Frame Rust_Faq_Contraction Rust_Faq_Observations Rust_Faq_Initialization Rust_Faq_Trace Rust_Sat_Packed Rust_GC_Mark
 begin
 
@@ -16,6 +16,12 @@ rust_checked rust_faq_trace_matches_ordered_reference rust_faq_trace_order_witne
     rust_faq_schedule_insufficient_budget_refuses_before_read
     rust_faq_schedule_sufficient_budget_reads
     rust_faq_scheduled_caller_matches_life
+    rust_faq_session_cancelled
+    rust_faq_session_epoch_refusal
+    rust_faq_session_late_cancel_refusal
+    rust_faq_session_debit_refusal
+    rust_faq_session_memo_hit
+    rust_faq_session_cold_accepts
     rust_faq_selected_observation_addresses
     rust_faq_selected_marked_cost
     rust_faq_selected_caller_matches_life

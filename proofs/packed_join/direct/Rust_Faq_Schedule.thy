@@ -233,7 +233,7 @@ theorem rust_faq_monge_latent_schedule:
   shows "rust_faq_latent_schedule (rust_valid_chart frame seam marks) budget (6,6) output = Some output"
     and "rust_faq_latent_reader_calls (rust_valid_chart frame seam marks) budget (6,6) = 92"
   using valid budget rust_faq_monge_latent_position rust_faq_preflight_counts_certificate
-  by (simp_all add: rust_faq_latent_schedule_def rust_faq_latent_reader_calls_def
+  by (simp_all add: rust_faq_latent_schedule_def rust_faq_latent_reader_calls_def rust_faq_actual_reads_def rust_faq_fixed_reads_def
       rust_faq_latent_preflight_def rust_faq_preflight_def)
 
 theorem rust_faq_scheduled_caller_matches_life:

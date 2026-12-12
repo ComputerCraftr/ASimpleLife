@@ -57,8 +57,15 @@ fn memo_branch(stmt: &Stmt) -> bool {
     if !branch.attrs.is_empty() || branch.else_branch.is_some() || *branch.cond != *expected.cond {
         return false;
     }
-    let [cancel, binding, reads, factors, work, hit, Stmt::Expr(Expr::Return(ret), Some(_))] =
-        branch.then_branch.stmts.as_slice()
+    let [
+        cancel,
+        binding,
+        reads,
+        factors,
+        work,
+        hit,
+        Stmt::Expr(Expr::Return(ret), Some(_)),
+    ] = branch.then_branch.stmts.as_slice()
     else {
         return false;
     };
@@ -150,8 +157,24 @@ pub fn translate(source: &str) -> Result<String, String> {
     if fs.next().is_some() || !f.attrs.is_empty() || sig != expected {
         return Err("FAQ session caller signature".into());
     }
-    let [first, x_bound, y_bound, root, epoch, zero, source_origin, memo, memo_if, debit, remaining, solve, charge, last, publish, Stmt::Expr(result, None)] =
-        f.block.stmts.as_slice()
+    let [
+        first,
+        x_bound,
+        y_bound,
+        root,
+        epoch,
+        zero,
+        source_origin,
+        memo,
+        memo_if,
+        debit,
+        remaining,
+        solve,
+        charge,
+        last,
+        publish,
+        Stmt::Expr(result, None),
+    ] = f.block.stmts.as_slice()
     else {
         return Err("FAQ session caller sequence".into());
     };

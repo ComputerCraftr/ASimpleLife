@@ -391,7 +391,7 @@ theorem rust_monge_carry_scheduled_caller:
       (if synchronous_ticks 4 (worlds i) (faq_xy 120) then unat v else 0)"
 proof -
   have observed: "rust_faq_guarded_schedule (rust_valid_chart frame seam marks) budget cost = Some cost"
-    using rust_faq_schedule_sufficient_budget_reads[OF budget] valid by simp
+    using rust_faq_schedule_sufficient_budget_reads[OF budget, where output=cost] valid by simp
   have order: "rust_monge_valid_order [0,1,2,3]"
     by (simp add: rust_monge_valid_order_invariant)
   show "rust_monge_caller True [0,1,2,3] [0,1,2,3]
@@ -443,18 +443,15 @@ theorem rust_monge_ordinary_scheduled_caller:
 proof -
   have observed: "rust_faq_latent_schedule (rust_valid_chart frame seam marks) budget (6,6) cost = Some cost"
     by (rule rust_faq_monge_latent_schedule(1)[OF valid budget])
-  have global: "rust_monge_attempt False
-      (\<lambda>g. if g then (if rust_monge_certify cell then Some (rust_monge_schedule scan) else None)
-         else Some (rust_monge_full scan)) = Some selected"
-    "rust_monge_row_cost cell selected = Min (cost ` {0..<32})"
-    using rust_monge_guarded_global_cost[OF rows cols, where cost=cost]
-    by (simp_all add: cell_def scan_def w_def selected_def)
   show "rust_monge_caller False rows cols
       (rust_faq_latent_schedule (rust_valid_chart frame seam marks) budget (6,6) cost)
       (\<lambda>_. \<lambda>g. if g then (if rust_monge_certify cell then Some (rust_monge_schedule scan) else None)
          else Some (rust_monge_full scan)) = Some selected"
-    using global(1) rows cols observed by (simp add: rust_monge_caller_def)
-  show "rust_monge_row_cost cell selected = Min (cost ` {0..<32})" by (rule global(2))
+    unfolding selected_def w_def scan_def cell_def
+    by (rule rust_monge_caller_guarded_global(1)[OF rows cols observed, where cost=cost])
+  show "rust_monge_row_cost cell selected = Min (cost ` {0..<32})"
+    unfolding selected_def w_def scan_def cell_def
+    by (rule rust_monge_caller_guarded_global(2)[OF rows cols observed, where cost=cost])
   have physical: "cost i =
       (if synchronous_ticks 4 (worlds i) (faq_xy 118) then unat u else 0) +
       (if synchronous_ticks 4 (worlds i) (faq_xy 120) then unat v else 0)" if "i < 32" for i
