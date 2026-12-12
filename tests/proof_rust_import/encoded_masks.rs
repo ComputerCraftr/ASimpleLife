@@ -69,7 +69,7 @@ fn frame_access(e: &Expr, frame: &str, argument: Option<&dyn Fn(&Expr) -> bool>)
                 Some(arg) => m.method == "get" && m.args.len() == 1 && arg(&m.args[0]),
             })))
 }
-fn function<'a>(file: &'a syn::File) -> Result<&'a ItemFn, String> {
+fn function(file: &syn::File) -> Result<&ItemFn, String> {
     let mut found = file.items.iter().filter_map(|i| match i {
         Item::Fn(f) if f.sig.ident == "first_hit" => Some(f),
         _ => None,

@@ -59,7 +59,7 @@ pub fn translate(source: &str) -> Result<String, String> {
         _ => None,
     });
     let f = fs.next().ok_or("FAQ solve missing")?;
-    if fs.next().is_some() || !f.attrs.is_empty() {
+    if fs.next().is_some() || f.attrs.iter().any(|a| !a.path().is_ident("doc")) {
         return Err("FAQ solve ambiguity".into());
     }
     let mut observers = file.items.iter().filter_map(|i| match i {
