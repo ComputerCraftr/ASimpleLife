@@ -36,11 +36,11 @@ next
   case (snoc n ns)
   have ih: "faq_lane_value i (foldl rust_faq_add_planes (0,0,0,0) ns) =
     length (filter id (map (\<lambda>n. bit n i) ns))"
-    using snoc by simp
+    by (rule snoc.IH, use snoc.prems in simp)
   have bound: "faq_lane_value i (foldl rust_faq_add_planes (0,0,0,0) ns) < 15"
     using length_filter_le[of id "map (\<lambda>n. bit n i) ns"] snoc.prems
     by (simp only: ih length_map length_append length_Cons length_Nil; arith)
-  show ?case by (cases "bit n i"; simp add: faq_lane_increment[OF bound] ih)
+  show ?case by (cases "bit n i"; simp add: faq_lane_increment[OF bound] ih comp_def)
 qed
 
 lemma faq_lane_readout:
