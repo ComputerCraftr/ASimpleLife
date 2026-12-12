@@ -40,7 +40,11 @@ fn lane(row: usize, column: usize, latent: usize) -> usize {
     (row * 4 + column) * 2 + latent
 }
 
-pub(super) fn completion_cost(factors: [u64; 2], weights: [u8; 2], index: usize) -> u16 {
+pub(in crate::hashlife::scheduler::packed_parent) fn completion_cost(
+    factors: [u64; 2],
+    weights: [u8; 2],
+    index: usize,
+) -> u16 {
     u16::from((factors[0] >> index) & 1 != 0) * u16::from(weights[0])
         + u16::from((factors[1] >> index) & 1 != 0) * u16::from(weights[1])
 }

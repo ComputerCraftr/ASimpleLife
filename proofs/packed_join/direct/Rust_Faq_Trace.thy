@@ -25,4 +25,29 @@ lemma rust_faq_trace_order_witness:
   "rust_faq_trace (1::8 word) 0 = 1 \<and> rust_faq_trace 0 1 = 2"
   by eval
 
+
+lemma rust_marked_coefficient_width:
+  fixes n :: nat
+  assumes "n < 2 ^ 16"
+  shows "n * (n - 1) < 2 ^ 32"
+proof -
+  have "n * (n - 1) \<le> 65535 * (65535::nat)"
+    using assms by (intro mult_le_mono; arith)
+  then show ?thesis by arith
+qed
+
+lemma rust_marked_coefficient_choose:
+  "unat (rust_marked_coefficient n) = (n choose 2) mod 25"
+proof -
+  have small: "(n choose 2) mod 25 < 256" by arith
+  show ?thesis using small by (simp add: rust_marked_coefficient_def choose_two unat_of_nat)
+qed
+
+lemma rust_marked_trace_both_orders:
+  "rust_faq_trace (rust_marked_coefficient a) (rust_marked_coefficient b) =
+     faq_ordered_reference ((a choose 2) mod 25) ((b choose 2) mod 25)"
+  "rust_faq_trace (rust_marked_coefficient b) (rust_marked_coefficient a) =
+     faq_ordered_reference ((b choose 2) mod 25) ((a choose 2) mod 25)"
+  by (simp_all add: rust_faq_trace_matches_ordered_reference rust_marked_coefficient_choose)
+
 end

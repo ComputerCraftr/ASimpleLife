@@ -60,6 +60,11 @@ fn next_cell(center: u64, neighbours: [u64; 8]) -> u64 {
     (two_or_three & one) | (two_or_three & center)
 }
 
+fn marked_coefficient(sum: u16) -> u8 {
+    let weight = u32::from(sum);
+    u8::try_from((weight * weight.saturating_sub(1) / 2) % 25).unwrap_or(0)
+}
+
 fn trace(coefficients: [u8; 2]) -> u8 {
     let (mut a, mut b) = (1_u16, 2_u16);
     for (i, c) in coefficients.into_iter().enumerate() {
@@ -229,13 +234,11 @@ pub(in crate::hashlife) fn solve<F: FnMut(u8, u8) -> bool>(
             continue;
         }
         let pair = std::array::from_fn(|time| {
-            let weight: u32 = (0..2)
-                .map(|mark| {
-                    u32::from((observations[time][mark] >> assignment) & 1 != 0)
-                        * u32::from(demand.weights[mark])
-                })
-                .sum();
-            u8::try_from((weight * weight.saturating_sub(1) / 2) % 25).unwrap_or(0)
+            marked_coefficient(super::deep_constraint::monge_four_tick::completion_cost(
+                observations[time],
+                demand.weights,
+                usize::from(assignment),
+            ))
         });
         out.coefficients[usize::from(assignment)] = pair;
         out.forward[usize::from(assignment)] = trace(pair);

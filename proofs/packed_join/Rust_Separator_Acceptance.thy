@@ -13,6 +13,9 @@ rust_checked rust_faq_trace_matches_ordered_reference rust_faq_trace_order_witne
     rust_valid_chart_frame_bound
     rust_chart_point_bounds
     rust_chart_point_d4_action
+    rust_marked_coefficient_width
+    rust_marked_coefficient_choose
+    rust_marked_trace_both_orders
     rust_faq_source_support_refines
     rust_faq_forward_factors_refine
     rust_sat_scalar_center_refines

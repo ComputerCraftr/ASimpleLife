@@ -4,7 +4,10 @@ pub mod candidate_center;
 pub mod candidate_fold;
 pub mod candidate_geometry;
 pub mod center_full;
-#[allow(dead_code, reason="Shared native proof driver and dedicated importer tests")]
+#[allow(
+    dead_code,
+    reason = "Shared native proof driver and dedicated importer tests"
+)]
 pub mod chart_frame;
 pub mod counts_full;
 pub mod crop;
@@ -17,6 +20,7 @@ pub mod d4_occurrence_new;
 pub mod encoded_interval;
 pub mod encoded_port;
 pub mod faq_circuit;
+pub mod faq_coefficient;
 pub mod faq_cone;
 pub mod faq_forward;
 pub mod faq_trace;

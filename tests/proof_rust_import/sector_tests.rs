@@ -462,3 +462,23 @@ fn faq_forward_import_tracks_every_factor_and_source_mutations() -> Result<(), S
     }
     Ok(())
 }
+
+#[test]
+fn coefficient_preserves_widening_and_exact_division() -> Result<(), String> {
+    let source = include_str!("../../src/hashlife/scheduler/packed_parent/faq_four_tick.rs");
+    let lower = import::faq_coefficient::translate;
+    let expected = lower(source)?;
+    assert_eq!(expected, lower(&source.replace("weight", "total"))?);
+    for (before, after) in [
+        ("u32::from(sum)", "u16::from(sum)"),
+        ("saturating_sub(1)", "saturating_sub(2)"),
+        ("/ 2) % 25", "/ 3) % 25"),
+        ("/ 2) % 25", "/ 2) % 5"),
+        ("weight * weight", "weight + weight"),
+    ] {
+        let mutant = source.replace(before, after);
+        assert_ne!(source, mutant);
+        assert!(lower(&mutant).is_err());
+    }
+    Ok(())
+}
