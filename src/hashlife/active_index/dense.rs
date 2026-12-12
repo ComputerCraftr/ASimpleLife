@@ -153,7 +153,8 @@ impl DenseActive {
                 value,
             )));
         }
-        if self.rows.len() == self.rows.capacity() {
+        let table = &self.tables[Self::shard(fingerprint)];
+        if self.rows.len() == self.rows.capacity() || table.len() >= table.capacity() {
             return Err(ProbeReserveError::Full);
         }
         let id = u32::try_from(self.rows.len()).map_err(|_| ProbeReserveError::CapacityOverflow)?;
@@ -169,3 +170,7 @@ impl DenseActive {
         Ok(None)
     }
 }
+
+#[cfg(test)]
+#[path = "dense_tests.rs"]
+mod tests;
