@@ -437,7 +437,6 @@ mod tests {
         parse_benchmark_from, parse_from,
     };
     use crate::benchmark::BenchmarkFormat;
-    use crate::hashlife::HashLifeLimits;
     use crate::{RequiredErrorExt, RequiredExt};
 
     #[test]

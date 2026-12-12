@@ -729,6 +729,7 @@ fn huge_sparse_hashlife_bounded_viewport_matches_unrestricted_region_contents() 
 #[test]
 fn random_seed_420_billion_target_uses_bounded_constellation_projection() {
     let config = Config {
+        hashlife_limits: crate::hashlife::HashLifeLimits::default(),
         pattern: "random".to_string(),
         steps: 1,
         steps_explicit: true,
