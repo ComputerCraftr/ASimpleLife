@@ -229,6 +229,27 @@ fn carry_minor(expr: &Expr) -> Result<String, String> {
 
 pub fn summaries(source: &str) -> Result<String, String> {
     let file = syn::parse_file(source).map_err(|e| e.to_string())?;
+    // This is a fail-closed lowering of this exact bitmap loop to a set of
+    // seen indices. Its bitmap-to-set interpretation is part of the trusted
+    // importer; the HOL invariant checks the resulting finite loop.
+    let mut orders = file.items.iter().filter_map(|item| match item {
+        Item::Fn(f) if f.sig.ident == "valid_order" => Some(f),
+        _ => None,
+    });
+    let order = orders.next().ok_or("missing order validator")?;
+    let expected: syn::ItemFn = parse_quote! {
+        fn valid_order(order: [u8; 4]) -> bool {
+            let mut used = 0_u8;
+            for item in order {
+                if item >= 4 || used & (1 << item) != 0 { return false; }
+                used |= 1 << item;
+            }
+            true
+        }
+    };
+    if orders.next().is_some() || *order != expected {
+        return Err("unsupported order validator".into());
+    }
     let [
         order,
         weights,
@@ -326,7 +347,13 @@ pub fn summaries(source: &str) -> Result<String, String> {
         return Err("changed ordered receiver projection".into());
     }
     Ok(format!(
-        r#"definition rust_monge_minor :: "(nat \<Rightarrow> nat) \<Rightarrow> int" where
+        r#"fun rust_monge_order_loop :: "nat list \<Rightarrow> nat set \<Rightarrow> bool" where
+  "rust_monge_order_loop [] used = True"
+| "rust_monge_order_loop (item # rest) used =
+    (item < 4 \<and> item \<notin> used \<and> rust_monge_order_loop rest (insert item used))"
+definition rust_monge_valid_order :: "nat list \<Rightarrow> bool" where
+  "rust_monge_valid_order order = (length order = 4 \<and> rust_monge_order_loop order {{}})"
+definition rust_monge_minor :: "(nat \<Rightarrow> nat) \<Rightarrow> int" where
   "rust_monge_minor cost = {curvature}"
 definition rust_monge_carry_summary :: "(nat \<Rightarrow> nat) \<Rightarrow> bool \<Rightarrow> (nat \<times> nat set) option" where
   "rust_monge_carry_summary cost guard =

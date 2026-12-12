@@ -4,6 +4,16 @@ begin
 
 unbundle bit_operations_syntax
 
+lemma rust_monge_order_loop_invariant:
+  "rust_monge_order_loop order used \<longleftrightarrow>
+   distinct order \<and> set order \<inter> used = {} \<and> set order \<subseteq> {0..<4}"
+  by (induction order arbitrary: used) auto
+
+theorem rust_monge_valid_order_invariant:
+  "rust_monge_valid_order order \<longleftrightarrow>
+   length order = 4 \<and> distinct order \<and> set order \<subseteq> {0..<4}"
+  by (simp add: rust_monge_valid_order_def rust_monge_order_loop_invariant)
+
 definition monge_inlet :: "bool \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool" where
   "monge_inlet carry i p =
     (if carry then [True, False, bit i 1, bit i 0, False, True] ! p

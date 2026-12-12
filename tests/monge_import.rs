@@ -134,12 +134,15 @@ fn cost_publication_and_guard_are_checked() -> Result<(), String> {
     let expected = lower(SOURCE)?;
     assert_ne!(lower(&SOURCE.replace("cost(3)?", "cost(2)?"))?, expected);
     for (before, after) in [
+        ("item >= 4 || used", "item > 4 || used"),
+        ("used |= 1 << item", "used = 1 << item"),
         ("minors[1] > 0", "minors[0] > 0"),
         ("cost == minimum", "cost < minimum"),
         ("min_cost: minimum", "min_cost: 0"),
         ("demand.columns[col]", "demand.rows[col]"),
         ("demand.columns[usize::from(index)]", "index"),
     ] {
+        assert!(SOURCE.contains(before), "mutation did not match: {before}");
         assert!(lower(&SOURCE.replace(before, after)).is_err(), "{before}");
     }
     Ok(())
