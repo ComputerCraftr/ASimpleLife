@@ -1,6 +1,9 @@
 use a_simple_life::RequiredExt;
 use std::{fs, process::Command};
 
+#[path = "support/gc_macrocell_fixture.rs"]
+mod gc_macrocell_fixture;
+
 #[test]
 fn load_files_and_explain_pattern_path_error() {
     let dir = std::env::temp_dir().join(format!("asimplelife-source-cli-{}", std::process::id()));
@@ -127,4 +130,126 @@ fn macrocell_export_preserves_center_and_rejects_unaligned_atomically() {
     assert!(String::from_utf8_lossy(&result.stderr).contains("whole-quadrant padding"));
     assert_eq!(fs::read(&output).or_invariant("unchanged output"), previous);
     fs::remove_dir_all(dir).or_invariant("cleanup");
+}
+
+#[test]
+fn hashlife_budget_rejects_unaddressable_or_missing_limits() {
+    let exe = env!("CARGO_BIN_EXE_a_simple_life");
+    for value in [
+        None,
+        Some("0"),
+        Some("-1"),
+        Some("0.5"),
+        Some("17592186044416"),
+        Some("18446744073709551616"),
+    ] {
+        let mut cli = Command::new(exe);
+        cli.args(["--headless", "--steps", "1", "--hashlife-memory-mib"]);
+        if let Some(value) = value {
+            cli.arg(value);
+        }
+        let output = cli.output().or_invariant("invalid memory limit");
+        assert_eq!(output.status.code(), Some(2), "{value:?}");
+        assert!(String::from_utf8_lossy(&output.stderr).contains("--hashlife-memory-mib"));
+    }
+}
+
+#[test]
+fn hashlife_budget_applies_during_macrocell_import_and_both_advances() {
+    let path = std::env::temp_dir().join(format!("asl-limits-{}.mc", std::process::id()));
+    fs::write(
+        &path,
+        "[M2]\n#R B3/S23\n#G 17\n$$$......*$.......*$.....***$\n4 0 0 1 0\n",
+    )
+    .or_invariant("Macrocell seed");
+    let run = |budget: Option<&str>| {
+        let mut cli = Command::new(env!("CARGO_BIN_EXE_a_simple_life"));
+        cli.args(["--headless", "--load"])
+            .arg(&path)
+            .args([
+                "--steps",
+                "2",
+                "--target-generation",
+                "21",
+                "--step-generations",
+                "4",
+                "--delay-ms",
+                "0",
+            ])
+            .env("ASL_TRACE_HASHLIFE_MEMORY", "1");
+        if let Some(limit) = budget {
+            cli.args(["--hashlife-memory-mib", limit]);
+        }
+        cli.output().or_invariant("run with memory limit")
+    };
+    let baseline = run(None);
+    assert!(
+        baseline.status.success(),
+        "{}",
+        String::from_utf8_lossy(&baseline.stderr)
+    );
+    for limit in ["896", if usize::BITS > 32 { "4096" } else { "2048" }] {
+        let result = run(Some(limit));
+        let trace = String::from_utf8_lossy(&result.stderr);
+        assert!(result.status.success(), "{trace}");
+        assert_eq!(baseline.stdout, result.stdout);
+        assert!(String::from_utf8_lossy(&result.stdout).contains("generation=25 population=5"));
+        #[cfg(feature = "future-memory-audit")]
+        {
+            let bytes = limit.parse::<u64>().or_invariant("test limit") * 1024 * 1024;
+            for (phase, tick) in [("loaded", 17), ("target", 21), ("advance", 25)] {
+                assert!(
+                    trace
+                        .lines()
+                        .any(|s| s.contains(&format!("phase={phase} generation={tick} "))
+                            && s.contains(&format!(
+                                "hard_bytes={bytes} soft_bytes={} ",
+                                bytes * 11 / 14
+                            ))),
+                    "{trace}"
+                );
+            }
+            assert!(
+                String::from_utf8_lossy(&baseline.stderr)
+                    .contains("hard_bytes=939524096 soft_bytes=738197504")
+            );
+        }
+    }
+    let soup = a_simple_life::generators::random_soup(512, 512, 37, 41);
+    gc_macrocell_fixture::write_macrocell(&soup, 512, path.to_str().or_invariant("fixture path"))
+        .or_invariant("soup fixture");
+    let load = |mib: &str| {
+        Command::new(env!("CARGO_BIN_EXE_a_simple_life"))
+            .args(["--headless", "--load"])
+            .arg(&path)
+            .args([
+                "--steps",
+                "1",
+                "--delay-ms",
+                "0",
+                "--hashlife-memory-mib",
+                mib,
+            ])
+            .env("ASL_TRACE_HASHLIFE_MEMORY", "1")
+            .output()
+            .or_invariant("load soup with a fixed limit")
+    };
+    let allowed = load("896");
+    assert!(
+        allowed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&allowed.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&allowed.stdout)
+            .contains(&format!("generation=0 population={} ", soup.population()))
+    );
+    let refused = load("1");
+    let err = String::from_utf8_lossy(&refused.stderr);
+    assert_eq!(refused.status.code(), Some(1), "{err}");
+    assert!(
+        err.contains("failed to load") && !err.contains("phase=loaded"),
+        "{err}"
+    );
+    fs::remove_file(path).or_invariant("remove fixture");
 }

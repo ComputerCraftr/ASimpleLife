@@ -63,6 +63,14 @@ including when loading a saved generation. Targets before a loaded generation
 are rejected. Finite rendering currently still emits terminal control sequences
 for named seeds; it is not a machine-readable event stream.
 
+Use `--hashlife-memory-mib 4096` to give HashLife a 4 GiB allocation
+budget for a large board. The engine grows on demand. The standard soft
+collection threshold is 704 MiB and the hard limit is 896 MiB. An explicit
+budget scales the soft threshold to the same 11/14 ratio. It applies during
+import and advancement, including replacement boards in the TUI. File format
+limits remain in effect. Allow additional system memory for the rest of the
+process and other applications.
+
 Named seeds include block, blinker, pulsar, glider, diehard, acorn, r_pentomino,
 Gosper glider gun, glider-producing switch engine, and blinker puffer. Use
 `--help` on each binary for its complete flag list.
