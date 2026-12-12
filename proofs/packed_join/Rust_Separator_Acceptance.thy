@@ -53,6 +53,10 @@ rust_checked rust_faq_trace_matches_ordered_reference rust_faq_trace_order_witne
     rust_sat_caller_cancel_after
     rust_sat_caller_center_refines
     rust_sat_caller_guard_refusal
+    rust_monge_carry_scheduled_caller
+    rust_faq_latent_refusals
+    rust_faq_monge_latent_schedule
+    rust_monge_ordinary_scheduled_caller
     rust_monge_carry_fallback_complete
     rust_monge_guard_after_elimination
     rust_literal_rule_matches
@@ -66,6 +70,7 @@ rust_checked rust_faq_trace_matches_ordered_reference rust_faq_trace_order_witne
     rust_reserved_resume_identity
     rust_reserved_cancel_or_failure
     rust_reserved_publication
+    rust_reserved_stage_debits
     rust_reserved_pending_sequence
     rust_walk_resume_requires_current_identity
     rust_walk_excluded_during_reserved_poll

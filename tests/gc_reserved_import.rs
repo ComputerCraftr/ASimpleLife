@@ -10,6 +10,17 @@ fn refusal_and_publication_are_bound_to_the_stream() -> Result<(), String> {
     let lower = gc_reserved::translate;
     let expected = lower(STREAM, MEMORY, OWNER)?;
     for (a, b) in [
+        ("budget -= stage_units;", "budget += stage_units;"),
+        ("budget < stage_units", "budget == stage_units"),
+        (
+            "join.poll(engine, &mut budget)",
+            "join.poll(engine, &mut 4096)",
+        ),
+        ("0..BUILD_STEPS_PER_POLL", "0..u32::MAX"),
+        (
+            "let ready = self.build_slice(engine, root, &mut scratch);",
+            "let ready = None;",
+        ),
         (
             "self.source_root = root;",
             "self.source_root = self.source_root;",

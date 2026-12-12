@@ -33,4 +33,29 @@ theorem rust_reserved_pending_sequence:
   shows "\<not> rust_reserved_safe (fst state) tx \<and> snd state = (root,gen,ep)"
   using assms by (auto simp: list_all_iff rust_reserved_poll_def rust_reserved_safe_def)
 
+text \<open>Trace entries describe one attempted producer stage. A true flag
+selects a tile or zero-block stage. The second component records units
+consumed by nested joins, assuming they never overdraw the passed balance.
+This is a bound on charged work, not a bound on rehash or wall time.\<close>
+
+fun gc_stage_prefix :: "nat \<Rightarrow> nat \<Rightarrow> (bool \<times> nat) list \<Rightarrow> bool" where
+  "gc_stage_prefix n b [] = True"
+| "gc_stage_prefix 0 b (x # xs) = False"
+| "gc_stage_prefix (Suc n) b ((tile,j) # xs) =
+   (rust_reserved_cost tile + j \<le> b \<and>
+     gc_stage_prefix n (b - (rust_reserved_cost tile + j)) xs)"
+
+lemma gc_stage_prefix_bound:
+  assumes "gc_stage_prefix n b xs"
+  shows "length xs \<le> n \<and> sum_list (map (\<lambda>(tile,j). rust_reserved_cost tile + j) xs) \<le> b"
+  using assms
+  by (induction n b xs rule: gc_stage_prefix.induct) (auto; arith)
+
+theorem rust_reserved_stage_debits:
+  assumes "gc_stage_prefix rust_reserved_stages rust_gc_slice_units xs"
+  shows "length xs \<le> 64 \<and>
+    sum_list (map (\<lambda>(tile,j). (if tile then 1024 else 32) + j) xs) \<le> 4096"
+  using gc_stage_prefix_bound[OF assms]
+  by (simp add: rust_reserved_stages_def rust_gc_slice_units_def rust_reserved_cost_def)
+
 end

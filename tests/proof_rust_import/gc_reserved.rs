@@ -289,11 +289,15 @@ pub fn translate(stream: &str, memory: &str, owner: &str) -> Result<String, Stri
     {
         return Err("cancellation left GC excluded".into());
     }
+    let stages = stage_limit(&stream)?;
     let acquire = flag(acquire)?;
     let release = flag(release)?;
     let abort = flag(abort)?;
     Ok(format!(
-        r#"definition rust_reserved_safe :: "bool \<Rightarrow> bool \<Rightarrow> bool" where
+        r#"definition rust_reserved_stages :: nat where "rust_reserved_stages = {stages}"
+definition rust_reserved_cost :: "bool \<Rightarrow> nat" where
+  "rust_reserved_cost tile = (if tile then 1024 else 32)"
+definition rust_reserved_safe :: "bool \<Rightarrow> bool \<Rightarrow> bool" where
   "rust_reserved_safe active tx = (\<not> active \<and> \<not> tx)"
 definition rust_reserved_resume :: "bool \<Rightarrow> (nat \<times> 64 word \<times> 32 word) \<Rightarrow> (nat \<times> 64 word \<times> 32 word) \<Rightarrow> bool" where
   "rust_reserved_resume active saved current = (active \<and> saved = current)"
@@ -304,4 +308,83 @@ definition rust_reserved_poll :: "bool \<Rightarrow> bool \<Rightarrow> nat opti
        | Some result \<Rightarrow> ({release},result,Suc gen,epoch + 1))"
 "#
     ))
+}
+
+// Project the outer producer loop, retaining arbitrary charges for nested
+// joins. Their individual operations are not inferred from the stage debit.
+fn stage_limit(stream: &syn::File) -> Result<u32, String> {
+    let mut limits = stream.items.iter().filter_map(|item| match item {
+        Item::Const(c) if c.ident == "BUILD_STEPS_PER_POLL" => Some(c),
+        _ => None,
+    });
+    let c = limits.next().ok_or("missing stage limit")?;
+    let Expr::Lit(value) = &*c.expr else {
+        return Err("nonliteral stage limit".into());
+    };
+    let syn::Lit::Int(value) = &value.lit else {
+        return Err("noninteger stage limit".into());
+    };
+    if limits.next().is_some() || !c.attrs.is_empty() || *c.ty != parse_quote!(u32) {
+        return Err("ambiguous stage limit".into());
+    }
+    let [_, _, call, _, _, _, ready] = method(stream, "Stream", "build")? else {
+        return Err("build wrapper".into());
+    };
+    if *call != parse_quote!(let ready = self.build_slice(engine, root, &mut scratch);)
+        || *ready != Stmt::Expr(parse_quote!(ready), None)
+    {
+        return Err("build dispatch".into());
+    }
+    let [init, Stmt::Expr(Expr::ForLoop(stages), None), stop] =
+        method(stream, "Stream", "build_slice")?
+    else {
+        return Err("stage loop".into());
+    };
+    let [
+        charge,
+        guard,
+        debit,
+        Stmt::Expr(Expr::Match(dispatch), None),
+    ] = stages.body.stmts.as_slice()
+    else {
+        return Err("stage dispatch".into());
+    };
+    if *init != parse_quote!(let mut budget = crate::hashlife::gc::GC_SLICE_UNITS;)
+        || !stages.attrs.is_empty()
+        || *stages.expr != parse_quote!(0..BUILD_STEPS_PER_POLL)
+        || *charge
+            != parse_quote!(let stage_units = if matches!(self.phase, BuildPhase::Tile { .. } | BuildPhase::ZeroBlock { .. }) {1024} else {32};)
+        || *guard
+            != parse_quote!(if budget < stage_units {
+                return None;
+            })
+        || *debit != parse_quote!(budget -= stage_units;)
+        || *dispatch.expr != parse_quote!(&mut self.phase)
+        || *stop != Stmt::Expr(parse_quote!(None), None)
+    {
+        return Err("changed stage debit".into());
+    }
+    // Refuse resets, aliasing or additional uses of the remaining budget.
+    #[derive(Default)]
+    struct Uses {
+        all: usize,
+        joins: usize,
+    }
+    impl<'ast> syn::visit::Visit<'ast> for Uses {
+        fn visit_ident(&mut self, id: &'ast syn::Ident) {
+            self.all += usize::from(id == "budget");
+        }
+        fn visit_expr_method_call(&mut self, e: &'ast syn::ExprMethodCall) {
+            if *e == parse_quote!(join.poll(engine, &mut budget)) {
+                self.joins += 1;
+            }
+            syn::visit::visit_expr_method_call(self, e)
+        }
+    }
+    let mut uses = Uses::default();
+    syn::visit::Visit::visit_expr_match(&mut uses, dispatch);
+    if uses.all != 4 || uses.joins != 4 {
+        return Err("changed join budget transfer".into());
+    }
+    value.base10_parse().map_err(|e| e.to_string())
 }
