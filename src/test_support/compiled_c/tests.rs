@@ -48,7 +48,7 @@ fn concurrent_requests_preserve_execution_and_only_verified_compilation_reuse() 
             let path = &root.0;
             threads.push(scope.spawn(move || {
                 let mut counts = accounting::Request::new();
-                let result = run_in(path, "int main(void) { return 0; }", &[], &mut counts)
+                let result = run_in(path, "int main(void) { return 0; }\n", &[], &mut counts)
                     .or_invariant("concurrent compile request");
                 assert!(result.status.success());
                 (counts.compiler_invocations, counts.execution_attempts)

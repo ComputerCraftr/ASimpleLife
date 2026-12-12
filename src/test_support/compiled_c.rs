@@ -199,10 +199,18 @@ fn run_controlled(
                 let result = {
                     let _permit = storage::Permit::acquire(root, true, false)?;
                     let mut command = toolchain.command(&toolchain.compiler);
+                    // FreeBSD Clang rejects its own GNU line markers under
+                    // -Wpedantic -Werror. Compile the original strict C input
+                    // on this uncached platform, keeping diagnostics enabled.
+                    let input = if cfg!(target_os = "freebsd") && !persistent {
+                        ["-x", "c", "program.c", "-o"]
+                    } else {
+                        ["-x", "cpp-output", "program.i", "-o"]
+                    };
                     command
                         .current_dir(&work.path)
                         .args(&spec.arguments)
-                        .args(["-x", "cpp-output", "program.i", "-o"])
+                        .args(input)
                         .arg(&executable);
                     #[cfg(target_os = "linux")]
                     if persistent {

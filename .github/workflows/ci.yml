@@ -129,10 +129,12 @@ jobs:
           copyback: "false"
           prepare: |
             set -eu
-            env ASSUME_ALWAYS_YES=yes pkg install -y rust python3
+            env ASSUME_ALWAYS_YES=yes pkg install -y git rust python3
           run: |
             set -eu
             uname -a
+            git config --global --add safe.directory "$PWD"
+            git ls-files --error-unmatch Cargo.lock
             test "$(uname -s)" = FreeBSD
             test "$(uname -m)" = amd64
             case "$(uname -r)" in 15.1-RELEASE*) ;; *) exit 1 ;; esac
