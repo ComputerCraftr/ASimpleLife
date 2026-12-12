@@ -3,7 +3,7 @@ theory Rust_D4_Task_Frame
 begin
 
 text \<open>These results describe the source-checked entry and adapter projection.
-The producer must actually compute the result in its canonical task frame;
+The producer must actually compute the result in the recorded physical frame;
 node liveness, exact cache key identity, and the implementation of the
 fallback transform remain separate obligations.\<close>
 
