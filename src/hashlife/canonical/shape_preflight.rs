@@ -203,4 +203,35 @@ mod tests {
         assert_eq!(engine.find_canonical_shape(&key), Some(shape));
         engine.scheduler_active = false;
     }
+    #[test]
+    fn suspended_shape_lookup_rejects_index_mutation() {
+        let mut engine = HashLifeEngine::default();
+        let refs = [
+            engine.live_leaf,
+            engine.dead_leaf,
+            engine.live_leaf,
+            engine.dead_leaf,
+        ]
+        .map(|child| engine.node_columns.identity_ref(child));
+        let key = engine.canonical_parent_key(1, refs);
+        engine.scheduler_active = true;
+        let mut cursor = ShapePreflight::new(&engine, key);
+        let mut short = VALIDATION_UNITS;
+        assert_eq!(
+            cursor.poll(&engine, &mut short),
+            ShapePreflightPoll::Pending
+        );
+        engine.join(
+            engine.live_leaf,
+            engine.live_leaf,
+            engine.dead_leaf,
+            engine.dead_leaf,
+        );
+        let mut budget = crate::hashlife::gc::GC_SLICE_UNITS;
+        assert_eq!(
+            cursor.poll(&engine, &mut budget),
+            ShapePreflightPoll::Invalidated
+        );
+        engine.scheduler_active = false;
+    }
 }
