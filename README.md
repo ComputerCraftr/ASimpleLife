@@ -236,9 +236,10 @@ family enumerates all 4,095 nonempty 4×3 seeds.
 
 ## Brainfuck Compilers
 
-`bf_life` parses structured BF IR and uses one semantics-aware optimizer. Despite
-the binary name, the currently executable compiler targets are plain C and
-super C, not physical Life circuits.
+Use `bf_life` to inspect Brainfuck instructions or compile them to C. The
+experimental Life paths support smaller sets of programs. The
+[QFT CPU walkthrough](docs/bf-qftasm.md) explains how to build a board with a
+program and input, run it in a simulator and read its physical registers.
 
 ```sh
 cargo run --release --bin bf_life -- --emit-ir -- '+++[->+<]>.'

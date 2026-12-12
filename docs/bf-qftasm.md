@@ -1,20 +1,43 @@
 # Experimental Brainfuck to QFTASM
 
-`bf_life --emit-qftasm -- ',>++++[<+>-]<.'` emits QFTASM for a bounded
-machine sector. The output is assembly, not a Game of Life pattern or a
-complete BF-to-Life backend. ROM construction, physical execution and RAM
-readback are separate steps and are not provided by this command.
+The compiler supplies instructions for a small computer built from Life
+cells. The computer reads one input byte, runs the program and writes one
+output byte. With input 254 the example adds four and wraps to 2. That is
+the expected answer to compare with the register after the machine halts.
+
+```sh
+cargo build --release --locked --bin bf_life
+target/release/bf_life --emit-qftasm -- ',>++++[<+>-]<.' > program.qftasm
+```
+
+Use the [board generator](../tools/bf_board/README.md) with the pinned
+external devkit, the assembly file and byte 254. Keep the starting board.
+Evolve the resulting two-state Macrocell in a B3/S23 HashLife simulator.
+Save a separate Macrocell checkpoint with generation metadata at an exact
+multiple of 35,328 generations. Each multiple represents one metapixel cycle.
+
+```sh
+target/release/bf_life --read-qft-ram checkpoint.mc
+```
+
+The reader follows the compressed board directly. It checks two physical
+markers for each bit in the program counter, input, output and READY words.
+It assumes the generator's placement and an intact CPU. It cannot verify a
+board's provenance or infer that a missing generation header is accurate.
+Check the initial state for the chosen input, zero output and zero READY.
+Treat output as final only when `ready=1` and `halted=true`. Large boards
+can exhaust memory before reaching this point.
 
 The accepted sector has unsigned eight-bit wrapping cells on a circular tape
 of 64 cells, exactly one input and one output instruction, and no input or
 output inside a loop. The initial tape and other RAM must be zero. Programs
 outside this sector are refused. A circular 64-cell tape is a specific machine
-contract; programs relying on a larger or unbounded tape are not covered.
+contract. Programs relying on a larger or unbounded tape are not covered.
 The input byte is placed in RAM word 3 before starting. The machine writes its
 output byte to word 4, then sets word 5 to one for READY and exits with program
 counter 65535. Word 0 is the program counter, word 1 the tape address, word 2
 scratch, and words 32 through 95 are the tape. The host may initialize input
-and inspect completed state; it does not compute or inject the output.
+and inspect completed state. It does not compute or inject the output.
 
 The emitted instructions include a delay slot for QFT's delayed writes. The
 compiler limits program length and distinct instructions to fit the 12-bit PC
@@ -22,7 +45,7 @@ and 10-bit instruction table used by the referenced hashed-ROM construction.
 A successful assembly emission is not evidence that a physical ROM has been
 built or a Conway simulation has reached READY.
 
-Run the portable checks with:
+These checks exercise the compiler and readout.
 
 ```sh
 cargo test --locked --test bf_qftasm
@@ -36,5 +59,5 @@ an independently sourced compatible QFT CPU, RAM, ROM tooling and a read-only
 state decoder. Preserve the upstream notices and verify licenses for every
 pattern and template before distributing any borrowed assets. The
 [Lisp-in-Life build instructions](https://github.com/woodrush/lisp-in-life/blob/main/build.md)
-describe its QFT toolchain and two-state metafication; the experimental emitter
+describe its QFT toolchain and two-state metafication. The experimental emitter
 does not vendor or automatically build those assets.
