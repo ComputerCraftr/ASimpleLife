@@ -104,9 +104,17 @@ fn hashlife_phase2_canonicalization_dedupes_duplicate_packed_results() {
             "already aligned task results must bypass all canonicalization work"
         );
     }
-    // Nonidentity frames must still exercise duplicate elimination with either owner.
+    // Framed D4 entries avoid canonicalization even for nonidentity results.
     let (unique_inputs, unique_parent_shapes, local_reuses) =
         oracle.duplicate_phase2_canonicalization_stats(&grid, cfg!(feature = "authoritative-d4"));
+
+    if cfg!(feature = "authoritative-d4") {
+        assert_eq!(
+            (unique_inputs, unique_parent_shapes, local_reuses),
+            (0, 0, 0)
+        );
+        return;
+    }
 
     assert_eq!(
         unique_inputs, 1,

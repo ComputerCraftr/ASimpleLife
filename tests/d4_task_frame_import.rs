@@ -53,5 +53,12 @@ fn task_frame_publication_and_fallback_are_source_bound() -> Result<(), String> 
     );
     assert_ne!(changed, flush);
     assert!(d4_task_frame::translate(results, &changed).is_err());
+    let changed = flush.replacen(
+        "(physical, provisional.physical_to_owner.inverse())",
+        "(physical, provisional.physical_to_owner)",
+        1,
+    );
+    assert_ne!(changed, flush);
+    assert!(d4_task_frame::translate(results, &changed).is_err());
     Ok(())
 }

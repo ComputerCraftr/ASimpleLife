@@ -10,6 +10,9 @@ fn carrier_frame_and_owner_publication_reject_mutants() -> Result<(), String> {
     let flush = include_str!("../src/hashlife/scheduler/flush.rs");
     let expected = d4_carrier::translate(discovery, spatial, arena, builders, flush)?;
     assert!(expected.contains("rust_d4_carrier_publish"));
+    let changed = flush.replacen("symmetry: frame.inverse(),", "symmetry: frame,", 1);
+    assert_ne!(changed, flush);
+    assert!(d4_carrier::translate(discovery, spatial, arena, builders, &changed).is_err());
     for (before, after) in [
         (
             "physical_to_owner: frame,",
@@ -74,8 +77,8 @@ fn carrier_frame_and_owner_publication_reject_mutants() -> Result<(), String> {
     assert_ne!(changed, builders);
     assert!(d4_carrier::translate(discovery, spatial, arena, &changed, flush).is_err());
     let changed = arena.replacen(
-        "structural: self.oriented_shape_key(occurrence)",
-        "structural: task.key.structural",
+        ".map(|child| self.node_columns.identity_ref(child))",
+        ".map(|_| self.node_columns.identity_ref(task.source_node))",
         1,
     );
     assert_ne!(changed, arena);

@@ -34,7 +34,7 @@ fn packed_batch_and_scalar_interning_agree_with_physical_cells() {
         tile_nodes_8x8(&mut fast, &input, &mut output);
         assert_eq!(output[length], NodeId::MAX);
         for (index, &bits) in input.iter().enumerate() {
-            let expected = tile_node_impl(&mut reference, bits, 8, None);
+            let expected = tile_node_impl(&mut reference, bits, 8, None, None);
             let actual = output[index];
             assert_cells(&fast, actual, bits);
             let a = fast.node_columns.identity_ref(actual);
@@ -53,6 +53,29 @@ fn packed_batch_and_scalar_interning_agree_with_physical_cells() {
                 );
             }
         }
+    }
+}
+
+#[test]
+fn packed_batch_reuses_low_shapes_without_changing_physical_frames() {
+    let mut engine = HashLifeEngine::default();
+    let input = [
+        0x91c3_6e50_2d47_80ab,
+        0x0f0f_55aa_3333_cccc,
+        0x1020_4080_0102_0408,
+        0xdead_beef_7654_3210,
+        0xa5a5_5a5a_f00f_6996,
+        0x0123_4567_89ab_cdef,
+        0xffff_0000_aaaa_5555,
+        0x7c81_3844_aa12_9e01,
+    ];
+    let mut output = [engine.dead_leaf; 8];
+    let before = engine.stats.scheduler.frames.packed_nibble_reuses;
+    tile_nodes_8x8(&mut engine, &input, &mut output);
+    assert!(!engine.allocation_failed());
+    assert!(engine.stats.scheduler.frames.packed_nibble_reuses - before >= input.len() * 16 - 16);
+    for (&bits, &node) in input.iter().zip(&output) {
+        assert_cells(&engine, node, bits);
     }
 }
 

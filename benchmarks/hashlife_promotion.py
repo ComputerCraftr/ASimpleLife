@@ -118,8 +118,11 @@ def validate_campaign(campaign):
             raise ValueError("D4 comparison must change only the orbit owner")
         earlier = json.loads(Path(__file__).with_name("hashlife_d4_native_v1.json").read_text())
         cases = [item["case"] for item in campaign["cases"]]
+        scope = campaign.get("fixtureScope", "native-32mib-v1")
+        if scope not in ("native-32mib-v1", "native-32mib-pressure40-v2"):
+            raise ValueError("unrecognized D4 fixture scope")
         for previous in ("selection", "holdout"):
-            cutover.validate_d4_corpus({"selection": earlier[previous], "holdout": cases}, "native-32mib-v1")
+            cutover.validate_d4_corpus({"selection": earlier[previous], "holdout": cases}, scope)
     names = set()
     pressure = 0
     native_targets = 0

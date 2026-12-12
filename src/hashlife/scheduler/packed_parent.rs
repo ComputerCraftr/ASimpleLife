@@ -68,6 +68,10 @@ pub(in crate::hashlife) fn tile_nodes_8x8(
     output: &mut [NodeId],
 ) {
     assert!(output.len() >= input.len());
+    // This is local to one acquisition call. Nodes belong to the existing
+    // physical interner and the table is discarded on any epoch change.
+    let mut low_nodes = [None; 16];
+    let mut epoch = engine.arena_epoch;
     for (words, results) in input.chunks(2).zip(output.chunks_mut(2)) {
         let mut morton = [0_u64; 2];
         let mut minimum = [crate::hashlife::kernels::d4_tile::TileMinimum::default(); 2];
@@ -77,7 +81,17 @@ pub(in crate::hashlife) fn tile_nodes_8x8(
         crate::hashlife::kernels::KernelSet::selected()
             .normalize_d4_tiles(&morton[..words.len()], &mut minimum[..words.len()]);
         for i in 0..words.len() {
-            results[i] = tile_node_impl(engine, words[i], 8, Some((morton[i], minimum[i])));
+            if engine.arena_epoch != epoch {
+                low_nodes = [None; 16];
+                epoch = engine.arena_epoch;
+            }
+            results[i] = tile_node_impl(
+                engine,
+                words[i],
+                8,
+                Some((morton[i], minimum[i])),
+                Some(&mut low_nodes),
+            );
             if engine.allocation_failed() {
                 return;
             }
@@ -102,6 +116,8 @@ pub(in crate::hashlife) fn tile_node(
         width,
         #[cfg(feature = "authoritative-d4")]
         None,
+        #[cfg(feature = "authoritative-d4")]
+        None,
     )
 }
 
@@ -113,6 +129,7 @@ fn tile_node_impl(
         u64,
         crate::hashlife::kernels::d4_tile::TileMinimum,
     )>,
+    #[cfg(feature = "authoritative-d4")] mut low_nodes: Option<&mut [Option<NodeId>; 16]>,
 ) -> NodeId {
     let mut rows = [engine.dead_leaf; 64];
     for (index, node) in rows[..width * width].iter_mut().enumerate() {
@@ -133,7 +150,27 @@ fn tile_node_impl(
                     rows[offset + side + 1],
                 ];
                 #[cfg(feature = "authoritative-d4")]
-                let value = if side == 2
+                let value = if side == 8 && low_nodes.is_some() {
+                    let shift = 16 * y + 2 * x;
+                    let nibble =
+                        usize::try_from(((bits >> shift) & 3) | (((bits >> (shift + 8)) & 3) << 2))
+                            .or_invariant("2x2 packed nibble");
+                    let cache = low_nodes.as_deref_mut().or_invariant("packed tile cache");
+                    if let Some(node) = cache[nibble] {
+                        #[cfg(any(test, feature = "future-memory-audit"))]
+                        {
+                            engine.stats.scheduler.frames.packed_nibble_reuses += 1;
+                        }
+                        node
+                    } else {
+                        let node = engine.join(children[0], children[1], children[2], children[3]);
+                        if engine.allocation_failed() {
+                            return engine.dead_leaf;
+                        }
+                        cache[nibble] = Some(node);
+                        node
+                    }
+                } else if side == 2
                     && let Some((morton, minimum)) = packed_hint
                 {
                     engine.join_packed_tile8(children, morton, minimum)

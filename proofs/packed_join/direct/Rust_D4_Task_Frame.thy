@@ -3,7 +3,7 @@ theory Rust_D4_Task_Frame
 begin
 
 text \<open>These results describe the source-checked entry and adapter projection.
-The producer must actually compute the result in its canonical task frame;
+The producer must actually compute the result in the recorded physical frame;
 node liveness, exact cache key identity, and the implementation of the
 fallback transform remain separate obligations.\<close>
 
@@ -20,9 +20,25 @@ lemma rust_task_frame_phase_identity:
   by (simp add: rust_task_frame_phase_def)
 
 lemma rust_task_frame_phase_nonidentity_fallback:
-  assumes "frame \<noteq> 0"
+  assumes "frame \<noteq> 0" "\<not> enabled"
   shows "rust_task_frame_phase enabled admitted (packed,frame) fallback = (if admitted then fallback else (packed,frame))"
   using assms by (simp add: rust_task_frame_phase_def)
+
+lemma rust_task_frame_phase_framed:
+  "rust_task_frame_phase True True input fallback = input"
+  by (simp add: rust_task_frame_phase_def)
+
+lemma rust_task_frame_framed_adapter:
+  assumes "frame < 8" "requested < 8"
+  shows "rust_task_frame_adapter (rust_d4_inverse_code frame) requested =
+    rust_d4_composition_table ! frame ! requested"
+proof -
+  have cases: "frame = 0 \<or> frame = 1 \<or> frame = 2 \<or> frame = 3 \<or>
+      frame = 4 \<or> frame = 5 \<or> frame = 6 \<or> frame = 7"
+    using assms by arith
+  show ?thesis using cases
+    by (auto simp: rust_task_frame_adapter_def rust_d4_inverse_code_def)
+qed
 
 lemma rust_task_frame_identity_adapter:
   assumes "requested < 8"

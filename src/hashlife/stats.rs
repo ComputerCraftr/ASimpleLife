@@ -31,6 +31,9 @@ pub(crate) struct FrameDispatchStats {
     pub(crate) eight_tick_crops: usize,
     pub(crate) grouped_owned_probes: usize,
     pub(crate) grouped_owned_fallbacks: usize,
+    pub(crate) framed_publications: usize,
+    pub(crate) physical_child_labels: usize,
+    pub(crate) packed_nibble_reuses: usize,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

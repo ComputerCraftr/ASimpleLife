@@ -111,7 +111,7 @@ def validate_d4_corpus(corpus, profile='legacy'):
         families = {'d4-acquire': 4, 'd4-repeat': 4, 'snapshot-open': 2,
                     'snapshot-round-trip': 2, 'near-pressure': 2, 'soup': 2}
         pressure_limit = 32_000_000
-    elif profile == 'native-32mib-v1':
+    elif profile in ('native-32mib-v1', 'native-32mib-pressure40-v2'):
         families = {'d4-acquire': 2, 'd4-repeat': 2, 'snapshot-open': 1,
                     'snapshot-round-trip': 1, 'near-pressure': 4}
         pressure_limit = 33_554_432
@@ -148,8 +148,10 @@ def validate_d4_corpus(corpus, profile='legacy'):
                 orbits.add(min(orbit))
             elif family in ('snapshot-open', 'snapshot-round-trip', 'near-pressure'):
                 operation = 'pressure-gc' if family == 'near-pressure' else family
+                expected_side = (40 if profile == 'native-32mib-pressure40-v2'
+                                 and split == 'holdout' and family == 'near-pressure' else 32)
                 if (work['kind'] != 'd4-session' or work['operation'] != operation
-                        or work['side'] != 32 or work['generations'] != 128
+                        or work['side'] != expected_side or work['generations'] != 128
                         or (family == 'near-pressure' and case.get('allocationHardLimitBytes') != pressure_limit)):
                     raise ValueError('invalid D4 session workload')
             elif work['kind'] != 'seeded-soup' or work['side'] != 32 or work['generations'] != 128:

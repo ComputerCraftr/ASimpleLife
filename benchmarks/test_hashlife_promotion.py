@@ -95,6 +95,41 @@ class RepeatableSpeedupTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             gate.validate_campaign(campaign)
 
+    def test_d4_pressure40_scope_is_explicit_and_keeps_legacy_unchanged(self):
+        root = Path(__file__).parent
+        old = json.loads((root / "hashlife_d4_unified_v2.json").read_text())
+        fresh = json.loads((root / "hashlife_d4_framed_independent_v2.json").read_text())
+        gate.validate_campaign(old)
+        gate.validate_campaign(fresh)
+        self.assertEqual(gate.PRESSURE_CAP, 32 * 1024 * 1024)
+        self.assertEqual(gate.PRESSURE_FLOOR, 24 * 1024 * 1024)
+        broken = copy.deepcopy(fresh)
+        pressure = next(item["case"] for item in broken["cases"]
+                        if item["case"]["family"] == "near-pressure")
+        pressure["workload"]["side"] = 39
+        with self.assertRaises(ValueError):
+            gate.validate_campaign(broken)
+        pressure["workload"]["side"] = 40
+        pressure["allocationHardLimitBytes"] += 1
+        with self.assertRaises(ValueError):
+            gate.validate_campaign(broken)
+        broken = copy.deepcopy(fresh)
+        snapshot = next(item["case"] for item in broken["cases"]
+                        if item["case"]["family"] == "snapshot-open")
+        snapshot["workload"]["side"] = 40
+        with self.assertRaises(ValueError):
+            gate.validate_campaign(broken)
+        broken = copy.deepcopy(fresh)
+        del broken["fixtureScope"]
+        with self.assertRaises(ValueError):
+            gate.validate_campaign(broken)
+        broken["fixtureScope"] = "native-32mib-pressure40-v3"
+        with self.assertRaises(ValueError):
+            gate.validate_campaign(broken)
+        broken = copy.deepcopy(old)
+        broken["fixtureScope"] = "native-32mib-v1"
+        gate.validate_campaign(broken)
+
     def test_d4_requires_actual_shared_frames_and_bounded_collection(self):
         path = {"authoritativeD4OrbitRecords": 4, "authoritativeD4Transforms": 8,
                 "authoritativeD4SharedNonidentityRoots": 2, "gcEngineSliceCount": 1,

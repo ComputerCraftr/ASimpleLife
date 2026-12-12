@@ -505,7 +505,7 @@ impl HashLifeEngine {
                 .canonical_result_batch_local_reuses,
         );
         self.canonicalize_phase2_commit_lanes(&mut lanes);
-        if cfg!(feature = "authoritative-d4") && !rotated {
+        if cfg!(feature = "authoritative-d4") {
             assert!(
                 lanes
                     .iter()

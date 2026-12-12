@@ -199,6 +199,8 @@ rust_checked rust_faq_trace_matches_ordered_reference rust_faq_trace_order_witne
     rust_task_frame_single_identity
     rust_task_frame_single_legacy
     rust_task_frame_phase_identity
+    rust_task_frame_phase_framed
+    rust_task_frame_framed_adapter
     rust_task_frame_phase_nonidentity_fallback
     rust_task_frame_identity_adapter
     rust_task_frame_physical_transport
@@ -321,6 +323,7 @@ rust_checked rust_faq_trace_matches_ordered_reference rust_faq_trace_order_witne
     rust_d4_carrier_authoritative_frame
     rust_d4_carrier_fallback_frame
     rust_d4_carrier_publication
+    rust_d4_carrier_framed_publication
     rust_d4_carrier_allocation_refusal
     rust_d4_carrier_identity_no_transform
     rust_d4_carrier_life_transport

@@ -308,9 +308,27 @@ impl HashLifeEngine {
         #[cfg(feature = "authoritative-d4")]
         if task.key.symmetry_admitted {
             let occurrence = self.node_columns.identity_ref(task.source_node);
+            let packed = self.node_columns.packed_key(task.source_node);
+            // The physical children are already interned in exactly the
+            // orientation required for the nine overlaps. Reuse their
+            // labelled identities instead of transforming owner children.
+            let structural = if occurrence.frame() == Symmetry::Identity || packed.level == 0 {
+                self.oriented_shape_key(occurrence)
+            } else {
+                #[cfg(any(test, feature = "future-memory-audit"))]
+                {
+                    self.stats.scheduler.frames.physical_child_labels += 1;
+                }
+                self.canonical_parent_key(
+                    packed.level,
+                    packed
+                        .children
+                        .map(|child| self.node_columns.identity_ref(child)),
+                )
+            };
             return Some(CanonicalNodeIdentity {
-                packed: self.node_columns.packed_key(task.source_node),
-                structural: self.oriented_shape_key(occurrence),
+                packed,
+                structural,
                 symmetry: Symmetry::Identity,
             });
         }
