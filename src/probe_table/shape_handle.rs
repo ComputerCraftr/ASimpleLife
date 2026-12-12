@@ -21,6 +21,22 @@ impl std::fmt::Debug for ShapeHandleTable {
     }
 }
 
+/// A vacant slot established without mutating the table. The version makes
+/// a later atomic publication fail closed after any intervening mutation.
+#[cfg(feature = "reserved-gc-step")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct PreparedVacancy {
+    index: usize,
+    fingerprint: u64,
+    revision: u64,
+}
+
+#[cfg(feature = "reserved-gc-step")]
+pub(crate) enum PreparedLookup {
+    Found(u32),
+    Vacant(PreparedVacancy),
+}
+
 pub(crate) struct ShapeHandleCursor {
     value: u32,
     fingerprint: u64,
@@ -29,6 +45,8 @@ pub(crate) struct ShapeHandleCursor {
     first_deleted: Option<usize>,
     receipt: ProbeWorkReceipt,
     read_only: bool,
+    #[cfg(feature = "reserved-gc-step")]
+    revision: u64,
 }
 
 impl ShapeHandleCursor {
@@ -41,6 +59,15 @@ impl ShapeHandleCursor {
     #[cfg(feature = "authoritative-d4")]
     pub(crate) fn is_read_only(&self) -> bool {
         self.read_only
+    }
+}
+
+#[cfg(feature = "reserved-gc-step")]
+fn fixed_absent() -> ProbeKeyEqualityReceipt {
+    ProbeKeyEqualityReceipt {
+        equal: false,
+        primitives: ProbePrimitiveReceipt::default(),
+        complete: false,
     }
 }
 
@@ -204,6 +231,18 @@ impl ShapeHandleTable {
         value: u32,
         fingerprint: u64,
     ) -> Result<(), ProbeReserveError> {
+        #[cfg(feature = "reserved-gc-step")]
+        if self.revision().is_some() {
+            let mut cursor = self.begin_insert_slice(fingerprint, value)?;
+            loop {
+                let mut budget = 4096;
+                match self.prepare_slot_slice(&mut cursor, &mut budget, |_| fixed_absent())? {
+                    None => {}
+                    Some(PreparedLookup::Vacant(slot)) => return self.commit_prepared(slot, value),
+                    Some(PreparedLookup::Found(_)) => return Err(ProbeReserveError::Full),
+                }
+            }
+        }
         self.insert_unique_no_grow(value, fingerprint)
     }
     pub(crate) fn get_matching_fingerprint(
@@ -334,6 +373,8 @@ impl ShapeHandleTable {
             first_deleted: None,
             receipt,
             read_only: false,
+            #[cfg(feature = "reserved-gc-step")]
+            revision: self.revision,
         })
     }
     /// Read-only group cursor. The caller must keep this table unchanged for
@@ -375,6 +416,90 @@ impl ShapeHandleTable {
         }
         None
     }
+    /// Locate an existing handle or a vacancy without publishing either.
+    /// A mutation between slices must be rejected by the exclusive owner.
+    #[cfg(feature = "reserved-gc-step")]
+    pub(crate) fn prepare_slot_slice(
+        &self,
+        cursor: &mut ShapeHandleCursor,
+        budget: &mut usize,
+        mut equal: impl FnMut(u32) -> ProbeKeyEqualityReceipt,
+    ) -> Result<Option<PreparedLookup>, ProbeReserveError> {
+        const VALIDATION_UNITS: usize = 32;
+        if *budget < VALIDATION_UNITS {
+            return Ok(None);
+        }
+        *budget -= VALIDATION_UNITS;
+        if self.revision() != Some(cursor.revision) {
+            return Err(ProbeReserveError::WorkLimitExceeded);
+        }
+        let revision = cursor.revision;
+        while *budget >= INDIRECT_GROUP_UNITS && cursor.groups_remaining != 0 {
+            *budget -= INDIRECT_GROUP_UNITS;
+            let controls = self.controls[cursor.group];
+            cursor.receipt.add(control_compare, GROUP_WIDTH as u128);
+            let mut candidates = controls.matching(tag(cursor.fingerprint));
+            while candidates != 0 {
+                cursor.receipt.add(compare, 1);
+                cursor.receipt.add(arithmetic, 3);
+                let index = cursor.group * GROUP_WIDTH + candidates.trailing_zeros() as usize;
+                let value = self.handle(index);
+                if cursor.receipt.record_key_equality(equal(value)) {
+                    return Ok(Some(PreparedLookup::Found(value)));
+                }
+                cursor.receipt.add(arithmetic, 1);
+                cursor.receipt.add(boolean, 1);
+                candidates &= candidates - 1;
+            }
+            if cursor.first_deleted.is_none() {
+                cursor.receipt.add(control_compare, GROUP_WIDTH as u128);
+                cursor.receipt.add(compare, 1);
+                let deleted = controls.matching(DELETED);
+                if deleted != 0 {
+                    cursor.first_deleted =
+                        Some(cursor.group * GROUP_WIDTH + deleted.trailing_zeros() as usize);
+                }
+            }
+            cursor.receipt.add(control_compare, GROUP_WIDTH as u128);
+            cursor.receipt.add(compare, 1);
+            let empty = controls.matching(EMPTY);
+            cursor.groups_remaining -= 1;
+            if empty != 0 || cursor.groups_remaining == 0 {
+                let index = cursor
+                    .first_deleted
+                    .or_else(|| {
+                        (empty != 0)
+                            .then(|| cursor.group * GROUP_WIDTH + empty.trailing_zeros() as usize)
+                    })
+                    .ok_or(ProbeReserveError::Full)?;
+                return Ok(Some(PreparedLookup::Vacant(PreparedVacancy {
+                    index,
+                    fingerprint: cursor.fingerprint,
+                    revision,
+                })));
+            }
+            cursor.group = (cursor.group + 1) & (self.controls.len() - 1);
+        }
+        Ok(None)
+    }
+
+    /// Publish only if the exact table version and vacancy are still current.
+    #[cfg(feature = "reserved-gc-step")]
+    pub(crate) fn commit_prepared(
+        &mut self,
+        vacancy: PreparedVacancy,
+        value: u32,
+    ) -> Result<(), ProbeReserveError> {
+        if self.revision() != Some(vacancy.revision)
+            || vacancy.index >= self.handles.len()
+            || !matches!(self.control(vacancy.index), EMPTY | DELETED)
+        {
+            return Err(ProbeReserveError::WorkLimitExceeded);
+        }
+        self.write(vacancy.index, value, vacancy.fingerprint);
+        Ok(())
+    }
+
     pub(crate) fn insert_slice_matching(
         &mut self,
         cursor: &mut ShapeHandleCursor,
@@ -640,6 +765,60 @@ mod tests {
             assert_eq!(result, if group == 0 { None } else { Some(None) });
         }
         assert_eq!(full.len(), 32);
+    }
+
+    #[cfg(feature = "reserved-gc-step")]
+    #[test]
+    fn prepared_vacancy_is_atomic_and_rejects_stale_table() {
+        let mut table = ShapeHandleTable::try_with_slots(256).or_invariant("table");
+        for id in 0..200_u32 {
+            table.insert_reserved(id, 17).or_invariant("insert");
+        }
+        let before = (table.len(), table.allocated_bytes());
+        let mut cursor = table.begin_insert_slice(17, 0).or_invariant("cursor");
+        let mut short = 31;
+        assert!(matches!(
+            table.prepare_slot_slice(&mut cursor, &mut short, |_| fixed_absent()),
+            Ok(None)
+        ));
+        assert_eq!(short, 31);
+        let slot = loop {
+            let mut budget = 4096;
+            let result = table
+                .prepare_slot_slice(&mut cursor, &mut budget, |_| fixed_absent())
+                .or_invariant("prepare");
+            assert!(budget <= 4096);
+            if let Some(PreparedLookup::Vacant(slot)) = result {
+                break slot;
+            }
+        };
+        assert_eq!((table.len(), table.allocated_bytes()), before);
+        table.commit_prepared(slot, 999).or_invariant("publish");
+        assert_eq!(
+            table.get_matching_fingerprint(17, |id| id == 999),
+            Some(999)
+        );
+
+        let mut stale = table.begin_insert_slice(17, 0).or_invariant("cursor");
+        let slot = loop {
+            let mut budget = 4096;
+            if let Some(PreparedLookup::Vacant(slot)) = table
+                .prepare_slot_slice(&mut stale, &mut budget, |_| fixed_absent())
+                .or_invariant("prepare")
+            {
+                break slot;
+            }
+        };
+        table
+            .insert_reserved(1000, 17)
+            .or_invariant("intervening insert");
+        let len = table.len();
+        assert_eq!(
+            table.commit_prepared(slot, 1001),
+            Err(ProbeReserveError::WorkLimitExceeded)
+        );
+        assert_eq!(table.len(), len);
+        assert_eq!(table.get_matching_fingerprint(17, |id| id == 1001), None);
     }
 
     #[cfg(feature = "reserved-gc-step")]

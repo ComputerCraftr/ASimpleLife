@@ -6,6 +6,8 @@ mod accounting;
 mod grouped;
 #[cfg(feature = "compact-shape-index")]
 mod shape_handle;
+#[cfg(feature = "reserved-gc-step")]
+pub(crate) use shape_handle::{PreparedLookup, PreparedVacancy};
 #[cfg(feature = "compact-shape-index")]
 pub(crate) use shape_handle::{ShapeHandleCursor, ShapeHandleTable};
 mod reclamation;
