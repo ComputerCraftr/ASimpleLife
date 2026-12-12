@@ -24,7 +24,8 @@ const WIDE_SIDE: i64 = 1728;
 const WIDE_SEED: u64 = 0xc487_03ab_952e_61fd;
 
 fn apply_edits(grid: &mut BitGrid, side: i64) {
-    let side = u64::try_from(side).expect("positive fixture side");
+    assert!(side > 0);
+    let side = side.cast_unsigned();
     for i in 0_u64..4096 {
         let x = (i.wrapping_mul(0x9e37_79b9_7f4a_7c15) % side).cast_signed();
         let y = ((i.wrapping_mul(0xbf58_476d_1ce4_e5b9) >> 17) % side).cast_signed();
@@ -116,6 +117,7 @@ fn advance(
         advance_polls += usize::from(phase == 4);
         if (matches!(mode, "cancel" | "interrupt") && polls == 3)
             || (matches!(mode, "rollback" | "recover") && advance_polls == 16)
+            || (mode == "late-rollback" && advance_polls == 4096)
             || (mode == "partial" && op.audit_committed_generations() == 1)
         {
             pause.store(true, Ordering::Relaxed);
@@ -259,6 +261,25 @@ pub(super) fn run(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
         1
     };
     let (session, first) = advance(session, &pause, &stop, mode, ticks);
+    // The wider board can still be traversing empty space at poll 16.
+    // Exercise both early cancellation and rollback after actual slot reuse.
+    let (session, late) = if wide
+        && matches!(mode.as_str(), "rollback" | "recover")
+        && first.cancelled()
+        && session.generation() == 0
+    {
+        pause.store(false, Ordering::Relaxed);
+        let (s, r) = advance(session, &pause, &stop, "late-rollback", 1);
+        (s, Some(r))
+    } else {
+        (session, None)
+    };
+    let rollback_ok = !wide
+        || !matches!(mode.as_str(), "rollback" | "recover")
+        || (late
+            .as_ref()
+            .is_some_and(|r| r.cancelled() && r.advance_polls >= 4096)
+            && session.execution_stats().reclaimed_slot_reuses > 0);
     let first_generation = session.generation();
     let (mut session, second) = if (matches!(mode.as_str(), "interrupt" | "recover")
         && first.cancelled())
@@ -287,6 +308,9 @@ pub(super) fn run(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
     println!("inline={INLINE} conservative_peak={peak}");
     cancel.report();
     first.report();
+    if let Some(r) = late {
+        r.report();
+    }
     if let Some(r) = &second {
         r.report();
     }
@@ -341,6 +365,7 @@ pub(super) fn run(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
         _ => first.finished(1) && generation == 1,
     };
     if !cancelled
+        || !rollback_ok
         || !progress
         || !exact
         || calls != [0; 3]
