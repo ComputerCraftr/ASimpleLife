@@ -170,17 +170,22 @@ proof -
     then obtain i j where i: "i < 4" and j: "j < 4" and choice:
       "(k+z = (i*4+j)*2 \<and> cost ((i*4+j)*2) \<le> cost ((i*4+j)*2+1)) \<or>
        (k+z = (i*4+j)*2+1 \<and> cost ((i*4+j)*2+1) \<le> cost ((i*4+j)*2))"
-      by (auto simp: rust_monge_witnesses_def Let_def rust_monge_eliminate_def split: if_splits)
+      by (auto simp: rust_monge_witnesses_def Let_def rust_monge_eliminate_def split: if_splits; blast)
+    have left: "k+z = (i*4+j)*2 \<Longrightarrow> (i*4+j)*2 = k \<and> z=0"
+      using same[of i j 0] j by (simp add: eq_commute)
+    have right: "k+z = (i*4+j)*2+1 \<Longrightarrow> (i*4+j)*2 = k \<and> z=1"
+      using same[of i j 1] j by (simp add: eq_commute)
     show "cost (k+z) = min (cost k) (cost (k+1))"
-      using choice same[of i j 0] same[of i j 1] j by (auto simp: min_def)
+      using choice left right by (elim disjE conjE; auto simp: min_def)
   next
     assume h: "cost (k+z) = min (cost k) (cost (k+1))"
+    have cases_z: "z = 0 \<or> z = 1" using assms(3) by arith
     show "k+z \<in> rust_monge_witnesses cost"
       unfolding rust_monge_witnesses_def
       apply (rule UN_I[OF lessThan_iff[THEN iffD2, OF assms(1)]])
       apply (rule UN_I[OF lessThan_iff[THEN iffD2, OF assms(2)]])
-      using h assms(3) unfolding k_def
-      by (cases "z=0"; auto simp: Let_def rust_monge_eliminate_def min_def)
+      using h cases_z unfolding k_def
+      by (elim disjE; simp_all add: Let_def rust_monge_eliminate_def min_def)
   qed
 qed
 
