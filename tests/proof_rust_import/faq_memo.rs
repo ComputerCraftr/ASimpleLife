@@ -48,7 +48,7 @@ pub fn translate(session: &str, donor: &str, runtime: &str) -> Result<String, St
         return Err("memo fields changed".into());
     }
     let mut defaults = runtime.items.iter().filter_map(|item| match item {
-        Item::Impl(i) if i.trait_.as_ref().is_some_and(|(_,p,_)| p.is_ident("Default"))
+        Item::Impl(i) if i.trait_.as_ref().is_some_and(|(p,_)| p.is_ident("Default"))
             && matches!(i.self_ty.as_ref(), syn::Type::Path(p) if p.qself.is_none() && p.path.is_ident("ConstraintSeparatorOptions")) => Some(i), _ => None,
     });
     let default = defaults.next().ok_or("missing memo default")?;
