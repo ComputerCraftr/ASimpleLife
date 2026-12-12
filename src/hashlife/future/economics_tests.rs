@@ -19,9 +19,7 @@ fn ticket_collisions_lose_only_optional_publication() {
     }
     let (first, second) = collision.or_invariant("distinct colliding ticket keys");
     let shape = engine
-        .canonical_caches
-        .shape_intern
-        .get(&first.structural)
+        .find_canonical_shape(&first.structural)
         .or_invariant("first shape");
     let orientation = engine
         .future_orbit_for_shape(shape, &mut FutureProofBudget::default())

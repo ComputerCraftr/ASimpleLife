@@ -1,0 +1,312 @@
+//! Run in a fresh process. No formatting, fixture I/O or oracle work inside the window.
+use super::allocation_audit::{attempts, checkpoint};
+use a_simple_life::bitgrid::BitGrid;
+use a_simple_life::generators::random_soup;
+use a_simple_life::hashlife::{
+    AllocationAuditCheckpoint, GridExtractionPolicy, HashLifeAdvanceError, HashLifeAdvancePoll,
+    HashLifeLimits, HashLifeSession,
+};
+use std::{
+    fs::File,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Instant,
+};
+const CAP: u128 = 32 * 1024 * 1024;
+
+const INLINE: u128 = size_of::<a_simple_life::hashlife::HashLifeOwnedAdvance>() as u128;
+
+fn expected(mut ticks: u64) -> BitGrid {
+    let mut grid = random_soup(1600, 1600, 37, 0x5d91_c324_73a1_026b);
+    for i in 0_u64..4096 {
+        let x = (i.wrapping_mul(0x9e37_79b9_7f4a_7c15) % 1600).cast_signed();
+        let y = ((i.wrapping_mul(0xbf58_476d_1ce4_e5b9) >> 17) % 1600).cast_signed();
+        grid.set(x, y, !grid.get(x, y));
+    }
+    let mut radius = 0;
+    while ticks > 0 {
+        radius += 1;
+        let mut next = BitGrid::empty();
+        for y in -radius..1600 + radius {
+            for x in -radius..1600 + radius {
+                let mut count = 0;
+                for dy in -1..=1 {
+                    for dx in -1..=1 {
+                        count += u8::from((dx != 0 || dy != 0) && grid.get(x + dx, y + dy));
+                    }
+                }
+                if count == 3 || (count == 2 && grid.get(x, y)) {
+                    next.set(x, y, true);
+                }
+            }
+        }
+        grid = next;
+        ticks -= 1;
+    }
+    grid
+}
+
+fn read(session: &mut HashLifeSession) -> Result<BitGrid, String> {
+    session
+        .extract_grid(GridExtractionPolicy::FullGridIfUnder {
+            max_population: 2_000_000,
+            max_chunks: 100_000,
+            max_bounds_span: 4096,
+        })
+        .map_err(|e| format!("read: {e:?}"))
+}
+
+#[derive(Debug)]
+struct Window {
+    result: HashLifeAdvancePoll,
+    calls: [usize; 3],
+    by_phase: [[usize; 3]; 6],
+    polls: usize,
+    advance_polls: usize,
+    worst_ns: u128,
+    elapsed_ns: u128,
+    reserved_stream: bool,
+}
+
+fn advance(
+    session: HashLifeSession,
+    pause: &Arc<AtomicBool>,
+    stop: &Arc<AtomicBool>,
+    mode: &str,
+    ticks: u64,
+) -> (HashLifeSession, Window) {
+    let before = attempts();
+    let start = Instant::now();
+    #[cfg(feature = "reserved-gc-step")]
+    let mut op = if ticks == 1 {
+        session.into_reserved_step(Arc::clone(pause), Arc::clone(stop))
+    } else {
+        session.into_polled_advance_interruptible(ticks, Arc::clone(pause), Arc::clone(stop))
+    };
+    #[cfg(not(feature = "reserved-gc-step"))]
+    let mut op =
+        session.into_polled_advance_interruptible(ticks, Arc::clone(pause), Arc::clone(stop));
+    let reserved_stream = op.audit_reserved_stream();
+    let mut by_phase = [[0_usize; 3]; 6];
+    let mut polls = 0;
+    let mut advance_polls = 0;
+    let mut worst_ns = 0;
+    let result = loop {
+        let phase = op.audit_phase();
+        let previous = attempts();
+        let at = Instant::now();
+        let r = op.poll();
+        worst_ns = worst_ns.max(at.elapsed().as_nanos());
+        for (i, call) in attempts().into_iter().enumerate() {
+            by_phase[phase][i] += call.wrapping_sub(previous[i]);
+        }
+        polls += 1;
+        advance_polls += usize::from(phase == 4);
+        if (matches!(mode, "cancel" | "interrupt") && polls == 3)
+            || (matches!(mode, "rollback" | "recover") && advance_polls == 16)
+            || (mode == "partial" && op.audit_committed_generations() == 1)
+        {
+            pause.store(true, Ordering::Relaxed);
+        }
+        if matches!(r, HashLifeAdvancePoll::Complete(_)) || polls >= 200_000 {
+            break r;
+        }
+    };
+    let session = op.into_session();
+    let elapsed_ns = start.elapsed().as_nanos();
+    let after = attempts();
+    let calls = std::array::from_fn(|i| after[i].wrapping_sub(before[i]));
+    (
+        session,
+        Window {
+            result,
+            calls,
+            by_phase,
+            polls,
+            advance_polls,
+            worst_ns,
+            elapsed_ns,
+            reserved_stream,
+        },
+    )
+}
+
+impl Window {
+    fn finished(&self, ticks: u64) -> bool {
+        matches!(self.result,HashLifeAdvancePoll::Complete(Ok(stats)) if stats.completed_generations==ticks)
+    }
+    fn cancelled(&self) -> bool {
+        matches!(
+            self.result,
+            HashLifeAdvancePoll::Complete(Err(HashLifeAdvanceError::Cancelled {
+                completed_generations: 0,
+                ..
+            }))
+        )
+    }
+    fn cancelled_at(&self, completed: u64) -> bool {
+        matches!(self.result, HashLifeAdvancePoll::Complete(Err(HashLifeAdvanceError::Cancelled { completed_generations, .. })) if completed_generations == completed)
+    }
+    fn report(&self) {
+        println!(
+            "mark/reclaim/shape-mark/shape-reclaim/advance/done={:?}",
+            self.by_phase
+        );
+        println!(
+            "result={:?} alloc={} zeroed={} realloc={} polls={} advance_polls={} max_ns={} elapsed_ns={} reserved_stream={}",
+            self.result,
+            self.calls[0],
+            self.calls[1],
+            self.calls[2],
+            self.polls,
+            self.advance_polls,
+            self.worst_ns,
+            self.elapsed_ns,
+            self.reserved_stream
+        );
+    }
+}
+
+pub(super) fn run(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
+    let [mode, original, edited] = args.as_slice() else {
+        return Err("expected MODE ORIGINAL.mc EDITED.mc".into());
+    };
+    if !matches!(
+        mode.as_str(),
+        "advance"
+            | "interrupt"
+            | "repeat"
+            | "cancel"
+            | "rollback"
+            | "recover"
+            | "multi"
+            | "partial"
+    ) {
+        return Err("invalid audit mode".into());
+    }
+    let mut session = HashLifeSession::new();
+    for path in [original, edited] {
+        session
+            .load_macrocell_reader(File::open(path)?)
+            .map_err(|e| format!("load: {e:?}"))?;
+        session
+            .shift_origin(1024, 1023)
+            .map_err(|e| format!("origin: {e:?}"))?;
+    }
+    let pause = Arc::new(AtomicBool::new(true));
+    let stop = Arc::new(AtomicBool::new(false));
+    session.set_limits(HashLifeLimits {
+        soft_memory_bytes: CAP * 3 / 5,
+        hard_memory_bytes: CAP,
+    });
+    #[cfg(feature = "reserved-gc-step")]
+    if !session.reserve_step_rows(192_512) || !session.reserve_gc_shape_workspace(200_000) {
+        return Err(format!("preparation denied: {:?}", session.reclamation_stats()).into());
+    }
+    let before = session.allocated_bytes();
+    if before + INLINE > CAP || session.generation() != 0 {
+        return Err("invalid initial generation or budget".into());
+    }
+    checkpoint(AllocationAuditCheckpoint::BeforeSolver);
+    let begin = attempts();
+    session.set_limits(HashLifeLimits {
+        soft_memory_bytes: CAP * 3 / 5,
+        hard_memory_bytes: CAP,
+    });
+    let (session, cancel) = advance(session, &pause, &stop, "advance", 1);
+    let cancelled = cancel.cancelled() && session.generation() == 0;
+    pause.store(false, Ordering::Relaxed);
+    let ticks = if matches!(mode.as_str(), "multi" | "partial") {
+        2
+    } else {
+        1
+    };
+    let (session, first) = advance(session, &pause, &stop, mode, ticks);
+    let first_generation = session.generation();
+    let (mut session, second) = if (matches!(mode.as_str(), "interrupt" | "recover")
+        && first.cancelled())
+        || (mode == "repeat" && first.finished(1))
+        || (mode == "partial" && first.cancelled_at(1))
+    {
+        pause.store(false, Ordering::Relaxed);
+        let (s, r) = advance(session, &pause, &stop, "advance", 1);
+        (s, Some(r))
+    } else {
+        (session, None)
+    };
+    let end = attempts();
+    let calls: [usize; 3] = std::array::from_fn(|i| end[i].wrapping_sub(begin[i]));
+    let audit =
+        checkpoint(AllocationAuditCheckpoint::AfterSolver).ok_or("invalid allocation audit")?;
+    let generation = session.generation();
+    let owned = session.allocated_bytes();
+    let stats = session.execution_stats();
+    let reclamation = session.reclamation_stats();
+    let peak = (audit.process_logical_upper_bound as u128)
+        .max(before)
+        .max(owned)
+        .max(reclamation.engine_scoped_total_peak_bytes)
+        + INLINE;
+    println!("inline={INLINE} conservative_peak={peak}");
+    cancel.report();
+    first.report();
+    if let Some(r) = &second {
+        r.report();
+    }
+    println!(
+        "calls={calls:?} before={before} owned={owned} solver_heap_peak={} slots={} reclamation={reclamation:?}",
+        audit.process_logical_upper_bound, stats.reclaimed_slot_reuses
+    );
+    if generation > 2 {
+        return Err("invalid generation".into());
+    }
+    // Never raise the engine cap, even for the export. The independent decoder
+    // and dense reference are separate owners outside the advance window.
+    let mut bytes = Vec::new();
+    let written = session.write_binary_snapshot(&mut bytes)?;
+    let mut restored = HashLifeSession::new();
+    restored
+        .load_binary_snapshot_reader(bytes.as_slice())
+        .map_err(|e| format!("restore: {e:?}"))?;
+    let oracle = expected(generation);
+    let exact = written && restored.generation() == generation && read(&mut restored)? == oracle;
+    println!("generation={generation} snapshot_exact={exact}");
+    let progress = match mode.as_str() {
+        "cancel" | "rollback" => first.cancelled() && generation == 0,
+        "interrupt" | "recover" => {
+            first.cancelled()
+                && first_generation == 0
+                && generation == 1
+                && second.is_some_and(|r| r.finished(1))
+        }
+        "multi" => first.reserved_stream && first.finished(2) && generation == 2,
+        "partial" => {
+            first.reserved_stream
+                && first.cancelled_at(1)
+                && first_generation == 1
+                && generation == 2
+                && second.is_some_and(|r| r.finished(1))
+        }
+        "repeat" => {
+            first.finished(1)
+                && first_generation == 1
+                && generation == 2
+                && second.is_some_and(|r| r.finished(1))
+        }
+        _ => first.finished(1) && generation == 1,
+    };
+    if !cancelled
+        || !progress
+        || !exact
+        || calls != [0; 3]
+        || before < CAP * 3 / 4
+        || peak > CAP
+        || (matches!(mode.as_str(), "rollback" | "recover") && first.advance_polls < 16)
+        || (mode != "cancel" && stats.reclaimed_slot_reuses == 0)
+    {
+        return Err("pressure audit failed".into());
+    }
+    Ok(())
+}

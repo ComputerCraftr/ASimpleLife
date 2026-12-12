@@ -30,6 +30,12 @@ struct NodeSegment {
     remap: Box<[NodeId]>,
     #[cfg(feature = "resumable-gc")]
     generations: Box<[u32]>,
+    #[cfg(feature = "resumable-gc")]
+    free_words: [u64; NODE_SEGMENT_LEN / 64],
+    #[cfg(feature = "resumable-gc")]
+    free_summary: u64,
+    #[cfg(feature = "resumable-gc")]
+    free_epoch: u64,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -98,6 +104,12 @@ impl NodeSegment {
             remap: zeroed_boxed_len(NODE_SEGMENT_LEN, NodeId::MAX, receipt)?,
             #[cfg(feature = "resumable-gc")]
             generations: zeroed_boxed_slice(receipt)?,
+            #[cfg(feature = "resumable-gc")]
+            free_words: [0; NODE_SEGMENT_LEN / 64],
+            #[cfg(feature = "resumable-gc")]
+            free_summary: 0,
+            #[cfg(feature = "resumable-gc")]
+            free_epoch: 0,
         })
     }
 
@@ -166,6 +178,11 @@ pub(super) struct NodeColumns {
     slot_revision: u64,
     #[cfg(feature = "resumable-gc")]
     free_slots: usize,
+    // A fresh epoch prevents partial publication from exposing old bitmaps.
+    #[cfg(feature = "resumable-gc")]
+    free_epoch: u64,
+    #[cfg(feature = "resumable-gc")]
+    free_index_enabled: bool,
 }
 
 impl NodeColumns {
@@ -175,14 +192,13 @@ impl NodeColumns {
         let missing_segments = missing_rows.div_ceil(NODE_SEGMENT_LEN);
         let segment_bytes =
             (missing_segments as u128).saturating_mul(NodeSegment::allocated_bytes() as u128);
-        let missing_headers = self
-            .segments
-            .len()
-            .saturating_add(missing_segments)
-            .saturating_sub(self.segments.capacity());
-        segment_bytes.saturating_add(
-            (missing_headers as u128).saturating_mul(size_of::<NodeSegment>() as u128),
-        )
+        let required_headers = self.segments.len().saturating_add(missing_segments);
+        let header_replacement = if required_headers > self.segments.capacity() {
+            (required_headers as u128).saturating_mul(size_of::<NodeSegment>() as u128)
+        } else {
+            0
+        };
+        segment_bytes.saturating_add(header_replacement)
     }
 
     pub(super) fn len(&self) -> usize {
@@ -317,15 +333,39 @@ impl NodeColumns {
         cursor: &mut usize,
         budget: &mut usize,
     ) -> bool {
-        while *cursor < self.len && *budget >= 2 {
+        if *cursor == 0 {
+            self.free_index_enabled = if let Some(next) = self.free_epoch.checked_add(1) {
+                self.free_epoch = next;
+                true
+            } else {
+                false
+            };
+        }
+        while *cursor < self.len && *budget >= 4 {
             let index = *cursor;
             let marked = self.is_marked(index);
+            let epoch = self.free_epoch;
+            let index_enabled = self.free_index_enabled;
             let (segment, row) = self.location_mut(index);
-            let was_free = segment.generations[row] & SLOT_FREE != 0;
+            if row == 0 {
+                segment.free_summary = 0;
+                segment.free_epoch = epoch;
+            }
+            let word = row / 64;
+            let bit = row % 64;
+            if bit == 0 {
+                segment.free_words[word] = 0;
+            }
+            let generation = segment.generations[row];
+            let was_free = generation & SLOT_FREE != 0;
             if marked {
                 segment.generations[row] &= !SLOT_FREE;
             } else {
                 segment.generations[row] |= SLOT_FREE;
+                if index_enabled && generation & !SLOT_FREE < SLOT_FREE - 1 {
+                    segment.free_words[word] |= 1_u64 << bit;
+                    segment.free_summary |= 1_u64 << word;
+                }
             }
             if was_free && marked {
                 self.free_slots -= 1;
@@ -333,31 +373,60 @@ impl NodeColumns {
                 self.free_slots += 1;
             }
             *cursor += 1;
-            *budget -= 2;
+            *budget -= 4;
         }
         *cursor == self.len
     }
 
-    /// Reuse only a slot after every child; cap the search and fall back to append.
+    /// Find the least indexed free row after every child. Segment scans are
+    /// capped and charged to ordinary execution; each group lookup is O(1).
     #[cfg(feature = "resumable-gc")]
     pub(super) fn reusable_node_after(&self, minimum: usize) -> (Option<NodeId>, usize) {
-        if self.free_slots == 0 || self.slot_revision.checked_add(1).is_none() {
+        if self.free_slots == 0
+            || !self.free_index_enabled
+            || self.slot_revision.checked_add(1).is_none()
+        {
             return (None, 0);
         }
-        let end = self.len.saturating_sub(1);
-        let start = minimum.saturating_add(1).max(end.saturating_sub(4095));
-        if start > end {
+        let Some(start) = minimum.checked_add(1).filter(|start| *start < self.len) else {
             return (None, 0);
-        }
-        for index in (start..=end).rev() {
-            let (segment, row) = self.location(index);
-            let generation = segment.generations[row];
-            if generation & SLOT_FREE == 0 || generation & !SLOT_FREE == SLOT_FREE - 1 {
+        };
+        let first_segment = start / NODE_SEGMENT_LEN;
+        let end = self.segments.len().min(first_segment.saturating_add(4096));
+        let mut examined = 0;
+        for segment_index in first_segment..end {
+            examined += 1;
+            let segment = &self.segments[segment_index];
+            if segment.free_epoch != self.free_epoch {
                 continue;
             }
-            return (Some(node_id(index)), end - index + 1);
+            let first_row = if segment_index == first_segment {
+                start % NODE_SEGMENT_LEN
+            } else {
+                0
+            };
+            let first_word = first_row / 64;
+            let first_bit = first_row % 64;
+            let first = segment.free_words[first_word] & (u64::MAX << first_bit);
+            let (word, bits) = if first != 0 {
+                (first_word, first)
+            } else {
+                let remaining =
+                    segment.free_summary & (u64::MAX << first_word) & !(1_u64 << first_word);
+                if remaining == 0 {
+                    continue;
+                }
+                let word =
+                    usize::try_from(remaining.trailing_zeros()).or_invariant("free group index");
+                (word, segment.free_words[word])
+            };
+            let bit = usize::try_from(bits.trailing_zeros()).or_invariant("free bit index");
+            return (
+                Some(node_id(segment_index * NODE_SEGMENT_LEN + word * 64 + bit)),
+                examined,
+            );
         }
-        (None, end - start + 1)
+        (None, examined)
     }
 
     #[cfg(feature = "resumable-gc")]
@@ -380,9 +449,15 @@ impl NodeColumns {
             "reserved HashLife slot is available"
         );
         segment.generations[row] = (generation & !SLOT_FREE) + 1;
+        let word = row / 64;
+        segment.free_words[word] &= !(1_u64 << (row % 64));
+        if segment.free_words[word] == 0 {
+            segment.free_summary &= !(1_u64 << word);
+        }
         self.free_slots -= 1;
         self.slot_revision = next_revision;
         self.write_node(node.index(), level, population, children, identity_ref);
+        self.clear_node_remap(node);
     }
 
     pub(super) fn level(&self, node: NodeId) -> u32 {
@@ -499,6 +574,7 @@ impl NodeColumns {
         #[cfg(feature = "resumable-gc")]
         {
             self.free_slots = 0;
+            self.free_index_enabled = false;
         }
     }
 
@@ -691,7 +767,7 @@ mod tests {
         columns.mark(node_id(0));
         columns.mark(node_id(2));
         let mut cursor = 0;
-        while !columns.publish_free_slots_slice(&mut cursor, &mut 2) {}
+        while !columns.publish_free_slots_slice(&mut cursor, &mut 4) {}
         assert_eq!(columns.free_slots, 2);
         let children = [node_id(0); 4];
         let (reused, examined) = columns.reusable_node_after(0);
@@ -704,9 +780,43 @@ mod tests {
             children,
             CanonicalNodeRef::DEAD,
         );
-        assert_eq!(reused, node_id(3));
+        assert_eq!(reused, node_id(1));
         assert_eq!(columns.free_slots, 1);
         assert_eq!(columns.slot_generation(reused), 2);
+    }
+
+    #[cfg(feature = "resumable-gc")]
+    #[test]
+    fn free_slot_index_finds_least_hole_beyond_the_old_scan_window() {
+        let mut columns = NodeColumns::default();
+        for index in 0..(NODE_SEGMENT_LEN * 3) {
+            push_leaf(&mut columns, false);
+            if index != 6000 && index != 5001 {
+                columns.mark(node_id(index));
+            }
+        }
+        let mut cursor = 0;
+        while !columns.publish_free_slots_slice(&mut cursor, &mut 4096) {}
+        assert_eq!(columns.reusable_node_after(5000), (Some(node_id(5001)), 1));
+        let children = [node_id(0); 4];
+        columns.commit_reusable_node(
+            node_id(5001),
+            1,
+            PopulationStat::exact(0),
+            children,
+            CanonicalNodeRef::DEAD,
+        );
+        assert_eq!(columns.remap(node_id(5001)), None);
+        assert_eq!(columns.reusable_node_after(5000), (Some(node_id(6000)), 1));
+        assert_eq!(columns.reusable_node_after(6000), (None, 2));
+        columns.commit_reusable_node(
+            node_id(6000),
+            1,
+            PopulationStat::exact(0),
+            children,
+            CanonicalNodeRef::DEAD,
+        );
+        assert_eq!(columns.reusable_node_after(0), (None, 0));
     }
 
     #[test]

@@ -15,6 +15,8 @@ pub enum HashLifeAdvancePoll {
 enum Phase {
     Mark,
     Reclaim,
+    ShapeMark,
+    ShapeReclaim,
     Advance,
     Done,
 }
@@ -27,6 +29,8 @@ enum Owner {
 
 /// Owns the session while optional bounded reclamation yields between polls.
 pub struct HashLifeOwnedAdvance {
+    #[cfg(feature = "reserved-gc-step")]
+    stream: Option<super::reserved_step::Stream>,
     owner: Owner,
     generations: u64,
     phase: Phase,
@@ -43,21 +47,41 @@ pub(super) fn begin(
 ) -> HashLifeOwnedAdvance {
     let allocated = session.allocated_bytes();
     let limits = session.limits();
-    let urgent = allocated
-        >= limits
-            .hard_memory_bytes
-            .saturating_sub(limits.hard_memory_bytes / 5);
+    #[cfg(feature = "compact-node-index")]
+    let node_forecast = {
+        let index = &session.engine.intern;
+        let batch = index.len().div_ceil(16).max(1);
+        session.engine.node_count() > session.engine.last_collection.nodes
+            && index.reservation_bytes(batch).is_ok_and(|bytes| bytes != 0)
+    };
+    #[cfg(not(feature = "compact-node-index"))]
+    let node_forecast = false;
     let mark = generations != 0
         && session.current_root.is_some()
         && session.engine.at_gc_safepoint()
         && session.engine.retained_roots.len() <= 1
         && session.engine.retained_roots.first().copied() == session.current_root
-        && allocated >= limits.soft_memory_bytes
-        && !urgent;
+        && (allocated >= limits.soft_memory_bytes
+            || node_forecast
+            || session.shape_reclaim_after_node)
+        && allocated <= limits.hard_memory_bytes;
     let starting_generation = session.current_generation;
+    #[cfg(feature = "reserved-gc-step")]
+    let stream = super::reserved_step::Stream::from_prepared(&session, generations);
+    #[cfg(feature = "reserved-gc-step")]
+    let stream_admitted = stream.is_some();
     HashLifeOwnedAdvance {
+        #[cfg(feature = "reserved-gc-step")]
+        stream,
         owner: Owner::Session(session),
         generations,
+        #[cfg(feature = "reserved-gc-step")]
+        phase: if mark || stream_admitted {
+            Phase::Mark
+        } else {
+            Phase::Advance
+        },
+        #[cfg(not(feature = "reserved-gc-step"))]
         phase: if mark { Phase::Mark } else { Phase::Advance },
         result: None,
         released_bytes: 0,
@@ -67,8 +91,75 @@ pub(super) fn begin(
 }
 
 impl HashLifeOwnedAdvance {
+    #[cfg(any(
+        all(test, feature = "reserved-gc-step"),
+        feature = "future-memory-audit"
+    ))]
+    pub(super) fn committed_generation(&self) -> u64 {
+        match &self.owner {
+            Owner::Session(session) => session.current_generation,
+            Owner::Reclaim(reclaim) => reclaim.committed_generation(),
+            Owner::Vacant => crate::invariant_failure!("owned session exists"),
+        }
+    }
+
+    #[cfg(all(test, feature = "reserved-gc-step"))]
+    pub(super) fn stream_gc_guard_active(&self) -> bool {
+        matches!(&self.owner, Owner::Session(session) if session.engine.scheduler_active)
+    }
+
+    #[cfg(all(test, feature = "reserved-gc-step"))]
+    pub(super) fn has_prepared_stream(&self) -> bool {
+        self.stream.is_some()
+    }
+
+    #[cfg(all(test, feature = "reserved-gc-step"))]
+    pub(super) fn stream_progress(&self) -> u32 {
+        self.stream.as_ref().map_or(0, |s| s.next)
+    }
+    #[cfg(feature = "reserved-gc-step")]
+    pub(super) fn use_reserved_step(&mut self, stream: super::reserved_step::Stream) {
+        self.stream = Some(stream);
+        self.phase = Phase::Mark;
+    }
+
+    /// Committed progress and stream admission for allocation-audit reporting.
+    #[cfg(feature = "future-memory-audit")]
+    pub fn audit_committed_generations(&self) -> u64 {
+        self.committed_generation()
+            .saturating_sub(self.starting_generation)
+    }
+
+    #[cfg(feature = "future-memory-audit")]
+    pub fn audit_reserved_stream(&self) -> bool {
+        #[cfg(feature = "reserved-gc-step")]
+        {
+            self.stream.is_some()
+        }
+        #[cfg(not(feature = "reserved-gc-step"))]
+        {
+            false
+        }
+    }
+
+    /// Index for fixed-size pressure audit counters. Reporting happens after the window.
+    #[cfg(feature = "future-memory-audit")]
+    pub fn audit_phase(&self) -> usize {
+        match self.phase {
+            Phase::Mark => 0,
+            Phase::Reclaim => 1,
+            Phase::ShapeMark => 2,
+            Phase::ShapeReclaim => 3,
+            Phase::Advance => 4,
+            Phase::Done => 5,
+        }
+    }
+
     pub(crate) fn is_reclaiming(&self) -> bool {
-        self.phase == Phase::Reclaim
+        matches!(
+            self.phase,
+            Phase::Reclaim | Phase::ShapeMark | Phase::ShapeReclaim
+        )
     }
 
     /// Poll at most one GC slice. Once GC preparation is finished, the Life
@@ -88,11 +179,32 @@ impl HashLifeOwnedAdvance {
                 self.released_bytes = reclaim.released_bytes();
                 self.owner = Owner::Session(reclaim.into_session());
             }
+            if matches!(self.phase, Phase::ShapeMark | Phase::ShapeReclaim)
+                && let Owner::Session(session) = &mut self.owner
+            {
+                super::shape_reclaim::clear_mark(session);
+                session.pending_shape_reclaim = None;
+            }
+            #[cfg(feature = "reserved-gc-step")]
+            if self
+                .stream
+                .as_ref()
+                .is_some_and(|cursor| cursor.is_started())
+                && let Owner::Session(session) = &mut self.owner
+            {
+                session.engine.scheduler_active = false;
+            }
+            let reached_generation = match &self.owner {
+                Owner::Session(session) => session.current_generation,
+                Owner::Reclaim(_) | Owner::Vacant => {
+                    crate::invariant_failure!("cancelled session exists")
+                }
+            };
             let result = Err(HashLifeAdvanceError::Cancelled {
                 starting_generation: self.starting_generation,
                 requested_delta: self.generations,
-                completed_generations: 0,
-                reached_generation: self.starting_generation,
+                completed_generations: reached_generation.saturating_sub(self.starting_generation),
+                reached_generation,
             });
             self.result = Some(result);
             self.phase = Phase::Done;
@@ -106,14 +218,61 @@ impl HashLifeOwnedAdvance {
                 let Some(dead) = session.poll_gc_dead_tail_segments() else {
                     return HashLifeAdvancePoll::Pending;
                 };
-                if dead == 0 {
-                    self.phase = Phase::Advance;
+                let near_hard = session.allocated_bytes()
+                    >= session
+                        .limits
+                        .hard_memory_bytes
+                        .saturating_sub(session.limits.hard_memory_bytes / 5);
+                // At soft pressure, a nearly full compact index can require a
+                // whole-table replacement during the next operation. Forecast
+                // a bounded 1/16-index batch without reserving or allocating.
+                #[cfg(feature = "compact-shape-index")]
+                let shape_forecast = {
+                    let index = &session.engine.canonical_caches.shape_intern;
+                    let batch = index.len().div_ceil(16).max(1);
+                    session.allocated_bytes() >= session.limits.soft_memory_bytes
+                        && index.reservation_bytes(batch) != Ok(0)
+                };
+                #[cfg(not(feature = "compact-shape-index"))]
+                let shape_forecast = false;
+                #[cfg(feature = "compact-node-index")]
+                let node_forecast = {
+                    let index = &session.engine.intern;
+                    let batch = index.len().div_ceil(16).max(1);
+                    session.engine.node_count() > session.engine.last_collection.nodes
+                        && index.reservation_bytes(batch).is_ok_and(|bytes| bytes != 0)
+                };
+                #[cfg(not(feature = "compact-node-index"))]
+                let node_forecast = false;
+                #[cfg(feature = "reserved-gc-step")]
+                let reserved = self.stream.is_some();
+                #[cfg(not(feature = "reserved-gc-step"))]
+                let reserved = false;
+                let scattered = (dead == 0 || reserved)
+                    && session.engine.completed_scattered_dead_slots().is_some()
+                    && (near_hard || node_forecast || reserved);
+                if session.engine.node_columns.has_free_slots() || (dead == 0 && !scattered) {
+                    self.phase = if near_hard
+                        || reserved
+                        || shape_forecast
+                        || node_forecast
+                        || session.shape_reclaim_after_node
+                    {
+                        Phase::ShapeMark
+                    } else {
+                        Phase::Advance
+                    };
                 } else {
+                    session.shape_reclaim_after_node = scattered || shape_forecast || node_forecast;
                     let Owner::Session(session) = std::mem::replace(&mut self.owner, Owner::Vacant)
                     else {
                         crate::invariant_failure!("owned session exists");
                     };
-                    self.owner = Owner::Reclaim(session.into_gc_dead_tail_reclamation());
+                    self.owner = Owner::Reclaim(if scattered {
+                        super::tail::begin_scattered_owned(session)
+                    } else {
+                        session.into_gc_dead_tail_reclamation()
+                    });
                     self.phase = Phase::Reclaim;
                 }
                 HashLifeAdvancePoll::Pending
@@ -131,7 +290,60 @@ impl HashLifeOwnedAdvance {
                             crate::invariant_failure!("owned reclamation exists");
                         };
                         self.released_bytes = reclaim.released_bytes();
-                        self.owner = Owner::Session(reclaim.into_session());
+                        let session = reclaim.into_session();
+                        self.phase = if session.shape_reclaim_after_node {
+                            Phase::ShapeMark
+                        } else {
+                            Phase::Advance
+                        };
+                        self.owner = Owner::Session(session);
+                        HashLifeAdvancePoll::Pending
+                    }
+                }
+            }
+            Phase::ShapeMark => {
+                let Owner::Session(session) = &mut self.owner else {
+                    crate::invariant_failure!("owned session exists");
+                };
+                match session.poll_gc_shape_mark() {
+                    HashLifeShapeMarkPoll::Pending => HashLifeAdvancePoll::Pending,
+                    HashLifeShapeMarkPoll::Unavailable => {
+                        self.phase = Phase::Advance;
+                        HashLifeAdvancePoll::Pending
+                    }
+                    HashLifeShapeMarkPoll::Complete { .. } => {
+                        session.pending_shape_reclaim = super::shape_reclaim::begin_state(session);
+                        self.phase = if session.pending_shape_reclaim.is_some() {
+                            Phase::ShapeReclaim
+                        } else {
+                            super::shape_reclaim::clear_mark(session);
+                            Phase::Advance
+                        };
+                        HashLifeAdvancePoll::Pending
+                    }
+                }
+            }
+            Phase::ShapeReclaim => {
+                let Owner::Session(session) = &mut self.owner else {
+                    crate::invariant_failure!("owned session exists");
+                };
+                let mut cursor = session
+                    .pending_shape_reclaim
+                    .take()
+                    .or_invariant("shape cursor exists");
+                match cursor.poll(session) {
+                    HashLifeShapeReclaimPoll::Pending => {
+                        session.pending_shape_reclaim = Some(cursor);
+                        HashLifeAdvancePoll::Pending
+                    }
+                    HashLifeShapeReclaimPoll::Complete { .. } => {
+                        super::shape_reclaim::clear_mark(session);
+                        session.shape_reclaim_after_node = false;
+                        self.phase = Phase::Advance;
+                        HashLifeAdvancePoll::Pending
+                    }
+                    HashLifeShapeReclaimPoll::Unavailable => {
+                        super::shape_reclaim::clear_mark(session);
                         self.phase = Phase::Advance;
                         HashLifeAdvancePoll::Pending
                     }
@@ -141,11 +353,84 @@ impl HashLifeOwnedAdvance {
                 let Owner::Session(session) = &mut self.owner else {
                     crate::invariant_failure!("owned session exists");
                 };
+                #[cfg(feature = "reserved-gc-step")]
+                if let Some(cursor) = &mut self.stream {
+                    let Some(result) = cursor.poll(session) else {
+                        return HashLifeAdvancePoll::Pending;
+                    };
+                    match result {
+                        Ok(_) => {
+                            let completed = session
+                                .current_generation
+                                .saturating_sub(self.starting_generation);
+                            if completed < self.generations {
+                                if let Some(next) = super::reserved_step::Stream::new(session) {
+                                    *cursor = next;
+                                    self.phase = Phase::Mark;
+                                    return HashLifeAdvancePoll::Pending;
+                                }
+                                // Preserve exact behavior if a later root no longer
+                                // admits this optional stream. The ordinary path owns
+                                // the remaining ticks; allocation is not promised.
+                                self.stream = None;
+                                self.phase = Phase::Advance;
+                                return HashLifeAdvancePoll::Pending;
+                            }
+                            let completed = Ok(SessionAdvanceStats {
+                                requested_generations: self.generations,
+                                completed_generations: completed,
+                                starting_generation: self.starting_generation,
+                                reached_generation: session.current_generation,
+                            });
+                            self.result = Some(completed);
+                            self.phase = Phase::Done;
+                            return HashLifeAdvancePoll::Complete(completed);
+                        }
+                        Err(error) => {
+                            // A failed tick preserves the latest committed root.
+                            let failed = Err(super::reserved_step::rebase_error(
+                                error,
+                                self.starting_generation,
+                                self.generations,
+                                session.current_generation,
+                            ));
+                            self.result = Some(failed);
+                            self.phase = Phase::Done;
+                            return HashLifeAdvancePoll::Complete(failed);
+                        }
+                    }
+                }
+                let already = session
+                    .current_generation
+                    .saturating_sub(self.starting_generation);
+                let remaining = self.generations.saturating_sub(already);
                 let result = match &self.cancellation {
                     Some([pause, stop]) => {
-                        session.advance_root_interruptible(self.generations, pause, stop)
+                        session.advance_root_interruptible(remaining, pause, stop)
                     }
-                    None => session.advance_root(self.generations),
+                    None => session.advance_root(remaining),
+                };
+                #[cfg(feature = "reserved-gc-step")]
+                let result = if already == 0 {
+                    result
+                } else {
+                    result
+                        .map(|_| SessionAdvanceStats {
+                            requested_generations: self.generations,
+                            completed_generations: session
+                                .current_generation
+                                .saturating_sub(self.starting_generation),
+                            starting_generation: self.starting_generation,
+                            reached_generation: session.current_generation,
+                        })
+                        .map_err(|error| {
+                            super::reserved_step::rebase_error(
+                                error,
+                                self.starting_generation,
+                                self.generations,
+                                session.current_generation,
+                            )
+                        })
                 };
                 self.result = Some(result);
                 self.phase = Phase::Done;
@@ -163,8 +448,24 @@ impl HashLifeOwnedAdvance {
 
     /// Return the last committed session, cancelling any unfinished advance.
     pub fn into_session(self) -> HashLifeSession {
+        let shape_mark = matches!(self.phase, Phase::ShapeMark | Phase::ShapeReclaim);
+        #[cfg(feature = "reserved-gc-step")]
+        let stream_started = self
+            .stream
+            .as_ref()
+            .is_some_and(|cursor| cursor.is_started());
         match self.owner {
-            Owner::Session(session) => session,
+            Owner::Session(mut session) => {
+                #[cfg(feature = "reserved-gc-step")]
+                if stream_started {
+                    session.engine.scheduler_active = false;
+                }
+                if shape_mark {
+                    super::shape_reclaim::clear_mark(&mut session);
+                    session.pending_shape_reclaim = None;
+                }
+                session
+            }
             Owner::Reclaim(reclaim) => reclaim.into_session(),
             Owner::Vacant => crate::invariant_failure!("owned session exists"),
         }
@@ -175,6 +476,48 @@ impl HashLifeOwnedAdvance {
 mod tests {
     use super::*;
     use crate::generators::random_soup;
+
+    #[test]
+    fn scattered_shape_reclaim_yields_and_cancels_without_losing_cells() {
+        let mut session = HashLifeSession::new();
+        let mut grid = random_soup(96, 96, 37, 0x2398_1827);
+        session.try_load_grid(&grid).or_invariant("first root");
+        grid.set(47, 47, !grid.get(47, 47));
+        session.try_load_grid(&grid).or_invariant("second root");
+        let hard = session.allocated_bytes() * 6 / 5;
+        session.set_limits(HashLifeLimits {
+            soft_memory_bytes: 0,
+            hard_memory_bytes: hard,
+        });
+        let pause = Arc::new(AtomicBool::new(false));
+        let stop = Arc::new(AtomicBool::new(false));
+        let mut advance = session.into_polled_advance_interruptible(1, pause.clone(), stop);
+        let mut polls = 0;
+        while advance.phase != Phase::ShapeReclaim {
+            assert_eq!(advance.poll(), HashLifeAdvancePoll::Pending);
+            polls += 1;
+            assert!(polls < 100_000);
+        }
+        assert_eq!(advance.poll(), HashLifeAdvancePoll::Pending);
+        pause.store(true, Ordering::Relaxed);
+        assert!(matches!(
+            advance.poll(),
+            HashLifeAdvancePoll::Complete(Err(HashLifeAdvanceError::Cancelled { .. }))
+        ));
+        let mut session = advance.into_session();
+        assert_eq!(session.generation(), 0);
+        assert_eq!(session.sample_grid().or_invariant("same cells"), grid);
+        pause.store(false, Ordering::Relaxed);
+        let mut retry = session.into_polled_advance(1);
+        let mut polls = 0;
+        while retry.phase != Phase::ShapeReclaim {
+            assert_eq!(retry.poll(), HashLifeAdvancePoll::Pending);
+            polls += 1;
+            assert!(polls < 100_000);
+        }
+        let mut session = retry.into_session();
+        assert_eq!(session.sample_grid().or_invariant("retry cells"), grid);
+    }
 
     #[test]
     fn polled_advance_yields_reclaims_and_preserves_exact_state() {

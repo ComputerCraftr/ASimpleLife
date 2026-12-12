@@ -1,6 +1,8 @@
 use super::*;
 use crate::hashlife::PopulationStat;
 
+#[cfg(feature = "compact-node-index")]
+mod compact_node;
 #[cfg(feature = "resumable-gc")]
 mod mark_authority;
 
@@ -170,7 +172,7 @@ fn dead_slot_reuse_preserves_topology_and_survives_compaction() {
     engine.record_retained_root(root);
     engine.maybe_garbage_collect_with_budget("root_changed", u128::MAX);
     assert_eq!(engine.stats.gc.gc_reason, "root_changed_mark_only");
-    assert!(engine.intern.get(&old_key).is_none());
+    assert!(engine.find_node(&old_key).is_none());
     assert!(engine.result_caches.bounds.get(&old).is_none());
     let before = engine.node_count();
     assert!(engine.prepare_mandatory_node_growth());
@@ -194,7 +196,7 @@ fn dead_slot_reuse_preserves_topology_and_survives_compaction() {
             .into_iter()
             .all(|child| child.precedes(reused))
     );
-    assert!(engine.intern.get(&old_key).is_none());
+    assert!(engine.find_node(&old_key).is_none());
     engine.record_retained_root(reused);
     engine.mark_live_nodes();
     engine.compact_marked_nodes();
@@ -255,7 +257,7 @@ fn full_segment_reuses_filtered_slot_at_exact_memory_and_id_limits() {
     assert!(engine.prepare_mandatory_node_batch_growth(2));
     let id = NodeId::try_from(engine.node_count()).or_invariant("fixture id fits");
     engine.push_node(0, super::super::PopulationStat::exact(0), id, id, id, id);
-    let old = engine.join(
+    let _old = engine.join(
         engine.dead_leaf,
         engine.live_leaf,
         engine.dead_leaf,
@@ -277,7 +279,7 @@ fn full_segment_reuses_filtered_slot_at_exact_memory_and_id_limits() {
         engine.dead_leaf,
     );
     assert!(engine.take_allocation_failure().is_none());
-    assert_eq!(reused, old);
+    assert_eq!(reused.index(), 3, "reuse the least eligible dead slot");
     assert_eq!(engine.node_count(), super::super::arena::NODE_SEGMENT_LEN);
     assert_eq!(engine.allocated_bytes() as u128, retained);
 }
@@ -625,7 +627,12 @@ fn repack_does_not_start_without_mandatory_index_capacity() {
         );
     }
     engine.record_retained_root(engine.dead_leaf);
+    #[cfg(not(feature = "compact-shape-index"))]
     engine.canonical_caches.shape_intern.release_storage();
+    #[cfg(feature = "compact-shape-index")]
+    {
+        engine.canonical_caches.shape_intern = Default::default();
+    }
     let nodes_before = engine.node_count();
     let epoch_before = engine.arena_epoch;
 
@@ -802,9 +809,16 @@ fn scheduler_refuses_released_transform_scratch_at_hard_limit() {
 #[test]
 fn hard_pressure_releases_transform_backing_storage_and_reinitializes_lazily() {
     let mut engine = HashLifeEngine::default();
-    engine.transform_state.nodes.reserve(16_384);
-    engine.transform_state.materialized.reserve(16_384);
-    engine.transform_state.packed_roots.reserve(16_384);
+    engine
+        .transform_state
+        .nodes
+        .try_reserve_exact(16_384)
+        .or_invariant("reserve transform storage");
+    engine
+        .transform_state
+        .packed_roots
+        .try_reserve_exact(16_384)
+        .or_invariant("reserve transform storage");
     let bytes_before = engine.allocated_bytes();
 
     engine.release_optional_cache_storage();

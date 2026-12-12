@@ -5,9 +5,12 @@ use crate::probe_table::{ProbeKey, ProbeMode, ProbeTable};
 
 mod lifetime;
 mod mandatory;
+mod transform_growth;
 pub(crate) use lifetime::EngineAllocationLifetime;
 #[cfg(feature = "future-memory-audit")]
 pub(crate) use lifetime::EngineOwnedAttribution;
+#[cfg(all(test, feature = "resumable-gc"))]
+use transform_growth::GrowthMode;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum EngineAllocationFailure {
@@ -38,6 +41,17 @@ struct MandatoryShapeBatchReservation {
 }
 
 impl HashLifeEngine {
+    pub(super) fn canonical_shape_rows_allocated_bytes(&self) -> usize {
+        #[cfg(not(feature = "compact-shape-index"))]
+        {
+            self.canonical_caches.shapes.capacity() * size_of::<super::CanonicalShapeMeta>()
+        }
+        #[cfg(feature = "compact-shape-index")]
+        {
+            self.canonical_caches.shapes.allocated_bytes()
+        }
+    }
+
     pub(super) fn poll_advance_cancellation(&mut self) -> bool {
         if self.advance_cancellation.as_ref().is_some_and(|tokens| {
             tokens
@@ -475,16 +489,18 @@ impl HashLifeEngine {
         self.record_reservation_bound(candidate);
         let before = wide_allocated_bytes(self.allocated_bytes());
         let old = wide_allocated_bytes(self.canonical_caches.shape_intern.allocated_bytes());
-        let shape_intern_result = self.canonical_caches.shape_intern.try_reserve(additional);
+        let shape_intern_result = self.reserve_shape_index(additional);
         let new = wide_allocated_bytes(self.canonical_caches.shape_intern.allocated_bytes());
         self.record_retained_replacement(before, old, new);
         if shape_intern_result.is_err() {
+            if self.poll_advance_cancellation() {
+                return false;
+            }
             return self.reject_allocation(candidate);
         }
 
         let before = wide_allocated_bytes(self.allocated_bytes());
-        let old = (self.canonical_caches.shapes.capacity() as u128)
-            * size_of::<super::CanonicalShapeMeta>() as u128;
+        let old = self.canonical_shape_rows_allocated_bytes() as u128;
         let metadata_result = if shape.metadata_extra == 0 {
             Ok(())
         } else {
@@ -492,19 +508,27 @@ impl HashLifeEngine {
                 .shapes
                 .try_reserve_exact(shape.metadata_extra)
         };
-        let new = (self.canonical_caches.shapes.capacity() as u128)
-            * size_of::<super::CanonicalShapeMeta>() as u128;
+        let new = self.canonical_shape_rows_allocated_bytes() as u128;
+        #[cfg(not(feature = "compact-shape-index"))]
         self.record_retained_replacement(before, old, new);
+        #[cfg(feature = "compact-shape-index")]
+        {
+            let _ = (before, old, new);
+            self.sample_allocation_lifetime();
+        }
         if metadata_result.is_err() {
             return self.reject_allocation(candidate);
         }
 
         let before = wide_allocated_bytes(self.allocated_bytes());
         let old = wide_allocated_bytes(self.intern.allocated_bytes());
-        let intern_result = self.intern.try_reserve(additional);
+        let intern_result = self.reserve_node_index(additional);
         let new = wide_allocated_bytes(self.intern.allocated_bytes());
         self.record_retained_replacement(before, old, new);
         if intern_result.is_err() {
+            if self.poll_advance_cancellation() {
+                return false;
+            }
             return self.reject_allocation(candidate);
         }
 
@@ -545,15 +569,17 @@ impl HashLifeEngine {
         self.record_reservation_bound(reservation.bytes);
         let before = wide_allocated_bytes(self.allocated_bytes());
         let old = wide_allocated_bytes(self.canonical_caches.shape_intern.allocated_bytes());
-        let table_result = self.canonical_caches.shape_intern.try_reserve(additional);
+        let table_result = self.reserve_shape_index(additional);
         let new = wide_allocated_bytes(self.canonical_caches.shape_intern.allocated_bytes());
         self.record_retained_replacement(before, old, new);
         if table_result.is_err() {
+            if self.poll_advance_cancellation() {
+                return false;
+            }
             return self.reject_allocation(reservation.bytes);
         }
         let before = wide_allocated_bytes(self.allocated_bytes());
-        let old = (self.canonical_caches.shapes.capacity() as u128)
-            * size_of::<super::CanonicalShapeMeta>() as u128;
+        let old = self.canonical_shape_rows_allocated_bytes() as u128;
         let metadata_result = if reservation.metadata_extra == 0 {
             Ok(())
         } else {
@@ -561,9 +587,14 @@ impl HashLifeEngine {
                 .shapes
                 .try_reserve_exact(reservation.metadata_extra)
         };
-        let new = (self.canonical_caches.shapes.capacity() as u128)
-            * size_of::<super::CanonicalShapeMeta>() as u128;
+        let new = self.canonical_shape_rows_allocated_bytes() as u128;
+        #[cfg(not(feature = "compact-shape-index"))]
         self.record_retained_replacement(before, old, new);
+        #[cfg(feature = "compact-shape-index")]
+        {
+            let _ = (before, old, new);
+            self.sample_allocation_lifetime();
+        }
         if metadata_result.is_err() {
             return self.reject_allocation(reservation.bytes);
         }
@@ -577,11 +608,15 @@ impl HashLifeEngine {
         if self.allocation_failure.is_some() {
             return None;
         }
+        #[cfg(feature = "resumable-gc")]
+        let appended = additional.saturating_sub(self.canonical_caches.free_shape_count);
+        #[cfg(not(feature = "resumable-gc"))]
+        let appended = additional;
         if self
             .canonical_caches
             .shapes
             .len()
-            .checked_add(additional)
+            .checked_add(appended)
             .is_none_or(|required| required > self.id_capacity.canonical_count)
         {
             self.reject_canonical_reference_exhaustion();
@@ -598,12 +633,25 @@ impl HashLifeEngine {
                 return None;
             }
         };
+        #[cfg(not(feature = "compact-shape-index"))]
         let (metadata_extra, metadata_bytes) = match vector_growth::<super::CanonicalShapeMeta>(
             self.canonical_caches.shapes.len(),
             self.canonical_caches.shapes.capacity(),
-            additional,
+            appended,
         ) {
             Some(growth) => growth,
+            None => {
+                self.reject_allocation(u128::MAX);
+                return None;
+            }
+        };
+        #[cfg(feature = "compact-shape-index")]
+        let (metadata_extra, metadata_bytes) = match self
+            .canonical_caches
+            .shapes
+            .growth_reservation_bytes(appended)
+        {
+            Some(bytes) => (appended, bytes),
             None => {
                 self.reject_allocation(u128::MAX);
                 return None;
@@ -619,113 +667,22 @@ impl HashLifeEngine {
         })
     }
 
-    pub(super) fn prepare_mandatory_transform_growth(&mut self, additional: usize) -> bool {
-        if self.allocation_failure.is_some() {
-            return false;
-        }
-        if self
-            .transform_state
-            .nodes
-            .len()
-            .checked_add(additional)
-            .is_none_or(|len| len >= PackedTransformId::MAX_COUNT)
-        {
-            return self.reject_allocation(u128::MAX);
-        }
-        let nodes = match vector_growth::<super::PackedTransformNode>(
-            self.transform_state.nodes.len(),
-            self.transform_state.nodes.capacity(),
-            additional,
-        ) {
-            Some(growth) => growth,
-            None => return self.reject_allocation(u128::MAX),
-        };
-        let materialized = match vector_growth::<Option<NodeId>>(
-            self.transform_state.materialized.len(),
-            self.transform_state.materialized.capacity(),
-            additional,
-        ) {
-            Some(growth) => growth,
-            None => return self.reject_allocation(u128::MAX),
-        };
-        let packed_roots = match vector_growth::<Option<super::PackedNodeKey>>(
-            self.transform_state.packed_roots.len(),
-            self.transform_state.packed_roots.capacity(),
-            additional,
-        ) {
-            Some(growth) => growth,
-            None => return self.reject_allocation(u128::MAX),
-        };
-        let intern = match self.transform_state.intern.reservation_bytes(additional) {
-            Ok(bytes) => bytes,
-            Err(_) => return self.reject_allocation(u128::MAX),
-        };
-        let candidate = match nodes
-            .1
-            .checked_add(materialized.1)
-            .and_then(|bytes| bytes.checked_add(packed_roots.1))
-            .and_then(|bytes| bytes.checked_add(intern))
-        {
-            Some(bytes) => bytes,
-            None => return self.reject_allocation(u128::MAX),
-        };
-        let retained = wide_allocated_bytes(self.allocated_bytes());
-        if retained
-            .checked_add(self.allocation_transient_reserved)
-            .and_then(|used| used.checked_add(candidate))
-            .is_none_or(|projected| projected > self.allocation_hard_limit)
-        {
-            return self.reject_allocation(candidate);
-        }
-        self.record_reservation_bound(candidate);
-        let before = wide_allocated_bytes(self.allocated_bytes());
-        let old = (self.transform_state.nodes.capacity() as u128)
-            * size_of::<super::PackedTransformNode>() as u128;
-        let nodes_result = self.transform_state.nodes.try_reserve_exact(nodes.0);
-        let new = (self.transform_state.nodes.capacity() as u128)
-            * size_of::<super::PackedTransformNode>() as u128;
-        self.record_retained_replacement(before, old, new);
-        if nodes_result.is_err() {
-            return self.reject_allocation(candidate);
-        }
-        let before = wide_allocated_bytes(self.allocated_bytes());
-        let old = (self.transform_state.materialized.capacity() as u128)
-            * size_of::<Option<NodeId>>() as u128;
-        let materialized_result = self
-            .transform_state
-            .materialized
-            .try_reserve_exact(materialized.0);
-        let new = (self.transform_state.materialized.capacity() as u128)
-            * size_of::<Option<NodeId>>() as u128;
-        self.record_retained_replacement(before, old, new);
-        if materialized_result.is_err() {
-            return self.reject_allocation(candidate);
-        }
-        let before = wide_allocated_bytes(self.allocated_bytes());
-        let old = (self.transform_state.packed_roots.capacity() as u128)
-            * size_of::<Option<super::PackedNodeKey>>() as u128;
-        let roots_result = self
-            .transform_state
-            .packed_roots
-            .try_reserve_exact(packed_roots.0);
-        let new = (self.transform_state.packed_roots.capacity() as u128)
-            * size_of::<Option<super::PackedNodeKey>>() as u128;
-        self.record_retained_replacement(before, old, new);
-        if roots_result.is_err() {
-            return self.reject_allocation(candidate);
-        }
-        let before = wide_allocated_bytes(self.allocated_bytes());
-        let old = wide_allocated_bytes(self.transform_state.intern.allocated_bytes());
-        let intern_result = self.transform_state.intern.try_reserve(additional);
-        let new = wide_allocated_bytes(self.transform_state.intern.allocated_bytes());
-        self.record_retained_replacement(before, old, new);
-        if intern_result.is_err() {
-            return self.reject_allocation(candidate);
-        }
-        true
-    }
-
+    #[cfg_attr(
+        all(feature = "future-memory-audit", feature = "resumable-gc"),
+        track_caller
+    )]
     pub(super) fn reject_allocation(&mut self, requested_bytes: u128) -> bool {
+        #[cfg(all(feature = "future-memory-audit", feature = "resumable-gc"))]
+        {
+            let site = std::panic::Location::caller();
+            self.allocation_lifetime.last_denial = Some((
+                site.file(),
+                site.line(),
+                requested_bytes,
+                wide_allocated_bytes(self.allocated_bytes()),
+                self.allocation_transient_reserved,
+            ));
+        }
         self.allocation_failure = Some(EngineAllocationFailure::Allocation { requested_bytes });
         false
     }
@@ -749,6 +706,11 @@ fn validated_vec_capacity_bytes<T>(elements: usize) -> Option<u128> {
     (bytes <= isize::MAX as u128).then_some(bytes)
 }
 
+#[cfg(any(
+    test,
+    not(feature = "compact-shape-index"),
+    not(feature = "segmented-transform-storage")
+))]
 fn vector_growth<T>(len: usize, capacity: usize, additional: usize) -> Option<(usize, u128)> {
     let required = len.checked_add(additional)?;
     if required <= capacity {
@@ -967,6 +929,25 @@ pub(crate) struct HashLifeMemoryAccounting {
     pub(crate) sampled_retained_peak_bytes: u128,
     pub(crate) reservation_bound_peak_bytes: u128,
     pub(crate) lifetime_coverage_complete: bool,
+}
+
+#[cfg(test)]
+impl HashLifeEngine {
+    /// Force a real mandatory replacement on the next novel join, even
+    /// when the segmented metadata page still has thousands of free rows.
+    pub(in crate::hashlife) fn fill_physical_index_for_denial(&mut self) {
+        let mut child = self.live_leaf;
+        let capacity = self.intern.capacity();
+        for _ in 0..capacity {
+            if self.intern.len() == capacity {
+                break;
+            }
+            child = self.join(child, child, child, child);
+            assert!(!self.allocation_failed());
+        }
+        assert_eq!(self.intern.len(), capacity);
+        assert!(self.intern.reservation_bytes(1).is_ok_and(|n| n > 0));
+    }
 }
 
 #[cfg(test)]

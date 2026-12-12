@@ -6,9 +6,9 @@ use super::*;
 #[cfg(feature = "resumable-gc")]
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct ProbeRetainCursor {
-    next_group: usize,
-    active_group: usize,
-    remaining: u16,
+    pub(super) next_group: usize,
+    pub(super) active_group: usize,
+    pub(super) remaining: u16,
 }
 
 #[cfg(all(test, feature = "resumable-gc"))]
@@ -441,7 +441,10 @@ impl<K: Copy + Eq, V: Copy> ProbeTable<K, V> {
     /// Predicate work is external to the table and must be accounted separately.
     /// Resume a retaining scan without rebuilding the table. The caller must
     /// keep the table and the predicate's underlying graph stable across polls.
-    #[cfg(feature = "resumable-gc")]
+    #[cfg(all(
+        feature = "resumable-gc",
+        any(test, not(feature = "compact-node-index"))
+    ))]
     pub(crate) fn retain_for_gc_bounded(
         &mut self,
         cursor: &mut ProbeRetainCursor,

@@ -3,6 +3,13 @@ use crate::hashlife::{HashLifeAdvancePoll, HashLifeOwnedAdvance};
 use std::ops::{Deref, DerefMut};
 use std::sync::{Arc, atomic::AtomicBool};
 
+#[cfg_attr(
+    feature = "reserved-gc-step",
+    expect(
+        clippy::large_enum_variant,
+        reason = "Keep bounded continuation inline so starting a pressure step never allocates a box."
+    )
+)]
 pub(super) enum HashLifeSlot {
     Ready(HashLifeSession),
     Pending {

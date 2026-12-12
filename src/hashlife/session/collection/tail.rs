@@ -26,8 +26,9 @@ pub enum HashLifeTailPoll {
 
 #[derive(Clone, Copy)]
 struct TailCursor {
-    cutoff: usize,
+    cutoff: Option<usize>,
     cursor: ProbeRetainCursor,
+    slot_cursor: usize,
     phase: u8,
     released_bytes: usize,
 }
@@ -42,8 +43,9 @@ pub(super) fn begin(session: &mut HashLifeSession) -> Option<HashLifeTailReclama
     Some(HashLifeTailReclamation {
         session,
         state: TailCursor {
-            cutoff,
+            cutoff: Some(cutoff),
             cursor: ProbeRetainCursor::default(),
+            slot_cursor: 0,
             phase: 0,
             released_bytes: 0,
         },
@@ -55,7 +57,31 @@ pub(super) fn begin_owned(mut session: HashLifeSession) -> HashLifeOwnedTailRecl
     HashLifeOwnedTailReclamation { session, state }
 }
 
+/// Start a nonmoving scattered-slot publication after a complete, current mark.
+/// The owned session prevents reads and mutation until every weak index is safe.
+pub(super) fn begin_scattered_owned(session: HashLifeSession) -> HashLifeOwnedTailReclamation {
+    let admitted = session.engine.retained_roots.first().copied() == session.current_root
+        && session.engine.arena_epoch.checked_add(1).is_some()
+        && session.engine.completed_scattered_dead_slots().is_some();
+    let state = admitted.then(|| TailCursor {
+        cutoff: None,
+        cursor: ProbeRetainCursor::default(),
+        slot_cursor: 0,
+        phase: 0,
+        released_bytes: 0,
+    });
+    HashLifeOwnedTailReclamation { session, state }
+}
+
 impl HashLifeOwnedTailReclamation {
+    #[cfg(any(
+        all(test, feature = "reserved-gc-step"),
+        feature = "future-memory-audit"
+    ))]
+    pub(super) fn committed_generation(&self) -> u64 {
+        self.session.current_generation
+    }
+
     /// Advance at most one reclamation slice without borrowing the session
     /// across calls. The continuation retains exclusive ownership.
     pub fn poll(&mut self) -> HashLifeTailPoll {
@@ -114,6 +140,7 @@ impl TailCursor {
                 let columns = &engine.node_columns;
                 let mut budget = GC_SLICE_UNITS;
                 let mut receipt = ProbeWorkReceipt::default();
+                #[cfg(not(feature = "compact-node-index"))]
                 let done = engine.intern.retain_for_gc_bounded(
                     &mut self.cursor,
                     &mut budget,
@@ -121,6 +148,24 @@ impl TailCursor {
                     |key, node| {
                         columns.is_marked(node.index())
                             && packed_node_is_live_for_cache(key, columns)
+                    },
+                );
+                #[cfg(feature = "compact-node-index")]
+                let done = engine.intern.retain_for_gc_bounded(
+                    &mut self.cursor,
+                    &mut budget,
+                    &mut receipt,
+                    |raw| {
+                        let node = NodeId::try_from(raw as usize).or_invariant("node handle");
+                        if node.index() >= columns.len() || !columns.is_marked(node.index()) {
+                            return false;
+                        }
+                        let key = if columns.level(node) == 0 {
+                            HashLifeEngine::packed_leaf_key(columns.population(node) == 1)
+                        } else {
+                            columns.packed_key(node)
+                        };
+                        packed_node_is_live_for_cache(key, columns)
                     },
                 );
                 engine
@@ -134,7 +179,9 @@ impl TailCursor {
             }
             2 => {
                 let engine = &mut session.engine;
-                engine.node_columns.set_len_after_compaction(self.cutoff);
+                if let Some(cutoff) = self.cutoff {
+                    engine.node_columns.set_len_after_compaction(cutoff);
+                }
                 engine.arena_epoch += 1;
                 engine.last_collection.pending_mark = None;
                 session.previous_root = session.current_root;
@@ -143,7 +190,7 @@ impl TailCursor {
                 session
                     .engine
                     .record_gc_engine_slice(GC_SLICE_UNITS, GC_SLICE_UNITS - 1);
-                self.phase = 3;
+                self.phase = if self.cutoff.is_some() { 3 } else { 5 };
             }
             3 => {
                 let engine = &mut session.engine;
@@ -155,6 +202,20 @@ impl TailCursor {
                     .saturating_add(before.saturating_sub(engine.node_columns.allocated_bytes()));
                 engine.record_gc_engine_slice(1, budget);
                 if done {
+                    self.phase = 4;
+                }
+            }
+            5 => {
+                let engine = &mut session.engine;
+                let mut budget = GC_SLICE_UNITS;
+                let done = engine
+                    .node_columns
+                    .publish_free_slots_slice(&mut self.slot_cursor, &mut budget);
+                engine.record_gc_engine_slice(GC_SLICE_UNITS, budget);
+                if done {
+                    engine.last_collection.nodes = engine.node_count();
+                    engine.last_collection.needs_repack = false;
+                    engine.stats.gc.gc_reason = "scattered_slots";
                     self.phase = 4;
                 }
             }
@@ -176,6 +237,82 @@ mod tests {
     use super::*;
     use crate::RequiredExt;
     use crate::generators::random_soup;
+
+    #[test]
+    fn scattered_publication_is_bounded_and_keeps_the_committed_root() {
+        let mut session = HashLifeSession::new();
+        let mut grid = random_soup(128, 128, 37, 0x28a3_7681_4376_b519);
+        session.try_load_grid(&grid).or_invariant("original loads");
+        grid.set(63, 63, !grid.get(63, 63));
+        session
+            .try_load_grid(&grid)
+            .or_invariant("edited grid loads");
+        let old_root = session.current_root.or_invariant("root exists");
+        let old_key = session.engine.node_columns.packed_key(old_root);
+        let old_epoch = session.engine.arena_epoch;
+        let dead_tail = loop {
+            if let Some(dead) = session.poll_gc_dead_tail_segments() {
+                break dead;
+            }
+        };
+        assert_eq!(dead_tail, 0);
+        assert!(session.engine.completed_scattered_dead_slots().is_some());
+        let mut reclaim = begin_scattered_owned(session);
+        let mut polls = 0;
+        loop {
+            match reclaim.poll() {
+                HashLifeTailPoll::Pending => {
+                    polls += 1;
+                    assert!(polls < 10000);
+                }
+                HashLifeTailPoll::Complete => break,
+                HashLifeTailPoll::Unavailable => {
+                    crate::invariant_failure!("mark must admit reclaim")
+                }
+            }
+        }
+        assert!(polls > 1);
+        assert_eq!(reclaim.released_bytes(), 0);
+        let mut session = reclaim.into_session();
+        assert_eq!(session.engine.arena_epoch, old_epoch + 1);
+        assert_eq!(session.current_root, Some(old_root));
+        assert_eq!(session.engine.node_columns.packed_key(old_root), old_key);
+        assert!(session.engine.node_columns.has_free_slots());
+        assert_eq!(session.sample_grid().or_invariant("exact root"), grid);
+        assert!(session.engine.stats.gc.gc_engine_slice_max_units <= GC_SLICE_UNITS);
+    }
+
+    #[test]
+    fn cancelling_during_scattered_publication_keeps_a_valid_session() {
+        let mut session = HashLifeSession::new();
+        let original = random_soup(128, 128, 37, 0x28a3_7681_4376_b519);
+        let grid = random_soup(128, 128, 37, 0x7b15_217c_3451_29ad);
+        session
+            .try_load_grid(&original)
+            .or_invariant("original loads");
+        session
+            .try_load_grid(&grid)
+            .or_invariant("edited grid loads");
+        while session.poll_gc_mark().is_none() {}
+        let mut reclaim = begin_scattered_owned(session);
+        while reclaim.state.or_invariant("scattered guard").phase != 5 {
+            assert_eq!(reclaim.poll(), HashLifeTailPoll::Pending);
+        }
+        while !reclaim.session.engine.node_columns.has_free_slots() {
+            assert_eq!(reclaim.poll(), HashLifeTailPoll::Pending);
+        }
+        assert_eq!(reclaim.state.or_invariant("scattered guard").phase, 5);
+        let mut session = reclaim.into_session();
+        assert_eq!(session.sample_grid().or_invariant("cancelled root"), grid);
+        assert!(session.engine.node_columns.has_free_slots());
+        session
+            .advance_root(1)
+            .or_invariant("advance after cancellation");
+        assert_eq!(
+            session.sample_grid().or_invariant("advanced root"),
+            crate::life::step_grid(&grid)
+        );
+    }
 
     #[test]
     fn public_session_reclaims_a_dead_tail_without_moving_root() {
@@ -219,7 +356,7 @@ mod tests {
         assert!(session.allocated_bytes() < before);
         assert_eq!(session.execution_stats().arena_epoch, epoch + 1);
         assert_eq!(session.current_root, Some(root));
-        assert_eq!(session.engine.intern.get(&key), Some(root));
+        assert_eq!(session.engine.find_node(&key), Some(root));
         assert_eq!(
             session.engine.node_columns.quadrant_column_address(root),
             address

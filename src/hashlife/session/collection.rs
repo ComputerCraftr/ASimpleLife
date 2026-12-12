@@ -1,9 +1,21 @@
+#[cfg(feature = "reserved-gc-step")]
+pub(super) mod reserved_step;
 use super::*;
 
+#[cfg(feature = "resumable-gc")]
+mod shape_reclaim;
+#[cfg(feature = "resumable-gc")]
+pub(super) use shape_reclaim::ShapeReclaimCursor;
+#[cfg(all(test, feature = "resumable-gc"))]
+mod shape_tests;
 #[cfg(feature = "resumable-gc")]
 mod tail;
 #[cfg(feature = "resumable-gc")]
 mod tail_advance;
+#[cfg(feature = "resumable-gc")]
+pub use crate::hashlife::gc::shape_mark::HashLifeShapeMarkPoll;
+#[cfg(feature = "resumable-gc")]
+pub use shape_reclaim::{HashLifeShapeReclaimPoll, HashLifeShapeReclamation};
 #[cfg(feature = "resumable-gc")]
 pub use tail::{HashLifeOwnedTailReclamation, HashLifeTailPoll, HashLifeTailReclamation};
 #[cfg(feature = "resumable-gc")]
@@ -59,6 +71,36 @@ impl HashLifeSession {
         }
     }
 
+    /// Current canonical storage. Sampled peaks may miss short-lived allocations.
+    #[cfg(feature = "resumable-gc")]
+    pub fn reclamation_stats(&self) -> super::super::HashLifeReclamationStats {
+        super::super::HashLifeReclamationStats {
+            #[cfg(feature = "future-memory-audit")]
+            last_denial: self.engine.allocation_lifetime.last_denial,
+            reclaimed_shape_row_reuses: self.engine.canonical_caches.shape_reuse_revision,
+            canonical_shape_rows: self.engine.canonical_caches.shapes.len(),
+            canonical_shape_index_entries: self.engine.canonical_caches.shape_intern.len(),
+            canonical_shape_index_capacity: self.engine.canonical_caches.shape_intern.capacity(),
+            canonical_shape_index_bytes: self
+                .engine
+                .canonical_caches
+                .shape_intern
+                .allocated_bytes(),
+            #[cfg(feature = "future-memory-audit")]
+            engine_sampled_owned_peak_bytes: self
+                .engine
+                .allocation_lifetime
+                .sampled_owned_peak_bytes,
+            #[cfg(feature = "future-memory-audit")]
+            engine_scoped_total_peak_bytes: self.engine.allocation_lifetime.scoped_total_peak_bytes,
+            #[cfg(feature = "future-memory-audit")]
+            engine_lifetime_coverage_complete: self
+                .engine
+                .allocation_lifetime
+                .lifetime_coverage_complete,
+        }
+    }
+
     /// Advance a best-effort optional-cache eviction pass by one bounded slice.
     /// Cache activity between calls may repopulate entries.
     #[cfg(feature = "resumable-gc")]
@@ -79,6 +121,41 @@ impl HashLifeSession {
     #[cfg(feature = "resumable-gc")]
     pub fn poll_gc_mark(&mut self) -> Option<usize> {
         self.engine.poll_incremental_mark()
+    }
+
+    /// Reserve reusable canonical-mark workspace before entering a polling window.
+    /// The reservation is charged to the current hard limit and does not mark rows.
+    #[cfg(feature = "resumable-gc")]
+    pub fn reserve_gc_shape_workspace(&mut self, max_shape_rows: usize) -> bool {
+        if self.pending_shape_reclaim.is_some() {
+            return false;
+        }
+        let reserved = self
+            .engine
+            .reserve_shape_mark_workspace(max_shape_rows, self.limits.hard_memory_bytes);
+        self.memory_budget.sync_retained(self.allocated_bytes());
+        reserved
+    }
+
+    /// Poll one bounded canonical-shape reachability slice against the current
+    /// committed root. The result is observational and publishes no free IDs.
+    #[cfg(feature = "resumable-gc")]
+    pub fn poll_gc_shape_mark(&mut self) -> HashLifeShapeMarkPoll {
+        if self.engine.retained_roots.first().copied() != self.current_root {
+            return HashLifeShapeMarkPoll::Unavailable;
+        }
+        let result = self
+            .engine
+            .poll_incremental_shape_mark(self.limits.hard_memory_bytes);
+        self.memory_budget.sync_retained(self.allocated_bytes());
+        result
+    }
+
+    /// Exclusively filter dead canonical rows after a completed current mark.
+    /// Published free rows are not yet consumed by normal allocation.
+    #[cfg(feature = "resumable-gc")]
+    pub fn begin_gc_shape_reclamation(&mut self) -> Option<HashLifeShapeReclamation<'_>> {
+        shape_reclaim::begin(self)
     }
 
     /// Advance one mark slice and report trailing arena segments containing no
@@ -358,7 +435,7 @@ mod tests {
         session.engine.last_collection.nodes = session.engine.node_count();
         let limits = session.limits();
         session.set_limits(HashLifeLimits {
-            hard_memory_bytes: session.allocated_bytes() + 1_024,
+            hard_memory_bytes: session.allocated_bytes() + 256,
             ..limits
         });
         let before_transforms = session.engine.stats.transform.packed_inverse_transform_hits;
@@ -473,7 +550,15 @@ mod tests {
             .engine
             .maybe_garbage_collect_with_budget("root_changed", u128::MAX);
         assert_eq!(session.engine.stats.gc.gc_reason, "root_changed_mark_only");
-        let replacement = session.engine.join(root, empty, empty, empty);
+        // The free bitmap may choose a lower eligible hole first. Require
+        // reuse of the actual checkpoint slot, independent of search order.
+        let replacement = (1_u8..16)
+            .map(|mask| {
+                let child = |bit: u8| if mask & (1 << bit) == 0 { empty } else { root };
+                session.engine.join(child(0), child(1), child(2), child(3))
+            })
+            .find(|id| id.index() == old_slot)
+            .or_invariant("fixture must claim the recycled checkpoint slot");
         assert_eq!(
             replacement.index(),
             old_slot,
@@ -729,11 +814,16 @@ mod tests {
 
         // A temporary lack of mandatory index capacity prevents the first
         // collection from repacking even though the arena has dead segments.
+        #[cfg(not(feature = "compact-shape-index"))]
         session
             .engine
             .canonical_caches
             .shape_intern
             .release_storage();
+        #[cfg(feature = "compact-shape-index")]
+        {
+            session.engine.canonical_caches.shape_intern = Default::default();
+        }
         session
             .engine
             .maybe_garbage_collect_with_budget("root_changed", u128::MAX);
@@ -743,9 +833,7 @@ mod tests {
         let live_nodes = session.engine.stats.gc.nodes_after_mark;
         session
             .engine
-            .canonical_caches
-            .shape_intern
-            .try_reserve(live_nodes)
+            .reserve_shape_index(live_nodes)
             .or_invariant("mandatory shape index capacity restored");
 
         let retained_before = session.allocated_bytes();

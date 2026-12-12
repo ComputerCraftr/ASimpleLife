@@ -1,0 +1,178 @@
+use super::CanonicalShapeMeta;
+use crate::RequiredExt;
+use std::collections::TryReserveError;
+use std::ops::{Index, IndexMut};
+
+const ROWS_PER_SEGMENT: usize = 4096;
+
+/// Epoch-local metadata slots. Segments remain owned on clear so GC can rebuild
+/// without allocating; the logical length hides rows from the prior epoch.
+#[derive(Debug)]
+pub(super) struct SegmentedRows<T: Copy> {
+    segments: Vec<Vec<T>>,
+    len: usize,
+    segment_bytes: usize,
+}
+
+pub(super) type ShapeRows = SegmentedRows<CanonicalShapeMeta>;
+
+impl<T: Copy> Default for SegmentedRows<T> {
+    fn default() -> Self {
+        Self {
+            segments: Vec::new(),
+            len: 0,
+            segment_bytes: 0,
+        }
+    }
+}
+
+impl<T: Copy> SegmentedRows<T> {
+    pub(super) fn new() -> Self {
+        Self::default()
+    }
+    pub(super) fn len(&self) -> usize {
+        self.len
+    }
+    #[cfg(feature = "segmented-transform-storage")]
+    pub(super) fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+    pub(super) fn capacity(&self) -> usize {
+        self.segments.len() * ROWS_PER_SEGMENT
+    }
+    pub(super) fn allocated_bytes(&self) -> usize {
+        self.segments.capacity() * std::mem::size_of::<Vec<T>>() + self.segment_bytes
+    }
+    pub(super) fn growth_reservation_bytes(&self, additional: usize) -> Option<u128> {
+        let required = self.len.checked_add(additional)?;
+        let missing = required
+            .saturating_sub(self.capacity())
+            .div_ceil(ROWS_PER_SEGMENT);
+        let required_segments = self.segments.len().checked_add(missing)?;
+        let directory = if required_segments > self.segments.capacity() {
+            (required_segments as u128).checked_mul(std::mem::size_of::<Vec<T>>() as u128)?
+        } else {
+            0
+        };
+        directory.checked_add(
+            (missing as u128).checked_mul((ROWS_PER_SEGMENT * std::mem::size_of::<T>()) as u128)?,
+        )
+    }
+    pub(super) fn try_reserve_exact(&mut self, additional: usize) -> Result<(), TryReserveError> {
+        let required = self.len.saturating_add(additional);
+        let missing = required
+            .saturating_sub(self.capacity())
+            .div_ceil(ROWS_PER_SEGMENT);
+        self.segments.try_reserve_exact(missing)?;
+        for _ in 0..missing {
+            let mut segment = Vec::new();
+            segment.try_reserve_exact(ROWS_PER_SEGMENT)?;
+            self.segment_bytes += segment.capacity() * std::mem::size_of::<T>();
+            self.segments.push(segment);
+        }
+        Ok(())
+    }
+    pub(super) fn get(&self, index: usize) -> Option<&T> {
+        if index >= self.len {
+            return None;
+        }
+        self.segments
+            .get(index / ROWS_PER_SEGMENT)?
+            .get(index % ROWS_PER_SEGMENT)
+    }
+    #[cfg(test)]
+    pub(super) fn iter(&self) -> impl Iterator<Item = &T> {
+        self.segments
+            .iter()
+            .flat_map(|segment| segment.iter())
+            .take(self.len)
+    }
+    pub(super) fn push(&mut self, row: T) {
+        let index = self.len;
+        let segment = &mut self.segments[index / ROWS_PER_SEGMENT];
+        let offset = index % ROWS_PER_SEGMENT;
+        if offset == segment.len() {
+            segment.push(row);
+        } else {
+            segment[offset] = row;
+        }
+        self.len += 1;
+    }
+    pub(super) fn pop(&mut self) -> Option<T> {
+        let index = self.len.checked_sub(1)?;
+        let value = *self.get(index)?;
+        self.len = index;
+        Some(value)
+    }
+    pub(super) fn clear(&mut self) {
+        self.len = 0;
+    }
+}
+impl<T: Copy> Index<usize> for SegmentedRows<T> {
+    type Output = T;
+    fn index(&self, index: usize) -> &Self::Output {
+        self.get(index).or_invariant("shape row out of bounds")
+    }
+}
+impl<T: Copy> IndexMut<usize> for SegmentedRows<T> {
+    fn index_mut(&mut self, index: usize) -> &mut Self::Output {
+        assert!(index < self.len, "shape row out of bounds");
+        &mut self.segments[index / ROWS_PER_SEGMENT][index % ROWS_PER_SEGMENT]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hashlife::{CanonicalStructKey, SemanticPrefix};
+
+    fn row(alive: bool) -> CanonicalShapeMeta {
+        CanonicalShapeMeta {
+            key: CanonicalStructKey::leaf(alive),
+            prefix: SemanticPrefix::leaf(alive),
+            stabilizer: 255,
+            h2_empty: false,
+        }
+    }
+
+    #[test]
+    fn page_boundary_clear_and_rollback_preserve_rows_and_capacity() {
+        let mut rows = ShapeRows::new();
+        rows.try_reserve_exact(ROWS_PER_SEGMENT + 1)
+            .or_invariant("shape rows test reservation");
+        let allocated = rows.allocated_bytes();
+        for _ in 0..ROWS_PER_SEGMENT {
+            rows.push(row(false));
+        }
+        rows.push(row(true));
+        assert_eq!(rows[ROWS_PER_SEGMENT], row(true));
+        assert_eq!(rows.pop(), Some(row(true)));
+        rows.push(row(false));
+        assert_eq!(rows[ROWS_PER_SEGMENT], row(false));
+        rows.clear();
+        assert_eq!(rows.get(0), None);
+        assert_eq!(rows.allocated_bytes(), allocated);
+        rows.push(row(true));
+        assert_eq!(rows[0], row(true));
+        assert_eq!(rows.iter().count(), 1);
+    }
+
+    #[test]
+    fn page_growth_reservation_covers_new_storage_and_retains_existing_rows() {
+        let mut rows = ShapeRows::new();
+        rows.try_reserve_exact(ROWS_PER_SEGMENT)
+            .or_invariant("shape rows test reservation");
+        for _ in 0..ROWS_PER_SEGMENT {
+            rows.push(row(true));
+        }
+        let before = rows.allocated_bytes();
+        let reserved = rows
+            .growth_reservation_bytes(1)
+            .or_invariant("shape rows test reservation");
+        rows.try_reserve_exact(1)
+            .or_invariant("shape rows test reservation");
+        assert!(rows.allocated_bytes() as u128 <= before as u128 + reserved);
+        assert_eq!(rows[ROWS_PER_SEGMENT - 1], row(true));
+        assert_eq!(rows.capacity(), 2 * ROWS_PER_SEGMENT);
+    }
+}

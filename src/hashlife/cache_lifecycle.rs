@@ -1,8 +1,7 @@
+#[cfg(not(feature = "segmented-transform-storage"))]
+use super::PackedTransformNode;
 use super::gc::GC_SLICE_UNITS;
-use super::{
-    CanonicalCaches, CanonicalShapeMeta, NodeId, PackedNodeKey, PackedTransformNode, ResultCaches,
-    TransformState,
-};
+use super::{CanonicalCaches, ResultCaches, TransformState};
 use crate::probe_table::{ProbeTable, SliceReport};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -120,6 +119,12 @@ impl CanonicalCaches {
     pub(super) fn allocated_bytes(&self) -> usize {
         let Self {
             shape_epoch: _,
+            #[cfg(feature = "resumable-gc")]
+                free_shape_head: _,
+            #[cfg(feature = "resumable-gc")]
+                free_shape_count: _,
+            #[cfg(feature = "resumable-gc")]
+                shape_reuse_revision: _,
             shape_intern,
             shapes,
             node,
@@ -135,8 +140,12 @@ impl CanonicalCaches {
             symmetry_refs,
         } = self;
 
+        #[cfg(not(feature = "compact-shape-index"))]
+        let shape_bytes = shapes.capacity() * std::mem::size_of::<super::CanonicalShapeMeta>();
+        #[cfg(feature = "compact-shape-index")]
+        let shape_bytes = shapes.allocated_bytes();
         shape_intern.allocated_bytes()
-            + shapes.capacity() * std::mem::size_of::<CanonicalShapeMeta>()
+            + shape_bytes
             + node.allocated_bytes()
             + packed.allocated_bytes()
             + hot_packed.allocated_bytes()
@@ -155,6 +164,12 @@ impl CanonicalCaches {
         // Mandatory shape registry state and budgets survive optional cache lifecycle changes.
         let Self {
             shape_epoch: _,
+            #[cfg(feature = "resumable-gc")]
+                free_shape_head: _,
+            #[cfg(feature = "resumable-gc")]
+                free_shape_count: _,
+            #[cfg(feature = "resumable-gc")]
+                shape_reuse_revision: _,
             shape_intern: _,
             shapes: _,
             node,
@@ -193,16 +208,22 @@ impl TransformState {
             canonical_cache,
             intern,
             nodes,
+            #[cfg(not(feature = "resumable-gc"))]
             materialized,
             packed_roots,
         } = self;
+        #[cfg(not(feature = "resumable-gc"))]
+        let ids = materialized.capacity() * std::mem::size_of::<Option<super::NodeId>>();
+        #[cfg(feature = "resumable-gc")]
+        let ids = 0;
         // Test-only transform cache storage is intentionally outside the engine memory model.
 
-        canonical_cache.allocated_bytes()
-            + intern.allocated_bytes()
-            + nodes.capacity() * std::mem::size_of::<PackedTransformNode>()
-            + materialized.capacity() * std::mem::size_of::<Option<NodeId>>()
-            + packed_roots.capacity() * std::mem::size_of::<Option<PackedNodeKey>>()
+        #[cfg(not(feature = "segmented-transform-storage"))]
+        let columns = nodes.capacity() * std::mem::size_of::<PackedTransformNode>()
+            + packed_roots.capacity() * std::mem::size_of::<super::TransformRootSlot>();
+        #[cfg(feature = "segmented-transform-storage")]
+        let columns = nodes.allocated_bytes() + packed_roots.allocated_bytes();
+        canonical_cache.allocated_bytes() + intern.allocated_bytes() + columns + ids
     }
 }
 
@@ -306,10 +327,7 @@ mod tests {
 
         let shape_epoch = engine.canonical_caches.shape_epoch;
         let shape_count = engine.canonical_caches.shapes.len();
-        let dead_shape = engine
-            .canonical_caches
-            .shape_intern
-            .get(&identity.structural);
+        let dead_shape = engine.find_canonical_shape(&identity.structural);
         let shape_intern_capacity = engine.canonical_caches.shape_intern.capacity();
 
         engine
@@ -321,10 +339,7 @@ mod tests {
         assert_eq!(engine.canonical_caches.shape_epoch, shape_epoch);
         assert_eq!(engine.canonical_caches.shapes.len(), shape_count);
         assert_eq!(
-            engine
-                .canonical_caches
-                .shape_intern
-                .get(&identity.structural),
+            engine.find_canonical_shape(&identity.structural),
             dead_shape
         );
         assert_eq!(
@@ -384,9 +399,16 @@ mod tests {
         );
         assert_eq!(engine.allocated_bytes(), engine_bytes_without_test_cache);
 
-        engine.transform_state.nodes.reserve(128);
-        engine.transform_state.materialized.reserve(128);
-        engine.transform_state.packed_roots.reserve(128);
+        engine
+            .transform_state
+            .nodes
+            .try_reserve_exact(128)
+            .or_invariant("reserve transform storage");
+        engine
+            .transform_state
+            .packed_roots
+            .try_reserve_exact(128)
+            .or_invariant("reserve transform storage");
 
         let owner_bytes_before = engine.result_caches.allocated_bytes()
             + engine.canonical_caches.allocated_bytes()
@@ -430,8 +452,7 @@ mod tests {
         assert_eq!(
             engine.canonical_caches.allocated_bytes(),
             engine.canonical_caches.shape_intern.allocated_bytes()
-                + engine.canonical_caches.shapes.capacity()
-                    * std::mem::size_of::<CanonicalShapeMeta>()
+                + engine.canonical_shape_rows_allocated_bytes()
         );
     }
 }

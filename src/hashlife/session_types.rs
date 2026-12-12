@@ -218,3 +218,25 @@ pub(crate) struct HashLifeCheckpointProfile {
     pub metadata_reads: usize,
     pub subtree_visits: usize,
 }
+
+/// Diagnostics for canonical storage and reuse, separate from execution counters.
+#[cfg(feature = "resumable-gc")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HashLifeReclamationStats {
+    /// Most recent denied engine reservation (file, line, requested, retained, transient).
+    #[cfg(feature = "future-memory-audit")]
+    pub last_denial: Option<(&'static str, u32, u128, u128, u128)>,
+    /// Successful claims from the published canonical-shape free chain.
+    pub reclaimed_shape_row_reuses: u64,
+    pub canonical_shape_rows: usize,
+    pub canonical_shape_index_entries: usize,
+    pub canonical_shape_index_capacity: usize,
+    pub canonical_shape_index_bytes: usize,
+    /// Sampled engine-owned capacity peak; lifetime coverage is incomplete.
+    #[cfg(feature = "future-memory-audit")]
+    pub engine_sampled_owned_peak_bytes: u128,
+    #[cfg(feature = "future-memory-audit")]
+    pub engine_scoped_total_peak_bytes: u128,
+    #[cfg(feature = "future-memory-audit")]
+    pub engine_lifetime_coverage_complete: bool,
+}

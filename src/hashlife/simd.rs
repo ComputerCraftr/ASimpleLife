@@ -17,26 +17,32 @@ impl HashLifeEngine {
         active_lanes: usize,
     ) -> ([Option<V>; N], crate::hashlife::kernels::KernelAccounting) {
         let mut total = crate::hashlife::kernels::KernelAccounting::default();
-        let kernels = crate::hashlife::kernels::KernelSet::selected();
         let values = table.get_many_with_fingerprints_using(
             keys,
             fingerprints,
             active_lanes,
-            |controls, tags, lanes| {
-                let mut expanded = [0_u16; N];
-                for start in (0..lanes).step_by(SIMD_BATCH_LANES) {
-                    let chunk_lanes = (lanes - start).min(SIMD_BATCH_LANES);
-                    let mut kernel_tags = [0_u8; SIMD_BATCH_LANES];
-                    kernel_tags[..chunk_lanes].copy_from_slice(&tags[start..start + chunk_lanes]);
-                    let (matches, accounting) =
-                        kernels.control_matches(controls, &kernel_tags, chunk_lanes);
-                    total.accumulate(accounting);
-                    expanded[start..start + chunk_lanes].copy_from_slice(&matches[..chunk_lanes]);
-                }
-                expanded
-            },
+            Self::control_matcher(&mut total),
         );
         (values, total)
+    }
+
+    fn control_matcher<const N: usize>(
+        total: &mut crate::hashlife::kernels::KernelAccounting,
+    ) -> impl FnMut(&[u8; 16], &[u8; N], usize) -> [u16; N] + '_ {
+        let kernels = crate::hashlife::kernels::KernelSet::selected();
+        move |controls, tags, lanes| {
+            let mut expanded = [0_u16; N];
+            for start in (0..lanes).step_by(SIMD_BATCH_LANES) {
+                let chunk_lanes = (lanes - start).min(SIMD_BATCH_LANES);
+                let mut kernel_tags = [0_u8; SIMD_BATCH_LANES];
+                kernel_tags[..chunk_lanes].copy_from_slice(&tags[start..start + chunk_lanes]);
+                let (matches, accounting) =
+                    kernels.control_matches(controls, &kernel_tags, chunk_lanes);
+                total.accumulate(accounting);
+                expanded[start..start + chunk_lanes].copy_from_slice(&matches[..chunk_lanes]);
+            }
+            expanded
+        }
     }
 
     pub(super) fn record_kernel_accounting(
@@ -566,8 +572,27 @@ impl HashLifeEngine {
         packed_fingerprints[..active].copy_from_slice(&active_fingerprints[..active]);
 
         self.stats.scheduler.cache_probe_batches += 1;
+        #[cfg(not(feature = "compact-node-index"))]
         let (cached, probe_accounting) =
             Self::probe_table_many(&self.intern, &packed_keys, &packed_fingerprints, active);
+        #[cfg(feature = "compact-node-index")]
+        let (cached, probe_accounting) = {
+            let mut accounting = crate::hashlife::kernels::KernelAccounting::default();
+            let cached = self.intern.get_many_by_handle(
+                &packed_keys,
+                &packed_fingerprints,
+                active,
+                Self::control_matcher(&mut accounting),
+                |raw, lane| {
+                    let node = NodeId::try_from(raw as usize).ok()?;
+                    (node.index() < self.node_count()
+                        && self.node_columns.fingerprint(node) == packed_fingerprints[lane]
+                        && self.node_key_for_index(node) == packed_keys[lane])
+                        .then_some(node)
+                },
+            );
+            (cached, accounting)
+        };
         self.record_kernel_accounting(probe_accounting);
         let mut unresolved_slots = [usize::MAX; N];
         let mut unresolved_count = 0;
@@ -664,7 +689,7 @@ impl HashLifeEngine {
             if self.allocation_failed() {
                 return resolved;
             }
-            if self.intern.try_insert(key, node_id).is_err() {
+            if self.insert_node_index(key, node_id).is_err() {
                 self.reject_allocation(u128::MAX);
                 return resolved;
             }
@@ -827,6 +852,7 @@ mod tests {
             symmetry: Symmetry::Identity,
         };
         let fingerprint = identity.structural.fingerprint();
+        engine.fill_physical_index_for_denial();
         let retained = crate::hashlife::memory::wide_allocated_bytes(engine.allocated_bytes());
         // The failure must remain unavoidable even after dropping every optional mapping.
         let mandatory = retained - engine.canonical_caches.releasable_mapping_bytes();
