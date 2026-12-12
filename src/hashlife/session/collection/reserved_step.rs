@@ -24,7 +24,7 @@ impl HashLifeSession {
         let Some(limit) = self
             .limits
             .hard_memory_bytes
-            .checked_sub(size_of::<Stream>() as u128)
+            .checked_sub(size_of::<HashLifeOwnedAdvance>() as u128)
         else {
             return false;
         };
@@ -64,7 +64,8 @@ impl Stream {
             || !s.engine.at_gc_safepoint()
             || s.engine.retained_roots.as_slice() != [root]
             || s.current_generation == u64::MAX
-            || s.allocated_bytes().checked_add(size_of::<Self>() as u128)?
+            || s.allocated_bytes()
+                .checked_add(size_of::<HashLifeOwnedAdvance>() as u128)?
                 > s.limits.hard_memory_bytes
         {
             return None;

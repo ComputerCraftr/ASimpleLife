@@ -16,6 +16,8 @@ use std::{
 };
 const CAP: u128 = 32 * 1024 * 1024;
 
+const INLINE: u128 = size_of::<a_simple_life::hashlife::HashLifeOwnedAdvance>() as u128;
+
 fn expected(mut ticks: u64) -> BitGrid {
     let mut grid = random_soup(1600, 1600, 37, 0x5d91_c324_73a1_026b);
     for i in 0_u64..4096 {
@@ -62,6 +64,7 @@ struct Window {
     calls: [usize; 3],
     by_phase: [[usize; 3]; 6],
     polls: usize,
+    advance_polls: usize,
     worst_ns: u128,
     elapsed_ns: u128,
 }
@@ -70,7 +73,7 @@ fn advance(
     session: HashLifeSession,
     pause: &Arc<AtomicBool>,
     stop: &Arc<AtomicBool>,
-    interrupt: bool,
+    mode: &str,
 ) -> (HashLifeSession, Window) {
     let before = attempts();
     let start = Instant::now();
@@ -80,6 +83,7 @@ fn advance(
     let mut op = session.into_polled_advance_interruptible(1, Arc::clone(pause), Arc::clone(stop));
     let mut by_phase = [[0_usize; 3]; 6];
     let mut polls = 0;
+    let mut advance_polls = 0;
     let mut worst_ns = 0;
     let result = loop {
         let phase = op.audit_phase();
@@ -91,7 +95,10 @@ fn advance(
             by_phase[phase][i] += call.wrapping_sub(previous[i]);
         }
         polls += 1;
-        if interrupt && polls == 3 {
+        advance_polls += usize::from(phase == 4);
+        if (matches!(mode, "cancel" | "interrupt") && polls == 3)
+            || (matches!(mode, "rollback" | "recover") && advance_polls == 16)
+        {
             pause.store(true, Ordering::Relaxed);
         }
         if matches!(r, HashLifeAdvancePoll::Complete(_)) || polls >= 200_000 {
@@ -109,6 +116,7 @@ fn advance(
             calls,
             by_phase,
             polls,
+            advance_polls,
             worst_ns,
             elapsed_ns,
         },
@@ -134,12 +142,13 @@ impl Window {
             self.by_phase
         );
         println!(
-            "result={:?} alloc={} zeroed={} realloc={} polls={} max_ns={} elapsed_ns={}",
+            "result={:?} alloc={} zeroed={} realloc={} polls={} advance_polls={} max_ns={} elapsed_ns={}",
             self.result,
             self.calls[0],
             self.calls[1],
             self.calls[2],
             self.polls,
+            self.advance_polls,
             self.worst_ns,
             self.elapsed_ns
         );
@@ -150,7 +159,10 @@ pub(super) fn run(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
     let [mode, original, edited] = args.as_slice() else {
         return Err("expected MODE ORIGINAL.mc EDITED.mc".into());
     };
-    if !matches!(mode.as_str(), "advance" | "interrupt" | "repeat" | "cancel") {
+    if !matches!(
+        mode.as_str(),
+        "advance" | "interrupt" | "repeat" | "cancel" | "rollback" | "recover"
+    ) {
         return Err("invalid audit mode".into());
     }
     let mut session = HashLifeSession::new();
@@ -173,7 +185,7 @@ pub(super) fn run(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
         return Err(format!("preparation denied: {:?}", session.reclamation_stats()).into());
     }
     let before = session.allocated_bytes();
-    if before > CAP || session.generation() != 0 {
+    if before + INLINE > CAP || session.generation() != 0 {
         return Err("invalid initial generation or budget".into());
     }
     checkpoint(AllocationAuditCheckpoint::BeforeSolver);
@@ -182,24 +194,21 @@ pub(super) fn run(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
         soft_memory_bytes: CAP * 3 / 5,
         hard_memory_bytes: CAP,
     });
-    let (session, cancel) = advance(session, &pause, &stop, false);
+    let (session, cancel) = advance(session, &pause, &stop, "advance");
     let cancelled = cancel.cancelled() && session.generation() == 0;
     pause.store(false, Ordering::Relaxed);
-    let (session, first) = advance(
-        session,
-        &pause,
-        &stop,
-        mode == "interrupt" || mode == "cancel",
-    );
+    let (session, first) = advance(session, &pause, &stop, mode);
     let first_generation = session.generation();
-    let (mut session, second) =
-        if (mode == "interrupt" && first.cancelled()) || (mode == "repeat" && first.finished()) {
-            pause.store(false, Ordering::Relaxed);
-            let (s, r) = advance(session, &pause, &stop, false);
-            (s, Some(r))
-        } else {
-            (session, None)
-        };
+    let (mut session, second) = if (matches!(mode.as_str(), "interrupt" | "recover")
+        && first.cancelled())
+        || (mode == "repeat" && first.finished())
+    {
+        pause.store(false, Ordering::Relaxed);
+        let (s, r) = advance(session, &pause, &stop, "advance");
+        (s, Some(r))
+    } else {
+        (session, None)
+    };
     let end = attempts();
     let calls: [usize; 3] = std::array::from_fn(|i| end[i].wrapping_sub(begin[i]));
     let audit =
@@ -208,6 +217,12 @@ pub(super) fn run(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
     let owned = session.allocated_bytes();
     let stats = session.execution_stats();
     let reclamation = session.reclamation_stats();
+    let peak = (audit.process_logical_upper_bound as u128)
+        .max(before)
+        .max(owned)
+        .max(reclamation.engine_scoped_total_peak_bytes)
+        + INLINE;
+    println!("inline={INLINE} conservative_peak={peak}");
     cancel.report();
     first.report();
     if let Some(r) = &second {
@@ -232,8 +247,8 @@ pub(super) fn run(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
     let exact = written && restored.generation() == generation && read(&mut restored)? == oracle;
     println!("generation={generation} snapshot_exact={exact}");
     let progress = match mode.as_str() {
-        "cancel" => first.cancelled() && generation == 0,
-        "interrupt" => {
+        "cancel" | "rollback" => first.cancelled() && generation == 0,
+        "interrupt" | "recover" => {
             first.cancelled()
                 && first_generation == 0
                 && generation == 1
@@ -252,8 +267,8 @@ pub(super) fn run(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
         || !exact
         || calls != [0; 3]
         || before < CAP * 3 / 4
-        || owned > CAP
-        || audit.process_logical_upper_bound as u128 > CAP
+        || peak > CAP
+        || (matches!(mode.as_str(), "rollback" | "recover") && first.advance_polls < 16)
         || (mode != "cancel" && stats.reclaimed_slot_reuses == 0)
     {
         return Err("pressure audit failed".into());
