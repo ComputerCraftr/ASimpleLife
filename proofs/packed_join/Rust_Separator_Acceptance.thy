@@ -12,6 +12,7 @@ rust_checked rust_faq_trace_matches_ordered_reference rust_faq_trace_order_witne
     rust_shortcut_selected_mask_bits
     rust_shortcut_decoded_power_transport
     rust_shortcut_fallback_selection
+    rust_encoded_unpack_physical
     rust_encoded_tile_layout_bijective
     rust_encoded_dispatch_success_guards
     rust_encoded_dispatch_refuses_stale_or_cancelled

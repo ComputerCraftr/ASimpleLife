@@ -21,7 +21,7 @@ enum ProofMode {
     Typed,
 }
 
-const DONORS: [(&str, &str); 57] = [
+const DONORS: [(&str, &str); 58] = [
     (
         "eight_crop.rs",
         "src/hashlife/scheduler/packed_parent/eight_crop.rs",
@@ -44,6 +44,7 @@ const DONORS: [(&str, &str); 57] = [
     ("d4_adapters.rs", "src/hashlife/canonical/d4_adapters.rs"),
     ("d4_results.rs", "src/hashlife/canonical/results.rs"),
     ("handles.rs", "src/hashlife/handles.rs"),
+    ("packed_leaf.rs", "src/hashlife/node/packed_leaf.rs"),
     ("node.rs", "src/hashlife/node.rs"),
     ("simd.rs", "src/hashlife/simd.rs"),
     ("builders.rs", "src/hashlife/simd/builders.rs"),
@@ -322,6 +323,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         adapters,
         d4_results,
         handles,
+        packed_leaf,
         node,
         simd,
         builders,
@@ -390,7 +392,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::encoded_source::render(glider)?,
         rust_import::encoded_masks::render(shortcut)?,
         rust_import::encoded_shortcut_receipt::render(shortcut)?,
-        rust_import::encoded_dispatch::render(parent, deep_constraint)?,
+        rust_import::encoded_dispatch::render(parent, deep_constraint, packed_leaf)?,
         rust_import::encoded_interval::translate(glider)?,
         rust_import::encoded_interval::translate_nohit(glider)?,
         rust_import::encoded_interval::admission::translate_seam(glider)?,
