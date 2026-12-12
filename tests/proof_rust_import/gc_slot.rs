@@ -37,6 +37,29 @@ pub fn translate(source: &str) -> Result<String, String> {
     {
         return Err("configured or changed search bounds".into());
     }
+    let capture: Expr = parse_quote!(Self {
+        len: columns.len,
+        segments: columns.segments.len(),
+        free_slots: columns.free_slots,
+        slot_revision: columns.slot_revision,
+        free_epoch: columns.free_epoch,
+        enabled: columns.free_index_enabled,
+    });
+    let initial: Expr = parse_quote!(Self {
+        minimum,
+        snapshot: None,
+        first_segment: 0,
+        first_row: 0,
+        next_segment: 0,
+        end_segment: 0,
+        examined: 0,
+        done: None,
+    });
+    if method(&file, "Snapshot", "capture")? != [Stmt::Expr(capture, None)]
+        || method(&file, "ReusableSlotCursor", "new")? != [Stmt::Expr(initial, None)]
+    {
+        return Err("slot search snapshot initialization".into());
+    }
     let matches: Expr = parse_quote!(
         self.len == columns.len
             && self.segments == columns.segments.len()

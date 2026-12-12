@@ -14,6 +14,8 @@ fn slot_bitmap_and_suspended_budget_are_source_bound() -> Result<(), String> {
     );
     for (needle, replacement) in [
         ("self.slot_revision == columns.slot_revision", "true"),
+        ("free_epoch: columns.free_epoch", "free_epoch: 0"),
+        ("done: None", "done: Some(None)"),
         ("snapshot.matches(columns)", "true"),
         (".minimum", ".first_row"),
         ("*budget -= SEGMENT_UNITS", "*budget -= 1"),
