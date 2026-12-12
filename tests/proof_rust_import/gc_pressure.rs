@@ -38,10 +38,16 @@ fn method<'a>(file: &'a syn::File, owner: &str, name: &str) -> Result<&'a syn::I
     Ok(function)
 }
 
-pub fn translate(mandatory: &str, discovery: &str, lifecycle: &str) -> Result<String, String> {
+pub fn translate(
+    mandatory: &str,
+    discovery: &str,
+    lifecycle: &str,
+    memory: &str,
+) -> Result<String, String> {
     let mandatory = syn::parse_file(mandatory).map_err(|e| e.to_string())?;
     let discovery = syn::parse_file(discovery).map_err(|e| e.to_string())?;
     let lifecycle = syn::parse_file(lifecycle).map_err(|e| e.to_string())?;
+    let memory = syn::parse_file(memory).map_err(|e| e.to_string())?;
     let expected: syn::Block = parse_quote!({
         let retained = wide_allocated_bytes(self.allocated_bytes());
         let transient = self.allocation_transient_reserved;
@@ -103,6 +109,90 @@ pub fn translate(mandatory: &str, discovery: &str, lifecycle: &str) -> Result<St
         parse_quote!(fn ensure_mandatory_reservation(&mut self, bytes: u128) -> bool);
     if mandatory_method.sig != mandatory_signature || mandatory_method.block != expected {
         return Err("mandatory preflight changed".into());
+    }
+    let active = method(&memory, "HashLifeEngine", "record_active_jump_result")?;
+    let active_signature: syn::Signature = parse_quote!(fn record_active_jump_result(
+        &mut self, key: super::CanonicalJumpKey, fingerprint: u64, value: super::PackedSymmetryKey
+    ) -> bool);
+    let active_statements = &active.block.stmts;
+    if active.sig != active_signature
+        || active_statements.len() != 7
+        || active_statements[0]
+            != parse_quote!(if self.allocation_failed() {
+                return false;
+            })
+        || active_statements[1]
+            != parse_quote!(let required_bytes = match self.active_jump_results.reservation_bytes_for_insert_with_fingerprint(&key, fingerprint) {
+            Ok(bytes) => bytes, Err(_) => return self.reject_allocation(u128::MAX),
+        };)
+    {
+        return Err("active reservation header".into());
+    }
+    let Stmt::Expr(Expr::If(growth), None) = &active_statements[2] else {
+        return Err("active growth".into());
+    };
+    if *growth.cond != parse_quote!(required_bytes != 0)
+        || growth.else_branch.is_some()
+        || growth.then_branch.stmts.len() != 14
+        || growth.then_branch.stmts[0]
+            != parse_quote!(let retained = wide_allocated_bytes(self.allocated_bytes());)
+        || growth.then_branch.stmts[1]
+            != parse_quote!(let permitted = retained.checked_add(self.allocation_transient_reserved).and_then(|used| used.checked_add(required_bytes)).is_some_and(|projected| projected <= self.allocation_hard_limit);)
+        || growth.then_branch.stmts[2]
+            != parse_quote!(if !permitted {
+                if !self.ensure_mandatory_reservation(required_bytes) {
+                    self.note_budget_denial();
+                    return false;
+                }
+            })
+        || growth.then_branch.stmts[3]
+            != parse_quote!(self.record_reservation_bound(required_bytes);)
+        || growth.then_branch.stmts[4]
+            != parse_quote!(let before = wide_allocated_bytes(self.allocated_bytes());)
+        || growth.then_branch.stmts[5]
+            != parse_quote!(#[cfg(not(feature = "pressure-sharded-active"))] let old = wide_allocated_bytes(self.active_jump_results.allocated_bytes());)
+        || growth.then_branch.stmts[6]
+            != parse_quote!(#[cfg(feature = "pressure-sharded-active")] let old = wide_allocated_bytes(self.active_jump_results.allocated_bytes_for(fingerprint));)
+        || growth.then_branch.stmts[7]
+            != parse_quote!(#[cfg(not(feature = "pressure-sharded-active"))] let (reserved, receipt) = self.active_jump_results.try_reserve_metered(1);)
+        || growth.then_branch.stmts[8]
+            != parse_quote!(#[cfg(feature = "pressure-sharded-active")] let (reserved, receipt) = self.active_jump_results.try_reserve_for_metered(fingerprint, 1);)
+        || growth.then_branch.stmts[9] != parse_quote!(self.record_probe_table_receipt(receipt);)
+        || growth.then_branch.stmts[10]
+            != parse_quote!(#[cfg(not(feature = "pressure-sharded-active"))] let new = wide_allocated_bytes(self.active_jump_results.allocated_bytes());)
+        || growth.then_branch.stmts[11]
+            != parse_quote!(#[cfg(feature = "pressure-sharded-active")] let new = wide_allocated_bytes(self.active_jump_results.allocated_bytes_for(fingerprint));)
+        || growth.then_branch.stmts[12]
+            != parse_quote!(self.record_retained_replacement(before, old, new);)
+        || growth.then_branch.stmts[13]
+            != parse_quote!(if reserved.is_err() {
+                return self.reject_allocation(required_bytes.max(1));
+            })
+    {
+        return Err("active growth preflight".into());
+    }
+    if active_statements[3]
+        != parse_quote!(
+            #[cfg(feature = "pressure-dense-active")]
+            if required_bytes == 0 {
+                self.record_probe_table_receipt(crate::probe_table::ProbeWorkReceipt {
+                    key_equality_complete: false,
+                    ..Default::default()
+                });
+            }
+        )
+    {
+        return Err("active work receipt".into());
+    }
+    if active_statements[4]
+        != parse_quote!(let result = self.active_jump_results.try_insert_with_fingerprint(key, fingerprint, value);)
+        || active_statements[5]
+            != parse_quote!(if result.is_err() {
+                return self.reject_allocation(required_bytes.max(1));
+            })
+        || active_statements[6] != Stmt::Expr(parse_quote!(true), None)
+    {
+        return Err("active publication".into());
     }
     let secondary_bytes: syn::Block = parse_quote!({
         [
@@ -235,6 +325,9 @@ definition rust_pressure_secondary_release :: "'a \<Rightarrow> 'b \<Rightarrow>
   "rust_pressure_secondary_release active resident secondary = (active, resident, map (\<lambda>_. 0) secondary)"
 definition rust_pressure_present_default :: "bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool" where
   "rust_pressure_present_default active resident future_pin_ok = (active \<or> resident \<or> future_pin_ok)"
+definition rust_pressure_active_admit :: "nat \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool" where
+  "rust_pressure_active_admit required permitted reclaimed reserve_ok insert_ok =
+    ((required = 0 \<or> permitted \<or> reclaimed) \<and> (required = 0 \<or> reserve_ok) \<and> insert_ok)"
 definition rust_pressure_release :: "'a \<Rightarrow> 'b option \<Rightarrow> ('a \<times> 'b option)" where
   "rust_pressure_release active resident = (active,None)"
 definition rust_pressure_present :: "bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool" where
@@ -251,7 +344,8 @@ mod tests {
         let mandatory = include_str!("../../src/hashlife/memory/mandatory.rs");
         let discovery = include_str!("../../src/hashlife/scheduler/discovery/arena.rs");
         let lifecycle = include_str!("../../src/hashlife/cache_lifecycle.rs");
-        assert!(translate(mandatory, discovery, lifecycle).is_ok());
+        let memory = include_str!("../../src/hashlife/memory.rs");
+        assert!(translate(mandatory, discovery, lifecycle, memory).is_ok());
         for (before, after) in [
             (
                 "after.checked_sub(secondary)",
@@ -270,7 +364,32 @@ mod tests {
             let changed = mandatory.replacen(before, after, 1);
             assert_ne!(changed, mandatory);
             assert!(
-                translate(&changed, discovery, lifecycle).is_err(),
+                translate(&changed, discovery, lifecycle, memory).is_err(),
+                "{before}"
+            );
+        }
+        for (before, after) in [
+            (
+                "self.ensure_mandatory_reservation(required_bytes)",
+                "self.ensure_mandatory_reservation(0)",
+            ),
+            (
+                "reservation_bytes_for_insert_with_fingerprint(&key, fingerprint)",
+                "reservation_bytes_for_insert_with_fingerprint(&key, 0)",
+            ),
+            (
+                ".active_jump_results\n            .try_insert_with_fingerprint(key, fingerprint, value)",
+                ".active_jump_results\n            .try_insert_with_fingerprint(key, 0, value)",
+            ),
+        ] {
+            let start = memory
+                .find("fn record_active_jump_result")
+                .expect("active method");
+            let changed_tail = memory[start..].replacen(before, after, 1);
+            let changed = format!("{}{}", &memory[..start], changed_tail);
+            assert_ne!(changed, memory);
+            assert!(
+                translate(mandatory, discovery, lifecycle, &changed).is_err(),
                 "{before}"
             );
         }
@@ -288,7 +407,7 @@ mod tests {
             let changed = lifecycle.replacen(before, after, 1);
             assert_ne!(changed, lifecycle);
             assert!(
-                translate(mandatory, discovery, &changed).is_err(),
+                translate(mandatory, discovery, &changed, memory).is_err(),
                 "{before}"
             );
         }

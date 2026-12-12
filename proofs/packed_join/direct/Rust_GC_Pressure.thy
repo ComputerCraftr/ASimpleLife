@@ -62,6 +62,17 @@ lemma rust_pressure_default_presence_survives_secondary_release:
     (fst (snd (rust_pressure_secondary_release active resident secondary))) future_pin_ok"
   using assms by (simp add: rust_pressure_secondary_release_def)
 
+lemma rust_pressure_active_growth_requires_budget_or_reclaim:
+  assumes "rust_pressure_active_admit required permitted reclaimed reserve_ok insert_ok"
+    "required \<noteq> 0" "\<not> permitted"
+  shows "reclaimed" "reserve_ok" "insert_ok"
+  using assms by (auto simp: rust_pressure_active_admit_def)
+
+lemma rust_pressure_active_denial_never_publishes:
+  assumes "required \<noteq> 0" "\<not> permitted" "\<not> reclaimed"
+  shows "\<not> rust_pressure_active_admit required permitted reclaimed reserve_ok insert_ok"
+  using assms by (simp add: rust_pressure_active_admit_def)
+
 lemma rust_pressure_release_preserves_active:
   "fst (rust_pressure_release active resident) = active"
   by (simp add: rust_pressure_release_def)
