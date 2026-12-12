@@ -291,13 +291,14 @@ impl HashLifeSession {
         &mut self,
         generations: u64,
     ) -> Result<SessionAdvanceStats, HashLifeAdvanceError> {
-        self.advance_root_impl(generations, false)
+        self.advance_root_impl(generations, false, false)
     }
 
     fn advance_root_impl(
         &mut self,
         generations: u64,
         defer_collection: bool,
+        stop_after_segment: bool,
     ) -> Result<SessionAdvanceStats, HashLifeAdvanceError> {
         #[cfg(feature = "parent-miss-kernel")]
         {
@@ -471,7 +472,8 @@ impl HashLifeSession {
                 self.take_segment_allocation_error(saved_segment, starting_generation, generations)
             {
                 #[cfg(feature = "pressure-jump-backoff")]
-                if step_exp > 0
+                if !stop_after_segment
+                    && step_exp > 0
                     && self.pressure_retry_is_admitted()
                     && matches!(error, HashLifeAdvanceError::AllocationFailed { .. })
                 {
@@ -581,6 +583,9 @@ impl HashLifeSession {
             }
             #[cfg(all(feature = "pressure-jump-backoff", feature = "future-memory-audit"))]
             progress.report(self, "committed", segment_generation, step_exp);
+            if stop_after_segment && remaining != 0 {
+                break;
+            }
         }
         let arena_epoch = self.engine.arena_epoch;
         if !defer_collection {
@@ -610,7 +615,7 @@ impl HashLifeSession {
                 limit_bytes: self.limits.hard_memory_bytes,
             });
         }
-        debug_assert_eq!(self.current_generation, requested_generation);
+        debug_assert!(stop_after_segment || self.current_generation == requested_generation);
         Ok(SessionAdvanceStats {
             requested_generations: generations,
             completed_generations: self.current_generation - starting_generation,

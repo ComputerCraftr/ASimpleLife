@@ -75,8 +75,8 @@ pub fn translate(
         parse_quote!(#[cfg(feature = "gc-between-jumps")] let deferred = self.split_jumps;),
         parse_quote!(#[cfg(not(feature = "gc-between-jumps"))] let deferred = false;),
         parse_quote!(let result = match &self.cancellation {
-            Some([pause, stop]) => session.advance_root_interruptible_impl(remaining, pause, stop, deferred),
-            None => session.advance_root_impl(remaining, deferred),
+            Some([pause, stop]) => session.advance_root_interruptible_impl(remaining, pause, stop, deferred, deferred),
+            None => session.advance_root_impl(remaining, deferred, deferred),
         };),
     ];
     if !body.block.stmts.windows(3).any(|w| w == dispatch) {
@@ -105,6 +105,12 @@ pub fn translate(
         return Err("missing jump loop".into());
     };
     let Some(Stmt::Expr(Expr::If(after),None)) = loop_body.body.stmts.iter().find(|s| matches!(s, Stmt::Expr(Expr::If(i),None) if *i.cond == parse_quote!(!defer_collection && allocated_bytes > self.limits.soft_memory_bytes))) else { return Err("changed post-jump collection guard".into()) };
+    let one_segment: Stmt = parse_quote!(if stop_after_segment && remaining != 0 {
+        break;
+    });
+    if !loop_body.body.stmts.contains(&one_segment) {
+        return Err("changed committed segment boundary".into());
+    }
     if !loop_body.body.stmts.contains(&guard) || !after.then_branch.stmts.iter().any(|s| matches!(s, Stmt::Expr(Expr::Assign(a),Some(_)) if *a.left == parse_quote!(self.current_root))) { return Err("changed loop collection".into()) }
     let interrupt = super::gc_reserved::method(
         &cancellation,
@@ -112,7 +118,7 @@ pub fn translate(
         "advance_root_interruptible_impl",
     )?;
     if !interrupt
-        .contains(&parse_quote!(let result = self.advance_root_impl(delta, defer_collection);))
+        .contains(&parse_quote!(let result = self.advance_root_impl(delta, defer_collection, stop_after_segment);))
     {
         return Err("changed interruptible dispatch".into());
     }

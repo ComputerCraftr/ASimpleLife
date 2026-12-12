@@ -439,10 +439,10 @@ impl HashLifeOwnedAdvance {
                 #[cfg(not(feature = "gc-between-jumps"))]
                 let deferred = false;
                 let result = match &self.cancellation {
-                    Some([pause, stop]) => {
-                        session.advance_root_interruptible_impl(remaining, pause, stop, deferred)
-                    }
-                    None => session.advance_root_impl(remaining, deferred),
+                    Some([pause, stop]) => session.advance_root_interruptible_impl(
+                        remaining, pause, stop, deferred, deferred,
+                    ),
+                    None => session.advance_root_impl(remaining, deferred, deferred),
                 };
                 #[cfg(feature = "gc-between-jumps")]
                 if self.split_jumps {
@@ -661,6 +661,28 @@ mod tests {
             }))
         ));
         assert_eq!(advance.into_session().generation(), u64::MAX - 1);
+    }
+
+    #[cfg(feature = "gc-between-jumps")]
+    #[test]
+    fn internal_segment_returns_only_after_first_committed_jump() {
+        let grid = random_soup(24, 24, 37, 0x8a72);
+        let mut session = HashLifeSession::new();
+        session.try_load_grid(&grid).or_invariant("root");
+        let first = session
+            .advance_root_impl(3, true, true)
+            .or_invariant("first jump");
+        assert_eq!(first.requested_generations, 3);
+        assert_eq!(first.completed_generations, 1);
+        assert_eq!(session.generation(), 1);
+        session.advance_root(2).or_invariant("remaining jumps");
+        let mut expected = HashLifeSession::new();
+        expected.try_load_grid(&grid).or_invariant("reference root");
+        expected.advance_root(3).or_invariant("reference advance");
+        assert_eq!(
+            session.sample_grid().or_invariant("result"),
+            expected.sample_grid().or_invariant("reference")
+        );
     }
 
     #[test]
