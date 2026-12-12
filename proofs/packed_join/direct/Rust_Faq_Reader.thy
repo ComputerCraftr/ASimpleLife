@@ -82,11 +82,13 @@ theorem rust_faq_physical_reader_local_population:
   assumes level: "level < 127"
     and children: "\<And>node i. pop node = 0 \<Longrightarrow> i < 4 \<Longrightarrow> pop (child node i) = 0"
   shows "rust_faq_node_sample pop child level node ox oy x y = faq_tree_world pop child level node ox oy x y"
-proof (rule rust_faq_physical_reader_refines[OF level])
-  fix l n a b assume "pop n = 0"
-  then show "\<not> faq_tree_cell pop child l n a b"
-    by (rule faq_tree_empty_from_child_populations[where pop=pop and child=child, OF children])
-qed
+  apply (rule rust_faq_physical_reader_refines[OF level])
+  apply (rule faq_tree_empty_from_child_populations)
+   apply (rule children)
+    apply assumption
+   apply assumption
+  apply assumption
+  done
 
 theorem rust_faq_selected_physical_caller_matches_life:
   fixes wa wb :: "8 word"
