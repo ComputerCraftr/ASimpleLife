@@ -94,16 +94,24 @@ pub fn translate(results: &str, flush: &str) -> Result<String, String> {
     if first.body.stmts.len() != 4 {
         return Err("phase lane body".into());
     }
-    if first.body.stmts[3] != expected_canonical
-        || *input != parse_quote!(let packed_input = lane.packed_input;)
-        || *fast != expected_fast
-        || *fallback != expected_fallback
-        || second.body.stmts
-            != [parse_quote!(if lane.unique_input_index != usize::MAX {
-                lane.canonical_entry = unique_inputs[lane.unique_input_index].canonical_entry;
-            })]
+    if first.body.stmts[3] != expected_canonical {
+        return Err("phase canonical fallback".into());
+    }
+    if *input != parse_quote!(let packed_input = lane.packed_input;) {
+        return Err("phase input".into());
+    }
+    if *fast != expected_fast {
+        return Err("phase fast bypass".into());
+    }
+    if *fallback != expected_fallback {
+        return Err("phase unadmitted bypass".into());
+    }
+    if second.body.stmts
+        != [parse_quote!(if lane.unique_input_index != usize::MAX {
+            lane.canonical_entry = unique_inputs[lane.unique_input_index].canonical_entry;
+        })]
     {
-        return Err("phase bypass or fallback".into());
+        return Err("phase final resolution".into());
     }
     let commit = method(&flush, "commit_phase2_provisional_batch")?;
     let set_input: Stmt = parse_quote!(lane_state.packed_input = PackedSymmetryKey {
