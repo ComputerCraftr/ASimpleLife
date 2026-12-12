@@ -810,3 +810,37 @@ fn active_result_growth_reclaims_only_when_complete_reservation_fits() {
         }
     }
 }
+
+#[cfg(feature = "pressure-result-reclaim")]
+#[test]
+fn active_scratch_reclaims_only_when_the_full_overlap_fits() {
+    for (active, extra) in [(false, 0_u128), (true, 1), (true, 0)] {
+        let mut e = HashLifeEngine::default();
+        e.result_caches
+            .jump
+            .try_reserve(2048)
+            .or_invariant("resident backing");
+        let resident = e.result_caches.allocated_bytes() as u128;
+        let release = resident + e.canonical_caches.releasable_mapping_bytes();
+        let retained = wide_allocated_bytes(e.allocated_bytes());
+        let cap = retained + 16;
+        e.begin_allocation_transaction(cap);
+        e.scheduler_active = active;
+        assert!(e.reserve_transient_bytes(16));
+        assert!(!e.reserve_optional_transient_bytes(release));
+        assert_eq!(e.result_caches.allocated_bytes() as u128, resident);
+        let ok = active && extra == 0;
+        assert_eq!(e.reserve_transient_bytes(release + extra), ok);
+        assert_eq!(
+            e.allocation_transient_reserved,
+            16 + if ok { release } else { 0 }
+        );
+        assert_eq!(
+            e.result_caches.allocated_bytes() as u128,
+            if ok { 0 } else { resident }
+        );
+        assert!(wide_allocated_bytes(e.allocated_bytes()) + e.allocation_transient_reserved <= cap);
+        e.scheduler_active = false;
+        assert_eq!(e.take_allocation_failure().is_none(), ok);
+    }
+}
