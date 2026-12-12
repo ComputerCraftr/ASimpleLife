@@ -21,7 +21,7 @@ enum ProofMode {
     Typed,
 }
 
-const DONORS: [(&str, &str); 17] = [
+const DONORS: [(&str, &str); 18] = [
     (
         "separator.rs",
         "src/hashlife/scheduler/packed_parent/separator.rs",
@@ -58,6 +58,10 @@ const DONORS: [(&str, &str); 17] = [
     (
         "monge_four_tick.rs",
         "src/hashlife/scheduler/packed_parent/deep_constraint/monge_four_tick.rs",
+    ),
+    (
+        "faq_ai.rs",
+        "src/hashlife/scheduler/packed_parent/deep_constraint/faq_ai.rs",
     ),
     (
         "faq_four_tick.rs",
@@ -255,6 +259,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         glider,
         monge,
         monge_four,
+        faq_ai,
         faq,
         sat,
         arena,
@@ -293,6 +298,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::monge_schedule::schedule_definition(monge)?,
         rust_import::monge_schedule::scanner_definition(monge)?,
         rust_import::monge_schedule::certificate_definition(monge)?,
+        rust_import::chart_frame::render(faq_ai, faq)?,
         rust_import::faq_circuit::translate(faq)?,
         rust_import::faq_cone::translate(faq)?,
         rust_import::faq_trace::translate(faq)?,

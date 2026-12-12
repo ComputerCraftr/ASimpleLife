@@ -4,6 +4,8 @@ pub mod candidate_center;
 pub mod candidate_fold;
 pub mod candidate_geometry;
 pub mod center_full;
+#[allow(dead_code, reason="Shared native proof driver and dedicated importer tests")]
+pub mod chart_frame;
 pub mod counts_full;
 pub mod crop;
 pub mod d4_composition;

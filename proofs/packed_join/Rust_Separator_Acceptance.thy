@@ -1,12 +1,18 @@
 theory Rust_Separator_Acceptance
   imports Rust_Separator_Proof Rust_Encoded_Cycle Rust_Encoded_Mask_Bits Rust_Encoded_Seam Rust_Monge_Lane Rust_Monge_Certificate
-    Rust_Faq_Circuit Rust_Faq_Cone Rust_Faq_Trace Rust_Sat_Packed Rust_GC_Mark
+    Rust_Chart_Frame Rust_Faq_Circuit Rust_Faq_Cone Rust_Faq_Trace Rust_Sat_Packed Rust_GC_Mark
 begin
 
 text \<open>The full build requires the scalar source contracts, including guarded
 composition and the action on the resulting center.\<close>
 
 rust_checked rust_faq_trace_matches_ordered_reference rust_faq_trace_order_witness
+    rust_chart_rejects_out_of_range_frame
+    rust_valid_chart_seam
+    rust_valid_chart_marks
+    rust_valid_chart_frame_bound
+    rust_chart_point_bounds
+    rust_chart_point_d4_action
     rust_faq_source_support_refines
     rust_sat_scalar_center_refines
     rust_sat_packed_model_matches_scalar
