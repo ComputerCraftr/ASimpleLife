@@ -7,6 +7,7 @@ edition = "2024"
 default = ["packed-leaf"]
 resumable-gc = []
 pressure-result-reclaim = ["resumable-gc"]
+pressure-sharded-active = ["pressure-result-reclaim"]
 compact-shape-index = []
 compact-node-index = ["compact-shape-index", "resumable-gc"]
 compact-transform-index = ["compact-node-index"]

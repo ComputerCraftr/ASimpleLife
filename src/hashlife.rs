@@ -21,6 +21,8 @@ use bytemuck::must_cast;
 use std::collections::HashMap;
 use wide::u64x8;
 
+#[cfg(feature = "pressure-sharded-active")]
+mod active_index;
 mod advance;
 mod arena;
 mod cache_lifecycle;
@@ -698,7 +700,10 @@ pub struct HashLifeEngine {
     intern: node_index::PhysicalIndex,
     empty_by_level: Vec<NodeId>,
     result_caches: ResultCaches,
+    #[cfg(not(feature = "pressure-sharded-active"))]
     active_jump_results: ProbeTable<CanonicalJumpKey, PackedSymmetryKey>,
+    #[cfg(feature = "pressure-sharded-active")]
+    active_jump_results: active_index::ActiveIndex,
     #[cfg(feature = "pressure-result-reclaim")]
     suppress_resident_jump_cache: bool,
     transform_state: TransformState,
@@ -755,7 +760,10 @@ impl Default for HashLifeEngine {
                 shells: ProbeTable::new(ProbeMode::RebuildOnGc),
                 bounds: ProbeTable::new(ProbeMode::RebuildOnGc),
             },
+            #[cfg(not(feature = "pressure-sharded-active"))]
             active_jump_results: ProbeTable::new(ProbeMode::Mutable),
+            #[cfg(feature = "pressure-sharded-active")]
+            active_jump_results: active_index::ActiveIndex::new(ProbeMode::Mutable),
             #[cfg(feature = "pressure-result-reclaim")]
             suppress_resident_jump_cache: false,
             transform_state: TransformState {

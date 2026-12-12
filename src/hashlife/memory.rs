@@ -426,10 +426,23 @@ impl HashLifeEngine {
             }
             self.record_reservation_bound(required_bytes);
             let before = wide_allocated_bytes(self.allocated_bytes());
+            #[cfg(not(feature = "pressure-sharded-active"))]
             let old = wide_allocated_bytes(self.active_jump_results.allocated_bytes());
+            #[cfg(feature = "pressure-sharded-active")]
+            let old =
+                wide_allocated_bytes(self.active_jump_results.allocated_bytes_for(fingerprint));
+            #[cfg(not(feature = "pressure-sharded-active"))]
             let (reserved, receipt) = self.active_jump_results.try_reserve_metered(1);
+            #[cfg(feature = "pressure-sharded-active")]
+            let (reserved, receipt) = self
+                .active_jump_results
+                .try_reserve_for_metered(fingerprint, 1);
             self.record_probe_table_receipt(receipt);
+            #[cfg(not(feature = "pressure-sharded-active"))]
             let new = wide_allocated_bytes(self.active_jump_results.allocated_bytes());
+            #[cfg(feature = "pressure-sharded-active")]
+            let new =
+                wide_allocated_bytes(self.active_jump_results.allocated_bytes_for(fingerprint));
             self.record_retained_replacement(before, old, new);
             if reserved.is_err() {
                 return self.reject_allocation(required_bytes.max(1));

@@ -119,7 +119,10 @@ impl HashLifeEngine {
     }
 
     pub(super) fn publish_reusable_slots(&mut self) {
+        #[cfg(not(feature = "pressure-sharded-active"))]
         let slices = clear_reclamation_table(&mut self.active_jump_results);
+        #[cfg(feature = "pressure-sharded-active")]
+        let slices = self.active_jump_results.clear_sliced();
         self.stats.gc.record_cache_slices(slices);
         self.clear_future_tickets();
         let mut cursor = 0;
