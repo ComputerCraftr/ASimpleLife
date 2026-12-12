@@ -199,6 +199,9 @@ fn summary<'a>(file: &'a syn::File, name: &str) -> Result<&'a [Stmt], String> {
         _ => None,
     });
     let f = matches.next().ok_or("missing summary")?;
+    if name == "summarize" {
+        super::monge::guarded_rows(f)?;
+    }
     let id = &f.sig.ident;
     let mut sig = f.sig.clone();
     if sig.inputs.trailing_punct() {
@@ -471,6 +474,15 @@ definition rust_monge_cell :: "(nat \<Rightarrow> nat) \<Rightarrow> (nat \<Righ
     (let k = (rows r * 4 + cols c) * 2 in fst (rust_monge_eliminate (cost k) (cost (k+1))))"
 definition rust_monge_row_cost :: "(nat \<Rightarrow> nat \<Rightarrow> nat) \<Rightarrow> nat list \<Rightarrow> nat" where
   "rust_monge_row_cost cell winners = Min ((\<lambda>r. cell r (winners ! r)) ` {{0..<4}})"
+definition rust_monge_summary :: "(nat \<Rightarrow> nat) \<Rightarrow> nat list \<Rightarrow> nat list \<Rightarrow> bool \<Rightarrow> (nat \<times> nat set \<times> nat list \<times> bool) option" where
+  "rust_monge_summary cost rows cols guard =
+    (if \<not> rust_monge_valid_order rows \<or> \<not> rust_monge_valid_order cols then None else
+      let cell = rust_monge_cell cost ((!) rows) ((!) cols);
+          scan = (\<lambda>r lo hi. fst (rust_monge_scan cell r lo hi))
+      in if guard \<and> \<not> rust_monge_certify cell then None else
+         let selected = (if guard then rust_monge_schedule scan else rust_monge_full scan)
+         in Some (rust_monge_row_cost cell selected, rust_monge_witnesses cost,
+                   map ((!) cols) selected, guard))"
 "#
     ))
 }

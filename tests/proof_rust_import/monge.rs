@@ -627,7 +627,7 @@ fn borrowed(expr: &Expr, mutable: bool, name: &str) -> bool {
     matches!(expr,Expr::Reference(r) if r.attrs.is_empty() && r.mutability.is_some()==mutable && ident_expr(&r.expr).as_deref()==Some(name))
 }
 
-fn guarded_rows(f: &syn::ItemFn) -> Result<(), String> {
+pub(super) fn guarded_rows(f: &syn::ItemFn) -> Result<(), String> {
     let [
         _,
         _,

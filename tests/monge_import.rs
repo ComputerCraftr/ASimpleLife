@@ -188,6 +188,14 @@ fn cost_publication_and_guard_are_checked() -> Result<(), String> {
         ("min_cost: minimum", "min_cost: 0"),
         ("demand.columns[col]", "demand.rows[col]"),
         ("demand.columns[usize::from(index)]", "index"),
+        (
+            "if require_monge && !super::monge::certify(&cell)",
+            "if require_monge && super::monge::certify(&cell)",
+        ),
+        (
+            "super::monge::row_minima(&cell, &mut probes, require_monge)",
+            "super::monge::row_minima(&cell, &mut probes, false)",
+        ),
     ] {
         assert!(SOURCE.contains(before), "mutation did not match: {before}");
         assert!(lower(&SOURCE.replace(before, after)).is_err(), "{before}");

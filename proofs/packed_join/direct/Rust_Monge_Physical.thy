@@ -474,4 +474,84 @@ proof -
   qed
 qed
 
+
+text \<open>The Rust result's witness set retains both locally cheapest latent
+completions for every physical inlet pair. Filtering that set by the returned
+minimum yields all global minimizers, including ties. The row labels in the
+result are transported back through the supplied column order.\<close>
+
+theorem rust_monge_summary_attempt_exact:
+  fixes cost :: "nat \<Rightarrow> nat"
+    and cell :: "nat \<Rightarrow> nat \<Rightarrow> nat"
+    and scan :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat"
+    and w :: "nat \<Rightarrow> nat" and selected :: "nat list"
+  assumes rows: "rust_monge_valid_order rows" and cols: "rust_monge_valid_order cols"
+  defines "cell \<equiv> rust_monge_cell cost ((!) rows) ((!) cols)"
+    and "scan \<equiv> \<lambda>r lo hi. fst (rust_monge_scan cell r lo hi)"
+    and "w \<equiv> \<lambda>r. scan r 0 3"
+    and "selected \<equiv> [w 0,w 1,w 2,w 3]"
+  shows "rust_monge_attempt False (rust_monge_summary cost rows cols) =
+    Some (Min (cost ` {0..<32}), rust_monge_witnesses cost,
+          map ((!) cols) selected, rust_monge_certify cell)"
+proof -
+  have full: "rust_monge_full scan = selected"
+    by (simp add: rust_monge_full_def selected_def w_def)
+  have fast: "rust_monge_schedule scan = selected" if "rust_monge_certify cell"
+    using rust_monge_certified_matches_full_scan[OF that] by (simp add: scan_def w_def selected_def)
+  have minimum: "rust_monge_row_cost cell selected = Min (cost ` {0..<32})"
+    using rust_monge_guarded_global_cost(2)[OF rows cols, where cost=cost]
+    by (simp add: cell_def scan_def w_def selected_def)
+  show ?thesis using rows cols full fast minimum
+    by (cases "rust_monge_certify cell"; simp add: rust_monge_attempt_def rust_monge_summary_def
+        cell_def scan_def Let_def)
+qed
+
+theorem rust_monge_physical_summary_caller:
+  fixes reader :: "nat \<times> nat \<Rightarrow> bool" and u v :: "8 word"
+    and src :: "nat \<Rightarrow> 64 word" and cost :: "nat \<Rightarrow> nat"
+    and cell :: "nat \<Rightarrow> nat \<Rightarrow> nat"
+    and scan :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat"
+    and w :: "nat \<Rightarrow> nat" and selected :: "nat list"
+  assumes valid: "rust_valid_chart frame seam marks"
+    and budget: "rust_faq_required_budget \<le> budget"
+    and rows: "rust_monge_valid_order rows" and cols: "rust_monge_valid_order cols"
+    and world: "\<And>i j. i < 32 \<Longrightarrow> j \<in> set (rust_faq_required ! 0) \<Longrightarrow>
+      worlds i (faq_xy j) = monge_world False frame reader i j"
+  defines "src \<equiv> monge_input False frame reader"
+    and "cost \<equiv> \<lambda>i. rust_monge_cost (faq_scheduled_observation 4 0 src)
+      (faq_scheduled_observation 4 1 src) u v i"
+    and "cell \<equiv> rust_monge_cell cost ((!) rows) ((!) cols)"
+    and "scan \<equiv> \<lambda>r lo hi. fst (rust_monge_scan cell r lo hi)"
+    and "w \<equiv> \<lambda>r. scan r 0 3"
+    and "selected \<equiv> [w 0,w 1,w 2,w 3]"
+  shows "rust_monge_caller False rows cols
+       (rust_faq_latent_schedule (rust_valid_chart frame seam marks) budget (6,6) cost)
+       (\<lambda>values. rust_monge_summary values rows cols) =
+    Some (Min (cost ` {0..<32}), rust_monge_witnesses cost,
+          map ((!) cols) selected, rust_monge_certify cell)"
+    and "\<And>r c z. r < 4 \<Longrightarrow> c < 4 \<Longrightarrow> z < 2 \<Longrightarrow>
+      (((r*4+c)*2+z \<in> rust_monge_witnesses cost \<and>
+          cost ((r*4+c)*2+z) = Min (cost ` {0..<32})) \<longleftrightarrow>
+       (if synchronous_ticks 4 (worlds ((r*4+c)*2+z)) (faq_xy 118) then unat u else 0) +
+       (if synchronous_ticks 4 (worlds ((r*4+c)*2+z)) (faq_xy 120) then unat v else 0) =
+         Min (cost ` {0..<32}))"
+proof -
+  have observed: "rust_faq_latent_schedule (rust_valid_chart frame seam marks) budget (6,6) cost = Some cost"
+    by (rule rust_faq_monge_latent_schedule(1)[OF valid budget])
+  show "rust_monge_caller False rows cols
+       (rust_faq_latent_schedule (rust_valid_chart frame seam marks) budget (6,6) cost)
+       (\<lambda>values. rust_monge_summary values rows cols) =
+    Some (Min (cost ` {0..<32}), rust_monge_witnesses cost,
+          map ((!) cols) selected, rust_monge_certify cell)"
+    using rust_monge_summary_attempt_exact[OF rows cols, where cost=cost] rows cols observed
+    by (simp add: rust_monge_caller_def cell_def scan_def w_def selected_def)
+  show "(((r*4+c)*2+z \<in> rust_monge_witnesses cost \<and>
+          cost ((r*4+c)*2+z) = Min (cost ` {0..<32})) \<longleftrightarrow>
+       (if synchronous_ticks 4 (worlds ((r*4+c)*2+z)) (faq_xy 118) then unat u else 0) +
+       (if synchronous_ticks 4 (worlds ((r*4+c)*2+z)) (faq_xy 120) then unat v else 0) =
+         Min (cost ` {0..<32}))" if "r < 4" "c < 4" "z < 2" for r c z
+    using rust_monge_ordinary_scheduled_caller(4)[OF valid budget rows cols world, where r=r and c=c and z=z and u=u and v=v]
+      that by (simp add: src_def cost_def)
+qed
+
 end
