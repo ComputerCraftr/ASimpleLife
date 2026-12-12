@@ -84,11 +84,11 @@ pub fn translate(session: &str, donor: &str, runtime: &str) -> Result<String, St
   faq_chart_origin :: 'origin
   faq_demand :: 'demand
 
-definition rust_faq_memo_valid :: "((('o,'p,'d) rust_faq_memo_key) ⇒ 'a) ⇒ ((('o,'p,'d) rust_faq_memo_key) × 'a) option ⇒ bool" where
-  "rust_faq_memo_valid spec memo = (case memo of None ⇒ True | Some (key,value) ⇒ value = spec key)"
-definition rust_faq_memo_lookup :: "((('o,'p,'d) rust_faq_memo_key) × 'a) option ⇒ (('o,'p,'d) rust_faq_memo_key) ⇒ bool ⇒ 'a option" where
-  "rust_faq_memo_lookup memo key cancelled = (if cancelled then None else case memo of None ⇒ None | Some (stored,value) ⇒ if stored = key then Some value else None)"
-definition rust_faq_memo_publish :: "((('o,'p,'d) rust_faq_memo_key) × 'a) option ⇒ (('o,'p,'d) rust_faq_memo_key) ⇒ 'a ⇒ bool ⇒ bool ⇒ ((('o,'p,'d) rust_faq_memo_key) × 'a) option" where
-  "rust_faq_memo_publish memo key value epoch_ok cancelled = (if epoch_ok ∧ ¬ cancelled then Some (key,value) else memo)"
+definition rust_faq_memo_valid :: "((('o,'p,'d) rust_faq_memo_key) \<Rightarrow> 'a) \<Rightarrow> ((('o,'p,'d) rust_faq_memo_key) \<times> 'a) option \<Rightarrow> bool" where
+  "rust_faq_memo_valid spec memo = (case memo of None \<Rightarrow> True | Some (key,value) \<Rightarrow> value = spec key)"
+definition rust_faq_memo_lookup :: "((('o,'p,'d) rust_faq_memo_key) \<times> 'a) option \<Rightarrow> (('o,'p,'d) rust_faq_memo_key) \<Rightarrow> bool \<Rightarrow> 'a option" where
+  "rust_faq_memo_lookup memo key cancelled = (if cancelled then None else case memo of None \<Rightarrow> None | Some (stored,value) \<Rightarrow> if stored = key then Some value else None)"
+definition rust_faq_memo_publish :: "((('o,'p,'d) rust_faq_memo_key) \<times> 'a) option \<Rightarrow> (('o,'p,'d) rust_faq_memo_key) \<Rightarrow> 'a \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> ((('o,'p,'d) rust_faq_memo_key) \<times> 'a) option" where
+  "rust_faq_memo_publish memo key value epoch_ok cancelled = (if epoch_ok \<and> \<not> cancelled then Some (key,value) else memo)"
 "#.into())
 }

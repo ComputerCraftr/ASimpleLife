@@ -2,24 +2,24 @@ theory Rust_Faq_Memo
   imports Rust_Faq_Session
 begin
 
-text ‹The payload here is the semantic forward/reverse/coefficient value;
+text \<open>The payload here is the semantic forward/reverse/coefficient value;
 cache-hit counters are deliberately excluded. The invariant assumes the
 fresh source-linked solver supplies the stated value, equal keys denote the
-same immutable source, and no unmodelled code writes the memo.›
+same immutable source, and no unmodelled code writes the memo.\<close>
 
-inductive_set rust_faq_memo_reachable :: "(('o,'p,'d) rust_faq_memo_key ⇒ 'a) ⇒ ((('o,'p,'d) rust_faq_memo_key × 'a) option) set" for spec where
-  empty: "None ∈ rust_faq_memo_reachable spec"
-| publish: "memo ∈ rust_faq_memo_reachable spec ⟹ value = spec key ⟹ rust_faq_memo_publish memo key value epoch_ok cancelled ∈ rust_faq_memo_reachable spec"
-| clear: "memo ∈ rust_faq_memo_reachable spec ⟹ None ∈ rust_faq_memo_reachable spec"
+inductive_set rust_faq_memo_reachable :: "(('o,'p,'d) rust_faq_memo_key \<Rightarrow> 'a) \<Rightarrow> ((('o,'p,'d) rust_faq_memo_key \<times> 'a) option) set" for spec where
+  empty: "None \<in> rust_faq_memo_reachable spec"
+| publish: "memo \<in> rust_faq_memo_reachable spec \<Longrightarrow> value = spec key \<Longrightarrow> rust_faq_memo_publish memo key value epoch_ok cancelled \<in> rust_faq_memo_reachable spec"
+| clear: "memo \<in> rust_faq_memo_reachable spec \<Longrightarrow> None \<in> rust_faq_memo_reachable spec"
 
 lemma rust_faq_memo_reachable_valid:
-  assumes "memo ∈ rust_faq_memo_reachable spec"
+  assumes "memo \<in> rust_faq_memo_reachable spec"
   shows "rust_faq_memo_valid spec memo"
   using assms by (induction rule: rust_faq_memo_reachable.induct)
     (auto simp: rust_faq_memo_valid_def rust_faq_memo_publish_def split: option.splits prod.splits)
 
 lemma rust_faq_memo_hit_correct:
-  assumes "memo ∈ rust_faq_memo_reachable spec"
+  assumes "memo \<in> rust_faq_memo_reachable spec"
     "rust_faq_memo_lookup memo key cancelled = Some value"
   shows "value = spec key"
   using assms rust_faq_memo_reachable_valid
@@ -33,7 +33,7 @@ lemma rust_faq_memo_hit_matches_all_key_fields:
   using assms by (auto simp: rust_faq_memo_lookup_def split: if_splits)
 
 lemma rust_faq_memo_cancelled_or_epoch_changed:
-  assumes "cancelled ∨ ¬ epoch_ok"
+  assumes "cancelled \<or> \<not> epoch_ok"
   shows "rust_faq_memo_publish memo key value epoch_ok cancelled = memo"
   using assms by (auto simp: rust_faq_memo_publish_def)
 

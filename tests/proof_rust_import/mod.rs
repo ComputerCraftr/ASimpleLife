@@ -4,6 +4,8 @@
 pub mod bf_cpu;
 #[allow(dead_code, reason = "Native proof and focused tests")]
 pub mod bf_read;
+#[allow(dead_code, reason = "Native proof and focused tests")]
+pub mod bf_rom;
 pub mod candidate_center;
 pub mod candidate_fold;
 pub mod candidate_geometry;
@@ -34,6 +36,8 @@ pub mod faq_fallback;
 pub mod faq_forward;
 pub mod faq_initialization;
 pub mod faq_masks;
+#[allow(dead_code, reason = "Native proof and focused tests")]
+pub mod faq_memo;
 pub mod faq_observations;
 #[allow(dead_code, reason = "Native proof and focused tests")]
 pub mod faq_response;
