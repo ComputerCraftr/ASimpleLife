@@ -273,6 +273,14 @@ pub(super) fn run(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
     let oracle = expected(generation);
     let exact = written && restored.generation() == generation && read(&mut restored)? == oracle;
     println!("generation={generation} snapshot_exact={exact}");
+    // Measure the entire process, including the independent oracle and
+    // snapshot readback, outside the allocation-audited pressure window.
+    #[cfg(target_os = "linux")]
+    if let Ok(status) = std::fs::read_to_string("/proc/self/status")
+        && let Some(peak) = status.lines().find_map(|line| line.strip_prefix("VmHWM:"))
+    {
+        println!("process_peak_rss={}", peak.trim());
+    }
     let progress = match mode.as_str() {
         "cancel" | "rollback" => first.cancelled() && generation == 0,
         "interrupt" | "recover" => {

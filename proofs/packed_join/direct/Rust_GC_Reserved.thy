@@ -34,4 +34,3 @@ theorem rust_reserved_pending_sequence:
   using assms by (auto simp: list_all_iff rust_reserved_poll_def rust_reserved_safe_def)
 
 end
-
