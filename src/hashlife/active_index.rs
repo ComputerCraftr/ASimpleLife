@@ -17,7 +17,7 @@ pub(super) struct ActiveIndex {
 impl ActiveIndex {
     pub(super) fn new(mode: ProbeMode) -> Self {
         Self {
-            tables: std::array::from_fn(|_| Table::new(mode)),
+            tables: std::array::from_fn(|_| Table::empty(mode)),
             storage: 0,
             entries: 0,
         }
