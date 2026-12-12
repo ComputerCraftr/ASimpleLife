@@ -283,8 +283,11 @@ impl HashLifeEngine {
                         continue;
                     }
 
-                    if let Some(result) =
-                        self.dispatch_packed_parent_h1(discovered_node, discovered_step_exp)
+                    if let Some(result) = self
+                        .dispatch_packed_parent_h1(discovered_node, discovered_step_exp)
+                        .or_else(|| {
+                            self.spatial_four_tick(discovered_node, discovered_step_exp, level)
+                        })
                     {
                         self.complete_recursive_fast_exit(
                             discovered,

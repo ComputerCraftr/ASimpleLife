@@ -15,7 +15,7 @@ mod parent_miss;
 #[cfg(any(test, feature = "experimental-future"))]
 mod port_transport;
 mod separator;
-#[cfg(any(test, feature = "experimental-future"))]
+#[cfg(any(test, feature = "experimental-future", feature = "spatial-jump"))]
 mod separator_candidate;
 #[cfg(test)]
 mod separator_dispatch_tests;
@@ -227,6 +227,22 @@ impl HashLifeEngine {
             return Some(self.dead_leaf);
         }
         Some(result)
+    }
+
+    // The existing SAT, alias and exact dispatchers have already declined.
+    // Two full joined steps leave two more ticks before the center halo ends.
+    pub(in crate::hashlife::scheduler) fn spatial_four_tick(
+        &mut self,
+        node: NodeId,
+        exponent: u32,
+        root_level: usize,
+    ) -> Option<NodeId> {
+        #[cfg(feature = "spatial-jump")]
+        if root_level >= 16 && exponent == 2 && self.node_columns.level(node) == 4 {
+            return self.try_exact_separator_parent(node, 4);
+        }
+        let _ = (node, exponent, root_level);
+        None
     }
 
     fn packed_parent_words(&self, node: NodeId) -> [u64; 4] {
@@ -561,6 +577,12 @@ impl HashLifeEngine {
         };
         #[cfg(not(feature = "parent-miss-kernel"))]
         let word_crop: Option<u64> = None;
+        #[cfg(feature = "spatial-jump")]
+        let word_crop = if ticks == 4 {
+            Some(separator_candidate::four_tick_center(words)?)
+        } else {
+            word_crop
+        };
         let crop = if let Some(crop) = word_crop {
             crop
         } else {

@@ -1,5 +1,5 @@
 //! Experimental replacement for the joined 16x16 path only.
-//! Dispatched only by an explicit experimental scheduler option.
+//! The spatial jump also reuses two joined steps ahead of the two-tick crop.
 //! The source-linked scalar proof covers the joined step and centered crop.
 //! The separate checked explicit-exterior APIs remain in the baseline donor.
 
@@ -66,6 +66,11 @@ pub(super) fn separator_center_16_candidate(mut children: [u64; 4], ticks: u8) -
     Some(center)
 }
 
+#[cfg(feature = "spatial-jump")]
+pub(super) fn four_tick_center(words: [u64; 4]) -> Option<u64> {
+    separator_center_16_candidate(joined_step(joined_step(words)), 2)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -125,6 +130,8 @@ mod tests {
                 seed ^= seed << 17;
                 *tile = seed;
             }
+            #[cfg(feature = "spatial-jump")]
+            assert_eq!(four_tick_center(tiles), Some(reference(tiles, 4)));
             for ticks in 1..=2 {
                 assert_eq!(
                     separator_center_16_candidate(tiles, ticks),
@@ -141,6 +148,8 @@ mod tests {
                     }
                 }
             }
+            #[cfg(feature = "spatial-jump")]
+            assert_eq!(four_tick_center(tiles), Some(reference(tiles, 4)));
             for ticks in 1..=2 {
                 assert_eq!(
                     separator_center_16_candidate(tiles, ticks),
