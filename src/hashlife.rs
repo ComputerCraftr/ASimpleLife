@@ -308,7 +308,10 @@ struct PackedTransformShapeKey {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct PackedTransformNode {
     level: u32,
+    #[cfg(feature = "resumable-gc")]
     leaf_alive: bool,
+    #[cfg(not(feature = "resumable-gc"))]
+    leaf_population: u64,
     children: [PackedTransformId; 4],
     canonical_ref: CanonicalNodeRef,
 }
@@ -638,6 +641,8 @@ struct TransformState {
     canonical_cache: ProbeTable<PackedSymmetryKey, PackedTransformId>,
     intern: ProbeTable<PackedTransformShapeKey, PackedTransformId>,
     nodes: Vec<PackedTransformNode>,
+    #[cfg(not(feature = "resumable-gc"))]
+    materialized: Vec<Option<NodeId>>,
     packed_roots: Vec<Option<PackedNodeKey>>,
 }
 
@@ -733,6 +738,8 @@ impl Default for HashLifeEngine {
                 canonical_cache: ProbeTable::new(ProbeMode::RebuildOnGc),
                 intern: ProbeTable::new(ProbeMode::AppendOnly),
                 nodes: Vec::new(),
+                #[cfg(not(feature = "resumable-gc"))]
+                materialized: Vec::new(),
                 packed_roots: Vec::new(),
             },
             canonical_caches: CanonicalCaches {
