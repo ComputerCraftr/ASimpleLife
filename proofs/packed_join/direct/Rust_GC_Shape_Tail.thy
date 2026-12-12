@@ -102,9 +102,10 @@ qed
 
 lemma rust_optional_pages_poll:
   assumes "rust_optional_pages n r a rust_gc_slice_units = (pending, left, done)"
-  shows "(n + r + a - pending) + left = 4096"
-    "done \<longleftrightarrow> pending = 0"
-    "\<not>done \<Longrightarrow> pending + 4096 = n + r + a"
-  using assms by (auto simp: rust_optional_pages_exact rust_gc_slice_units_def; presburger)
+  shows "(n + r + a - pending) + left = 4096 \<and>
+    (done \<longleftrightarrow> pending = 0) \<and>
+    (\<not>done \<longrightarrow> pending + 4096 = n + r + a)"
+  using assms unfolding rust_optional_pages_exact rust_gc_slice_units_def
+  by (auto; presburger)
 
 end
