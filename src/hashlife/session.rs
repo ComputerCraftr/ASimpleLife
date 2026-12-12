@@ -616,53 +616,6 @@ impl HashLifeSession {
         self.clear_cached_samples();
     }
 
-    fn take_segment_allocation_error(
-        &mut self,
-        saved: (Option<NodeId>, Coord, Coord, u64, bool),
-        starting_generation: u64,
-        requested_delta: u64,
-    ) -> Option<HashLifeAdvanceError> {
-        self.engine.poll_advance_cancellation();
-        let retained = self.allocated_bytes();
-        self.memory_budget.sync_retained(retained);
-        let failure = self.engine.take_allocation_failure()?;
-        let (root, origin_x, origin_y, generation, centered) = saved;
-        self.restore_segment_state(root, origin_x, origin_y, generation, centered);
-        self.engine.clear_transient_state(false);
-        let completed_generations = generation - starting_generation;
-        Some(match failure {
-            EngineAllocationFailure::Cancelled => HashLifeAdvanceError::Cancelled {
-                starting_generation,
-                requested_delta,
-                completed_generations,
-                reached_generation: generation,
-            },
-            EngineAllocationFailure::Allocation { requested_bytes } => {
-                HashLifeAdvanceError::AllocationFailed {
-                    starting_generation,
-                    requested_delta,
-                    completed_generations,
-                    reached_generation: generation,
-                    requested_bytes,
-                }
-            }
-            EngineAllocationFailure::NodeIdExhausted => HashLifeAdvanceError::NodeIdExhausted {
-                starting_generation,
-                requested_delta,
-                completed_generations,
-                reached_generation: generation,
-            },
-            EngineAllocationFailure::CanonicalReferenceExhausted => {
-                HashLifeAdvanceError::CanonicalReferenceExhausted {
-                    starting_generation,
-                    requested_delta,
-                    completed_generations,
-                    reached_generation: generation,
-                }
-            }
-        })
-    }
-
     fn crop_empty_outer_quadrants(&mut self) -> Result<(), u32> {
         let Some(mut root) = self.current_root else {
             return Ok(());

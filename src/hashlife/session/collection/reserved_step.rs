@@ -59,6 +59,7 @@ pub(super) struct Stream {
     source_epoch: u64,
     source_generation: u32,
     started: bool,
+    pending_failure: Option<HashLifeAdvanceError>,
     // Completed Morton siblings at each unfinished level. The fourth
     // child triggers an immediate join and a carry to the next level.
     siblings: [[NodeId; 3]; 11],
@@ -284,6 +285,7 @@ impl Stream {
             source_epoch: 0,
             source_generation: 0,
             started: false,
+            pending_failure: None,
             siblings: [[root; 3]; 11],
             phase: BuildPhase::Tile { checked: false },
             workspace_started: false,
@@ -292,6 +294,10 @@ impl Stream {
 
     pub(super) fn is_started(&self) -> bool {
         self.started
+    }
+
+    pub(super) fn has_pending_failure(&self) -> bool {
+        self.pending_failure.is_some()
     }
 
     fn tile(level: u32, engine: &HashLifeEngine, mut node: NodeId, x: u32, y: u32) -> u16 {
@@ -597,6 +603,11 @@ impl Stream {
         &mut self,
         s: &mut HashLifeSession,
     ) -> Option<Result<SessionAdvanceStats, HashLifeAdvanceError>> {
+        if let Some(error) = self.pending_failure.take() {
+            cleanup_failed_stream(s);
+            self.started = false;
+            return Some(Err(error));
+        }
         let root = s.current_root.or_invariant("exclusive step retains a root");
         if !self.started {
             assert!(
@@ -644,12 +655,11 @@ impl Stream {
         let cap = s.allocated_bytes().min(s.limits.hard_memory_bytes);
         s.engine.begin_allocation_transaction(cap);
         let ready = self.build(&mut s.engine, root);
-        let failure = s.take_segment_allocation_error(saved, start, 1);
+        let failure = s.take_reserved_segment_allocation_error(saved, start, 1);
         s.engine.allocation_hard_limit = s.limits.hard_memory_bytes;
         if let Some(err) = failure {
-            s.engine.scheduler_active = false;
-            self.started = false;
-            return Some(Err(err));
+            self.pending_failure = Some(err);
+            return None;
         }
         let result = ready?;
         s.engine.scheduler_active = false;
@@ -669,6 +679,22 @@ impl Stream {
             reached_generation: start + 1,
         }))
     }
+}
+
+/// Invalidate weak owners without scanning their retained pages. The caller
+/// holds the session exclusively and no build work is done in this poll.
+pub(super) fn cleanup_failed_stream(session: &mut HashLifeSession) {
+    session.engine.scheduler_active = false;
+    let started = std::time::Instant::now();
+    session.engine.begin_bounded_optional_release();
+    session
+        .engine
+        .record_gc_engine_slice(crate::hashlife::gc::GC_SLICE_UNITS, 0);
+    session.engine.stats.gc.record_slice_elapsed(started);
+    session.engine.sample_allocation_lifetime();
+    session
+        .memory_budget
+        .sync_retained(session.allocated_bytes());
 }
 
 #[cfg(test)]
@@ -696,6 +722,56 @@ mod tests {
         assert!(!Stream::zero_block(&engine, root, 5, 2, 2, 1));
         assert!(Stream::zero_block(&engine, root, 5, 4, 4, 1));
         assert!(!Stream::zero_block(&engine, root, 5, 0, 0, 3));
+    }
+
+    #[test]
+    fn failed_stream_defers_cleanup_and_preserves_exact_error() {
+        let mut session = HashLifeSession::new();
+        let grid = BitGrid::from_cells(&[(0, 0), (1, 0), (0, 1), (8, 9)]);
+        session.try_load_grid(&grid).or_invariant("load");
+        assert!(session.reserve_step_rows(4096));
+        let mut stream = Stream::new(&session).or_invariant("stream");
+        let root = session.current_root.or_invariant("root");
+        session.engine.result_caches.bounds.insert(
+            root,
+            crate::hashlife::RelativeBounds {
+                min_x: 0,
+                min_y: 0,
+                max_x: 1,
+                max_y: 1,
+            },
+        );
+        session.engine.scheduler_active = true;
+        session
+            .engine
+            .begin_allocation_transaction(session.limits.hard_memory_bytes);
+        session.engine.reject_allocation(19);
+        let saved = (
+            session.current_root,
+            session.current_origin_x,
+            session.current_origin_y,
+            session.current_generation,
+            session.root_is_centered,
+        );
+        let error = session
+            .take_reserved_segment_allocation_error(saved, 0, 1)
+            .or_invariant("failure");
+        assert!(matches!(
+            error,
+            HashLifeAdvanceError::AllocationFailed {
+                requested_bytes: 19,
+                ..
+            }
+        ));
+        assert!(session.engine.scheduler_active);
+        assert!(session.engine.result_caches.bounds.get(&root).is_some());
+        stream.started = true;
+        stream.pending_failure = Some(error);
+        assert_eq!(stream.poll(&mut session), Some(Err(error)));
+        assert!(session.engine.at_gc_safepoint());
+        assert!(session.engine.result_caches.bounds.get(&root).is_none());
+        assert_eq!(session.generation(), 0);
+        assert_eq!(session.sample_grid().or_invariant("retained board"), grid);
     }
 
     #[test]

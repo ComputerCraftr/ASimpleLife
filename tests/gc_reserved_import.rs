@@ -4,11 +4,12 @@ mod gc_reserved;
 const STREAM: &str = include_str!("../src/hashlife/session/collection/reserved_step.rs");
 const MEMORY: &str = include_str!("../src/hashlife/memory.rs");
 const OWNER: &str = include_str!("../src/hashlife/session/collection/tail_advance.rs");
+const ERRORS: &str = include_str!("../src/hashlife/session/session_errors.rs");
 
 #[test]
 fn refusal_and_publication_are_bound_to_the_stream() -> Result<(), String> {
     let lower = gc_reserved::translate;
-    let expected = lower(STREAM, MEMORY, OWNER)?;
+    let expected = lower(STREAM, MEMORY, OWNER, ERRORS)?;
     for (a, b) in [
         (
             "prepared.slot_revision != s.engine.node_columns.slot_revision()",
@@ -75,10 +76,18 @@ fn refusal_and_publication_are_bound_to_the_stream() -> Result<(), String> {
         ),
         ("s.clear_cached_samples();", "s.current_root = None;"),
         ("let result = ready?;", "let result = Some(root)?;"),
+        (
+            "self.pending_failure = Some(err);",
+            "self.pending_failure = None;",
+        ),
+        (
+            "cleanup_failed_stream(s);",
+            "s.engine.scheduler_active = false;",
+        ),
     ] {
         let m = STREAM.replace(a, b);
         assert_ne!(m, STREAM);
-        assert!(lower(&m, MEMORY, OWNER).is_err(), "{a}");
+        assert!(lower(&m, MEMORY, OWNER, ERRORS).is_err(), "{a}");
     }
     assert_ne!(
         expected,
@@ -88,14 +97,16 @@ fn refusal_and_publication_are_bound_to_the_stream() -> Result<(), String> {
                 "s.engine.scheduler_active = false;"
             ),
             MEMORY,
-            OWNER
+            OWNER,
+            ERRORS
         )?
     );
     assert!(
         lower(
             STREAM,
             &MEMORY.replace("!self.scheduler_active &&", "self.scheduler_active &&"),
-            OWNER
+            OWNER,
+            ERRORS
         )
         .is_err()
     );
@@ -106,7 +117,8 @@ fn refusal_and_publication_are_bound_to_the_stream() -> Result<(), String> {
             &OWNER.replace(
                 "session.engine.scheduler_active = false;",
                 "session.engine.scheduler_active = true;"
-            )
+            ),
+            ERRORS
         )
         .is_err()
     );
@@ -114,14 +126,24 @@ fn refusal_and_publication_are_bound_to_the_stream() -> Result<(), String> {
         ("self.phase != Phase::Done", "self.phase == Phase::Done"),
         ("tokens.iter().any", "tokens.iter().all"),
         (
+            "!self.has_reserved_failure()",
+            "self.has_reserved_failure()",
+        ),
+        (
             "reached_generation.saturating_sub(self.starting_generation)",
             "0",
         ),
     ] {
         let changed = OWNER.replace(a, b);
         assert_ne!(OWNER, changed);
-        assert!(lower(STREAM, MEMORY, &changed).is_err(), "{a}");
+        assert!(lower(STREAM, MEMORY, &changed, ERRORS).is_err(), "{a}");
     }
+    let changed_errors = ERRORS.replace(
+        "starting_generation, requested_delta, false)",
+        "starting_generation, requested_delta, true)",
+    );
+    assert_ne!(ERRORS, changed_errors);
+    assert!(lower(STREAM, MEMORY, OWNER, &changed_errors).is_err());
     Ok(())
 }
 
