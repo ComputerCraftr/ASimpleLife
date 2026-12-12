@@ -21,7 +21,7 @@ enum ProofMode {
     Typed,
 }
 
-const DONORS: [(&str, &str); 52] = [
+const DONORS: [(&str, &str); 53] = [
     (
         "eight_crop.rs",
         "src/hashlife/scheduler/packed_parent/eight_crop.rs",
@@ -60,6 +60,10 @@ const DONORS: [(&str, &str); 52] = [
     (
         "port_transport.rs",
         "src/hashlife/scheduler/packed_parent/port_transport.rs",
+    ),
+    (
+        "deep_constraint.rs",
+        "src/hashlife/scheduler/packed_parent/deep_constraint.rs",
     ),
     (
         "through_glider.rs",
@@ -319,6 +323,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         candidate,
         parent,
         ports,
+        deep_constraint,
         glider,
         shortcut,
         monge,
@@ -373,6 +378,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::encoded_port::render_glider_positions(glider, parent)?,
         rust_import::encoded_source::render(glider)?,
         rust_import::encoded_masks::render(shortcut)?,
+        rust_import::encoded_dispatch::render(parent, deep_constraint)?,
         rust_import::encoded_interval::translate(glider)?,
         rust_import::encoded_interval::translate_nohit(glider)?,
         rust_import::encoded_interval::admission::translate_seam(glider)?,
