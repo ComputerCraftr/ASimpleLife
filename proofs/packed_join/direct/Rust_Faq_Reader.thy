@@ -1,0 +1,78 @@
+theory Rust_Faq_Reader
+  imports Rust_Faq_Schedule
+begin
+
+text \<open>The independent tree specification recursively selects northwest,
+northeast, southwest or southeast. Arena child reads and populations are
+abstract; the theorem assumes an immutable valid tree and that a zero
+population certifies an empty subtree. Integer arithmetic models the Rust
+reader only when the node level and coordinate conversions fit i128.\<close>
+
+fun faq_tree_cell :: "(nat \<Rightarrow> nat) \<Rightarrow> (nat \<Rightarrow> nat \<Rightarrow> nat) \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> int \<Rightarrow> int \<Rightarrow> bool" where
+  "faq_tree_cell pop child 0 node x y = (pop node \<noteq> 0)"
+| "faq_tree_cell pop child (Suc level) node x y =
+    (let half = (2::int)^level in
+      if x < half then
+        (if y < half then faq_tree_cell pop child level (child node 0) x y
+         else faq_tree_cell pop child level (child node 2) x (y-half))
+      else if y < half then faq_tree_cell pop child level (child node 1) (x-half) y
+      else faq_tree_cell pop child level (child node 3) (x-half) (y-half))"
+
+definition faq_tree_world :: "(nat \<Rightarrow> nat) \<Rightarrow> (nat \<Rightarrow> nat \<Rightarrow> nat) \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> int \<Rightarrow> int \<Rightarrow> int \<Rightarrow> int \<Rightarrow> bool" where
+  "faq_tree_world pop child level node ox oy x y =
+    (if x < ox \<or> y < oy \<or> x - ox \<ge> (2::int)^level \<or> y - oy \<ge> (2::int)^level then False
+     else faq_tree_cell pop child level node (x-ox) (y-oy))"
+
+lemma rust_faq_node_walk_refines_tree:
+  assumes empty: "\<And>level node x y. pop node = 0 \<Longrightarrow> \<not> faq_tree_cell pop child level node x y"
+  shows "rust_faq_node_walk pop child level node x y = faq_tree_cell pop child level node x y"
+proof (induction level arbitrary: node x y)
+  case 0
+  then show ?case by simp
+next
+  case (Suc level)
+  show ?case using Suc.IH empty[where level="Suc level" and node=node and x=x and y=y]
+    by (auto simp: Let_def split: if_splits)
+qed
+
+lemma rust_faq_physical_reader_refines:
+  assumes "level < 127"
+    and empty: "\<And>level node x y. pop node = 0 \<Longrightarrow> \<not> faq_tree_cell pop child level node x y"
+  shows "rust_faq_node_sample pop child level node ox oy x y = faq_tree_world pop child level node ox oy x y"
+  using rust_faq_node_walk_refines_tree[OF empty, of level node "x-ox" "y-oy"]
+  by (auto simp: rust_faq_node_sample_def faq_tree_world_def Let_def)
+
+theorem rust_faq_selected_physical_caller_matches_life:
+  fixes wa wb :: "8 word"
+  assumes valid: "rust_valid_chart frame seam marks" and lane: "a < 64"
+    and admissible: "rust_faq_admissible_lanes ! a"
+    and budget: "rust_faq_required_budget \<le> budget"
+    and level: "level < 127"
+    and empty: "\<And>level node x y. pop node = 0 \<Longrightarrow> \<not> faq_tree_cell pop child level node x y"
+    and world: "\<And>j. j \<in> set (rust_faq_required ! 0) \<Longrightarrow>
+      world (faq_xy j) = (case faq_expected_port (j mod 16) (j div 16) of
+        Some p \<Rightarrow> bit a p
+      | None \<Rightarrow> faq_tree_world pop child level root ox oy
+           (chart_x + int (fst (the (rust_chart_point frame (j mod 16,j div 16)))))
+           (chart_y + int (snd (the (rust_chart_point frame (j mod 16,j div 16))))))"
+  defines "reader \<equiv> \<lambda>p. rust_faq_node_sample pop child level root ox oy (chart_x + int (fst p)) (chart_y + int (snd p))"
+  shows "rust_faq_guarded_schedule (rust_valid_chart frame seam marks) budget
+    (rust_faq_response_lane a
+      (rust_marked_coefficient (faq_selected_marked_cost 2 frame a reader wa wb))
+      (rust_marked_coefficient (faq_selected_marked_cost 4 frame a reader wa wb))) =
+    Some (faq_ordered_reference (unat (rust_marked_coefficient (faq_life_marked_cost 2 world wa wb)))
+            (unat (rust_marked_coefficient (faq_life_marked_cost 4 world wa wb))),
+          faq_ordered_reference (unat (rust_marked_coefficient (faq_life_marked_cost 4 world wa wb)))
+            (unat (rust_marked_coefficient (faq_life_marked_cost 2 world wa wb))),
+          (rust_marked_coefficient (faq_life_marked_cost 2 world wa wb),
+           rust_marked_coefficient (faq_life_marked_cost 4 world wa wb)))"
+proof (rule rust_faq_selected_caller_matches_life[OF valid lane admissible budget])
+  fix j assume "j \<in> set (rust_faq_required ! 0)"
+  then show "world (faq_xy j) = (case faq_expected_port (j mod 16) (j div 16) of
+        Some p \<Rightarrow> bit a p
+      | None \<Rightarrow> reader (the (rust_chart_point frame (j mod 16,j div 16))))"
+    using world rust_faq_physical_reader_refines[OF level empty]
+    by (auto simp: reader_def split: option.splits)
+qed
+
+end
