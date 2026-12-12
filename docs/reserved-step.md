@@ -20,10 +20,20 @@ ordinary scheduler. The session is exclusively owned while unpublished sibling
 nodes are in flight, and GC is excluded until the tick is committed or cancelled.
 For multiple ticks, each complete generation is published before reclamation
 and the next tick. Cancellation reports the number of committed generations.
-It builds up to 64 tiles per poll. Tile work includes tree lookups and joins,
-so this count alone gives no 4,096-unit bound on a complete poll or a bound on
-wall time. The physical-index and free-slot searches have resumable primitives,
-but the join and shape-publication path still needs a persistent continuation.
+A poll visits up to 64 construction stages with a shared 4,096-unit budget.
+A stage can stop partway through finding a free slot, probing a table, building
+a packed tile or combining siblings. The ordinary shape index and physical
+index keep their probe positions across polls. A prepared vacancy is usable
+only while its index revision is current. A small table of exact 2×2 results
+lives for one exclusive tick. The stream skips an aligned block of 64 output
+tiles only after checking that the source block and its three neighbours
+covering the top, left and diagonal boundary are all empty.
+
+These charges do not bound a whole poll when a reservation runs out, an index
+must grow or rehash, or the authoritative D4 path needs synchronous
+normalization. Those cases retain the exact fallback. The pressure checks
+exercise sufficient capacity, cancellation and completed generations. They
+do not establish a universal pause guarantee or a repeatable throughput win.
 Allocation-free operation depends on sufficient reserved capacity.
 
 ## Reproduce the pressure audit
