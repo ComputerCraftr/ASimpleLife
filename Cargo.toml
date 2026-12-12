@@ -9,6 +9,7 @@ resumable-gc = []
 authoritative-d4 = []
 packed-leaf = []
 experimental-future = []
+through-first-hit-masks = ["experimental-future"]
 future-work-audit = ["experimental-future"]
 future-memory-audit = ["experimental-future"]
 

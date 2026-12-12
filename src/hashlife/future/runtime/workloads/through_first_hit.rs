@@ -312,19 +312,24 @@ pub(super) fn measure(
     work.insert("throughFirstHit".into(), serde_json::json!({"sourceMask":hit.source_mask,"values":hit.values,"noHitMasks":hit.no_hit_masks,"firstHit":hit.first_hit,"firstHitTick":hit.first_hit.map(|i| (u16::from(i) + 1) * 4),"intervals":2,"physicalSeam":"identity","chartFrames":demand.frames,"encodedPowers":hit.encoded_powers,"covector":demand.covector,"modulus":demand.modulus,"prior":demand.prior}));
     let no_hit_continuations = hit.no_hit_masks[0].count_ones();
     let demanded_second = u32::from(hit.values[0] != 0);
-    work.insert(
-        "throughFirstHitTimedWork".into(),
-        serde_json::json!({
-            "chartIntervalEvaluations": if sector_enabled {
-                16 + no_hit_continuations + demanded_second
-            } else {
-                0
-            },
-            "noHitContinuations": if sector_enabled { no_hit_continuations } else { 0 },
-            "literalScalarTicks": if sector_enabled { 0 } else { 128 },
-            "candidateSector": sector_enabled
-        }),
-    );
+    let mask_shortcut = cfg!(feature = "through-first-hit-masks")
+        && sector_enabled
+        && demand.modulus == 8
+        && demand.covector == [1, -1, 0, 0];
+    let mut timed_work = serde_json::json!({
+        "chartIntervalEvaluations": if sector_enabled && !mask_shortcut {
+            16 + no_hit_continuations + demanded_second
+        } else {
+            0
+        },
+        "noHitContinuations": if sector_enabled { no_hit_continuations } else { 0 },
+        "literalScalarTicks": if sector_enabled { 0 } else { 128 },
+        "candidateSector": sector_enabled
+    });
+    if mask_shortcut {
+        timed_work["maskShortcut"] = serde_json::json!(true);
+    }
+    work.insert("throughFirstHitTimedWork".into(), timed_work);
     Ok((measurement, zero, retained))
 }
 
@@ -499,6 +504,53 @@ mod tests {
             assert!(measure_request_json(&request.to_string()).is_err());
             request["case"]["workload"]["covector"] = serde_json::json!([1, -1, 0, 0]);
         }
+        Ok(())
+    }
+    #[cfg(feature = "through-first-hit-masks")]
+    #[test]
+    fn public_mod8_mask_shortcut_preserves_the_complete_receipt() -> Result<(), String> {
+        use crate::hashlife::scheduler::packed_parent::through_mask::FAST_HITS;
+        let mut words = [0_u64; 16];
+        for &(px, py) in &[(8_usize, 8_usize), (19, 19)] {
+            for (dx, dy) in GLIDER {
+                let (x, y) = (px + dx, py + dy);
+                words[(y / 8) * 4 + x / 8] |= 1_u64 << ((y % 8) * 8 + x % 8);
+            }
+        }
+        let mut request = serde_json::json!({
+            "schemaVersion":1,"profile":"interface8","warmPrefix":false,
+            "case":{"name":"mask-public","family":"experimental","seed":0,"workload":{
+                "kind":"through-first-hit","words":words,"frames":[[3,0,1,2],[1,0,3,2]],
+                "covector":[1,-1,0,0],"modulus":8,"prior":1,"physical_seam":[0,1,2,3]}},
+            "controls":{"warmHit":false,"packedParent":false,"separator":false,"separatorCandidate":false,
+                "directCanonical":false,"exhaustiveOrientations":false,"h2EmptyGuard":false,
+                "constraintSeparator":true,"throughSector":true}
+        });
+        FAST_HITS.with(|hits| hits.set(0));
+        let actual: serde_json::Value =
+            serde_json::from_str(&measure_request_json(&request.to_string())?)
+                .map_err(|e| e.to_string())?;
+        assert_eq!(FAST_HITS.with(|hits| hits.get()), 1);
+        assert_eq!(
+            actual["measurement"]["work"]["throughFirstHitTimedWork"]["chartIntervalEvaluations"],
+            0
+        );
+        assert_eq!(
+            actual["measurement"]["work"]["throughFirstHitTimedWork"]["maskShortcut"],
+            true
+        );
+        request["controls"]["throughSector"] = serde_json::json!(false);
+        let reference: serde_json::Value =
+            serde_json::from_str(&measure_request_json(&request.to_string())?)
+                .map_err(|e| e.to_string())?;
+        assert_eq!(
+            actual["measurement"]["exactDigest"],
+            reference["measurement"]["exactDigest"]
+        );
+        assert_eq!(
+            actual["measurement"]["work"]["throughFirstHit"],
+            reference["measurement"]["work"]["throughFirstHit"]
+        );
         Ok(())
     }
 }

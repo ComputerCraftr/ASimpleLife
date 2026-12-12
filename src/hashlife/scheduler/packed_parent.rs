@@ -19,6 +19,8 @@ mod separator_candidate;
 mod separator_dispatch_tests;
 #[cfg(any(test, feature = "experimental-future"))]
 pub(in crate::hashlife) mod through_glider;
+#[cfg(feature = "through-first-hit-masks")]
+pub(in crate::hashlife) mod through_mask;
 #[cfg(test)]
 mod validation;
 
@@ -310,7 +312,11 @@ impl HashLifeEngine {
             return None;
         }
         let epoch = self.arena_epoch;
-        let result = through_glider::first_hit(self.packed_level_five_words(node), demand)?;
+        let words = self.packed_level_five_words(node);
+        #[cfg(feature = "through-first-hit-masks")]
+        let result = through_mask::first_hit_or_fallback(words, demand)?;
+        #[cfg(not(feature = "through-first-hit-masks"))]
+        let result = through_glider::first_hit(words, demand)?;
         if self.arena_epoch != epoch || self.poll_advance_cancellation() {
             return None;
         }
