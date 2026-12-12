@@ -9,8 +9,8 @@ Macrocell renderer are assumed to realize this chart-to-world interpretation;
 the theorem does not authenticate the external template or CPU execution.\<close>
 
 lemma rust_bf_ram_coordinates:
-  "rust_bf_chart_world_x (rust_bf_writer_chart_x (int bit) 0) = rust_bf_read_x + int bit * 16 * 2048"
-  "rust_bf_chart_world_x (rust_bf_writer_chart_x (int bit) 1) = rust_bf_read_x + int bit * 16 * 2048 + 2048"
+  "rust_bf_chart_world_x (rust_bf_writer_chart_x (int column_index) 0) = rust_bf_read_x + int column_index * 16 * 2048"
+  "rust_bf_chart_world_x (rust_bf_writer_chart_x (int column_index) 1) = rust_bf_read_x + int column_index * 16 * 2048 + 2048"
   "rust_bf_chart_world_y (rust_bf_writer_chart_y slot) = rust_bf_read_y + slot * 16 * 2048"
   by (simp_all add: rust_bf_chart_world_x_def rust_bf_chart_world_y_def rust_bf_writer_chart_x_def rust_bf_writer_chart_y_def rust_bf_read_x_def rust_bf_read_y_def algebra_simps)
 
