@@ -853,7 +853,12 @@ impl HashLifeEngine {
             .last_collection
             .pending_shape_mark
             .as_ref()
-            .map_or(0, |mark| mark.allocated_bytes());
+            .map_or(0, |mark| mark.allocated_bytes())
+            + self
+                .last_collection
+                .spare_shape_mark
+                .as_ref()
+                .map_or(0, |mark| mark.allocated_bytes());
         #[cfg(not(feature = "resumable-gc"))]
         let shape_mark_bytes = 0;
         shape_mark_bytes

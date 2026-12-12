@@ -31,6 +31,7 @@ pub(in crate::hashlife) struct ShapeMarkCursor {
     seed: usize,
     live: usize,
     complete: bool,
+    reserved: bool,
 }
 
 impl ShapeMarkCursor {
@@ -46,6 +47,54 @@ impl ShapeMarkCursor {
 }
 
 impl HashLifeEngine {
+    /// Prepare reusable mark storage before an allocation-free polling window.
+    pub(in crate::hashlife) fn reserve_shape_mark_workspace(
+        &mut self,
+        rows: usize,
+        hard_limit: u128,
+    ) -> bool {
+        if !self.at_gc_safepoint() || rows < self.canonical_caches.shapes.len() {
+            return false;
+        }
+        let needed = match rows.checked_add(63) {
+            Some(value) => value / 64,
+            None => return false,
+        };
+        let enough = self
+            .last_collection
+            .pending_shape_mark
+            .as_ref()
+            .or(self.last_collection.spare_shape_mark.as_ref())
+            .is_some_and(|cursor| {
+                cursor.reserved
+                    && cursor.words.capacity() >= needed
+                    && cursor.stack.capacity() >= SHAPE_STACK_LIMIT
+            });
+        if enough {
+            return true;
+        }
+        let snapshot = self.mark_snapshot();
+        let Some(workspace) = self.new_shape_mark_cursor(snapshot, hard_limit, rows, true) else {
+            return false;
+        };
+        self.retire_shape_mark();
+        self.last_collection.spare_shape_mark = Some(workspace);
+        self.sample_allocation_lifetime();
+        true
+    }
+
+    pub(in crate::hashlife) fn retire_shape_mark(&mut self) {
+        if let Some(mut cursor) = self.last_collection.pending_shape_mark.take() {
+            if cursor.reserved {
+                cursor.words.clear();
+                cursor.stack.clear();
+                cursor.complete = false;
+                self.last_collection.spare_shape_mark = Some(cursor);
+            }
+            self.sample_allocation_lifetime();
+        }
+    }
+
     pub(in crate::hashlife) fn completed_shape_mark(&self) -> bool {
         self.last_collection
             .pending_shape_mark
@@ -61,27 +110,53 @@ impl HashLifeEngine {
         hard_limit: u128,
     ) -> HashLifeShapeMarkPoll {
         if !self.at_gc_safepoint() || self.retained_roots.len() > 1 {
-            if self.last_collection.pending_shape_mark.take().is_some() {
-                self.sample_allocation_lifetime();
-            }
+            self.retire_shape_mark();
             return HashLifeShapeMarkPoll::Unavailable;
         }
         if self.poll_incremental_mark().is_none() {
-            if self.last_collection.pending_shape_mark.take().is_some() {
-                self.sample_allocation_lifetime();
-            }
+            self.retire_shape_mark();
             return HashLifeShapeMarkPoll::Pending;
         }
         let snapshot = self.mark_snapshot();
-        let mut cursor = match self.last_collection.pending_shape_mark.take() {
-            Some(cursor) if cursor.snapshot == snapshot => cursor,
-            _ => {
-                let Some(cursor) = self.new_shape_mark_cursor(snapshot, hard_limit) else {
-                    self.sample_allocation_lifetime();
+        if self
+            .last_collection
+            .pending_shape_mark
+            .as_ref()
+            .is_some_and(|cursor| cursor.snapshot != snapshot)
+        {
+            self.retire_shape_mark();
+        }
+        let mut cursor = if let Some(cursor) = self.last_collection.pending_shape_mark.take() {
+            cursor
+        } else if let Some(mut cursor) = self.last_collection.spare_shape_mark.take() {
+            let needed = match snapshot.shape_count.checked_add(63) {
+                Some(value) => value / 64,
+                None => {
+                    self.last_collection.spare_shape_mark = Some(cursor);
                     return HashLifeShapeMarkPoll::Unavailable;
-                };
-                cursor
+                }
+            };
+            if cursor.words.capacity() < needed {
+                self.last_collection.spare_shape_mark = Some(cursor);
+                return HashLifeShapeMarkPoll::Unavailable;
             }
+            cursor.snapshot = snapshot;
+            cursor.words.clear();
+            cursor.stack.clear();
+            cursor.words_needed = needed;
+            cursor.node_cursor = 0;
+            cursor.seed = 0;
+            cursor.live = 0;
+            cursor.complete = false;
+            cursor
+        } else {
+            let Some(cursor) =
+                self.new_shape_mark_cursor(snapshot, hard_limit, snapshot.shape_count, false)
+            else {
+                self.sample_allocation_lifetime();
+                return HashLifeShapeMarkPoll::Unavailable;
+            };
+            cursor
         };
         let started = std::time::Instant::now();
         let mut budget = GC_SLICE_UNITS;
@@ -91,6 +166,8 @@ impl HashLifeEngine {
         self.stats.gc.record_slice_elapsed(started);
         if status != HashLifeShapeMarkPoll::Unavailable {
             self.last_collection.pending_shape_mark = Some(cursor);
+        } else if cursor.reserved {
+            self.last_collection.spare_shape_mark = Some(cursor);
         }
         self.sample_allocation_lifetime();
         status
@@ -100,9 +177,12 @@ impl HashLifeEngine {
         &mut self,
         snapshot: MarkSnapshot,
         hard_limit: u128,
+        reserve_rows: usize,
+        reserved: bool,
     ) -> Option<ShapeMarkCursor> {
         let words_needed = snapshot.shape_count.checked_add(63)? / 64;
-        let word_bytes = (words_needed as u128).checked_mul(size_of::<u64>() as u128)?;
+        let reserve_words = reserve_rows.checked_add(63)? / 64;
+        let word_bytes = (reserve_words as u128).checked_mul(size_of::<u64>() as u128)?;
         let stack_bytes =
             (SHAPE_STACK_LIMIT as u128).checked_mul(size_of::<ShapeFrame>() as u128)?;
         let requested = word_bytes.checked_add(stack_bytes)?;
@@ -123,7 +203,7 @@ impl HashLifeEngine {
         self.future_state
             .admission
             .record_phase_allocation(WorkPhase::Reclamation, 1, word_bytes);
-        words.try_reserve_exact(words_needed).ok()?;
+        words.try_reserve_exact(reserve_words).ok()?;
         let mut stack = Vec::new();
         self.future_state
             .admission
@@ -155,6 +235,7 @@ impl HashLifeEngine {
             seed: 0,
             live: 0,
             complete: false,
+            reserved,
         })
     }
 

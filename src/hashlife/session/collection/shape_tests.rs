@@ -129,3 +129,53 @@ fn cancelling_partial_shape_mark_releases_scratch_and_restarts() {
     }
     assert_eq!(session.sample_grid().or_invariant("edited root"), grid);
 }
+
+#[test]
+fn reserved_shape_mark_workspace_survives_cancellation_and_restart() {
+    let mut session = HashLifeSession::new();
+    let grid = random_soup(96, 96, 37, 0x3829_8732_b214_e5d7);
+    session.try_load_grid(&grid).or_invariant("fixture loads");
+    while session.poll_gc_mark().is_none() {}
+    let expected = reference_live_shapes(&session);
+    assert!(session.reserve_gc_shape_workspace(200_000));
+    let reserved = session.allocated_bytes();
+    session.set_limits(HashLifeLimits {
+        soft_memory_bytes: reserved,
+        hard_memory_bytes: reserved,
+    });
+    assert_eq!(session.poll_gc_shape_mark(), HashLifeShapeMarkPoll::Pending);
+    assert_eq!(session.allocated_bytes(), reserved);
+    session.engine.retire_shape_mark();
+    assert_eq!(session.allocated_bytes(), reserved);
+    let live = loop {
+        match session.poll_gc_shape_mark() {
+            HashLifeShapeMarkPoll::Pending => {}
+            HashLifeShapeMarkPoll::Complete { live, .. } => break live,
+            HashLifeShapeMarkPoll::Unavailable => {
+                crate::invariant_failure!("reserved pass admitted")
+            }
+        }
+    };
+    assert_eq!(live, expected);
+    assert_eq!(session.allocated_bytes(), reserved);
+    assert!(
+        session.engine.stats.gc.gc_engine_slice_max_units <= crate::hashlife::gc::GC_SLICE_UNITS
+    );
+}
+
+#[test]
+fn shape_workspace_preflight_refuses_without_mutating_state() {
+    let mut session = HashLifeSession::new();
+    session
+        .try_load_grid(&BitGrid::from_cells(&[(0, 0), (1, 0)]))
+        .or_invariant("fixture loads");
+    let before = session.allocated_bytes();
+    session.set_limits(HashLifeLimits {
+        soft_memory_bytes: before,
+        hard_memory_bytes: before,
+    });
+    assert!(!session.reserve_gc_shape_workspace(200_000));
+    assert_eq!(session.allocated_bytes(), before);
+    assert!(!session.engine.allocation_failed());
+    assert_eq!(session.sample_cell(0, 0), Some(true));
+}

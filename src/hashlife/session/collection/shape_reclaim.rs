@@ -240,8 +240,7 @@ impl Drop for HashLifeShapeReclamation<'_> {
 }
 
 pub(super) fn clear_mark(session: &mut HashLifeSession) {
-    session.engine.last_collection.pending_shape_mark = None;
-    session.engine.sample_allocation_lifetime();
+    session.engine.retire_shape_mark();
     session
         .memory_budget
         .sync_retained(session.allocated_bytes());

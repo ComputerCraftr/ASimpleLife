@@ -61,7 +61,9 @@ pub(super) fn begin(
         && session.engine.at_gc_safepoint()
         && session.engine.retained_roots.len() <= 1
         && session.engine.retained_roots.first().copied() == session.current_root
-        && (allocated >= limits.soft_memory_bytes || node_forecast)
+        && (allocated >= limits.soft_memory_bytes
+            || node_forecast
+            || session.shape_reclaim_after_node)
         && allocated <= limits.hard_memory_bytes;
     let starting_generation = session.current_generation;
     HashLifeOwnedAdvance {
@@ -183,7 +185,12 @@ impl HashLifeOwnedAdvance {
                     && session.engine.completed_scattered_dead_slots().is_some()
                     && (near_hard || node_forecast || reserved);
                 if session.engine.node_columns.has_free_slots() || (dead == 0 && !scattered) {
-                    self.phase = if near_hard || shape_forecast || node_forecast || reserved {
+                    self.phase = if near_hard
+                        || reserved
+                        || shape_forecast
+                        || node_forecast
+                        || session.shape_reclaim_after_node
+                    {
                         Phase::ShapeMark
                     } else {
                         Phase::Advance
@@ -262,8 +269,13 @@ impl HashLifeOwnedAdvance {
                         session.pending_shape_reclaim = Some(cursor);
                         HashLifeAdvancePoll::Pending
                     }
-                    HashLifeShapeReclaimPoll::Complete { .. }
-                    | HashLifeShapeReclaimPoll::Unavailable => {
+                    HashLifeShapeReclaimPoll::Complete { .. } => {
+                        super::shape_reclaim::clear_mark(session);
+                        session.shape_reclaim_after_node = false;
+                        self.phase = Phase::Advance;
+                        HashLifeAdvancePoll::Pending
+                    }
+                    HashLifeShapeReclaimPoll::Unavailable => {
                         super::shape_reclaim::clear_mark(session);
                         self.phase = Phase::Advance;
                         HashLifeAdvancePoll::Pending

@@ -123,6 +123,20 @@ impl HashLifeSession {
         self.engine.poll_incremental_mark()
     }
 
+    /// Reserve reusable canonical-mark workspace before entering a polling window.
+    /// The reservation is charged to the current hard limit and does not mark rows.
+    #[cfg(feature = "resumable-gc")]
+    pub fn reserve_gc_shape_workspace(&mut self, max_shape_rows: usize) -> bool {
+        if self.pending_shape_reclaim.is_some() {
+            return false;
+        }
+        let reserved = self
+            .engine
+            .reserve_shape_mark_workspace(max_shape_rows, self.limits.hard_memory_bytes);
+        self.memory_budget.sync_retained(self.allocated_bytes());
+        reserved
+    }
+
     /// Poll one bounded canonical-shape reachability slice against the current
     /// committed root. The result is observational and publishes no free IDs.
     #[cfg(feature = "resumable-gc")]

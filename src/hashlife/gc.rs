@@ -28,6 +28,8 @@ pub(super) struct LastCollection {
     #[cfg(feature = "resumable-gc")]
     pub(super) pending_shape_mark: Option<shape_mark::ShapeMarkCursor>,
     #[cfg(feature = "resumable-gc")]
+    pub(super) spare_shape_mark: Option<shape_mark::ShapeMarkCursor>,
+    #[cfg(feature = "resumable-gc")]
     pub(super) pending_cache_reclamation: Option<quiescent::CacheReclamation>,
     #[cfg(feature = "resumable-gc")]
     pub(super) run_slot_revision: u64,
@@ -42,6 +44,8 @@ impl LastCollection {
             pending_mark: None,
             #[cfg(feature = "resumable-gc")]
             pending_shape_mark: None,
+            #[cfg(feature = "resumable-gc")]
+            spare_shape_mark: None,
             #[cfg(feature = "resumable-gc")]
             pending_cache_reclamation: None,
             #[cfg(feature = "resumable-gc")]
@@ -368,7 +372,15 @@ impl HashLifeEngine {
             self.stats.gc.nodes_before_compact = self.node_count();
             self.compact_marked_nodes();
             self.stats.gc.nodes_after_compact = self.node_count();
+            #[cfg(feature = "resumable-gc")]
+            self.retire_shape_mark();
+            #[cfg(feature = "resumable-gc")]
+            let spare_shape_mark = self.last_collection.spare_shape_mark.take();
             self.last_collection = LastCollection::completed(self.node_count(), false);
+            #[cfg(feature = "resumable-gc")]
+            {
+                self.last_collection.spare_shape_mark = spare_shape_mark;
+            }
         } else {
             self.stats.gc.gc_reason = if reason == "root_changed" {
                 "root_changed_mark_only"
@@ -377,8 +389,16 @@ impl HashLifeEngine {
             };
             self.stats.gc.nodes_before_compact = self.node_count();
             self.stats.gc.nodes_after_compact = self.node_count();
+            #[cfg(feature = "resumable-gc")]
+            self.retire_shape_mark();
+            #[cfg(feature = "resumable-gc")]
+            let spare_shape_mark = self.last_collection.spare_shape_mark.take();
             self.last_collection =
                 LastCollection::completed(self.node_count(), reclaimable != 0 || stale_shapes);
+            #[cfg(feature = "resumable-gc")]
+            {
+                self.last_collection.spare_shape_mark = spare_shape_mark;
+            }
             self.filter_caches_to_live_nodes();
             self.clear_packed_transform_state_sliced();
             #[cfg(feature = "resumable-gc")]
@@ -388,24 +408,6 @@ impl HashLifeEngine {
             self.release_optional_cache_storage();
         }
         self.stats.gc.gc_elapsed_ns += started.elapsed().as_nanos();
-    }
-
-    fn can_repack_mandatory_indexes(&self, live_nodes: usize) -> bool {
-        // A surviving occurrence can only reuse an orbit present before GC.
-        // The physical arena and its exact node index still need one row per node.
-        let live_shapes = if cfg!(feature = "authoritative-d4") {
-            live_nodes.min(self.canonical_caches.shapes.len())
-        } else {
-            live_nodes
-        };
-        self.at_gc_safepoint()
-            && !self.allocation_failed()
-            && self.intern.can_rebuild_without_allocation(live_nodes)
-            && self
-                .canonical_caches
-                .shape_intern
-                .can_rebuild_without_allocation(live_shapes)
-            && self.canonical_caches.shapes.capacity() >= live_shapes
     }
 
     pub(in crate::hashlife) fn filter_caches_to_live_nodes(&mut self) {
