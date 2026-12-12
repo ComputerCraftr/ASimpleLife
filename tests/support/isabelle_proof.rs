@@ -21,7 +21,7 @@ enum ProofMode {
     Typed,
 }
 
-const DONORS: [(&str, &str); 40] = [
+const DONORS: [(&str, &str); 41] = [
     (
         "separator.rs",
         "src/hashlife/scheduler/packed_parent/separator.rs",
@@ -91,6 +91,7 @@ const DONORS: [(&str, &str); 40] = [
     ("qft_read.rs", "src/bf/qft_read.rs"),
     ("qftasm.rs", "src/bf/qftasm.rs"),
     ("faq_demand.rs", "src/hashlife/session/faq_demand.rs"),
+    ("spatial.rs", "src/hashlife/scheduler/discovery/spatial.rs"),
     ("discovery.rs", "src/hashlife/scheduler/discovery.rs"),
     ("slot_search.rs", "src/hashlife/arena/slot_search.rs"),
     ("arena.rs", "src/hashlife/arena.rs"),
@@ -313,6 +314,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         qft_read,
         qftasm,
         faq_session,
+        spatial,
         discovery,
         slot_search,
         arena,
@@ -386,6 +388,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::sat_crop::translate(sat)?,
         rust_import::sat_caller::translate(parent)?,
         rust_import::sat_scheduler::translate(discovery)?,
+        rust_import::spatial_jump::translate(discovery, spatial)?,
         rust_import::gc_mark::render_gc_mark(arena, gc)?,
         rust_import::gc_walk::translate(root_walk, gc, arena)?,
         rust_import::d4_physical::translate(adapters, d4_results, symmetry)?,

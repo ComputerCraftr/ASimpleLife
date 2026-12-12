@@ -19,8 +19,8 @@ lemma rust_bf_ram_paired_marker_step:
       (rust_bf_chart_world_y (rust_bf_writer_chart_y 3)) = Some (rust_bf_writer_state input i = 6)"
     and second: "cell (rust_bf_chart_world_x (rust_bf_writer_chart_x (int i) 1))
       (rust_bf_chart_world_y (rust_bf_writer_chart_y 3)) = Some (rust_bf_writer_state input i = 6)"
-  shows "rust_bf_marker_step cell 3 i (Some value) =
-    Some ((2 * value + (input div 2^(15-i)) mod 2) mod 65536)"
+  shows "rust_bf_marker_step cell 3 i (Some accumulator) =
+    Some ((2 * accumulator + (input div 2^(15-i)) mod 2) mod 65536)"
 proof -
   have bit_bound: "(input div 2^(15-i)) mod 2 < 2" by simp
   have bit: "(input div 2^(15-i)) mod 2 = 0 \<or> (input div 2^(15-i)) mod 2 = 1"
@@ -35,35 +35,35 @@ lemma rust_bf_input_bits_certificate:
   by eval
 
 lemma rust_bf_input_bits_reassemble:
-  assumes "input < 256"
+  assumes "(input::nat) < 256"
   shows "foldl (\<lambda>acc i. (2 * acc + (input div 2^(15-i)) mod 2) mod 65536) 0 [0..<16] = input"
-  using rust_bf_input_bits_certificate assms by (simp add: list_all_iff)
+  using rust_bf_input_bits_certificate assms by (auto simp: list_all_iff)
 
 lemma rust_bf_ram_marker_fold:
   assumes first: "\<And>i. i \<in> set indices \<Longrightarrow> cell (rust_bf_chart_world_x (rust_bf_writer_chart_x (int i) 0))
       (rust_bf_chart_world_y (rust_bf_writer_chart_y 3)) = Some (rust_bf_writer_state input i = 6)"
     and second: "\<And>i. i \<in> set indices \<Longrightarrow> cell (rust_bf_chart_world_x (rust_bf_writer_chart_x (int i) 1))
       (rust_bf_chart_world_y (rust_bf_writer_chart_y 3)) = Some (rust_bf_writer_state input i = 6)"
-  shows "foldl (\<lambda>acc i. rust_bf_marker_step cell 3 i acc) (Some value) indices =
-    Some (foldl (\<lambda>acc i. (2 * acc + (input div 2^(15-i)) mod 2) mod 65536) value indices)"
+  shows "foldl (\<lambda>acc i. rust_bf_marker_step cell 3 i acc) (Some accumulator) indices =
+    Some (foldl (\<lambda>acc i. (2 * acc + (input div 2^(15-i)) mod 2) mod 65536) accumulator indices)"
   using first second
-proof (induction indices arbitrary: value)
+proof (induction indices arbitrary: accumulator)
   case Nil
   then show ?case by simp
 next
   case (Cons i rest)
-  have step: "rust_bf_marker_step cell 3 i (Some value) = Some ((2 * value + (input div 2^(15-i)) mod 2) mod 65536)"
+  have step: "rust_bf_marker_step cell 3 i (Some accumulator) = Some ((2 * accumulator + (input div 2^(15-i)) mod 2) mod 65536)"
     by (rule rust_bf_ram_paired_marker_step) (use Cons.prems in auto)
   have tail: "foldl (\<lambda>acc i. rust_bf_marker_step cell 3 i acc)
-      (Some ((2 * value + (input div 2^(15-i)) mod 2) mod 65536)) rest =
+      (Some ((2 * accumulator + (input div 2^(15-i)) mod 2) mod 65536)) rest =
     Some (foldl (\<lambda>acc i. (2 * acc + (input div 2^(15-i)) mod 2) mod 65536)
-      ((2 * value + (input div 2^(15-i)) mod 2) mod 65536) rest)"
+      ((2 * accumulator + (input div 2^(15-i)) mod 2) mod 65536) rest)"
     by (rule Cons.IH) (use Cons.prems in auto)
   show ?case using step tail by simp
 qed
 
 theorem rust_bf_ram_input_writer_reader_agreement:
-  assumes "input < 256"
+  assumes "(input::nat) < 256"
     and first: "\<And>i. i < 16 \<Longrightarrow> cell (rust_bf_chart_world_x (rust_bf_writer_chart_x (int i) 0))
       (rust_bf_chart_world_y (rust_bf_writer_chart_y 3)) = Some (rust_bf_writer_state input i = 6)"
     and second: "\<And>i. i < 16 \<Longrightarrow> cell (rust_bf_chart_world_x (rust_bf_writer_chart_x (int i) 1))

@@ -748,3 +748,6 @@ fn known_scalar_import(tree: &syn::UseTree) -> bool {
     }
     matches!(cursor, syn::UseTree::Name(name) if name.ident == "scalar_h1")
 }
+
+#[allow(dead_code, reason = "Shared native proof driver and focused tests")]
+pub mod spatial_jump;
