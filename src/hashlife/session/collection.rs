@@ -91,6 +91,11 @@ impl HashLifeSession {
             a.scoped_transient_peak_bytes,
             a.lifetime_coverage_complete
         );
+        #[cfg(feature = "pressure-jump-backoff")]
+        eprintln!(
+            "hashlife_pressure_retries phase={phase} count={}",
+            a.pressure_retries
+        );
         let e = &self.engine;
         let t = &e.stats.transform;
         eprintln!(
