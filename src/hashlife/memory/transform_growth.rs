@@ -209,8 +209,8 @@ impl HashLifeEngine {
             return false;
         }
         #[cfg(not(feature = "resumable-gc"))]
-        if !fits(growth.bytes) {
-            return self.reject_allocation(growth.bytes);
+        if !fits(growth.bytes) && !self.ensure_mandatory_reservation(growth.bytes) {
+            return false;
         }
         let candidate = growth.bytes;
         let nodes = growth.nodes;

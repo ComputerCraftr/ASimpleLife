@@ -680,3 +680,64 @@ fn transform_sequential_peak_reclaims_only_when_full_plan_fits() {
         }
     }
 }
+
+#[cfg(not(feature = "resumable-gc"))]
+#[test]
+fn transform_growth_reclaims_only_sufficient_optional_mappings() {
+    for enough in [false, true] {
+        let mut engine = HashLifeEngine::default();
+        let root = engine.join(
+            engine.live_leaf,
+            engine.dead_leaf,
+            engine.live_leaf,
+            engine.dead_leaf,
+        );
+        let probe = engine.canonical_jump_probe((root, 1));
+        let entry = crate::hashlife::PackedSymmetryKey {
+            packed: probe.node.packed,
+            symmetry: probe.node.symmetry,
+        };
+        engine
+            .active_jump_results
+            .try_reserve(32)
+            .or_invariant("active result capacity");
+        engine.active_jump_results.insert(probe.key, entry);
+        engine
+            .canonical_caches
+            .node
+            .try_reserve(64)
+            .or_invariant("optional mapping capacity");
+        engine.canonical_caches.node.insert(root, probe.node);
+        let leaf = super::super::PackedTransformNode {
+            level: 0,
+            leaf_population: 0,
+            children: [super::super::PackedTransformId::ZERO; 4],
+            canonical_ref: super::super::CanonicalNodeRef::DEAD,
+        };
+        engine.transform_state.nodes = vec![leaf; 512];
+        engine.transform_state.materialized = vec![None; 512];
+        engine.transform_state.packed_roots = vec![None; 512];
+        engine
+            .reserve_transform_index(1)
+            .or_invariant("transform index capacity");
+        let retained = wide_allocated_bytes(engine.allocated_bytes());
+        let reclaim = engine.canonical_caches.releasable_mapping_bytes();
+        let required = engine
+            .transform_growth(1, GrowthMode::Geometric)
+            .or_invariant("growth")
+            .bytes;
+        assert!(reclaim > 0 && required > reclaim + 1);
+        let cap = retained + required - if enough { 1 } else { reclaim + 1 };
+        let old = engine.transform_state.nodes.clone();
+        engine.begin_allocation_transaction(cap);
+        engine.scheduler_active = true;
+        let success = engine.prepare_mandatory_transform_growth(1);
+        engine.scheduler_active = false;
+        assert_eq!(success, enough);
+        assert_eq!(engine.transform_state.nodes, old);
+        assert_eq!(engine.active_jump_results.get(&probe.key), Some(entry));
+        assert_eq!(engine.canonical_caches.node.get(&root).is_some(), !enough);
+        assert!(wide_allocated_bytes(engine.allocated_bytes()) <= cap);
+        assert_eq!(engine.take_allocation_failure().is_none(), enough);
+    }
+}

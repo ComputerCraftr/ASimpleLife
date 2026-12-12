@@ -9,7 +9,7 @@ mod transform_growth;
 pub(crate) use lifetime::EngineAllocationLifetime;
 #[cfg(feature = "future-memory-audit")]
 pub(crate) use lifetime::EngineOwnedAttribution;
-#[cfg(all(test, feature = "resumable-gc"))]
+#[cfg(test)]
 use transform_growth::GrowthMode;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
