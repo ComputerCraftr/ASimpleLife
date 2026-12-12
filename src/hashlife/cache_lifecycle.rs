@@ -50,6 +50,10 @@ impl ResultCaches {
         let Self {
             #[cfg(feature = "pressure-result-reclaim")]
                 suppress_resident_jump_cache: _,
+            #[cfg(feature = "pressure-root-resident")]
+                scheduler_resident_root: _,
+            #[cfg(feature = "pressure-root-resident")]
+                scheduler_resident_request: _,
             jump,
             root,
             overlap,
@@ -76,6 +80,10 @@ impl ResultCaches {
         let Self {
             #[cfg(feature = "pressure-result-reclaim")]
                 suppress_resident_jump_cache: _,
+            #[cfg(feature = "pressure-root-resident")]
+                scheduler_resident_root: _,
+            #[cfg(feature = "pressure-root-resident")]
+                scheduler_resident_request: _,
             jump,
             root,
             overlap,

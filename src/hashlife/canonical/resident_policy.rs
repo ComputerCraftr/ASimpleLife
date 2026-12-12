@@ -9,17 +9,20 @@ impl HashLifeEngine {
         key: CanonicalJumpKey,
     ) {
         if self.scheduler_active
-            && self.scheduler_resident_request == Some(request)
+            && self.result_caches.scheduler_resident_request == Some(request)
             && !self.allocation_failed()
         {
-            self.scheduler_resident_root = Some(key);
+            self.result_caches.scheduler_resident_root = Some(key);
         }
     }
 
     #[inline]
     pub(super) fn should_publish_secondary_node_cache(&self, primary_stored: bool) -> bool {
         #[cfg(feature = "pressure-root-resident")]
-        if self.scheduler_active && self.scheduler_resident_request.is_some() && primary_stored {
+        if self.scheduler_active
+            && self.result_caches.scheduler_resident_request.is_some()
+            && primary_stored
+        {
             return false;
         }
         let _ = primary_stored;
@@ -32,7 +35,7 @@ impl HashLifeEngine {
             feature = "pressure-result-reclaim",
             feature = "pressure-root-resident"
         ))]
-        let is_root = self.scheduler_resident_root == Some(key);
+        let is_root = self.result_caches.scheduler_resident_root == Some(key);
         #[cfg(all(
             feature = "pressure-result-reclaim",
             not(feature = "pressure-root-resident")
@@ -44,8 +47,8 @@ impl HashLifeEngine {
         }
         #[cfg(feature = "pressure-root-resident")]
         if self.scheduler_active
-            && self.scheduler_resident_request.is_some()
-            && self.scheduler_resident_root != Some(key)
+            && self.result_caches.scheduler_resident_request.is_some()
+            && self.result_caches.scheduler_resident_root != Some(key)
         {
             return false;
         }
@@ -75,15 +78,18 @@ mod tests {
             engine.dead_leaf,
         );
         engine.scheduler_active = true;
-        engine.scheduler_resident_request = Some((root, 3));
+        engine.result_caches.scheduler_resident_request = Some((root, 3));
         let _ = engine.canonical_jump_probe((other, 3));
-        assert!(engine.scheduler_resident_root.is_none());
+        assert!(engine.result_caches.scheduler_resident_root.is_none());
         let probe = engine.canonical_jump_probe((root, 3));
-        assert_eq!(engine.scheduler_resident_root, Some(probe.key));
-        engine.scheduler_resident_root = None;
+        assert_eq!(
+            engine.result_caches.scheduler_resident_root,
+            Some(probe.key)
+        );
+        engine.result_caches.scheduler_resident_root = None;
         engine.reject_allocation(1);
         engine.capture_resident_root_probe((root, 3), probe.key);
-        assert!(engine.scheduler_resident_root.is_none());
+        assert!(engine.result_caches.scheduler_resident_root.is_none());
         assert!(engine.take_allocation_failure().is_some());
     }
 
@@ -103,8 +109,8 @@ mod tests {
             symmetry_admitted: false,
         };
         engine.scheduler_active = true;
-        engine.scheduler_resident_request = Some((NodeId::ZERO, 3));
-        engine.scheduler_resident_root = Some(key);
+        engine.result_caches.scheduler_resident_request = Some((NodeId::ZERO, 3));
+        engine.result_caches.scheduler_resident_root = Some(key);
         let first = engine.canonicalize_blocked_jump_node(node);
         assert_eq!(
             engine.result_caches.structural_fast_path.get(&node),
@@ -138,8 +144,8 @@ mod tests {
             symmetry: Symmetry::Identity,
         };
         engine.scheduler_active = true;
-        engine.scheduler_resident_request = Some((NodeId::ZERO, 3));
-        engine.scheduler_resident_root = Some(key);
+        engine.result_caches.scheduler_resident_request = Some((NodeId::ZERO, 3));
+        engine.result_caches.scheduler_resident_root = Some(key);
         engine.record_and_publish_jump_entry(other, other.fingerprint(), entry);
         assert_eq!(
             engine

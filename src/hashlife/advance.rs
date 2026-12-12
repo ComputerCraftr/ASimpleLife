@@ -103,7 +103,8 @@ impl HashLifeEngine {
         self.clear_active_jump_workspace();
         #[cfg(feature = "pressure-root-resident")]
         {
-            self.scheduler_resident_request = (step_exp >= 3).then_some((node, step_exp));
+            self.result_caches.scheduler_resident_request =
+                (step_exp >= 3).then_some((node, step_exp));
         }
         self.scheduler_active = true;
         let result = if step_exp == 0 {
@@ -114,8 +115,8 @@ impl HashLifeEngine {
         self.scheduler_active = false;
         #[cfg(feature = "pressure-root-resident")]
         {
-            self.scheduler_resident_root = None;
-            self.scheduler_resident_request = None;
+            self.result_caches.scheduler_resident_root = None;
+            self.result_caches.scheduler_resident_request = None;
         }
         self.clear_active_jump_workspace();
         result
@@ -308,7 +309,7 @@ mod mandatory_failure_tests {
         let first = engine.advance_pow2(root, 3);
         assert_eq!(engine.take_allocation_failure(), None);
         assert!(engine.result_caches.jump.get(&probe.key).is_some());
-        assert!(engine.scheduler_resident_root.is_none());
+        assert!(engine.result_caches.scheduler_resident_root.is_none());
         let hits = engine.stats.result_cache.jump_result_cache_hits;
         let second = engine.advance_pow2(root, 3);
         assert_eq!(engine.take_allocation_failure(), None);
@@ -333,14 +334,14 @@ mod mandatory_failure_tests {
         let _ = engine.advance_pow2(root, 3);
         assert!(engine.take_allocation_failure().is_some());
         assert!(!engine.scheduler_active);
-        assert!(engine.scheduler_resident_root.is_none());
-        assert!(engine.scheduler_resident_request.is_none());
+        assert!(engine.result_caches.scheduler_resident_root.is_none());
+        assert!(engine.result_caches.scheduler_resident_request.is_none());
         engine.advance_cancellation = None;
         engine.begin_allocation_transaction(u128::MAX);
         let result = engine.advance_pow2(root, 3);
         assert_eq!(engine.take_allocation_failure(), None);
         assert!(!engine.scheduler_active);
-        assert!(engine.scheduler_resident_request.is_none());
+        assert!(engine.result_caches.scheduler_resident_request.is_none());
         let repeated = engine.advance_pow2(root, 3);
         assert_eq!(engine.take_allocation_failure(), None);
         assert_eq!(result, repeated);

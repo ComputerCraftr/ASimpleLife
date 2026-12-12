@@ -642,6 +642,10 @@ impl Symmetry {
 
 #[derive(Debug)]
 struct ResultCaches {
+    #[cfg(feature = "pressure-root-resident")]
+    scheduler_resident_root: Option<CanonicalJumpKey>,
+    #[cfg(feature = "pressure-root-resident")]
+    scheduler_resident_request: Option<(NodeId, u32)>,
     #[cfg(feature = "pressure-result-reclaim")]
     suppress_resident_jump_cache: bool,
     jump: ProbeTable<CanonicalJumpKey, PackedSymmetryKey>,
@@ -733,10 +737,6 @@ pub struct HashLifeEngine {
     arena_epoch: u64,
     last_collection: gc::LastCollection,
     scheduler_active: bool,
-    #[cfg(feature = "pressure-root-resident")]
-    scheduler_resident_root: Option<CanonicalJumpKey>,
-    #[cfg(feature = "pressure-root-resident")]
-    scheduler_resident_request: Option<(NodeId, u32)>,
     allocation_transaction_active: bool,
     allocation_hard_limit: u128,
     allocation_transient_reserved: u128,
@@ -771,6 +771,10 @@ impl Default for HashLifeEngine {
             intern: crate::probe_table::ShapeHandleTable::new(),
             empty_by_level: Vec::new(),
             result_caches: ResultCaches {
+                #[cfg(feature = "pressure-root-resident")]
+                scheduler_resident_root: None,
+                #[cfg(feature = "pressure-root-resident")]
+                scheduler_resident_request: None,
                 #[cfg(feature = "pressure-result-reclaim")]
                 suppress_resident_jump_cache: false,
                 jump: ProbeTable::new(ProbeMode::RebuildOnGc),
@@ -833,10 +837,6 @@ impl Default for HashLifeEngine {
             arena_epoch: 0,
             last_collection: gc::LastCollection::default(),
             scheduler_active: false,
-            #[cfg(feature = "pressure-root-resident")]
-            scheduler_resident_root: None,
-            #[cfg(feature = "pressure-root-resident")]
-            scheduler_resident_request: None,
             allocation_transaction_active: false,
             allocation_hard_limit: u128::MAX,
             allocation_transient_reserved: 0,
