@@ -37,6 +37,10 @@ pub(crate) struct SchedulerTraversalStats {
     pub(crate) builder_partitions: usize,
     pub(crate) builder_max_stack: usize,
     pub(crate) scheduler_tasks: usize,
+    #[cfg(feature = "future-memory-audit")]
+    pub(crate) projected_physical_lanes: usize,
+    #[cfg(feature = "future-memory-audit")]
+    pub(crate) projected_nonidentity_lanes: usize,
     pub(crate) scheduler_ready_max: usize,
     pub(crate) simd_disabled_fast_exits: usize,
     pub(crate) join_shortcut_avoided: usize,
