@@ -57,7 +57,7 @@ proof -
       using rust_monge_inlet_certificate faq_expected_port_bound[OF Some] lane
       by (cases carry; auto simp: list_all_iff)
     show ?thesis unfolding monge_input_def monge_world_def
-      by (simp only: rust_faq_initial_port_value[OF bounds(1) size mem Some] Some option.case eq)
+      by (simp add: rust_faq_initial_port_value[OF bounds(1) size mem Some] Some eq)
   qed
 qed
 
@@ -79,8 +79,8 @@ proof -
   have t: "tick < 5" using time by auto
   have marks: "118 \<in> set (rust_faq_required ! tick)" "120 \<in> set (rust_faq_required ! tick)"
     using time faq_marked_source_membership by auto
-  show ?thesis by (simp only: rust_monge_cost_def rust_faq_contracted_lane[OF low init t marks(1)]
-      rust_faq_contracted_lane[OF low init t marks(2)])
+  show ?thesis by (simp only: rust_monge_cost_def rust_faq_contracted_lane[where src=src and world=world, OF low init t marks(1)]
+      rust_faq_contracted_lane[where src=src and world=world, OF low init t marks(2)])
 qed
 
 theorem rust_monge_carry_fallback_complete:
@@ -90,8 +90,15 @@ theorem rust_monge_carry_fallback_complete:
     Some (m, {i. i < 4 \<and> cost i = m})"
     and "rust_monge_carry_summary cost True = None \<longleftrightarrow>
       cost 0 + cost 3 > cost 1 + cost 2"
-  by (auto simp: rust_monge_carry_summary_def rust_monge_attempt_def
-        rust_monge_minor_def m_def Let_def split: if_splits; linarith)
+proof -
+  show "rust_monge_attempt True (rust_monge_carry_summary cost) =
+    Some (m, {i. i < 4 \<and> cost i = m})"
+    by (cases "rust_monge_minor cost > 0"; simp add: rust_monge_carry_summary_def rust_monge_attempt_def m_def Let_def)
+  have curvature: "rust_monge_minor cost > 0 \<longleftrightarrow> cost 0 + cost 3 > cost 1 + cost 2"
+    unfolding rust_monge_minor_def by linarith
+  show "rust_monge_carry_summary cost True = None \<longleftrightarrow> cost 0 + cost 3 > cost 1 + cost 2"
+    by (simp add: rust_monge_carry_summary_def curvature Let_def)
+qed
 
 theorem rust_monge_guard_after_elimination:
   fixes cost rows cols :: "nat \<Rightarrow> nat"

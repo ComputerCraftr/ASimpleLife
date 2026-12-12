@@ -20,6 +20,6 @@ theorem rust_sat_scheduler_caller_refusal_continues:
   assumes "\<not> before" "rust_sat_scalar_center words 4 = None"
   shows "rust_sat_scheduler_root
     (rust_sat_caller words scalar before after dead materialize) continuation = continuation"
-  using assms rust_sat_caller_refusal by (simp add: rust_sat_scheduler_root_def)
+  by (simp only: rust_sat_caller_refusal[OF assms] rust_sat_scheduler_refusal_continues)
 
 end

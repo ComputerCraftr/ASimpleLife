@@ -182,14 +182,6 @@ fn summary<'a>(file: &'a syn::File, name: &str) -> Result<&'a [Stmt], String> {
 }
 
 fn carry_minor(expr: &Expr) -> Result<String, String> {
-    let Expr::Binary(b) = expr else {
-        return Err("carry minor term".into());
-    };
-    let sign = match b.op {
-        syn::BinOp::Add(_) => "+",
-        syn::BinOp::Sub(_) => "-",
-        _ => return Err("carry minor operator".into()),
-    };
     let term = |e: &Expr| -> Result<String, String> {
         let Expr::Try(t) = e else {
             return Err("unchecked carry cost".into());
@@ -210,15 +202,29 @@ fn carry_minor(expr: &Expr) -> Result<String, String> {
         }
         Ok(format!("int (cost {i})"))
     };
-    if !b.attrs.is_empty() {
-        return Err("configured minor".into());
+    let mut current = expr;
+    let mut operators = Vec::with_capacity(3);
+    for _ in 0..3 {
+        let Expr::Binary(b) = current else {
+            return Err("missing carry minor operand".into());
+        };
+        if !b.attrs.is_empty() {
+            return Err("configured minor".into());
+        }
+        let sign = match b.op {
+            syn::BinOp::Add(_) => "+",
+            syn::BinOp::Sub(_) => "-",
+            _ => return Err("carry minor operator".into()),
+        };
+        operators.push((sign, term(&b.right)?));
+        current = &b.left;
     }
-    let l = if matches!(&*b.left, Expr::Binary(_)) {
-        carry_minor(&b.left)?
-    } else {
-        term(&b.left)?
-    };
-    Ok(format!("({l} {sign} {})", term(&b.right)?))
+    Ok(operators
+        .into_iter()
+        .rev()
+        .fold(term(current)?, |lhs, (sign, rhs)| {
+            format!("({lhs} {sign} {rhs})")
+        }))
 }
 
 pub fn summaries(source: &str) -> Result<String, String> {

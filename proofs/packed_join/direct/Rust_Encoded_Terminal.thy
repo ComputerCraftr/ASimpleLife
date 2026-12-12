@@ -63,7 +63,20 @@ proof -
   have first_flag: "rust_first_nohit_flag prior f [1,-1,0,0] 8 (of_nat inlet) \<longleftrightarrow> a = 0"
     and second_flag: "rust_second_nohit_flag prior f g [1,-1,0,0] 8 (of_nat inlet) \<longleftrightarrow> a = 0 \<and> b = 0"
     using rust_encoded_caller_nohit_flags[OF result] by auto
-  show ?thesis using folded bit_a bit_b member unsigned unique first_flag second_flag by blast
+  have pick: "(\<exists>v \<in> set (map (of_nat :: nat \<Rightarrow> 8 word) [0..<16]).
+         inlet = unat v \<and> P v) \<longleftrightarrow> P (of_nat inlet)" for P :: "8 word \<Rightarrow> bool"
+  proof
+    assume "\<exists>v \<in> set (map (of_nat :: nat \<Rightarrow> 8 word) [0..<16]). inlet = unat v \<and> P v"
+    then obtain v :: "8 word" where h: "inlet = unat v" "P v" by blast
+    show "P (of_nat inlet)" using h(2) by (simp only: unique[OF h(1)])
+  next
+    assume a: "P (of_nat inlet)"
+    show "\<exists>v \<in> set (map (of_nat :: nat \<Rightarrow> 8 word) [0..<16]). inlet = unat v \<and> P v"
+      by (rule bexI[OF _ member]) (simp only: unsigned a simp_thms)
+  qed
+  show ?thesis
+    apply (rule exI[where x=mask_a], rule exI[where x=mask_b])
+    by (simp only: folded bit_a bit_b pick first_flag second_flag simp_thms)
 qed
 
 theorem rust_encoded_admitted_two_order_first_hit:
