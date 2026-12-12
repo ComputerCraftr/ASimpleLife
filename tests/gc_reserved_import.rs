@@ -10,6 +10,42 @@ fn refusal_and_publication_are_bound_to_the_stream() -> Result<(), String> {
     let lower = gc_reserved::translate;
     let expected = lower(STREAM, MEMORY, OWNER)?;
     for (a, b) in [
+        (
+            "prepared.slot_revision != s.engine.node_columns.slot_revision()",
+            "prepared.slot_revision == s.engine.node_columns.slot_revision()",
+        ),
+        (
+            "prepared.shape_revision != s.engine.canonical_caches.shape_reuse_revision",
+            "prepared.shape_revision == s.engine.canonical_caches.shape_reuse_revision",
+        ),
+        (
+            "prepared.node_count != s.engine.node_count()",
+            "prepared.node_count == s.engine.node_count()",
+        ),
+        (
+            "prepared.shape_count != s.engine.canonical_caches.shapes.len()",
+            "prepared.shape_count == s.engine.canonical_caches.shapes.len()",
+        ),
+        (
+            "prepared.node_index_len != s.engine.intern.len()",
+            "prepared.node_index_len == s.engine.intern.len()",
+        ),
+        (
+            "prepared.shape_index_len != s.engine.canonical_caches.shape_intern.len()",
+            "prepared.shape_index_len == s.engine.canonical_caches.shape_intern.len()",
+        ),
+        (
+            "slot_revision: self.engine.node_columns.slot_revision()",
+            "slot_revision: 0",
+        ),
+        (
+            "shape_revision: self.engine.canonical_caches.shape_reuse_revision",
+            "shape_revision: 0",
+        ),
+        (
+            "self.reserved_step = None;",
+            "self.reserved_step = self.reserved_step;",
+        ),
         ("budget -= stage_units;", "budget += stage_units;"),
         ("budget < stage_units", "budget == stage_units"),
         (

@@ -289,12 +289,17 @@ pub fn translate(stream: &str, memory: &str, owner: &str) -> Result<String, Stri
     {
         return Err("cancellation left GC excluded".into());
     }
+    prepared_identity(&stream)?;
     let stages = stage_limit(&stream)?;
     let acquire = flag(acquire)?;
     let release = flag(release)?;
     let abort = flag(abort)?;
     Ok(format!(
-        r#"definition rust_reserved_stages :: nat where "rust_reserved_stages = {stages}"
+        r#"definition rust_prepared_identity :: "nat list \<Rightarrow> nat list \<Rightarrow> bool" where
+  "rust_prepared_identity saved current = (saved = current)"
+definition rust_prepared_admit :: "nat list \<Rightarrow> nat list \<Rightarrow> bool \<Rightarrow> bool" where
+  "rust_prepared_admit saved current extra = (rust_prepared_identity saved current \<and> extra)"
+definition rust_reserved_stages :: nat where "rust_reserved_stages = {stages}"
 definition rust_reserved_cost :: "bool \<Rightarrow> nat" where
   "rust_reserved_cost tile = (if tile then 1024 else 32)"
 definition rust_reserved_safe :: "bool \<Rightarrow> bool \<Rightarrow> bool" where
@@ -308,6 +313,77 @@ definition rust_reserved_poll :: "bool \<Rightarrow> bool \<Rightarrow> nat opti
        | Some result \<Rightarrow> ({release},result,Suc gen,epoch + 1))"
 "#
     ))
+}
+
+// Check the snapshot's fields and the admission predicate as a single source
+// boundary. Geometry, workspace coverage and the engine's revision discipline
+// remain separate assumptions; this does not establish revision monotonicity.
+fn prepared_identity(stream: &syn::File) -> Result<(), String> {
+    let reserve = method(stream, "HashLifeSession", "reserve_step_rows")?;
+    if reserve.first() != Some(&parse_quote!(self.reserved_step = None;)) {
+        return Err("prepared revocation".into());
+    }
+    let Some(Stmt::Expr(Expr::If(capture), None)) = reserve.get(reserve.len().saturating_sub(2))
+    else {
+        return Err("prepared capture".into());
+    };
+    let expected: Stmt = parse_quote!(self.reserved_step = Some(PreparedStep {
+        root: self.current_root.or_invariant("reserved root exists"),
+        generation: self.current_generation,
+        arena_epoch: self.engine.arena_epoch,
+        slot_revision: self.engine.node_columns.slot_revision(),
+        shape_epoch: self.engine.canonical_caches.shape_epoch,
+        shape_revision: self.engine.canonical_caches.shape_reuse_revision,
+        node_count: self.engine.node_count(),
+        shape_count: self.engine.canonical_caches.shapes.len(),
+        node_index_len: self.engine.intern.len(),
+        shape_index_len: self.engine.canonical_caches.shape_intern.len(),
+        row_limit: rows,
+    }););
+    if *capture.cond != parse_quote!(ok)
+        || !capture.attrs.is_empty()
+        || capture.else_branch.is_some()
+        || capture.then_branch.stmts.as_slice() != [expected]
+        || reserve.last() != Some(&Stmt::Expr(parse_quote!(ok), None))
+    {
+        return Err("prepared identity capture".into());
+    }
+    let prepared = method(stream, "Stream", "from_prepared")?;
+    if prepared.len() != 9
+        || prepared[0] != parse_quote!(let prepared = s.reserved_step?;)
+        || prepared[1] != parse_quote!(let root = s.current_root?;)
+    {
+        return Err("prepared admission entry".into());
+    }
+    let Stmt::Expr(Expr::If(refusal), None) = &prepared[2] else {
+        return Err("prepared admission guard".into());
+    };
+    let expected_condition: Expr = parse_quote!(
+        generations == 0
+            || s.current_generation.checked_add(generations).is_none()
+            || prepared.root != root
+            || prepared.generation != s.current_generation
+            || prepared.arena_epoch != s.engine.arena_epoch
+            || prepared.slot_revision != s.engine.node_columns.slot_revision()
+            || prepared.shape_epoch != s.engine.canonical_caches.shape_epoch
+            || prepared.shape_revision != s.engine.canonical_caches.shape_reuse_revision
+            || prepared.node_count != s.engine.node_count()
+            || prepared.shape_count != s.engine.canonical_caches.shapes.len()
+            || prepared.node_index_len != s.engine.intern.len()
+            || prepared.shape_index_len != s.engine.canonical_caches.shape_intern.len()
+            || prepared.row_limit < s.engine.node_count()
+            || !s
+                .engine
+                .reserved_shape_mark_covers(prepared.row_limit.max(prepared.shape_count))
+    );
+    if *refusal.cond != expected_condition
+        || !refusal.attrs.is_empty()
+        || refusal.else_branch.is_some()
+        || refusal.then_branch.stmts.as_slice() != [parse_quote!(return None;)]
+    {
+        return Err("prepared identity admission guard".into());
+    }
+    Ok(())
 }
 
 // Project the outer producer loop, retaining arbitrary charges for nested

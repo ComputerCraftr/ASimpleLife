@@ -33,6 +33,28 @@ theorem rust_reserved_pending_sequence:
   shows "\<not> rust_reserved_safe (fst state) tx \<and> snd state = (root,gen,ep)"
   using assms by (auto simp: list_all_iff rust_reserved_poll_def rust_reserved_safe_def)
 
+text \<open>The list contains root, generation, arena epoch, slot revision,
+shape epoch, shape revision, node and shape row counts, and the two index
+lengths, in that order. This checks the admission decision against its saved
+snapshot; uniqueness and non-wrapping of revision values are external engine
+invariants, and the remaining admission checks are represented by extra.\<close>
+
+theorem rust_prepared_admission_identity:
+  assumes "rust_prepared_admit
+    [root,gen,epoch,slot,shape_epoch,shape_rev,nodes,shapes,node_index,shape_index]
+    [root',gen',epoch',slot',shape_epoch',shape_rev',nodes',shapes',node_index',shape_index'] extra"
+  shows "root = root'" "gen = gen'" "epoch = epoch'" "slot = slot'"
+    "shape_epoch = shape_epoch'" "shape_rev = shape_rev'" "nodes = nodes'"
+    "shapes = shapes'" "node_index = node_index'" "shape_index = shape_index'" "extra"
+  using assms by (auto simp: rust_prepared_admit_def rust_prepared_identity_def)
+
+theorem rust_prepared_stale_identity_refused:
+  assumes "slot ≠ slot' ∨ shape_rev ≠ shape_rev' ∨ nodes ≠ nodes' ∨ shapes ≠ shapes'"
+  shows "¬ rust_prepared_admit
+    [root,gen,epoch,slot,shape_epoch,shape_rev,nodes,shapes,node_index,shape_index]
+    [root',gen',epoch',slot',shape_epoch',shape_rev',nodes',shapes',node_index',shape_index'] extra"
+  using assms by (auto simp: rust_prepared_admit_def rust_prepared_identity_def)
+
 text \<open>Trace entries describe one attempted producer stage. A true flag
 selects a tile or zero-block stage. The second component records units
 consumed by nested joins, assuming they never overdraw the passed balance.
