@@ -265,22 +265,48 @@ fn selected_cost(expr: &Expr) -> Result<String, String> {
 }
 
 pub fn cost_definition(source: &str) -> Result<String, String> {
-    use quote::ToTokens;
     let file = syn::parse_file(source).map_err(|e| e.to_string())?;
     let mut functions = file.items.iter().filter_map(|item| match item {
         Item::Fn(f) if f.sig.ident == "completion_cost" => Some(f),
         _ => None,
     });
     let f = functions.next().ok_or("missing completion cost")?;
-    let signature: syn::Signature =
-        syn::parse_quote!(fn completion_cost(factors:[u64;2],weights:[u8;2],index:usize)->u16);
+    let sig = &f.sig;
+    let primitive = |ty: &Type, id: &str| matches!(ty,Type::Path(t) if t.qself.is_none() && t.path.is_ident(id));
+    for (arg, (name, ty)) in
+        sig.inputs
+            .iter()
+            .zip([("factors", "u64"), ("weights", "u8"), ("index", "usize")])
+    {
+        let FnArg::Typed(a) = arg else {
+            return Err("unexpected cost receiver".into());
+        };
+        if !a.attrs.is_empty()
+            || parameter(&a.pat)? != name
+            || !(if ty == "usize" {
+                primitive(&a.ty, ty)
+            } else {
+                matches!(a.ty.as_ref(),Type::Array(t) if primitive(&t.elem,ty) && is_number(&t.len,2))
+            })
+        {
+            return Err("wrong cost argument".into());
+        }
+    }
     let [Stmt::Expr(Expr::Binary(sum), None)] = f.block.stmts.as_slice() else {
         return Err("missing sum".into());
     };
     if functions.next().is_some()
         || !f.attrs.is_empty()
         || file.attrs.iter().any(|a| !a.path().is_ident("doc"))
-        || signature.to_token_stream().to_string() != f.sig.to_token_stream().to_string()
+        || sig.inputs.len() != 3
+        || sig.asyncness.is_some()
+        || sig.constness.is_some()
+        || sig.abi.is_some()
+        || !matches!(sig.safety, syn::Safety::Default)
+        || sig.variadic.is_some()
+        || !sig.generics.params.is_empty()
+        || sig.generics.where_clause.is_some()
+        || !matches!(&sig.output,ReturnType::Type(_,ty) if primitive(ty,"u16"))
         || !sum.attrs.is_empty()
         || !matches!(sum.op, BinOp::Add(_))
     {
