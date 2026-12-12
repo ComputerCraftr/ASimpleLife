@@ -21,7 +21,7 @@ enum ProofMode {
     Typed,
 }
 
-const DONORS: [(&str, &str); 57] = [
+const DONORS: [(&str, &str); 59] = [
     (
         "eight_crop.rs",
         "src/hashlife/scheduler/packed_parent/eight_crop.rs",
@@ -44,6 +44,7 @@ const DONORS: [(&str, &str); 57] = [
     ("d4_adapters.rs", "src/hashlife/canonical/d4_adapters.rs"),
     ("d4_results.rs", "src/hashlife/canonical/results.rs"),
     ("handles.rs", "src/hashlife/handles.rs"),
+    ("packed_leaf.rs", "src/hashlife/node/packed_leaf.rs"),
     ("node.rs", "src/hashlife/node.rs"),
     ("simd.rs", "src/hashlife/simd.rs"),
     ("builders.rs", "src/hashlife/simd/builders.rs"),
@@ -122,6 +123,10 @@ const DONORS: [(&str, &str); 57] = [
     ("arena.rs", "src/hashlife/arena.rs"),
     ("gc.rs", "src/hashlife/gc.rs"),
     ("root_walk.rs", "src/hashlife/gc/root_walk.rs"),
+    (
+        "session_errors.rs",
+        "src/hashlife/session/session_errors.rs",
+    ),
     (
         "reserved_step.rs",
         "src/hashlife/session/collection/reserved_step.rs",
@@ -322,6 +327,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         adapters,
         d4_results,
         handles,
+        packed_leaf,
         node,
         simd,
         builders,
@@ -361,6 +367,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         arena,
         gc,
         root_walk,
+        errors,
         stream,
         mandatory,
         discovery_arena,
@@ -390,7 +397,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::encoded_source::render(glider)?,
         rust_import::encoded_masks::render(shortcut)?,
         rust_import::encoded_shortcut_receipt::render(shortcut)?,
-        rust_import::encoded_dispatch::render(parent, deep_constraint)?,
+        rust_import::encoded_dispatch::render(parent, deep_constraint, packed_leaf)?,
         rust_import::encoded_interval::translate(glider)?,
         rust_import::encoded_interval::translate_nohit(glider)?,
         rust_import::encoded_interval::admission::translate_seam(glider)?,
@@ -453,7 +460,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::gc_task_slots::translate(slots, deps, discovery)?,
         rust_import::gc_pressure::translate(mandatory, discovery_arena)?,
         rust_import::gc_slot::translate(slot_search)?,
-        rust_import::gc_reserved::translate(stream, memory, owner)?,
+        rust_import::gc_reserved::translate(stream, memory, owner, errors)?,
     ]
     .join("\n");
     let insertion = generated

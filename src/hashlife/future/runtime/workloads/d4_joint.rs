@@ -97,12 +97,7 @@ pub(super) fn measure_session(
     #[cfg(feature = "future-memory-audit")]
     checkpoint(AllocationAuditCheckpoint::Phase(0));
     let hard = allocation_limit(&request.case);
-    let defaults = crate::hashlife::HashLifeLimits::default();
-    let soft = if operation == "pressure-gc" {
-        hard.saturating_mul(3) / 4
-    } else {
-        defaults.soft_memory_bytes.min(hard)
-    };
+    let soft = corpus_v1_soft_limit(hard, operation == "pressure-gc");
     let mut session = HashLifeSession::with_limits(crate::hashlife::HashLifeLimits {
         soft_memory_bytes: soft,
         hard_memory_bytes: hard,

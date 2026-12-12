@@ -9,6 +9,22 @@ mod evidence;
 mod runner;
 mod validator;
 
+// Version-one corpus limits are independent of the interactive app default.
+pub(super) const CORPUS_V1_SOFT_MEMORY_BYTES: u128 = 704 * 1024 * 1024;
+pub(super) const CORPUS_V1_HARD_MEMORY_BYTES: u128 = 896 * 1024 * 1024;
+
+pub(super) fn corpus_v1_hard_limit(explicit: Option<u128>) -> u128 {
+    explicit.unwrap_or(CORPUS_V1_HARD_MEMORY_BYTES)
+}
+
+pub(super) fn corpus_v1_soft_limit(hard: u128, pressure: bool) -> u128 {
+    if pressure {
+        hard.saturating_mul(3) / 4
+    } else {
+        CORPUS_V1_SOFT_MEMORY_BYTES.min(hard)
+    }
+}
+
 #[cfg(any(test, feature = "future-work-audit"))]
 pub(crate) use cost::WorkPhaseV1;
 #[cfg(test)]

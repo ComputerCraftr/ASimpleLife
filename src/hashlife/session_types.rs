@@ -1,7 +1,7 @@
 use super::{GridExtractionError, HashLifeSnapshotError};
 
-pub(super) const DEFAULT_SOFT_MEMORY_BYTES: u128 = 704 * 1024 * 1024;
-pub(super) const DEFAULT_HARD_MEMORY_BYTES: u128 = 896 * 1024 * 1024;
+pub(super) const DEFAULT_SOFT_MEMORY_BYTES: u128 = 1600 * 1024 * 1024;
+pub(super) const DEFAULT_HARD_MEMORY_BYTES: u128 = 2048 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SessionAdvanceStats {

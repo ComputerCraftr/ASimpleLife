@@ -65,8 +65,8 @@ for named seeds; it is not a machine-readable event stream.
 
 Use `--hashlife-memory-mib 4096` to give HashLife a 4 GiB allocation
 budget for a large board. The engine grows on demand. The standard soft
-collection threshold is 704 MiB and the hard limit is 896 MiB. An explicit
-budget scales the soft threshold to the same 11/14 ratio. It applies during
+collection threshold is 1,600 MiB and the hard limit is 2 GiB (2,048 MiB).
+An explicit budget scales the soft threshold to the same 25/32 ratio. It applies during
 import and advancement, including replacement boards in the TUI. File format
 limits remain in effect. Allow additional system memory for the rest of the
 process and other applications.

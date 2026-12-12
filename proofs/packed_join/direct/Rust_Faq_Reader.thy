@@ -23,6 +23,42 @@ definition faq_tree_world :: "(nat \<Rightarrow> nat) \<Rightarrow> (nat \<Right
     (if x < ox \<or> y < oy \<or> x - ox \<ge> (2::int)^level \<or> y - oy \<ge> (2::int)^level then False
      else faq_tree_cell pop child level node (x-ox) (y-oy))"
 
+text \<open>A local arena invariant suffices for the zero-population shortcut:
+zero population must propagate to each of the four children. This still
+assumes that the arena supplies immutable, correctly linked nodes.\<close>
+
+lemma faq_tree_empty_from_child_populations:
+  assumes children: "\<And>node i. pop node = 0 \<Longrightarrow> i < 4 \<Longrightarrow> pop (child node i) = 0"
+    and zero: "pop node = 0"
+  shows "\<not> faq_tree_cell pop child level node x y"
+  using zero
+proof (induction level arbitrary: node x y)
+  case 0
+  then show ?case by simp
+next
+  case (Suc level)
+  have child_empty: "\<And>i a b. i < 4 \<Longrightarrow> \<not> faq_tree_cell pop child level (child node i) a b"
+  proof -
+    fix i :: nat and a b :: int
+    assume bound: "i < 4"
+    have "pop (child node i) = 0" by (rule children[OF Suc.prems bound])
+    then show "\<not> faq_tree_cell pop child level (child node i) a b"
+      by (rule Suc.IH)
+  qed
+  show ?case using child_empty by (auto simp: Let_def split: if_splits)
+qed
+
+lemma rust_faq_reader_i64_difference_fits_i128:
+  fixes coordinate origin :: int
+  assumes "- (2^63) \<le> coordinate" "coordinate < 2^63"
+    "- (2^63) \<le> origin" "origin < 2^63"
+  shows "- (2^127) \<le> coordinate - origin" "coordinate - origin < 2^127"
+  proof -
+  have room: "2 * (2::int)^63 < 2^127" by eval
+  show "- (2^127) \<le> coordinate - origin" using room assms by linarith
+  show "coordinate - origin < 2^127" using room assms by linarith
+qed
+
 lemma rust_faq_node_walk_refines_tree:
   assumes empty: "\<And>level node x y. pop node = 0 \<Longrightarrow> \<not> faq_tree_cell pop child level node x y"
   shows "rust_faq_node_walk pop child level node x y = faq_tree_cell pop child level node x y"
@@ -41,6 +77,18 @@ lemma rust_faq_physical_reader_refines:
   shows "rust_faq_node_sample pop child level node ox oy x y = faq_tree_world pop child level node ox oy x y"
   using rust_faq_node_walk_refines_tree[OF empty, of level node "x-ox" "y-oy"]
   by (auto simp: rust_faq_node_sample_def faq_tree_world_def Let_def)
+
+theorem rust_faq_physical_reader_local_population:
+  assumes level: "level < 127"
+    and children: "\<And>node i. pop node = 0 \<Longrightarrow> i < 4 \<Longrightarrow> pop (child node i) = 0"
+  shows "rust_faq_node_sample pop child level node ox oy x y = faq_tree_world pop child level node ox oy x y"
+  apply (rule rust_faq_physical_reader_refines[OF level])
+  apply (rule faq_tree_empty_from_child_populations)
+   apply (rule children)
+    apply assumption
+   apply assumption
+  apply assumption
+  done
 
 theorem rust_faq_selected_physical_caller_matches_life:
   fixes wa wb :: "8 word"

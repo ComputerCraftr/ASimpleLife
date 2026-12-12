@@ -164,13 +164,8 @@ pub(super) fn measure(
         }
     }
     let hard = allocation_limit(&request.case);
-    let defaults = crate::hashlife::HashLifeLimits::default();
     let mut session = HashLifeSession::with_limits(crate::hashlife::HashLifeLimits {
-        soft_memory_bytes: if background.0 == 0 {
-            defaults.soft_memory_bytes.min(hard)
-        } else {
-            hard.saturating_mul(3) / 4
-        },
+        soft_memory_bytes: corpus_v1_soft_limit(hard, background.0 != 0),
         hard_memory_bytes: hard,
     });
     // Phase 0 ends after construction; phase 1 runs entirely while this

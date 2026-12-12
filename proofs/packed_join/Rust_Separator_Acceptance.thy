@@ -12,6 +12,7 @@ rust_checked rust_faq_trace_matches_ordered_reference rust_faq_trace_order_witne
     rust_shortcut_selected_mask_bits
     rust_shortcut_decoded_power_transport
     rust_shortcut_fallback_selection
+    rust_encoded_unpack_physical
     rust_encoded_tile_layout_bijective
     rust_encoded_dispatch_success_guards
     rust_encoded_dispatch_refuses_stale_or_cancelled
@@ -99,6 +100,7 @@ rust_checked rust_faq_trace_matches_ordered_reference rust_faq_trace_order_witne
     rust_reserved_pending_excludes_collection
     rust_reserved_resume_identity
     rust_reserved_cancel_or_failure
+    rust_reserved_failure_cleanup_safe
     rust_reserved_publication
     rust_prepared_admission_identity
     rust_prepared_stale_identity_refused
@@ -330,6 +332,8 @@ rust_checked rust_faq_trace_matches_ordered_reference rust_faq_trace_order_witne
     rust_d4_carrier_center_transport
     rust_faq_node_walk_refines_tree
     rust_faq_physical_reader_refines
+    rust_faq_physical_reader_local_population
+    rust_faq_reader_i64_difference_fits_i128
     rust_faq_selected_physical_caller_matches_life
     rust_faq_chart_world_required
     rust_faq_guarded_origin_coordinate

@@ -4,9 +4,44 @@ begin
 
 text \<open>The imported caller reads sixteen physical tile words before the
 selected observation. Its epoch and cancellation guards govern publication;
-the selected implementation and the correctness of each individual 8 by 8
-word remain separate obligations. The model does not claim that a reflected
+the packed reader starts from the reversed complete physical Morton prefix.
+Correct prefix retrieval and the selected implementation remain separate obligations. The model does not claim that a reflected
 physical seam is admitted or that an arbitrary encoded chart is a Life symmetry.\<close>
+
+definition swap_source :: "nat \<Rightarrow> 64 word \<Rightarrow> nat \<Rightarrow> nat" where
+  "swap_source n m i = (if bit m i then n+i else if n \<le> i \<and> bit m (i-n) then i-n else i)"
+
+definition valid_swap :: "nat \<Rightarrow> 64 word \<Rightarrow> nat \<Rightarrow> bool" where
+  "valid_swap n m i = (i < 64 \<and> (bit m i \<longrightarrow> n+i < 64 \<and> (i < n \<or> \<not> bit m (i-n))))"
+
+lemma encoded_swap_at:
+  assumes "valid_swap n m i"
+  shows "bit (rust_encoded_swap w n m) i = bit w (swap_source n m i)"
+  using assms by (auto simp: valid_swap_def rust_encoded_swap_def swap_source_def Let_def
+    bit_xor_iff bit_and_iff bit_drop_bit_eq bit_push_bit_iff possible_bit_word split: if_splits)
+
+definition encoded_morton :: "nat \<Rightarrow> nat \<Rightarrow> nat" where
+  "encoded_morton x y = x mod 2 + 2*(y mod 2) + 4*(x div 2 mod 2) + 8*(y div 2 mod 2)
+    + 16*(x div 4) + 32*(y div 4)"
+
+lemma encoded_routes:
+  "list_all (\<lambda>i. let j = swap_source 4 0x00f000f000f000f0 i;
+                      k = swap_source 8 0x0000ff000000ff00 j
+    in valid_swap 4 0x00f000f000f000f0 i \<and> valid_swap 8 0x0000ff000000ff00 j \<and>
+       valid_swap 2 0x0c0c0c0c0c0c0c0c k \<and>
+       swap_source 2 0x0c0c0c0c0c0c0c0c k = encoded_morton (i mod 8) (i div 8)) [0..<64]"
+  by eval
+
+theorem rust_encoded_unpack_physical:
+  assumes "i < 64"
+  shows "bit (rust_encoded_unpack reversed_prefix) i =
+    bit reversed_prefix (encoded_morton (i mod 8) (i div 8))"
+proof -
+  note route = encoded_routes[unfolded list_all_iff Let_def, THEN bspec, of i]
+  have index: "i \<in> set [0..<64]" using assms by simp
+  from route[OF index] show ?thesis
+    by (elim conjE; simp only: rust_encoded_unpack_def encoded_swap_at)
+qed
 
 lemma rust_encoded_tile_layout:
   "concat (map (\<lambda>q. map (rust_encoded_tile_slot q) [0..<4]) [0..<4]) =
