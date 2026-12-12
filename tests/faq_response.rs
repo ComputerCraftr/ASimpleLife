@@ -1,0 +1,25 @@
+#[path = "proof_rust_import/mod.rs"]
+mod import;
+
+#[test]
+fn response_import_tracks_published_trace_and_rejects_unsafe_flow() -> Result<(), String> {
+    let source = include_str!("../src/hashlife/scheduler/packed_parent/faq_four_tick.rs");
+    let original = import::faq_response::translate(source)?;
+    let altered = source.replacen("trace([pair[1], pair[0]])", "trace([pair[0], pair[1]])", 1);
+    assert_ne!(source, altered);
+    assert_ne!(original, import::faq_response::translate(&altered)?);
+    for (before, after) in [
+        ("forward: [255; 64]", "forward: [0; 64]"),
+        (
+            "out.coefficients[usize::from(assignment)] = pair",
+            "out.coefficients[usize::from(assignment)] = [0; 2]",
+        ),
+        ("trace(pair)", "trace([pair[1], pair[0]])"),
+        ("if !valid_chart(demand)", "if valid_chart(demand)"),
+    ] {
+        let changed = source.replacen(before, after, 1);
+        assert_ne!(changed, source);
+        assert!(import::faq_response::translate(&changed).is_err());
+    }
+    Ok(())
+}
