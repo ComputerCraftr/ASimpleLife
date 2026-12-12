@@ -104,3 +104,35 @@ indexes in place, and it does not run after a mark-only collection. Allocator
 and OS latency are included in measured slice time but are not work units.
 This is an independent opt-in candidate; its effect depends on the amount of
 dead shape storage and should be measured with exact snapshot comparisons.
+
+## Large compressed boards
+
+A short jump on a large board can spend most of its time building answers
+for overlapping regions. The opt-in `spatial-jump` feature asks four
+overlapping children for the whole interval when each child has enough
+unchanged input around its output. It applies to recursive roots at level
+16 or higher. A parent of side S can do this for at most S/8 ticks. Longer
+intervals keep the ordinary time split. A remaining four-tick miss on a
+16×16 parent can use two simultaneous packed steps and the existing
+two-tick centered crop. Earlier cache and certified-action hits still win.
+
+With `pressure-reuse-edges`, the scheduler can reuse a waiting-list entry
+after it has removed the completed key and notified its waiter. The free
+list lives inside the current jump's edge buffer. Live waiters and retained
+DAG nodes never enter that list. The allocation limit still applies when
+a new entry is needed. A failed jump drops this scratch state.
+
+To compare against a saved compressed board, run the same command with
+and without the two features, writing distinct output files. Choose an
+absolute generation later than the saved one.
+
+```sh
+cargo run --locked --release --bin a_simple_life \
+  --features spatial-jump,pressure-reuse-edges \
+  -- --headless --load start.hldb --target-generation 512 --export-binary projected.hldb
+```
+
+These experiments leave the default memory limits unchanged. The explicit
+`--hashlife-memory-mib` limit covers engine allocations. Measure process
+memory separately. Successful small jumps do not establish that a larger
+request will fit.

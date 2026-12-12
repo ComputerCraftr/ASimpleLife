@@ -136,6 +136,10 @@ pub fn translate(source: &str) -> Result<String, String> {
             Item::Const(item) => {
                 ["COL0", "COL7", "BORDER"].contains(&item.ident.to_string().as_str())
             }
+            Item::Fn(item) if item.sig.ident == "four_tick_center" => {
+                super::candidate_four_tick::translate(source)?;
+                true
+            }
             Item::Fn(item) => [
                 "joined_tile",
                 "joined_step",
