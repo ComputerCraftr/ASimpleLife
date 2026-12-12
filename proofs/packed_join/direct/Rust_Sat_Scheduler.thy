@@ -25,23 +25,23 @@ theorem rust_sat_scheduler_caller_refusal_continues:
   by (simp only: rust_sat_caller_refusal[OF assms] rust_sat_scheduler_refusal_continues)
 
 lemma sat_tile_miss:
-  "rust_sat_advance_tile tile odd = None \<longleftrightarrow> tile \<notin> set sat_phase_keys"
+  "rust_sat_advance_tile tile odd_phase = None \<longleftrightarrow> tile \<notin> set sat_phase_keys"
 proof -
-  have "rust_sat_advance_tile tile odd = None \<longleftrightarrow>
+  have "rust_sat_advance_tile tile odd_phase = None \<longleftrightarrow>
       List.find (\<lambda>p. fst p = tile) rust_sat_phases = None"
     unfolding rust_sat_advance_tile_def by (simp split: option.splits)
   then show ?thesis by (auto simp: find_None_iff sat_phase_keys_def image_iff)
 qed
 
 lemma sat_fold_miss:
-  "rust_sat_advance_scalar tiles odd = None \<longleftrightarrow> \<not> set tiles \<subseteq> set sat_phase_keys"
+  "rust_sat_advance_scalar tiles odd_phase = None \<longleftrightarrow> \<not> set tiles \<subseteq> set sat_phase_keys"
 proof (induction tiles)
   case Nil
   then show ?case by (simp add: rust_sat_advance_scalar_def)
 next
   case (Cons x xs)
-  have step: "rust_sat_advance_scalar (x#xs) odd = None \<longleftrightarrow>
-    rust_sat_advance_tile x odd = None \<or> rust_sat_advance_scalar xs odd = None"
+  have step: "rust_sat_advance_scalar (x#xs) odd_phase = None \<longleftrightarrow>
+    rust_sat_advance_tile x odd_phase = None \<or> rust_sat_advance_scalar xs odd_phase = None"
     unfolding rust_sat_advance_scalar_def by (simp split: option.splits)
   show ?case by (simp add: step sat_tile_miss Cons.IH)
 qed
