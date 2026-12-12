@@ -63,10 +63,12 @@ pub use population::PopulationCount;
 pub use session::HashLifeSession;
 #[cfg(feature = "resumable-gc")]
 pub use session::{
-    HashLifeAdvancePoll, HashLifeOwnedAdvance, HashLifeOwnedTailReclamation, HashLifeTailPoll,
-    HashLifeTailReclamation,
+    HashLifeAdvancePoll, HashLifeOwnedAdvance, HashLifeOwnedTailReclamation, HashLifeShapeMarkPoll,
+    HashLifeShapeReclaimPoll, HashLifeShapeReclamation, HashLifeTailPoll, HashLifeTailReclamation,
 };
 pub(crate) use session_types::HashLifeMaterializationError;
+#[cfg(feature = "resumable-gc")]
+pub use session_types::HashLifeReclamationStats;
 pub use session_types::{
     HashLifeAdvanceError, HashLifeConversionError, HashLifeExecutionStats, HashLifeLimits,
     SessionAdvanceStats,
@@ -92,6 +94,11 @@ pub use stats::{
 
 use handles::{CanonicalShapeId, NodeId, PackedTransformId};
 type CanonicalNodeRef = CanonicalShapeId;
+#[cfg(not(feature = "compact-shape-index"))]
+type ShapeInsertCursor =
+    crate::probe_table::ProbeInsertCursor<CanonicalStructKey, CanonicalNodeRef>;
+#[cfg(feature = "compact-shape-index")]
+type ShapeInsertCursor = crate::probe_table::ShapeHandleCursor;
 use arena::NodeColumns;
 use memory::{EngineAllocationFailure, EngineIdCapacity};
 use population::PopulationStat;
@@ -301,7 +308,7 @@ struct PackedTransformShapeKey {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct PackedTransformNode {
     level: u32,
-    leaf_population: u64,
+    leaf_alive: bool,
     children: [PackedTransformId; 4],
     canonical_ref: CanonicalNodeRef,
 }
@@ -631,14 +638,22 @@ struct TransformState {
     canonical_cache: ProbeTable<PackedSymmetryKey, PackedTransformId>,
     intern: ProbeTable<PackedTransformShapeKey, PackedTransformId>,
     nodes: Vec<PackedTransformNode>,
-    materialized: Vec<Option<NodeId>>,
     packed_roots: Vec<Option<PackedNodeKey>>,
 }
 
 #[derive(Debug)]
 struct CanonicalCaches {
     shape_epoch: u64,
+    #[cfg(feature = "resumable-gc")]
+    free_shape_head: Option<CanonicalNodeRef>,
+    #[cfg(feature = "resumable-gc")]
+    free_shape_count: usize,
+    #[cfg(feature = "resumable-gc")]
+    shape_reuse_revision: u64,
+    #[cfg(not(feature = "compact-shape-index"))]
     shape_intern: ProbeTable<CanonicalStructKey, CanonicalNodeRef>,
+    #[cfg(feature = "compact-shape-index")]
+    shape_intern: crate::probe_table::ShapeHandleTable,
     shapes: Vec<CanonicalShapeMeta>,
     node: ProbeTable<NodeId, CanonicalNodeIdentity>,
     packed: ProbeTable<PackedNodeKey, CanonicalNodeIdentity>,
@@ -718,12 +733,20 @@ impl Default for HashLifeEngine {
                 canonical_cache: ProbeTable::new(ProbeMode::RebuildOnGc),
                 intern: ProbeTable::new(ProbeMode::AppendOnly),
                 nodes: Vec::new(),
-                materialized: Vec::new(),
                 packed_roots: Vec::new(),
             },
             canonical_caches: CanonicalCaches {
                 shape_epoch: 0,
+                #[cfg(feature = "resumable-gc")]
+                free_shape_head: None,
+                #[cfg(feature = "resumable-gc")]
+                free_shape_count: 0,
+                #[cfg(feature = "resumable-gc")]
+                shape_reuse_revision: 0,
+                #[cfg(not(feature = "compact-shape-index"))]
                 shape_intern: ProbeTable::new(ProbeMode::AppendOnly),
+                #[cfg(feature = "compact-shape-index")]
+                shape_intern: crate::probe_table::ShapeHandleTable::new(),
                 shapes: Vec::new(),
                 node: ProbeTable::new(ProbeMode::RebuildOnGc),
                 packed: ProbeTable::new(ProbeMode::RebuildOnGc),
@@ -788,7 +811,16 @@ impl HashLifeEngine {
     }
 
     fn allocated_bytes(&self) -> usize {
-        self.node_columns.allocated_bytes()
+        #[cfg(feature = "resumable-gc")]
+        let shape_mark_bytes = self
+            .last_collection
+            .pending_shape_mark
+            .as_ref()
+            .map_or(0, |mark| mark.allocated_bytes());
+        #[cfg(not(feature = "resumable-gc"))]
+        let shape_mark_bytes = 0;
+        shape_mark_bytes
+            + self.node_columns.allocated_bytes()
             + self.intern.allocated_bytes()
             + self.result_caches.allocated_bytes()
             + self.active_jump_results.allocated_bytes()

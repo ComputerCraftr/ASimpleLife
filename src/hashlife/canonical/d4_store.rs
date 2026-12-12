@@ -5,7 +5,6 @@ use super::d4_occurrence::Occurrence;
 use super::*;
 use crate::hashlife::gc::GC_SLICE_UNITS;
 use crate::hashlife::work::WorkPhase;
-use crate::probe_table::ProbeInsertCursor;
 
 fn to_occurrence(shape: CanonicalNodeRef) -> Occurrence {
     Occurrence::new(shape.raw(), shape.frame().inverse()).or_invariant("valid shape")
@@ -22,7 +21,7 @@ struct EngineStore<'a> {
 }
 
 impl OrbitStore for EngineStore<'_> {
-    type Probe = ProbeInsertCursor<CanonicalStructKey, CanonicalNodeRef>;
+    type Probe = ShapeInsertCursor;
     type Error = ();
 
     fn expand(&self, occurrence: Occurrence) -> Option<Expanded<Occurrence>> {
@@ -82,18 +81,22 @@ impl OrbitStore for EngineStore<'_> {
             *budget -= 1;
             return self
                 .engine
-                .canonical_caches
-                .shape_intern
-                .get(&key)
+                .find_canonical_shape(&key)
                 .map(|found| Some(found.raw()))
                 .ok_or(());
         }
         if !self.reclaim {
             *budget -= 1;
-            if let Some(existing) = self.engine.canonical_caches.shape_intern.get(&key) {
+            if let Some(existing) = self.engine.find_canonical_shape(&key) {
                 return Ok(Some(existing.raw()));
             }
-            if self.engine.canonical_caches.shapes.len() >= self.engine.id_capacity.canonical_count
+            #[cfg(feature = "resumable-gc")]
+            let has_free = self.engine.canonical_caches.free_shape_head.is_some();
+            #[cfg(not(feature = "resumable-gc"))]
+            let has_free = false;
+            if !has_free
+                && self.engine.canonical_caches.shapes.len()
+                    >= self.engine.id_capacity.canonical_count
             {
                 self.engine.reject_canonical_reference_exhaustion();
                 return Err(());
@@ -101,68 +104,50 @@ impl OrbitStore for EngineStore<'_> {
             if !self.engine.prepare_mandatory_shape_growth() {
                 return Err(());
             }
-            let id = CanonicalNodeRef::try_from(self.engine.canonical_caches.shapes.len())
-                .map_err(|_| ())?;
             let prefix = self.engine.canonical_key_prefix(key);
             let h2_empty = self.engine.h2_shape_fact(key, prefix);
-            self.engine
-                .canonical_caches
-                .shapes
-                .push(CanonicalShapeMeta {
+            let id = self
+                .engine
+                .insert_owned_shape(CanonicalShapeMeta {
                     key,
                     prefix,
                     stabilizer,
                     h2_empty,
-                });
-            if self
-                .engine
-                .canonical_caches
-                .shape_intern
-                .try_insert(key, id)
-                .is_err()
-            {
-                self.engine.canonical_caches.shapes.pop();
-                self.engine.reject_allocation(u128::MAX);
-                return Err(());
-            }
+                })
+                .ok_or(())?;
             return Ok(Some(id.raw()));
         }
-        if *budget < 16 {
+        #[cfg(feature = "compact-shape-index")]
+        let probe_units = crate::probe_table::INDIRECT_GROUP_UNITS;
+        #[cfg(not(feature = "compact-shape-index"))]
+        let probe_units = 16;
+        if *budget < probe_units {
             *budget = 0;
             return Ok(None);
         }
         if probe.is_none() {
             let id = CanonicalNodeRef::try_from(self.engine.canonical_caches.shapes.len())
                 .map_err(|_| ())?;
-            *probe = Some(
-                self.engine
-                    .canonical_caches
-                    .shape_intern
-                    .begin_insert_slice(key, key.fingerprint(), id)
-                    .map_err(|_| ())?,
-            );
-        }
-        let cursor = probe.as_mut().or_invariant("active orbit insertion");
-        let result = self
-            .engine
-            .canonical_caches
-            .shape_intern
-            .insert_slice(cursor, budget)
-            .map_err(|_| ())?;
-        self.engine
-            .future_state
-            .admission
-            .record_probe_receipt(WorkPhase::Reclamation, cursor.take_receipt());
-        match result {
-            None => Ok(None),
-            Some(Some(existing)) => Ok(Some(existing.raw())),
-            Some(None) => {
-                let id = CanonicalNodeRef::try_from(self.engine.canonical_caches.shapes.len())
-                    .map_err(|_| ())?;
-                assert!(
-                    self.engine.canonical_caches.shapes.len()
-                        < self.engine.canonical_caches.shapes.capacity()
+            #[cfg(feature = "compact-shape-index")]
+            let stage_row = self.engine.canonical_caches.shapes.len()
+                < self.engine.canonical_caches.shapes.capacity()
+                && self.engine.canonical_caches.shapes.len()
+                    < self.engine.id_capacity.canonical_count;
+            #[cfg(not(feature = "compact-shape-index"))]
+            let stage_row = true;
+            #[cfg(feature = "compact-shape-index")]
+            if stage_row {
+                let work = 64_usize.saturating_add(
+                    32_usize.saturating_mul(usize::try_from(key.level).map_err(|_| ())?),
                 );
+                if work > GC_SLICE_UNITS {
+                    return Err(());
+                }
+                if *budget < work {
+                    *budget = 0;
+                    return Ok(None);
+                }
+                *budget -= work;
                 let prefix = self.engine.canonical_key_prefix(key);
                 let h2_empty = self.engine.h2_shape_fact(key, prefix);
                 self.engine
@@ -174,7 +159,68 @@ impl OrbitStore for EngineStore<'_> {
                         stabilizer,
                         h2_empty,
                     });
-                Ok(Some(id.raw()))
+            }
+            let start = self.engine.begin_shape_index_slice(key, id, stage_row);
+            #[cfg(feature = "compact-shape-index")]
+            if stage_row && start.is_err() {
+                self.engine.canonical_caches.shapes.pop();
+            }
+            *probe = Some(start.map_err(|_| ())?);
+        }
+        let cursor = probe.as_mut().or_invariant("active orbit insertion");
+        #[cfg(feature = "compact-shape-index")]
+        let read_only = cursor.is_read_only();
+        let result = self.engine.shape_index_slice(key, cursor, budget);
+        #[cfg(feature = "compact-shape-index")]
+        if !read_only && result.is_err() {
+            self.engine.canonical_caches.shapes.pop();
+        }
+        let result = result.map_err(|_| ())?;
+        self.engine
+            .future_state
+            .admission
+            .record_probe_receipt(WorkPhase::Reclamation, cursor.take_receipt());
+        match result {
+            None => Ok(None),
+            Some(Some(existing)) => {
+                #[cfg(feature = "compact-shape-index")]
+                if !read_only {
+                    self.engine.canonical_caches.shapes.pop();
+                }
+                Ok(Some(existing.raw()))
+            }
+            Some(None) => {
+                #[cfg(feature = "compact-shape-index")]
+                {
+                    if read_only {
+                        return Err(());
+                    }
+                    Ok(Some(
+                        u32::try_from(self.engine.canonical_caches.shapes.len() - 1)
+                            .map_err(|_| ())?,
+                    ))
+                }
+                #[cfg(not(feature = "compact-shape-index"))]
+                {
+                    let id = CanonicalNodeRef::try_from(self.engine.canonical_caches.shapes.len())
+                        .map_err(|_| ())?;
+                    assert!(
+                        self.engine.canonical_caches.shapes.len()
+                            < self.engine.canonical_caches.shapes.capacity()
+                    );
+                    let prefix = self.engine.canonical_key_prefix(key);
+                    let h2_empty = self.engine.h2_shape_fact(key, prefix);
+                    self.engine
+                        .canonical_caches
+                        .shapes
+                        .push(CanonicalShapeMeta {
+                            key,
+                            prefix,
+                            stabilizer,
+                            h2_empty,
+                        });
+                    Ok(Some(id.raw()))
+                }
             }
         }
     }
@@ -191,7 +237,7 @@ impl HashLifeEngine {
     ) -> CanonicalNodeRef {
         debug_assert_eq!(key.level, 3);
         debug_assert_eq!(self.canonical_key_prefix(key).words[0], source);
-        if let Some(existing) = self.canonical_caches.shape_intern.get(&key) {
+        if let Some(existing) = self.find_canonical_shape(&key) {
             return existing;
         }
         self.intern_d4_packed_minimum(key, minimum)
@@ -257,7 +303,7 @@ impl HashLifeEngine {
         &mut self,
         key: CanonicalStructKey,
     ) -> Option<CanonicalNodeRef> {
-        if let Some(found) = self.canonical_caches.shape_intern.get(&key) {
+        if let Some(found) = self.find_canonical_shape(&key) {
             return Some(found);
         }
         if key.level == 0 {
@@ -289,7 +335,7 @@ impl HashLifeEngine {
         started: &mut std::time::Instant,
     ) -> CanonicalNodeRef {
         let mut cursor = ParentCursor::new(key.children.map(to_occurrence));
-        let metadata_reserve = if reclaim {
+        let metadata_reserve = if reclaim && !cfg!(feature = "compact-shape-index") {
             64_usize.saturating_add(
                 32_usize.saturating_mul(usize::try_from(key.level).or_invariant("level")),
             )
@@ -347,6 +393,60 @@ impl HashLifeEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "compact-shape-index")]
+    #[test]
+    fn full_metadata_capacity_allows_duplicate_orbit_but_not_a_novel_orbit() {
+        let mut engine = HashLifeEngine::default();
+        let node = engine.join(
+            engine.live_leaf,
+            engine.dead_leaf,
+            engine.dead_leaf,
+            engine.dead_leaf,
+        );
+        let original = engine.node_columns.identity_ref(node);
+        let key = engine.canonical_caches.shapes[original.index()].key;
+        engine.canonical_caches.shapes = std::mem::take(&mut engine.canonical_caches.shapes)
+            .into_boxed_slice()
+            .into_vec();
+        assert_eq!(
+            engine.canonical_caches.shapes.len(),
+            engine.canonical_caches.shapes.capacity()
+        );
+        let rows = engine.canonical_caches.shapes.len();
+        let entries = engine.canonical_caches.shape_intern.len();
+        let mut budget = GC_SLICE_UNITS;
+        let mut started = std::time::Instant::now();
+        let duplicate = engine.intern_d4_shape(key, true, &mut budget, &mut started);
+        assert_eq!(duplicate.raw(), original.raw());
+        assert_eq!(engine.canonical_caches.shapes.len(), rows);
+        assert_eq!(engine.canonical_caches.shape_intern.len(), entries);
+
+        let missing = engine.canonical_parent_key(1, [CanonicalNodeRef::LIVE; 4]);
+        assert!(engine.find_canonical_shape(&missing).is_none());
+        let mut store = EngineStore {
+            engine: &mut engine,
+            level: 1,
+            reclaim: true,
+            lookup_only: false,
+        };
+        let mut probe = None;
+        let mut budget = GC_SLICE_UNITS;
+        assert!(
+            store
+                .intern_step(
+                    missing.children.map(to_occurrence),
+                    u8::MAX,
+                    0,
+                    &mut probe,
+                    &mut budget
+                )
+                .is_err()
+        );
+        assert_eq!(store.engine.canonical_caches.shapes.len(), rows);
+        assert_eq!(store.engine.canonical_caches.shape_intern.len(), entries);
+        assert!(store.engine.find_canonical_shape(&missing).is_none());
+    }
 
     #[test]
     fn owned_lookup_restores_frames_without_allocating() {

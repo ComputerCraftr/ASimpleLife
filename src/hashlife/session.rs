@@ -18,8 +18,8 @@ pub(crate) mod capture;
 mod collection;
 #[cfg(feature = "resumable-gc")]
 pub use collection::{
-    HashLifeAdvancePoll, HashLifeOwnedAdvance, HashLifeOwnedTailReclamation, HashLifeTailPoll,
-    HashLifeTailReclamation,
+    HashLifeAdvancePoll, HashLifeOwnedAdvance, HashLifeOwnedTailReclamation, HashLifeShapeMarkPoll,
+    HashLifeShapeReclaimPoll, HashLifeShapeReclamation, HashLifeTailPoll, HashLifeTailReclamation,
 };
 mod conversion;
 #[cfg(any(test, feature = "experimental-future"))]
@@ -50,6 +50,10 @@ struct PublishedSessionState {
 #[derive(Debug)]
 pub struct HashLifeSession {
     engine: HashLifeEngine,
+    #[cfg(feature = "resumable-gc")]
+    pending_shape_reclaim: Option<collection::ShapeReclaimCursor>,
+    #[cfg(feature = "resumable-gc")]
+    shape_reclaim_after_node: bool,
     active_run: bool,
     previous_root: Option<NodeId>,
     current_root: Option<NodeId>,
@@ -84,6 +88,10 @@ impl Default for HashLifeSession {
         memory_budget.sync_retained(retained);
         Self {
             engine,
+            #[cfg(feature = "resumable-gc")]
+            pending_shape_reclaim: None,
+            #[cfg(feature = "resumable-gc")]
+            shape_reclaim_after_node: false,
             active_run: false,
             previous_root: None,
             current_root: None,

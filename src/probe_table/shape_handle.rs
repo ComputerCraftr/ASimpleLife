@@ -1,0 +1,540 @@
+//! Single exact shape index storing only a control byte and a 32-bit handle.
+//! There is intentionally no implicit Clone: relocation requires the owning
+//! metadata to recover every handle's fingerprint.
+use super::*;
+
+#[derive(Default)]
+pub(crate) struct ShapeHandleTable {
+    controls: Vec<ControlGroup>,
+    handles: Vec<u32>,
+    len: usize,
+    deleted: usize,
+}
+
+impl std::fmt::Debug for ShapeHandleTable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ShapeHandleTable")
+            .field("len", &self.len)
+            .field("capacity", &self.capacity())
+            .finish()
+    }
+}
+
+pub(crate) struct ShapeHandleCursor {
+    value: u32,
+    fingerprint: u64,
+    group: usize,
+    groups_remaining: usize,
+    first_deleted: Option<usize>,
+    receipt: ProbeWorkReceipt,
+    read_only: bool,
+}
+
+impl ShapeHandleCursor {
+    pub(crate) fn take_receipt(&mut self) -> ProbeWorkReceipt {
+        std::mem::take(&mut self.receipt)
+    }
+    pub(crate) fn set_read_only(&mut self) {
+        self.read_only = true;
+    }
+    pub(crate) fn is_read_only(&self) -> bool {
+        self.read_only
+    }
+}
+
+impl ShapeHandleTable {
+    pub(crate) fn new() -> Self {
+        Self::try_with_slots(slots_for_capacity_checked(GROUP_WIDTH).or_invariant("shape capacity"))
+            .or_invariant("shape table allocation")
+    }
+    fn try_with_slots(slots: usize) -> Result<Self, ProbeReserveError> {
+        let mut controls = Vec::new();
+        controls
+            .try_reserve_exact(slots / GROUP_WIDTH)
+            .map_err(|_| ProbeReserveError::Allocation)?;
+        validate_owned_capacity(controls.capacity(), slots / GROUP_WIDTH)?;
+        controls.resize(slots / GROUP_WIDTH, ControlGroup::EMPTY);
+        let mut handles = Vec::new();
+        handles
+            .try_reserve_exact(slots)
+            .map_err(|_| ProbeReserveError::Allocation)?;
+        validate_owned_capacity(handles.capacity(), slots)?;
+        handles.resize(slots, 0);
+        Ok(Self {
+            controls,
+            handles,
+            len: 0,
+            deleted: 0,
+        })
+    }
+    pub(crate) fn len(&self) -> usize {
+        self.len
+    }
+    pub(crate) fn capacity(&self) -> usize {
+        self.handles.len() * MAX_LOAD_NUMERATOR / MAX_LOAD_DENOMINATOR
+    }
+    pub(crate) fn allocated_bytes(&self) -> usize {
+        self.controls.capacity() * std::mem::size_of::<ControlGroup>()
+            + self.handles.capacity() * std::mem::size_of::<u32>()
+    }
+    fn rehash_slots_for(&self, additional: usize) -> Result<Option<usize>, ProbeReserveError> {
+        let required = self
+            .len
+            .checked_add(additional)
+            .ok_or(ProbeReserveError::CapacityOverflow)?;
+        let slots = slots_for_capacity_checked(required)?;
+        if slots > self.handles.len() {
+            return Ok(Some(slots));
+        }
+        let occupied = self
+            .len
+            .checked_add(self.deleted)
+            .and_then(|v| v.checked_add(additional))
+            .ok_or(ProbeReserveError::CapacityOverflow)?;
+        let empty_floor = self.handles.len() / 16;
+        if occupied > self.capacity()
+            && (self.deleted < additional
+                || occupied >= self.handles.len().saturating_sub(empty_floor))
+        {
+            return Ok(Some(self.handles.len()));
+        }
+        Ok(None)
+    }
+    pub(crate) fn reservation_bytes(&self, additional: usize) -> Result<u128, ProbeReserveError> {
+        let Some(slots) = self.rehash_slots_for(additional)? else {
+            return Ok(0);
+        };
+        (slots as u128)
+            .checked_mul((std::mem::size_of::<u32>() + 1) as u128)
+            .ok_or(ProbeReserveError::CapacityOverflow)
+    }
+    pub(crate) fn can_rebuild_without_allocation(&self, entries: usize) -> bool {
+        entries <= self.capacity()
+    }
+    fn control(&self, index: usize) -> u8 {
+        self.controls[index / GROUP_WIDTH].0[index % GROUP_WIDTH]
+    }
+    fn set_control(&mut self, index: usize, value: u8) {
+        self.controls[index / GROUP_WIDTH].0[index % GROUP_WIDTH] = value;
+    }
+    fn handle(&self, index: usize) -> u32 {
+        debug_assert!(is_full(self.control(index)));
+        self.handles[index]
+    }
+    fn write(&mut self, index: usize, handle: u32, fingerprint: u64) {
+        if self.control(index) == DELETED {
+            self.deleted -= 1;
+        }
+        self.handles[index] = handle;
+        self.set_control(index, tag(fingerprint));
+        self.len += 1;
+    }
+    fn insert_unique_no_grow(
+        &mut self,
+        handle: u32,
+        fingerprint: u64,
+    ) -> Result<(), ProbeReserveError> {
+        let mut group = group_index(fingerprint, self.controls.len());
+        let mut deleted = None;
+        for _ in 0..self.controls.len() {
+            let controls = self.controls[group];
+            if deleted.is_none() {
+                let lanes = controls.matching(DELETED);
+                if lanes != 0 {
+                    deleted = Some(group * GROUP_WIDTH + lanes.trailing_zeros() as usize);
+                }
+            }
+            let empty = controls.matching(EMPTY);
+            if empty != 0 {
+                let index =
+                    deleted.unwrap_or(group * GROUP_WIDTH + empty.trailing_zeros() as usize);
+                self.write(index, handle, fingerprint);
+                return Ok(());
+            }
+            group = (group + 1) & (self.controls.len() - 1);
+        }
+        let index = deleted.ok_or(ProbeReserveError::Full)?;
+        self.write(index, handle, fingerprint);
+        Ok(())
+    }
+    pub(crate) fn try_reserve_with(
+        &mut self,
+        additional: usize,
+        mut fingerprint_of: impl FnMut(u32) -> Option<u64>,
+    ) -> Result<(), ProbeReserveError> {
+        let Some(slots) = self.rehash_slots_for(additional)? else {
+            return Ok(());
+        };
+        let mut next = Self::try_with_slots(slots)?;
+        for index in 0..self.handles.len() {
+            if !is_full(self.control(index)) {
+                continue;
+            }
+            let handle = self.handle(index);
+            let fingerprint = fingerprint_of(handle).ok_or(ProbeReserveError::Full)?;
+            next.insert_unique_no_grow(handle, fingerprint)?;
+        }
+        *self = next;
+        Ok(())
+    }
+    pub(crate) fn insert_reserved(
+        &mut self,
+        value: u32,
+        fingerprint: u64,
+    ) -> Result<(), ProbeReserveError> {
+        self.insert_unique_no_grow(value, fingerprint)
+    }
+    pub(crate) fn get_matching_fingerprint(
+        &self,
+        fingerprint: u64,
+        mut equal: impl FnMut(u32) -> bool,
+    ) -> Option<u32> {
+        if self.controls.is_empty() {
+            return None;
+        }
+        let mut group = group_index(fingerprint, self.controls.len());
+        for _ in 0..self.controls.len() {
+            let controls = self.controls[group];
+            let mut candidates = controls.matching(tag(fingerprint));
+            while candidates != 0 {
+                let index = group * GROUP_WIDTH + candidates.trailing_zeros() as usize;
+                let value = self.handle(index);
+                if equal(value) {
+                    return Some(value);
+                }
+                candidates &= candidates - 1;
+            }
+            if controls.matching(EMPTY) != 0 {
+                return None;
+            }
+            group = (group + 1) & (self.controls.len() - 1);
+        }
+        None
+    }
+    pub(crate) fn get_matching_fingerprint_metered(
+        &self,
+        fingerprint: u64,
+        mut equal: impl FnMut(u32) -> ProbeKeyEqualityReceipt,
+    ) -> (Option<u32>, ProbeWorkReceipt) {
+        let mut receipt = ProbeWorkReceipt::default();
+        if self.controls.is_empty() {
+            return (None, receipt);
+        }
+        receipt.add(arithmetic, 2);
+        receipt.add(boolean, 2);
+        let mut group = group_index(fingerprint, self.controls.len());
+        for _ in 0..self.controls.len() {
+            let controls = self.controls[group];
+            receipt.add(control_compare, GROUP_WIDTH as u128);
+            let mut candidates = controls.matching(tag(fingerprint));
+            loop {
+                receipt.add(compare, 1);
+                if candidates == 0 {
+                    break;
+                }
+                receipt.add(arithmetic, 3);
+                let index = group * GROUP_WIDTH + candidates.trailing_zeros() as usize;
+                let value = self.handle(index);
+                if receipt.record_key_equality(equal(value)) {
+                    return (Some(value), receipt);
+                }
+                receipt.add(arithmetic, 1);
+                receipt.add(boolean, 1);
+                candidates &= candidates - 1;
+            }
+            receipt.add(control_compare, GROUP_WIDTH as u128);
+            receipt.add(compare, 1);
+            if controls.matching(EMPTY) != 0 {
+                return (None, receipt);
+            }
+            receipt.add(arithmetic, 2);
+            receipt.add(boolean, 1);
+            group = (group + 1) & (self.controls.len() - 1);
+        }
+        (None, receipt)
+    }
+    pub(crate) fn clear_slice(&mut self, cursor: &mut usize, budget: &mut usize) -> bool {
+        let count = self
+            .controls
+            .len()
+            .saturating_sub(*cursor)
+            .min(*budget / GROUP_WIDTH);
+        self.controls[*cursor..*cursor + count].fill(ControlGroup::EMPTY);
+        *cursor += count;
+        *budget -= count * GROUP_WIDTH;
+        if *cursor == self.controls.len() {
+            self.len = 0;
+            self.deleted = 0;
+            true
+        } else {
+            false
+        }
+    }
+    pub(crate) fn begin_insert_slice(
+        &self,
+        fingerprint: u64,
+        value: u32,
+    ) -> Result<ShapeHandleCursor, ProbeReserveError> {
+        if self.controls.is_empty() {
+            return Err(ProbeReserveError::Full);
+        }
+        let mut receipt = ProbeWorkReceipt::default();
+        receipt.add(arithmetic, 2);
+        receipt.add(boolean, 2);
+        Ok(ShapeHandleCursor {
+            value,
+            fingerprint,
+            group: group_index(fingerprint, self.controls.len()),
+            groups_remaining: self.controls.len(),
+            first_deleted: None,
+            receipt,
+            read_only: false,
+        })
+    }
+    pub(crate) fn insert_slice_matching(
+        &mut self,
+        cursor: &mut ShapeHandleCursor,
+        budget: &mut usize,
+        mut equal: impl FnMut(u32) -> ProbeKeyEqualityReceipt,
+    ) -> Result<Option<Option<u32>>, ProbeReserveError> {
+        while *budget >= INDIRECT_GROUP_UNITS && cursor.groups_remaining != 0 {
+            *budget -= INDIRECT_GROUP_UNITS;
+            let controls = self.controls[cursor.group];
+            cursor.receipt.add(control_compare, GROUP_WIDTH as u128);
+            let mut candidates = controls.matching(tag(cursor.fingerprint));
+            while candidates != 0 {
+                cursor.receipt.add(compare, 1);
+                cursor.receipt.add(arithmetic, 3);
+                let index = cursor.group * GROUP_WIDTH + candidates.trailing_zeros() as usize;
+                let value = self.handle(index);
+                if cursor.receipt.record_key_equality(equal(value)) {
+                    return Ok(Some(Some(value)));
+                }
+                cursor.receipt.add(arithmetic, 1);
+                cursor.receipt.add(boolean, 1);
+                candidates &= candidates - 1;
+            }
+            cursor.receipt.add(compare, 2);
+            if cursor.first_deleted.is_none() {
+                cursor.receipt.add(control_compare, GROUP_WIDTH as u128);
+                let deleted = controls.matching(DELETED);
+                cursor.receipt.add(compare, 1);
+                if deleted != 0 {
+                    cursor.receipt.add(arithmetic, 3);
+                    cursor.first_deleted =
+                        Some(cursor.group * GROUP_WIDTH + deleted.trailing_zeros() as usize);
+                }
+            }
+            cursor.receipt.add(control_compare, GROUP_WIDTH as u128);
+            let empty = controls.matching(EMPTY);
+            cursor.receipt.add(compare, 1);
+            cursor.groups_remaining -= 1;
+            if empty != 0 || cursor.groups_remaining == 0 {
+                let index = cursor
+                    .first_deleted
+                    .or_else(|| {
+                        (empty != 0)
+                            .then(|| cursor.group * GROUP_WIDTH + empty.trailing_zeros() as usize)
+                    })
+                    .ok_or(ProbeReserveError::Full)?;
+                if !cursor.read_only {
+                    self.write(index, cursor.value, cursor.fingerprint);
+                    cursor.receipt.add(init_word, 1);
+                }
+                return Ok(Some(None));
+            }
+            cursor.receipt.add(arithmetic, 2);
+            cursor.receipt.add(boolean, 1);
+            cursor.group = (cursor.group + 1) & (self.controls.len() - 1);
+        }
+        Ok(None)
+    }
+    #[cfg(feature = "resumable-gc")]
+    pub(crate) fn retain_for_gc_bounded(
+        &mut self,
+        cursor: &mut ProbeRetainCursor,
+        budget: &mut usize,
+        receipt: &mut ProbeWorkReceipt,
+        mut keep: impl FnMut(u32) -> bool,
+    ) -> bool {
+        loop {
+            if cursor.remaining == 0 {
+                if cursor.next_group >= self.controls.len() {
+                    return true;
+                }
+                if *budget < 32 {
+                    return false;
+                }
+                cursor.active_group = cursor.next_group;
+                cursor.next_group += 1;
+                cursor.remaining = self.controls[cursor.active_group].occupied();
+                *budget -= 32;
+                receipt.add(control_compare, GROUP_WIDTH as u128);
+                receipt.add(load64, 2);
+                receipt.add(boolean, 4);
+                receipt.add(arithmetic, 2);
+                continue;
+            }
+            if *budget < 32 {
+                return false;
+            }
+            let lane = cursor.remaining.trailing_zeros() as usize;
+            cursor.remaining &= cursor.remaining - 1;
+            let index = cursor.active_group * GROUP_WIDTH + lane;
+            let value = self.handle(index);
+            *budget -= 32;
+            receipt.add(load64, 1);
+            receipt.add(compare, 1);
+            receipt.key_equality_complete = false;
+            if !keep(value) {
+                self.set_control(index, DELETED);
+                self.len -= 1;
+                self.deleted += 1;
+                receipt.add(|p| &mut p.word_store_64, 2);
+                receipt.add(arithmetic, 2);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn handle_table_preserves_exact_collisions_and_transactional_rehash() {
+        let mut table = ShapeHandleTable::new();
+        for id in 0..200_u32 {
+            table
+                .try_reserve_with(1, |_| Some(17))
+                .or_invariant("reserve");
+            table.insert_reserved(id, 17).or_invariant("insert");
+        }
+        for id in 0..200_u32 {
+            assert_eq!(
+                table.get_matching_fingerprint(17, |value| value == id),
+                Some(id)
+            );
+        }
+        let before = table.len();
+        let bytes = table.allocated_bytes();
+        let reserve = table
+            .reservation_bytes(table.capacity())
+            .or_invariant("reservation");
+        assert!(reserve > 0);
+        let mut copied = 0;
+        assert_eq!(
+            table.try_reserve_with(table.capacity(), |_| {
+                copied += 1;
+                (copied < 37).then_some(17)
+            }),
+            Err(ProbeReserveError::Full)
+        );
+        assert_eq!(copied, 37);
+        assert_eq!(table.len(), before);
+        assert_eq!(table.allocated_bytes(), bytes);
+        for id in 0..200_u32 {
+            assert_eq!(
+                table.get_matching_fingerprint(17, |value| value == id),
+                Some(id)
+            );
+        }
+        table
+            .try_reserve_with(table.capacity(), |_| Some(17))
+            .or_invariant("rehash");
+        for id in 0..200_u32 {
+            assert_eq!(
+                table.get_matching_fingerprint(17, |value| value == id),
+                Some(id)
+            );
+        }
+        let mut cursor = table.begin_insert_slice(17, 777).or_invariant("lookup");
+        cursor.set_read_only();
+        loop {
+            let mut budget = INDIRECT_GROUP_UNITS;
+            if let Some(found) = table
+                .insert_slice_matching(&mut cursor, &mut budget, |id| ProbeKeyEqualityReceipt {
+                    equal: id == 777,
+                    primitives: ProbePrimitiveReceipt::default(),
+                    complete: false,
+                })
+                .or_invariant("read-only probe")
+            {
+                assert_eq!(found, None);
+                break;
+            }
+        }
+        assert_eq!(table.len(), before);
+        #[cfg(feature = "resumable-gc")]
+        {
+            let mut cursor = ProbeRetainCursor::default();
+            loop {
+                let mut budget = 128;
+                if table.retain_for_gc_bounded(
+                    &mut cursor,
+                    &mut budget,
+                    &mut ProbeWorkReceipt::default(),
+                    |id| id % 2 == 0,
+                ) {
+                    break;
+                }
+            }
+            table
+                .try_reserve_with(1, |_| Some(17))
+                .or_invariant("reserve");
+            table.insert_reserved(999, 17).or_invariant("deleted slot");
+            assert_eq!(
+                table.get_matching_fingerprint(17, |id| id == 999),
+                Some(999)
+            );
+            assert_eq!(table.get_matching_fingerprint(17, |id| id == 199), None);
+        }
+    }
+
+    #[test]
+    fn full_wrap_terminates_and_reservation_cleans_tombstones() {
+        fn full_controls() -> ShapeHandleTable {
+            let mut table = ShapeHandleTable::try_with_slots(32).or_invariant("fixture");
+            for index in 0..32 {
+                table.write(index, u32::try_from(index).or_invariant("id"), 17);
+            }
+            for index in 0..5 {
+                table.set_control(index, DELETED);
+            }
+            table.len -= 5;
+            table.deleted += 5;
+            table
+        }
+        let mut table = full_controls();
+        assert_eq!(table.reservation_bytes(1), Ok(160));
+        let mut visited = 0;
+        assert_eq!(
+            table.get_matching_fingerprint(17, |_| {
+                visited += 1;
+                false
+            }),
+            None
+        );
+        assert_eq!(visited, 27);
+        table
+            .insert_reserved(999, 17)
+            .or_invariant("full-wrap tombstone");
+        assert_eq!(
+            table.get_matching_fingerprint(17, |id| id == 999),
+            Some(999)
+        );
+
+        let mut cleaned = full_controls();
+        cleaned
+            .try_reserve_with(1, |_| Some(17))
+            .or_invariant("same-size cleanup");
+        assert_eq!(cleaned.deleted, 0);
+        assert_eq!(cleaned.len(), 27);
+        for id in 5..32_u32 {
+            assert_eq!(
+                cleaned.get_matching_fingerprint(17, |value| value == id),
+                Some(id)
+            );
+        }
+    }
+}

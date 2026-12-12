@@ -328,9 +328,7 @@ fn colliding_input_mappings_both_survive_zero_construction_credit() -> Result<()
             let node = tile_node(&mut engine, bits, 8);
             let key = engine.canonical_jump_probe((node, 0)).key;
             let shape = engine
-                .canonical_caches
-                .shape_intern
-                .get(&key.structural)
+                .find_canonical_shape(&key.structural)
                 .ok_or("candidate shape missing")?;
             let exact = engine
                 .canonical_shape_bits_8x8(shape, &mut FutureProofBudget::default())

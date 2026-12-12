@@ -216,14 +216,14 @@ impl HashLifeEngine {
         &mut self,
         key: CanonicalStructKey,
     ) -> Option<CanonicalNodeRef> {
-        self.canonical_caches.shape_intern.get(&key)
+        self.find_canonical_shape(&key)
     }
 
     pub(in crate::hashlife) fn intern_canonical_shape(
         &mut self,
         structural: CanonicalStructKey,
     ) -> CanonicalNodeRef {
-        if let Some(existing) = self.canonical_caches.shape_intern.get(&structural) {
+        if let Some(existing) = self.find_canonical_shape(&structural) {
             return existing;
         }
         #[cfg(feature = "authoritative-d4")]
@@ -244,36 +244,62 @@ impl HashLifeEngine {
             let mut started = std::time::Instant::now();
             return self.intern_d4_shape(structural, false, &mut budget, &mut started);
         }
-        if self.canonical_caches.shapes.len() >= self.id_capacity.canonical_count {
+        #[cfg(feature = "resumable-gc")]
+        let has_free = self.canonical_caches.free_shape_head.is_some();
+        #[cfg(not(feature = "resumable-gc"))]
+        let has_free = false;
+        if !has_free && self.canonical_caches.shapes.len() >= self.id_capacity.canonical_count {
             self.reject_canonical_reference_exhaustion();
             return CanonicalShapeId::DEAD;
         }
         if !self.prepare_mandatory_shape_growth() {
             return CanonicalShapeId::DEAD;
         }
-        let Ok(id) = CanonicalNodeRef::try_from(self.canonical_caches.shapes.len()) else {
-            self.reject_canonical_reference_exhaustion();
-            return CanonicalShapeId::DEAD;
-        };
         let prefix = self.canonical_key_prefix(structural);
         let h2_empty = self.h2_shape_fact(structural, prefix);
-        self.canonical_caches.shapes.push(CanonicalShapeMeta {
+        self.insert_owned_shape(CanonicalShapeMeta {
             key: structural,
             prefix,
             stabilizer: if structural.level == 0 { u8::MAX } else { 1 },
             h2_empty,
-        });
-        if self
-            .canonical_caches
-            .shape_intern
-            .try_insert(structural, id)
-            .is_err()
-        {
-            self.canonical_caches.shapes.pop();
-            self.reject_allocation(u128::MAX);
-            return CanonicalShapeId::DEAD;
+        })
+        .unwrap_or(CanonicalShapeId::DEAD)
+    }
+
+    pub(in crate::hashlife) fn insert_owned_shape(
+        &mut self,
+        meta: CanonicalShapeMeta,
+    ) -> Option<CanonicalNodeRef> {
+        #[cfg(feature = "resumable-gc")]
+        self.invalidate_incremental_mark_authority();
+        #[cfg(feature = "resumable-gc")]
+        if let Some(id) = self.canonical_caches.free_shape_head {
+            if self
+                .claim_free_shape(meta, id, |engine, key, id| {
+                    engine.insert_shape_index(key, id)
+                })
+                .is_err()
+            {
+                if !self.poll_advance_cancellation() {
+                    self.reject_allocation(u128::MAX);
+                }
+                return None;
+            }
+            return Some(id);
         }
-        id
+        let Ok(id) = CanonicalNodeRef::try_from(self.canonical_caches.shapes.len()) else {
+            self.reject_canonical_reference_exhaustion();
+            return None;
+        };
+        self.canonical_caches.shapes.push(meta);
+        if self.insert_shape_index(meta.key, id).is_err() {
+            self.canonical_caches.shapes.pop();
+            if !self.poll_advance_cancellation() {
+                self.reject_allocation(u128::MAX);
+            }
+            return None;
+        }
+        Some(id)
     }
 
     pub(in crate::hashlife) fn rebuild_canonical_shapes_sliced(&mut self) {
@@ -283,9 +309,14 @@ impl HashLifeEngine {
             .shape_epoch
             .checked_add(1)
             .or_invariant("canonical shape registry epoch overflow");
-        let slices = clear_reclamation_table(&mut self.canonical_caches.shape_intern);
+        let slices = self.clear_shape_index();
         self.stats.gc.record_cache_slices(slices);
         self.canonical_caches.shapes.clear();
+        #[cfg(feature = "resumable-gc")]
+        {
+            self.canonical_caches.free_shape_head = None;
+            self.canonical_caches.free_shape_count = 0;
+        }
         let slices = clear_reclamation_table(&mut self.canonical_caches.symmetry_refs);
         self.stats.gc.record_cache_slices(slices);
         let mut budget = GC_SLICE_UNITS;
@@ -353,18 +384,44 @@ impl HashLifeEngine {
         }
         let candidate = CanonicalNodeRef::try_from(self.canonical_caches.shapes.len())
             .or_invariant("prevalidated canonical reference capacity");
-        let mut insertion = self
-            .canonical_caches
-            .shape_intern
-            .begin_insert_slice(key, key.fingerprint(), candidate)
-            .or_invariant("prevalidated shape table has storage");
+        #[cfg(feature = "compact-shape-index")]
+        let stage_row = self.canonical_caches.shapes.len()
+            < self.canonical_caches.shapes.capacity()
+            && self.canonical_caches.shapes.len() < self.id_capacity.canonical_count;
+        #[cfg(not(feature = "compact-shape-index"))]
+        let stage_row = true;
+        #[cfg(feature = "compact-shape-index")]
+        if stage_row {
+            if *budget < 32 {
+                self.record_gc_engine_slice(GC_SLICE_UNITS, *budget);
+                self.stats.gc.record_slice_elapsed(*started);
+                std::thread::yield_now();
+                *budget = GC_SLICE_UNITS;
+                *started = std::time::Instant::now();
+            }
+            *budget -= 32;
+            let prefix = self.canonical_key_prefix(key);
+            let h2_empty = self.h2_shape_fact(key, prefix);
+            self.canonical_caches.shapes.push(CanonicalShapeMeta {
+                key,
+                prefix,
+                stabilizer: if key.level == 0 { u8::MAX } else { 1 },
+                h2_empty,
+            });
+        }
+        let insertion_result = self.begin_shape_index_slice(key, candidate, stage_row);
+        #[cfg(feature = "compact-shape-index")]
+        if stage_row && insertion_result.is_err() {
+            self.canonical_caches.shapes.pop();
+        }
+        let mut insertion = insertion_result.or_invariant("prevalidated shape table has storage");
         let existing = loop {
-            if let Some(existing) = self
-                .canonical_caches
-                .shape_intern
-                .insert_slice(&mut insertion, budget)
-                .or_invariant("prevalidated shape table has capacity")
-            {
+            let result = self.shape_index_slice(key, &mut insertion, budget);
+            #[cfg(feature = "compact-shape-index")]
+            if stage_row && result.is_err() {
+                self.canonical_caches.shapes.pop();
+            }
+            if let Some(existing) = result.or_invariant("prevalidated shape table has capacity") {
                 break existing;
             }
             self.record_gc_engine_slice(GC_SLICE_UNITS, *budget);
@@ -377,21 +434,33 @@ impl HashLifeEngine {
             .admission
             .record_probe_receipt(WorkPhase::Reclamation, insertion.take_receipt());
         if let Some(existing) = existing {
+            #[cfg(feature = "compact-shape-index")]
+            if stage_row {
+                self.canonical_caches.shapes.pop();
+            }
             return existing;
         }
+        #[cfg(feature = "compact-shape-index")]
         assert!(
-            self.canonical_caches.shapes.len() < self.canonical_caches.shapes.capacity()
-                && self.canonical_caches.shapes.len() < self.id_capacity.canonical_count,
-            "prevalidated shape metadata capacity changed during rebuilding"
+            stage_row,
+            "novel shape exceeds prevalidated metadata capacity"
         );
-        let prefix = self.canonical_key_prefix(key);
-        let h2_empty = self.h2_shape_fact(key, prefix);
-        self.canonical_caches.shapes.push(CanonicalShapeMeta {
-            key,
-            prefix,
-            stabilizer: if key.level == 0 { u8::MAX } else { 1 },
-            h2_empty,
-        });
+        #[cfg(not(feature = "compact-shape-index"))]
+        {
+            assert!(
+                self.canonical_caches.shapes.len() < self.canonical_caches.shapes.capacity()
+                    && self.canonical_caches.shapes.len() < self.id_capacity.canonical_count,
+                "prevalidated shape metadata capacity changed during rebuilding"
+            );
+            let prefix = self.canonical_key_prefix(key);
+            let h2_empty = self.h2_shape_fact(key, prefix);
+            self.canonical_caches.shapes.push(CanonicalShapeMeta {
+                key,
+                prefix,
+                stabilizer: if key.level == 0 { u8::MAX } else { 1 },
+                h2_empty,
+            });
+        }
         candidate
     }
 
@@ -452,6 +521,77 @@ impl HashLifeEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "compact-shape-index")]
+    #[test]
+    fn compact_shape_index_checks_full_metadata_under_fingerprint_collision() {
+        let mut engine = HashLifeEngine::default();
+        let fingerprint = CanonicalStructKey::leaf(false).fingerprint;
+        let mut keys = Vec::new();
+        for n in 0..40_u32 {
+            let key = CanonicalStructKey {
+                level: 1,
+                children: [
+                    CanonicalNodeRef::from_raw(n + 2),
+                    CanonicalNodeRef::DEAD,
+                    CanonicalNodeRef::DEAD,
+                    CanonicalNodeRef::DEAD,
+                ],
+                fingerprint,
+            };
+            let id = CanonicalNodeRef::try_from(engine.canonical_caches.shapes.len())
+                .or_invariant("test id");
+            engine.canonical_caches.shapes.push(CanonicalShapeMeta {
+                key,
+                prefix: SemanticPrefix::default(),
+                stabilizer: 1,
+                h2_empty: false,
+            });
+            engine
+                .insert_shape_index(key, id)
+                .or_invariant("index insertion");
+            keys.push((key, id));
+        }
+        #[cfg(feature = "authoritative-d4")]
+        for frame in Symmetry::ALL {
+            let key = CanonicalStructKey {
+                level: 1,
+                children: [
+                    CanonicalNodeRef::from_raw(1234).with_frame(frame),
+                    CanonicalNodeRef::DEAD,
+                    CanonicalNodeRef::DEAD,
+                    CanonicalNodeRef::DEAD,
+                ],
+                fingerprint,
+            };
+            let id = CanonicalNodeRef::try_from(engine.canonical_caches.shapes.len())
+                .or_invariant("test id");
+            engine.canonical_caches.shapes.push(CanonicalShapeMeta {
+                key,
+                prefix: SemanticPrefix::default(),
+                stabilizer: 1,
+                h2_empty: false,
+            });
+            engine
+                .insert_shape_index(key, id)
+                .or_invariant("framed index insertion");
+            keys.push((key, id));
+        }
+        for (key, id) in keys {
+            assert_eq!(engine.find_canonical_shape(&key), Some(id));
+        }
+        let missing = CanonicalStructKey {
+            level: 1,
+            children: [
+                CanonicalNodeRef::from_raw(999),
+                CanonicalNodeRef::DEAD,
+                CanonicalNodeRef::DEAD,
+                CanonicalNodeRef::DEAD,
+            ],
+            fingerprint,
+        };
+        assert_eq!(engine.find_canonical_shape(&missing), None);
+    }
 
     #[cfg(feature = "authoritative-d4")]
     #[test]
@@ -632,7 +772,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(not(feature = "authoritative-d4"))]
+    #[cfg(not(any(feature = "authoritative-d4", feature = "compact-shape-index")))]
     fn canonical_shape_ids_follow_metadata_length_after_intern_tombstones() {
         let mut engine = HashLifeEngine::default();
         let dead = CanonicalShapeId::DEAD;
@@ -646,14 +786,8 @@ mod tests {
         engine
             .canonical_caches
             .shape_intern
-            .retain_for_gc_observed(|key, _| key != removed_key);
-        assert!(
-            engine
-                .canonical_caches
-                .shape_intern
-                .get(&removed_key)
-                .is_none()
-        );
+            .retain_for_gc_observed(|_, value| value != removed);
+        assert!(engine.find_canonical_shape(&removed_key).is_none());
         assert_eq!(
             engine.canonical_caches.shapes[removed.index()].key,
             removed_key
