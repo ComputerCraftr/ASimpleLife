@@ -190,3 +190,21 @@ as two 32-bit words to avoid padding each answer. Both halves participate
 in lookup. During pressure compaction the dense table can give back its
 pages once all active answers have drained. This can reduce the memory
 retained between jumps. It cannot release answers still needed by a jump.
+
+### Smaller rows for long jumps
+
+Two opt-in layouts reduce the space needed before a jump can commit.
+
+* `pressure-short-prefix` enables `authoritative-d4` and keeps a complete
+  Morton word for shapes through 8×8. Larger shapes keep their exact labelled
+  children. A request for the first 128 bits follows the leading child to
+  level four and reads two oriented 8×8 words. H2 eligibility above level
+  three still uses all four child facts.
+* `pressure-flat-answer` enables `pressure-compact-answer`. It packs the
+  four input frames, symmetry admission flag and output frame into 16 bits.
+  Levels, jump exponents, child IDs and fingerprints keep their full widths.
+
+To exercise both layouts with real pressure, build `future_measure` with
+`reserved-gc-step,future-memory-audit,pressure-flat-answer,pressure-short-prefix,pressure-shape-trim,pressure-reuse-tasks,pressure-reuse-edges,spatial-jump`
+and run the wide soup audit above. Check the pressure floor for each build.
+Smaller rows do not guarantee that every requested jump fits.

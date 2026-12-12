@@ -399,6 +399,11 @@ fn near_cap_gc_pending_handles_resize_pause_save_and_reload() -> TestResult {
     // Compact handles retain fewer bytes per row. Keep the same pressure floor.
     let side: usize = if cfg!(all(
         feature = "compact-node-index",
+        feature = "pressure-short-prefix"
+    )) {
+        2880
+    } else if cfg!(all(
+        feature = "compact-node-index",
         feature = "authoritative-d4"
     )) {
         2688
