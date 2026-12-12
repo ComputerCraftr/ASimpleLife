@@ -334,6 +334,36 @@ impl HashLifeEngine {
         {
             return None;
         }
+        // Only the already-reserved case reaches direct publication. Growth
+        // and rehash use the existing exact synchronous fallback.
+        let append_shape = usize::from(self.canonical_caches.free_shape_count == 0);
+        if self
+            .canonical_caches
+            .shapes
+            .len()
+            .checked_add(append_shape)?
+            > self.canonical_caches.shapes.capacity()
+            || self
+                .canonical_caches
+                .shapes
+                .len()
+                .checked_add(append_shape)?
+                > self.id_capacity.canonical_count
+            || self
+                .canonical_caches
+                .shape_intern
+                .reservation_bytes(1)
+                .ok()?
+                != 0
+            || self
+                .node_columns
+                .growth_reservation_bytes_for(usize::from(reusable.is_none()))
+                != 0
+            || (reusable.is_none()
+                && self.node_count().checked_add(1)? > self.id_capacity.node_count)
+        {
+            return None;
+        }
         let arena_epoch = self.arena_epoch;
         let slot_revision = self.node_columns.slot_revision();
         let node_count = self.node_count();
