@@ -90,7 +90,13 @@ fn spatial_jump_preserves_seams_and_retries_in_all_frames() {
         assert!(session.advance_root_cancellable(8, &cancelled).is_err());
         assert_eq!(session.generation(), 0);
         let before = PROJECTED.get();
+        #[cfg(feature = "packed-eight-crop")]
+        let previous_crops = crate::hashlife::scheduler::packed_parent::eight_crop::CROPS.get();
         session.advance_root(8).or_invariant("retry projected jump");
+        #[cfg(feature = "packed-eight-crop")]
+        assert!(
+            crate::hashlife::scheduler::packed_parent::eight_crop::CROPS.get() > previous_crops
+        );
         assert!(PROJECTED.get() > before);
         let mut oracle = GameOfLife::new(grid);
         for _ in 0..8 {

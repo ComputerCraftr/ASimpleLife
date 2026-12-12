@@ -7,7 +7,7 @@ mod constraint_separator;
 #[cfg(any(test, feature = "experimental-future"))]
 pub(in crate::hashlife) mod deep_constraint;
 #[cfg(feature = "packed-eight-crop")]
-mod eight_crop;
+pub(super) mod eight_crop;
 #[cfg(any(test, feature = "experimental-future"))]
 pub(in crate::hashlife) mod faq_four_tick;
 #[cfg(test)]

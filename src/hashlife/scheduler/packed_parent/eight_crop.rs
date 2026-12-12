@@ -47,11 +47,18 @@ fn crop(words: [u64; 16]) -> [u64; 4] {
     })
 }
 
+#[cfg(test)]
+thread_local! {
+    pub(in crate::hashlife::scheduler) static CROPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 impl HashLifeEngine {
     pub(super) fn packed_eight_crop(&mut self, node: NodeId) -> NodeId {
         if self.poll_advance_cancellation() {
             return self.dead_leaf;
         }
+        #[cfg(test)]
+        CROPS.set(CROPS.get() + 1);
         let output = crop(self.packed_level_five_words(node));
         #[cfg(any(test, feature = "future-memory-audit"))]
         {
