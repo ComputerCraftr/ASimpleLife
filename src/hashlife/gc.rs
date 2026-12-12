@@ -373,6 +373,15 @@ impl HashLifeEngine {
             self.stats.gc.gc_reason = "compacted";
             self.stats.gc.nodes_before_compact = self.node_count();
             self.compact_marked_nodes();
+            #[cfg(all(feature = "pressure-dense-active", feature = "pressure-shape-trim"))]
+            if reason == "budget_pressure" {
+                let before = self.active_jump_results.allocated_bytes();
+                let report = self.active_jump_results.trim_idle_storage();
+                self.stats.gc.record_cache_slices(report);
+                let freed = before - self.active_jump_results.allocated_bytes();
+                self.stats.gc.gc_cache_bytes_released =
+                    self.stats.gc.gc_cache_bytes_released.saturating_add(freed);
+            }
             self.stats.gc.nodes_after_compact = self.node_count();
             #[cfg(feature = "resumable-gc")]
             self.retire_shape_mark();

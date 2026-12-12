@@ -130,3 +130,32 @@ fn compact_answer_keeps_full_fingerprint_and_smaller_layout() {
     assert_eq!(index.get_with_fingerprint(&a, second), None);
     assert_eq!(index.get_with_fingerprint(&b, first), None);
 }
+
+#[cfg(feature = "pressure-shape-trim")]
+#[test]
+fn pressure_trim_retains_live_answers_and_releases_only_drained_storage() {
+    let mut index = DenseActive::new(ProbeMode::Mutable);
+    let empty_bytes = index.allocated_bytes();
+    let key = entry(23);
+    let hash = key.fingerprint();
+    for seed in [11, 12] {
+        let (reserve, _) = index.try_reserve_for_metered(hash, 1);
+        reserve.or_invariant("answer page");
+        assert_eq!(
+            index.try_insert_with_fingerprint(key, hash, value(seed)),
+            Ok(None)
+        );
+        let live_bytes = index.allocated_bytes();
+        assert!(live_bytes > empty_bytes);
+        assert_eq!(index.trim_idle_storage().count, 0);
+        assert_eq!(index.allocated_bytes(), live_bytes);
+        assert_eq!(index.get_with_fingerprint(&key, hash), Some(value(seed)));
+        index.reset();
+        assert_eq!(index.clear_sliced().count, 0);
+        let release = index.trim_idle_storage();
+        assert_eq!(release.count, 1);
+        assert!(release.max_units <= GC_SLICE_UNITS);
+        assert_eq!(index.allocated_bytes(), empty_bytes);
+        assert_eq!(index.get_with_fingerprint(&key, hash), None);
+    }
+}

@@ -72,8 +72,35 @@ impl DenseActive {
     pub(in crate::hashlife) fn release_storage(&mut self) {
         *self = Self::new(ProbeMode::Mutable);
     }
+    /// At a quiescent pressure compaction, give back at most one slice of
+    /// unused pages. Keep the directory and empty shards if they do not fit
+    /// in this slice. Their capacity remains charged and reusable.
+    #[cfg(feature = "pressure-shape-trim")]
+    pub(in crate::hashlife) fn trim_idle_storage(&mut self) -> SliceReport {
+        let mut report = SliceReport::default();
+        if self.rows.len() != 0 {
+            return report;
+        }
+        let start = std::time::Instant::now();
+        let mut budget = GC_SLICE_UNITS;
+        // One directory, and one control and handle vector per shard.
+        const FINAL_RELEASE: usize = 1 + 2 * SHARDS;
+        if self.rows.release_unused_tail_slice(&mut budget)
+            && budget >= FINAL_RELEASE
+            && self.table_bytes != 0
+        {
+            self.release_storage();
+            budget -= FINAL_RELEASE;
+        }
+        report.observe(GC_SLICE_UNITS - budget, start.elapsed().as_nanos());
+        report
+    }
     pub(in crate::hashlife) fn clear_sliced(&mut self) -> SliceReport {
         let mut report = SliceReport::default();
+        // No published row implies there are no live handles to clear.
+        if self.rows.len() == 0 {
+            return report;
+        }
         for table in &mut self.tables {
             let mut cursor = 0;
             loop {
