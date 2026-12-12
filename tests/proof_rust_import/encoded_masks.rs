@@ -1,5 +1,5 @@
 //! Source-linked import of the first and second no-hit bit masks.
-//! The selected residue and final receipt remain separate proof obligations.
+//! The selected residues and fallback are checked in encoded_shortcut_receipt.
 use syn::{BinOp, Expr, FnArg, Item, ItemFn, Pat, Stmt, UnOp};
 
 fn path(e: &Expr, name: &str) -> bool {
