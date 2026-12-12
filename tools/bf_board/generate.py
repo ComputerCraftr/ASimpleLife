@@ -1,11 +1,14 @@
 """Run from Golly to generate a two-state QFT board; see README.md."""
 
+from collections.abc import Callable
 import hashlib
+from importlib import import_module
 import os
 from pathlib import Path
 import re
 import sys
 import tempfile
+from typing import Protocol, cast
 
 # These pins identify the inspected QFT-devkit revision. They do not replace
 # trusting Golly, its Python environment, or the devkit's upstream provenance.
@@ -24,7 +27,33 @@ LINE = re.compile(
 )
 
 
-def validate_rom(raw):
+class GollyCells(Protocol):
+    def getcell(self, x: int, y: int, /) -> int: ...
+    def setcell(self, x: int, y: int, value: int, /) -> None: ...
+
+
+class GollyLayers(Protocol):
+    def getlayer(self) -> int: ...
+    def numlayers(self) -> int: ...
+    def addlayer(self) -> int: ...
+    def dellayer(self) -> None: ...
+    def setlayer(self, index: int, /) -> None: ...
+    def getdir(self, name: str, /) -> str: ...
+    def setdir(self, name: str, path: str, /) -> None: ...
+
+
+class GollyApi(GollyCells, GollyLayers, Protocol):
+    # The devkit temporarily replaces these three module attributes.
+    open: Callable[[str], None]
+    opendialog: Callable[..., str]
+    getstring: Callable[..., str]
+
+    def getrect(self) -> list[int]: ...
+    def select(self, rect: list[int], /) -> None: ...
+    def note(self, text: str, /) -> None: ...
+
+
+def validate_rom(raw: bytes) -> str:
     """Reject ambiguous or truncated assembler input before invoking the devkit."""
     if len(raw) > ROM_MAX_BYTES:
         raise ValueError("QFTASM exceeds the 512 KiB input limit")
@@ -48,7 +77,7 @@ def validate_rom(raw):
     return text
 
 
-def layout_rom(data):
+def layout_rom(data: bytes) -> bytes:
     """Keep the ROM height used to calibrate the fixed RAM reader."""
     lines = validate_rom(data).splitlines()
     size = len(lines)
@@ -67,7 +96,7 @@ def layout_rom(data):
     return padded
 
 
-def copy_pinned_devkit(devkit, scratch):
+def copy_pinned_devkit(devkit: Path, scratch: Path) -> None:
     """Copy bytes after verifying each required devkit file, then execute only copies."""
     for name, digest in PINS.items():
         source = devkit / name
@@ -80,7 +109,7 @@ def copy_pinned_devkit(devkit, scratch):
         (scratch / name).write_bytes(data)
 
 
-def ram_word(g, slot):
+def ram_word(g: GollyCells, slot: int) -> int:
     bits = []
     for index in range(16):
         x, y = 337 + 16 * index, 239 + 16 * slot
@@ -91,7 +120,7 @@ def ram_word(g, slot):
     return int("".join(bits), 2)
 
 
-def set_input(g, byte):
+def set_input(g: GollyCells, byte: int) -> None:
     if not 0 <= byte <= 255:
         raise ValueError("input must be one byte, from 0 to 255")
     if any(ram_word(g, slot) != 0 for slot in (3, 4, 5)):
@@ -103,14 +132,16 @@ def set_input(g, byte):
         raise ValueError("QFT register initialization did not round-trip")
 
 
-def append_private_layer(g, original_count):
+def append_private_layer(g: GollyLayers, original_count: int) -> None:
     # Golly inserts a layer after the current one, not necessarily at the end.
     # Append after all existing layers so cleanup cannot delete a user's layer.
     g.setlayer(original_count - 1)
     g.addlayer()
 
 
-def restore_layers(g, original_count, original_layer, original_rules):
+def restore_layers(
+    g: GollyLayers, original_count: int, original_layer: int, original_rules: str,
+) -> None:
     # Removing the metafied layer can reactivate the Varlife layer, whose rule
     # lives in scratch. Keep scratch rules until only that last layer remains.
     try:
@@ -127,7 +158,7 @@ def restore_layers(g, original_count, original_layer, original_rules):
     g.setlayer(original_layer)
 
 
-def open_metafied(open_file, scratch, path):
+def open_metafied(open_file: Callable[[str], None], scratch: Path, path: str) -> None:
     # Golly resolves relative paths against its own app directory, not the
     # Python working directory used by the pinned metafier's file writes.
     if path != "output.mc":
@@ -135,9 +166,19 @@ def open_metafied(open_file, scratch, path):
     return open_file(str(scratch / path))
 
 
-def generate(g, devkit, rom, output, byte):
+def load_devkit_dependencies() -> None:
+    # The pinned scripts, not this adapter, call NumPy and pyparsing.
+    for name in ("numpy", "pyparsing"):
+        import_module(name)
+
+
+def generate(
+    g: GollyApi, devkit_path: str, rom_path: str, output_path: str, byte: int,
+) -> None:
     """Generate into a private temp directory, publishing only a completed board."""
-    devkit, rom, output = map(lambda value: Path(value).expanduser().resolve(), (devkit, rom, output))
+    devkit, rom, output = (
+        Path(value).expanduser().resolve() for value in (devkit_path, rom_path, output_path)
+    )
     if output.exists():
         raise FileExistsError("output already exists; choose a new path")
     if not output.parent.is_dir():
@@ -146,8 +187,7 @@ def generate(g, devkit, rom, output, byte):
         data = handle.read(ROM_MAX_BYTES + 1)
     data = layout_rom(data)
     # Confirm trusted Python dependencies before changing the user's Golly state.
-    import numpy  # noqa: F401
-    import pyparsing  # noqa: F401
+    load_devkit_dependencies()
 
     old_layer, old_count = g.getlayer(), g.numlayers()
     old_rules, old_cwd, old_path = g.getdir("rules"), os.getcwd(), sys.path[:]
@@ -194,8 +234,9 @@ def generate(g, devkit, rom, output, byte):
     g.note(f"Created {output}. The input is initialized; no Life generations were run.")
 
 
-def main():
-    import golly as g
+def main() -> None:
+    # Golly injects this extension into its embedded Python, not system Python.
+    g = cast(GollyApi, import_module("golly"))
 
     devkit = g.getstring("Trusted QFT-devkit directory (supported revision only):", "")
     if not devkit:

@@ -146,14 +146,22 @@ class QualificationTests(unittest.TestCase):
         for mutation in ('missing', 'limit', 'peak', 'threshold', 'pairs', 'audit_upper', 'audit_request', 'audit_missing'):
             with self.subTest(mutation=mutation):
                 original = copy.deepcopy((self.report, self.registration))
-                if mutation == 'missing': self.report['cases'].pop()
-                if mutation == 'limit': self.report['cases'][0]['pairs'][1]['candidate']['trackedMemoryLimitBytes'] = 1001
-                if mutation == 'peak': self.report['cases'][0]['pairs'][1]['candidate']['measurement']['memoryEvidence']['sampledOwnedPeakBytes'] = 841
-                if mutation == 'threshold': self.registration['otherTimingLimit'] = 2
-                if mutation == 'pairs': self.report['cases'][0]['pairs'].pop()
-                if mutation == 'audit_upper': self.report['cases'][0]['pairs'][1]['candidateMemory']['processRustAllocationPeakUpperBoundBytes'] = 831
-                if mutation == 'audit_request': self.report['cases'][0]['pairs'][1]['candidateMemory']['requestSha256'] = 'other'
-                if mutation == 'audit_missing': del self.report['cases'][0]['pairs'][1]['candidateMemory']
+                if mutation == 'missing':
+                    self.report['cases'].pop()
+                if mutation == 'limit':
+                    self.report['cases'][0]['pairs'][1]['candidate']['trackedMemoryLimitBytes'] = 1001
+                if mutation == 'peak':
+                    self.report['cases'][0]['pairs'][1]['candidate']['measurement']['memoryEvidence']['sampledOwnedPeakBytes'] = 841
+                if mutation == 'threshold':
+                    self.registration['otherTimingLimit'] = 2
+                if mutation == 'pairs':
+                    self.report['cases'][0]['pairs'].pop()
+                if mutation == 'audit_upper':
+                    self.report['cases'][0]['pairs'][1]['candidateMemory']['processRustAllocationPeakUpperBoundBytes'] = 831
+                if mutation == 'audit_request':
+                    self.report['cases'][0]['pairs'][1]['candidateMemory']['requestSha256'] = 'other'
+                if mutation == 'audit_missing':
+                    del self.report['cases'][0]['pairs'][1]['candidateMemory']
                 self.assertFalse(self.evaluate()['qualified'])
                 self.report, self.registration = original
 
@@ -164,13 +172,20 @@ class QualificationTests(unittest.TestCase):
                 original = copy.deepcopy((self.report, self.registration))
                 sample = self.report['cases'][0]['pairs'][0]['candidate']
                 evidence = sample['measurement']['memoryEvidence']
-                if mutation == 'warmup_limit': sample['trackedMemoryLimitBytes'] = True
-                if mutation == 'warmup_peak_bool': evidence['sampledOwnedPeakBytes'] = True
-                if mutation == 'warmup_peak_zero': evidence['sampledOwnedPeakBytes'] = 0
-                if mutation == 'timing_bool': self.report['cases'][0]['pairs'][1]['candidate']['measurement']['elapsedNanos'] = True
-                if mutation == 'platform': self.report['machine'] = 'x86_64'
-                if mutation == 'pin': self.report['binarySha256'] = 'c' * 64
-                if mutation == 'missing_pin': del self.registration['baselineBinarySha256']
+                if mutation == 'warmup_limit':
+                    sample['trackedMemoryLimitBytes'] = True
+                if mutation == 'warmup_peak_bool':
+                    evidence['sampledOwnedPeakBytes'] = True
+                if mutation == 'warmup_peak_zero':
+                    evidence['sampledOwnedPeakBytes'] = 0
+                if mutation == 'timing_bool':
+                    self.report['cases'][0]['pairs'][1]['candidate']['measurement']['elapsedNanos'] = True
+                if mutation == 'platform':
+                    self.report['machine'] = 'x86_64'
+                if mutation == 'pin':
+                    self.report['binarySha256'] = 'c' * 64
+                if mutation == 'missing_pin':
+                    del self.registration['baselineBinarySha256']
                 self.assertFalse(self.evaluate()['qualified'])
                 self.report, self.registration = original
 
@@ -331,13 +346,20 @@ class D4QualificationTests(unittest.TestCase):
                 report = copy.deepcopy(self.report)
                 target = next(c for c in self.report['cases'] if c['family'] == 'd4-repeat')['pairs'][0]
                 pressure = next(c for c in self.report['cases'] if c['family'] == 'near-pressure')['pairs'][0]
-                if defect == 'orbit': target['candidate']['measurement']['pathReceipt']['authoritativeD4OrbitRecords'] = 0
-                if defect == 'transform': target['candidateMemory']['measurement']['pathReceipt']['authoritativeD4Transforms'] = 0
-                if defect == 'baseline_mode': target['baseline']['measurement']['pathReceipt']['authoritativeD4Enabled'] = True
-                if defect == 'h2': target['candidate']['measurement']['pathReceipt']['h2EmptyGuardEnabled'] = False
-                if defect == 'scope': target['baselineMemory']['allocationAuditScope'] = None
-                if defect == 'gc': pressure['candidateMemory']['measurement']['pathReceipt']['gcEngineSliceCount'] = 0
-                if defect == 'slice': pressure['baseline']['measurement']['pathReceipt']['gcEngineSliceMaxUnits'] = 4097
+                if defect == 'orbit':
+                    target['candidate']['measurement']['pathReceipt']['authoritativeD4OrbitRecords'] = 0
+                if defect == 'transform':
+                    target['candidateMemory']['measurement']['pathReceipt']['authoritativeD4Transforms'] = 0
+                if defect == 'baseline_mode':
+                    target['baseline']['measurement']['pathReceipt']['authoritativeD4Enabled'] = True
+                if defect == 'h2':
+                    target['candidate']['measurement']['pathReceipt']['h2EmptyGuardEnabled'] = False
+                if defect == 'scope':
+                    target['baselineMemory']['allocationAuditScope'] = None
+                if defect == 'gc':
+                    pressure['candidateMemory']['measurement']['pathReceipt']['gcEngineSliceCount'] = 0
+                if defect == 'slice':
+                    pressure['baseline']['measurement']['pathReceipt']['gcEngineSliceMaxUnits'] = 4097
                 if defect == 'pressure':
                     pressure['candidateMemory']['observedRetainedHighWaterBytes'] = 23_999_999
                     pressure['candidateMemory']['measurement']['memoryEvidence']['sampledOwnedPeakBytes'] = 23_999_999
@@ -347,10 +369,12 @@ class D4QualificationTests(unittest.TestCase):
     def test_d4_orbit_overlap_and_wrong_class_are_rejected(self):
         corpus = copy.deepcopy(self.corpus)
         corpus['holdout'][0]['workload']['bits'] = corpus['selection'][0]['workload']['bits']
-        with self.assertRaises(ValueError): gate.validate_d4_corpus(corpus)
+        with self.assertRaises(ValueError):
+            gate.validate_d4_corpus(corpus)
         corpus = copy.deepcopy(self.corpus)
         corpus['holdout'][0]['workload']['shape_class'] = 'symmetric'
-        with self.assertRaises(ValueError): gate.validate_d4_corpus(corpus)
+        with self.assertRaises(ValueError):
+            gate.validate_d4_corpus(corpus)
 
 
 if __name__ == '__main__':

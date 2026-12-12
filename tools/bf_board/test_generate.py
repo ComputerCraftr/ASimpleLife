@@ -4,7 +4,7 @@ import hashlib
 import tempfile
 from pathlib import Path
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 import generate
 
@@ -66,6 +66,14 @@ class LayoutTests(unittest.TestCase):
 
 
 class BoardToolTests(unittest.TestCase):
+    def test_reference_dependencies_are_checked_at_runtime(self):
+        with patch.object(generate, "import_module") as load:
+            generate.load_devkit_dependencies()
+            self.assertEqual(load.call_args_list, [call("numpy"), call("pyparsing")])
+        with patch.object(generate, "import_module", side_effect=ModuleNotFoundError("numpy")):
+            with self.assertRaises(ModuleNotFoundError):
+                generate.load_devkit_dependencies()
+
     def test_metafier_opens_only_the_temporary_board(self):
         opened = []
         root = Path('/private/scratch')
