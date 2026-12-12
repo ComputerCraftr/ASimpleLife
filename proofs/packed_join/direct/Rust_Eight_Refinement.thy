@@ -59,8 +59,9 @@ lemma eight_pack_bit:
 proof -
   have xs: "x=0 \<or> x=1 \<or> x=2 \<or> x=3 \<or> x=4 \<or> x=5 \<or> x=6 \<or> x=7" using assms by arith
   have ys: "y=0 \<or> y=1 \<or> y=2 \<or> y=3 \<or> y=4 \<or> y=5 \<or> y=6 \<or> y=7" using assms by arith
+  have range: "[0..<8] = [0,1,2,3,4,5,6,7]" by eval
   show ?thesis using xs ys
-    by (elim disjE; hypsubst; simp add: rust_eight_pack_def eight_fold_or_bit bit_push_bit_iff bit_ucast_iff bit_drop_bit_eq)
+    by (elim disjE; hypsubst; simp add: rust_eight_pack_def eight_fold_or_bit range bit_push_bit_iff bit_ucast_iff bit_drop_bit_eq)
 qed
 
 lemma eight_step_grid_inside:
