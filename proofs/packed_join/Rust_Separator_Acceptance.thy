@@ -1,5 +1,5 @@
 theory Rust_Separator_Acceptance
-  imports Rust_D4_Task_Frame Rust_D4_Physical Rust_GC_Pressure Rust_Faq_Memo Rust_Bf_Rom Rust_GC_Slot Rust_Bf_Read Rust_Bf_Cpu Rust_Faq_Session Rust_Faq_Schedule Rust_Encoded_Readout Rust_Encoded_Physical Rust_GC_Walk Rust_Sat_Scheduler Rust_Sat_Caller Rust_Encoded_Terminal Rust_Faq_Fallback Rust_Faq_Response Rust_Encoded_Source Rust_Monge_Physical Rust_Encoded_Chronology_Exact Rust_Separator_Proof Rust_Encoded_Cycle Rust_Encoded_Mask_Bits Rust_Encoded_Seam Rust_Monge_Lane Rust_Monge_Certificate
+  imports Rust_GC_Shape_Tail Rust_Bf_Ram Rust_D4_Task_Frame Rust_D4_Physical Rust_GC_Pressure Rust_Faq_Memo Rust_Bf_Rom Rust_GC_Slot Rust_Bf_Read Rust_Bf_Cpu Rust_Faq_Session Rust_Faq_Schedule Rust_Encoded_Readout Rust_Encoded_Physical Rust_GC_Walk Rust_Sat_Scheduler Rust_Sat_Caller Rust_Encoded_Terminal Rust_Faq_Fallback Rust_Faq_Response Rust_Encoded_Source Rust_Monge_Physical Rust_Encoded_Chronology_Exact Rust_Separator_Proof Rust_Encoded_Cycle Rust_Encoded_Mask_Bits Rust_Encoded_Seam Rust_Monge_Lane Rust_Monge_Certificate
     Rust_Encoded_Masks Rust_Faq_Masks Rust_Chart_Frame Rust_Faq_Contraction Rust_Faq_Observations Rust_Faq_Initialization Rust_Faq_Trace Rust_Sat_Packed Rust_GC_Mark
 begin
 
@@ -262,6 +262,17 @@ rust_checked rust_faq_trace_matches_ordered_reference rust_faq_trace_order_witne
     rust_sat_isolated_phase_step
     rust_sat_scalar_phase_lookup
     rust_sat_scalar_center_rejects_unsupported
+    rust_shape_tail_slice_budget
+    rust_shape_tail_slice_exact
+    rust_shape_tail_slice_preserves_live_segment
+    rust_shape_tail_preserves_live_content
+    rust_shape_tail_bytes_conserved
+    rust_shape_tail_root_epoch_frame
+    rust_shape_tail_slice_4096
+    rust_bf_ram_coordinates
+    rust_bf_ram_paired_marker_step
+    rust_bf_input_bits_reassemble
+    rust_bf_ram_input_writer_reader_agreement
     rust_gc_mark_clear_step_exact
     rust_gc_mark_clear_slice_at_most_4096_writes
     rust_encoded_authenticated_parent_read
