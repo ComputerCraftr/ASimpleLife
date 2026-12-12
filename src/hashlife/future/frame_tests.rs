@@ -13,14 +13,10 @@ fn nonstructural_reuse_crosses_different_structural_canonical_frames() {
         "fixture must cross structural canonical frames"
     );
     let source_shape = engine
-        .canonical_caches
-        .shape_intern
-        .get(&source_probe.key.structural)
+        .find_canonical_shape(&source_probe.key.structural)
         .or_invariant("source structural shape");
     let equivalent_shape = engine
-        .canonical_caches
-        .shape_intern
-        .get(&equivalent_probe.key.structural)
+        .find_canonical_shape(&equivalent_probe.key.structural)
         .or_invariant("equivalent structural shape");
     let source_orbit = engine
         .future_orbit_for_shape(source_shape, &mut FutureProofBudget::default())

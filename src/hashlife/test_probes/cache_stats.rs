@@ -226,7 +226,7 @@ impl HashLifeEngine {
             let id = NodeId::try_from(i).or_invariant("test node id exceeds u32");
             let key = self.node_columns.packed_key(id);
             let fp = self.node_columns.fingerprint(id);
-            self.intern.get(&key) == self.intern.get_with_fingerprint(&key, fp)
+            self.find_node(&key) == self.find_node_with_fingerprint(&key, fp)
         })
     }
 }

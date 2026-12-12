@@ -2,6 +2,19 @@ use super::*;
 use crate::RequiredExt;
 use crate::hashlife::cache_lifecycle::CacheStorageLifecycle;
 
+impl PackedTransformNode {
+    fn is_live_leaf(self) -> bool {
+        #[cfg(feature = "resumable-gc")]
+        {
+            self.leaf_alive
+        }
+        #[cfg(not(feature = "resumable-gc"))]
+        {
+            self.leaf_population != 0
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 struct TransformFrame {
     packed: PackedNodeKey,
@@ -19,9 +32,12 @@ impl HashLifeEngine {
     pub(in crate::hashlife) fn release_packed_transform_state(&mut self) {
         self.transform_state.canonical_cache.release_storage();
         self.transform_state.intern.release_storage();
-        self.transform_state.nodes = Vec::new();
-        self.transform_state.materialized = Vec::new();
-        self.transform_state.packed_roots = Vec::new();
+        #[cfg(not(feature = "resumable-gc"))]
+        {
+            self.transform_state.materialized = Vec::new();
+        }
+        self.transform_state.nodes = TransformNodes::new();
+        self.transform_state.packed_roots = TransformRoots::new();
         #[cfg(test)]
         {
             self.transform_state.cache.release_storage();
@@ -47,9 +63,39 @@ impl HashLifeEngine {
             report.merge(lifecycle.apply(&mut self.transform_state.cache));
         }
         report.merge(lifecycle.apply(&mut self.transform_state.canonical_cache));
+        #[cfg(not(feature = "compact-transform-index"))]
         report.merge(lifecycle.apply(&mut self.transform_state.intern));
+        #[cfg(feature = "compact-transform-index")]
+        {
+            if lifecycle == CacheStorageLifecycle::ReleaseStorage {
+                self.transform_state.intern.release_storage();
+            } else {
+                let mut cursor = 0;
+                loop {
+                    let mut budget = crate::hashlife::gc::GC_SLICE_UNITS;
+                    let start = std::time::Instant::now();
+                    let done = self
+                        .transform_state
+                        .intern
+                        .clear_slice(&mut cursor, &mut budget);
+                    if lifecycle == CacheStorageLifecycle::Reclaim {
+                        report.observe(
+                            crate::hashlife::gc::GC_SLICE_UNITS - budget,
+                            start.elapsed().as_nanos(),
+                        );
+                    }
+                    if done {
+                        break;
+                    }
+                    std::thread::yield_now();
+                }
+            }
+        }
         self.transform_state.nodes.clear();
-        self.transform_state.materialized.clear();
+        #[cfg(not(feature = "resumable-gc"))]
+        {
+            self.transform_state.materialized.clear();
+        }
         self.transform_state.packed_roots.clear();
         report
     }
@@ -65,10 +111,12 @@ impl HashLifeEngine {
                 self.reject_allocation(u128::MAX);
                 return;
             };
-            let population = u64::from(alive);
             self.transform_state.nodes.push(PackedTransformNode {
                 level: 0,
-                leaf_population: population,
+                #[cfg(feature = "resumable-gc")]
+                leaf_alive: alive,
+                #[cfg(not(feature = "resumable-gc"))]
+                leaf_population: u64::from(alive),
                 children: [PackedTransformId::ZERO; 4],
                 canonical_ref: if alive {
                     CanonicalShapeId::LIVE
@@ -76,11 +124,13 @@ impl HashLifeEngine {
                     CanonicalShapeId::DEAD
                 },
             });
+            #[cfg(not(feature = "resumable-gc"))]
             self.transform_state.materialized.push(Some(if alive {
                 self.live_leaf
             } else {
                 self.dead_leaf
             }));
+            #[cfg(not(feature = "compact-transform-roots"))]
             self.transform_state
                 .packed_roots
                 .push(Some(PackedNodeKey::new(
@@ -92,10 +142,14 @@ impl HashLifeEngine {
                         NodeId::ZERO,
                     ],
                 )));
+            #[cfg(feature = "compact-transform-roots")]
+            self.transform_state.packed_roots.push(Some(if alive {
+                self.live_leaf
+            } else {
+                self.dead_leaf
+            }));
             if self
-                .transform_state
-                .intern
-                .try_insert(
+                .insert_transform_index(
                     PackedTransformShapeKey {
                         level: 0,
                         children: [
@@ -126,7 +180,7 @@ impl HashLifeEngine {
         children: [PackedTransformId; 4],
     ) -> PackedTransformId {
         let shape = PackedTransformShapeKey { level, children };
-        if let Some(existing) = self.transform_state.intern.get(&shape) {
+        if let Some(existing) = self.find_transform(&shape) {
             return existing;
         }
         if !self.prepare_mandatory_transform_growth(1) {
@@ -145,15 +199,24 @@ impl HashLifeEngine {
         }
         self.transform_state.nodes.push(PackedTransformNode {
             level,
+            #[cfg(feature = "resumable-gc")]
+            leaf_alive: false,
+            #[cfg(not(feature = "resumable-gc"))]
             leaf_population: 0,
             children,
             canonical_ref,
         });
-        self.transform_state.materialized.push(None);
         self.transform_state.packed_roots.push(None);
-        if self.transform_state.intern.try_insert(shape, id).is_err() {
+        #[cfg(not(feature = "resumable-gc"))]
+        {
+            self.transform_state.materialized.push(None);
+        }
+        if self.insert_transform_index(shape, id).is_err() {
             self.transform_state.nodes.pop();
-            self.transform_state.materialized.pop();
+            #[cfg(not(feature = "resumable-gc"))]
+            {
+                self.transform_state.materialized.pop();
+            }
             self.transform_state.packed_roots.pop();
             self.reject_allocation(1);
             return PackedTransformId::ZERO;
@@ -285,7 +348,7 @@ impl HashLifeEngine {
             let right_node = self.transform_state.nodes[current_right.index()];
             let node_ordering = left_node.level.cmp(&right_node.level).then_with(|| {
                 if left_node.level == 0 {
-                    left_node.leaf_population.cmp(&right_node.leaf_population)
+                    left_node.is_live_leaf().cmp(&right_node.is_live_leaf())
                 } else {
                     std::cmp::Ordering::Equal
                 }
@@ -315,7 +378,7 @@ impl HashLifeEngine {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(feature = "resumable-gc")))]
 impl HashLifeEngine {
     fn materialize_packed_transform_node_internal(&mut self, id: PackedTransformId) -> NodeId {
         if let Some(node) = self.transform_state.materialized[id.index()] {
@@ -374,6 +437,7 @@ impl HashLifeEngine {
 }
 
 impl HashLifeEngine {
+    #[cfg(not(feature = "compact-transform-roots"))]
     pub(super) fn packed_root_from_transform_id(&mut self, id: PackedTransformId) -> PackedNodeKey {
         if let Some(packed) = self.transform_state.packed_roots[id.index()] {
             return packed;
@@ -399,13 +463,13 @@ impl HashLifeEngine {
                 for child in transform_node.children {
                     if self.transform_state.packed_roots[child.index()].is_none() {
                         if self.transform_state.nodes[child.index()].level == 0 {
-                            let leaf_population =
-                                self.transform_state.nodes[child.index()].leaf_population;
+                            let leaf_alive =
+                                self.transform_state.nodes[child.index()].is_live_leaf();
                             self.transform_state.packed_roots[child.index()] =
                                 Some(PackedNodeKey::new(
                                     0,
                                     [
-                                        NodeId::from(leaf_population != 0),
+                                        NodeId::from(leaf_alive),
                                         NodeId::ZERO,
                                         NodeId::ZERO,
                                         NodeId::ZERO,
@@ -451,7 +515,18 @@ impl HashLifeEngine {
         id: PackedTransformId,
     ) -> NodeId {
         self.stats.transform.packed_cache_result_materializations += 1;
-        self.materialize_packed_transform_node_internal(id)
+        #[cfg(not(feature = "resumable-gc"))]
+        {
+            self.materialize_packed_transform_node_internal(id)
+        }
+        #[cfg(feature = "resumable-gc")]
+        {
+            let packed = self.packed_root_from_transform_id(id);
+            if self.allocation_failed() {
+                return self.dead_leaf;
+            }
+            self.materialize_packed_node_key_internal(packed)
+        }
     }
 }
 
@@ -629,14 +704,13 @@ mod allocation_tests {
     #[test]
     fn packed_transform_reset_preflights_all_mandatory_columns() {
         let mut engine = HashLifeEngine::default();
-        engine.release_packed_transform_state();
+        engine.release_optional_cache_storage();
         let retained = super::super::super::memory::wide_allocated_bytes(engine.allocated_bytes());
         engine.begin_allocation_transaction(retained);
 
         engine.ensure_packed_transform_state();
 
         assert!(engine.transform_state.nodes.is_empty());
-        assert!(engine.transform_state.materialized.is_empty());
         assert!(engine.transform_state.packed_roots.is_empty());
         assert!(
             matches!(
@@ -649,7 +723,6 @@ mod allocation_tests {
         engine.begin_allocation_transaction(u128::MAX);
         engine.ensure_packed_transform_state();
         assert_eq!(engine.transform_state.nodes.len(), 2);
-        assert_eq!(engine.transform_state.materialized.len(), 2);
         assert_eq!(engine.transform_state.packed_roots.len(), 2);
         assert!(engine.take_allocation_failure().is_none());
     }
@@ -676,5 +749,104 @@ mod allocation_tests {
         assert_eq!(engine.take_allocation_failure(), None);
         assert_eq!(transformed, expected);
         assert_eq!(engine.transform_state.canonical_cache.len(), 0);
+    }
+}
+
+#[cfg(feature = "compact-transform-roots")]
+impl HashLifeEngine {
+    pub(super) fn packed_root_from_transform_id(&mut self, id: PackedTransformId) -> PackedNodeKey {
+        let root = self.transform_state.nodes[id.index()];
+        if root.level == 0 {
+            return Self::packed_leaf_key(root.is_live_leaf());
+        }
+        if let Some(node) = self.transform_state.packed_roots[id.index()] {
+            return self.node_columns.packed_key(node);
+        }
+        let mut stack = [(id, false); 256];
+        let mut stack_len = 1;
+        while stack_len != 0 {
+            stack_len -= 1;
+            let (current, ready) = stack[stack_len];
+            if self.transform_state.packed_roots[current.index()].is_some() {
+                continue;
+            }
+            let transform = self.transform_state.nodes[current.index()];
+            if !ready {
+                if stack_len + 5 > stack.len() {
+                    crate::invariant_failure!(
+                        "validated packed-root depth exceeded fixed workspace"
+                    );
+                }
+                stack[stack_len] = (current, true);
+                stack_len += 1;
+                for child in transform.children {
+                    if self.transform_state.packed_roots[child.index()].is_none() {
+                        stack[stack_len] = (child, false);
+                        stack_len += 1;
+                    }
+                }
+                continue;
+            }
+            let children = transform.children.map(|child| {
+                self.transform_state.packed_roots[child.index()]
+                    .or_invariant("transform children are materialized")
+            });
+            let packed = PackedNodeKey::new(transform.level, children);
+            if current == id {
+                return packed;
+            }
+            let node = self.materialize_packed_node_key_internal(packed);
+            if self.allocation_failed() {
+                return PackedNodeKey::new(0, [NodeId::ZERO; 4]);
+            }
+            self.transform_state.packed_roots[current.index()] = Some(node);
+        }
+        crate::invariant_failure!("packed transform root was not resolved")
+    }
+}
+
+#[cfg(all(test, feature = "compact-transform-roots"))]
+mod compact_root_tests {
+    use super::*;
+
+    #[test]
+    fn requested_root_remains_a_key_and_children_are_memoized() {
+        let mut engine = HashLifeEngine::default();
+        let dead = PackedTransformId::from(false);
+        let live = PackedTransformId::from(true);
+        let child = engine.intern_packed_transform_node(1, [live, dead, dead, live]);
+        let other = engine.intern_packed_transform_node(1, [dead, dead, dead, dead]);
+        let root = engine.intern_packed_transform_node(2, [child, other, child, other]);
+        let packed = engine.packed_root_from_transform_id(root);
+        assert!(!engine.allocation_failed());
+        assert!(engine.transform_state.packed_roots[child.index()].is_some());
+        assert!(engine.transform_state.packed_roots[root.index()].is_none());
+        assert!(engine.find_node(&packed).is_none());
+        let nodes = engine.node_count();
+        assert_eq!(engine.packed_root_from_transform_id(root), packed);
+        assert_eq!(engine.node_count(), nodes);
+    }
+
+    #[test]
+    fn failed_child_materialization_does_not_publish_and_retry_succeeds() {
+        let mut engine = HashLifeEngine::default();
+        let dead = PackedTransformId::from(false);
+        let live = PackedTransformId::from(true);
+        let child = engine.intern_packed_transform_node(1, [live, dead, dead, live]);
+        let other = engine.intern_packed_transform_node(1, [dead, dead, dead, dead]);
+        let root = engine.intern_packed_transform_node(2, [child, other, child, other]);
+        let old_limit = engine.id_capacity.node_count;
+        engine.id_capacity.node_count = engine.node_count();
+        let _ = engine.packed_root_from_transform_id(root);
+        assert!(engine.allocation_failed());
+        assert!(engine.transform_state.packed_roots[child.index()].is_none());
+        assert!(engine.transform_state.packed_roots[root.index()].is_none());
+        let _ = engine.take_allocation_failure();
+        engine.id_capacity.node_count = old_limit;
+        let packed = engine.packed_root_from_transform_id(root);
+        assert!(!engine.allocation_failed());
+        assert_eq!(packed.level, 2);
+        assert!(engine.transform_state.packed_roots[child.index()].is_some());
+        assert!(engine.transform_state.packed_roots[root.index()].is_none());
     }
 }

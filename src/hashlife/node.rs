@@ -6,6 +6,8 @@ use crate::RequiredExt;
 use crate::bitgrid::{BitGrid, CHUNK_SIZE, Cell, Coord};
 use crate::probe_table::ProbeKey;
 
+#[cfg(feature = "reserved-gc-step")]
+mod join_preflight;
 #[cfg(feature = "packed-leaf")]
 mod packed_leaf;
 
@@ -610,13 +612,20 @@ impl HashLifeEngine {
 
     pub(super) fn join(&mut self, nw: NodeId, ne: NodeId, sw: NodeId, se: NodeId) -> NodeId {
         let level = self.node_columns.level(nw) + 1;
-        self.intern_parent(PackedNodeKey::new(level, [nw, ne, sw, se]))
+        let key = PackedNodeKey::new(level, [nw, ne, sw, se]);
+        #[cfg(feature = "reserved-gc-step")]
+        if self.scheduler_active
+            && let Some(node) = join_preflight::existing(self, key)
+        {
+            return node;
+        }
+        self.intern_parent(key)
     }
 
     fn intern_parent(&mut self, key: PackedNodeKey) -> NodeId {
         #[cfg(feature = "resumable-gc")]
         self.invalidate_incremental_mark_authority();
-        if let Some(existing) = self.intern.get(&key) {
+        if let Some(existing) = self.find_node(&key) {
             return existing;
         }
         let level = key.level;
@@ -634,8 +643,7 @@ impl HashLifeEngine {
         };
         let identity = self.build_node_identity_ref(level, children, population.value());
         let node_id = self.push_node_with_identity(level, population, children, identity, reusable);
-        self.intern
-            .try_insert(key, node_id)
+        self.insert_node_index(key, node_id)
             .or_invariant("reserved HashLife structural index insertion failed");
         node_id
     }
@@ -650,7 +658,7 @@ impl HashLifeEngine {
         #[cfg(feature = "resumable-gc")]
         self.invalidate_incremental_mark_authority();
         let key = PackedNodeKey::new(3, children);
-        if let Some(existing) = self.intern.get(&key) {
+        if let Some(existing) = self.find_node(&key) {
             return existing;
         }
         let population = super::PopulationStat::sum(
@@ -668,8 +676,7 @@ impl HashLifeEngine {
             return self.dead_leaf;
         }
         let node = self.push_node_with_identity(3, population, children, identity, reusable);
-        self.intern
-            .try_insert(key, node)
+        self.insert_node_index(key, node)
             .or_invariant("reserved tile index insertion failed");
         node
     }
@@ -678,7 +685,7 @@ impl HashLifeEngine {
         #[cfg(feature = "resumable-gc")]
         self.invalidate_incremental_mark_authority();
         let key = HashLifeEngine::packed_leaf_key(alive);
-        if let Some(existing) = self.intern.get(&key) {
+        if let Some(existing) = self.find_node(&key) {
             return existing;
         }
 
@@ -695,8 +702,7 @@ impl HashLifeEngine {
             node_id,
             node_id,
         );
-        self.intern
-            .try_insert(key, node_id)
+        self.insert_node_index(key, node_id)
             .or_invariant("reserved HashLife leaf index insertion failed");
         node_id
     }

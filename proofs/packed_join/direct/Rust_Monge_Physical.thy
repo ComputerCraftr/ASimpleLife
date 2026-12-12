@@ -1,0 +1,129 @@
+theory Rust_Monge_Physical
+  imports Rust_Faq_Marked
+begin
+
+unbundle bit_operations_syntax
+
+definition monge_inlet :: "bool \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool" where
+  "monge_inlet carry i p =
+    (if carry then [True, False, bit i 1, bit i 0, False, True] ! p
+     else [bit i 3, bit i 1, bit i 4, bit i 2, False, False] ! p)"
+
+lemma rust_monge_inlet_certificate:
+  "list_all (\<lambda>c. length (rust_monge_ports c) = 6 \<and>
+    list_all (\<lambda>i. list_all (\<lambda>p. bit (rust_monge_ports c ! p) i = monge_inlet c i p)
+      [0..<6]) [0..<(if c then 4 else 32)]) [False,True] \<and>
+   rust_monge_latent True = None \<and> rust_monge_latent False = Some ((6,6),2863311530) \<and>
+   list_all (\<lambda>i. bit (2863311530 :: 64 word) i = bit i 0) [0..<32]"
+  by eval
+
+definition monge_input where
+  "monge_input carry frame reader j =
+    the (rust_faq_init_value frame j (rust_monge_ports carry) (rust_monge_latent carry) reader)"
+
+definition monge_world where
+  "monge_world carry frame reader i j =
+    (case faq_expected_port (j mod 16) (j div 16) of
+      Some p \<Rightarrow> monge_inlet carry i p
+    | None \<Rightarrow> if \<not>carry \<and> (j mod 16,j div 16) = (6,6) then bit i 0
+       else reader (the (rust_chart_point frame (j mod 16,j div 16))))"
+
+lemma rust_monge_physical_input:
+  assumes valid: "rust_valid_chart frame seam marks"
+    and lane: "i < (if carry then 4 else 32)"
+    and mem: "j \<in> set (rust_faq_required ! 0)"
+  shows "bit (monge_input carry frame reader j) i = monge_world carry frame reader i j"
+proof -
+  have bounds: "j < 256" "j div 16 \<le> 15" "j mod 16 \<le> 15"
+    using faq_init_bounds mem by (auto simp: list_all_iff)
+  have frame: "frame < 8" by (rule rust_valid_chart_frame_bound[OF valid])
+  obtain physical where pos: "rust_chart_point frame (j mod 16,j div 16) = Some physical"
+    using bounds frame by (auto simp: rust_chart_point_def)
+  have size: "length (rust_monge_ports carry) = 6"
+    by (simp add: rust_monge_ports_def)
+  show ?thesis
+  proof (cases "faq_expected_port (j mod 16) (j div 16)")
+    case None
+    have low: "i < 64" using lane by (auto split: if_splits)
+    have latent: "bit (2863311530 :: 64 word) i = bit i 0"
+      using rust_monge_inlet_certificate lane by (auto simp: list_all_iff split: if_splits)
+    show ?thesis
+      unfolding monge_input_def monge_world_def rust_faq_init_value_def
+      using bounds size None pos low latent faq_initial_lookup[OF mem]
+      by (cases carry; auto simp: rust_monge_latent_def bit_not_iff split: if_splits)
+  next
+    case (Some p)
+    have eq: "bit (rust_monge_ports carry ! p) i = monge_inlet carry i p"
+      using rust_monge_inlet_certificate faq_expected_port_bound[OF Some] lane
+      by (cases carry; auto simp: list_all_iff)
+    show ?thesis unfolding monge_input_def monge_world_def
+      by (simp add: rust_faq_initial_port_value[OF bounds(1) size mem Some] Some eq)
+  qed
+qed
+
+theorem rust_monge_physical_cost:
+  fixes reader :: "nat \<times> nat \<Rightarrow> bool" and u v :: "8 word"
+  assumes valid: "rust_valid_chart frame seam marks"
+    and lane: "i < (if carry then 4 else 32)"
+    and world: "\<And>j. j \<in> set (rust_faq_required ! 0) \<Longrightarrow>
+      world (faq_xy j) = monge_world carry frame reader i j"
+    and time: "tick = 2 \<or> tick = 4"
+  defines "src \<equiv> monge_input carry frame reader"
+  shows "rust_monge_cost (faq_packed tick src 118) (faq_packed tick src 120) u v i =
+    (if synchronous_ticks tick world (faq_xy 118) then unat u else 0) +
+    (if synchronous_ticks tick world (faq_xy 120) then unat v else 0)"
+proof -
+  have low: "i < 64" using lane by (auto split: if_splits)
+  have init: "bit (src j) i = world (faq_xy j)" if "j \<in> set (rust_faq_required ! 0)" for j
+    unfolding src_def by (simp only: rust_monge_physical_input[OF valid lane that] world[OF that])
+  have t: "tick < 5" using time by auto
+  have marks: "118 \<in> set (rust_faq_required ! tick)" "120 \<in> set (rust_faq_required ! tick)"
+    using time faq_marked_source_membership by auto
+  show ?thesis by (simp only: rust_monge_cost_def rust_faq_contracted_lane[where src=src and world=world, OF low init t marks(1)]
+      rust_faq_contracted_lane[where src=src and world=world, OF low init t marks(2)])
+qed
+
+theorem rust_monge_carry_fallback_complete:
+  fixes cost :: "nat \<Rightarrow> nat"
+  defines "m \<equiv> Min (cost ` {0..<4})"
+  shows "rust_monge_attempt True (rust_monge_carry_summary cost) =
+    Some (m, {i. i < 4 \<and> cost i = m})"
+    and "rust_monge_carry_summary cost True = None \<longleftrightarrow>
+      cost 0 + cost 3 > cost 1 + cost 2"
+proof -
+  show "rust_monge_attempt True (rust_monge_carry_summary cost) =
+    Some (m, {i. i < 4 \<and> cost i = m})"
+    by (cases "rust_monge_minor cost > 0"; simp add: rust_monge_carry_summary_def rust_monge_attempt_def m_def Let_def)
+  have curvature: "rust_monge_minor cost > 0 \<longleftrightarrow> cost 0 + cost 3 > cost 1 + cost 2"
+    unfolding rust_monge_minor_def by linarith
+  show "rust_monge_carry_summary cost True = None \<longleftrightarrow> cost 0 + cost 3 > cost 1 + cost 2"
+    by (simp add: rust_monge_carry_summary_def curvature Let_def)
+qed
+
+theorem rust_monge_guard_after_elimination:
+  fixes cost rows cols :: "nat \<Rightarrow> nat"
+    and cell :: "nat \<Rightarrow> nat \<Rightarrow> nat"
+    and scan :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat"
+    and w :: "nat \<Rightarrow> nat"
+  defines "cell \<equiv> rust_monge_cell cost rows cols"
+    and "scan \<equiv> \<lambda>r lo hi. fst (rust_monge_scan cell r lo hi)"
+    and "w \<equiv> \<lambda>r. scan r 0 3"
+  shows "rust_monge_attempt False
+      (\<lambda>g. if g then (if rust_monge_certify cell then Some (rust_monge_schedule scan) else None)
+       else Some (rust_monge_full scan)) = Some [w 0,w 1,w 2,w 3]"
+    and "\<And>r c. c < 4 \<Longrightarrow> cell r (w r) \<le> cell r c"
+    and "\<And>r c. cell r c =
+      min (cost ((rows r * 4 + cols c) * 2)) (cost ((rows r * 4 + cols c) * 2+1))"
+proof -
+  show "rust_monge_attempt False
+      (\<lambda>g. if g then (if rust_monge_certify cell then Some (rust_monge_schedule scan) else None)
+       else Some (rust_monge_full scan)) = Some [w 0,w 1,w 2,w 3]"
+    unfolding w_def scan_def by (rule rust_monge_guarded_rows)
+  show "cell r (w r) \<le> cell r c" if "c < 4" for r c
+    using rust_monge_scan_leftmost[where low_col=0 and high_col=3 and cost=cell and row=r and other=c]
+      that by (simp add: w_def scan_def)
+  show "cell r c = min (cost ((rows r * 4 + cols c) * 2)) (cost ((rows r * 4 + cols c) * 2+1))" for r c
+    by (simp add: cell_def rust_monge_cell_def rust_monge_eliminate_def Let_def)
+qed
+
+end

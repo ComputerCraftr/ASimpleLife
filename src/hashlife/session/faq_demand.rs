@@ -431,6 +431,8 @@ mod tests {
             let _ = tile_node(&mut session.engine, bits, 8);
         }
         let epoch = session.engine.arena_epoch;
+        // Set pressure against mandatory storage so cache shedding alone cannot suffice.
+        session.engine.release_optional_cache_storage();
         session.limits.soft_memory_bytes = 0;
         session.limits.hard_memory_bytes = session.allocated_bytes();
         session.collect_before_allocation();

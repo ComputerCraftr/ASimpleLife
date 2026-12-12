@@ -24,6 +24,7 @@ impl SliceReport {
 }
 
 /// State of an allocation-free insertion while an exclusive rebuild owns the table.
+#[cfg(any(test, not(feature = "compact-node-index")))]
 pub(crate) struct ProbeInsertCursor<K, V> {
     key: K,
     value: V,
@@ -34,6 +35,7 @@ pub(crate) struct ProbeInsertCursor<K, V> {
     receipt: ProbeWorkReceipt,
 }
 
+#[cfg(any(test, not(feature = "compact-node-index")))]
 impl<K, V> ProbeInsertCursor<K, V> {
     pub(crate) fn take_receipt(&mut self) -> ProbeWorkReceipt {
         std::mem::take(&mut self.receipt)
@@ -67,6 +69,7 @@ impl<K: Copy + Eq, V: Copy> ProbeTable<K, V> {
 
     /// Start an insertion into already reserved storage, preserving any
     /// existing value. The caller holds exclusive access until completion.
+    #[cfg(any(test, not(feature = "compact-node-index")))]
     pub(crate) fn begin_insert_slice(
         &self,
         key: K,
@@ -91,6 +94,7 @@ impl<K: Copy + Eq, V: Copy> ProbeTable<K, V> {
     }
 
     /// Charge 16 slots per inspected group, including colliding fingerprints.
+    #[cfg(any(test, not(feature = "compact-node-index")))]
     pub(crate) fn insert_slice(
         &mut self,
         cursor: &mut ProbeInsertCursor<K, V>,

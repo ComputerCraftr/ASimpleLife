@@ -104,8 +104,7 @@ reclamation is pending. Full compaction and slot publication are synchronous.
 [Tail continuation and checks](../src/hashlife/session/collection/tail.rs)
 
 Real tail-release and slot-reuse tests preserved the live board and snapshots.
-The tail continuation bounds its work per poll. Scattered pressure still needs
-separate validation before the collector can become default.
+The tail continuation bounds its work per poll. The separate [reserved-step path](reserved-step.md) can reuse interior slots on prepared boards. Its pressure tests check completed generations and allocation attempts. It remains opt-in while overall scheduler latency and throughput are being qualified.
 
 ## Experimental Status
 

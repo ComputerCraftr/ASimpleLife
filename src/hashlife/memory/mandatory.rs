@@ -5,6 +5,10 @@ impl HashLifeEngine {
     /// Both mandatory boundaries use the same preflight. Only release optional
     /// mappings when their exact accounted storage makes the full original
     /// reservation fit; mandatory identity and active work are untouched.
+    #[cfg_attr(
+        all(feature = "future-memory-audit", feature = "resumable-gc"),
+        track_caller
+    )]
     pub(super) fn ensure_mandatory_reservation(&mut self, bytes: u128) -> bool {
         let retained = wide_allocated_bytes(self.allocated_bytes());
         let transient = self.allocation_transient_reserved;

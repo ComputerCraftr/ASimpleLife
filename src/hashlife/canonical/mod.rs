@@ -18,6 +18,7 @@ mod identity;
 pub(super) mod orientations;
 mod parents;
 pub(super) mod results;
+mod shape_index;
 mod shapes;
 mod transform;
 

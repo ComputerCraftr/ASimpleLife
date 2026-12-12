@@ -95,3 +95,34 @@ fn control_match_groups_are_recorded_by_the_control_kernel() {
     );
     assert_eq!(stats.native_d4_exact_winner_lanes, 0);
 }
+
+#[test]
+fn physical_join_hits_use_grouped_control_kernel_with_duplicates_and_gaps() {
+    let mut engine = HashLifeEngine::default();
+    let mut intents = [None; SIMD_BATCH_LANES];
+    let mut expected = [None; SIMD_BATCH_LANES];
+    for slot in 0..SIMD_BATCH_LANES {
+        if slot == 2 {
+            continue;
+        }
+        let mask = (slot % 5) + 1;
+        let children = std::array::from_fn(|bit| {
+            if mask & (1 << bit) != 0 {
+                engine.live_leaf
+            } else {
+                engine.dead_leaf
+            }
+        });
+        intents[slot] = Some(JoinIntent { level: 1, children });
+        expected[slot] = Some(engine.join(children[0], children[1], children[2], children[3]));
+    }
+    let groups = |engine: &HashLifeEngine| {
+        let k = &engine.stats.simd.kernel;
+        k.swar_control_groups + k.native_avx2_control_groups + k.native_neon_control_groups
+    };
+    let before = groups(&engine);
+    let nodes = engine.node_count();
+    assert_eq!(engine.resolve_join_intents_staged(intents), expected);
+    assert_eq!(engine.node_count(), nodes);
+    assert!(groups(&engine) > before);
+}

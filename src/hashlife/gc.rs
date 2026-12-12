@@ -6,12 +6,17 @@ use crate::cache_policy::{
     HASHLIFE_GC_MIN_NODES, HASHLIFE_GC_MIN_RECLAIM, HASHLIFE_TRANSIENT_CACHE_GROWTH_TRIGGER,
 };
 use crate::hashlife::work::{PrimitiveWorkV1, WorkPhase};
-use crate::probe_table::{ProbeInsertCursor, SliceReport};
+#[cfg(not(feature = "compact-node-index"))]
+use crate::probe_table::ProbeInsertCursor;
+use crate::probe_table::SliceReport;
 
+mod node_index;
 #[cfg(feature = "resumable-gc")]
 pub(super) mod quiescent;
 #[cfg(feature = "resumable-gc")]
 mod root_walk;
+#[cfg(feature = "resumable-gc")]
+pub(super) mod shape_mark;
 pub(super) const GC_SLICE_UNITS: usize = 4096;
 
 #[derive(Debug, Default)]
@@ -20,6 +25,10 @@ pub(super) struct LastCollection {
     pub(super) needs_repack: bool,
     #[cfg(feature = "resumable-gc")]
     pub(super) pending_mark: Option<PendingMark>,
+    #[cfg(feature = "resumable-gc")]
+    pub(super) pending_shape_mark: Option<shape_mark::ShapeMarkCursor>,
+    #[cfg(feature = "resumable-gc")]
+    pub(super) spare_shape_mark: Option<shape_mark::ShapeMarkCursor>,
     #[cfg(feature = "resumable-gc")]
     pub(super) pending_cache_reclamation: Option<quiescent::CacheReclamation>,
     #[cfg(feature = "resumable-gc")]
@@ -33,6 +42,10 @@ impl LastCollection {
             needs_repack,
             #[cfg(feature = "resumable-gc")]
             pending_mark: None,
+            #[cfg(feature = "resumable-gc")]
+            pending_shape_mark: None,
+            #[cfg(feature = "resumable-gc")]
+            spare_shape_mark: None,
             #[cfg(feature = "resumable-gc")]
             pending_cache_reclamation: None,
             #[cfg(feature = "resumable-gc")]
@@ -55,11 +68,13 @@ struct MarkCursor {
 }
 
 #[cfg(feature = "resumable-gc")]
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct MarkSnapshot {
     epoch: u64,
     nodes: usize,
     empty_levels: usize,
+    shape_epoch: u64,
+    shape_count: usize,
     slot_revision: u64,
     retained_root: Option<(NodeId, u32)>,
 }
@@ -108,7 +123,12 @@ struct RepackCursor {
 
 struct InternCursor {
     next_node: usize,
+    #[cfg(not(feature = "compact-node-index"))]
     pending: Option<ProbeInsertCursor<PackedNodeKey, NodeId>>,
+    #[cfg(feature = "compact-node-index")]
+    pending: Option<crate::probe_table::ShapeHandleCursor>,
+    #[cfg(feature = "compact-node-index")]
+    pending_key: Option<PackedNodeKey>,
     work: PrimitiveWorkV1,
 }
 
@@ -352,7 +372,15 @@ impl HashLifeEngine {
             self.stats.gc.nodes_before_compact = self.node_count();
             self.compact_marked_nodes();
             self.stats.gc.nodes_after_compact = self.node_count();
+            #[cfg(feature = "resumable-gc")]
+            self.retire_shape_mark();
+            #[cfg(feature = "resumable-gc")]
+            let spare_shape_mark = self.last_collection.spare_shape_mark.take();
             self.last_collection = LastCollection::completed(self.node_count(), false);
+            #[cfg(feature = "resumable-gc")]
+            {
+                self.last_collection.spare_shape_mark = spare_shape_mark;
+            }
         } else {
             self.stats.gc.gc_reason = if reason == "root_changed" {
                 "root_changed_mark_only"
@@ -361,8 +389,16 @@ impl HashLifeEngine {
             };
             self.stats.gc.nodes_before_compact = self.node_count();
             self.stats.gc.nodes_after_compact = self.node_count();
+            #[cfg(feature = "resumable-gc")]
+            self.retire_shape_mark();
+            #[cfg(feature = "resumable-gc")]
+            let spare_shape_mark = self.last_collection.spare_shape_mark.take();
             self.last_collection =
                 LastCollection::completed(self.node_count(), reclaimable != 0 || stale_shapes);
+            #[cfg(feature = "resumable-gc")]
+            {
+                self.last_collection.spare_shape_mark = spare_shape_mark;
+            }
             self.filter_caches_to_live_nodes();
             self.clear_packed_transform_state_sliced();
             #[cfg(feature = "resumable-gc")]
@@ -372,24 +408,6 @@ impl HashLifeEngine {
             self.release_optional_cache_storage();
         }
         self.stats.gc.gc_elapsed_ns += started.elapsed().as_nanos();
-    }
-
-    fn can_repack_mandatory_indexes(&self, live_nodes: usize) -> bool {
-        // A surviving occurrence can only reuse an orbit present before GC.
-        // The physical arena and its exact node index still need one row per node.
-        let live_shapes = if cfg!(feature = "authoritative-d4") {
-            live_nodes.min(self.canonical_caches.shapes.len())
-        } else {
-            live_nodes
-        };
-        self.at_gc_safepoint()
-            && !self.allocation_failed()
-            && self.intern.can_rebuild_without_allocation(live_nodes)
-            && self
-                .canonical_caches
-                .shape_intern
-                .can_rebuild_without_allocation(live_shapes)
-            && self.canonical_caches.shapes.capacity() >= live_shapes
     }
 
     pub(in crate::hashlife) fn filter_caches_to_live_nodes(&mut self) {
@@ -408,9 +426,43 @@ impl HashLifeEngine {
                     .all(|child| node_is_live(child, columns))
         };
         let columns = &self.node_columns;
+        #[cfg(not(feature = "compact-node-index"))]
         let (receipt, slices) = self.intern.retain_for_gc_observed(|key, node| {
             node_is_live(node, columns) && packed_node_is_live(key, columns)
         });
+        #[cfg(feature = "compact-node-index")]
+        let (receipt, slices) = {
+            let mut receipt = crate::probe_table::ProbeWorkReceipt::default();
+            let mut slices = SliceReport::default();
+            let mut cursor = crate::probe_table::ProbeRetainCursor::default();
+            loop {
+                let started = std::time::Instant::now();
+                let mut budget = GC_SLICE_UNITS;
+                let done = self.intern.retain_for_gc_bounded(
+                    &mut cursor,
+                    &mut budget,
+                    &mut receipt,
+                    |raw| {
+                        let node = NodeId::try_from(raw as usize).or_invariant("node handle");
+                        if node.index() >= columns.len() || !node_is_live(node, columns) {
+                            return false;
+                        }
+                        let key = if columns.level(node) == 0 {
+                            HashLifeEngine::packed_leaf_key(columns.population(node) == 1)
+                        } else {
+                            columns.packed_key(node)
+                        };
+                        packed_node_is_live(key, columns)
+                    },
+                );
+                slices.observe(GC_SLICE_UNITS - budget, started.elapsed().as_nanos());
+                if done {
+                    break;
+                }
+                std::thread::yield_now();
+            }
+            (receipt, slices)
+        };
         self.future_state
             .admission
             .record_probe_receipt(WorkPhase::Reclamation, receipt);
@@ -546,6 +598,8 @@ impl HashLifeEngine {
             epoch: self.arena_epoch,
             nodes: self.node_count(),
             empty_levels: self.empty_by_level.len(),
+            shape_epoch: self.canonical_caches.shape_epoch,
+            shape_count: self.canonical_caches.shapes.len(),
             slot_revision: self.node_columns.slot_revision(),
             retained_root: self
                 .retained_roots
@@ -728,6 +782,8 @@ impl HashLifeEngine {
         let mut intern_cursor = InternCursor {
             next_node: 0,
             pending: None,
+            #[cfg(feature = "compact-node-index")]
+            pending_key: None,
             work: PrimitiveWorkV1::default(),
         };
         loop {
@@ -863,49 +919,6 @@ impl HashLifeEngine {
         }
         self.record_gc_engine_slice(limit, budget);
         cursor.next_node == cursor.old_len
-    }
-
-    fn rebuild_intern_slice(&mut self, cursor: &mut InternCursor, mut budget: usize) -> bool {
-        let limit = budget;
-        while budget >= 16 && cursor.next_node < self.node_count() {
-            if cursor.pending.is_none() {
-                if budget < 17 {
-                    break;
-                }
-                budget -= 1;
-                cursor.work.logical_compare += 1;
-                cursor.work.word_load_64 += 5;
-                let node_id = NodeId::try_from(cursor.next_node)
-                    .or_invariant("HashLife rebuilt arena exceeded u32 capacity");
-                let key = if self.node_columns.level(node_id) == 0 {
-                    HashLifeEngine::packed_leaf_key(self.node_columns.population(node_id) == 1)
-                } else {
-                    self.node_columns.packed_key(node_id)
-                };
-                cursor.pending = Some(
-                    self.intern
-                        .begin_insert_slice(key, self.node_columns.fingerprint(node_id), node_id)
-                        .or_invariant("prevalidated intern table has storage"),
-                );
-            }
-            let pending = cursor
-                .pending
-                .as_mut()
-                .or_invariant("intern insertion cursor");
-            let result = self
-                .intern
-                .insert_slice(pending, &mut budget)
-                .or_invariant("prevalidated intern table has capacity");
-            if result.is_some() {
-                self.future_state
-                    .admission
-                    .record_probe_receipt(WorkPhase::Reclamation, pending.take_receipt());
-                cursor.pending = None;
-                cursor.next_node += 1;
-            }
-        }
-        self.record_gc_engine_slice(limit, budget);
-        cursor.next_node == self.node_count()
     }
 
     /// No cache containing an arena-local node reference may survive an epoch change.

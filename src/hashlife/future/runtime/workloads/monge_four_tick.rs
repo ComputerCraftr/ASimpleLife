@@ -85,6 +85,49 @@ fn literal(words: [u64; 4], demand: CostDemand) -> Option<[[u64; 2]; 2]> {
     Some(factors)
 }
 
+/// Check publication independently of both production summarizers. A tie on
+/// a latent inlet is local to its cell, even if that cell loses globally.
+fn literal_summary(demand: CostDemand, factors: [[u64; 2]; 2]) -> (u16, u32, [u8; 4]) {
+    let cost = |i: usize| -> u16 {
+        factors[1]
+            .iter()
+            .zip(demand.chart.weights)
+            .filter_map(|(bits, weight)| (bits & (1_u64 << i) != 0).then_some(u16::from(weight)))
+            .sum()
+    };
+    let mut witnesses = 0;
+    let mut rows = [0; 4];
+    if demand.carry_sector {
+        let best = (0..4).map(cost).min().unwrap_or(u16::MAX);
+        for i in 0..4 {
+            if cost(i) == best {
+                witnesses |= 1 << i;
+            }
+        }
+        return (best, witnesses, rows);
+    }
+    let mut best = u16::MAX;
+    for (r, a) in demand.rows.into_iter().enumerate() {
+        let mut row_best = u16::MAX;
+        for b in demand.columns {
+            let i = usize::from(a) * 8 + usize::from(b) * 2;
+            let pair = [cost(i), cost(i + 1)];
+            let local = pair[0].min(pair[1]);
+            for (z, value) in pair.into_iter().enumerate() {
+                if value == local {
+                    witnesses |= 1 << (i + z);
+                }
+            }
+            if local < row_best {
+                row_best = local;
+                rows[r] = b;
+            }
+        }
+        best = best.min(row_best);
+    }
+    (best, witnesses, rows)
+}
+
 pub(super) fn measure(
     request: &Request,
     words: [u64; 4],
@@ -212,11 +255,10 @@ pub(super) fn measure(
         Some(words) => words,
         None => super::faq_four_tick::sample_chart(&session, origin)?,
     };
-    let expected =
-        monge_four_tick::exact_result(demand, literal(source, demand).ok_or("demand refused")?)
-            .ok_or("invalid ordering")?;
-    if (result.min_cost, result.witnesses, result.factors)
-        != (expected.min_cost, expected.witnesses, expected.factors)
+    let observed = literal(source, demand).ok_or("demand refused")?;
+    if result.factors != observed
+        || (result.min_cost, result.witnesses, result.row_minima)
+            != literal_summary(demand, observed)
     {
         return Err("four-tick minimum literal differential".into());
     }
