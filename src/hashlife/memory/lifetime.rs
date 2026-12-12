@@ -46,6 +46,13 @@ pub(crate) struct EngineOwnedAttribution {
 }
 
 impl HashLifeEngine {
+    pub(super) fn note_budget_denial(&mut self) {
+        #[cfg(feature = "pressure-jump-backoff")]
+        {
+            self.allocation_lifetime.pressure_denied = true;
+        }
+    }
+
     pub(in crate::hashlife) fn sample_allocation_lifetime(&mut self) {
         if !TRACK_ENGINE_LIFETIMES {
             return;

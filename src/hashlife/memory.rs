@@ -164,26 +164,17 @@ impl HashLifeEngine {
                 // An active wave owns pinned answers. Only its mandatory
                 // scratch may trigger eviction, never an optional probe.
                 if !self.scheduler_active {
-                    #[cfg(feature = "pressure-jump-backoff")]
-                    {
-                        self.allocation_lifetime.pressure_denied = true;
-                    }
+                    self.note_budget_denial();
                     return self.reject_allocation(bytes);
                 }
                 if !self.ensure_mandatory_reservation(bytes) {
-                    #[cfg(feature = "pressure-jump-backoff")]
-                    {
-                        self.allocation_lifetime.pressure_denied = true;
-                    }
+                    self.note_budget_denial();
                     return false;
                 }
             }
             #[cfg(not(feature = "pressure-result-reclaim"))]
             {
-                #[cfg(feature = "pressure-jump-backoff")]
-                {
-                    self.allocation_lifetime.pressure_denied = true;
-                }
+                self.note_budget_denial();
                 return self.reject_allocation(bytes);
             }
         }
@@ -437,18 +428,12 @@ impl HashLifeEngine {
             if !permitted {
                 #[cfg(feature = "pressure-result-reclaim")]
                 if !self.ensure_mandatory_reservation(required_bytes) {
-                    #[cfg(feature = "pressure-jump-backoff")]
-                    {
-                        self.allocation_lifetime.pressure_denied = true;
-                    }
+                    self.note_budget_denial();
                     return false;
                 }
                 #[cfg(not(feature = "pressure-result-reclaim"))]
                 {
-                    #[cfg(feature = "pressure-jump-backoff")]
-                    {
-                        self.allocation_lifetime.pressure_denied = true;
-                    }
+                    self.note_budget_denial();
                     return self.reject_allocation(required_bytes);
                 }
             }
@@ -546,10 +531,7 @@ impl HashLifeEngine {
             return true;
         }
         if !self.ensure_mandatory_reservation(candidate) {
-            #[cfg(feature = "pressure-jump-backoff")]
-            {
-                self.allocation_lifetime.pressure_denied = true;
-            }
+            self.note_budget_denial();
             return false;
         }
         self.record_reservation_bound(candidate);
@@ -630,10 +612,7 @@ impl HashLifeEngine {
             return true;
         }
         if !self.ensure_mandatory_reservation(reservation.bytes) {
-            #[cfg(feature = "pressure-jump-backoff")]
-            {
-                self.allocation_lifetime.pressure_denied = true;
-            }
+            self.note_budget_denial();
             return false;
         }
         self.record_reservation_bound(reservation.bytes);
@@ -999,27 +978,8 @@ pub(crate) struct HashLifeMemoryAccounting {
 }
 
 #[cfg(test)]
-impl HashLifeEngine {
-    /// Force a real mandatory replacement on the next novel join, even
-    /// when the segmented metadata page still has thousands of free rows.
-    pub(in crate::hashlife) fn fill_physical_index_for_denial(&mut self) {
-        let mut child = self.live_leaf;
-        let capacity = self.intern.capacity();
-        for _ in 0..capacity {
-            if self.intern.len() == capacity {
-                break;
-            }
-            child = self.join(child, child, child, child);
-            assert!(!self.allocation_failed());
-        }
-        assert_eq!(self.intern.len(), capacity);
-        assert!(self.intern.reservation_bytes(1).is_ok_and(|n| n > 0));
-    }
-}
-
-#[cfg(test)]
 #[path = "memory_tests.rs"]
 mod allocation_tests;
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

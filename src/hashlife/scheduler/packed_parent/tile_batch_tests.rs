@@ -62,10 +62,8 @@ fn packed_batch_handles_capacity_failure_and_collection_retry() {
     let words = [0x0123_4567_89ab_cdef, 0x3141_5926_5358_9793];
     let mut output = [engine.dead_leaf; 2];
     engine.fill_physical_index_for_denial();
-    let retained = engine.allocated_bytes() as u128;
-    // The failure must remain unavoidable even after dropping every optional mapping.
-    let mandatory = retained - engine.canonical_caches.releasable_mapping_bytes();
-    engine.begin_allocation_transaction(mandatory);
+    // Force denial even after reclaiming all optional mappings and results.
+    engine.begin_allocation_transaction(crate::hashlife::memory::tests::mandatory_floor(&engine));
     tile_nodes_8x8(&mut engine, &words, &mut output);
     assert!(engine.take_allocation_failure().is_some());
     engine.id_capacity = EngineIdCapacity::FULL;

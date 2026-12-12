@@ -109,31 +109,6 @@ impl ActiveIndex {
     pub(super) fn get(&self, key: &CanonicalJumpKey) -> Option<PackedSymmetryKey> {
         self.get_with_fingerprint(key, key.fingerprint())
     }
-    #[cfg(test)]
-    pub(super) fn try_reserve(&mut self, additional: usize) -> Result<(), ProbeReserveError> {
-        for table in &mut self.tables {
-            let old = table.allocated_bytes();
-            let result = table.try_reserve(additional);
-            self.storage = self.storage - old + table.allocated_bytes();
-            result?;
-        }
-        Ok(())
-    }
-    #[cfg(test)]
-    pub(super) fn insert(
-        &mut self,
-        key: CanonicalJumpKey,
-        value: PackedSymmetryKey,
-    ) -> Option<PackedSymmetryKey> {
-        let fingerprint = key.fingerprint();
-        let table = &mut self.tables[Self::shard(fingerprint)];
-        let old_bytes = table.allocated_bytes();
-        let old_len = table.len();
-        let result = table.insert(key, value);
-        self.storage = self.storage - old_bytes + table.allocated_bytes();
-        self.entries = self.entries - old_len + table.len();
-        result
-    }
 }
 
 #[cfg(test)]

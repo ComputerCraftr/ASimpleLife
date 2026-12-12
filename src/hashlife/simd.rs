@@ -853,10 +853,9 @@ mod tests {
         };
         let fingerprint = identity.structural.fingerprint();
         engine.fill_physical_index_for_denial();
-        let retained = crate::hashlife::memory::wide_allocated_bytes(engine.allocated_bytes());
-        // The failure must remain unavoidable even after dropping every optional mapping.
-        let mandatory = retained - engine.canonical_caches.releasable_mapping_bytes();
-        engine.begin_allocation_transaction(mandatory);
+        // Force denial even after reclaiming all optional mappings and results.
+        engine
+            .begin_allocation_transaction(crate::hashlife::memory::tests::mandatory_floor(&engine));
 
         let overlaps =
             engine.probe_and_build_canonical_overlaps_staged(&[identity], &[fingerprint], 1);

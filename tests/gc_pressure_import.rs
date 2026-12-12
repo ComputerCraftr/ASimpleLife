@@ -22,8 +22,8 @@ fn pressure_reservation_and_pinning_reject_semantic_mutations() -> Result<(), St
             "if fits(wide_allocated_bytes(self.allocated_bytes()))",
         ),
         (
-            "self.suppress_resident_jump_cache = true",
-            "self.suppress_resident_jump_cache = false",
+            "self.result_caches.suppress_resident_jump_cache = true",
+            "self.result_caches.suppress_resident_jump_cache = false",
         ),
     ] {
         let changed = mandatory.replacen(before, after, 1);

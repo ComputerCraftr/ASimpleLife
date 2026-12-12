@@ -420,7 +420,7 @@ mod tests {
         assert!(engine.ensure_mandatory_reservation(canonical_bytes + resident_bytes / 2));
         assert_eq!(engine.result_caches.jump.allocated_bytes(), 0);
         assert_eq!(engine.active_jump_results.get(&key), Some(entry));
-        assert!(engine.suppress_resident_jump_cache);
+        assert!(engine.result_caches.suppress_resident_jump_cache);
         engine.record_and_publish_jump_entry(key, key.fingerprint(), entry);
         assert_eq!(engine.result_caches.jump.allocated_bytes(), 0);
         assert_eq!(engine.active_jump_results.get(&key), Some(entry));

@@ -96,10 +96,7 @@ mod tests {
         let original = BitGrid::from_cells(&[(0, 0), (1, 0), (0, 1), (1, 1), (41, 29)]);
         let mut session = HashLifeSession::new();
         session.try_load_grid(&original).or_invariant("load");
-        session
-            .engine
-            .active_jump_results
-            .try_reserve(64)
+        crate::hashlife::memory::tests::reserve_active_fixture(&mut session.engine, 0)
             .or_invariant("active capacity");
         let before = session.engine.active_jump_results.allocated_bytes();
         session.reclaim_failed_jump();

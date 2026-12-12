@@ -116,7 +116,7 @@ impl HashLifeEngine {
         self.active_jump_results.reset();
         #[cfg(feature = "pressure-result-reclaim")]
         {
-            self.suppress_resident_jump_cache = false;
+            self.result_caches.suppress_resident_jump_cache = false;
         }
         self.clear_future_tickets();
     }

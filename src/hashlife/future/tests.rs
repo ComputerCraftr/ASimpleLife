@@ -274,10 +274,8 @@ fn future_hit_materialization_failure_is_flagged_without_a_second_probe() {
     engine.result_caches.materialized_packed.reset();
     engine.active_jump_results.reset();
     engine.fill_physical_index_for_denial();
-    let retained = crate::hashlife::memory::wide_allocated_bytes(engine.allocated_bytes());
-    engine.begin_allocation_transaction(
-        retained - engine.canonical_caches.releasable_mapping_bytes(),
-    );
+    // Force denial even after reclaiming all optional mappings and results.
+    engine.begin_allocation_transaction(crate::hashlife::memory::tests::mandatory_floor(&engine));
     let lookups_before = engine.stats.future.result_lookups;
     let work_before = engine.future_state.admission.work_snapshot();
 

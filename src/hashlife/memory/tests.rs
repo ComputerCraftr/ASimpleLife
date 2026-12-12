@@ -386,10 +386,7 @@ fn mandatory_shape_growth_releases_only_optional_canonical_storage() {
         .node
         .try_reserve(4_096)
         .or_invariant("optional table setup");
-    engine
-        .active_jump_results
-        .try_reserve(32)
-        .or_invariant("active table setup");
+    reserve_active_fixture(&mut engine, 0).or_invariant("active table setup");
     let active = engine.active_jump_results.allocated_bytes();
     let transform = engine.transform_state.allocated_bytes();
     let shape_epoch = engine.canonical_caches.shape_epoch;
@@ -441,11 +438,11 @@ fn mandatory_joint_growth_reclaims_only_when_reclamation_makes_it_fit() {
             packed: mapping.packed,
             symmetry: mapping.symmetry,
         };
+        reserve_active_fixture(&mut engine, probe.fingerprint).or_invariant("active table");
         engine
             .active_jump_results
-            .try_reserve(32)
-            .or_invariant("active table");
-        engine.active_jump_results.insert(probe.key, value);
+            .try_insert_with_fingerprint(probe.key, probe.fingerprint, value)
+            .or_invariant("active insert");
         let identity = engine.node_columns.identity_ref(root);
         let transform = engine.transform_state.allocated_bytes();
         let optional = engine.canonical_caches.releasable_mapping_bytes();
@@ -645,10 +642,7 @@ fn transform_sequential_peak_reclaims_only_when_full_plan_fits() {
             .node
             .try_reserve(256)
             .or_invariant("optional mappings");
-        engine
-            .active_jump_results
-            .try_reserve(32)
-            .or_invariant("active results");
+        reserve_active_fixture(&mut engine, 0).or_invariant("active results");
         let active = engine.active_jump_results.allocated_bytes();
         let mapping = engine.canonical_caches.releasable_mapping_bytes();
         assert!(mapping > 0);
@@ -705,11 +699,12 @@ fn transform_growth_reclaims_only_sufficient_optional_mappings() {
             packed: probe.node.packed,
             symmetry: probe.node.symmetry,
         };
+        reserve_active_fixture(&mut engine, probe.fingerprint)
+            .or_invariant("active result capacity");
         engine
             .active_jump_results
-            .try_reserve(32)
-            .or_invariant("active result capacity");
-        engine.active_jump_results.insert(probe.key, entry);
+            .try_insert_with_fingerprint(probe.key, probe.fingerprint, entry)
+            .or_invariant("active entry");
         engine
             .canonical_caches
             .node
@@ -844,4 +839,49 @@ fn active_scratch_reclaims_only_when_the_full_overlap_fits() {
         e.scheduler_active = false;
         assert_eq!(e.take_allocation_failure().is_none(), ok);
     }
+}
+
+pub(in crate::hashlife) fn reserve_active_fixture(
+    engine: &mut HashLifeEngine,
+    fingerprint: u64,
+) -> Result<(), crate::probe_table::ProbeReserveError> {
+    #[cfg(feature = "pressure-sharded-active")]
+    {
+        engine
+            .active_jump_results
+            .try_reserve_for_metered(fingerprint, 32)
+            .0
+    }
+    #[cfg(not(feature = "pressure-sharded-active"))]
+    {
+        let _ = fingerprint;
+        engine.active_jump_results.try_reserve_metered(32).0
+    }
+}
+
+#[cfg(test)]
+impl HashLifeEngine {
+    /// Force a real mandatory replacement on the next novel join, even
+    /// when the segmented metadata page still has thousands of free rows.
+    pub(in crate::hashlife) fn fill_physical_index_for_denial(&mut self) {
+        let mut child = self.live_leaf;
+        let capacity = self.intern.capacity();
+        for _ in 0..capacity {
+            if self.intern.len() == capacity {
+                break;
+            }
+            child = self.join(child, child, child, child);
+            assert!(!self.allocation_failed());
+        }
+        assert_eq!(self.intern.len(), capacity);
+        assert!(self.intern.reservation_bytes(1).is_ok_and(|n| n > 0));
+    }
+}
+
+pub(in crate::hashlife) fn mandatory_floor(engine: &HashLifeEngine) -> u128 {
+    let retained = wide_allocated_bytes(engine.allocated_bytes());
+    let floor = retained - engine.canonical_caches.releasable_mapping_bytes();
+    #[cfg(feature = "pressure-result-reclaim")]
+    let floor = floor - wide_allocated_bytes(engine.result_caches.allocated_bytes());
+    floor
 }

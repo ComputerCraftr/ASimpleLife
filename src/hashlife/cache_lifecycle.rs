@@ -48,6 +48,8 @@ pub(super) fn clear_reclamation_table<K: Copy + Eq, V: Copy>(
 impl ResultCaches {
     pub(super) fn allocated_bytes(&self) -> usize {
         let Self {
+            #[cfg(feature = "pressure-result-reclaim")]
+                suppress_resident_jump_cache: _,
             jump,
             root,
             overlap,
@@ -72,6 +74,8 @@ impl ResultCaches {
 
     pub(super) fn apply_lifecycle(&mut self, lifecycle: CacheStorageLifecycle) -> SliceReport {
         let Self {
+            #[cfg(feature = "pressure-result-reclaim")]
+                suppress_resident_jump_cache: _,
             jump,
             root,
             overlap,

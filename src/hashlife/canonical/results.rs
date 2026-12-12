@@ -25,7 +25,7 @@ impl HashLifeEngine {
         #[cfg(any(test, feature = "experimental-future"))]
         self.publish_parametric_jump_entry(key, entry);
         #[cfg(feature = "pressure-result-reclaim")]
-        if self.scheduler_active && self.suppress_resident_jump_cache {
+        if self.scheduler_active && self.result_caches.suppress_resident_jump_cache {
             return;
         }
         self.publish_optional_cache(
@@ -851,6 +851,10 @@ mod tests {
         let result = engine.empty(1);
         assert_eq!(engine.take_allocation_failure(), None);
 
+        // Prime the exact active shard before pinning the hard limit so
+        // allocation pressure applies only to the optional resident cache.
+        engine.insert_jump_result((source, 0), result);
+        assert_eq!(engine.take_allocation_failure(), None);
         engine.result_caches.jump.release_storage();
         engine.active_jump_results.reset();
         let retained = crate::hashlife::memory::wide_allocated_bytes(engine.allocated_bytes());

@@ -629,6 +629,8 @@ impl Symmetry {
 
 #[derive(Debug)]
 struct ResultCaches {
+    #[cfg(feature = "pressure-result-reclaim")]
+    suppress_resident_jump_cache: bool,
     jump: ProbeTable<CanonicalJumpKey, PackedSymmetryKey>,
     root: ProbeTable<CanonicalJumpKey, PackedSymmetryKey>,
     overlap: ProbeTable<CanonicalStructKey, [NodeId; 9]>,
@@ -696,18 +698,18 @@ struct CanonicalCaches {
     symmetry_refs: ProbeTable<CanonicalShapeId, canonical::orientations::OrientationRecord>,
 }
 
+#[cfg(not(feature = "pressure-sharded-active"))]
+type ActiveResults = ProbeTable<CanonicalJumpKey, PackedSymmetryKey>;
+#[cfg(feature = "pressure-sharded-active")]
+type ActiveResults = active_index::ActiveIndex;
+
 #[derive(Debug)]
 pub struct HashLifeEngine {
     node_columns: NodeColumns,
     intern: node_index::PhysicalIndex,
     empty_by_level: Vec<NodeId>,
     result_caches: ResultCaches,
-    #[cfg(not(feature = "pressure-sharded-active"))]
-    active_jump_results: ProbeTable<CanonicalJumpKey, PackedSymmetryKey>,
-    #[cfg(feature = "pressure-sharded-active")]
-    active_jump_results: active_index::ActiveIndex,
-    #[cfg(feature = "pressure-result-reclaim")]
-    suppress_resident_jump_cache: bool,
+    active_jump_results: ActiveResults,
     transform_state: TransformState,
     canonical_caches: CanonicalCaches,
     future_state: future::FutureState,
@@ -752,6 +754,8 @@ impl Default for HashLifeEngine {
             intern: crate::probe_table::ShapeHandleTable::new(),
             empty_by_level: Vec::new(),
             result_caches: ResultCaches {
+                #[cfg(feature = "pressure-result-reclaim")]
+                suppress_resident_jump_cache: false,
                 jump: ProbeTable::new(ProbeMode::RebuildOnGc),
                 root: ProbeTable::new(ProbeMode::RebuildOnGc),
                 overlap: ProbeTable::new(ProbeMode::RebuildOnGc),
@@ -762,12 +766,7 @@ impl Default for HashLifeEngine {
                 shells: ProbeTable::new(ProbeMode::RebuildOnGc),
                 bounds: ProbeTable::new(ProbeMode::RebuildOnGc),
             },
-            #[cfg(not(feature = "pressure-sharded-active"))]
-            active_jump_results: ProbeTable::new(ProbeMode::Mutable),
-            #[cfg(feature = "pressure-sharded-active")]
-            active_jump_results: active_index::ActiveIndex::new(ProbeMode::Mutable),
-            #[cfg(feature = "pressure-result-reclaim")]
-            suppress_resident_jump_cache: false,
+            active_jump_results: ActiveResults::new(ProbeMode::Mutable),
             transform_state: TransformState {
                 #[cfg(test)]
                 cache: ProbeTable::with_capacity(ProbeMode::Scratch, 64),

@@ -85,3 +85,12 @@ entire old and new table at once. Empty parts allocate no backing storage.
 The budget includes the extra inline headers. Skewed fingerprints can still
 concentrate requests in one part, and partitioning does not reduce the size
 of an individual result.
+
+With `pressure-jump-backoff`, a session can retry a large jump as smaller
+jumps after a memory budget refusal. It first rolls back the failed jump.
+At a safe boundary with a single retained root, it releases temporary
+results and optional caches and invokes the existing collector. That
+collection can still pause the caller. Each retry halves the maximum jump
+for the rest of the request. Already completed segments stay committed.
+Cancellation, allocator failures and a refused single tick remain errors.
+This option does not raise the budget or guarantee allocation-free retries.
