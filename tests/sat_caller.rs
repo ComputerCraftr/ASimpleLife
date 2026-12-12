@@ -1,10 +1,18 @@
 #[path = "proof_rust_import/mod.rs"]
 #[allow(dead_code, reason = "Only the SAT caller importer is exercised here")]
 mod import;
+#[path = "support/donor_mutation.rs"]
+mod donor_mutation;
 
 #[test]
 fn sat_caller_import_tracks_guard_and_refuses_changed_flow() -> Result<(), String> {
     let source = include_str!("../src/hashlife/scheduler/packed_parent.rs");
+    let other = donor_mutation::alternate_endings(source);
+    assert_eq!(check_sat_caller(source)?, check_sat_caller(&other)?);
+    Ok(original)
+}
+
+fn check_sat_caller(source: &str) -> Result<String, String> {
     let original = import::sat_caller::translate(source)?;
     let changed = source.replacen(
         "centered_crop(self.packed_parent_words(node), 4, scalar)",
@@ -51,9 +59,8 @@ fn sat_caller_import_tracks_guard_and_refuses_changed_flow() -> Result<(), Strin
             "closed_action::centered_crop(self.packed_parent_words(node), 4, scalar).unwrap()",
         ),
     ] {
-        let changed = source.replacen(before, after, 1);
-        assert_ne!(changed, source);
+        let changed = donor_mutation::mutate_once(source, before, after);
         assert!(import::sat_caller::translate(&changed).is_err());
     }
-    Ok(())
+    Ok(original)
 }

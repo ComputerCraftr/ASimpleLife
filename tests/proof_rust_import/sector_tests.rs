@@ -240,11 +240,7 @@ fn encoded_nohit_import_rejects_changed_branch_semantics() -> Result<(), String>
 fn encoded_seam_import_rejects_incompatible_mutations() -> Result<(), String> {
     let source = include_str!("../../src/hashlife/scheduler/packed_parent/through_glider.rs");
     // Exercise the actual checked-out bytes and the opposite checkout convention.
-    let other = if source.contains("\r\n") {
-        source.replace("\r\n", "\n")
-    } else {
-        source.replace('\n', "\r\n")
-    };
+    let other = super::donor_mutation::alternate_endings(source);
     assert_eq!(check_encoded_seam(source)?, check_encoded_seam(&other)?);
     Ok(())
 }

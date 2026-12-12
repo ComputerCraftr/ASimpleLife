@@ -6,21 +6,9 @@ mod sector_tests;
 
 use import::{Contract, translate, verify_geometry};
 
-// Preserve the original donor bytes. Only the test's mutation fragments
-// follow the checkout's line endings.
-fn mutate_once(source: &str, before: &str, after: &str) -> String {
-    let changed = if source.contains("\r\n") {
-        source.replacen(
-            &before.replace('\n', "\r\n"),
-            &after.replace('\n', "\r\n"),
-            1,
-        )
-    } else {
-        source.replacen(before, after, 1)
-    };
-    assert_ne!(source, changed, "missing mutation target {before:?}");
-    changed
-}
+#[path = "support/donor_mutation.rs"]
+mod donor_mutation;
+use donor_mutation::mutate_once;
 
 #[test]
 fn multiline_mutations_preserve_checkout_line_endings() {
