@@ -222,3 +222,17 @@ The feature enables `spatial-jump` and `packed-leaf`. It is off by default.
 The proof checks the packed calculation. Runtime tests check physical tile
 orientation and exercise a real scheduler miss. Neither test establishes
 that this option is faster on every board.
+
+### Keeping the root answer across long jumps
+
+The optional `pressure-root-resident` feature keeps intermediate jump
+answers in the active scheduler table. For requests of eight ticks or
+more, only the requested root is eligible for a second copy in the
+resident jump cache. Existing resident entries can still answer probes.
+The scheduler captures the root key during its ordinary lookup and clears
+it on return, including cancellation.
+
+This can save peak space during a large jump. It can also leave fewer
+intermediate hits for the next jump. If a jump avoids crossing the
+reclamation threshold, more optional data may remain after it finishes.
+Compare both peak and retained bytes with the same input and memory limit.
