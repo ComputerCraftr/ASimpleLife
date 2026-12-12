@@ -94,3 +94,13 @@ collection can still pause the caller. Each retry halves the maximum jump
 for the rest of the request. Already completed segments stay committed.
 Cancellation, allocator failures and a refused single tick remain errors.
 This option does not raise the budget or guarantee allocation-free retries.
+
+
+With `pressure-shape-trim`, a pressure retry that successfully compacts the
+arena also releases shape-row segments wholly beyond the rebuilt registry's
+live length. The release uses the existing 4096-unit GC slice accounting and
+does not allocate or move live rows. It leaves the mandatory shape and node
+indexes in place, and it does not run after a mark-only collection. Allocator
+and OS latency are included in measured slice time but are not work units.
+This is an independent opt-in candidate; its effect depends on the amount of
+dead shape storage and should be measured with exact snapshot comparisons.

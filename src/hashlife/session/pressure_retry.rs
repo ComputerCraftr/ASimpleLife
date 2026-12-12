@@ -173,6 +173,10 @@ mod tests {
         session.reclaim_failed_jump();
         assert!(session.engine.arena_epoch > epoch, "fixture must compact");
         assert!(session.engine.canonical_caches.shapes.allocated_bytes() < before);
+        assert!(
+            session.engine.stats.gc.gc_engine_slice_max_units
+                <= crate::hashlife::gc::GC_SLICE_UNITS
+        );
         assert_eq!(session.sample_grid().or_invariant("exact board"), small);
         let mut snapshot = Vec::new();
         assert!(

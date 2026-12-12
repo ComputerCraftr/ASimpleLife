@@ -192,7 +192,7 @@ mod tests {
     #[test]
     fn unused_tail_release_is_sliced_and_preserves_published_rows() {
         let mut rows = ShapeRows::new();
-        rows.try_reserve_exact(3 * ROWS_PER_SEGMENT)
+        rows.try_reserve_exact(5 * ROWS_PER_SEGMENT)
             .or_invariant("reserve rows");
         for _ in 0..=ROWS_PER_SEGMENT {
             rows.push(row(true));
@@ -201,12 +201,23 @@ mod tests {
         let mut zero = 0;
         assert!(!rows.release_unused_tail_slice(&mut zero));
         assert_eq!(rows.allocated_bytes(), before);
+        for remaining in [4, 3] {
+            let mut one = 1;
+            assert!(!rows.release_unused_tail_slice(&mut one));
+            assert_eq!(one, 0);
+            assert_eq!(rows.capacity(), remaining * ROWS_PER_SEGMENT);
+        }
         let mut one = 1;
         assert!(rows.release_unused_tail_slice(&mut one));
         assert_eq!(one, 0);
         assert_eq!(rows.capacity(), 2 * ROWS_PER_SEGMENT);
         assert!(rows.allocated_bytes() < before);
         assert_eq!(rows[0], row(true));
+        assert_eq!(rows[ROWS_PER_SEGMENT], row(true));
+        rows.try_reserve_exact(ROWS_PER_SEGMENT)
+            .or_invariant("regrow");
+        rows.push(row(false));
+        assert_eq!(rows[ROWS_PER_SEGMENT + 1], row(false));
         assert_eq!(rows[ROWS_PER_SEGMENT], row(true));
     }
 }
