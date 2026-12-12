@@ -72,7 +72,7 @@ proof -
       have bounds: "2 \<le> fst q" "fst q \<le> 13" "2 \<le> snd q" "snd q \<le> 13"
         using span xy by (auto simp: h2_span_def)
       have after: "packed_parent_grid ?twice q = synchronous_ticks 2 (packed_parent_grid children) q"
-        by (rule candidate_two_grid_inside[OF len]) (use bounds in arith+)
+        by (rule candidate_two_grid_inside[OF len]) (use bounds in auto)
       have initial: "synchronous_ticks 2 (packed_parent_grid children) q = synchronous_ticks 2 world q"
       proof (rule h2_ticks_locality)
         fix r assume near: "h2_span 2 q r"
