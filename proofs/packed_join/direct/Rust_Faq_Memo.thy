@@ -1,0 +1,40 @@
+theory Rust_Faq_Memo
+  imports Rust_Faq_Session
+begin
+
+text ‹The payload here is the semantic forward/reverse/coefficient value;
+cache-hit counters are deliberately excluded. The invariant assumes the
+fresh source-linked solver supplies the stated value, equal keys denote the
+same immutable source, and no unmodelled code writes the memo.›
+
+inductive_set rust_faq_memo_reachable :: "(('o,'p,'d) rust_faq_memo_key ⇒ 'a) ⇒ ((('o,'p,'d) rust_faq_memo_key × 'a) option) set" for spec where
+  empty: "None ∈ rust_faq_memo_reachable spec"
+| publish: "memo ∈ rust_faq_memo_reachable spec ⟹ value = spec key ⟹ rust_faq_memo_publish memo key value epoch_ok cancelled ∈ rust_faq_memo_reachable spec"
+| clear: "memo ∈ rust_faq_memo_reachable spec ⟹ None ∈ rust_faq_memo_reachable spec"
+
+lemma rust_faq_memo_reachable_valid:
+  assumes "memo ∈ rust_faq_memo_reachable spec"
+  shows "rust_faq_memo_valid spec memo"
+  using assms by (induction rule: rust_faq_memo_reachable.induct)
+    (auto simp: rust_faq_memo_valid_def rust_faq_memo_publish_def split: option.splits prod.splits)
+
+lemma rust_faq_memo_hit_correct:
+  assumes "memo ∈ rust_faq_memo_reachable spec"
+    "rust_faq_memo_lookup memo key cancelled = Some value"
+  shows "value = spec key"
+  using assms rust_faq_memo_reachable_valid
+  by (cases memo) (auto simp: rust_faq_memo_valid_def rust_faq_memo_lookup_def split: prod.splits if_splits)
+
+lemma rust_faq_memo_hit_matches_all_key_fields:
+  assumes "rust_faq_memo_lookup (Some (saved,value)) key cancelled = Some answer"
+  shows "faq_owner saved = faq_owner key" "faq_epoch saved = faq_epoch key"
+    "faq_generation saved = faq_generation key" "faq_source_origin saved = faq_source_origin key"
+    "faq_chart_origin saved = faq_chart_origin key" "faq_demand saved = faq_demand key"
+  using assms by (auto simp: rust_faq_memo_lookup_def split: if_splits)
+
+lemma rust_faq_memo_cancelled_or_epoch_changed:
+  assumes "cancelled ∨ ¬ epoch_ok"
+  shows "rust_faq_memo_publish memo key value epoch_ok cancelled = memo"
+  using assms by (auto simp: rust_faq_memo_publish_def)
+
+end
