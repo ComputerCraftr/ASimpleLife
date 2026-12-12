@@ -178,11 +178,11 @@ pub fn translate(source: &str) -> Result<String, String> {
     let yes = &decision.arms[0];
     let no = &decision.arms[1];
     if !yes.attrs.is_empty()
-        || yes.guard.is_some()
+        || matches!(yes.pat, Pat::Guard(_))
         || !pattern(&yes.pat, "Some", Some("response"))
         || !path(&yes.body, "response")
         || !no.attrs.is_empty()
-        || no.guard.is_some()
+        || matches!(no.pat, Pat::Guard(_))
         || !pattern(&no.pat, "None", None)
     {
         return Err("FAQ workload match alternatives".into());
