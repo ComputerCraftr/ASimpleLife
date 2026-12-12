@@ -11,6 +11,8 @@ fn faq_complete_schedule_rejects_hidden_updates_and_impure_guards() -> Result<()
     assert!(original.contains("rust_faq_fixed_reads = 93"));
     assert!(original.contains("rust_faq_actual_reads = 93"));
     assert!(original.contains("rust_faq_required_budget = 7161"));
+    assert!(original.contains("rust_faq_latent_preflight"));
+    assert!(original.contains("rust_faq_fixed_reads - 1"));
     let changed_count = source.replacen(
         "FIXED_SOURCE_READS: usize = 93",
         "FIXED_SOURCE_READS: usize = 92",
@@ -27,6 +29,11 @@ fn faq_complete_schedule_rejects_hidden_updates_and_impure_guards() -> Result<()
         (
             "!required[0][usize::from(position.1) * 16 + usize::from(position.0)]",
             "required[0][usize::from(position.1) * 16 + usize::from(position.0)]",
+        ),
+        ("PORTS.contains(&position)", "!PORTS.contains(&position)"),
+        (
+            "FIXED_SOURCE_READS.checked_sub(usize::from(latent.is_some()))?",
+            "FIXED_SOURCE_READS.checked_add(usize::from(latent.is_some()))?",
         ),
         ("factors.checked_mul(18)?", "factors.checked_mul(17)?"),
         (

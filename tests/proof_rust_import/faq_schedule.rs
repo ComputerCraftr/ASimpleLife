@@ -169,7 +169,7 @@ fn work_value(expr: &Expr, vars: &BTreeMap<String, u64>) -> Result<u64, String> 
     )
 }
 
-/// The successful `latent=None` schedule is composed only after each existing
+/// Successful schedules are composed only after each existing
 /// importer has checked the source's support, port initialization, tick
 /// factors, marked writes and caller publication. Guard arithmetic is not
 /// modeled here: any of its pure pre-read refusals remains an explicit input.
@@ -335,6 +335,11 @@ pub fn translate(source: &str) -> Result<String, String> {
             .count(),
     )
     .map_err(|_| "FAQ fixed reads overflow")?;
+    let port_indices = layout
+        .iter()
+        .filter_map(|(index, _, _, port)| port.map(|_| index.to_string()))
+        .collect::<Vec<_>>()
+        .join(", ");
     let Stmt::Local(work_local) = work else {
         return Err("FAQ work local".into());
     };
@@ -358,6 +363,19 @@ definition rust_faq_guarded_schedule :: "bool \<Rightarrow> nat \<Rightarrow> 'a
   "rust_faq_guarded_schedule valid budget output = (if rust_faq_preflight valid budget then Some output else None)"
 definition rust_faq_reader_calls :: "bool \<Rightarrow> nat \<Rightarrow> nat" where
   "rust_faq_reader_calls valid budget = (if rust_faq_preflight valid budget then rust_faq_actual_reads else 0)"
+definition rust_faq_latent_port_indices :: "nat list" where
+  "rust_faq_latent_port_indices = [{port_indices}]"
+definition rust_faq_latent_preflight :: "bool \<Rightarrow> nat \<Rightarrow> (nat \<times> nat) \<Rightarrow> bool" where
+  "rust_faq_latent_preflight valid budget pos =
+    (rust_faq_preflight valid budget \<and> fst pos < 16 \<and> snd pos < 16 \<and>
+     snd pos * 16 + fst pos \<in> set (rust_faq_required ! 0) \<and>
+     snd pos * 16 + fst pos \<notin> set rust_faq_latent_port_indices \<and> 0 < rust_faq_fixed_reads)"
+definition rust_faq_latent_schedule :: "bool \<Rightarrow> nat \<Rightarrow> (nat \<times> nat) \<Rightarrow> 'a \<Rightarrow> 'a option" where
+  "rust_faq_latent_schedule valid budget pos output =
+    (if rust_faq_latent_preflight valid budget pos then Some output else None)"
+definition rust_faq_latent_reader_calls :: "bool \<Rightarrow> nat \<Rightarrow> (nat \<times> nat) \<Rightarrow> nat" where
+  "rust_faq_latent_reader_calls valid budget pos =
+    (if rust_faq_latent_preflight valid budget pos then rust_faq_fixed_reads - 1 else 0)"
 "#
     ))
 }

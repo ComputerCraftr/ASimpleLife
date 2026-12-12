@@ -369,9 +369,8 @@ proof -
     by (unfold src_def, rule rust_monge_physical_cost[OF valid lane world time])
 qed
 
-text \<open>The imported FAQ preflight currently covers the no-latent schedule.
-The carry sector uses that schedule; the 32-lane sector has a separate latent
-cell and is not covered by this caller theorem.\<close>
+text \<open>The carry sector uses the no-latent schedule. The ordinary
+32-lane sector uses the separate latent-position preflight below.\<close>
 
 theorem rust_monge_carry_scheduled_caller:
   fixes reader :: "nat \<times> nat \<Rightarrow> bool" and u v :: "8 word"
@@ -406,6 +405,76 @@ proof -
     using rust_monge_scheduled_physical_cost[OF valid, where carry=True and i=i and world="worlds i"
         and tick=4 and u=u and v=v] that world
     by (simp add: src_def cost_def)
+qed
+
+
+theorem rust_monge_ordinary_scheduled_caller:
+  fixes reader :: "nat \<times> nat \<Rightarrow> bool" and u v :: "8 word"
+    and src :: "nat \<Rightarrow> 64 word" and cost :: "nat \<Rightarrow> nat"
+    and cell :: "nat \<Rightarrow> nat \<Rightarrow> nat"
+    and scan :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat"
+    and w :: "nat \<Rightarrow> nat" and selected :: "nat list"
+  assumes valid: "rust_valid_chart frame seam marks"
+    and budget: "rust_faq_required_budget \<le> budget"
+    and rows: "rust_monge_valid_order rows" and cols: "rust_monge_valid_order cols"
+    and world: "\<And>i j. i < 32 \<Longrightarrow> j \<in> set (rust_faq_required ! 0) \<Longrightarrow>
+      worlds i (faq_xy j) = monge_world False frame reader i j"
+  defines "src \<equiv> monge_input False frame reader"
+    and "cost \<equiv> \<lambda>i. rust_monge_cost (faq_scheduled_observation 4 0 src)
+      (faq_scheduled_observation 4 1 src) u v i"
+    and "cell \<equiv> rust_monge_cell cost ((!) rows) ((!) cols)"
+    and "scan \<equiv> \<lambda>r lo hi. fst (rust_monge_scan cell r lo hi)"
+    and "w \<equiv> \<lambda>r. scan r 0 3"
+    and "selected \<equiv> [w 0,w 1,w 2,w 3]"
+  shows "rust_monge_caller False rows cols
+      (rust_faq_latent_schedule (rust_valid_chart frame seam marks) budget (6,6) cost)
+      (\<lambda>_. \<lambda>g. if g then (if rust_monge_certify cell then Some (rust_monge_schedule scan) else None)
+         else Some (rust_monge_full scan)) = Some selected"
+    and "rust_monge_row_cost cell selected = Min (cost ` {0..<32})"
+    and "\<And>i. i < 32 \<Longrightarrow> cost i =
+      (if synchronous_ticks 4 (worlds i) (faq_xy 118) then unat u else 0) +
+      (if synchronous_ticks 4 (worlds i) (faq_xy 120) then unat v else 0)"
+    and "\<And>r c z. r < 4 \<Longrightarrow> c < 4 \<Longrightarrow> z < 2 \<Longrightarrow>
+      (((r*4+c)*2+z \<in> rust_monge_witnesses cost \<and>
+          cost ((r*4+c)*2+z) = Min (cost ` {0..<32})) \<longleftrightarrow>
+       (if synchronous_ticks 4 (worlds ((r*4+c)*2+z)) (faq_xy 118) then unat u else 0) +
+       (if synchronous_ticks 4 (worlds ((r*4+c)*2+z)) (faq_xy 120) then unat v else 0) =
+         Min (cost ` {0..<32}))"
+proof -
+  have observed: "rust_faq_latent_schedule (rust_valid_chart frame seam marks) budget (6,6) cost = Some cost"
+    by (rule rust_faq_monge_latent_schedule(1)[OF valid budget])
+  have global: "rust_monge_attempt False
+      (\<lambda>g. if g then (if rust_monge_certify cell then Some (rust_monge_schedule scan) else None)
+         else Some (rust_monge_full scan)) = Some selected"
+    "rust_monge_row_cost cell selected = Min (cost ` {0..<32})"
+    using rust_monge_guarded_global_cost[OF rows cols, where cost=cost]
+    by (simp_all add: cell_def scan_def w_def selected_def)
+  show "rust_monge_caller False rows cols
+      (rust_faq_latent_schedule (rust_valid_chart frame seam marks) budget (6,6) cost)
+      (\<lambda>_. \<lambda>g. if g then (if rust_monge_certify cell then Some (rust_monge_schedule scan) else None)
+         else Some (rust_monge_full scan)) = Some selected"
+    using global(1) rows cols observed by (simp add: rust_monge_caller_def)
+  show "rust_monge_row_cost cell selected = Min (cost ` {0..<32})" by (rule global(2))
+  have physical: "cost i =
+      (if synchronous_ticks 4 (worlds i) (faq_xy 118) then unat u else 0) +
+      (if synchronous_ticks 4 (worlds i) (faq_xy 120) then unat v else 0)" if "i < 32" for i
+    using rust_monge_scheduled_physical_cost[OF valid, where carry=False and i=i and world="worlds i"
+        and tick=4 and u=u and v=v] that world
+    by (simp add: src_def cost_def)
+  show "cost i =
+      (if synchronous_ticks 4 (worlds i) (faq_xy 118) then unat u else 0) +
+      (if synchronous_ticks 4 (worlds i) (faq_xy 120) then unat v else 0)" if "i < 32" for i
+    by (rule physical[OF that])
+  show "(((r*4+c)*2+z \<in> rust_monge_witnesses cost \<and>
+          cost ((r*4+c)*2+z) = Min (cost ` {0..<32})) \<longleftrightarrow>
+       (if synchronous_ticks 4 (worlds ((r*4+c)*2+z)) (faq_xy 118) then unat u else 0) +
+       (if synchronous_ticks 4 (worlds ((r*4+c)*2+z)) (faq_xy 120) then unat v else 0) =
+         Min (cost ` {0..<32}))" if r: "r < 4" and c: "c < 4" and z: "z < 2" for r c z
+  proof -
+    have lane: "(r*4+c)*2+z < 32" using r c z by arith
+    show ?thesis using rust_monge_global_witness_filter[OF r c z, where cost=cost]
+        physical[OF lane] by simp
+  qed
 qed
 
 end

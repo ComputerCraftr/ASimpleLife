@@ -213,6 +213,29 @@ theorem rust_faq_schedule_sufficient_budget_reads:
   using assms rust_faq_preflight_counts_certificate
   by (simp add: rust_faq_guarded_schedule_def rust_faq_reader_calls_def rust_faq_preflight_def)
 
+lemma rust_faq_monge_latent_position:
+  "6 * 16 + 6 \<in> set (rust_faq_required ! 0) \<and>
+   6 * 16 + 6 \<notin> set rust_faq_latent_port_indices \<and> 0 < rust_faq_fixed_reads"
+  by eval
+
+theorem rust_faq_latent_refusals:
+  "fst pos \<ge> 16 \<Longrightarrow> rust_faq_latent_schedule valid budget pos output = None"
+  "snd pos \<ge> 16 \<Longrightarrow> rust_faq_latent_schedule valid budget pos output = None"
+  "snd pos * 16 + fst pos \<in> set rust_faq_latent_port_indices \<Longrightarrow>
+     rust_faq_latent_schedule valid budget pos output = None"
+  "budget < rust_faq_required_budget \<Longrightarrow>
+     rust_faq_latent_schedule valid budget pos output = None"
+  by (simp_all add: rust_faq_latent_schedule_def rust_faq_latent_preflight_def rust_faq_preflight_def)
+
+theorem rust_faq_monge_latent_schedule:
+  assumes valid: "rust_valid_chart frame seam marks"
+    and budget: "rust_faq_required_budget \<le> budget"
+  shows "rust_faq_latent_schedule (rust_valid_chart frame seam marks) budget (6,6) output = Some output"
+    and "rust_faq_latent_reader_calls (rust_valid_chart frame seam marks) budget (6,6) = 92"
+  using valid budget rust_faq_monge_latent_position rust_faq_preflight_counts_certificate
+  by (simp_all add: rust_faq_latent_schedule_def rust_faq_latent_reader_calls_def
+      rust_faq_latent_preflight_def rust_faq_preflight_def)
+
 theorem rust_faq_scheduled_caller_matches_life:
   fixes reader :: "nat \<times> nat \<Rightarrow> bool" and wa wb :: "8 word"
   assumes valid: "rust_valid_chart frame seam marks" and lane: "a < 64"
