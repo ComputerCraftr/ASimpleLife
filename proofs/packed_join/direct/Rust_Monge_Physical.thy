@@ -155,9 +155,11 @@ proof -
 qed
 
 lemma rust_monge_all_lane_coordinates:
-  "({0..<32} :: nat set) = (\<Union>a\<in>{0..<4}. \<Union>b\<in>{0..<4}. \<Union>z\<in>{0..<2}.
-    {(a * 4 + b) * 2 + z})"
-  by (rule set_eqI) (auto; presburger)
+  fixes n :: nat
+  assumes "n < 32"
+  shows "n div 8 < 4" "n div 2 mod 4 < 4" "n mod 2 < 2"
+    "((n div 8 * 4 + n div 2 mod 4) * 2 + n mod 2) = n"
+  using assms by presburger+
 
 theorem rust_monge_selected_rows_global:
   fixes cost :: "nat \<Rightarrow> nat"
@@ -207,10 +209,16 @@ proof -
     have "cell r c \<le> cost ((a*4+b)*2+z)"
       using z c r unfolding cell_def rust_monge_cell_def rust_monge_eliminate_def
       by (cases z; auto simp: Let_def min_def; arith)
-    then show ?thesis using best w[OF c(1)] by linarith
+    then show ?thesis using best w[OF c(1), where r=r] by linarith
+  qed
+  have bound: "rust_monge_row_cost cell selected \<le> cost n" if "n < 32" for n
+  proof -
+    note lanes = rust_monge_all_lane_coordinates[OF that]
+    show ?thesis using right_bound[OF lanes(1) lanes(2) lanes(3)]
+      by (simp only: lanes(4))
   qed
   have "rust_monge_row_cost cell selected \<le> m"
-    unfolding m_def using right_bound rust_monge_all_lane_coordinates by auto
+    unfolding m_def using bound by auto
   then show ?thesis using left by linarith
 qed
 
