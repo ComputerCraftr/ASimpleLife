@@ -86,6 +86,7 @@ lemma rust_monge_all_completions:
 
 lemma rust_monge_labelled_completions:
   fixes costs :: "nat \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> nat"
+    and rows cols :: "nat \<Rightarrow> nat" and i j :: nat
   defines "x \<equiv> costs (rows i) (cols j)"
   shows "rust_monge_eliminate (x False) (x True) =
     (Min (range x), (\<forall>z. x False \<le> x z), (\<forall>z. x True \<le> x z))"
@@ -104,13 +105,13 @@ proof -
   have full: "w r \<le> 3 \<and> cost r (w r) \<le> cost r c \<and>
     (c < w r \<longrightarrow> cost r (w r) < cost r c)" if "c \<le> 3" for r c
     using rust_monge_scan_leftmost[where low_col=0 and other=c and high_col=3 and cost=cost and row=r] that by (simp add: w_def)
-  have bound: "w r < 4" for r using full[of 0 r] by auto
+  have bound: "w r < 4" for r using full[where c=0 and r=r] by auto
   have ordered: "w r \<le> w s" if "r \<le> s" "s < 4" for r s
   proof (rule rust_monge_certify_orders_leftmost[OF cert that bound bound])
     fix c assume "c < w r"
-    then show "cost r (w r) < cost r c" using bound[of r] full[of c r] by auto
+    then show "cost r (w r) < cost r c" using bound[of r] full[where c=c and r=r] by auto
   next
-    show "cost s (w s) \<le> cost s (w r)" using full[of "w r" s] bound[of r] by auto
+    show "cost s (w s) \<le> cost s (w r)" using full[where c="w r" and r=s] bound[of r] by auto
   qed
   show ?thesis
   proof (rule rust_monge_schedule_refines_ordered_minima[OF bound bound bound bound])
@@ -121,7 +122,7 @@ proof -
       (w r < scan r lo hi \<longrightarrow> cost r (scan r lo hi) < cost r (w r))"
       using rust_monge_scan_leftmost[OF lo hi, where cost=cost and row=r] by (simp add: scan_def)
     have "scan r lo hi \<le> 3" using part h by arith
-    then show "scan r lo hi = w r" using part full[of "scan r lo hi" r] by (cases "scan r lo hi < w r"; cases "w r < scan r lo hi"; auto)
+    then show "scan r lo hi = w r" using part full[where c="scan r lo hi" and r=r] by (cases "scan r lo hi < w r"; cases "w r < scan r lo hi"; auto)
   qed
 qed
 

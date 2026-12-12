@@ -27,8 +27,9 @@ next
   have different: "current \<noteq> tile" using Cons.prems[of p] by (simp add: p)
   have rest: "\<And>r. r \<in> set phases \<Longrightarrow> fst r \<noteq> tile"
     using Cons.prems by simp
-  show ?case using Cons.IH[OF rest, of a b] different
-    by (simp add: p rust_sat_packed_lane_step_def Let_def)
+  have step: "rust_sat_packed_lane_step tile is_odd (a,b) p = (a,b)"
+    using different by (cases is_odd; simp add: p rust_sat_packed_lane_step_def Let_def)
+  show ?case by (simp only: foldl_Cons step Cons.IH[OF rest])
 qed
 
 lemma sat_packed_fold_lookup:
@@ -54,12 +55,19 @@ next
         (NOT 0, if is_odd then next_tile else 0) phases =
         (NOT 0, if is_odd then next_tile else 0)"
       by (rule sat_packed_fold_without_key[OF absent])
-    show ?thesis using True tail
-      by (simp add: p rust_sat_packed_lane_step_def Let_def)
+    have step: "rust_sat_packed_lane_step tile is_odd (0,0) p =
+          (NOT 0, if is_odd then next_tile else 0)"
+      using True by (cases is_odd; simp add: p rust_sat_packed_lane_step_def Let_def)
+    show ?thesis
+      apply (simp only: foldl_Cons step tail)
+      using True by (simp add: p)
   next
     case False
-    show ?thesis using Cons.IH[OF distinct] False
-      by (simp add: p rust_sat_packed_lane_step_def Let_def)
+    have step: "rust_sat_packed_lane_step tile is_odd (0,0) p = (0,0)"
+      using False by (cases is_odd; simp add: p rust_sat_packed_lane_step_def Let_def)
+    show ?thesis
+      apply (simp only: foldl_Cons step Cons.IH[OF distinct])
+      using False by (simp add: p)
   qed
 qed
 
