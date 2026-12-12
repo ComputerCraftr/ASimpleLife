@@ -14,7 +14,6 @@ impl HashLifeEngine {
     pub(in crate::hashlife) fn build_step0_provisional_records_staged(
         &mut self,
         discovered_tasks: &[DiscoveredJumpTask],
-        physical_frame: bool,
     ) -> Option<[SimdProvisionalRecord; SIMD_BATCH_LANES]> {
         if discovered_tasks.is_empty() {
             return None;
@@ -27,15 +26,7 @@ impl HashLifeEngine {
         }; SIMD_BATCH_LANES];
         let mut fingerprints = [0_u64; SIMD_BATCH_LANES];
         for (lane, discovered_task) in discovered_tasks.iter().enumerate() {
-            identities[lane] = if physical_frame {
-                self.physical_discovered_identity(*discovered_task)?
-            } else {
-                CanonicalNodeIdentity {
-                    packed: self.realize_discovered_packed(*discovered_task)?,
-                    structural: discovered_task.key.structural,
-                    symmetry: Symmetry::Identity,
-                }
-            };
+            identities[lane] = self.physical_discovered_identity(*discovered_task)?;
             fingerprints[lane] = identities[lane].structural.fingerprint();
         }
         self.stats.scheduler.cache_probe_batches += 1;

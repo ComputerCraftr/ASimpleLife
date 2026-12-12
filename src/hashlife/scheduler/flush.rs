@@ -17,7 +17,7 @@ impl HashLifeEngine {
 
         let active = provisional_candidate_keys.len();
         let Some(provisional_candidates) =
-            self.build_step0_provisional_records_staged(provisional_candidate_keys, true)
+            self.build_step0_provisional_records_staged(provisional_candidate_keys)
         else {
             return;
         };

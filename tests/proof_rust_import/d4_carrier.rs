@@ -129,15 +129,7 @@ pub fn translate(
     }
     let mut bn = Nodes::default();
     bn.visit_block(&method(&builders, "build_step0_provisional_records_staged")?.block);
-    let physical_choice: Expr = parse_quote!(if physical_frame {
-        self.physical_discovered_identity(*discovered_task)?
-    } else {
-        CanonicalNodeIdentity {
-            packed: self.realize_discovered_packed(*discovered_task)?,
-            structural: discovered_task.key.structural,
-            symmetry: Symmetry::Identity,
-        }
-    });
+    let physical_choice: Expr = parse_quote!(self.physical_discovered_identity(*discovered_task)?);
     if !contains_assign(&bn, parse_quote!(identities[lane]), physical_choice) {
         return Err("physical overlap input selection".into());
     }
@@ -215,7 +207,7 @@ pub fn translate(
     sn.visit_block(&method(&spatial, "schedule_spatial_batch")?.block);
     if !contains_stmt(
         &sn,
-        parse_quote!(let Some(records) = self.build_step0_provisional_records_staged(projected, true) else { return false; };),
+        parse_quote!(let Some(records) = self.build_step0_provisional_records_staged(projected) else { return false; };),
     ) || !contains_assign(
         &sn,
         parse_quote!(record.physical_to_owner),
