@@ -60,6 +60,8 @@ pub mod faq_schedule;
 #[allow(dead_code, reason = "Native proof and focused tests")]
 pub mod faq_session;
 pub mod faq_trace;
+#[allow(dead_code, reason = "Native proof and focused tests")]
+pub mod gc_jump;
 #[allow(
     dead_code,
     reason = "Checked by the shared proof driver and a dedicated import test"

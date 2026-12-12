@@ -1,3 +1,5 @@
+#[cfg(any(feature = "reserved-gc-step", feature = "gc-between-jumps"))]
+mod advance_error;
 #[cfg(feature = "reserved-gc-step")]
 pub(super) mod reserved_step;
 use super::*;
@@ -280,6 +282,32 @@ impl HashLifeSession {
     #[cfg(feature = "resumable-gc")]
     pub fn into_polled_advance(self, generations: u64) -> HashLifeOwnedAdvance {
         tail_advance::begin(self, generations, None)
+    }
+
+    /// Opt into reclamation polls between committed power-of-two jumps. Each
+    /// individual jump still uses the synchronous scheduler.
+    #[cfg(feature = "gc-between-jumps")]
+    pub fn into_jump_polled_advance(self, generations: u64) -> HashLifeOwnedAdvance {
+        let valid = self.current_root.is_some()
+            && self.current_generation.checked_add(generations).is_some();
+        let mut advance = tail_advance::begin(self, generations, None);
+        advance.enable_jump_boundaries(valid);
+        advance
+    }
+
+    /// Interruptible variant of committed-jump reclamation polling.
+    #[cfg(feature = "gc-between-jumps")]
+    pub(crate) fn into_jump_polled_advance_interruptible(
+        self,
+        generations: u64,
+        pause: std::sync::Arc<std::sync::atomic::AtomicBool>,
+        stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    ) -> HashLifeOwnedAdvance {
+        let valid = self.current_root.is_some()
+            && self.current_generation.checked_add(generations).is_some();
+        let mut advance = tail_advance::begin(self, generations, Some([pause, stop]));
+        advance.enable_jump_boundaries(valid);
+        advance
     }
 
     /// As `into_polled_advance`, with pause and shutdown tokens checked between
