@@ -375,7 +375,7 @@ definition rust_faq_latent_schedule :: "bool \<Rightarrow> nat \<Rightarrow> (na
     (if rust_faq_latent_preflight valid budget pos then Some output else None)"
 definition rust_faq_latent_reader_calls :: "bool \<Rightarrow> nat \<Rightarrow> (nat \<times> nat) \<Rightarrow> nat" where
   "rust_faq_latent_reader_calls valid budget pos =
-    (if rust_faq_latent_preflight valid budget pos then rust_faq_fixed_reads - 1 else 0)"
+    (if rust_faq_latent_preflight valid budget pos then rust_faq_actual_reads - 1 else 0)"
 "#
     ))
 }

@@ -12,7 +12,7 @@ fn faq_complete_schedule_rejects_hidden_updates_and_impure_guards() -> Result<()
     assert!(original.contains("rust_faq_actual_reads = 93"));
     assert!(original.contains("rust_faq_required_budget = 7161"));
     assert!(original.contains("rust_faq_latent_preflight"));
-    assert!(original.contains("rust_faq_fixed_reads - 1"));
+    assert!(original.contains("rust_faq_actual_reads - 1"));
     let changed_count = source.replacen(
         "FIXED_SOURCE_READS: usize = 93",
         "FIXED_SOURCE_READS: usize = 92",
