@@ -118,17 +118,29 @@ impl HashLifeOwnedAdvance {
                         .limits
                         .hard_memory_bytes
                         .saturating_sub(session.limits.hard_memory_bytes / 5);
+                // At soft pressure, a nearly full compact index can require a
+                // whole-table replacement during the next operation. Forecast
+                // a bounded 1/16-index batch without reserving or allocating.
+                #[cfg(feature = "compact-shape-index")]
+                let shape_forecast = {
+                    let index = &session.engine.canonical_caches.shape_intern;
+                    let batch = index.len().div_ceil(16).max(1);
+                    session.allocated_bytes() >= session.limits.soft_memory_bytes
+                        && index.reservation_bytes(batch) != Ok(0)
+                };
+                #[cfg(not(feature = "compact-shape-index"))]
+                let shape_forecast = false;
                 let scattered = dead == 0
                     && session.engine.completed_scattered_dead_slots().is_some()
                     && near_hard;
                 if session.engine.node_columns.has_free_slots() || (dead == 0 && !scattered) {
-                    self.phase = if near_hard {
+                    self.phase = if near_hard || shape_forecast {
                         Phase::ShapeMark
                     } else {
                         Phase::Advance
                     };
                 } else {
-                    session.shape_reclaim_after_node = scattered;
+                    session.shape_reclaim_after_node = scattered || shape_forecast;
                     let Owner::Session(session) = std::mem::replace(&mut self.owner, Owner::Vacant)
                     else {
                         crate::invariant_failure!("owned session exists");
