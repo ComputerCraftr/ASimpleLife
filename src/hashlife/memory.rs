@@ -425,11 +425,9 @@ impl HashLifeEngine {
                 .checked_add(self.allocation_transient_reserved)
                 .and_then(|used| used.checked_add(required_bytes))
                 .is_some_and(|projected| projected <= self.allocation_hard_limit);
-            if !permitted {
-                if !self.ensure_mandatory_reservation(required_bytes) {
-                    self.note_budget_denial();
-                    return false;
-                }
+            if !permitted && !self.ensure_mandatory_reservation(required_bytes) {
+                self.note_budget_denial();
+                return false;
             }
             self.record_reservation_bound(required_bytes);
             let before = wide_allocated_bytes(self.allocated_bytes());

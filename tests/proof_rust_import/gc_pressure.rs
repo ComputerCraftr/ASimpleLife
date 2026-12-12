@@ -112,7 +112,7 @@ pub fn translate(
     }
     let active = method(&memory, "HashLifeEngine", "record_active_jump_result")?;
     let active_signature: syn::Signature = parse_quote!(fn record_active_jump_result(
-        &mut self, key: super::CanonicalJumpKey, fingerprint: u64, value: super::PackedSymmetryKey
+        &mut self, key: super::CanonicalJumpKey, fingerprint: u64, value: super::PackedSymmetryKey,
     ) -> bool);
     let active_statements = &active.block.stmts;
     if active.sig != active_signature
@@ -139,11 +139,9 @@ pub fn translate(
         || growth.then_branch.stmts[1]
             != parse_quote!(let permitted = retained.checked_add(self.allocation_transient_reserved).and_then(|used| used.checked_add(required_bytes)).is_some_and(|projected| projected <= self.allocation_hard_limit);)
         || growth.then_branch.stmts[2]
-            != parse_quote!(if !permitted {
-                if !self.ensure_mandatory_reservation(required_bytes) {
-                    self.note_budget_denial();
-                    return false;
-                }
+            != parse_quote!(if !permitted && !self.ensure_mandatory_reservation(required_bytes) {
+                self.note_budget_denial();
+                return false;
             })
         || growth.then_branch.stmts[3]
             != parse_quote!(self.record_reservation_bound(required_bytes);)
