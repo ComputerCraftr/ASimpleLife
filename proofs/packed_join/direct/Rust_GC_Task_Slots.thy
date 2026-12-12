@@ -2,8 +2,8 @@ theory Rust_GC_Task_Slots
   imports Rust_GC_Reserved
 begin
 
-text \<open>The Rust release helper has only a debug assertion that the slot is
-empty. Its caller copies the phase-two record and removes its key before
+text \<open>The Rust release helper refuses an occupied slot. The caller checks
+the remaining count in release builds. Its caller copies the phase-two record and removes its key before
 release. The following ghost model assumes ready entries are unique, the
 remaining counter equals outstanding dependency edges, and successful edge
 notifications detach exactly one edge. Generation numbers are ghost state:

@@ -124,10 +124,9 @@ impl HashLifeEngine {
         let Ok(id32) = u32::try_from(id) else {
             return;
         };
-        if id32 == END {
+        if id32 == END || tasks[id].is_some() {
             return;
         }
-        debug_assert!(tasks[id].is_none());
         tasks[id] = Some(link(head));
         tasks[0] = Some(link(id32));
         self.record_task_reuse_work();
@@ -152,12 +151,19 @@ mod tests {
             .or_invariant("task slot");
         assert_ne!(first, held);
         engine.release_recursive_task_slot(&mut tasks, first);
+        // A stale duplicate release must not turn the list into a self-loop.
+        engine.release_recursive_task_slot(&mut tasks, first);
         let replacement = engine
             .claim_recursive_task_slot(&mut tasks, &mut keys)
             .or_invariant("task slot");
         assert_eq!(replacement, first);
         assert_ne!(replacement, held);
-        assert_eq!(tasks.len(), 3);
+        let next = engine
+            .claim_recursive_task_slot(&mut tasks, &mut keys)
+            .or_invariant("slot after duplicate release");
+        assert_ne!(next, replacement);
+        assert_ne!(next, held);
+        assert_eq!(tasks.len(), 4);
         assert_eq!(tasks.len(), keys.len());
         assert_eq!(engine.take_allocation_failure(), None);
     }

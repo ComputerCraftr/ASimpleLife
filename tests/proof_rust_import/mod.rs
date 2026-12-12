@@ -764,3 +764,6 @@ pub mod faq_reader;
 
 #[allow(dead_code, reason = "Native proof and focused tests")]
 pub mod d4_carrier;
+
+#[allow(dead_code, reason = "Native proof and focused tests")]
+pub mod gc_task_slots;

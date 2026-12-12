@@ -19,8 +19,8 @@ fn task_release_and_dependency_paths_reject_mutations() -> Result<(), String> {
         ),
         ("tasks[id] = None;", "tasks[id] = Some(link(END));"),
         (
-            "debug_assert!(tasks[id].is_none());",
-            "debug_assert!(tasks[id].is_some());",
+            "id32 == END || tasks[id].is_some()",
+            "id32 == END || tasks[id].is_none()",
         ),
     ] {
         let changed = slots.replacen(before, after, 1);
@@ -56,11 +56,11 @@ fn task_release_and_dependency_paths_reject_mutations() -> Result<(), String> {
         ),
         ("phase2_pending += 1;", "phase2_pending += 2;"),
         (
-            "debug_assert_eq!(task.remaining, 0);",
-            "debug_assert_eq!(task.remaining, 1);",
+            "assert_eq!(task.remaining, 0);",
+            "assert_eq!(task.remaining, 1);",
         ),
     ] {
-        let changed = if before.starts_with("debug_assert_eq!") {
+        let changed = if before.starts_with("assert_eq!") {
             let start = discovery
                 .find("PendingTask::PhaseTwo {")
                 .ok_or("missing phase two")?;

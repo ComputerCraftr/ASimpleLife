@@ -91,10 +91,9 @@ pub fn translate(slots: &str, deps: &str, discovery: &str) -> Result<String, Str
         let Ok(id32) = u32::try_from(id) else {
             return;
         };
-        if id32 == END {
+        if id32 == END || tasks[id].is_some() {
             return;
         }
-        debug_assert!(tasks[id].is_none());
         tasks[id] = Some(link(head));
         tasks[0] = Some(link(id32));
         self.record_task_reuse_work();
@@ -235,7 +234,7 @@ pub fn translate(slots: &str, deps: &str, discovery: &str) -> Result<String, Str
         .iter()
         .position(|s| *s == release_stmt)
         .ok_or("phase-two release")?;
-    if statements.first() != Some(&parse_quote!(debug_assert_eq!(task.remaining, 0);)) {
+    if statements.first() != Some(&parse_quote!(assert_eq!(task.remaining, 0);)) {
         return Err("phase-two readiness assertion".into());
     }
     if i != 6

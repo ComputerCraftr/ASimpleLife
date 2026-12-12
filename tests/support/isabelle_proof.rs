@@ -21,7 +21,7 @@ enum ProofMode {
     Typed,
 }
 
-const DONORS: [(&str, &str); 44] = [
+const DONORS: [(&str, &str); 46] = [
     (
         "separator.rs",
         "src/hashlife/scheduler/packed_parent/separator.rs",
@@ -95,6 +95,8 @@ const DONORS: [(&str, &str); 44] = [
     ("qftasm.rs", "src/bf/qftasm.rs"),
     ("faq_demand.rs", "src/hashlife/session/faq_demand.rs"),
     ("spatial.rs", "src/hashlife/scheduler/discovery/spatial.rs"),
+    ("task_slots.rs", "src/hashlife/scheduler/task_slots.rs"),
+    ("deps.rs", "src/hashlife/scheduler/deps.rs"),
     ("discovery.rs", "src/hashlife/scheduler/discovery.rs"),
     ("slot_search.rs", "src/hashlife/arena/slot_search.rs"),
     ("arena.rs", "src/hashlife/arena.rs"),
@@ -321,6 +323,8 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         qftasm,
         faq_session,
         spatial,
+        slots,
+        deps,
         discovery,
         slot_search,
         arena,
@@ -409,6 +413,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
             d4_flush,
         )?,
         rust_import::d4_task_frame::translate(d4_results, d4_flush)?,
+        rust_import::gc_task_slots::translate(slots, deps, discovery)?,
         rust_import::gc_pressure::translate(mandatory, discovery_arena)?,
         rust_import::gc_slot::translate(slot_search)?,
         rust_import::gc_reserved::translate(stream, memory, owner)?,

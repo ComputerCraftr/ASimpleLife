@@ -558,7 +558,7 @@ impl HashLifeEngine {
                         sw,
                         se,
                     } => {
-                        debug_assert_eq!(task.remaining, 0);
+                        assert_eq!(task.remaining, 0);
                         let task_key = task_keys[task_id]
                             .or_invariant("phase2 task should always have a cached key");
                         task_keys[task_id] = None;
