@@ -94,7 +94,7 @@ impl HashLifeSession {
         let e = &self.engine;
         let t = &e.stats.transform;
         eprintln!(
-            "hashlife_d4 phase={phase} authoritative={} shape_rows={} transform_rows={} requests={} resolved_signatures={} orientation_hits={} recursive_hits={} recursive_misses={} materializations={} candidate_requests={} exact_comparisons={}",
+            "hashlife_d4 phase={phase} authoritative={} shape_rows={} transform_rows={} requests={} resolved_signatures={} orientation_hits={} recursive_hits={} recursive_misses={} materializations={} candidate_requests={} exact_comparisons={} canonical_reconstructions={} oriented_reconstructions={}",
             cfg!(feature = "authoritative-d4"),
             e.canonical_caches.shapes.len(),
             e.transform_state.nodes.len(),
@@ -106,6 +106,12 @@ impl HashLifeSession {
             t.packed_cache_result_materializations,
             t.d4_candidate_requests,
             t.d4_exact_comparator_calls,
+            e.stats
+                .canonical_fallback
+                .canonical_transform_root_reconstructions,
+            e.stats
+                .canonical_fallback
+                .oriented_transform_root_reconstructions,
         );
         eprintln!(
             "hashlife_components phase={phase} nodes={} arena={} node_index={} shapes={} shape_index={} canonical={} transform={} results={} active={} future={} scoped_peak={:?} denial={:?}",

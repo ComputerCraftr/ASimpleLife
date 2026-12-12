@@ -59,3 +59,21 @@ Fixture loading, explicit reservation, reporting, snapshot round-trip and
 the independent Life calculation happen outside that window. The budget covers
 owned memory and the inline continuation. Process RSS and end-to-end speed
 require separate measurements.
+
+## Reclaiming cached results during a jump
+
+The opt-in `pressure-result-reclaim` feature lets an active jump free
+recomputable result caches when a mandatory allocation would otherwise fail.
+Discovery pins resident dependencies in the active result table before
+reporting hits. This keeps their answers available if the resident copy goes
+away. The engine first checks whether releasing only canonical mappings
+would suffice. It releases result storage only if the entire reservation
+would then fit, including existing temporary reservations. It stops filling
+the optional jump cache for the rest of that active jump.
+
+This is separate from the prepared single-tick traversal. The active table,
+live arena and transform rows still have to fit. A large jump can still
+return an allocation error. Use `future-memory-audit` with
+`ASL_TRACE_HASHLIFE_MEMORY=1` to inspect retained components, sampled peak
+attribution, the last denied reservation and D4 reconstruction counts.
+These figures measure engine storage. Measure process RSS separately.
