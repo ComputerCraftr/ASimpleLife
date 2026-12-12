@@ -1,5 +1,6 @@
 //! Check the complete marked observe schedule, composing the source-derived
 //! support, initialization, factors and ordered observation selectors.
+use std::collections::BTreeMap;
 use syn::visit::{self, Visit};
 use syn::{Expr, Item, Member, Pat, Stmt};
 
@@ -114,13 +115,67 @@ fn pure_refusal(s: &Stmt) -> bool {
     matches!(s,Stmt::Expr(Expr::If(i),None) if returns_none(i) && pure(&i.cond))
 }
 
+// Interpret the actual bounded usize work expression, including `?` on
+// checked arithmetic. Requiring every intermediate to fit u32 establishes
+// the same result on supported 32- and 64-bit targets.
+fn work_value(expr: &Expr, vars: &BTreeMap<String, u64>) -> Result<u64, String> {
+    super::lower_expression(
+        expr,
+        |e| match e {
+            Expr::Try(t) if t.attrs.is_empty() => Ok(vec![&*t.expr]),
+            Expr::Paren(p) if p.attrs.is_empty() => Ok(vec![&*p.expr]),
+            Expr::Binary(b) if b.attrs.is_empty() => Ok(vec![&*b.left, &*b.right]),
+            Expr::MethodCall(m)
+                if m.attrs.is_empty()
+                    && m.turbofish.is_none()
+                    && m.args.len() == 1
+                    && matches!(m.method.to_string().as_str(), "checked_add" | "checked_mul") =>
+            {
+                Ok(vec![&*m.receiver, &m.args[0]])
+            }
+            Expr::Path(p)
+                if p.attrs.is_empty() && p.qself.is_none() && p.path.get_ident().is_some() =>
+            {
+                Ok(vec![])
+            }
+            Expr::Lit(l) if l.attrs.is_empty() => Ok(vec![]),
+            _ => Err("FAQ unsupported work expression".into()),
+        },
+        |e, values: Vec<u64>| {
+            let value = match e {
+                Expr::Try(_) | Expr::Paren(_) => Some(values[0]),
+                Expr::Path(p) => vars.get(&p.path.segments[0].ident.to_string()).copied(),
+                Expr::Lit(l) => match &l.lit {
+                    syn::Lit::Int(i) if i.suffix().is_empty() => i.base10_parse::<u64>().ok(),
+                    _ => None,
+                },
+                Expr::Binary(b) => match b.op {
+                    syn::BinOp::Add(_) => values[0].checked_add(values[1]),
+                    syn::BinOp::Mul(_) => values[0].checked_mul(values[1]),
+                    _ => None,
+                },
+                Expr::MethodCall(m) if m.method == "checked_add" => {
+                    values[0].checked_add(values[1])
+                }
+                Expr::MethodCall(m) if m.method == "checked_mul" => {
+                    values[0].checked_mul(values[1])
+                }
+                _ => None,
+            };
+            value
+                .filter(|v| *v <= u64::from(u32::MAX))
+                .ok_or_else(|| "FAQ usize work overflow".to_owned())
+        },
+    )
+}
+
 /// The successful `latent=None` schedule is composed only after each existing
 /// importer has checked the source's support, port initialization, tick
 /// factors, marked writes and caller publication. Guard arithmetic is not
 /// modeled here: any of its pure pre-read refusals remains an explicit input.
 pub fn translate(source: &str) -> Result<String, String> {
-    super::faq_cone::import_support(source)?;
-    super::faq_initialization::import_layout(source)?;
+    let support = super::faq_cone::import_support(source)?;
+    let layout = super::faq_initialization::import_layout(source)?;
     super::faq_forward::import_factors(source)?;
     super::faq_observations::import_selections(source)?;
     super::faq_response::translate(source)?;
@@ -247,7 +302,62 @@ pub fn translate(source: &str) -> Result<String, String> {
             return Err("FAQ observation result field".into());
         }
     }
-    Ok(r#"definition rust_faq_guarded_schedule :: "bool \<Rightarrow> bool \<Rightarrow> 'a \<Rightarrow> 'a option" where
-  "rust_faq_guarded_schedule valid completed output = (if valid \<and> completed then Some output else None)"
-"#.into())
+    let constants: Vec<_> = file
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Const(c) if c.ident == "FIXED_SOURCE_READS" => Some(c),
+            _ => None,
+        })
+        .collect();
+    let [constant] = constants.as_slice() else {
+        return Err("FAQ fixed source count".into());
+    };
+    if !constant.attrs.is_empty()
+        || !matches!(constant.ty.as_ref(),syn::Type::Path(p) if p.qself.is_none() && p.path.is_ident("usize"))
+    {
+        return Err("FAQ fixed source count type".into());
+    }
+    let fixed = super::faq_cone::natural(&constant.expr, &BTreeMap::new())?;
+    let source_reads = u64::try_from(support[0].iter().filter(|v| **v).count())
+        .map_err(|_| "FAQ source count overflow")?;
+    let factor_count = u64::try_from(
+        support[1..]
+            .iter()
+            .map(|row| row.iter().filter(|v| **v).count())
+            .sum::<usize>(),
+    )
+    .map_err(|_| "FAQ factor count overflow")?;
+    let actual_reads = u64::try_from(
+        layout
+            .iter()
+            .filter(|(_, _, _, port)| port.is_none())
+            .count(),
+    )
+    .map_err(|_| "FAQ fixed reads overflow")?;
+    let Stmt::Local(work_local) = work else {
+        return Err("FAQ work local".into());
+    };
+    let work_ast = &work_local.init.as_ref().ok_or("FAQ work expression")?.expr;
+    let vars = BTreeMap::from([
+        ("source_reads".to_owned(), source_reads),
+        ("factors".to_owned(), factor_count),
+    ]);
+    let total_work = work_value(work_ast, &vars)?;
+    let count_valid = source_reads.checked_sub(6) == Some(fixed);
+    let guard = if count_valid { "True" } else { "False" };
+    Ok(format!(
+        r#"definition rust_faq_source_reads :: nat where "rust_faq_source_reads = {source_reads}"
+definition rust_faq_factor_count :: nat where "rust_faq_factor_count = {factor_count}"
+definition rust_faq_fixed_reads :: nat where "rust_faq_fixed_reads = {fixed}"
+definition rust_faq_actual_reads :: nat where "rust_faq_actual_reads = {actual_reads}"
+definition rust_faq_required_budget :: nat where "rust_faq_required_budget = {total_work}"
+definition rust_faq_preflight :: "bool \<Rightarrow> nat \<Rightarrow> bool" where
+  "rust_faq_preflight valid budget = (valid \<and> {guard} \<and> rust_faq_required_budget \<le> budget)"
+definition rust_faq_guarded_schedule :: "bool \<Rightarrow> nat \<Rightarrow> 'a \<Rightarrow> 'a option" where
+  "rust_faq_guarded_schedule valid budget output = (if rust_faq_preflight valid budget then Some output else None)"
+definition rust_faq_reader_calls :: "bool \<Rightarrow> nat \<Rightarrow> nat" where
+  "rust_faq_reader_calls valid budget = (if rust_faq_preflight valid budget then rust_faq_actual_reads else 0)"
+"#
+    ))
 }

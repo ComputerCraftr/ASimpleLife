@@ -6,6 +6,18 @@ mod import;
 fn faq_complete_schedule_rejects_hidden_updates_and_impure_guards() -> Result<(), String> {
     let source = include_str!("../src/hashlife/scheduler/packed_parent/faq_four_tick.rs");
     let original = import::faq_schedule::translate(source)?;
+    assert!(original.contains("rust_faq_source_reads = 99"));
+    assert!(original.contains("rust_faq_factor_count = 115"));
+    assert!(original.contains("rust_faq_fixed_reads = 93"));
+    assert!(original.contains("rust_faq_actual_reads = 93"));
+    assert!(original.contains("rust_faq_required_budget = 7161"));
+    let changed_count = source.replacen(
+        "FIXED_SOURCE_READS: usize = 93",
+        "FIXED_SOURCE_READS: usize = 92",
+        1,
+    );
+    assert_ne!(source, changed_count);
+    assert_ne!(original, import::faq_schedule::translate(&changed_count)?);
     let formatted = source.replacen("if work > budget", "if /* budget */ work > budget", 1);
     assert_eq!(original, import::faq_schedule::translate(&formatted)?);
     for (before, after) in [
