@@ -67,6 +67,8 @@ pub use session::{
     HashLifeShapeReclaimPoll, HashLifeShapeReclamation, HashLifeTailPoll, HashLifeTailReclamation,
 };
 pub(crate) use session_types::HashLifeMaterializationError;
+#[cfg(feature = "resumable-gc")]
+pub use session_types::HashLifeReclamationStats;
 pub use session_types::{
     HashLifeAdvanceError, HashLifeConversionError, HashLifeExecutionStats, HashLifeLimits,
     SessionAdvanceStats,
@@ -96,7 +98,7 @@ type CanonicalNodeRef = CanonicalShapeId;
 type ShapeInsertCursor =
     crate::probe_table::ProbeInsertCursor<CanonicalStructKey, CanonicalNodeRef>;
 #[cfg(feature = "compact-shape-index")]
-type ShapeInsertCursor = crate::probe_table::ProbeInsertCursor<(), CanonicalNodeRef>;
+type ShapeInsertCursor = crate::probe_table::ShapeHandleCursor;
 use arena::NodeColumns;
 use memory::{EngineAllocationFailure, EngineIdCapacity};
 use population::PopulationStat;
@@ -651,7 +653,7 @@ struct CanonicalCaches {
     #[cfg(not(feature = "compact-shape-index"))]
     shape_intern: ProbeTable<CanonicalStructKey, CanonicalNodeRef>,
     #[cfg(feature = "compact-shape-index")]
-    shape_intern: ProbeTable<(), CanonicalNodeRef>,
+    shape_intern: crate::probe_table::ShapeHandleTable,
     shapes: Vec<CanonicalShapeMeta>,
     node: ProbeTable<NodeId, CanonicalNodeIdentity>,
     packed: ProbeTable<PackedNodeKey, CanonicalNodeIdentity>,
@@ -741,7 +743,10 @@ impl Default for HashLifeEngine {
                 free_shape_count: 0,
                 #[cfg(feature = "resumable-gc")]
                 shape_reuse_revision: 0,
+                #[cfg(not(feature = "compact-shape-index"))]
                 shape_intern: ProbeTable::new(ProbeMode::AppendOnly),
+                #[cfg(feature = "compact-shape-index")]
+                shape_intern: crate::probe_table::ShapeHandleTable::new(),
                 shapes: Vec::new(),
                 node: ProbeTable::new(ProbeMode::RebuildOnGc),
                 packed: ProbeTable::new(ProbeMode::RebuildOnGc),

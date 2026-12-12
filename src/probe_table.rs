@@ -4,7 +4,9 @@ use crate::RequiredExt;
 
 mod accounting;
 #[cfg(feature = "compact-shape-index")]
-mod indirect;
+mod shape_handle;
+#[cfg(feature = "compact-shape-index")]
+pub(crate) use shape_handle::{ShapeHandleCursor, ShapeHandleTable};
 mod reclamation;
 #[cfg(feature = "resumable-gc")]
 pub(crate) use accounting::ProbeRetainCursor;

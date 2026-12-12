@@ -102,6 +102,7 @@ impl ShapeReclaimCursor {
                 };
                 let shapes = &engine.canonical_caches.shapes;
                 let mut receipt = ProbeWorkReceipt::default();
+                #[cfg(not(feature = "compact-shape-index"))]
                 let done = engine.canonical_caches.shape_intern.retain_for_gc_bounded(
                     &mut self.cursor,
                     &mut budget,
@@ -112,15 +113,27 @@ impl ShapeReclaimCursor {
                             return true;
                         };
                         if mark.contains(value.index()) {
-                            #[cfg(not(feature = "compact-shape-index"))]
                             if key != meta.key {
                                 self.invalid = true;
                             }
-                            #[cfg(feature = "compact-shape-index")]
-                            let _ = (key, meta);
                             true
                         } else {
                             false
+                        }
+                    },
+                );
+                #[cfg(feature = "compact-shape-index")]
+                let done = engine.canonical_caches.shape_intern.retain_for_gc_bounded(
+                    &mut self.cursor,
+                    &mut budget,
+                    &mut receipt,
+                    |raw| {
+                        let id = super::super::super::CanonicalNodeRef::from_raw(raw);
+                        if shapes.get(id.index()).is_none() {
+                            self.invalid = true;
+                            true
+                        } else {
+                            mark.contains(id.index())
                         }
                     },
                 );

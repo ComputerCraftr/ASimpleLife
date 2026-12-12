@@ -625,7 +625,12 @@ fn repack_does_not_start_without_mandatory_index_capacity() {
         );
     }
     engine.record_retained_root(engine.dead_leaf);
+    #[cfg(not(feature = "compact-shape-index"))]
     engine.canonical_caches.shape_intern.release_storage();
+    #[cfg(feature = "compact-shape-index")]
+    {
+        engine.canonical_caches.shape_intern = Default::default();
+    }
     let nodes_before = engine.node_count();
     let epoch_before = engine.arena_epoch;
 

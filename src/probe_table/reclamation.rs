@@ -32,23 +32,11 @@ pub(crate) struct ProbeInsertCursor<K, V> {
     groups_remaining: usize,
     first_deleted: Option<usize>,
     receipt: ProbeWorkReceipt,
-    #[cfg(feature = "compact-shape-index")]
-    read_only: bool,
 }
 
 impl<K, V> ProbeInsertCursor<K, V> {
     pub(crate) fn take_receipt(&mut self) -> ProbeWorkReceipt {
         std::mem::take(&mut self.receipt)
-    }
-
-    #[cfg(feature = "compact-shape-index")]
-    pub(crate) fn set_read_only(&mut self) {
-        self.read_only = true;
-    }
-
-    #[cfg(feature = "compact-shape-index")]
-    pub(crate) fn is_read_only(&self) -> bool {
-        self.read_only
     }
 }
 
@@ -99,8 +87,6 @@ impl<K: Copy + Eq, V: Copy> ProbeTable<K, V> {
             groups_remaining: self.controls.len(),
             first_deleted: None,
             receipt,
-            #[cfg(feature = "compact-shape-index")]
-            read_only: false,
         })
     }
 
@@ -113,31 +99,8 @@ impl<K: Copy + Eq, V: Copy> ProbeTable<K, V> {
     where
         K: ProbeKey,
     {
-        let key = cursor.key;
-        self.insert_slice_using(cursor, budget, GROUP_WIDTH, |stored, _| {
-            stored.equality_receipt(&key)
-        })
-    }
-
-    #[cfg(feature = "compact-shape-index")]
-    pub(crate) fn insert_slice_matching(
-        &mut self,
-        cursor: &mut ProbeInsertCursor<K, V>,
-        budget: &mut usize,
-        equal: impl FnMut(K, V) -> ProbeKeyEqualityReceipt,
-    ) -> Result<Option<Option<V>>, ProbeReserveError> {
-        self.insert_slice_using(cursor, budget, INDIRECT_GROUP_UNITS, equal)
-    }
-
-    fn insert_slice_using(
-        &mut self,
-        cursor: &mut ProbeInsertCursor<K, V>,
-        budget: &mut usize,
-        group_cost: usize,
-        mut equal: impl FnMut(K, V) -> ProbeKeyEqualityReceipt,
-    ) -> Result<Option<Option<V>>, ProbeReserveError> {
-        while *budget >= group_cost && cursor.groups_remaining != 0 {
-            *budget -= group_cost;
+        while *budget >= GROUP_WIDTH && cursor.groups_remaining != 0 {
+            *budget -= GROUP_WIDTH;
             let controls = self.controls[cursor.group];
             cursor.receipt.add(control_compare, GROUP_WIDTH as u128);
             let mut candidates = controls.matching(tag(cursor.fingerprint));
@@ -153,7 +116,7 @@ impl<K: Copy + Eq, V: Copy> ProbeTable<K, V> {
                 if entry.fingerprint == cursor.fingerprint
                     && cursor
                         .receipt
-                        .record_key_equality(equal(entry.key, entry.value))
+                        .record_key_equality(entry.key.equality_receipt(&cursor.key))
                 {
                     let previous = entry.value;
                     cursor
@@ -195,10 +158,6 @@ impl<K: Copy + Eq, V: Copy> ProbeTable<K, V> {
                 };
                 if empty != 0 {
                     cursor.receipt.add(arithmetic, 3);
-                }
-                #[cfg(feature = "compact-shape-index")]
-                if cursor.read_only {
-                    return Ok(Some(None));
                 }
                 self.write_entry(
                     index,

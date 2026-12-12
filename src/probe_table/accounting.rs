@@ -6,9 +6,9 @@ use super::*;
 #[cfg(feature = "resumable-gc")]
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct ProbeRetainCursor {
-    next_group: usize,
-    active_group: usize,
-    remaining: u16,
+    pub(super) next_group: usize,
+    pub(super) active_group: usize,
+    pub(super) remaining: u16,
 }
 
 #[cfg(all(test, feature = "resumable-gc"))]

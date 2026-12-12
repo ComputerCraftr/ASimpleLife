@@ -280,7 +280,9 @@ impl HashLifeEngine {
                 })
                 .is_err()
             {
-                self.reject_allocation(u128::MAX);
+                if !self.poll_advance_cancellation() {
+                    self.reject_allocation(u128::MAX);
+                }
                 return None;
             }
             return Some(id);
@@ -292,7 +294,9 @@ impl HashLifeEngine {
         self.canonical_caches.shapes.push(meta);
         if self.insert_shape_index(meta.key, id).is_err() {
             self.canonical_caches.shapes.pop();
-            self.reject_allocation(u128::MAX);
+            if !self.poll_advance_cancellation() {
+                self.reject_allocation(u128::MAX);
+            }
             return None;
         }
         Some(id)
@@ -305,7 +309,7 @@ impl HashLifeEngine {
             .shape_epoch
             .checked_add(1)
             .or_invariant("canonical shape registry epoch overflow");
-        let slices = clear_reclamation_table(&mut self.canonical_caches.shape_intern);
+        let slices = self.clear_shape_index();
         self.stats.gc.record_cache_slices(slices);
         self.canonical_caches.shapes.clear();
         #[cfg(feature = "resumable-gc")]
@@ -768,7 +772,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(not(feature = "authoritative-d4"))]
+    #[cfg(not(any(feature = "authoritative-d4", feature = "compact-shape-index")))]
     fn canonical_shape_ids_follow_metadata_length_after_intern_tombstones() {
         let mut engine = HashLifeEngine::default();
         let dead = CanonicalShapeId::DEAD;

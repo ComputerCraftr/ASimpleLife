@@ -478,10 +478,13 @@ impl HashLifeEngine {
         self.record_reservation_bound(candidate);
         let before = wide_allocated_bytes(self.allocated_bytes());
         let old = wide_allocated_bytes(self.canonical_caches.shape_intern.allocated_bytes());
-        let shape_intern_result = self.canonical_caches.shape_intern.try_reserve(additional);
+        let shape_intern_result = self.reserve_shape_index(additional);
         let new = wide_allocated_bytes(self.canonical_caches.shape_intern.allocated_bytes());
         self.record_retained_replacement(before, old, new);
         if shape_intern_result.is_err() {
+            if self.poll_advance_cancellation() {
+                return false;
+            }
             return self.reject_allocation(candidate);
         }
 
@@ -548,10 +551,13 @@ impl HashLifeEngine {
         self.record_reservation_bound(reservation.bytes);
         let before = wide_allocated_bytes(self.allocated_bytes());
         let old = wide_allocated_bytes(self.canonical_caches.shape_intern.allocated_bytes());
-        let table_result = self.canonical_caches.shape_intern.try_reserve(additional);
+        let table_result = self.reserve_shape_index(additional);
         let new = wide_allocated_bytes(self.canonical_caches.shape_intern.allocated_bytes());
         self.record_retained_replacement(before, old, new);
         if table_result.is_err() {
+            if self.poll_advance_cancellation() {
+                return false;
+            }
             return self.reject_allocation(reservation.bytes);
         }
         let before = wide_allocated_bytes(self.allocated_bytes());
