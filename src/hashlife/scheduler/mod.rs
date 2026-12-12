@@ -82,7 +82,11 @@ mod tests {
             key,
             1
         ));
-        assert_eq!(edges[1].next, 0);
+        let head = table.get(&key).or_invariant("registered dependency chain");
+        assert_eq!(edges[head].task_id, 1);
+        let first = edges[head].next;
+        assert_eq!(edges[first].task_id, 0);
+        assert_eq!(edges[first].next, NO_DEPENDENT);
         let after = engine.future_state.admission.work_snapshot();
         let phase = crate::hashlife::future::promotion::WorkPhaseV1::OrdinaryExecution;
         assert!(
