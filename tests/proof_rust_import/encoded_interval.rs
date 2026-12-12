@@ -896,7 +896,8 @@ pub fn translate_first_hit(source: &str) -> Result<String, String> {
     if !predicate.attrs.is_empty()
         || predicate.inputs.len() != 1
         || predicate.asyncness.is_some()
-        || predicate.movability.is_some()
+        || predicate.constness.is_some()
+        || !matches!(predicate.output, syn::ReturnType::Default)
         || predicate.capture.is_some()
         || predicate.lifetimes.is_some()
     {
@@ -922,7 +923,8 @@ pub fn translate_first_hit(source: &str) -> Result<String, String> {
     if !convert.attrs.is_empty()
         || convert.inputs.len() != 1
         || convert.asyncness.is_some()
-        || convert.movability.is_some()
+        || convert.constness.is_some()
+        || !matches!(convert.output, syn::ReturnType::Default)
         || convert.capture.is_some()
         || convert.lifetimes.is_some()
     {
