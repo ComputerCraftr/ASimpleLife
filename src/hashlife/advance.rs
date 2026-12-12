@@ -101,6 +101,14 @@ impl HashLifeEngine {
             return self.empty(self.node_columns.level(node) - 1);
         }
         self.clear_active_jump_workspace();
+        #[cfg(feature = "pressure-root-resident")]
+        if step_exp >= 3 {
+            let root = self.canonical_jump_probe((node, step_exp));
+            if self.allocation_failed() {
+                return self.dead_leaf;
+            }
+            self.scheduler_resident_root = Some(root.key);
+        }
         self.scheduler_active = true;
         let result = if step_exp == 0 {
             self.advance_one_generation_centered(node)
@@ -108,6 +116,10 @@ impl HashLifeEngine {
             self.advance_power_of_two_recursive(node, step_exp)
         };
         self.scheduler_active = false;
+        #[cfg(feature = "pressure-root-resident")]
+        {
+            self.scheduler_resident_root = None;
+        }
         self.clear_active_jump_workspace();
         result
     }
@@ -284,6 +296,27 @@ mod mandatory_failure_tests {
             node_from_4x4_bits(engine, quadrant_bits)
         });
         engine.join(quadrants[0], quadrants[1], quadrants[2], quadrants[3])
+    }
+
+    #[cfg(feature = "pressure-root-resident")]
+    #[test]
+    fn long_jump_keeps_root_resident_for_repeat() {
+        let mut engine = HashLifeEngine::default();
+        engine.begin_allocation_transaction(u128::MAX);
+        let mut root = node_from_8x8_bits(&mut engine, 0x1c42_0108_5012_0204);
+        for _ in 0..3 {
+            root = engine.join(root, root, root, root);
+        }
+        let probe = engine.canonical_jump_probe((root, 3));
+        let first = engine.advance_pow2(root, 3);
+        assert_eq!(engine.take_allocation_failure(), None);
+        assert!(engine.result_caches.jump.get(&probe.key).is_some());
+        assert!(engine.scheduler_resident_root.is_none());
+        let hits = engine.stats.result_cache.jump_result_cache_hits;
+        let second = engine.advance_pow2(root, 3);
+        assert_eq!(engine.take_allocation_failure(), None);
+        assert_eq!(first, second);
+        assert!(engine.stats.result_cache.jump_result_cache_hits > hits);
     }
 
     #[test]

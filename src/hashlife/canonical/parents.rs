@@ -41,20 +41,22 @@ impl HashLifeEngine {
             fingerprint,
             used_cached_fingerprint: true,
         };
-        self.publish_optional_cache(
+        let primary_stored = self.publish_optional_cache(
             |engine| &engine.result_caches.structural_fast_path,
             |engine| &mut engine.result_caches.structural_fast_path,
             node,
             ProbeKey::fingerprint(&node),
             canonical.node,
         );
-        self.publish_optional_cache(
-            |engine| &engine.result_caches.packed_structural_fast_path,
-            |engine| &mut engine.result_caches.packed_structural_fast_path,
-            packed,
-            packed.fingerprint(),
-            canonical.node,
-        );
+        if self.should_publish_secondary_node_cache(primary_stored) {
+            self.publish_optional_cache(
+                |engine| &engine.result_caches.packed_structural_fast_path,
+                |engine| &mut engine.result_caches.packed_structural_fast_path,
+                packed,
+                packed.fingerprint(),
+                canonical.node,
+            );
+        }
         canonical
     }
 

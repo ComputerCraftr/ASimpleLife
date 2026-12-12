@@ -17,6 +17,7 @@ mod h2_guard;
 mod identity;
 pub(super) mod orientations;
 mod parents;
+mod resident_policy;
 pub(super) mod results;
 mod shape_index;
 #[cfg(all(feature = "reserved-gc-step", not(feature = "authoritative-d4")))]
