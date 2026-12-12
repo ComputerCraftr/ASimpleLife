@@ -42,7 +42,7 @@ impl HashLifeEngine {
 
     pub(super) fn step0_physical_to_owner(&self, task: DiscoveredJumpTask) -> Symmetry {
         #[cfg(feature = "authoritative-d4")]
-        if task.canonical_packed.is_none() {
+        if task.key.symmetry_admitted {
             return self
                 .node_columns
                 .identity_ref(task.source_node)

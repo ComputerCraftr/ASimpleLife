@@ -19,13 +19,13 @@ impl HashLifeEngine {
         for (mut record, task) in records.into_iter().zip(projected.iter()) {
             record.physical_to_owner = self.step0_physical_to_owner(*task);
             #[cfg(feature = "future-memory-audit")]
-            if task.canonical_packed.is_none() {
+            if task.key.symmetry_admitted {
                 self.stats.scheduler.projected_physical_lanes += 1;
                 self.stats.scheduler.projected_nonidentity_lanes +=
                     usize::from(record.physical_to_owner != Symmetry::Identity);
             }
             #[cfg(all(test, feature = "spatial-jump"))]
-            if task.canonical_packed.is_none() && record.physical_to_owner != Symmetry::Identity {
+            if task.key.symmetry_admitted && record.physical_to_owner != Symmetry::Identity {
                 PROJECTED_PHYSICAL.set(PROJECTED_PHYSICAL.get() + 1);
             }
             let task_id = state.tasks.len();
