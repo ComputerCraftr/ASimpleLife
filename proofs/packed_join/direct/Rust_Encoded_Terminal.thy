@@ -56,7 +56,8 @@ proof -
       inlet left_length right_length left_shifts right_shifts by auto
   have member: "(of_nat inlet :: 8 word) \<in> set (map (of_nat :: nat \<Rightarrow> 8 word) [0..<16])"
     using inlet by auto
-  have unsigned: "unat (of_nat inlet :: 8 word) = inlet" using inlet by (simp add: unat_of_nat)
+  have byte_bound: "inlet < 256" using inlet by arith
+  have unsigned: "unat (of_nat inlet :: 8 word) = inlet" using byte_bound by (simp add: unat_of_nat)
   have unique: "\<And>v :: 8 word. inlet = unat v \<Longrightarrow> v = of_nat inlet"
     using unsigned by (metis word_unat_eq_iff)
   have first_flag: "rust_first_nohit_flag prior f [1,-1,0,0] 8 (of_nat inlet) \<longleftrightarrow> a = 0"
