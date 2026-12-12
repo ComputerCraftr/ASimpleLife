@@ -73,8 +73,7 @@ impl HashLifeEngine {
         let input_key = self.canonical_parent_key(packed.level, shapes);
         #[cfg(feature = "authoritative-d4")]
         let occurrence = self
-            .intern
-            .get(&packed)
+            .find_node(&packed)
             .map(|node| self.node_columns.identity_ref(node));
         #[cfg(not(feature = "authoritative-d4"))]
         let occurrence = None;

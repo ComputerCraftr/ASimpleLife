@@ -12,7 +12,12 @@ mod reclamation;
 pub(crate) use accounting::ProbeRetainCursor;
 pub(crate) use accounting::{ProbeKeyEqualityReceipt, ProbePrimitiveReceipt, ProbeWorkReceipt};
 use accounting::{arithmetic, boolean, compare, control_compare, init_word, load64};
-pub(crate) use reclamation::{ProbeInsertCursor, SliceReport};
+#[cfg(any(
+    not(feature = "compact-shape-index"),
+    not(feature = "compact-node-index")
+))]
+pub(crate) use reclamation::ProbeInsertCursor;
+pub(crate) use reclamation::SliceReport;
 
 const GROUP_WIDTH: usize = 16;
 #[cfg(feature = "compact-shape-index")]
@@ -257,6 +262,7 @@ impl<K: Copy + Eq, V: Copy> ProbeTable<K, V> {
     /// Returns whether a cleared table can accept `entries` without allocating.
     /// GC uses this before destructive arena repacking so mandatory indexes can
     /// be rebuilt entirely inside their existing storage.
+    #[cfg(any(test, not(feature = "compact-node-index")))]
     pub(crate) fn can_rebuild_without_allocation(&self, entries: usize) -> bool {
         entries <= self.capacity()
     }

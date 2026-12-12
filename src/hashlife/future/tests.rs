@@ -243,7 +243,7 @@ fn future_hit_materialization_failure_is_flagged_without_a_second_probe() {
     let dead = engine.empty(1);
     let packed = PackedNodeKey::new(2, [live, dead, dead, live]);
     assert!(
-        engine.intern.get(&packed).is_none(),
+        engine.find_node(&packed).is_none(),
         "failure fixture must require a new result parent"
     );
     let result_key = FutureResultKey {
@@ -552,7 +552,7 @@ fn failed_future_materialization_never_returns_a_sentinel_as_some() {
     ];
     let packed = PackedNodeKey::new(2, children);
     assert_eq!(
-        engine.intern.get(&packed),
+        engine.find_node(&packed),
         None,
         "fixture result already materialized"
     );
@@ -583,7 +583,7 @@ fn failed_future_materialization_never_returns_a_sentinel_as_some() {
 
     assert_eq!(engine.cached_jump_result((source, 0)), None);
     assert!(engine.take_allocation_failure().is_some());
-    assert_eq!(engine.intern.get(&packed), None);
+    assert_eq!(engine.find_node(&packed), None);
 }
 
 #[test]

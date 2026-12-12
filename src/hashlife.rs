@@ -33,6 +33,7 @@ mod handles;
 mod kernels;
 mod memory;
 mod node;
+mod node_index;
 mod population;
 mod scheduler;
 pub(crate) mod session;
@@ -681,7 +682,7 @@ struct CanonicalCaches {
 #[derive(Debug)]
 pub struct HashLifeEngine {
     node_columns: NodeColumns,
-    intern: ProbeTable<PackedNodeKey, NodeId>,
+    intern: node_index::PhysicalIndex,
     empty_by_level: Vec<NodeId>,
     result_caches: ResultCaches,
     active_jump_results: ProbeTable<CanonicalJumpKey, PackedSymmetryKey>,
@@ -723,7 +724,10 @@ impl Default for HashLifeEngine {
     fn default() -> Self {
         let mut oracle = Self {
             node_columns: NodeColumns::default(),
+            #[cfg(not(feature = "compact-node-index"))]
             intern: ProbeTable::new(ProbeMode::AppendOnly),
+            #[cfg(feature = "compact-node-index")]
+            intern: crate::probe_table::ShapeHandleTable::new(),
             empty_by_level: Vec::new(),
             result_caches: ResultCaches {
                 jump: ProbeTable::new(ProbeMode::RebuildOnGc),

@@ -6,8 +6,11 @@ use crate::cache_policy::{
     HASHLIFE_GC_MIN_NODES, HASHLIFE_GC_MIN_RECLAIM, HASHLIFE_TRANSIENT_CACHE_GROWTH_TRIGGER,
 };
 use crate::hashlife::work::{PrimitiveWorkV1, WorkPhase};
-use crate::probe_table::{ProbeInsertCursor, SliceReport};
+#[cfg(not(feature = "compact-node-index"))]
+use crate::probe_table::ProbeInsertCursor;
+use crate::probe_table::SliceReport;
 
+mod node_index;
 #[cfg(feature = "resumable-gc")]
 pub(super) mod quiescent;
 #[cfg(feature = "resumable-gc")]
@@ -116,7 +119,12 @@ struct RepackCursor {
 
 struct InternCursor {
     next_node: usize,
+    #[cfg(not(feature = "compact-node-index"))]
     pending: Option<ProbeInsertCursor<PackedNodeKey, NodeId>>,
+    #[cfg(feature = "compact-node-index")]
+    pending: Option<crate::probe_table::ShapeHandleCursor>,
+    #[cfg(feature = "compact-node-index")]
+    pending_key: Option<PackedNodeKey>,
     work: PrimitiveWorkV1,
 }
 
@@ -416,9 +424,43 @@ impl HashLifeEngine {
                     .all(|child| node_is_live(child, columns))
         };
         let columns = &self.node_columns;
+        #[cfg(not(feature = "compact-node-index"))]
         let (receipt, slices) = self.intern.retain_for_gc_observed(|key, node| {
             node_is_live(node, columns) && packed_node_is_live(key, columns)
         });
+        #[cfg(feature = "compact-node-index")]
+        let (receipt, slices) = {
+            let mut receipt = crate::probe_table::ProbeWorkReceipt::default();
+            let mut slices = SliceReport::default();
+            let mut cursor = crate::probe_table::ProbeRetainCursor::default();
+            loop {
+                let started = std::time::Instant::now();
+                let mut budget = GC_SLICE_UNITS;
+                let done = self.intern.retain_for_gc_bounded(
+                    &mut cursor,
+                    &mut budget,
+                    &mut receipt,
+                    |raw| {
+                        let node = NodeId::try_from(raw as usize).or_invariant("node handle");
+                        if node.index() >= columns.len() || !node_is_live(node, columns) {
+                            return false;
+                        }
+                        let key = if columns.level(node) == 0 {
+                            HashLifeEngine::packed_leaf_key(columns.population(node) == 1)
+                        } else {
+                            columns.packed_key(node)
+                        };
+                        packed_node_is_live(key, columns)
+                    },
+                );
+                slices.observe(GC_SLICE_UNITS - budget, started.elapsed().as_nanos());
+                if done {
+                    break;
+                }
+                std::thread::yield_now();
+            }
+            (receipt, slices)
+        };
         self.future_state
             .admission
             .record_probe_receipt(WorkPhase::Reclamation, receipt);
@@ -738,6 +780,8 @@ impl HashLifeEngine {
         let mut intern_cursor = InternCursor {
             next_node: 0,
             pending: None,
+            #[cfg(feature = "compact-node-index")]
+            pending_key: None,
             work: PrimitiveWorkV1::default(),
         };
         loop {
@@ -873,49 +917,6 @@ impl HashLifeEngine {
         }
         self.record_gc_engine_slice(limit, budget);
         cursor.next_node == cursor.old_len
-    }
-
-    fn rebuild_intern_slice(&mut self, cursor: &mut InternCursor, mut budget: usize) -> bool {
-        let limit = budget;
-        while budget >= 16 && cursor.next_node < self.node_count() {
-            if cursor.pending.is_none() {
-                if budget < 17 {
-                    break;
-                }
-                budget -= 1;
-                cursor.work.logical_compare += 1;
-                cursor.work.word_load_64 += 5;
-                let node_id = NodeId::try_from(cursor.next_node)
-                    .or_invariant("HashLife rebuilt arena exceeded u32 capacity");
-                let key = if self.node_columns.level(node_id) == 0 {
-                    HashLifeEngine::packed_leaf_key(self.node_columns.population(node_id) == 1)
-                } else {
-                    self.node_columns.packed_key(node_id)
-                };
-                cursor.pending = Some(
-                    self.intern
-                        .begin_insert_slice(key, self.node_columns.fingerprint(node_id), node_id)
-                        .or_invariant("prevalidated intern table has storage"),
-                );
-            }
-            let pending = cursor
-                .pending
-                .as_mut()
-                .or_invariant("intern insertion cursor");
-            let result = self
-                .intern
-                .insert_slice(pending, &mut budget)
-                .or_invariant("prevalidated intern table has capacity");
-            if result.is_some() {
-                self.future_state
-                    .admission
-                    .record_probe_receipt(WorkPhase::Reclamation, pending.take_receipt());
-                cursor.pending = None;
-                cursor.next_node += 1;
-            }
-        }
-        self.record_gc_engine_slice(limit, budget);
-        cursor.next_node == self.node_count()
     }
 
     /// No cache containing an arena-local node reference may survive an epoch change.

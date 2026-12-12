@@ -566,8 +566,20 @@ impl HashLifeEngine {
         packed_fingerprints[..active].copy_from_slice(&active_fingerprints[..active]);
 
         self.stats.scheduler.cache_probe_batches += 1;
+        #[cfg(not(feature = "compact-node-index"))]
         let (cached, probe_accounting) =
             Self::probe_table_many(&self.intern, &packed_keys, &packed_fingerprints, active);
+        #[cfg(feature = "compact-node-index")]
+        let (cached, probe_accounting) = {
+            let mut cached = [None; N];
+            for slot in 0..active {
+                cached[slot] = self.find_node(&packed_keys[slot]);
+            }
+            (
+                cached,
+                crate::hashlife::kernels::KernelAccounting::default(),
+            )
+        };
         self.record_kernel_accounting(probe_accounting);
         let mut unresolved_slots = [usize::MAX; N];
         let mut unresolved_count = 0;
@@ -664,7 +676,7 @@ impl HashLifeEngine {
             if self.allocation_failed() {
                 return resolved;
             }
-            if self.intern.try_insert(key, node_id).is_err() {
+            if self.insert_node_index(key, node_id).is_err() {
                 self.reject_allocation(u128::MAX);
                 return resolved;
             }

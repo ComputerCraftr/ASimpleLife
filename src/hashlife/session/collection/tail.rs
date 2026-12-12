@@ -132,6 +132,7 @@ impl TailCursor {
                 let columns = &engine.node_columns;
                 let mut budget = GC_SLICE_UNITS;
                 let mut receipt = ProbeWorkReceipt::default();
+                #[cfg(not(feature = "compact-node-index"))]
                 let done = engine.intern.retain_for_gc_bounded(
                     &mut self.cursor,
                     &mut budget,
@@ -139,6 +140,24 @@ impl TailCursor {
                     |key, node| {
                         columns.is_marked(node.index())
                             && packed_node_is_live_for_cache(key, columns)
+                    },
+                );
+                #[cfg(feature = "compact-node-index")]
+                let done = engine.intern.retain_for_gc_bounded(
+                    &mut self.cursor,
+                    &mut budget,
+                    &mut receipt,
+                    |raw| {
+                        let node = NodeId::try_from(raw as usize).or_invariant("node handle");
+                        if node.index() >= columns.len() || !columns.is_marked(node.index()) {
+                            return false;
+                        }
+                        let key = if columns.level(node) == 0 {
+                            HashLifeEngine::packed_leaf_key(columns.population(node) == 1)
+                        } else {
+                            columns.packed_key(node)
+                        };
+                        packed_node_is_live_for_cache(key, columns)
                     },
                 );
                 engine
@@ -329,7 +348,7 @@ mod tests {
         assert!(session.allocated_bytes() < before);
         assert_eq!(session.execution_stats().arena_epoch, epoch + 1);
         assert_eq!(session.current_root, Some(root));
-        assert_eq!(session.engine.intern.get(&key), Some(root));
+        assert_eq!(session.engine.find_node(&key), Some(root));
         assert_eq!(
             session.engine.node_columns.quadrant_column_address(root),
             address

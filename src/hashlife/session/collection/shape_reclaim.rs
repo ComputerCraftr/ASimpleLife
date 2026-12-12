@@ -78,6 +78,7 @@ impl ShapeReclaimCursor {
                 // the mandatory node index after its shape row is reclaimed.
                 let columns = &engine.node_columns;
                 let mut receipt = ProbeWorkReceipt::default();
+                #[cfg(not(feature = "compact-node-index"))]
                 let done = engine.intern.retain_for_gc_bounded(
                     &mut self.cursor,
                     &mut budget,
@@ -85,6 +86,24 @@ impl ShapeReclaimCursor {
                     |key, node| {
                         columns.is_marked(node.index())
                             && packed_node_is_live_for_cache(key, columns)
+                    },
+                );
+                #[cfg(feature = "compact-node-index")]
+                let done = engine.intern.retain_for_gc_bounded(
+                    &mut self.cursor,
+                    &mut budget,
+                    &mut receipt,
+                    |raw| {
+                        let node = NodeId::try_from(raw as usize).or_invariant("node handle");
+                        if node.index() >= columns.len() || !columns.is_marked(node.index()) {
+                            return false;
+                        }
+                        let key = if columns.level(node) == 0 {
+                            HashLifeEngine::packed_leaf_key(columns.population(node) == 1)
+                        } else {
+                            columns.packed_key(node)
+                        };
+                        packed_node_is_live_for_cache(key, columns)
                     },
                 );
                 engine
@@ -364,7 +383,7 @@ mod tests {
                 (key.children
                     .iter()
                     .all(|child| engine.node_columns.is_marked(child.index()))
-                    && engine.intern.get(&key) == Some(node))
+                    && engine.find_node(&key) == Some(node))
                 .then_some(key)
             })
             .or_invariant("orphan with live children");
@@ -380,7 +399,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(session.engine.intern.get(&key), None);
+        assert_eq!(session.engine.find_node(&key), None);
         let [nw, ne, sw, se] = key.children;
         let node = session.engine.join(nw, ne, sw, se);
         assert!(!session.engine.allocation_failed());

@@ -85,7 +85,7 @@ impl HashLifeEngine {
         if packed.level == 0 || self.allocation_failed() {
             return None;
         }
-        let occurrence = self.node_columns.identity_ref(self.intern.get(&packed)?);
+        let occurrence = self.node_columns.identity_ref(self.find_node(&packed)?);
         let owner = self.canonical_caches.shapes[occurrence.index()];
         let physical_to_owner = occurrence.frame().inverse();
         let base_to_owner = base_symmetry.inverse().then(physical_to_owner);
