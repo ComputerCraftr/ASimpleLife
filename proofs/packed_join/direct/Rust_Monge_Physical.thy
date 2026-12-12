@@ -24,7 +24,7 @@ proof -
     and subset: "set order \<subseteq> {0..<4}"
     using assms by (auto simp: rust_monge_valid_order_invariant)
   have set: "set order = {0..<4}"
-    by (rule card_subset_eq) (use subset length distinct in auto)
+    by (rule card_subset_eq) (use subset length distinct in \<open>auto simp: distinct_card\<close>)
   show "set order = {0..<4}" by (rule set)
   show "order ! i < 4" if "i < 4" for i
     using nth_mem[of i order] that length set by auto
@@ -161,6 +161,8 @@ lemma rust_monge_all_lane_coordinates:
 
 theorem rust_monge_selected_rows_global:
   fixes cost :: "nat \<Rightarrow> nat"
+    and cell :: "nat \<Rightarrow> nat \<Rightarrow> nat"
+    and w :: "nat \<Rightarrow> nat" and selected :: "nat list" and m :: nat
   assumes rows: "rust_monge_valid_order rows" and cols: "rust_monge_valid_order cols"
   defines "cell \<equiv> rust_monge_cell cost ((!) rows) ((!) cols)"
     and "w \<equiv> \<lambda>r. fst (rust_monge_scan cell r 0 3)"
@@ -211,6 +213,9 @@ qed
 
 theorem rust_monge_guarded_global_cost:
   fixes cost :: "nat \<Rightarrow> nat"
+    and cell :: "nat \<Rightarrow> nat \<Rightarrow> nat"
+    and scan :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat"
+    and w :: "nat \<Rightarrow> nat" and selected :: "nat list"
   assumes rows: "rust_monge_valid_order rows" and cols: "rust_monge_valid_order cols"
   defines "cell \<equiv> rust_monge_cell cost ((!) rows) ((!) cols)"
     and "scan \<equiv> \<lambda>r lo hi. fst (rust_monge_scan cell r lo hi)"
@@ -256,6 +261,7 @@ qed
 
 theorem rust_monge_physical_global_witness:
   fixes reader :: "nat \<times> nat \<Rightarrow> bool" and u v :: "8 word"
+    and src :: "nat \<Rightarrow> 64 word" and cost :: "nat \<Rightarrow> nat" and m :: nat
   assumes valid: "rust_valid_chart frame seam marks"
     and r: "r < 4" and c: "c < 4" and z: "z < 2"
     and world: "\<And>j. j \<in> set (rust_faq_required ! 0) \<Longrightarrow>
