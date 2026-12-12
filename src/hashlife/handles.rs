@@ -44,7 +44,10 @@ impl From<bool> for NodeId {
 }
 
 #[cfg(feature = "authoritative-d4")]
-type CanonicalShapeWord = u64;
+// A shape uses the full u32 orbit namespace. Keep the relative frame
+// in its own byte so four labelled children require 20 bytes, with no
+// alignment padding between references. Only the hash adapter widens it.
+type CanonicalShapeWord = [u8; 5];
 #[cfg(not(feature = "authoritative-d4"))]
 type CanonicalShapeWord = u32;
 
@@ -53,13 +56,16 @@ type CanonicalShapeWord = u32;
 pub(super) struct CanonicalShapeId(CanonicalShapeWord);
 
 impl CanonicalShapeId {
-    pub(super) const DEAD: Self = Self(0);
-    pub(super) const LIVE: Self = Self(1);
+    pub(super) const DEAD: Self = Self::from_raw(0);
+    pub(super) const LIVE: Self = Self::from_raw(1);
     pub(super) const MAX_COUNT: usize = u32::MAX as usize;
 
-    pub(super) fn from_raw(value: u32) -> Self {
+    pub(super) const fn from_raw(value: u32) -> Self {
         #[cfg(feature = "authoritative-d4")]
-        let value = u64::from(value);
+        let value = {
+            let [a, b, c, d] = value.to_le_bytes();
+            [a, b, c, d, 0]
+        };
         Self(value)
     }
 
@@ -70,7 +76,7 @@ impl CanonicalShapeId {
     pub(super) const fn raw(self) -> u32 {
         #[cfg(feature = "authoritative-d4")]
         {
-            let [a, b, c, d, ..] = self.0.to_le_bytes();
+            let [a, b, c, d, _] = self.0;
             u32::from_le_bytes([a, b, c, d])
         }
         #[cfg(not(feature = "authoritative-d4"))]
@@ -81,12 +87,13 @@ impl CanonicalShapeId {
 
     #[cfg(feature = "authoritative-d4")]
     pub(super) fn frame(self) -> super::Symmetry {
-        super::Symmetry::ALL[usize::from(self.0.to_le_bytes()[4])]
+        super::Symmetry::ALL[usize::from(self.0[4])]
     }
 
     #[cfg(feature = "authoritative-d4")]
-    pub(super) fn with_frame(self, frame: super::Symmetry) -> Self {
-        Self(u64::from(self.raw()) | (u64::from(frame as u8) << 32))
+    pub(super) fn with_frame(mut self, frame: super::Symmetry) -> Self {
+        self.0[4] = frame as u8;
+        self
     }
 }
 
@@ -102,7 +109,8 @@ impl From<CanonicalShapeId> for u64 {
     fn from(value: CanonicalShapeId) -> Self {
         #[cfg(feature = "authoritative-d4")]
         {
-            value.0
+            let [a, b, c, d, frame] = value.0;
+            u64::from_le_bytes([a, b, c, d, frame, 0, 0, 0])
         }
         #[cfg(not(feature = "authoritative-d4"))]
         {
@@ -116,17 +124,21 @@ impl From<CanonicalShapeId> for u64 {
 fn canonical_occurrences_keep_the_full_orbit_and_frame() {
     use super::Symmetry;
 
-    let orbit = CanonicalShapeId::from_raw(u32::MAX - 1);
-    for frame in Symmetry::ALL {
-        let occurrence = orbit.with_frame(frame);
-        assert_eq!(occurrence.raw(), u32::MAX - 1);
-        assert_eq!(occurrence.frame(), frame);
-        assert_eq!(occurrence.with_frame(Symmetry::Identity), orbit);
-        assert_eq!(occurrence == orbit, frame == Symmetry::Identity);
-        assert_eq!(
-            u64::from(occurrence),
-            u64::from(u32::MAX - 1) | (u64::from(frame as u8) << 32)
-        );
+    assert_eq!(size_of::<[CanonicalShapeId; 4]>(), 20);
+    assert!(size_of::<super::CanonicalShapeMeta>() <= 72);
+    for raw in [0, 1, 0x0123_4567, 1 << 31, u32::MAX - 1, u32::MAX] {
+        let orbit = CanonicalShapeId::from_raw(raw);
+        for frame in Symmetry::ALL {
+            let occurrence = orbit.with_frame(frame);
+            assert_eq!(occurrence.raw(), raw);
+            assert_eq!(occurrence.frame(), frame);
+            assert_eq!(occurrence.with_frame(Symmetry::Identity), orbit);
+            assert_eq!(occurrence == orbit, frame == Symmetry::Identity);
+            assert_eq!(
+                u64::from(occurrence),
+                u64::from(raw) | (u64::from(frame as u8) << 32)
+            );
+        }
     }
 }
 
