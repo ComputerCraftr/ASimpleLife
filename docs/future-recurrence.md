@@ -142,6 +142,21 @@ gates. Public controls check that cold misses use native base lanes while a
 resident lookup skips tile acquisition. [Portable campaign](../benchmarks/hashlife_packed_tile_128_v2.json) ·
 [Packed acquisition and tests](../src/hashlife/node/packed_leaf.rs)
 
+### Optional one-tick parent kernel
+
+With `--features parent-miss-kernel`, a HashLife miss can update an 8×8
+parent in one packed word and return its 4×4 center. For a 16×16 parent,
+four overlapping windows supply the complete halos of the four output blocks.
+These are word operations. The native vector lanes above belong to the
+separate 4×4 base kernel.
+
+The planner can reuse a resident one-tick result when the source, placement,
+epochs, reuse revisions and cache entry still match. Fresh sessions keep
+the usual backend selection. The measured benefit was clearest on replay.
+Cold measurements did not establish a consistent advantage, so this feature
+remains opt-in. The new kernel has scalar differential tests. The existing
+Isabelle parent proof covers the original implementation only.
+
 ## Guarded minimum over a Life seam
 
 The experimental minimum demand finds the lowest weighted cost at two Life
