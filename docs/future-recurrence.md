@@ -82,7 +82,13 @@ Two copies of a shape can have different orientations on the board. The
 and records the orientation separately so seams and returned crops line up.
 The feature is opt-in.
 
-Repeated queries benefited from shared shape IDs. Some frozen pressure cases
+The scheduler can check a discovered child's key before building its
+oriented tree. When it compares two shapes, it stops at the first differing
+quadrant. A result already expressed in the task frame can be published in
+that frame. Some misses still need a physical tree for a join or for SIMD
+input. On the large CPU board, the extra work still outweighs the savings.
+
+Earlier repeated queries benefited from shared shape IDs. Some frozen pressure cases
 fell short of the required memory-pressure floor, so the feature stays
 opt-in. [Portable workload corpus](../benchmarks/hashlife_d4_native_v1.json) ·
 [Pressure policy](../benchmarks/hashlife_d4_native_registration_v2.json)

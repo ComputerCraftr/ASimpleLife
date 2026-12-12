@@ -1,6 +1,6 @@
 //! Resumable exact Morton comparison for normalized D4 occurrences.
 //!
-//! This is a cutover building block, not an enabled arena owner. Expansion must
+//! The opt-in D4 owner compares children up to the first difference. Visits must
 //! perform bounded work and expose physical children in Morton order. Equality
 //! of occurrences must already mean equality of their complete contents.
 
