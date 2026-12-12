@@ -145,5 +145,7 @@ fn cost_publication_and_guard_are_checked() -> Result<(), String> {
         assert!(SOURCE.contains(before), "mutation did not match: {before}");
         assert!(lower(&SOURCE.replace(before, after)).is_err(), "{before}");
     }
+    let duplicate = format!("{SOURCE}\nfn valid_order(order: [u8; 4]) -> bool {{ true }}");
+    assert!(lower(&duplicate).is_err());
     Ok(())
 }
