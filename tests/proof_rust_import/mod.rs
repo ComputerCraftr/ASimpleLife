@@ -33,6 +33,8 @@ pub mod faq_masks;
 pub mod faq_observations;
 #[allow(dead_code, reason = "Native proof and focused tests")]
 pub mod faq_response;
+#[allow(dead_code, reason = "Native proof and focused tests")]
+pub mod faq_schedule;
 pub mod faq_trace;
 #[allow(
     dead_code,

@@ -207,7 +207,13 @@ proof -
     using rust_encoded_two_steps_total[OF second first, where inlet="of_nat inlet" and prior="of_nat prior"] by blast
   note forward_hit = rust_encoded_physical_first_hit[OF source inlet seam prior first second index forward]
   note reverse_hit = rust_encoded_physical_first_hit[OF source inlet seam prior second first index reverse]
-  show ?thesis using forward reverse forward_hit reverse_hit by blast
+  show ?thesis
+    apply (rule exI[where x=mid], rule exI[where x=value],
+           rule exI[where x=last], rule exI[where x=final_value],
+           rule exI[where x=reverse_mid], rule exI[where x=reverse_value],
+           rule exI[where x=reverse_last], rule exI[where x=reverse_final])
+    using forward reverse forward_hit reverse_hit
+    by blast
 qed
 
 end
