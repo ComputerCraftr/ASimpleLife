@@ -169,7 +169,7 @@ pub(super) fn run(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
         hard_memory_bytes: CAP,
     });
     #[cfg(feature = "reserved-gc-step")]
-    if !session.reserve_step_rows(192512) {
+    if !session.reserve_step_rows(192_512) || !session.reserve_gc_shape_workspace(200_000) {
         return Err(format!("preparation denied: {:?}", session.reclamation_stats()).into());
     }
     let before = session.allocated_bytes();

@@ -104,22 +104,46 @@ impl Stream {
                 x |= ((index >> (2 * bit)) & 1) << bit;
                 y |= ((index >> (2 * bit + 1)) & 1) << bit;
             }
-            let left = x.wrapping_sub(1);
-            let top = y.wrapping_sub(1);
-            let input = [(left, top), (x, top), (left, y), (x, y)]
-                .map(|(u, v)| self.tile(engine, root, u, v));
-            let mut node = crate::hashlife::scheduler::pressure_crop(engine, input);
+            // Past the last halo tile, an aligned Morton subtree has no
+            // possible input. Skip the complete square in one carry.
+            let width = 1 << (self.level - 2);
+            let (mut node, skip) = if x > width || y > width {
+                let skip = (index.trailing_zeros() / 2).min(self.level - 2);
+                let mut empty = engine.dead_leaf;
+                for _ in 0..skip + 2 {
+                    empty = engine.join(empty, empty, empty, empty);
+                    if engine.allocation_failed() {
+                        return None;
+                    }
+                }
+                (empty, skip)
+            } else {
+                let left = x.wrapping_sub(1);
+                let top = y.wrapping_sub(1);
+                let input = [(left, top), (x, top), (left, y), (x, y)]
+                    .map(|(u, v)| self.tile(engine, root, u, v));
+                (crate::hashlife::scheduler::pressure_crop(engine, input), 0)
+            };
             if engine.allocation_failed() {
                 return None;
             }
-            self.next += 1;
-            let mut path = index;
-            for depth in 0..self.level - 1 {
+            self.next += 1 << (2 * skip);
+            let mut path = index >> (2 * skip);
+            for depth in skip..self.level - 1 {
                 let i = (path & 3) as usize;
                 let row = &mut self.siblings[depth as usize];
                 if i != 3 {
                     row[i] = node;
                     break;
+                }
+                // Keep the old span when all three new outer quadrants
+                // are empty. Their removal leaves the northwest origin fixed.
+                if depth == self.level - 2
+                    && [row[1], row[2], node]
+                        .into_iter()
+                        .all(|n| engine.node_columns.population(n) == 0)
+                {
+                    return Some(row[0]);
                 }
                 node = engine.join(row[0], row[1], row[2], node);
                 if engine.allocation_failed() {
