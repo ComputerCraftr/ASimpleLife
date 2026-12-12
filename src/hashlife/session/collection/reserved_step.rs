@@ -54,6 +54,8 @@ pub(super) struct Stream {
     // child triggers an immediate join and a carry to the next level.
     siblings: [[NodeId; 3]; 11],
     phase: BuildPhase,
+    nibbles: [Option<NodeId>; 16],
+    empty_levels: [Option<NodeId>; 14],
     join: Option<crate::hashlife::node::join_preflight::ReservedJoin>,
 }
 
@@ -262,6 +264,12 @@ impl Stream {
             started: false,
             siblings: [[root; 3]; 11],
             phase: BuildPhase::Tile,
+            nibbles: [None; 16],
+            empty_levels: {
+                let mut levels = [None; 14];
+                levels[0] = Some(s.engine.dead_leaf);
+                levels
+            },
             join: None,
         })
     }
@@ -286,7 +294,8 @@ impl Stream {
         let mut budget = crate::hashlife::gc::GC_SLICE_UNITS;
         for _ in 0..BUILD_STEPS_PER_POLL {
             let stage_units = if matches!(self.phase, BuildPhase::Tile) {
-                1024
+                // Four bounded depth-12 walks, Morton decoding and scalar H1.
+                512
             } else {
                 32
             };
@@ -316,6 +325,17 @@ impl Stream {
                         let top = y.wrapping_sub(1);
                         let input = [(left, top), (x, top), (left, y), (x, y)]
                             .map(|(u, v)| Self::tile(self.level, engine, root, u, v));
+                        if input == [0; 4]
+                            && let Some(node) = self.empty_levels[2]
+                        {
+                            self.next += 1;
+                            self.phase = BuildPhase::Carry {
+                                node,
+                                depth: 0,
+                                path: index,
+                            };
+                            continue;
+                        }
                         let bits = crate::hashlife::scheduler::pressure_crop(input);
                         self.phase = BuildPhase::Crop {
                             index,
@@ -331,6 +351,20 @@ impl Stream {
                     remaining,
                     node,
                 } => {
+                    let target = (*skip + 3 - *remaining) as usize;
+                    if let Some(cached) = self.empty_levels[target] {
+                        *node = cached;
+                        *remaining -= 1;
+                        if *remaining == 0 {
+                            self.next += 1 << (2 * *skip);
+                            self.phase = BuildPhase::Carry {
+                                node: *node,
+                                depth: *skip,
+                                path: *index >> (2 * *skip),
+                            };
+                        }
+                        continue;
+                    }
                     let children = [*node; 4];
                     let join = self.join.get_or_insert_with(|| {
                         crate::hashlife::node::join_preflight::ReservedJoin::new(engine, children)
@@ -341,6 +375,7 @@ impl Stream {
                     if engine.allocation_failed() {
                         return None;
                     }
+                    self.empty_levels[target] = Some(value);
                     *remaining -= 1;
                     if *remaining == 0 {
                         self.next += 1 << (2 * *skip);
@@ -373,11 +408,25 @@ impl Stream {
                                 engine.dead_leaf
                             }
                         });
+                        let nibble = leaves
+                            .into_iter()
+                            .enumerate()
+                            .fold(0_usize, |value, (i, leaf)| {
+                                value | (usize::from(leaf == engine.live_leaf) << i)
+                            });
+                        if let Some(cached) = self.nibbles[nibble] {
+                            children[*next] = cached;
+                            *next += 1;
+                            continue;
+                        }
                         let join = self.join.get_or_insert_with(|| {
                             crate::hashlife::node::join_preflight::ReservedJoin::new(engine, leaves)
                         });
                         let value = join.poll(engine, &mut budget)?;
                         self.join = None;
+                        if !engine.allocation_failed() {
+                            self.nibbles[nibble] = Some(value);
+                        }
                         children[*next] = value;
                         *next += 1;
                     } else {
@@ -388,6 +437,9 @@ impl Stream {
                         });
                         let node = join.poll(engine, &mut budget)?;
                         self.join = None;
+                        if !engine.allocation_failed() && *bits == 0 {
+                            self.empty_levels[2] = Some(node);
+                        }
                         self.next += 1;
                         self.phase = BuildPhase::Carry {
                             node,

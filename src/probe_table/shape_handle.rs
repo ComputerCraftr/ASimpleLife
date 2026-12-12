@@ -423,11 +423,19 @@ impl ShapeHandleTable {
             return Err(ProbeReserveError::WorkLimitExceeded);
         }
         let revision = cursor.revision;
-        while *budget >= INDIRECT_GROUP_UNITS && cursor.groups_remaining != 0 {
-            *budget -= INDIRECT_GROUP_UNITS;
+        // Loading and matching a control group costs 32 units. Each matching
+        // lane reserves another 32, and 64 covers the fixed group bookkeeping.
+        // A short poll pays for its attempted load but leaves the cursor intact.
+        while *budget >= 32 && cursor.groups_remaining != 0 {
+            *budget -= 32;
             let controls = self.controls[cursor.group];
-            cursor.receipt.add(control_compare, GROUP_WIDTH as u128);
             let mut candidates = controls.matching(tag(cursor.fingerprint));
+            let remaining = 64 + 32 * candidates.count_ones() as usize;
+            if *budget < remaining {
+                return Ok(None);
+            }
+            *budget -= remaining;
+            cursor.receipt.add(control_compare, GROUP_WIDTH as u128);
             while candidates != 0 {
                 cursor.receipt.add(compare, 1);
                 cursor.receipt.add(arithmetic, 3);
@@ -758,6 +766,37 @@ mod tests {
             assert_eq!(result, if group == 0 { None } else { Some(None) });
         }
         assert_eq!(full.len(), 32);
+    }
+
+    #[cfg(feature = "reserved-gc-step")]
+    #[test]
+    fn prepared_scan_charges_matching_lanes_and_retains_short_progress() {
+        let mut table = ShapeHandleTable::try_with_slots(32).or_invariant("table");
+        for id in 0..16_u32 {
+            table.insert_reserved(id, 17).or_invariant("insert");
+        }
+        let mut cursor = table.begin_insert_slice(17, 0).or_invariant("cursor");
+        // Validation + control load + group bookkeeping + all 16 lane checks.
+        let mut short = 32 + 32 + 64 + 16 * 32 - 1;
+        let mut calls = 0;
+        assert!(matches!(
+            table.prepare_slot_slice(&mut cursor, &mut short, |_| {
+                calls += 1;
+                fixed_absent()
+            }),
+            Ok(None)
+        ));
+        assert_eq!(calls, 0);
+        let mut budget = 4096;
+        assert!(matches!(
+            table.prepare_slot_slice(&mut cursor, &mut budget, |_| {
+                calls += 1;
+                fixed_absent()
+            }),
+            Ok(Some(PreparedLookup::Vacant(_)))
+        ));
+        assert_eq!(calls, 16);
+        assert!(budget < 4096 - 16 * 32);
     }
 
     #[cfg(feature = "reserved-gc-step")]
