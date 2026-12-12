@@ -65,9 +65,6 @@ fn load_export(input: &Path, output: &Path, extra: &[&str]) -> Output {
 }
 fn devkit() -> Option<PathBuf> {
     let value = std::env::var_os("ASL_QFT_DEVKIT").filter(|s| !s.is_empty());
-    if value.is_none() {
-        eprintln!("ASL_QFT_DEVKIT unset: skipping native device workflow");
-    }
     value.map(PathBuf::from)
 }
 
@@ -107,8 +104,9 @@ fn malformed_qft_requests_keep_existing_output() {
 }
 
 #[test]
+#[ignore = "requires the external QFT devkit"]
 fn native_qft_snapshot_reload_and_one_tick_match() {
-    let Some(devkit) = devkit() else { return };
+    let devkit = devkit().or_invariant("set ASL_QFT_DEVKIT for physical workflow tests");
     let f = Fixture::new();
     let initial = f.path("initial.hldb");
     let roundtrip = f.path("roundtrip.hldb");
@@ -155,8 +153,9 @@ fn native_qft_snapshot_reload_and_one_tick_match() {
 }
 
 #[test]
+#[ignore = "requires the external QFT devkit"]
 fn native_qft_memory_denial_preserves_existing_output() {
-    let Some(devkit) = devkit() else { return };
+    let devkit = devkit().or_invariant("set ASL_QFT_DEVKIT for physical workflow tests");
     let f = Fixture::new();
     let output = f.path("limited.hldb");
     let old = b"previous output";
@@ -170,11 +169,11 @@ fn native_qft_memory_denial_preserves_existing_output() {
 }
 
 #[test]
+#[ignore = "requires independent Golly Macrocell boards and the external QFT devkit"]
 fn optional_reference_snapshots_normalize_without_dense_export() {
-    let Some(dir) = std::env::var_os("ASL_QFT_REFERENCE_DIR").filter(|v| v != OsStr::new(""))
-    else {
-        return;
-    };
+    let dir = std::env::var_os("ASL_QFT_REFERENCE_DIR")
+        .filter(|v| v != OsStr::new(""))
+        .or_invariant("set ASL_QFT_REFERENCE_DIR for Golly comparisons");
     let f = Fixture::new();
     let devkit = devkit().or_invariant("ASL_QFT_REFERENCE_DIR needs ASL_QFT_DEVKIT");
     for (name, program, input) in [

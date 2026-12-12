@@ -30,8 +30,14 @@ pub(super) fn encode(rom: &str) -> Result<Tables, String> {
         return Err("invalid QFTASM size or encoding".into());
     }
     let mut lines: Vec<String> = rom.lines().map(str::to_owned).collect();
-    if lines.is_empty() || lines.len() > 4094 {
+    if lines.is_empty() {
         return Err("QFTASM instruction count out of bounds".into());
+    }
+    // A taller ROM moves the calibrated OTCA readout relative to the root.
+    if lines.len() > 72 {
+        return Err(
+            "QFT board layout supports at most 72 instructions including delay slots".into(),
+        );
     }
     if lines.len() < 72 {
         let n = lines.len();
@@ -104,8 +110,23 @@ pub(super) fn encode(rom: &str) -> Result<Tables, String> {
         words.push(word);
     }
     // Preserve a strict cap before the expensive board construction.
-    if addresses.iter().any(String::is_empty) || addresses.len() > 4094 {
+    if addresses.iter().any(String::is_empty) {
         return Err("invalid QFT ROM tables".into());
     }
     Ok(Tables { words, addresses })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn rom_has_41_physical_columns_and_noop_padding() -> Result<(), String> {
+        let rom = encode("0. MNZ 128 65534 0\n1. MNZ 0 0 0\n")?;
+        assert_eq!(rom.words[0], "0".repeat(41));
+        assert_eq!(rom.addresses.len(), 72);
+        assert_eq!(rom.addresses[0], "1000000000");
+        assert!(rom.addresses[1..].iter().all(|x| x == "0000000000"));
+        assert!(encode(&"0. MNZ 0 0 0\n".repeat(73)).is_err());
+        Ok(())
+    }
 }

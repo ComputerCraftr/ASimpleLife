@@ -2,7 +2,8 @@
 use std::collections::{BTreeMap, HashMap};
 use std::io::Write;
 
-const TEMPLATE_SHA256: &str = "3acbe63004c7e4114c16278edca9303154732b879d56ca98f3d487b8611eda64";
+pub(super) const TEMPLATE_SHA256: &str =
+    "3acbe63004c7e4114c16278edca9303154732b879d56ca98f3d487b8611eda64";
 const TEMPLATE_NODES: u32 = 5725;
 const MAX_SOURCE_CELLS: usize = 1_000_000;
 const MAX_OUTPUT_BYTES: usize = 32 * 1024 * 1024;
@@ -19,9 +20,6 @@ pub(super) fn emit(
     }
     if cells.is_empty() || cells.len() > MAX_SOURCE_CELLS {
         return Err("QFT chart cell count is outside the supported bound".into());
-    }
-    if crate::bf::life_assets::sha256_hex(template) != TEMPLATE_SHA256 {
-        return Err("OTCA template does not match the pinned asset".into());
     }
     let [left, top, width, height] = selection;
     let adjusted_top = top - 7;

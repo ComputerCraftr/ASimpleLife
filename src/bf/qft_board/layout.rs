@@ -14,26 +14,9 @@ use std::path::Path;
 
 const SOURCE_SHA: &str = "53803eabdf12b71f4cd1b13cf9d7767472c3504e4c364501d0b8c8666124d1ba";
 const BOARD_SHA: &str = "80fdbb2d5fa974f2eed3261aa68d6e5083df39d25e06a85e093fb86fa07809b4";
-const LIMIT: u64 = 2 * 1024 * 1024;
+use super::pinned;
 
 type Pattern = Vec<(i32, i32, u8)>;
-
-fn pinned(path: &Path, digest: &str) -> Result<Vec<u8>, String> {
-    use std::io::Read;
-    let mut bytes = Vec::new();
-    std::fs::File::open(path)
-        .map_err(|e| format!("{}: {e}", path.display()))?
-        .take(LIMIT + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|e| e.to_string())?;
-    if bytes.len() as u64 > LIMIT || crate::bf::life_assets::sha256_hex(&bytes) != digest {
-        return Err(format!(
-            "QFT devkit asset does not match the supported revision: {}",
-            path.display()
-        ));
-    }
-    Ok(bytes)
-}
 
 fn patterns(source: &[u8]) -> Result<Vec<Pattern>, String> {
     let text = std::str::from_utf8(source).map_err(|_| "invalid QFT source encoding")?;
