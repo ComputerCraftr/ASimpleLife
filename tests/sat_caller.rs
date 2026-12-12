@@ -1,15 +1,15 @@
+#[path = "support/donor_mutation.rs"]
+mod donor_mutation;
 #[path = "proof_rust_import/mod.rs"]
 #[allow(dead_code, reason = "Only the SAT caller importer is exercised here")]
 mod import;
-#[path = "support/donor_mutation.rs"]
-mod donor_mutation;
 
 #[test]
 fn sat_caller_import_tracks_guard_and_refuses_changed_flow() -> Result<(), String> {
     let source = include_str!("../src/hashlife/scheduler/packed_parent.rs");
     let other = donor_mutation::alternate_endings(source);
     assert_eq!(check_sat_caller(source)?, check_sat_caller(&other)?);
-    Ok(original)
+    Ok(())
 }
 
 fn check_sat_caller(source: &str) -> Result<String, String> {
