@@ -4,7 +4,28 @@ use super::*;
 use std::sync::{Arc, atomic::AtomicBool};
 
 const MAX_LEVEL: u32 = 12;
-const TILES_PER_POLL: u32 = 64;
+const BUILD_STEPS_PER_POLL: u32 = 64;
+
+enum BuildPhase {
+    Tile,
+    Empty {
+        index: u32,
+        skip: u32,
+        remaining: u32,
+        node: NodeId,
+    },
+    Crop {
+        index: u32,
+        bits: u16,
+        next: usize,
+        children: [NodeId; 4],
+    },
+    Carry {
+        node: NodeId,
+        depth: u32,
+        path: u32,
+    },
+}
 /// Admission is bound to the committed root and both identity epochs.
 #[derive(Clone, Copy, Debug)]
 pub(in crate::hashlife::session) struct PreparedStep {
@@ -32,6 +53,7 @@ pub(super) struct Stream {
     // Completed Morton siblings at each unfinished level. The fourth
     // child triggers an immediate join and a carry to the next level.
     siblings: [[NodeId; 3]; 11],
+    phase: BuildPhase,
 }
 
 impl HashLifeSession {
@@ -238,6 +260,7 @@ impl Stream {
             source_generation: 0,
             started: false,
             siblings: [[root; 3]; 11],
+            phase: BuildPhase::Tile,
         })
     }
 
@@ -245,12 +268,12 @@ impl Stream {
         self.started
     }
 
-    fn tile(&self, engine: &HashLifeEngine, mut node: NodeId, x: u32, y: u32) -> u16 {
-        let width = 1 << (self.level - 2);
+    fn tile(level: u32, engine: &HashLifeEngine, mut node: NodeId, x: u32, y: u32) -> u16 {
+        let width = 1 << (level - 2);
         if x >= width || y >= width {
             return 0;
         }
-        for bit in (0..self.level - 2).rev() {
+        for bit in (0..level - 2).rev() {
             let slot = ((x >> bit) & 1) | (((y >> bit) & 1) << 1);
             node = engine.node_columns.quadrants(node)[slot as usize];
         }
@@ -258,62 +281,120 @@ impl Stream {
     }
 
     fn build(&mut self, engine: &mut HashLifeEngine, root: NodeId) -> Option<NodeId> {
-        for _ in 0..TILES_PER_POLL {
-            let index = self.next;
-            let (mut x, mut y) = (0, 0);
-            for bit in 0..self.level - 1 {
-                x |= ((index >> (2 * bit)) & 1) << bit;
-                y |= ((index >> (2 * bit + 1)) & 1) << bit;
-            }
-            // Past the last halo tile, an aligned Morton subtree has no
-            // possible input. Skip the complete square in one carry.
-            let width = 1 << (self.level - 2);
-            let (mut node, skip) = if x > width || y > width {
-                let skip = (index.trailing_zeros() / 2).min(self.level - 2);
-                let mut empty = engine.dead_leaf;
-                for _ in 0..skip + 2 {
-                    empty = engine.join(empty, empty, empty, empty);
+        for _ in 0..BUILD_STEPS_PER_POLL {
+            match &mut self.phase {
+                BuildPhase::Tile => {
+                    let index = self.next;
+                    let (mut x, mut y) = (0, 0);
+                    for bit in 0..self.level - 1 {
+                        x |= ((index >> (2 * bit)) & 1) << bit;
+                        y |= ((index >> (2 * bit + 1)) & 1) << bit;
+                    }
+                    let width = 1 << (self.level - 2);
+                    if x > width || y > width {
+                        let skip = (index.trailing_zeros() / 2).min(self.level - 2);
+                        self.phase = BuildPhase::Empty {
+                            index,
+                            skip,
+                            remaining: skip + 2,
+                            node: engine.dead_leaf,
+                        };
+                    } else {
+                        let left = x.wrapping_sub(1);
+                        let top = y.wrapping_sub(1);
+                        let input = [(left, top), (x, top), (left, y), (x, y)]
+                            .map(|(u, v)| Self::tile(self.level, engine, root, u, v));
+                        let bits = crate::hashlife::scheduler::pressure_crop(input);
+                        self.phase = BuildPhase::Crop {
+                            index,
+                            bits,
+                            next: 0,
+                            children: [engine.dead_leaf; 4],
+                        };
+                    }
+                }
+                BuildPhase::Empty {
+                    index,
+                    skip,
+                    remaining,
+                    node,
+                } => {
+                    *node = engine.join(*node, *node, *node, *node);
+                    if engine.allocation_failed() {
+                        return None;
+                    }
+                    *remaining -= 1;
+                    if *remaining == 0 {
+                        self.next += 1 << (2 * *skip);
+                        self.phase = BuildPhase::Carry {
+                            node: *node,
+                            depth: *skip,
+                            path: *index >> (2 * *skip),
+                        };
+                    }
+                }
+                BuildPhase::Crop {
+                    index,
+                    bits,
+                    next,
+                    children,
+                } => {
+                    if *next < 4 {
+                        let x = (*next % 2) * 2;
+                        let y = (*next / 2) * 2;
+                        let leaves = [
+                            y * 4 + x,
+                            y * 4 + x + 1,
+                            (y + 1) * 4 + x,
+                            (y + 1) * 4 + x + 1,
+                        ]
+                        .map(|bit| {
+                            if *bits & (1 << bit) != 0 {
+                                engine.live_leaf
+                            } else {
+                                engine.dead_leaf
+                            }
+                        });
+                        children[*next] = engine.join(leaves[0], leaves[1], leaves[2], leaves[3]);
+                        *next += 1;
+                    } else {
+                        let node = engine.join(children[0], children[1], children[2], children[3]);
+                        self.next += 1;
+                        self.phase = BuildPhase::Carry {
+                            node,
+                            depth: 0,
+                            path: *index,
+                        };
+                    }
                     if engine.allocation_failed() {
                         return None;
                     }
                 }
-                (empty, skip)
-            } else {
-                let left = x.wrapping_sub(1);
-                let top = y.wrapping_sub(1);
-                let input = [(left, top), (x, top), (left, y), (x, y)]
-                    .map(|(u, v)| self.tile(engine, root, u, v));
-                (crate::hashlife::scheduler::pressure_crop(engine, input), 0)
-            };
-            if engine.allocation_failed() {
-                return None;
-            }
-            self.next += 1 << (2 * skip);
-            let mut path = index >> (2 * skip);
-            for depth in skip..self.level - 1 {
-                let i = (path & 3) as usize;
-                let row = &mut self.siblings[depth as usize];
-                if i != 3 {
-                    row[i] = node;
-                    break;
+                BuildPhase::Carry { node, depth, path } => {
+                    let i = (*path & 3) as usize;
+                    let row = &mut self.siblings[*depth as usize];
+                    if i != 3 {
+                        row[i] = *node;
+                        self.phase = BuildPhase::Tile;
+                        continue;
+                    }
+                    if *depth == self.level - 2
+                        && [row[1], row[2], *node]
+                            .into_iter()
+                            .all(|n| engine.node_columns.population(n) == 0)
+                    {
+                        return Some(row[0]);
+                    }
+                    *node = engine.join(row[0], row[1], row[2], *node);
+                    if engine.allocation_failed() {
+                        return None;
+                    }
+                    if *depth == self.level - 2 {
+                        return Some(*node);
+                    }
+                    *depth += 1;
+                    *path >>= 2;
                 }
-                // Keep the old span when all three new outer quadrants
-                // are empty. Their removal leaves the northwest origin fixed.
-                if depth == self.level - 2
-                    && [row[1], row[2], node]
-                        .into_iter()
-                        .all(|n| engine.node_columns.population(n) == 0)
-                {
-                    return Some(row[0]);
-                }
-                node = engine.join(row[0], row[1], row[2], node);
-                if engine.allocation_failed() {
-                    return None;
-                }
-                if depth == self.level - 2 {
-                    return Some(node);
-                }
-                path >>= 2;
             }
         }
         None
