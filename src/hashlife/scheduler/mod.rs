@@ -46,6 +46,12 @@ impl HashLifeEngine {
     }
 }
 
+#[cfg(feature = "reserved-gc-step")]
+pub(in crate::hashlife) fn pressure_crop(engine: &mut HashLifeEngine, input: [u16; 4]) -> NodeId {
+    let bits = packed_parent::packed_parent_h1(input);
+    packed_parent::tile_node(engine, u64::from(bits), 4)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -155,10 +161,4 @@ mod tests {
         assert!(!engine.try_insert_transient_table(&mut table, key, 99));
         assert_eq!(table.len(), before, "failed rehash inserted a task");
     }
-}
-
-#[cfg(feature = "reserved-gc-step")]
-pub(in crate::hashlife) fn pressure_crop(engine: &mut HashLifeEngine, input: [u16; 4]) -> NodeId {
-    let bits = packed_parent::packed_parent_h1(input);
-    packed_parent::tile_node(engine, u64::from(bits), 4)
 }
