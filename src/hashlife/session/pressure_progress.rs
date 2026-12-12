@@ -40,12 +40,13 @@ impl Progress {
             .last_denial
             .map(|(_, _, request, retained, transient)| (request, retained, transient));
         eprintln!(
-            "hashlife_segment phase={phase} start={start} generation={} exponent={exp} elapsed_ns={} owned={} nodes={} shape_rows={} arena={} node_index={} shape_index={} canonical={} transform={} result={} active={} gc_runs_total={} gc_reason={} retries_total={} jump_hits_total={} jump_misses_total={} orientation_requests_total={} last_denial={denial:?}",
+            "hashlife_segment phase={phase} start={start} generation={} exponent={exp} elapsed_ns={} owned={} nodes={} shape_rows={} shape_storage={} arena={} node_index={} shape_index={} canonical={} transform={} result={} active={} gc_runs_total={} gc_reason={} retries_total={} jump_hits_total={} jump_misses_total={} orientation_requests_total={} last_denial={denial:?}",
             session.current_generation,
             now.duration_since(previous).as_nanos(),
             session.allocated_bytes(),
             e.node_count(),
             e.canonical_caches.shapes.len(),
+            e.canonical_shape_rows_allocated_bytes(),
             e.node_columns.allocated_bytes(),
             e.intern.allocated_bytes(),
             e.canonical_caches.shape_intern.allocated_bytes(),

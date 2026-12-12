@@ -107,6 +107,19 @@ impl<T: Copy> SegmentedRows<T> {
     pub(super) fn clear(&mut self) {
         self.len = 0;
     }
+
+    /// Release only segments wholly beyond the published logical rows.
+    /// Each segment removal consumes one unit; allocator latency is external.
+    #[cfg(feature = "pressure-shape-trim")]
+    pub(super) fn release_unused_tail_slice(&mut self, budget: &mut usize) -> bool {
+        let required = self.len.div_ceil(ROWS_PER_SEGMENT);
+        while *budget != 0 && self.segments.len() > required {
+            *budget -= 1;
+            let segment = self.segments.pop().or_invariant("unused shape segment");
+            self.segment_bytes -= segment.capacity() * std::mem::size_of::<T>();
+        }
+        self.segments.len() == required
+    }
 }
 impl<T: Copy> Index<usize> for SegmentedRows<T> {
     type Output = T;
@@ -174,5 +187,26 @@ mod tests {
         assert!(rows.allocated_bytes() as u128 <= before as u128 + reserved);
         assert_eq!(rows[ROWS_PER_SEGMENT - 1], row(true));
         assert_eq!(rows.capacity(), 2 * ROWS_PER_SEGMENT);
+    }
+    #[cfg(feature = "pressure-shape-trim")]
+    #[test]
+    fn unused_tail_release_is_sliced_and_preserves_published_rows() {
+        let mut rows = ShapeRows::new();
+        rows.try_reserve_exact(3 * ROWS_PER_SEGMENT)
+            .or_invariant("reserve rows");
+        for _ in 0..=ROWS_PER_SEGMENT {
+            rows.push(row(true));
+        }
+        let before = rows.allocated_bytes();
+        let mut zero = 0;
+        assert!(!rows.release_unused_tail_slice(&mut zero));
+        assert_eq!(rows.allocated_bytes(), before);
+        let mut one = 1;
+        assert!(rows.release_unused_tail_slice(&mut one));
+        assert_eq!(one, 0);
+        assert_eq!(rows.capacity(), 2 * ROWS_PER_SEGMENT);
+        assert!(rows.allocated_bytes() < before);
+        assert_eq!(rows[0], row(true));
+        assert_eq!(rows[ROWS_PER_SEGMENT], row(true));
     }
 }
