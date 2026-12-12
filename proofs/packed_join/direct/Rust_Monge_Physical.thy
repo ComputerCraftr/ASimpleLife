@@ -155,9 +155,9 @@ proof -
 qed
 
 lemma rust_monge_all_lane_coordinates:
-  "{0..<32} = (\<Union>a\<in>{0..<4}. \<Union>b\<in>{0..<4}. \<Union>z\<in>{0..<2}.
+  "({0..<32} :: nat set) = (\<Union>a\<in>{0..<4}. \<Union>b\<in>{0..<4}. \<Union>z\<in>{0..<2}.
     {(a * 4 + b) * 2 + z})"
-  by eval
+  by (auto; presburger)
 
 theorem rust_monge_selected_rows_global:
   fixes cost :: "nat \<Rightarrow> nat"
@@ -188,7 +188,10 @@ proof -
       by (auto simp: Let_def)
   qed
   have selected_nth: "selected ! r = w r" if "r < 4" for r
-    using that unfolding selected_def by (interval_cases r; simp)
+  proof -
+    have "r = 0 \<or> r = 1 \<or> r = 2 \<or> r = 3" using that by arith
+    then show ?thesis by (auto simp: selected_def)
+  qed
   have left: "m \<le> rust_monge_row_cost cell selected"
     unfolding rust_monge_row_cost_def
     using cell_lower w selected_nth by auto
