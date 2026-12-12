@@ -85,6 +85,8 @@ rust_checked rust_faq_trace_matches_ordered_reference rust_faq_trace_order_witne
     rust_reserved_resume_identity
     rust_reserved_cancel_or_failure
     rust_reserved_publication
+    rust_prepared_admission_identity
+    rust_prepared_stale_identity_refused
     rust_reserved_stage_debits
     rust_reserved_pending_sequence
     rust_walk_resume_requires_current_identity

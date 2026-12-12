@@ -49,8 +49,8 @@ theorem rust_prepared_admission_identity:
   using assms by (auto simp: rust_prepared_admit_def rust_prepared_identity_def)
 
 theorem rust_prepared_stale_identity_refused:
-  assumes "slot ≠ slot' ∨ shape_rev ≠ shape_rev' ∨ nodes ≠ nodes' ∨ shapes ≠ shapes'"
-  shows "¬ rust_prepared_admit
+  assumes "slot \<noteq> slot' \<or> shape_rev \<noteq> shape_rev' \<or> nodes \<noteq> nodes' \<or> shapes \<noteq> shapes'"
+  shows "\<not> rust_prepared_admit
     [root,gen,epoch,slot,shape_epoch,shape_rev,nodes,shapes,node_index,shape_index]
     [root',gen',epoch',slot',shape_epoch',shape_rev',nodes',shapes',node_index',shape_index'] extra"
   using assms by (auto simp: rust_prepared_admit_def rust_prepared_identity_def)
