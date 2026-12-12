@@ -21,7 +21,7 @@ enum ProofMode {
     Typed,
 }
 
-const DONORS: [(&str, &str); 27] = [
+const DONORS: [(&str, &str); 28] = [
     (
         "separator.rs",
         "src/hashlife/scheduler/packed_parent/separator.rs",
@@ -79,6 +79,7 @@ const DONORS: [(&str, &str); 27] = [
         "faq_workload.rs",
         "src/hashlife/future/runtime/workloads/faq_four_tick.rs",
     ),
+    ("qft_read.rs", "src/bf/qft_read.rs"),
     ("qftasm.rs", "src/bf/qftasm.rs"),
     ("faq_demand.rs", "src/hashlife/session/faq_demand.rs"),
     ("discovery.rs", "src/hashlife/scheduler/discovery.rs"),
@@ -285,6 +286,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         faq,
         sat,
         faq_workload,
+        qft_read,
         qftasm,
         faq_session,
         discovery,
@@ -344,6 +346,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::faq_response::translate(faq)?,
         rust_import::faq_schedule::translate(faq)?,
         rust_import::faq_session::translate(faq_session)?,
+        rust_import::bf_read::translate(qft_read)?,
         rust_import::bf_cpu::translate(qftasm)?,
         rust_import::faq_fallback::translate(faq_workload)?,
         rust_import::sat_phases::translate(sat)?,

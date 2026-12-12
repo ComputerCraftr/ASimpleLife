@@ -79,20 +79,20 @@ pub fn translate(source: &str) -> Result<String, String> {
     Ok(r#"definition rust_bf_read_x :: int where "rust_bf_read_x = -2733550"
 definition rust_bf_read_y :: int where "rust_bf_read_y = -2606999"
 definition rust_bf_read_period :: nat where "rust_bf_read_period = 35328"
-definition rust_bf_marker_step :: "(int ⇒ int ⇒ bool option) ⇒ int ⇒ nat ⇒ nat option ⇒ nat option" where
-  "rust_bf_marker_step cell address i acc = (case acc of None ⇒ None | Some v ⇒
+definition rust_bf_marker_step :: "(int \<Rightarrow> int \<Rightarrow> bool option) \<Rightarrow> int \<Rightarrow> nat \<Rightarrow> nat option \<Rightarrow> nat option" where
+  "rust_bf_marker_step cell address i acc = (case acc of None \<Rightarrow> None | Some v \<Rightarrow>
     (let x = rust_bf_read_x + int i * 16 * 2048; y = rust_bf_read_y + address * 16 * 2048 in
-      case (cell x y, cell (x + 2048) y) of (Some a, Some b) ⇒
+      case (cell x y, cell (x + 2048) y) of (Some a, Some b) \<Rightarrow>
         if a = b then Some ((2 * v + (if a then 0 else 1)) mod 65536) else None
-      | _ ⇒ None))"
-definition rust_bf_read_word :: "(int ⇒ int ⇒ bool option) ⇒ int ⇒ nat option" where
-  "rust_bf_read_word cell address = foldl (λacc i. rust_bf_marker_step cell address i acc) (Some 0) [0..<16]"
-definition rust_bf_readout :: "nat ⇒ (int ⇒ int ⇒ bool option) ⇒ nat list option" where
-  "rust_bf_readout generation cell = (if generation mod rust_bf_read_period ≠ 0 then None else
+      | _ \<Rightarrow> None))"
+definition rust_bf_read_word :: "(int \<Rightarrow> int \<Rightarrow> bool option) \<Rightarrow> int \<Rightarrow> nat option" where
+  "rust_bf_read_word cell address = foldl (\<lambda>acc i. rust_bf_marker_step cell address i acc) (Some 0) [0..<16]"
+definition rust_bf_readout :: "nat \<Rightarrow> (int \<Rightarrow> int \<Rightarrow> bool option) \<Rightarrow> nat list option" where
+  "rust_bf_readout generation cell = (if generation mod rust_bf_read_period \<noteq> 0 then None else
     case (rust_bf_read_word cell 0, rust_bf_read_word cell 3, rust_bf_read_word cell 4, rust_bf_read_word cell 5) of
-      (Some pc, Some input, Some output, Some ready) ⇒
-        if input > 255 ∨ output > 255 ∨ ready > 1 ∨ (pc = 65535 ∧ ready ≠ 1) then None
+      (Some pc, Some input, Some output, Some ready) \<Rightarrow>
+        if input > 255 \<or> output > 255 \<or> ready > 1 \<or> (pc = 65535 \<and> ready \<noteq> 1) then None
         else Some [pc,input,output,ready]
-    | _ ⇒ None)"
+    | _ \<Rightarrow> None)"
 "#.into())
 }

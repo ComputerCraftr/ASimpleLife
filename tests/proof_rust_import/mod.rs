@@ -2,6 +2,8 @@
 
 #[allow(dead_code, reason = "Native proof and focused tests")]
 pub mod bf_cpu;
+#[allow(dead_code, reason = "Native proof and focused tests")]
+pub mod bf_read;
 pub mod candidate_center;
 pub mod candidate_fold;
 pub mod candidate_geometry;
