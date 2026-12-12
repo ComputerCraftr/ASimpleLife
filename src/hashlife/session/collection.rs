@@ -93,7 +93,7 @@ impl HashLifeSession {
         );
         let e = &self.engine;
         eprintln!(
-            "hashlife_components phase={phase} nodes={} arena={} node_index={} shapes={} shape_index={} canonical={} transform={} results={} active={} future={} scoped_peak={:?}",
+            "hashlife_components phase={phase} nodes={} arena={} node_index={} shapes={} shape_index={} canonical={} transform={} results={} active={} future={} scoped_peak={:?} denial={:?}",
             e.node_count(),
             e.node_columns.allocated_bytes(),
             e.intern.allocated_bytes(),
@@ -105,6 +105,7 @@ impl HashLifeSession {
             e.active_jump_results.allocated_bytes(),
             e.future_state.allocated_bytes(),
             a.scoped_peak_attribution,
+            a.last_denial,
         );
     }
 
