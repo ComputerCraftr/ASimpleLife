@@ -378,6 +378,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::encoded_port::render_glider_positions(glider, parent)?,
         rust_import::encoded_source::render(glider)?,
         rust_import::encoded_masks::render(shortcut)?,
+        rust_import::encoded_shortcut_receipt::render(shortcut)?,
         rust_import::encoded_dispatch::render(parent, deep_constraint)?,
         rust_import::encoded_interval::translate(glider)?,
         rust_import::encoded_interval::translate_nohit(glider)?,
