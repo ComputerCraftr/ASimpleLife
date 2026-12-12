@@ -75,7 +75,9 @@ pub(super) fn encode(rom: &str) -> Result<Tables, String> {
             rev(m3, 2)
         );
         let digits = bits.trim_start_matches('0');
-        let word = format!("{digits:>43}");
+        // Only omit leading zeros; a completely zero word retains its final bit.
+        let digits = if digits.is_empty() { "0" } else { digits };
+        let word = format!("{digits:>width$}", width = bits.len());
         if let Some((_, indices)) = groups.iter_mut().find(|(key, _)| key == &word) {
             indices.push(index);
         } else {
