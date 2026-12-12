@@ -125,6 +125,11 @@ impl HashLifeSession {
             e.stats.scheduler.frames.recursive_nonidentity_lanes,
         );
         eprintln!(
+            "hashlife_grouped_owner phase={phase} probes={} fallbacks={}",
+            e.stats.scheduler.frames.grouped_owned_probes,
+            e.stats.scheduler.frames.grouped_owned_fallbacks,
+        );
+        eprintln!(
             "hashlife_components phase={phase} nodes={} arena={} node_index={} shapes={} shape_index={} canonical={} transform={} results={} active={} future={} scoped_peak={:?} denial={:?}",
             e.node_count(),
             e.node_columns.allocated_bytes(),

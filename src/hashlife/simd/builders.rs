@@ -76,6 +76,52 @@ impl HashLifeEngine {
         Some(provisional_candidates)
     }
 
+    #[cfg(feature = "authoritative-d4")]
+    fn allow_grouped_owner_probe(&self, node: NodeId) -> bool {
+        if !self.should_symmetry_canonicalize_jump_node(node) {
+            return false;
+        }
+        #[cfg(any(test, feature = "experimental-future"))]
+        if self.future_state.experimental.exhaustive_orientations {
+            return false;
+        }
+        true
+    }
+
+    fn fallback_grouped_owner_query(
+        &mut self,
+        query: JumpQuery,
+    ) -> Option<(CanonicalJumpProbe, Option<PackedSymmetryKey>)> {
+        #[cfg(any(test, feature = "future-memory-audit"))]
+        {
+            self.stats.scheduler.frames.grouped_owned_fallbacks += 1;
+        }
+        let probe = self.canonical_jump_probe((query.node, query.step_exp));
+        if self.allocation_failed() {
+            return None;
+        }
+        self.record_fingerprint_probe(probe.used_cached_fingerprint, 1);
+        let (resident, work) = self
+            .result_caches
+            .jump
+            .get_with_fingerprint_metered(&probe.key, probe.fingerprint);
+        self.future_state
+            .admission
+            .record_probe_receipt(crate::hashlife::work::WorkPhase::AdmissionProbing, work);
+        let entry = if resident.is_some() {
+            resident
+        } else {
+            let (active, work) = self
+                .active_jump_results
+                .get_with_fingerprint_metered(&probe.key, probe.fingerprint);
+            self.future_state
+                .admission
+                .record_probe_receipt(crate::hashlife::work::WorkPhase::AdmissionProbing, work);
+            active
+        };
+        Some((probe, entry))
+    }
+
     pub(in crate::hashlife) fn build_centered_population_lanes_9xn(
         &mut self,
         overlap_lanes: &[[NodeId; 9]; SIMD_BATCH_LANES],
@@ -174,6 +220,10 @@ impl HashLifeEngine {
             fingerprint: 0,
         }; N];
         let mut unique_count = 0;
+        #[cfg(feature = "authoritative-d4")]
+        let mut owned_queries = [false; N];
+        #[cfg(not(feature = "authoritative-d4"))]
+        let owned_queries = [false; N];
         let mut lane_to_unique = [usize::MAX; N];
         let Some(mut unique_lookup) = self.try_transient_probe_table::<JumpQuery, usize>(N.max(4))
         else {
@@ -185,17 +235,48 @@ impl HashLifeEngine {
                 self.stats.canonical_fallback.jump_batch_reused_queries += 1;
                 lane_to_unique[lane] = index;
             } else {
-                let jump_probe = self.canonical_jump_probe((query.node, query.step_exp));
-                if self.allocation_failed() {
-                    return results;
-                }
-                self.record_fingerprint_probe(jump_probe.used_cached_fingerprint, 1);
+                #[cfg(feature = "authoritative-d4")]
+                let owned = if self.allow_grouped_owner_probe(query.node) {
+                    self.record_symmetry_gate_decision(query.node);
+                    let occurrence = self.node_columns.identity_ref(query.node);
+                    let symmetry = self.owned_representative_action(occurrence);
+                    let key = CanonicalJumpKey {
+                        structural: self.canonical_caches.shapes[occurrence.index()].key,
+                        step_exp: query.step_exp,
+                        symmetry_admitted: true,
+                    };
+                    self.record_fingerprint_probe(symmetry == Symmetry::Identity, 1);
+                    owned_queries[unique_count] = true;
+                    #[cfg(any(test, feature = "future-memory-audit"))]
+                    {
+                        self.stats.scheduler.frames.grouped_owned_probes += 1;
+                    }
+                    Some((key, symmetry.inverse(), key.fingerprint()))
+                } else {
+                    None
+                };
+                #[cfg(not(feature = "authoritative-d4"))]
+                let owned: Option<(CanonicalJumpKey, Symmetry, u64)> = None;
+                let (cache_key, inverse_symmetry, fingerprint) = if let Some(owned) = owned {
+                    owned
+                } else {
+                    let jump_probe = self.canonical_jump_probe((query.node, query.step_exp));
+                    if self.allocation_failed() {
+                        return results;
+                    }
+                    self.record_fingerprint_probe(jump_probe.used_cached_fingerprint, 1);
+                    (
+                        jump_probe.key,
+                        jump_probe.node.symmetry.inverse(),
+                        jump_probe.fingerprint,
+                    )
+                };
                 lane_to_unique[lane] = unique_count;
                 unique_queries[unique_count] = UniqueJumpQueryRecord {
                     query,
-                    cache_key: jump_probe.key,
-                    inverse_symmetry: jump_probe.node.symmetry.inverse(),
-                    fingerprint: jump_probe.fingerprint,
+                    cache_key,
+                    inverse_symmetry,
+                    fingerprint,
                 };
                 if !self.try_insert_transient_table(&mut unique_lookup, query, unique_count) {
                     return results;
@@ -224,6 +305,21 @@ impl HashLifeEngine {
                 cached[index] = self
                     .active_jump_results
                     .get_with_fingerprint(&unique_cache_keys[index], unique_fingerprints[index]);
+            }
+        }
+        // The direct owner probe is only authoritative on a hit. Preserve the
+        // existing canonical probe and missing-entry behavior on every miss.
+        for index in 0..unique_count {
+            if cached[index].is_none() && owned_queries[index] {
+                let Some((probe, entry)) =
+                    self.fallback_grouped_owner_query(unique_queries[index].query)
+                else {
+                    return results;
+                };
+                unique_queries[index].cache_key = probe.key;
+                unique_queries[index].fingerprint = probe.fingerprint;
+                unique_queries[index].inverse_symmetry = probe.node.symmetry.inverse();
+                cached[index] = entry;
             }
         }
         self.stats.result_cache.jump_result_cache_lookups += unique_count;
@@ -457,6 +553,29 @@ impl HashLifeEngine {
 #[cfg(test)]
 mod failure_tests {
     use super::*;
+
+    #[test]
+    #[cfg(feature = "authoritative-d4")]
+    fn grouped_owner_miss_rechecks_legacy_path_without_fabricating_result() {
+        let mut engine = HashLifeEngine::default();
+        let source = engine.empty(3);
+        let query = JumpQuery {
+            node: source,
+            step_exp: 0,
+        };
+        let (_, absent) = engine
+            .fallback_grouped_owner_query(query)
+            .or_invariant("fallback probe");
+        assert!(absent.is_none());
+        assert_eq!(engine.stats.scheduler.frames.grouped_owned_fallbacks, 1);
+        let result = engine.empty(2);
+        engine.insert_jump_result((source, 0), result);
+        let (_, present) = engine
+            .fallback_grouped_owner_query(query)
+            .or_invariant("fallback retry");
+        assert!(present.is_some());
+        assert_eq!(engine.stats.scheduler.frames.grouped_owned_fallbacks, 2);
+    }
 
     #[test]
     fn failed_dependency_does_not_probe_unpublished_grouped_results() {

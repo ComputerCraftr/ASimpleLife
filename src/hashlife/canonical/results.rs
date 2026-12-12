@@ -322,7 +322,10 @@ impl HashLifeEngine {
     }
 
     #[cfg(feature = "authoritative-d4")]
-    fn owned_representative_action(&self, occurrence: CanonicalNodeRef) -> Symmetry {
+    pub(in crate::hashlife) fn owned_representative_action(
+        &self,
+        occurrence: CanonicalNodeRef,
+    ) -> Symmetry {
         let frame = occurrence.frame();
         if frame == Symmetry::Identity {
             return Symmetry::Identity;

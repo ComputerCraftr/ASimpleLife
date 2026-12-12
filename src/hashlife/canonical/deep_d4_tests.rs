@@ -914,3 +914,40 @@ fn scheduler_identity_uses_packed_map_and_rebuilds_after_eviction() {
     assert_eq!(first.symmetry, rebuilt.symmetry);
     engine.scheduler_active = false;
 }
+
+#[test]
+#[cfg(feature = "authoritative-d4")]
+fn grouped_owner_hits_preserve_all_frames_and_blocked_fallback() {
+    let original = random_grid(8, 0xc132_bfe1_852a_7d09, 101);
+    let mut engine = HashLifeEngine::default();
+    let mut nodes = [NodeId::ZERO; 9];
+    for (i, frame) in Symmetry::ALL.into_iter().enumerate() {
+        nodes[i] = node_from_grid(&mut engine, &original.transformed(frame));
+    }
+    nodes[8] = nodes[0];
+    let expected = reference_centered_life(&original);
+    let result = node_from_grid(&mut engine, &expected);
+    engine.insert_jump_result((nodes[0], 0), result);
+    let got = engine.jump_result_batch(nodes, 0);
+    for (i, frame) in Symmetry::ALL.into_iter().enumerate() {
+        assert_eq!(
+            grid_from_node(&engine, got[i], 4),
+            reference_centered_life(&original.transformed(frame))
+        );
+    }
+    assert_eq!(got[8], got[0]);
+    assert!(engine.stats.scheduler.frames.grouped_owned_probes >= 8);
+    assert_eq!(engine.stats.scheduler.frames.grouped_owned_fallbacks, 0);
+    let before = engine.stats.scheduler.frames.grouped_owned_probes;
+    engine.future_state.experimental.exhaustive_orientations = true;
+    assert_eq!(engine.jump_result_batch([nodes[0]], 0), [got[0]]);
+    assert_eq!(engine.stats.scheduler.frames.grouped_owned_probes, before);
+
+    let mut blocked = HashLifeEngine::with_symmetry_gate_for_tests(0, 0);
+    let source = node_from_grid(&mut blocked, &original);
+    let result = node_from_grid(&mut blocked, &expected);
+    blocked.insert_jump_result((source, 0), result);
+    let got = blocked.jump_result_batch([source, source], 0);
+    assert_eq!(got, [result, result]);
+    assert_eq!(blocked.stats.scheduler.frames.grouped_owned_probes, 0);
+}
