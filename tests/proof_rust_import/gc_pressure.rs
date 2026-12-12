@@ -1,20 +1,47 @@
 //! Guarded mandatory-space and resident-presence source projection.
 use syn::{Expr, ImplItem, Item, Stmt, parse_quote};
 
-fn method<'a>(file: &'a syn::File, name: &str) -> Result<&'a syn::ImplItemFn, String> {
-    let mut matches = file.items.iter().filter_map(|item| match item {
-        Item::Impl(i) if i.trait_.is_none() && matches!(i.self_ty.as_ref(),syn::Type::Path(p) if p.qself.is_none() && p.path.is_ident("HashLifeEngine")) => Some(&i.items), _ => None,
-    }).flatten().filter_map(|item| match item { ImplItem::Fn(f) if f.sig.ident == name => Some(f), _ => None });
-    let f = matches.next().ok_or_else(|| format!("missing {name}"))?;
-    if matches.next().is_some() {
-        return Err(format!("ambiguous {name}"));
+fn method<'a>(file: &'a syn::File, owner: &str, name: &str) -> Result<&'a syn::ImplItemFn, String> {
+    let mut found = None;
+    for item in &file.items {
+        if let Item::Impl(item) = item
+            && item.trait_.is_none()
+            && matches!(item.self_ty.as_ref(), syn::Type::Path(path) if path.qself.is_none() && path.path.is_ident(owner))
+        {
+            for member in &item.items {
+                if let ImplItem::Fn(function) = member
+                    && function.sig.ident == name
+                {
+                    if !item.attrs.is_empty() || found.replace(function).is_some() {
+                        return Err(format!("ambiguous or configured {name}"));
+                    }
+                }
+            }
+        }
     }
-    Ok(f)
+    let function = found.ok_or_else(|| format!("missing {name}"))?;
+    let attrs: Vec<_> = function
+        .attrs
+        .iter()
+        .filter(|attr| !attr.path().is_ident("doc"))
+        .collect();
+    let expected: Vec<syn::Attribute> = if name == "ensure_mandatory_reservation" {
+        vec![
+            parse_quote!(#[cfg_attr(all(feature = "future-memory-audit", feature = "resumable-gc"), track_caller)]),
+        ]
+    } else {
+        vec![]
+    };
+    if attrs.into_iter().ne(expected.iter()) {
+        return Err(format!("configured {name}"));
+    }
+    Ok(function)
 }
 
-pub fn translate(mandatory: &str, discovery: &str) -> Result<String, String> {
+pub fn translate(mandatory: &str, discovery: &str, lifecycle: &str) -> Result<String, String> {
     let mandatory = syn::parse_file(mandatory).map_err(|e| e.to_string())?;
     let discovery = syn::parse_file(discovery).map_err(|e| e.to_string())?;
+    let lifecycle = syn::parse_file(lifecycle).map_err(|e| e.to_string())?;
     let expected: syn::Block = parse_quote!({
         let retained = wide_allocated_bytes(self.allocated_bytes());
         let transient = self.allocation_transient_reserved;
@@ -31,6 +58,12 @@ pub fn translate(mandatory: &str, discovery: &str) -> Result<String, String> {
         let releasable = self.canonical_caches.releasable_mapping_bytes();
         let canonical_sufficient =
             releasable != 0 && retained.checked_sub(releasable).is_some_and(fits);
+        let secondary = self.result_caches.releasable_secondary_bytes();
+        let secondary_sufficient = secondary != 0
+            && retained
+                .checked_sub(releasable)
+                .and_then(|after| after.checked_sub(secondary))
+                .is_some_and(fits);
         #[cfg(feature = "pressure-result-reclaim")]
         let result_sufficient = {
             let result_bytes = self.result_caches.allocated_bytes() as u128;
@@ -42,15 +75,18 @@ pub fn translate(mandatory: &str, discovery: &str) -> Result<String, String> {
         };
         #[cfg(not(feature = "pressure-result-reclaim"))]
         let result_sufficient = false;
-        if !canonical_sufficient && !result_sufficient {
+        if !canonical_sufficient && !secondary_sufficient && !result_sufficient {
             return self.reject_allocation(bytes);
         }
         if releasable != 0 {
             self.canonical_caches
                 .apply_lifecycle(CacheStorageLifecycle::ReleaseStorage, false);
         }
+        if !canonical_sufficient && secondary_sufficient {
+            self.result_caches.release_secondary_storage();
+        }
         #[cfg(feature = "pressure-result-reclaim")]
-        if !canonical_sufficient {
+        if !canonical_sufficient && !secondary_sufficient {
             self.result_caches
                 .apply_lifecycle(CacheStorageLifecycle::ReleaseStorage);
             if self.scheduler_active {
@@ -62,12 +98,56 @@ pub fn translate(mandatory: &str, discovery: &str) -> Result<String, String> {
         }
         true
     });
-    if method(&mandatory, "ensure_mandatory_reservation")?.block != expected {
+    let mandatory_method = method(&mandatory, "HashLifeEngine", "ensure_mandatory_reservation")?;
+    let mandatory_signature: syn::Signature =
+        parse_quote!(fn ensure_mandatory_reservation(&mut self, bytes: u128) -> bool);
+    if mandatory_method.sig != mandatory_signature || mandatory_method.block != expected {
         return Err("mandatory preflight changed".into());
     }
-    let body = &method(&discovery, "probe_jump_cache_presence_batch")?
-        .block
-        .stmts;
+    let secondary_bytes: syn::Block = parse_quote!({
+        [
+            self.root.allocated_bytes(),
+            self.overlap.allocated_bytes(),
+            self.oriented.allocated_bytes(),
+            self.materialized_packed.allocated_bytes(),
+            self.structural_fast_path.allocated_bytes(),
+            self.packed_structural_fast_path.allocated_bytes(),
+            self.shells.allocated_bytes(),
+            self.bounds.allocated_bytes(),
+        ]
+        .into_iter()
+        .map(|bytes| bytes as u128)
+        .sum()
+    });
+    let secondary_release: syn::Block = parse_quote!({
+        self.root.release_storage();
+        self.overlap.release_storage();
+        self.oriented.release_storage();
+        self.materialized_packed.release_storage();
+        self.structural_fast_path.release_storage();
+        self.packed_structural_fast_path.release_storage();
+        self.shells.release_storage();
+        self.bounds.release_storage();
+    });
+    let bytes_method = method(&lifecycle, "ResultCaches", "releasable_secondary_bytes")?;
+    let release_method = method(&lifecycle, "ResultCaches", "release_secondary_storage")?;
+    let bytes_signature: syn::Signature =
+        parse_quote!(fn releasable_secondary_bytes(&self) -> u128);
+    let release_signature: syn::Signature = parse_quote!(fn release_secondary_storage(&mut self));
+    if bytes_method.sig != bytes_signature
+        || release_method.sig != release_signature
+        || bytes_method.block != secondary_bytes
+        || release_method.block != secondary_release
+    {
+        return Err("secondary bytes or non-jump release changed".into());
+    }
+    let body = &method(
+        &discovery,
+        "HashLifeEngine",
+        "probe_jump_cache_presence_batch",
+    )?
+    .block
+    .stmts;
     if body.len() != 13
         || body[0] != parse_quote!(let mut present = [false; N];)
         || body[1]
@@ -142,15 +222,75 @@ pub fn translate(mandatory: &str, discovery: &str) -> Result<String, String> {
     }
     Ok(r#"definition rust_pressure_fits :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool" where
   "rust_pressure_fits retained transient bytes limit word_limit = (retained + transient + bytes \<le> word_limit \<and> retained + transient + bytes \<le> limit)"
-definition rust_pressure_preflight :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> nat \<Rightarrow> bool" where
-  "rust_pressure_preflight retained transient bytes limit word_limit releasable result_bytes enabled after =
+definition rust_pressure_secondary_bytes :: "nat list \<Rightarrow> nat" where
+  "rust_pressure_secondary_bytes tables = sum_list tables"
+definition rust_pressure_preflight :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> nat \<Rightarrow> bool" where
+  "rust_pressure_preflight retained transient bytes limit word_limit releasable secondary result_bytes enabled after =
    (if rust_pressure_fits retained transient bytes limit word_limit then True
     else if \<not> ((releasable \<noteq> 0 \<and> releasable \<le> retained \<and> rust_pressure_fits (retained - releasable) transient bytes limit word_limit) \<or>
+        (secondary \<noteq> 0 \<and> releasable + secondary \<le> retained \<and> rust_pressure_fits (retained - releasable - secondary) transient bytes limit word_limit) \<or>
         (enabled \<and> result_bytes \<noteq> 0 \<and> releasable + result_bytes \<le> retained \<and> rust_pressure_fits (retained - releasable - result_bytes) transient bytes limit word_limit)) then False
     else rust_pressure_fits after transient bytes limit word_limit)"
+definition rust_pressure_secondary_release :: "'a \<Rightarrow> 'b \<Rightarrow> nat list \<Rightarrow> ('a \<times> 'b \<times> nat list)" where
+  "rust_pressure_secondary_release active resident secondary = (active, resident, map (\<lambda>_. 0) secondary)"
+definition rust_pressure_present_default :: "bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool" where
+  "rust_pressure_present_default active resident future_pin_ok = (active \<or> resident \<or> future_pin_ok)"
 definition rust_pressure_release :: "'a \<Rightarrow> 'b option \<Rightarrow> ('a \<times> 'b option)" where
   "rust_pressure_release active resident = (active,None)"
 definition rust_pressure_present :: "bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool" where
   "rust_pressure_present active resident pin_ok future_pin_ok = (active \<or> (resident \<and> pin_ok) \<or> future_pin_ok)"
 "#.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::translate;
+
+    #[test]
+    fn rejects_secondary_accounting_release_and_guard_mutations() {
+        let mandatory = include_str!("../../src/hashlife/memory/mandatory.rs");
+        let discovery = include_str!("../../src/hashlife/scheduler/discovery/arena.rs");
+        let lifecycle = include_str!("../../src/hashlife/cache_lifecycle.rs");
+        assert!(translate(mandatory, discovery, lifecycle).is_ok());
+        for (before, after) in [
+            (
+                "after.checked_sub(secondary)",
+                "after.checked_add(secondary)",
+            ),
+            ("secondary != 0", "secondary == 0"),
+            (
+                "!canonical_sufficient && secondary_sufficient",
+                "secondary_sufficient",
+            ),
+            (
+                "!canonical_sufficient && !secondary_sufficient && !result_sufficient",
+                "!canonical_sufficient && !result_sufficient",
+            ),
+        ] {
+            let changed = mandatory.replacen(before, after, 1);
+            assert_ne!(changed, mandatory);
+            assert!(
+                translate(&changed, discovery, lifecycle).is_err(),
+                "{before}"
+            );
+        }
+        for (before, after) in [
+            ("self.root.allocated_bytes()", "self.jump.allocated_bytes()"),
+            (
+                "self.bounds.release_storage();",
+                "self.jump.release_storage();",
+            ),
+            (
+                "self.overlap.release_storage();",
+                "self.oriented.release_storage();",
+            ),
+        ] {
+            let changed = lifecycle.replacen(before, after, 1);
+            assert_ne!(changed, lifecycle);
+            assert!(
+                translate(mandatory, discovery, &changed).is_err(),
+                "{before}"
+            );
+        }
+    }
 }
