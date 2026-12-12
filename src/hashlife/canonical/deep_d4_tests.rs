@@ -846,3 +846,48 @@ fn physical_recursive_frames_match_two_tick_scalar_life() {
         "nonidentity recursive parent must dispatch"
     );
 }
+
+#[test]
+#[cfg(feature = "authoritative-d4")]
+fn recursive_ids_do_not_erase_physical_frame_at_three_cell_seam() {
+    let mut engine = HashLifeEngine::default();
+    let mut a = OracleGrid::empty(16);
+    let mut b = OracleGrid::empty(16);
+    for (x, y) in [(6, 6), (7, 6), (8, 6)] {
+        a.set(x, y, true);
+    }
+    for (x, y) in [(0, 6), (1, 6), (8, 6)] {
+        b.set(x, y, true);
+    }
+    let node_a = node_from_grid(&mut engine, &a);
+    let node_b = node_from_grid(&mut engine, &b);
+    let children_a = engine
+        .node_columns
+        .quadrants(node_a)
+        .map(|n| engine.node_columns.identity_ref(n));
+    let children_b = engine
+        .node_columns
+        .quadrants(node_b)
+        .map(|n| engine.node_columns.identity_ref(n));
+    for slot in 0..4 {
+        assert_eq!(children_a[slot].raw(), children_b[slot].raw());
+    }
+    assert_ne!(children_a[0].frame(), children_b[0].frame());
+    assert_ne!(
+        engine.node_columns.identity_ref(node_a).raw(),
+        engine.node_columns.identity_ref(node_b).raw()
+    );
+    for (node, input) in [(node_a, &a), (node_b, &b), (node_a, &a), (node_b, &b)] {
+        let result = engine.advance_one_generation_centered(node);
+        assert_eq!(
+            grid_from_node(&engine, result, 8),
+            reference_centered_life(input)
+        );
+    }
+    let mut vertical = OracleGrid::empty(8);
+    for y in 1..=3 {
+        vertical.set(3, y, true);
+    }
+    assert_eq!(reference_centered_life(&a), vertical);
+    assert_eq!(reference_centered_life(&b), OracleGrid::empty(8));
+}
