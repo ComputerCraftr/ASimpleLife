@@ -79,7 +79,7 @@ impl HashLifeEngine {
         result: NodeId,
         tasks: &mut [Option<TaskRecord>],
         dependents: &mut ProbeTable<CanonicalJumpKey, usize>,
-        dependent_edges: &[DependentEdge],
+        dependent_edges: &mut [DependentEdge],
         ready: &mut Vec<usize>,
     ) {
         self.insert_jump_result((discovered.source_node, discovered.key.step_exp), result);

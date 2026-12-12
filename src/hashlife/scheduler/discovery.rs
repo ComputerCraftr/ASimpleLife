@@ -227,7 +227,7 @@ impl HashLifeEngine {
                             &canonical_task,
                             &mut tasks,
                             &mut dependents,
-                            &dependent_edges,
+                            &mut dependent_edges,
                             &mut ready,
                         );
                         if self.allocation_failed() || self.poll_advance_cancellation() {
@@ -269,7 +269,7 @@ impl HashLifeEngine {
                             result,
                             &mut tasks,
                             &mut dependents,
-                            &dependent_edges,
+                            &mut dependent_edges,
                             &mut ready,
                         );
                         continue;
@@ -294,7 +294,7 @@ impl HashLifeEngine {
                             result,
                             &mut tasks,
                             &mut dependents,
-                            &dependent_edges,
+                            &mut dependent_edges,
                             &mut ready,
                         );
                         if !self.allocation_failed() {
@@ -311,7 +311,7 @@ impl HashLifeEngine {
                             result,
                             &mut tasks,
                             &mut dependents,
-                            &dependent_edges,
+                            &mut dependent_edges,
                             &mut ready,
                         );
                         continue;
@@ -371,7 +371,7 @@ impl HashLifeEngine {
                             base_results[lane],
                             &mut tasks,
                             &mut dependents,
-                            &dependent_edges,
+                            &mut dependent_edges,
                             &mut ready,
                         );
                     }
@@ -792,7 +792,7 @@ impl HashLifeEngine {
                             canonical_task,
                             &mut tasks,
                             &mut dependents,
-                            &dependent_edges,
+                            &mut dependent_edges,
                             &mut ready,
                         );
                         if self.allocation_failed() || self.poll_advance_cancellation() {
@@ -822,7 +822,7 @@ impl HashLifeEngine {
                             canonical_task,
                             &mut tasks,
                             &mut dependents,
-                            &dependent_edges,
+                            &mut dependent_edges,
                             &mut ready,
                         );
                         self.stats.scheduler.scheduler_ready_max =
@@ -850,7 +850,7 @@ impl HashLifeEngine {
                             canonical_task,
                             &mut tasks,
                             &mut dependents,
-                            &dependent_edges,
+                            &mut dependent_edges,
                             &mut ready,
                         );
                         continue;
@@ -890,7 +890,7 @@ impl HashLifeEngine {
                             discovered_task.key,
                             &mut tasks,
                             &mut dependents,
-                            &dependent_edges,
+                            &mut dependent_edges,
                             &mut ready,
                         );
                         self.stats.scheduler.scheduler_ready_max =
@@ -985,7 +985,7 @@ impl HashLifeEngine {
                 task_key,
                 &mut tasks,
                 &mut dependents,
-                &dependent_edges,
+                &mut dependent_edges,
                 &mut ready,
             );
             if ready.len() > self.stats.scheduler.scheduler_ready_max {
