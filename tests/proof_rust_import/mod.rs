@@ -23,6 +23,8 @@ pub mod d4_normalization;
 pub mod d4_occurrence_access;
 pub mod d4_occurrence_methods;
 pub mod d4_occurrence_new;
+#[allow(dead_code, reason = "Native proof and focused tests")]
+pub mod d4_physical;
 pub mod encoded_interval;
 pub mod encoded_masks;
 pub mod encoded_port;

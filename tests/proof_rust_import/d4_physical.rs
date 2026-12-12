@@ -147,12 +147,12 @@ definition rust_d4_inverse_code :: "nat \<Rightarrow> nat" where
   "rust_d4_inverse_code i = [0,3,2,1,4,5,6,7] ! i"
 
 definition rust_d4_physical_members :: "nat \<Rightarrow> nat \<Rightarrow> nat set" where
-  "rust_d4_physical_members mask frame =
-    (if frame = 0 \<or> mask = 1 \<or> mask = 255 then set (filter (\<lambda>i. (mask div (2^i)) mod 2 = 1) [0..<8])
-     else (\<lambda>fixed. rust_d4_composition_table ! (rust_d4_composition_table ! (rust_d4_inverse_code frame) ! fixed) ! frame) ` set (filter (\<lambda>i. (mask div (2^i)) mod 2 = 1) [0..<8]))"
+  "rust_d4_physical_members stabs frame =
+    (if frame = 0 \<or> stabs = 1 \<or> stabs = 255 then set (filter (\<lambda>i. (stabs div (2^i)) mod 2 = 1) [0..<8])
+     else (\<lambda>fixed. rust_d4_composition_table ! (rust_d4_composition_table ! (rust_d4_inverse_code frame) ! fixed) ! frame) ` set (filter (\<lambda>i. (stabs div (2^i)) mod 2 = 1) [0..<8]))"
 
 definition rust_d4_reuse_allowed :: "bool \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool" where
-  "rust_d4_reuse_allowed live mask frame action \<longleftrightarrow>
-    action = 0 \<or> (live \<and> action \<in> rust_d4_physical_members mask frame)"
+  "rust_d4_reuse_allowed live stabs frame action \<longleftrightarrow>
+    action = 0 \<or> (live \<and> action \<in> rust_d4_physical_members stabs frame)"
 "#.into())
 }

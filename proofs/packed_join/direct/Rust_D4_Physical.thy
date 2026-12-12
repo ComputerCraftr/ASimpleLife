@@ -9,18 +9,18 @@ fixes that owner. They do not prove node-index liveness, GC epochs, or the
 correctness of the fallback that realizes an orientation.\<close>
 
 lemma rust_d4_physical_shortcuts_finite:
-  "list_all (\<lambda>mask. list_all (\<lambda>frame. list_all (\<lambda>action.
-    (action \<in> rust_d4_physical_members mask frame) \<longleftrightarrow>
-      (\<exists>fixed \<in> set (d4_mask_members mask).
+  "list_all (\<lambda>stabs. list_all (\<lambda>frame. list_all (\<lambda>action.
+    (action \<in> rust_d4_physical_members stabs frame) \<longleftrightarrow>
+      (\<exists>fixed \<in> set (d4_mask_members stabs).
         action = rust_d4_composition_table !
           (rust_d4_composition_table ! (rust_d4_inverse_code frame) ! fixed) ! frame))
     [0..<8]) [0..<8]) [0..<256]"
   by eval
 
 lemma rust_d4_physical_member_conjugate:
-  assumes "mask < 256" "frame < 8" "action < 8"
-  shows "action \<in> rust_d4_physical_members mask frame \<longleftrightarrow>
-    (\<exists>fixed \<in> set (d4_mask_members mask).
+  assumes "stabs < 256" "frame < 8" "action < 8"
+  shows "action \<in> rust_d4_physical_members stabs frame \<longleftrightarrow>
+    (\<exists>fixed \<in> set (d4_mask_members stabs).
       action = rust_d4_composition_table !
         (rust_d4_composition_table ! (rust_d4_inverse_code frame) ! fixed) ! frame)"
   using rust_d4_physical_shortcuts_finite assms by (auto simp: list_all_iff)
@@ -46,9 +46,9 @@ qed
 
 theorem rust_d4_guarded_identity_reuse:
   fixes owner :: "(int \<times> int) \<Rightarrow> bool" and l :: int and p :: "int \<times> int"
-  assumes bound: "mask < 256" "frame < 8" "action < 8"
-    and reuse: "rust_d4_reuse_allowed live mask frame action"
-    and owner_fix: "\<And>fixed q. live \<Longrightarrow> fixed \<in> set (d4_mask_members mask) \<Longrightarrow>
+  assumes bound: "stabs < 256" "frame < 8" "action < 8"
+    and reuse: "rust_d4_reuse_allowed live stabs frame action"
+    and owner_fix: "\<And>fixed q. live \<Longrightarrow> fixed \<in> set (d4_mask_members stabs) \<Longrightarrow>
       owner (integer_square_map (rust_d4_action fixed) l q) = owner q"
   shows "owner (integer_square_map (rust_d4_action frame) l
       (integer_square_map (rust_d4_action action) l p)) =
@@ -58,9 +58,9 @@ proof (cases "action = 0")
   then show ?thesis by (simp add: rust_d4_action_def integer_square_map_def Let_def)
 next
   case False
-  with reuse have live: live and member: "action \<in> rust_d4_physical_members mask frame"
+  with reuse have live: live and member: "action \<in> rust_d4_physical_members stabs frame"
     by (auto simp: rust_d4_reuse_allowed_def)
-  obtain fixed where fixed: "fixed \<in> set (d4_mask_members mask)"
+  obtain fixed where fixed: "fixed \<in> set (d4_mask_members stabs)"
     "action = rust_d4_composition_table !
       (rust_d4_composition_table ! (rust_d4_inverse_code frame) ! fixed) ! frame"
     using rust_d4_physical_member_conjugate[OF bound] member by blast
