@@ -173,6 +173,8 @@ rust_checked rust_faq_trace_matches_ordered_reference rust_faq_trace_order_witne
     rust_monge_cost_width
     rust_monge_guarded_rows
     rust_monge_all_witness_bits
+    rust_monge_global_witness_filter
+    rust_monge_physical_global_witness
     rust_monge_fallback_modes
     rust_monge_receiver_projection
     rust_monge_certified_matches_full_scan
