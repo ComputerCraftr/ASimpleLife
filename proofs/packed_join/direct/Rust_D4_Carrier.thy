@@ -45,7 +45,7 @@ theorem rust_d4_carrier_center_transport:
        (int (fst (square_map (rust_d4_action (rust_d4_carrier_frame True True frame)) 8 (x,y)) + 4),
         int (snd (square_map (rust_d4_action (rust_d4_carrier_frame True True frame)) 8 (x,y)) + 4)) =
     synchronous_ticks ticks physical (int (x+4),int (y+4))"
-  using rust_d4_carrier_life_transport[OF frame refl relate, of ticks "(int (x+4),int (y+4))"]
+  using rust_d4_carrier_life_transport[OF frame refl relate, where ticks=ticks and p="(int (x+4),int (y+4))"]
     separator_center_d4_alignment[OF x y, where s="rust_d4_action (rust_d4_carrier_frame True True frame)"]
   by simp
 
