@@ -20,6 +20,8 @@ pub mod d4_occurrence_new;
 pub mod encoded_interval;
 pub mod encoded_masks;
 pub mod encoded_port;
+#[allow(dead_code, reason = "Native proof and focused tests")]
+pub mod encoded_source;
 pub mod faq_circuit;
 pub mod faq_coefficient;
 pub mod faq_cone;
@@ -27,6 +29,8 @@ pub mod faq_forward;
 pub mod faq_initialization;
 pub mod faq_masks;
 pub mod faq_observations;
+#[allow(dead_code, reason = "Native proof and focused tests")]
+pub mod faq_response;
 pub mod faq_trace;
 #[allow(
     dead_code,

@@ -109,3 +109,228 @@ definition rust_monge_latent :: "bool \<Rightarrow> ((nat \<times> nat) \<times>
 "#
     ))
 }
+
+// Extract the two accepted summary forms. Mutating a selected field,
+// closure, carry time, fallback or tie comparison must break import.
+fn summary<'a>(file: &'a syn::File, name: &str) -> Result<&'a [Stmt], String> {
+    let mut matches = file.items.iter().filter_map(|it| match it {
+        Item::Fn(f) if f.sig.ident == name => Some(f),
+        _ => None,
+    });
+    let f = matches.next().ok_or("missing summary")?;
+    let id = &f.sig.ident;
+    let mut sig = f.sig.clone();
+    if sig.inputs.trailing_punct() {
+        sig.inputs.pop_punct();
+    }
+    if matches.next().is_some()
+        || !f.attrs.is_empty()
+        || sig
+            != parse_quote!(fn #id(demand:CostDemand,factors:[[u64;2];2],require_monge:bool)->Option<CostResult>)
+    {
+        return Err("unsupported Monge result signature".into());
+    }
+    let Some(Stmt::Expr(Expr::Call(call), None)) = f.block.stmts.last() else {
+        return Err("missing result".into());
+    };
+    let Some(Expr::Struct(value)) = call.args.first() else {
+        return Err("missing result structure".into());
+    };
+    if !call.attrs.is_empty()
+        || call.args.len() != 1
+        || *call.func != parse_quote!(Some)
+        || !value.attrs.is_empty()
+        || !value.path.is_ident("CostResult")
+        || value.rest.is_some()
+        || value.qself.is_some()
+    {
+        return Err("unsupported result constructor".into());
+    }
+    let carry = name == "summarize_carry";
+    let fields: [(&str, Expr); 6] = [
+        ("min_cost", parse_quote!(minimum)),
+        ("witnesses", parse_quote!(witnesses)),
+        ("factors", parse_quote!(factors)),
+        ("certified", parse_quote!(require_monge)),
+        (
+            "row_minima",
+            if carry {
+                parse_quote!([0; 4])
+            } else {
+                parse_quote!(rows.map(|index| demand.columns[usize::from(index)]))
+            },
+        ),
+        (
+            "carry_minors",
+            if carry {
+                parse_quote!(Some(minors))
+            } else {
+                parse_quote!(None)
+            },
+        ),
+    ];
+    for (key, expr) in fields {
+        if !value.fields.iter().any(|f| {
+            f.attrs.is_empty()
+                && matches!(&f.member,syn::Member::Named(n) if n==key)
+                && f.expr == expr
+        }) {
+            return Err(format!("changed Monge result field {key}"));
+        }
+    }
+    Ok(&f.block.stmts)
+}
+
+fn carry_minor(expr: &Expr) -> Result<String, String> {
+    let Expr::Binary(b) = expr else {
+        return Err("carry minor term".into());
+    };
+    let sign = match b.op {
+        syn::BinOp::Add(_) => "+",
+        syn::BinOp::Sub(_) => "-",
+        _ => return Err("carry minor operator".into()),
+    };
+    let term = |e: &Expr| -> Result<String, String> {
+        let Expr::Try(t) = e else {
+            return Err("unchecked carry cost".into());
+        };
+        let Expr::Call(c) = &*t.expr else {
+            return Err("carry cost".into());
+        };
+        if !c.attrs.is_empty()
+            || !t.attrs.is_empty()
+            || *c.func != parse_quote!(cost)
+            || c.args.len() != 1
+        {
+            return Err("carry operands".into());
+        }
+        let i = word(&c.args[0])?;
+        if i >= 4 {
+            return Err("carry shift".into());
+        }
+        Ok(format!("int (cost {i})"))
+    };
+    if !b.attrs.is_empty() {
+        return Err("configured minor".into());
+    }
+    let l = if matches!(&*b.left, Expr::Binary(_)) {
+        carry_minor(&b.left)?
+    } else {
+        term(&b.left)?
+    };
+    Ok(format!("({l} {sign} {})", term(&b.right)?))
+}
+
+pub fn summaries(source: &str) -> Result<String, String> {
+    let file = syn::parse_file(source).map_err(|e| e.to_string())?;
+    let [
+        order,
+        weights,
+        Stmt::Local(minor),
+        minors,
+        guard,
+        costs,
+        minimum,
+        flags,
+        _,
+    ] = summary(&file, "summarize_carry")?
+    else {
+        return Err("carry summary shape".into());
+    };
+    let (name, Expr::Closure(c)) = binding(minor, false)? else {
+        return Err("minor closure".into());
+    };
+    let Expr::Block(body) = &*c.body else {
+        return Err("minor body".into());
+    };
+    let [cost, Stmt::Expr(Expr::Call(v), None)] = body.block.stmts.as_slice() else {
+        return Err("minor evaluation".into());
+    };
+    if name != "minor"
+        || *order
+            != parse_quote!(
+                if demand.rows != [0, 1, 2, 3] || demand.columns != [0, 1, 2, 3] {
+                    return None;
+                }
+            )
+        || *weights != parse_quote!(let weights=demand.chart.weights;)
+        || !c.attrs.is_empty()
+        || c.capture.is_some()
+        || c.asyncness.is_some()
+        || c.constness.is_some()
+        || c.lifetimes.is_some()
+        || !matches!(c.output, syn::ReturnType::Default)
+        || c.inputs.len() != 1
+        || !matches!(&c.inputs[0], syn::Pat::Type(t) if t.attrs.is_empty() && *t.pat == parse_quote!(time) && *t.ty == parse_quote!(usize))
+        || !body.attrs.is_empty()
+        || body.label.is_some()
+        || !v.attrs.is_empty()
+        || v.args.len() != 1
+        || *v.func != parse_quote!(Some)
+        || *cost
+            != parse_quote!(let cost=|i|i16::try_from(completion_cost(factors[time],weights,i)).ok();)
+        || *minors != parse_quote!(let minors=[minor(0)?,minor(1)?];)
+        || *guard
+            != parse_quote!(if require_monge && minors[1] > 0 {
+                return None;
+            })
+        || *costs
+            != parse_quote!(let costs=std::array::from_fn::<_,4,_>(|i|completion_cost(factors[1],weights,i));)
+        || *minimum != parse_quote!(let minimum=*costs.iter().min()?;)
+        || *flags
+            != parse_quote!(let witnesses=costs.into_iter().enumerate().fold(0_u32,|mask,(index,cost)|{mask | (u32::from(cost==minimum)<<index)});)
+    {
+        return Err("changed carry guard or witness fold".into());
+    }
+    let curvature = carry_minor(&v.args[0])?;
+    let [
+        order,
+        out,
+        weights,
+        cell,
+        _,
+        _,
+        Stmt::Local(rows),
+        min,
+        _,
+        _,
+        _,
+    ] = summary(&file, "summarize")?
+    else {
+        return Err("ordinary summary shape".into());
+    };
+    if *order
+        != parse_quote!(
+            if !valid_order(demand.rows) || !valid_order(demand.columns) {
+                return None;
+            }
+        )
+        || *out != parse_quote!(let output=factors[1];)
+        || *weights != parse_quote!(let weights=demand.chart.weights;)
+        || binding(rows, false)?.0 != "rows"
+        || *cell
+            != parse_quote!(let cell=|row:usize,col:usize|{
+            let a=usize::from(demand.rows[row]);
+            let b=usize::from(demand.columns[col]);
+            eliminate(completion_cost(output,weights,lane(a,b,0)),completion_cost(output,weights,lane(a,b,1)),).0
+        };)
+        || *min
+            != parse_quote!(let minimum=rows.into_iter().enumerate().map(|(row,col)|cell(row,usize::from(col))).min()?;)
+    {
+        return Err("changed ordered receiver projection".into());
+    }
+    Ok(format!(
+        r#"definition rust_monge_minor :: "(nat \<Rightarrow> nat) \<Rightarrow> int" where
+  "rust_monge_minor cost = {curvature}"
+definition rust_monge_carry_summary :: "(nat \<Rightarrow> nat) \<Rightarrow> bool \<Rightarrow> (nat \<times> nat set) option" where
+  "rust_monge_carry_summary cost guard =
+    (if guard \<and> rust_monge_minor cost > 0 then None else
+       let m = Min (cost ` {{0..<4}}) in Some (m, {{i. i < 4 \<and> cost i = m}}))"
+definition rust_monge_cell :: "(nat \<Rightarrow> nat) \<Rightarrow> (nat \<Rightarrow> nat) \<Rightarrow> (nat \<Rightarrow> nat) \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat" where
+  "rust_monge_cell cost rows cols r c =
+    (let k = (rows r * 4 + cols c) * 2 in fst (rust_monge_eliminate (cost k) (cost (k+1))))"
+definition rust_monge_row_cost :: "(nat \<Rightarrow> nat \<Rightarrow> nat) \<Rightarrow> nat list \<Rightarrow> nat" where
+  "rust_monge_row_cost cell winners = Min ((\<lambda>r. cell r (winners ! r)) ` {{0..<4}})"
+"#
+    ))
+}

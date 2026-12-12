@@ -290,6 +290,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
     let sector_definitions = [
         rust_import::encoded_port::render_decoder(ports, parent)?,
         rust_import::encoded_port::render_glider_positions(glider, parent)?,
+        rust_import::encoded_source::render(glider)?,
         rust_import::encoded_masks::render(shortcut)?,
         rust_import::encoded_interval::translate(glider)?,
         rust_import::encoded_interval::translate_nohit(glider)?,
@@ -305,6 +306,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::monge_schedule::schedule_definition(monge)?,
         rust_import::monge_schedule::scanner_definition(monge)?,
         rust_import::monge_schedule::certificate_definition(monge)?,
+        rust_import::monge_inlets::summaries(monge_four)?,
         rust_import::chart_frame::render(faq_ai, faq)?,
         rust_import::faq_circuit::translate(faq)?,
         rust_import::faq_cone::translate(faq)?,
@@ -314,6 +316,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::faq_observations::translate(faq)?,
         rust_import::faq_coefficient::translate(faq)?,
         rust_import::faq_trace::translate(faq)?,
+        rust_import::faq_response::translate(faq)?,
         rust_import::sat_phases::translate(sat)?,
         rust_import::sat_scalar::translate(sat)?,
         rust_import::sat_packed::translate(sat)?,

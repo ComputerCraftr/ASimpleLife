@@ -1,4 +1,8 @@
 #[path = "proof_rust_import/mod.rs"]
+#[allow(
+    dead_code,
+    reason = "Only the FAQ publication importer is exercised here"
+)]
 mod import;
 
 #[test]
@@ -17,9 +21,12 @@ fn response_import_tracks_published_trace_and_rejects_unsafe_flow() -> Result<()
         ("trace(pair)", "trace([pair[1], pair[0]])"),
         ("if !valid_chart(demand)", "if valid_chart(demand)"),
     ] {
-        let changed = source.replacen(before, after, 1);
+        let changed = source.replace(before, after);
         assert_ne!(changed, source);
-        assert!(import::faq_response::translate(&changed).is_err());
+        assert!(
+            import::faq_response::translate(&changed).is_err(),
+            "{before}"
+        );
     }
     Ok(())
 }

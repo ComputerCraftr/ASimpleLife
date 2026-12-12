@@ -107,7 +107,11 @@ pub fn translate(source: &str) -> Result<String, String> {
         })
         .ok_or("FAQ solve")?;
     let expected_signature: syn::Signature = syn::parse_quote!(fn solve<F: FnMut(u8, u8) -> bool>(demand: Demand, budget: usize, read: F) -> Option<Response>);
-    if f.sig.to_token_stream().to_string() != expected_signature.to_token_stream().to_string() {
+    let mut signature = f.sig.clone();
+    if signature.inputs.trailing_punct() {
+        signature.inputs.pop_punct();
+    }
+    if signature != expected_signature {
         return Err("FAQ solve signature".into());
     }
     let [

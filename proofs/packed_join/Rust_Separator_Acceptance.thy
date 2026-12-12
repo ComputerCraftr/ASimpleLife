@@ -1,5 +1,5 @@
 theory Rust_Separator_Acceptance
-  imports Rust_Monge_Physical Rust_Encoded_Chronology_Exact Rust_Separator_Proof Rust_Encoded_Cycle Rust_Encoded_Mask_Bits Rust_Encoded_Seam Rust_Monge_Lane Rust_Monge_Certificate
+  imports Rust_Faq_Response Rust_Encoded_Source Rust_Monge_Physical Rust_Encoded_Chronology_Exact Rust_Separator_Proof Rust_Encoded_Cycle Rust_Encoded_Mask_Bits Rust_Encoded_Seam Rust_Monge_Lane Rust_Monge_Certificate
     Rust_Encoded_Masks Rust_Faq_Masks Rust_Chart_Frame Rust_Faq_Contraction Rust_Faq_Observations Rust_Faq_Initialization Rust_Faq_Trace Rust_Sat_Packed Rust_GC_Mark
 begin
 
@@ -7,6 +7,17 @@ text \<open>The full build requires the scalar source contracts, including guard
 composition and the action on the resulting center.\<close>
 
 rust_checked rust_faq_trace_matches_ordered_reference rust_faq_trace_order_witness
+    rust_faq_response_admitted
+    rust_faq_response_rejected
+    rust_faq_response_marked_coefficients
+    rust_faq_response_matches_marked_life
+    rust_source_patch_coordinates_in_parent
+    rust_source_admission_exact_patches
+    rust_source_rejects_other_packed_parents
+    rust_source_all_sixteen_patches_admitted
+    rust_source_extra_live_cell_rejected
+    rust_source_displaced_patch_rejected
+    rust_source_reflected_patch_rejected
     rust_encoded_sequential_values_finite
     rust_encoded_selected_values_exact
     rust_encoded_guarded_selected_chronology
