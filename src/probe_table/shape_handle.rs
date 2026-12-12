@@ -98,7 +98,7 @@ impl ShapeHandleTable {
             revision: 0,
         })
     }
-    #[cfg(feature = "compact-transform-index")]
+    #[cfg(any(feature = "compact-transform-index", feature = "pressure-dense-active"))]
     pub(crate) fn release_storage(&mut self) {
         self.touch();
         self.controls = Vec::new();
