@@ -33,3 +33,18 @@ fn lane_import_tracks_source_and_rejects_unsupported_syntax() -> Result<(), Stri
     assert!(monge::lane_definition(&duplicate).is_err());
     Ok(())
 }
+
+#[test]
+fn elimination_preserves_ties_and_tracks_operands() -> Result<(), String> {
+    let lower = monge::elimination_definition;
+    let expected = lower(SOURCE)?;
+    assert_eq!(
+        expected,
+        lower(&SOURCE.replace("first", "alpha").replace("second", "beta"))?
+    );
+    for mutant in ["first < second", "second <= first"] {
+        assert_ne!(expected, lower(&SOURCE.replace("first <= second", mutant))?);
+    }
+    assert!(lower(&SOURCE.replace("first.min(second)", "first.max(second)")).is_err());
+    Ok(())
+}

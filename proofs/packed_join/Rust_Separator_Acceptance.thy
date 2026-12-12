@@ -76,6 +76,9 @@ rust_checked rust_faq_trace_matches_ordered_reference rust_faq_trace_order_witne
     rust_monge_scan_leftmost
     rust_monge_certify_global
     rust_monge_certify_orders_leftmost
+    rust_monge_all_completions
+    rust_monge_labelled_completions
+    rust_monge_certified_matches_full_scan
     birth_cost_not_monge
     rust_faq_next_cell_life
     rust_sat_isolated_phase_step

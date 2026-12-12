@@ -145,6 +145,10 @@ fn summarize_carry(
     })
 }
 
+fn eliminate(first: u16, second: u16) -> (u16, bool, bool) {
+    (first.min(second), first <= second, second <= first)
+}
+
 fn summarize(
     demand: CostDemand,
     factors: [[u64; 2]; 2],
@@ -158,11 +162,11 @@ fn summarize(
     let cell = |row: usize, col: usize| {
         let a = usize::from(demand.rows[row]);
         let b = usize::from(demand.columns[col]);
-        completion_cost(output, weights, lane(a, b, 0)).min(completion_cost(
-            output,
-            weights,
-            lane(a, b, 1),
-        ))
+        eliminate(
+            completion_cost(output, weights, lane(a, b, 0)),
+            completion_cost(output, weights, lane(a, b, 1)),
+        )
+        .0
     };
     let mut rows = [0_u8; 4];
     let mut probes = 0;
@@ -194,10 +198,11 @@ fn summarize(
         for b in 0..4 {
             let first = completion_cost(output, weights, lane(a, b, 0));
             let second = completion_cost(output, weights, lane(a, b, 1));
-            if first <= second {
+            let (_, left, right) = eliminate(first, second);
+            if left {
                 witnesses |= 1 << lane(a, b, 0);
             }
-            if second <= first {
+            if right {
                 witnesses |= 1 << lane(a, b, 1);
             }
         }
@@ -296,5 +301,75 @@ mod tests {
             .is_none()
         );
         assert_eq!(reads, 0);
+    }
+}
+
+#[cfg(test)]
+mod carry_projection {
+    use super::*;
+    use crate::hashlife::scheduler::packed_parent::deep_constraint::faq_ai::point;
+
+    #[test]
+    fn check_monge_after_eliminating_the_carry() -> Result<(), &'static str> {
+        for frame in 0..8 {
+            let transform = |p| point(frame, p);
+            let live = [(5, 4), (9, 10), (9, 6), (10, 6), (6, 7), (8, 7)].map(transform);
+            let chart = Demand {
+                frame,
+                seam: [0, 1, 2, 3, 4, 5],
+                marks: [
+                    transform((6, 7)).ok_or("left")?,
+                    transform((8, 7)).ok_or("right")?,
+                ],
+                weights: [2, 5],
+            };
+            // Duplicate the two physical labels along each axis of the
+            // four-row scanner. The low lane bit chooses the latent cell.
+            let masks = [u64::MAX, 0, 0xffff_0000, 0xf0f0_f0f0, 0, u64::MAX];
+            let factors = faq_four_tick::observe(
+                chart,
+                10_000,
+                masks,
+                Some(((6, 8), 0xaaaa_aaaa)),
+                |x, y| live.contains(&Some((x, y))),
+            )
+            .ok_or("missing observation")?
+            .values;
+            let cost = |r, c, z| completion_cost(factors[1], chart.weights, lane(r, c, z));
+            for (z, expected) in [[0, 5, 0, 5], [0, 0, 5, 2]].into_iter().enumerate() {
+                assert_eq!(
+                    [cost(0, 0, z), cost(0, 2, z), cost(2, 0, z), cost(2, 2, z)],
+                    expected
+                );
+                assert!(super::super::monge::certify(&|r, c| cost(r, c, z)));
+            }
+            let demand = CostDemand {
+                chart,
+                rows: [0, 1, 2, 3],
+                columns: [0, 1, 2, 3],
+                carry_sector: false,
+            };
+            assert!(summarize(demand, factors, true).is_none());
+            let exact = exact_result(demand, factors).ok_or("fallback")?;
+            assert_eq!(exact.min_cost, 0);
+            assert_eq!(exact.probes, 16);
+            for r in 0..4 {
+                for c in 0..4 {
+                    let i = (r / 2) * 2 + c / 2;
+                    assert_eq!(cost(r, c, 0).min(cost(r, c, 1)), [0, 0, 0, 2][i]);
+                    assert_eq!((exact.witnesses >> lane(r, c, 0)) & 3, [3, 2, 1, 2][i]);
+                }
+            }
+            let reordered = CostDemand {
+                columns: [2, 3, 0, 1],
+                ..demand
+            };
+            let fast = summarize(reordered, factors, true).ok_or("reordered certificate")?;
+            let slow = exact_result(reordered, factors).ok_or("exact reorder")?;
+            assert_eq!(fast.row_minima, slow.row_minima);
+            assert_eq!(fast.witnesses, exact.witnesses);
+            assert_eq!(fast.min_cost, exact.min_cost);
+        }
+        Ok(())
     }
 }
