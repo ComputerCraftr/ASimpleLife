@@ -55,7 +55,8 @@ proof -
 qed
 
 theorem rust_faq_constructed_physical_chart_matches_life:
-  fixes wa wb :: "8 word"
+  fixes wa wb :: "8 word" and root :: nat and ox oy chart_x chart_y :: int
+    and outside :: "int \<times> int \<Rightarrow> bool"
   assumes valid: "rust_valid_chart frame seam marks" and lane: "a < 64"
     and admissible: "rust_faq_admissible_lanes ! a"
     and budget: "rust_faq_required_budget \<le> budget"
