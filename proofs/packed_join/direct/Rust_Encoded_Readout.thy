@@ -81,4 +81,42 @@ proof -
       finite by blast
 qed
 
+
+theorem rust_encoded_physical_first_hit:
+  fixes words :: "64 word list" and seam :: "8 word list"
+  assumes source: "rust_source_authenticate words = Some (of_nat inlet)"
+    and inlet: "inlet < 16" and seam: "\<not> rust_encoded_seam_refuses seam"
+    and prior: "1 \<le> prior" "prior < 8"
+    and first: "f \<in> set encoded_legal_charts"
+    and second: "g \<in> set encoded_legal_charts"
+    and index: "i < 4"
+    and step1: "rust_apply_interval (of_nat inlet) (of_nat prior) f [1,-1,0,0] 8 = Some (mid, value)"
+    and step2: "rust_apply_interval mid value g [1,-1,0,0] 8 = Some (last, final_value)"
+  shows "\<exists>mask4 mask8.
+    rust_caller_values (of_nat inlet) (of_nat prior) f g [1,-1,0,0] 8 = Some (value,final_value) \<and>
+    rust_mask_fold (of_nat prior) f g [1,-1,0,0] 8 = Some (mask4,mask8) \<and>
+    (bit mask4 inlet \<longleftrightarrow> value = 0) \<and>
+    (bit mask8 inlet \<longleftrightarrow> value = 0 \<and> final_value = 0) \<and>
+    (bit mid i \<longleftrightarrow> synchronous_ticks 4
+      (\<lambda>p. p \<in> set (rust_source_cells (of_nat inlet))) (encoded_marker f i 1)) \<and>
+    (bit last i \<longleftrightarrow> synchronous_ticks 8
+      (\<lambda>p. p \<in> set (rust_source_cells (of_nat inlet)))
+      (encoded_marker (encoded_frame_compose f g) i 2)) \<and>
+    (rust_two_value_first_hit value final_value = Some 0 \<longleftrightarrow> value \<noteq> 0) \<and>
+    (rust_two_value_first_hit value final_value = Some 1 \<longleftrightarrow> value = 0 \<and> final_value \<noteq> 0) \<and>
+    (rust_two_value_first_hit value final_value = None \<longleftrightarrow> value = 0 \<and> final_value = 0)"
+proof -
+  have caller: "rust_caller_values (of_nat inlet) (of_nat prior) f g [1,-1,0,0] 8 = Some (value,final_value)"
+    using rust_encoded_selected_values_exact[OF prior inlet first second] step1 step2
+    by (simp add: rust_sequential_interval_values_def)
+  obtain mask4 mask8 where masks:
+    "rust_mask_fold (of_nat prior) f g [1,-1,0,0] 8 = Some (mask4,mask8)"
+    "bit mask4 inlet \<longleftrightarrow> value = 0"
+    "bit mask8 inlet \<longleftrightarrow> value = 0 \<and> final_value = 0"
+    using rust_encoded_selected_mask_bits[OF inlet first second caller] by blast
+  show ?thesis
+    using caller masks rust_encoded_physical_channel_readouts[OF source inlet seam prior first second index step1 step2]
+    by (auto simp: rust_two_value_first_hit_def)
+qed
+
 end
