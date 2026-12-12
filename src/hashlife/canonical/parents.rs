@@ -79,7 +79,7 @@ impl HashLifeEngine {
         #[cfg(not(feature = "authoritative-d4"))]
         let occurrence = None;
         let stabilizer = occurrence
-            .or_else(|| self.canonical_caches.shape_intern.get(&input_key))
+            .or_else(|| self.find_canonical_shape(&input_key))
             .map(|shape| self.shape_stabilizer(shape))
             .unwrap_or(1);
         let mut batch = crate::hashlife::kernels::contracts::D4CandidateBatch {
@@ -422,7 +422,7 @@ impl HashLifeEngine {
             // Reuse the proven orbit to teach existing noncanonical shapes their
             // own automorphisms too. Do not intern otherwise unused parent shapes.
             #[cfg(not(feature = "authoritative-d4"))]
-            if let Some(shape) = self.canonical_caches.shape_intern.get(&candidate) {
+            if let Some(shape) = self.find_canonical_shape(&candidate) {
                 let stabilizer = Symmetry::ALL.into_iter().fold(0, |mask, symmetry| {
                     let transformed = Symmetry::ALL[index].then(symmetry) as usize;
                     if candidates[transformed] == candidate {

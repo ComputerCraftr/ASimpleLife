@@ -255,7 +255,7 @@ fn full_segment_reuses_filtered_slot_at_exact_memory_and_id_limits() {
     assert!(engine.prepare_mandatory_node_batch_growth(2));
     let id = NodeId::try_from(engine.node_count()).or_invariant("fixture id fits");
     engine.push_node(0, super::super::PopulationStat::exact(0), id, id, id, id);
-    let old = engine.join(
+    let _old = engine.join(
         engine.dead_leaf,
         engine.live_leaf,
         engine.dead_leaf,
@@ -277,7 +277,7 @@ fn full_segment_reuses_filtered_slot_at_exact_memory_and_id_limits() {
         engine.dead_leaf,
     );
     assert!(engine.take_allocation_failure().is_none());
-    assert_eq!(reused, old);
+    assert_eq!(reused.index(), 3, "reuse the least eligible dead slot");
     assert_eq!(engine.node_count(), super::super::arena::NODE_SEGMENT_LEN);
     assert_eq!(engine.allocated_bytes() as u128, retained);
 }

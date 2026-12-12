@@ -23,6 +23,14 @@ pub struct HashLifeExecutionStats {
     /// Successful claims from the published canonical-shape free chain.
     #[cfg(feature = "resumable-gc")]
     pub reclaimed_shape_row_reuses: u64,
+    #[cfg(feature = "resumable-gc")]
+    pub canonical_shape_rows: usize,
+    #[cfg(feature = "resumable-gc")]
+    pub canonical_shape_index_entries: usize,
+    #[cfg(feature = "resumable-gc")]
+    pub canonical_shape_index_capacity: usize,
+    #[cfg(feature = "resumable-gc")]
+    pub canonical_shape_index_bytes: usize,
     /// Most recent collection decision; useful for opt-in GC diagnostics.
     #[cfg(feature = "resumable-gc")]
     pub last_gc_reason: &'static str,

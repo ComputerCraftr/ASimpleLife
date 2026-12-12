@@ -3,6 +3,8 @@ use std::mem::MaybeUninit;
 use crate::RequiredExt;
 
 mod accounting;
+#[cfg(feature = "compact-shape-index")]
+mod indirect;
 mod reclamation;
 #[cfg(feature = "resumable-gc")]
 pub(crate) use accounting::ProbeRetainCursor;
@@ -11,6 +13,8 @@ use accounting::{arithmetic, boolean, compare, control_compare, init_word, load6
 pub(crate) use reclamation::{ProbeInsertCursor, SliceReport};
 
 const GROUP_WIDTH: usize = 16;
+#[cfg(feature = "compact-shape-index")]
+pub(crate) const INDIRECT_GROUP_UNITS: usize = GROUP_WIDTH * 32;
 const EMPTY: u8 = 0x80;
 const DELETED: u8 = 0xfe;
 const MAX_LOAD_NUMERATOR: usize = 7;
@@ -145,7 +149,7 @@ impl<K: Copy + Eq, V: Copy> Clone for ProbeTable<K, V> {
             }
             let entry = *self.entry(index);
             cloned
-                .insert_no_grow(entry.key, entry.fingerprint, entry.value)
+                .insert_known_unique_no_grow(entry)
                 .or_invariant("cloned probe table retained insufficient capacity");
         }
         cloned

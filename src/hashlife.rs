@@ -92,6 +92,11 @@ pub use stats::{
 
 use handles::{CanonicalShapeId, NodeId, PackedTransformId};
 type CanonicalNodeRef = CanonicalShapeId;
+#[cfg(not(feature = "compact-shape-index"))]
+type ShapeInsertCursor =
+    crate::probe_table::ProbeInsertCursor<CanonicalStructKey, CanonicalNodeRef>;
+#[cfg(feature = "compact-shape-index")]
+type ShapeInsertCursor = crate::probe_table::ProbeInsertCursor<(), CanonicalNodeRef>;
 use arena::NodeColumns;
 use memory::{EngineAllocationFailure, EngineIdCapacity};
 use population::PopulationStat;
@@ -643,7 +648,10 @@ struct CanonicalCaches {
     free_shape_count: usize,
     #[cfg(feature = "resumable-gc")]
     shape_reuse_revision: u64,
+    #[cfg(not(feature = "compact-shape-index"))]
     shape_intern: ProbeTable<CanonicalStructKey, CanonicalNodeRef>,
+    #[cfg(feature = "compact-shape-index")]
+    shape_intern: ProbeTable<(), CanonicalNodeRef>,
     shapes: Vec<CanonicalShapeMeta>,
     node: ProbeTable<NodeId, CanonicalNodeIdentity>,
     packed: ProbeTable<PackedNodeKey, CanonicalNodeIdentity>,

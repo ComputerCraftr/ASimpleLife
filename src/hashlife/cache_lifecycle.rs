@@ -316,10 +316,7 @@ mod tests {
 
         let shape_epoch = engine.canonical_caches.shape_epoch;
         let shape_count = engine.canonical_caches.shapes.len();
-        let dead_shape = engine
-            .canonical_caches
-            .shape_intern
-            .get(&identity.structural);
+        let dead_shape = engine.find_canonical_shape(&identity.structural);
         let shape_intern_capacity = engine.canonical_caches.shape_intern.capacity();
 
         engine
@@ -331,10 +328,7 @@ mod tests {
         assert_eq!(engine.canonical_caches.shape_epoch, shape_epoch);
         assert_eq!(engine.canonical_caches.shapes.len(), shape_count);
         assert_eq!(
-            engine
-                .canonical_caches
-                .shape_intern
-                .get(&identity.structural),
+            engine.find_canonical_shape(&identity.structural),
             dead_shape
         );
         assert_eq!(

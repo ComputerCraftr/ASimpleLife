@@ -32,6 +32,18 @@ impl HashLifeSession {
             #[cfg(feature = "resumable-gc")]
             reclaimed_shape_row_reuses: self.engine.canonical_caches.shape_reuse_revision,
             #[cfg(feature = "resumable-gc")]
+            canonical_shape_rows: self.engine.canonical_caches.shapes.len(),
+            #[cfg(feature = "resumable-gc")]
+            canonical_shape_index_entries: self.engine.canonical_caches.shape_intern.len(),
+            #[cfg(feature = "resumable-gc")]
+            canonical_shape_index_capacity: self.engine.canonical_caches.shape_intern.capacity(),
+            #[cfg(feature = "resumable-gc")]
+            canonical_shape_index_bytes: self
+                .engine
+                .canonical_caches
+                .shape_intern
+                .allocated_bytes(),
+            #[cfg(feature = "resumable-gc")]
             last_gc_reason: self.engine.stats.gc.gc_reason,
             #[cfg(feature = "resumable-gc")]
             gc_nodes_before_mark: self.engine.stats.gc.nodes_before_mark,

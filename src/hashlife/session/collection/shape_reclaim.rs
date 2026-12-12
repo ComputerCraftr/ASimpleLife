@@ -112,9 +112,12 @@ impl ShapeReclaimCursor {
                             return true;
                         };
                         if mark.contains(value.index()) {
+                            #[cfg(not(feature = "compact-shape-index"))]
                             if key != meta.key {
                                 self.invalid = true;
                             }
+                            #[cfg(feature = "compact-shape-index")]
+                            let _ = (key, meta);
                             true
                         } else {
                             false
@@ -305,10 +308,7 @@ mod tests {
         }
         assert_eq!(seen.len(), count);
         for (key, id) in expected {
-            assert_eq!(
-                session.engine.canonical_caches.shape_intern.get(&key),
-                Some(id)
-            );
+            assert_eq!(session.engine.find_canonical_shape(&key), Some(id));
         }
         assert_eq!(session.sample_grid().or_invariant("same cells"), grid);
         assert!(session.engine.stats.gc.gc_engine_slice_max_units <= GC_SLICE_UNITS);
@@ -330,10 +330,7 @@ mod tests {
             drop(guard);
             assert_eq!(session.engine.canonical_caches.shape_epoch, epoch);
             for (key, id) in expected {
-                assert_eq!(
-                    session.engine.canonical_caches.shape_intern.get(&key),
-                    Some(id)
-                );
+                assert_eq!(session.engine.find_canonical_shape(&key), Some(id));
             }
             assert_eq!(session.sample_grid().or_invariant("same cells"), grid);
             assert!(session.engine.canonical_caches.free_shape_head.is_none());
@@ -407,10 +404,7 @@ mod tests {
         assert!(session.engine.canonical_caches.free_shape_head.is_none());
         assert_eq!(session.engine.canonical_caches.free_shape_count, 0);
         for (key, id) in expected {
-            assert_eq!(
-                session.engine.canonical_caches.shape_intern.get(&key),
-                Some(id)
-            );
+            assert_eq!(session.engine.find_canonical_shape(&key), Some(id));
         }
         assert_eq!(session.sample_grid().or_invariant("same cells"), grid);
     }

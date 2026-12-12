@@ -337,10 +337,7 @@ impl HashLifeEngine {
             self.stats.future.economics.orientation_hits += 1;
             return Some(ticket.orientation);
         }
-        let (shape, shape_receipt) = self
-            .canonical_caches
-            .shape_intern
-            .get_metered(&key.structural);
+        let (shape, shape_receipt) = self.find_canonical_shape_metered(&key.structural);
         self.future_state.admission.record_probe_receipt(
             crate::hashlife::work::WorkPhase::AdmissionProbing,
             shape_receipt,

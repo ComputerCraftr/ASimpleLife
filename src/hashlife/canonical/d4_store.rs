@@ -5,7 +5,6 @@ use super::d4_occurrence::Occurrence;
 use super::*;
 use crate::hashlife::gc::GC_SLICE_UNITS;
 use crate::hashlife::work::WorkPhase;
-use crate::probe_table::ProbeInsertCursor;
 
 fn to_occurrence(shape: CanonicalNodeRef) -> Occurrence {
     Occurrence::new(shape.raw(), shape.frame().inverse()).or_invariant("valid shape")
@@ -22,7 +21,7 @@ struct EngineStore<'a> {
 }
 
 impl OrbitStore for EngineStore<'_> {
-    type Probe = ProbeInsertCursor<CanonicalStructKey, CanonicalNodeRef>;
+    type Probe = ShapeInsertCursor;
     type Error = ();
 
     fn expand(&self, occurrence: Occurrence) -> Option<Expanded<Occurrence>> {
@@ -82,15 +81,13 @@ impl OrbitStore for EngineStore<'_> {
             *budget -= 1;
             return self
                 .engine
-                .canonical_caches
-                .shape_intern
-                .get(&key)
+                .find_canonical_shape(&key)
                 .map(|found| Some(found.raw()))
                 .ok_or(());
         }
         if !self.reclaim {
             *budget -= 1;
-            if let Some(existing) = self.engine.canonical_caches.shape_intern.get(&key) {
+            if let Some(existing) = self.engine.find_canonical_shape(&key) {
                 return Ok(Some(existing.raw()));
             }
             #[cfg(feature = "resumable-gc")]
@@ -120,42 +117,36 @@ impl OrbitStore for EngineStore<'_> {
                 .ok_or(())?;
             return Ok(Some(id.raw()));
         }
-        if *budget < 16 {
+        #[cfg(feature = "compact-shape-index")]
+        let probe_units = crate::probe_table::INDIRECT_GROUP_UNITS;
+        #[cfg(not(feature = "compact-shape-index"))]
+        let probe_units = 16;
+        if *budget < probe_units {
             *budget = 0;
             return Ok(None);
         }
         if probe.is_none() {
             let id = CanonicalNodeRef::try_from(self.engine.canonical_caches.shapes.len())
                 .map_err(|_| ())?;
-            *probe = Some(
-                self.engine
-                    .canonical_caches
-                    .shape_intern
-                    .begin_insert_slice(key, key.fingerprint(), id)
-                    .map_err(|_| ())?,
-            );
-        }
-        let cursor = probe.as_mut().or_invariant("active orbit insertion");
-        let result = self
-            .engine
-            .canonical_caches
-            .shape_intern
-            .insert_slice(cursor, budget)
-            .map_err(|_| ())?;
-        self.engine
-            .future_state
-            .admission
-            .record_probe_receipt(WorkPhase::Reclamation, cursor.take_receipt());
-        match result {
-            None => Ok(None),
-            Some(Some(existing)) => Ok(Some(existing.raw())),
-            Some(None) => {
-                let id = CanonicalNodeRef::try_from(self.engine.canonical_caches.shapes.len())
-                    .map_err(|_| ())?;
-                assert!(
-                    self.engine.canonical_caches.shapes.len()
-                        < self.engine.canonical_caches.shapes.capacity()
+            #[cfg(feature = "compact-shape-index")]
+            {
+                let work = 64_usize.saturating_add(
+                    32_usize.saturating_mul(usize::try_from(key.level).map_err(|_| ())?),
                 );
+                let required = work.checked_add(probe_units).ok_or(())?;
+                if required > GC_SLICE_UNITS {
+                    return Err(());
+                }
+                if *budget < required {
+                    *budget = 0;
+                    return Ok(None);
+                }
+                *budget -= work;
+                if self.engine.canonical_caches.shapes.len()
+                    >= self.engine.canonical_caches.shapes.capacity()
+                {
+                    return Err(());
+                }
                 let prefix = self.engine.canonical_key_prefix(key);
                 let h2_empty = self.engine.h2_shape_fact(key, prefix);
                 self.engine
@@ -167,7 +158,61 @@ impl OrbitStore for EngineStore<'_> {
                         stabilizer,
                         h2_empty,
                     });
-                Ok(Some(id.raw()))
+            }
+            let start = self.engine.begin_shape_index_slice(key, id);
+            #[cfg(feature = "compact-shape-index")]
+            if start.is_err() {
+                self.engine.canonical_caches.shapes.pop();
+            }
+            *probe = Some(start.map_err(|_| ())?);
+        }
+        let cursor = probe.as_mut().or_invariant("active orbit insertion");
+        let result = self.engine.shape_index_slice(key, cursor, budget);
+        #[cfg(feature = "compact-shape-index")]
+        if result.is_err() {
+            self.engine.canonical_caches.shapes.pop();
+        }
+        let result = result.map_err(|_| ())?;
+        self.engine
+            .future_state
+            .admission
+            .record_probe_receipt(WorkPhase::Reclamation, cursor.take_receipt());
+        match result {
+            None => Ok(None),
+            Some(Some(existing)) => {
+                #[cfg(feature = "compact-shape-index")]
+                self.engine.canonical_caches.shapes.pop();
+                Ok(Some(existing.raw()))
+            }
+            Some(None) => {
+                #[cfg(feature = "compact-shape-index")]
+                {
+                    Ok(Some(
+                        u32::try_from(self.engine.canonical_caches.shapes.len() - 1)
+                            .map_err(|_| ())?,
+                    ))
+                }
+                #[cfg(not(feature = "compact-shape-index"))]
+                {
+                    let id = CanonicalNodeRef::try_from(self.engine.canonical_caches.shapes.len())
+                        .map_err(|_| ())?;
+                    assert!(
+                        self.engine.canonical_caches.shapes.len()
+                            < self.engine.canonical_caches.shapes.capacity()
+                    );
+                    let prefix = self.engine.canonical_key_prefix(key);
+                    let h2_empty = self.engine.h2_shape_fact(key, prefix);
+                    self.engine
+                        .canonical_caches
+                        .shapes
+                        .push(CanonicalShapeMeta {
+                            key,
+                            prefix,
+                            stabilizer,
+                            h2_empty,
+                        });
+                    Ok(Some(id.raw()))
+                }
             }
         }
     }
@@ -184,7 +229,7 @@ impl HashLifeEngine {
     ) -> CanonicalNodeRef {
         debug_assert_eq!(key.level, 3);
         debug_assert_eq!(self.canonical_key_prefix(key).words[0], source);
-        if let Some(existing) = self.canonical_caches.shape_intern.get(&key) {
+        if let Some(existing) = self.find_canonical_shape(&key) {
             return existing;
         }
         self.intern_d4_packed_minimum(key, minimum)
@@ -250,7 +295,7 @@ impl HashLifeEngine {
         &mut self,
         key: CanonicalStructKey,
     ) -> Option<CanonicalNodeRef> {
-        if let Some(found) = self.canonical_caches.shape_intern.get(&key) {
+        if let Some(found) = self.find_canonical_shape(&key) {
             return Some(found);
         }
         if key.level == 0 {
@@ -282,7 +327,7 @@ impl HashLifeEngine {
         started: &mut std::time::Instant,
     ) -> CanonicalNodeRef {
         let mut cursor = ParentCursor::new(key.children.map(to_occurrence));
-        let metadata_reserve = if reclaim {
+        let metadata_reserve = if reclaim && !cfg!(feature = "compact-shape-index") {
             64_usize.saturating_add(
                 32_usize.saturating_mul(usize::try_from(key.level).or_invariant("level")),
             )

@@ -5,6 +5,7 @@ edition = "2024"
 
 [features]
 resumable-gc = []
+compact-shape-index = []
 authoritative-d4 = []
 packed-leaf = []
 experimental-future = []
