@@ -45,7 +45,7 @@ impl HashLifeSession {
                     .iter()
                     .any(|token| token.load(std::sync::atomic::Ordering::Relaxed))
             })
-            .then(|| HashLifeAdvanceError::Cancelled {
+            .then_some(HashLifeAdvanceError::Cancelled {
                 starting_generation,
                 requested_delta,
                 completed_generations: self.current_generation - starting_generation,
