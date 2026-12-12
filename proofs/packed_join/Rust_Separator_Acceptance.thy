@@ -1,5 +1,5 @@
 theory Rust_Separator_Acceptance
-  imports Rust_Faq_Session Rust_Faq_Schedule Rust_Encoded_Readout Rust_Encoded_Physical Rust_GC_Walk Rust_Sat_Scheduler Rust_Sat_Caller Rust_Encoded_Terminal Rust_Faq_Fallback Rust_Faq_Response Rust_Encoded_Source Rust_Monge_Physical Rust_Encoded_Chronology_Exact Rust_Separator_Proof Rust_Encoded_Cycle Rust_Encoded_Mask_Bits Rust_Encoded_Seam Rust_Monge_Lane Rust_Monge_Certificate
+  imports Rust_Bf_Cpu Rust_Faq_Session Rust_Faq_Schedule Rust_Encoded_Readout Rust_Encoded_Physical Rust_GC_Walk Rust_Sat_Scheduler Rust_Sat_Caller Rust_Encoded_Terminal Rust_Faq_Fallback Rust_Faq_Response Rust_Encoded_Source Rust_Monge_Physical Rust_Encoded_Chronology_Exact Rust_Separator_Proof Rust_Encoded_Cycle Rust_Encoded_Mask_Bits Rust_Encoded_Seam Rust_Monge_Lane Rust_Monge_Certificate
     Rust_Encoded_Masks Rust_Faq_Masks Rust_Chart_Frame Rust_Faq_Contraction Rust_Faq_Observations Rust_Faq_Initialization Rust_Faq_Trace Rust_Sat_Packed Rust_GC_Mark
 begin
 
@@ -8,6 +8,15 @@ composition and the action on the resulting center.\<close>
 
 rust_checked rust_faq_trace_matches_ordered_reference rust_faq_trace_order_witness
     rust_faq_sequential_arrays_match_packed
+    rust_bf_output_opcode
+    rust_bf_ready_before_halt
+    rust_bf_pointer_offset_bounds
+    rust_bf_physical_address_bounds
+    rust_bf_pointer_alu_certificate
+    rust_bf_pointer_alu_refines
+    rust_bf_cell_alu_certificate
+    rust_bf_cell_alu_refines
+    rust_bf_cell_value_bounds
     rust_faq_scheduled_response_matches_life
     rust_faq_schedule_invalid_chart_refuses
     rust_faq_preflight_counts_certificate

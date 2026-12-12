@@ -1,5 +1,7 @@
 //! Narrow, fail-closed syntax-directed importer for the separator port geometry.
 
+#[allow(dead_code, reason = "Native proof and focused tests")]
+pub mod bf_cpu;
 pub mod candidate_center;
 pub mod candidate_fold;
 pub mod candidate_geometry;

@@ -1,6 +1,6 @@
 //! Narrow source import of the QFTASM primitive instruction sequences.
 use quote::ToTokens;
-use syn::{visit::Visit, Expr, Item, Pat, Stmt};
+use syn::{Expr, Item, Pat, Stmt, visit::Visit};
 
 #[derive(Default)]
 struct Matches<'a> {
@@ -251,5 +251,9 @@ pub fn translate(source: &str) -> Result<String, String> {
     if *emit.block != expected {
         return Err("instruction emission semantics changed".into());
     }
-    Ok(format!("definition rust_bf_pointer_offset :: \"int ⇒ int ⇒ int\" where \"rust_bf_pointer_offset x n = (x + n mod 64) mod 64\"\ndefinition rust_bf_cell_value :: \"int ⇒ int ⇒ int\" where \"rust_bf_cell_value x n = (x + n mod 256) mod 256\"\ndefinition rust_bf_output_ops :: \"string list\" where \"rust_bf_output_ops = {}\"\ndefinition rust_bf_final_ops :: \"string list\" where \"rust_bf_final_ops = {}\"\n",list(&output_code),list(&termination)))
+    Ok(format!(
+        "definition rust_bf_pointer_offset :: \"int \\<Rightarrow> int \\<Rightarrow> int\" where \"rust_bf_pointer_offset x n = (x + n mod 64) mod 64\"\ndefinition rust_bf_cell_value :: \"int \\<Rightarrow> int \\<Rightarrow> int\" where \"rust_bf_cell_value x n = (x + n mod 256) mod 256\"\ndefinition rust_bf_output_ops :: \"string list\" where \"rust_bf_output_ops = {}\"\ndefinition rust_bf_final_ops :: \"string list\" where \"rust_bf_final_ops = {}\"\n",
+        list(&output_code),
+        list(&termination)
+    ))
 }
