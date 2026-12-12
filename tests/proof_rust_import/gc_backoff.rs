@@ -1,6 +1,5 @@
 //! Exact retry control projection; garbage collection and the scheduler are opaque.
 use super::gc_reserved::method;
-use quote::ToTokens;
 use syn::{
     Expr, Stmt, parse_quote,
     visit::{self, Visit},
@@ -9,6 +8,7 @@ use syn::{
 #[derive(Default)]
 struct BindingAudit {
     bindings: [usize; 3],
+    uses: [usize; 3],
     writes: usize,
     bad: bool,
 }
@@ -29,9 +29,9 @@ impl<'ast> Visit<'ast> for BindingAudit {
     fn visit_expr_assign(&mut self, expr: &'ast syn::ExprAssign) {
         if matches!(expr.left.as_ref(), Expr::Path(path) if path.path.is_ident("retry_step_cap")) {
             self.writes += 1;
-            let expected: syn::ExprAssign =
+            let expected: Expr =
                 parse_quote!(retry_step_cap = self.pressure_retry_next_cap(step_exp));
-            self.bad |= *expr != expected;
+            self.bad |= !matches!(expected, Expr::Assign(ref assignment) if expr == assignment);
         } else if matches!(expr.left.as_ref(), Expr::Path(path) if path.path.get_ident().is_some_and(|name| tracked(&name.to_string()).is_some()))
         {
             self.bad = true;
@@ -57,18 +57,23 @@ impl<'ast> Visit<'ast> for BindingAudit {
         }
         visit::visit_expr_binary(self, expr);
     }
-    fn visit_macro(&mut self, mac: &'ast syn::Macro) {
-        if !mac.path.is_ident("debug_assert") && !mac.path.is_ident("matches") {
-            self.bad = true;
-        }
-        let text = mac.tokens.to_string();
-        if text
-            .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
-            .any(|name| tracked(name).is_some())
+    fn visit_expr_path(&mut self, expr: &'ast syn::ExprPath) {
+        if let Some(index) = expr
+            .path
+            .get_ident()
+            .and_then(|id| tracked(&id.to_string()))
         {
-            self.bad = true;
+            self.uses[index] += 1;
         }
-        visit::visit_macro(self, mac);
+        visit::visit_expr_path(self, expr);
+    }
+    fn visit_macro(&mut self, mac: &'ast syn::Macro) {
+        // Only the exact error discriminator may hide syntax from Visit.
+        let expected: syn::Macro = parse_quote!(matches!(
+            error,
+            HashLifeAdvanceError::AllocationFailed { .. }
+        ));
+        self.bad |= *mac != expected;
     }
 }
 
@@ -162,18 +167,7 @@ pub fn translate(retry: &str, session: &str) -> Result<String, String> {
     for stmt in inner {
         audit.visit_stmt(stmt);
     }
-    let tokens = inner
-        .iter()
-        .map(|s| s.to_token_stream().to_string())
-        .collect::<Vec<_>>()
-        .join(" ");
-    let mut occurrences = [0usize; 3];
-    for name in tokens.split(|c: char| !c.is_ascii_alphanumeric() && c != '_') {
-        if let Some(index) = tracked(name) {
-            occurrences[index] += 1;
-        }
-    }
-    if audit.bad || audit.bindings != [1, 2, 1] || audit.writes != 1 || occurrences != [9, 5, 3] {
+    if audit.bad || audit.bindings != [1, 2, 1] || audit.writes != 1 || audit.uses != [8, 3, 2] {
         return Err("retry bindings or writes changed".into());
     }
     let initial: Stmt = parse_quote!(#[cfg(feature = "pressure-jump-backoff")] let mut retry_step_cap = MAX_COORD_STEP_EXP;);

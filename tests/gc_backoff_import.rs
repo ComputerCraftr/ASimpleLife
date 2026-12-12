@@ -7,7 +7,8 @@ mod gc_reserved;
 #[test]
 fn retry_control_rejects_mutated_guards_and_restoration() -> Result<(), String> {
     let retry = include_str!("../src/hashlife/session/pressure_retry.rs");
-    let session = include_str!("../src/hashlife/session.rs");
+    let normalized = include_str!("../src/hashlife/session.rs").replace("\r\n", "\n");
+    let session = normalized.as_str();
     gc_backoff::translate(retry, session)?;
     for (from, to) in [
         ("previous - 1", "previous + 1"),
