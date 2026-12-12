@@ -75,7 +75,7 @@ pub fn translate(
         parse_quote!(#[cfg(feature = "gc-between-jumps")] let deferred = self.split_jumps;),
         parse_quote!(#[cfg(not(feature = "gc-between-jumps"))] let deferred = false;),
         parse_quote!(let result = match &self.cancellation {
-            Some([pause, stop]) => session.advance_root_interruptible_impl(remaining, pause, stop, deferred, deferred),
+            Some([pause, stop]) => session.advance_root_interruptible_impl(remaining, pause, stop, deferred, deferred,),
             None => session.advance_root_impl(remaining, deferred, deferred),
         };),
     ];
