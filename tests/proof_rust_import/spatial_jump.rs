@@ -14,7 +14,9 @@ struct Loops<'a> {
 }
 impl<'ast> Visit<'ast> for Loops<'ast> {
     fn visit_expr_for_loop(&mut self, f: &'ast syn::ExprForLoop) {
-        if *f.expr == parse_quote!(batch[..batch_len].iter().enumerate()) {
+        if *f.pat == parse_quote!((lane, discovered_task))
+            && *f.expr == parse_quote!(batch[..batch_len].iter().enumerate())
+        {
             self.found.push(f);
         }
         syn::visit::visit_expr_for_loop(self, f);
