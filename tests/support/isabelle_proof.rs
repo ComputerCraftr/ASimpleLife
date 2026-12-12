@@ -143,6 +143,8 @@ const DONORS: &[(&str, &str)] = &[
         "src/hashlife/session/collection/tail_advance.rs",
     ),
     ("cache_lifecycle.rs", "src/hashlife/cache_lifecycle.rs"),
+    ("d4_store.rs", "src/hashlife/canonical/d4_store.rs"),
+    ("d4_intern.rs", "src/hashlife/canonical/d4_intern.rs"),
 ];
 
 pub(super) fn run() -> Result<()> {
@@ -377,6 +379,8 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         memory,
         owner,
         cache_lifecycle,
+        d4_store,
+        d4_intern,
     ] = contents.as_slice()
     else {
         return Err("missing Rust donor".into());
@@ -451,6 +455,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::gc_walk::translate(root_walk, gc, arena)?,
         rust_import::d4_shape_bytes::translate(handles)?,
         rust_import::d4_physical::translate(adapters, d4_results, symmetry)?,
+        rust_import::d4_uniform::render(d4_store, d4_intern, symmetry, adapters, canonical)?,
         rust_import::eight_crop::translate(eight_crop)?,
         rust_import::active_answer::translate(active, dense, manifest)?,
         rust_import::d4_group_probe::translate(builders, d4_results)?,

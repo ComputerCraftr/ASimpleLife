@@ -1,0 +1,109 @@
+theory Rust_D4_Uniform
+  imports Rust_D4_Physical
+begin
+
+text \<open>The source-linked shortcut applies only to a non-reclamation
+insertion with budget and four equal complete occurrence labels. Its child
+representative and recorded stabilizer must describe a live, canonical child;
+the exact interner and its allocation transaction are separate obligations.
+The parent action below uses the imported quadrant order and an abstract exact
+child action. Refining the generic engine-store adapter to that occurrence
+action, live ownership, and complete scheduler or reclamation behavior remain
+separate obligations.\<close>
+
+lemma rust_uniform_parent_guard_exact:
+  "rust_uniform_parent_guard reclaim budget [a,b,c,d] \<longleftrightarrow>
+    \<not> reclaim \<and> budget > 0 \<and> a = b \<and> a = c \<and> a = d"
+  by (auto simp: rust_uniform_parent_guard_def)
+
+lemma rust_uniform_parent_action_repeats_child:
+  assumes "action < 8"
+  shows "rust_uniform_parent_action transform action [child,child,child,child] =
+    [transform action child, transform action child, transform action child, transform action child]"
+proof -
+  have cases: "action = 0 \<or> action = 1 \<or> action = 2 \<or> action = 3 \<or>
+      action = 4 \<or> action = 5 \<or> action = 6 \<or> action = 7"
+    using assms by arith
+  show ?thesis using cases by (auto simp: rust_uniform_parent_action_def
+    rust_uniform_quad_perms_def rust_d4_inverse_code_def)
+qed
+
+lemma rust_uniform_parent_stabilizer_is_child_stabilizer:
+  assumes "action < 8"
+  shows "rust_uniform_parent_action transform action [child,child,child,child] = [child,child,child,child]
+    \<longleftrightarrow> transform action child = child"
+  using rust_uniform_parent_action_repeats_child[OF assms, where transform=transform and child=child] by simp
+
+lemma rust_uniform_parent_stabilizer_sets:
+  "{action \<in> {0..<8}. rust_uniform_parent_action transform action [child,child,child,child] =
+       [child,child,child,child]} =
+    {action \<in> {0..<8}. transform action child = child}"
+proof (rule set_eqI)
+  fix a :: nat
+  show "a \<in> {action \<in> {0..<8}. rust_uniform_parent_action transform action [child,child,child,child] =
+         [child,child,child,child]} \<longleftrightarrow> a \<in> {action \<in> {0..<8}. transform action child = child}"
+    by (cases "a < 8") (simp_all add: rust_uniform_parent_stabilizer_is_child_stabilizer)
+qed
+
+theorem rust_uniform_parent_occurrence_transport:
+  fixes orbit :: "32 word" and frame action mask :: nat
+  assumes orbit: "orbit \<noteq> 4294967295" and frame: "frame < 8"
+    and action: "action < 8" and mask: "mask < 256"
+    and subgroup: "d4_mask_is_subgroup mask"
+  obtains raw result where
+    "rust_occurrence_new orbit frame = Some raw"
+    "rust_occurrence_new orbit
+      (rust_d4_normalized_table ! mask ! (rust_d4_composition_table ! action ! frame)) = Some result"
+    "rust_uniform_parent_action
+      (\<lambda>a c. case c of None \<Rightarrow> None | Some x \<Rightarrow> rust_occurrence_transform x a mask)
+      action [Some raw,Some raw,Some raw,Some raw] = [Some result,Some result,Some result,Some result]"
+proof -
+  let ?composed = "rust_d4_composition_table ! action ! frame"
+  let ?normalized = "rust_d4_normalized_table ! mask ! ?composed"
+  have composed: "?composed < 8" by (rule d4_composition_entry_bounded[OF action frame])
+  have normalized: "?normalized < 8" by (rule rust_d4_valid_rep_bounded[OF mask composed subgroup])
+  obtain raw where source: "rust_occurrence_new orbit frame = Some raw"
+    and moved: "rust_occurrence_transform raw action mask = rust_occurrence_new orbit ?normalized"
+    using rust_occurrence_transform_valid[OF orbit frame action mask subgroup] by blast
+  obtain result where result: "rust_occurrence_new orbit ?normalized = Some result"
+    using rust_occurrence_constructor_accessor_roundtrip[OF orbit normalized] by blast
+  have transported: "rust_uniform_parent_action
+      (\<lambda>a c. case c of None \<Rightarrow> None | Some x \<Rightarrow> rust_occurrence_transform x a mask)
+      action [Some raw,Some raw,Some raw,Some raw] = [Some result,Some result,Some result,Some result]"
+    using rust_uniform_parent_action_repeats_child[OF action,
+      where transform="\<lambda>a c. case c of None \<Rightarrow> None | Some x \<Rightarrow> rust_occurrence_transform x a mask"
+        and child="Some raw"] moved result by simp
+  show thesis by (rule that[OF source result transported])
+qed
+
+lemma rust_uniform_inverse_frame_bound:
+  assumes "frame < 8"
+  shows "rust_d4_inverse_code frame < 8"
+proof -
+  have cases: "frame = 0 \<or> frame = 1 \<or> frame = 2 \<or> frame = 3 \<or>
+      frame = 4 \<or> frame = 5 \<or> frame = 6 \<or> frame = 7"
+    using assms by arith
+  show ?thesis using cases by (auto simp: rust_d4_inverse_code_def)
+qed
+
+theorem rust_uniform_parent_relative_frame:
+  fixes orbit :: "32 word" and frame mask :: nat
+  assumes orbit: "orbit \<noteq> 4294967295" and frame: "frame < 8"
+    and mask: "mask < 256" and subgroup: "d4_mask_is_subgroup mask"
+  shows "rust_uniform_return_frame orbit frame mask = Some (rust_uniform_parent_frame mask frame)"
+proof -
+  let ?f = "rust_d4_inverse_code frame"
+  let ?n = "rust_d4_normalized_table ! mask ! ?f"
+  have f: "?f < 8" by (rule rust_uniform_inverse_frame_bound[OF frame])
+  have n: "?n < 8" by (rule rust_d4_valid_rep_bounded[OF mask f subgroup])
+  obtain raw where initial: "rust_occurrence_new orbit ?f = Some raw"
+    and normalized: "rust_occurrence_normalized raw mask = rust_occurrence_new orbit ?n"
+    using rust_occurrence_normalized_valid[OF orbit f mask subgroup] by blast
+  obtain result where selected: "rust_occurrence_new orbit ?n = Some result"
+    and result_frame: "rust_occurrence_frame result = Some ?n"
+    using rust_occurrence_constructor_accessor_roundtrip[OF orbit n] by blast
+  show ?thesis using initial normalized selected result_frame
+    by (simp add: rust_uniform_return_frame_def rust_uniform_parent_frame_def)
+qed
+
+end

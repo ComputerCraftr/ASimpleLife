@@ -26,6 +26,8 @@ fn physical_step0_tasks_publish_correct_owner_frame_in_all_orientations() {
 fn physical_recursive_frames_match_two_tick_scalar_life() {
     let source = random_grid(32, 0x8db2_7114_916a_3491, 97);
     let mut transported = 0;
+    let mut framed_publications = 0;
+    let mut physical_child_labels = 0;
     for frame in Symmetry::ALL {
         let physical = source.transformed(frame);
         let after_two = reference_interior_life(&reference_interior_life(&physical));
@@ -42,10 +44,17 @@ fn physical_recursive_frames_match_two_tick_scalar_life() {
         let warm = engine.advance_power_of_two_recursive(node, 1);
         assert_eq!(grid_from_node(&engine, warm, 16), expected);
         transported += engine.stats.scheduler.frames.recursive_nonidentity_lanes;
+        framed_publications += engine.stats.scheduler.frames.framed_publications;
+        physical_child_labels += engine.stats.scheduler.frames.physical_child_labels;
     }
     assert!(
         transported > 0,
         "nonidentity recursive parent must dispatch"
+    );
+    assert!(framed_publications > 0, "framed publication must dispatch");
+    assert!(
+        physical_child_labels > 0,
+        "physical child labels must dispatch"
     );
 }
 
@@ -91,6 +100,66 @@ fn recursive_ids_do_not_erase_physical_frame_at_three_cell_seam() {
     }
     assert_eq!(reference_centered_life(&a), vertical);
     assert_eq!(reference_centered_life(&b), OracleGrid::empty(8));
+}
+
+#[test]
+fn physical_nine_overlap_seam_misses_and_warm_hits_keep_relative_frames() {
+    let mut engine = HashLifeEngine::default();
+    let mut a = OracleGrid::empty(16);
+    let mut b = OracleGrid::empty(16);
+    for (x, y) in [(6, 6), (7, 6), (8, 6)] {
+        a.set(x, y, true);
+    }
+    for (x, y) in [(0, 6), (1, 6), (8, 6)] {
+        b.set(x, y, true);
+    }
+    let mut admitted_nonidentity = 0;
+    let mut warm_hits = 0;
+    for frame in Symmetry::ALL {
+        for grid in [&a, &b] {
+            let physical = grid.transformed(frame);
+            let node = node_from_grid(&mut engine, &physical);
+            let [task] = engine.discovered_jump_tasks_from_nodes([node], 1);
+            assert!(task.key.symmetry_admitted);
+            let identity = engine
+                .physical_discovered_identity(task)
+                .or_invariant("physical task");
+            let transforms = engine.transform_state.nodes.len();
+            let fingerprint = identity.structural.fingerprint();
+            let cold = engine
+                .probe_and_build_canonical_overlaps_staged(&[identity], &[fingerprint], 1)
+                .or_invariant("cold nine-overlap");
+            assert_eq!(engine.transform_state.nodes.len(), transforms);
+            let hits_before = engine.stats.result_cache.overlap_cache_hits;
+            let nodes_before_warm = engine.node_count();
+            let warm = engine
+                .probe_and_build_canonical_overlaps_staged(&[identity], &[fingerprint], 1)
+                .or_invariant("warm nine-overlap");
+            assert_eq!(cold, warm);
+            assert_eq!(engine.transform_state.nodes.len(), transforms);
+            assert_eq!(engine.node_count(), nodes_before_warm);
+            warm_hits += engine.stats.result_cache.overlap_cache_hits - hits_before;
+            for (slot, &overlap) in cold[0].iter().enumerate() {
+                let actual = grid_from_node(&engine, overlap, 8);
+                for y in 0..8 {
+                    for x in 0..8 {
+                        assert_eq!(
+                            actual.get(x, y),
+                            physical.get(x + 4 * (slot % 3), y + 4 * (slot / 3)),
+                            "frame={frame:?} overlap={slot} ({x},{y})"
+                        );
+                    }
+                }
+            }
+            admitted_nonidentity +=
+                usize::from(engine.node_columns.identity_ref(node).frame() != Symmetry::Identity);
+        }
+    }
+    assert!(
+        admitted_nonidentity > 0,
+        "nonidentity physical frames must dispatch"
+    );
+    assert!(warm_hits > 0, "warm overlap cache must dispatch");
 }
 
 #[test]
