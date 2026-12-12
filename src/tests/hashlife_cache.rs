@@ -300,11 +300,8 @@ fn hashlife_repeated_canonical_result_insertion_reuses_packed_canonical_cache() 
     let (first_delta, second_delta) = oracle.repeated_canonical_result_insertion_cache_stats(&grid);
 
     if cfg!(feature = "authoritative-d4") {
-        assert_eq!(
-            (first_delta, second_delta),
-            ((0, 0), (0, 0)),
-            "publication in the task frame must bypass both packed probes"
-        );
+        // An aligned result already has its task frame and needs no packed probe.
+        assert_eq!((first_delta, second_delta), ((0, 0), (0, 0)));
         return;
     }
     assert!(

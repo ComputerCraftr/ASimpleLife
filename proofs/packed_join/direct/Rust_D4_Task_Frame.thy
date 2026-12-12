@@ -39,6 +39,9 @@ theorem rust_task_frame_physical_transport:
   shows "synchronous_ticks ticks moved_world
     (integer_square_map (rust_d4_action (rust_task_frame_adapter 0 requested)) side p) =
     synchronous_ticks ticks task_world p"
-  using separator_synchronous_ticks_d4[OF assms(2), of ticks p] rust_task_frame_identity_adapter[OF assms(1)] by simp
+  unfolding rust_task_frame_identity_adapter[OF assms(1)]
+  by (rule separator_synchronous_ticks_d4[where s="rust_d4_action requested" and l=side
+        and world=task_world and moved_world=moved_world and p=p and ticks=ticks])
+     (rule assms(2))
 
 end
