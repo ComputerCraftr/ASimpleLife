@@ -211,6 +211,25 @@ impl ShapeHandleTable {
         }
         None
     }
+    #[cfg(feature = "compact-node-index")]
+    pub(crate) fn get_many_by_handle<K: Eq, V: Copy, const N: usize>(
+        &self,
+        keys: &[K; N],
+        fingerprints: &[u64; N],
+        active: usize,
+        controls: impl FnMut(&[u8; GROUP_WIDTH], &[u8; N], usize) -> [u16; N],
+        resolve: impl Fn(u32, usize) -> Option<V>,
+    ) -> [Option<V>; N] {
+        grouped::lookup(
+            &self.controls,
+            keys,
+            fingerprints,
+            active,
+            controls,
+            |index, lane| resolve(self.handle(index), lane),
+        )
+    }
+
     pub(crate) fn get_matching_fingerprint_metered(
         &self,
         fingerprint: u64,

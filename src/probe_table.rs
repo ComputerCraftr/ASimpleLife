@@ -3,6 +3,7 @@ use std::mem::MaybeUninit;
 use crate::RequiredExt;
 
 mod accounting;
+mod grouped;
 #[cfg(feature = "compact-shape-index")]
 mod shape_handle;
 #[cfg(feature = "compact-shape-index")]
@@ -466,82 +467,20 @@ impl<K: Copy + Eq, V: Copy> ProbeTable<K, V> {
         keys: &[K; N],
         fingerprints: &[u64; N],
         active_lanes: usize,
-        mut match_controls: impl FnMut(&[u8; GROUP_WIDTH], &[u8; N], usize) -> [u16; N],
+        match_controls: impl FnMut(&[u8; GROUP_WIDTH], &[u8; N], usize) -> [u16; N],
     ) -> [Option<V>; N] {
-        assert!(active_lanes <= N, "active lane count exceeds batch width");
-        let mut values = [None; N];
-        if self.controls.is_empty() {
-            return values;
-        }
-        let mut groups = fingerprints.map(|hash| group_index(hash, self.controls.len()));
-        let mut probes = [0_usize; N];
-        let mut pending = [false; N];
-        pending[..active_lanes].fill(true);
-        let mut remaining = active_lanes;
-
-        while remaining != 0 {
-            let leader = pending
-                .iter()
-                .position(|&is_pending| is_pending)
-                .or_invariant("pending probe batch lost its leader");
-            let group = groups[leader];
-            let controls = self.controls[group];
-            let has_empty = controls.matching(EMPTY) != 0;
-            let mut grouped_lanes = [0_usize; N];
-            let mut grouped_query = [0_usize; N];
-            let mut grouped_tags = [0_u8; N];
-            let mut grouped_count = 0;
-
-            for lane in 0..active_lanes {
-                if !pending[lane] || groups[lane] != group {
-                    continue;
-                }
-                let query = (0..grouped_count).find(|&query| {
-                    let representative = grouped_lanes[query];
-                    fingerprints[representative] == fingerprints[lane]
-                        && keys[representative] == keys[lane]
-                });
-                grouped_query[lane] = query.unwrap_or_else(|| {
-                    let query = grouped_count;
-                    grouped_lanes[query] = lane;
-                    grouped_tags[query] = tag(fingerprints[lane]);
-                    grouped_count += 1;
-                    query
-                });
-            }
-            let grouped_matches = match_controls(&controls.0, &grouped_tags, grouped_count);
-            let mut grouped_values = [None; N];
-
-            for query in 0..grouped_count {
-                let lane = grouped_lanes[query];
-                let mut candidates = grouped_matches[query];
-                while candidates != 0 {
-                    let control_lane = candidates.trailing_zeros() as usize;
-                    let index = group * GROUP_WIDTH + control_lane;
-                    let entry = self.entry(index);
-                    if entry.fingerprint == fingerprints[lane] && entry.key == keys[lane] {
-                        grouped_values[query] = Some(entry.value);
-                        break;
-                    }
-                    candidates &= candidates - 1;
-                }
-            }
-
-            for lane in 0..active_lanes {
-                if !pending[lane] || groups[lane] != group {
-                    continue;
-                }
-                values[lane] = grouped_values[grouped_query[lane]];
-                probes[lane] += 1;
-                if values[lane].is_some() || has_empty || probes[lane] == self.controls.len() {
-                    pending[lane] = false;
-                    remaining -= 1;
-                } else {
-                    groups[lane] = (group + 1) & (self.controls.len() - 1);
-                }
-            }
-        }
-        values
+        grouped::lookup(
+            &self.controls,
+            keys,
+            fingerprints,
+            active_lanes,
+            match_controls,
+            |index, lane| {
+                let entry = self.entry(index);
+                (entry.fingerprint == fingerprints[lane] && entry.key == keys[lane])
+                    .then_some(entry.value)
+            },
+        )
     }
 
     pub(crate) fn insert_with_fingerprint(
