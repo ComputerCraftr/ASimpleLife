@@ -576,6 +576,15 @@ impl HashLifeEngine {
             return;
         }
         let packed = self.node_columns.packed_key(result);
+        // This result was computed for the canonical task itself. Its physical
+        // orientation already is the task frame; keep it and record identity
+        // instead of realizing a second canonical result subtree.
+        #[cfg(feature = "authoritative-d4")]
+        let entry = PackedSymmetryKey {
+            packed,
+            symmetry: Symmetry::Identity,
+        };
+        #[cfg(not(feature = "authoritative-d4"))]
         let entry = if key.symmetry_admitted {
             self.canonical_packed_result_entry(PackedSymmetryKey {
                 packed,
@@ -648,6 +657,52 @@ impl HashLifeEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "authoritative-d4")]
+    #[test]
+    fn canonical_task_publication_keeps_result_frame_without_reconstruction() {
+        let mut engine = HashLifeEngine::default();
+        let bits = 0x1273_u16;
+        let quadrants = std::array::from_fn::<_, 4, _>(|q| {
+            let cells = std::array::from_fn::<_, 4, _>(|i| {
+                let x = 2 * (q % 2) + i % 2;
+                let y = 2 * (q / 2) + i / 2;
+                if bits & (1 << (4 * y + x)) != 0 {
+                    engine.live_leaf
+                } else {
+                    engine.dead_leaf
+                }
+            });
+            engine.join(cells[0], cells[1], cells[2], cells[3])
+        });
+        let source = engine.join(quadrants[0], quadrants[1], quadrants[2], quadrants[3]);
+        let probe = engine.canonical_jump_probe((source, 0));
+        let canonical = engine.materialize_packed_node_key(probe.node.packed);
+        let result = engine.advance_pow2(canonical, 0);
+        engine.result_caches.jump.release_storage();
+        engine.active_jump_results.release_storage();
+        let before = engine
+            .stats
+            .canonical_fallback
+            .canonical_transform_root_reconstructions;
+        engine.insert_canonical_jump_result(probe.key, result);
+        assert_eq!(
+            engine
+                .stats
+                .canonical_fallback
+                .canonical_transform_root_reconstructions,
+            before
+        );
+        for action in Symmetry::ALL {
+            let transformed = engine.transform_node(canonical, action);
+            let expected = engine.transform_node(result, action);
+            assert_eq!(
+                engine.cached_jump_result((transformed, 0)),
+                Some(expected),
+                "action={action:?}"
+            );
+        }
+    }
 
     #[cfg(feature = "authoritative-d4")]
     #[test]
