@@ -635,6 +635,11 @@ struct ResultCaches {
     bounds: ProbeTable<NodeId, RelativeBounds>,
 }
 
+#[cfg(not(feature = "compact-transform-roots"))]
+type TransformRootSlot = Option<PackedNodeKey>;
+#[cfg(feature = "compact-transform-roots")]
+type TransformRootSlot = Option<NodeId>;
+
 #[derive(Debug)]
 struct TransformState {
     #[cfg(test)]
@@ -642,7 +647,7 @@ struct TransformState {
     canonical_cache: ProbeTable<PackedSymmetryKey, PackedTransformId>,
     intern: transform_index::TransformIndex,
     nodes: Vec<PackedTransformNode>,
-    packed_roots: Vec<Option<PackedNodeKey>>,
+    packed_roots: Vec<TransformRootSlot>,
 }
 
 #[derive(Debug)]

@@ -1,5 +1,5 @@
 use super::{HashLifeEngine, PackedTransformId, vector_growth, wide_allocated_bytes};
-use crate::hashlife::{PackedNodeKey, PackedTransformNode};
+use crate::hashlife::{PackedTransformNode, TransformRootSlot};
 use std::mem::size_of;
 
 #[derive(Clone, Copy)]
@@ -66,7 +66,7 @@ impl HashLifeEngine {
             additional,
             mode,
         )?;
-        let packed_roots = growth::<Option<PackedNodeKey>>(
+        let packed_roots = growth::<TransformRootSlot>(
             state.packed_roots.len(),
             state.packed_roots.capacity(),
             additional,
@@ -83,7 +83,7 @@ impl HashLifeEngine {
             let node_old = (state.nodes.capacity() as u128)
                 .checked_mul(size_of::<PackedTransformNode>() as u128)?;
             let packed_old = (state.packed_roots.capacity() as u128)
-                .checked_mul(size_of::<Option<PackedNodeKey>>() as u128)?;
+                .checked_mul(size_of::<TransformRootSlot>() as u128)?;
             let node_delta = if nodes.1 == 0 {
                 0
             } else {
@@ -185,13 +185,13 @@ impl HashLifeEngine {
         }
         let before = wide_allocated_bytes(self.allocated_bytes());
         let old = (self.transform_state.packed_roots.capacity() as u128)
-            * size_of::<Option<PackedNodeKey>>() as u128;
+            * size_of::<TransformRootSlot>() as u128;
         let roots_result = self
             .transform_state
             .packed_roots
             .try_reserve_exact(packed_roots.0);
         let new = (self.transform_state.packed_roots.capacity() as u128)
-            * size_of::<Option<PackedNodeKey>>() as u128;
+            * size_of::<TransformRootSlot>() as u128;
         self.record_retained_replacement(before, old, new);
         if roots_result.is_err() {
             return self.reject_allocation(candidate);

@@ -1,5 +1,5 @@
 use super::gc::GC_SLICE_UNITS;
-use super::{CanonicalCaches, PackedNodeKey, PackedTransformNode, ResultCaches, TransformState};
+use super::{CanonicalCaches, PackedTransformNode, ResultCaches, TransformState};
 use crate::probe_table::{ProbeTable, SliceReport};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -213,7 +213,7 @@ impl TransformState {
         canonical_cache.allocated_bytes()
             + intern.allocated_bytes()
             + nodes.capacity() * std::mem::size_of::<PackedTransformNode>()
-            + packed_roots.capacity() * std::mem::size_of::<Option<PackedNodeKey>>()
+            + packed_roots.capacity() * std::mem::size_of::<super::TransformRootSlot>()
     }
 }
 
