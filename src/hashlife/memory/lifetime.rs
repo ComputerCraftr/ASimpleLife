@@ -10,6 +10,8 @@ const TRACK_ENGINE_LIFETIMES: bool = cfg!(any(test, feature = "experimental-futu
 pub(crate) struct EngineAllocationLifetime {
     #[cfg(feature = "pressure-jump-backoff")]
     pub(crate) pressure_denied: bool,
+    #[cfg(feature = "pressure-jump-backoff")]
+    pub(crate) pressure_retries: u64,
     #[cfg(feature = "future-memory-audit")]
     pub(crate) last_denial: Option<(&'static str, u32, u128, u128, u128)>,
     pub(crate) sampled_owned_bytes: u128,

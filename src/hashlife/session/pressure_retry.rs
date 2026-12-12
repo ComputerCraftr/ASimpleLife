@@ -2,6 +2,15 @@
 use super::*;
 
 impl HashLifeSession {
+    pub(super) fn pressure_retry_next_cap(&mut self, previous: u32) -> u32 {
+        self.engine.allocation_lifetime.pressure_retries = self
+            .engine
+            .allocation_lifetime
+            .pressure_retries
+            .saturating_add(1);
+        previous - 1
+    }
+
     pub(super) fn pressure_retry_is_admitted(&self) -> bool {
         self.engine.allocation_lifetime.pressure_denied
             && self.engine.at_gc_safepoint()

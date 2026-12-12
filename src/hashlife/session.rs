@@ -464,7 +464,7 @@ impl HashLifeSession {
                     {
                         return Err(cancelled);
                     }
-                    retry_step_cap = step_exp - 1;
+                    retry_step_cap = self.pressure_retry_next_cap(step_exp);
                     continue;
                 }
                 return Err(error);
