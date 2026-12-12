@@ -181,7 +181,7 @@ mod tests {
             .map_err(|e| format!("load: {e:?}"))?;
         assert_eq!(
             session.planned_backend_from_session_metrics(cells.len(), 32, 1),
-            SimulationBackend::HashLife
+            SimulationBackend::SimdChunk
         );
         let before = session.hashlife_runtime_stats();
         let full_before = session.hashlife_sample_materializations();
@@ -210,6 +210,75 @@ mod tests {
         actual_cells.sort_unstable();
         expected_cells.sort_unstable();
         assert_eq!(actual_cells, expected_cells);
+        session
+            .try_load_hashlife_state(&grid)
+            .map_err(|e| format!("reload: {e:?}"))?;
+        REJECT_PACKED_ACQUISITION.with(|reject| reject.set(true));
+        let plan = session.planned_backend_from_session_metrics(cells.len(), 32, 1);
+        REJECT_PACKED_ACQUISITION.with(|reject| reject.set(false));
+        if cfg!(feature = "authoritative-d4") && plan == SimulationBackend::SimdChunk {
+            return Ok(());
+        }
+        assert_eq!(
+            plan,
+            SimulationBackend::HashLife,
+            "only an exact resident hit should select HashLife"
+        );
+        let warm_before = session.hashlife_runtime_stats();
+        session
+            .advance_hashlife_root(1)
+            .map_err(|e| format!("warm advance: {e:?}"))?;
+        let warm_after = session.hashlife_runtime_stats();
+        assert!(
+            warm_after.result_cache.jump_result_cache_hits
+                > warm_before.result_cache.jump_result_cache_hits
+        );
+        assert_eq!(
+            warm_after.scheduler.packed_parent_word_kernel_lanes,
+            warm_before.scheduler.packed_parent_word_kernel_lanes
+        );
+        Ok(())
+    }
+
+    #[cfg(feature = "parent-miss-kernel")]
+    #[test]
+    fn tiny_public_hashlife_parent_miss_matches_life() -> Result<(), String> {
+        use crate::bitgrid::BitGrid;
+        use crate::engine::SimulationSession;
+        use crate::hashlife::GridExtractionPolicy;
+        let cells: Vec<_> = (0_i64..8)
+            .flat_map(|y| {
+                (0_i64..8)
+                    .filter_map(move |x| ((x * 11 + y * 17 + x * y * 5) % 7 < 3).then_some((x, y)))
+            })
+            .collect();
+        let grid = BitGrid::from_cells(&cells);
+        let expected = crate::life::step_grid(&grid);
+        let mut session = SimulationSession::new();
+        session
+            .try_load_hashlife_state(&grid)
+            .map_err(|e| format!("load: {e:?}"))?;
+        let before = session.hashlife_runtime_stats();
+        session
+            .advance_hashlife_root(1)
+            .map_err(|e| format!("advance: {e:?}"))?;
+        let after = session.hashlife_runtime_stats();
+        assert!(
+            after.scheduler.packed_parent_word_kernel_lanes
+                > before.scheduler.packed_parent_word_kernel_lanes
+        );
+        let actual = session
+            .sample_hashlife_state_grid(GridExtractionPolicy::FullGridIfUnder {
+                max_population: u128::MAX,
+                max_chunks: usize::MAX,
+                max_bounds_span: i64::MAX,
+            })
+            .map_err(|e| format!("extract: {e:?}"))?;
+        let mut got = actual.live_cells();
+        let mut want = expected.live_cells();
+        got.sort_unstable();
+        want.sort_unstable();
+        assert_eq!(got, want);
         Ok(())
     }
 

@@ -182,6 +182,10 @@ enum FutureLookup {
 
 #[derive(Debug)]
 pub(super) struct FutureState {
+    #[cfg(feature = "parent-miss-kernel")]
+    pub(in crate::hashlife) parent_miss_watch: Option<NodeId>,
+    #[cfg(feature = "parent-miss-kernel")]
+    pub(in crate::hashlife) parent_miss_probe: Option<(CanonicalJumpKey, u64)>,
     registry_epoch: u64,
     shape_epoch: u64,
     class_intern: ProbeTable<FutureKey, FutureClass>,
@@ -221,6 +225,10 @@ impl FutureState {
 
     pub(super) fn new(shape_epoch: u64) -> Self {
         Self {
+            #[cfg(feature = "parent-miss-kernel")]
+            parent_miss_watch: None,
+            #[cfg(feature = "parent-miss-kernel")]
+            parent_miss_probe: None,
             registry_epoch: 0,
             shape_epoch,
             class_intern: ProbeTable::new(ProbeMode::AppendOnly),
@@ -245,6 +253,19 @@ impl FutureState {
             + self.admission.allocated_bytes()
             + std::mem::size_of_val(&self.tickets)
             + self.experimental_bytes()
+            + self.parent_miss_capture_bytes()
+    }
+
+    fn parent_miss_capture_bytes(&self) -> usize {
+        #[cfg(feature = "parent-miss-kernel")]
+        {
+            std::mem::size_of_val(&self.parent_miss_watch)
+                + std::mem::size_of_val(&self.parent_miss_probe)
+        }
+        #[cfg(not(feature = "parent-miss-kernel"))]
+        {
+            0
+        }
     }
 
     fn experimental_bytes(&self) -> usize {

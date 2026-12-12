@@ -386,6 +386,10 @@ impl HashLifeEngine {
         if self.allocation_failed() {
             return None;
         }
+        #[cfg(feature = "parent-miss-kernel")]
+        if self.future_state.parent_miss_watch == Some(key.0) && key.1 == 0 {
+            self.future_state.parent_miss_probe = Some((jump_probe.key, jump_probe.fingerprint));
+        }
         self.record_fingerprint_probe(jump_probe.used_cached_fingerprint, 1);
         let inverse = jump_probe.node.symmetry.inverse();
         self.stats.result_cache.jump_result_cache_lookups += 1;
