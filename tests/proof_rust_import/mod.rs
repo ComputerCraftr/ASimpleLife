@@ -751,3 +751,6 @@ fn known_scalar_import(tree: &syn::UseTree) -> bool {
 
 #[allow(dead_code, reason = "Shared native proof driver and focused tests")]
 pub mod spatial_jump;
+
+#[allow(dead_code, reason = "Shared native proof driver and focused tests")]
+pub mod candidate_four_tick;

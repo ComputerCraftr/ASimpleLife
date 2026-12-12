@@ -91,9 +91,6 @@ pub fn translate(discovery: &str, spatial: &str) -> Result<String, String> {
     {
         return Err("fallback push guard".into());
     }
-    let Expr::Struct(record) = &push.args[1] else {
-        return Err("fallback record".into());
-    };
     let expected_record: Expr = parse_quote!(RecursiveParentBatchRecord {
         discovered,
         next_exp: discovered_step_exp - 1,
@@ -103,12 +100,7 @@ pub fn translate(discovery: &str, spatial: &str) -> Result<String, String> {
         child_arena_start: 0,
         child_arena_len: 0,
     });
-    if *record
-        != match expected_record {
-            Expr::Struct(r) => r,
-            _ => unreachable!(),
-        }
-    {
+    if push.args[1] != expected_record {
         return Err("regular recursive fallback changed".into());
     }
     let helper = method(&spatial, "schedule_spatial_batch")?;
@@ -136,7 +128,7 @@ pub fn translate(discovery: &str, spatial: &str) -> Result<String, String> {
         self.flush_recursive_kernel_candidates(false, candidates, state);
         !self.allocation_failed()
     });
-    if *helper.block != expected {
+    if helper.block != expected {
         return Err("same-exponent spatial helper".into());
     }
     Ok(r#"definition rust_spatial_eligible :: "bool \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool" where

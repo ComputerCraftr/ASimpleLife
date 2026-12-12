@@ -12,16 +12,16 @@ lemma candidate_join_one_grid:
     "\<And>p. parent_box p \<Longrightarrow> packed_parent_grid (rust_candidate_joined_step children) p =
       synchronous_step (packed_parent_grid children) p"
 proof -
-  obtain next where next: "rust_joined_step children = Some next" "length next = 4"
-    "\<forall>p. parent_box p \<longrightarrow> packed_parent_grid next p = synchronous_step (packed_parent_grid children) p"
+  obtain after_join where after_join: "rust_joined_step children = Some after_join" "length after_join = 4"
+    "\<forall>p. parent_box p \<longrightarrow> packed_parent_grid after_join p = synchronous_step (packed_parent_grid children) p"
     using rust_joined_step_refines[OF len] by blast
-  have "next = rust_candidate_joined_step children"
-    using next(1) rust_candidate_joined_step_matches_ordered[OF len] by simp
+  have "after_join = rust_candidate_joined_step children"
+    using after_join(1) rust_candidate_joined_step_matches_ordered[OF len] by simp
   then show "length (rust_candidate_joined_step children) = 4"
-    using next(2) by simp
+    using after_join(2) by simp
   fix p assume "parent_box p"
   then show "packed_parent_grid (rust_candidate_joined_step children) p = synchronous_step (packed_parent_grid children) p"
-    using next(3) \<open>next = rust_candidate_joined_step children\<close> by blast
+    using after_join(3) \<open>after_join = rust_candidate_joined_step children\<close> by blast
 qed
 
 lemma candidate_two_grid_inside:

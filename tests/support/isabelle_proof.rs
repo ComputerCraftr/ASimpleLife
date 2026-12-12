@@ -389,6 +389,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::sat_caller::translate(parent)?,
         rust_import::sat_scheduler::translate(discovery)?,
         rust_import::spatial_jump::translate(discovery, spatial)?,
+        rust_import::candidate_four_tick::translate(candidate)?,
         rust_import::gc_mark::render_gc_mark(arena, gc)?,
         rust_import::gc_walk::translate(root_walk, gc, arena)?,
         rust_import::d4_physical::translate(adapters, d4_results, symmetry)?,
