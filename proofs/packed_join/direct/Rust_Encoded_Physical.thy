@@ -125,4 +125,45 @@ theorem rust_encoded_physical_ordered_chronology:
   using rust_encoded_source_physical_endpoints[OF source inlet seam, where q=q]
     rust_encoded_selected_values_exact[OF prior inlet first second] by blast
 
+
+definition encoded_crop_bit :: "64 word list \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool" where
+  "encoded_crop_bit crop x y = bit (crop ! (2*(y div 8) + x div 8)) (8*(y mod 8) + x mod 8)"
+
+lemma encoded_crop_checked:
+  "list_all (\<lambda>i. list_all (\<lambda>d.
+    let cells = rust_source_cells (of_nat i); crop = rust_glider_crop (of_nat i) d in
+      list_all (\<lambda>(x,y). 8 \<le> x+d \<and> x+d < 24 \<and> 8 \<le> y+d \<and> y+d < 24) cells \<and>
+      length crop = 4 \<and>
+      list_all (\<lambda>x. list_all (\<lambda>y. encoded_crop_bit crop x y =
+        ((int x+8,int y+8) \<in> set (encoded_shift_cells d cells))) [0..<16]) [0..<16])
+      [1,2]) [0..<16]"
+  by eval
+
+theorem rust_glider_packed_crop_exact:
+  assumes auth: "rust_source_authenticate words = Some (of_nat i)"
+    and bound: "i < 16" "x < 16" "y < 16" and horizon: "n = 4 \<or> n = 8"
+  defines "crop \<equiv> rust_glider_crop (of_nat i) (if n = 4 then 1 else 2)"
+  shows "rust_glider_solve words n = Some (crop,of_nat i)"
+    "length crop = 4"
+    "encoded_crop_bit crop x y =
+      synchronous_ticks n (\<lambda>p. p \<in> set (rust_source_cells (of_nat i))) (int x+8,int y+8)"
+proof -
+  have all: "\<And>d. d = 1 \<or> d = 2 \<Longrightarrow>
+        length (rust_glider_crop (of_nat i) d) = 4 \<and>
+        encoded_crop_bit (rust_glider_crop (of_nat i) d) x y =
+          ((int x+8,int y+8) \<in> set (encoded_shift_cells d (rust_source_cells (of_nat i))))"
+    using encoded_crop_checked bound by (auto simp: list_all_iff Let_def)
+  show "rust_glider_solve words n = Some (crop,of_nat i)"
+    using auth horizon by (auto simp: rust_glider_solve_def crop_def)
+  show "length crop = 4" using all horizon by (auto simp: crop_def)
+  show "encoded_crop_bit crop x y =
+      synchronous_ticks n (\<lambda>p. p \<in> set (rust_source_cells (of_nat i))) (int x+8,int y+8)"
+    using horizon all[of 1] all[of 2] rust_encoded_physical_glider_endpoints[OF bound(1), of "(int x+8,int y+8)"]
+    by (elim disjE; simp only: crop_def; auto)
+qed
+
+lemma rust_glider_crop_refusals:
+  "n \<notin> {4,8} \<or> rust_source_authenticate words = None \<Longrightarrow> rust_glider_solve words n = None"
+  by (auto simp: rust_glider_solve_def)
+
 end

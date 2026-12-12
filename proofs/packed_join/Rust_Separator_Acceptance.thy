@@ -252,6 +252,8 @@ rust_checked rust_faq_trace_matches_ordered_reference rust_faq_trace_order_witne
     rust_encoded_authenticated_parent_read
     rust_encoded_physical_channel_readouts
     rust_encoded_physical_first_hit
+    rust_glider_packed_crop_exact
+    rust_glider_crop_refusals
     rust_encoded_source_physical_endpoints
     rust_encoded_physical_ordered_chronology
     rust_monge_valid_order_invariant

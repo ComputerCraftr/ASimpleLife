@@ -301,6 +301,24 @@ pub fn render(source: &str) -> Result<String, String> {
     }
     verify_put(&file)?;
     verify_auth(&file)?;
+    let solve = func(&file, "solve")?;
+    let expected: ItemFn = syn::parse_quote! {
+        pub(super) fn solve(words: [u64; 16], ticks: u8) -> Option<([u64; 4], u8)> {
+            let shift = match ticks { 4 => 1, 8 => 2, _ => return None, };
+            let mask = authenticate(words)?;
+            let mut crop = [0_u64; 4];
+            for (i, (px, py)) in PORTS.into_iter().enumerate() {
+                if mask & (1 << i) == 0 {continue;}
+                for (x,y) in GLIDER {
+                    put(&mut crop, 2, px + x + shift - 8, py + y + shift - 8);
+                }
+            }
+            Some((crop,mask))
+        }
+    };
+    if solve.sig != expected.sig || solve.block != expected.block {
+        return Err("unsupported encoded crop or horizon".into());
+    }
     Ok(r#"
 definition rust_source_cells :: "8 word \<Rightarrow> (int \<times> int) list" where
   "rust_source_cells inlet_bits = concat (map (\<lambda>i.
@@ -326,5 +344,17 @@ definition rust_source_authenticate :: "64 word list \<Rightarrow> 8 word option
   "rust_source_authenticate parent_words = (if length parent_words \<noteq> 16 then None else
     let inlet_bits = rust_source_marker_mask parent_words in
     if parent_words = rust_source_expected inlet_bits then Some inlet_bits else None)"
+
+definition rust_glider_crop :: "8 word \<Rightarrow> int \<Rightarrow> 64 word list" where
+  "rust_glider_crop mask d = map (\<lambda>tile. foldl (\<lambda>packed (px,py).
+    let x = px + d - 8; y = py + d - 8 in
+      if nat (y div 8) * 2 + nat (x div 8) = tile then
+        packed OR push_bit (nat (y mod 8) * 8 + nat (x mod 8)) (1 :: 64 word)
+      else packed) 0 (rust_source_cells mask)) [0..<4]"
+
+definition rust_glider_solve :: "64 word list \<Rightarrow> nat \<Rightarrow> (64 word list \<times> 8 word) option" where
+  "rust_glider_solve words n =
+    (if n = 4 \<or> n = 8 then map_option (\<lambda>mask. (rust_glider_crop mask (if n = 4 then 1 else 2),mask))
+       (rust_source_authenticate words) else None)"
 "#.into())
 }

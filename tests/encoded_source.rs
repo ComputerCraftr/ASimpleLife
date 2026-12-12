@@ -13,6 +13,10 @@ fn importer_checks_complete_source_admission() -> Result<(), String> {
     assert_eq!(original, encoded_source::render(&renamed)?);
     for (before, after) in [
         ("words == expected", "words != expected"),
+        ("px + x + shift - 8", "px + x + shift - 7"),
+        ("put(&mut crop, 2", "put(&mut crop, 4"),
+        ("8 => 2,", "8 => 1,"),
+        ("let mask = authenticate(words)?;", "let mask = 1;"),
         ("words == expected", "words[0] == expected[0]"),
         ("px + 1", "px + 2"),
         ("mask |= 1 << i", "mask ^= 1 << i"),
