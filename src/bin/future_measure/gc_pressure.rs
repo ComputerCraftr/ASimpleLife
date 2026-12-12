@@ -18,19 +18,29 @@ const CAP: u128 = 32 * 1024 * 1024;
 
 const INLINE: u128 = size_of::<a_simple_life::hashlife::HashLifeOwnedAdvance>() as u128;
 
-fn expected(mut ticks: u64) -> BitGrid {
-    let mut grid = random_soup(1600, 1600, 37, 0x5d91_c324_73a1_026b);
+const LEGACY_SIDE: i64 = 1600;
+const LEGACY_SEED: u64 = 0x5d91_c324_73a1_026b;
+const WIDE_SIDE: i64 = 1728;
+const WIDE_SEED: u64 = 0xc487_03ab_952e_61fd;
+
+fn apply_edits(grid: &mut BitGrid, side: i64) {
+    let side = u64::try_from(side).expect("positive fixture side");
     for i in 0_u64..4096 {
-        let x = (i.wrapping_mul(0x9e37_79b9_7f4a_7c15) % 1600).cast_signed();
-        let y = ((i.wrapping_mul(0xbf58_476d_1ce4_e5b9) >> 17) % 1600).cast_signed();
+        let x = (i.wrapping_mul(0x9e37_79b9_7f4a_7c15) % side).cast_signed();
+        let y = ((i.wrapping_mul(0xbf58_476d_1ce4_e5b9) >> 17) % side).cast_signed();
         grid.set(x, y, !grid.get(x, y));
     }
+}
+
+fn expected(mut ticks: u64, side: i64, seed: u64) -> BitGrid {
+    let mut grid = random_soup(side, side, 37, seed);
+    apply_edits(&mut grid, side);
     let mut radius = 0;
     while ticks > 0 {
         radius += 1;
         let mut next = BitGrid::empty();
-        for y in -radius..1600 + radius {
-            for x in -radius..1600 + radius {
+        for y in -radius..side + radius {
+            for x in -radius..side + radius {
                 let mut count = 0;
                 for dy in -1..=1 {
                     for dx in -1..=1 {
@@ -170,8 +180,15 @@ impl Window {
 }
 
 pub(super) fn run(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
-    let [mode, original, edited] = args.as_slice() else {
-        return Err("expected MODE ORIGINAL.mc EDITED.mc".into());
+    let (mode, files, wide) = match args.as_slice() {
+        [mode, flag] if flag == "--wide-soup" => (mode, None, true),
+        [mode, original, edited] => (mode, Some((original, edited)), false),
+        _ => return Err("expected MODE ORIGINAL.mc EDITED.mc or MODE --wide-soup".into()),
+    };
+    let (side, seed) = if wide {
+        (WIDE_SIDE, WIDE_SEED)
+    } else {
+        (LEGACY_SIDE, LEGACY_SEED)
     };
     if !matches!(
         mode.as_str(),
@@ -187,13 +204,24 @@ pub(super) fn run(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
         return Err("invalid audit mode".into());
     }
     let mut session = HashLifeSession::new();
-    for path in [original, edited] {
+    if let Some((original, edited)) = files {
+        for path in [original, edited] {
+            session
+                .load_macrocell_reader(File::open(path)?)
+                .map_err(|e| format!("load: {e:?}"))?;
+            session
+                .shift_origin(1024, 1023)
+                .map_err(|e| format!("origin: {e:?}"))?;
+        }
+    } else {
+        let mut grid = random_soup(side, side, 37, seed);
         session
-            .load_macrocell_reader(File::open(path)?)
-            .map_err(|e| format!("load: {e:?}"))?;
+            .try_load_grid(&grid)
+            .map_err(|e| format!("original load: {e:?}"))?;
+        apply_edits(&mut grid, side);
         session
-            .shift_origin(1024, 1023)
-            .map_err(|e| format!("origin: {e:?}"))?;
+            .try_load_grid(&grid)
+            .map_err(|e| format!("edited load: {e:?}"))?;
     }
     let pause = Arc::new(AtomicBool::new(true));
     let stop = Arc::new(AtomicBool::new(false));
@@ -202,8 +230,15 @@ pub(super) fn run(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
         hard_memory_bytes: CAP,
     });
     #[cfg(feature = "reserved-gc-step")]
-    if !session.reserve_step_rows(192_512) || !session.reserve_gc_shape_workspace(200_000) {
+    if !session.reserve_step_rows(if wide { 225_280 } else { 192_512 })
+        || !session.reserve_gc_shape_workspace(if wide { 229_376 } else { 200_000 })
+    {
         return Err(format!("preparation denied: {:?}", session.reclamation_stats()).into());
+    }
+    if wide {
+        println!(
+            "fixture=wide-soup side={side} density=37 seed={seed:#018x} edits=4096 row_workspace=225280 shape_workspace=229376"
+        );
     }
     let before = session.allocated_bytes();
     if before + INLINE > CAP || session.generation() != 0 {
@@ -270,7 +305,7 @@ pub(super) fn run(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
     restored
         .load_binary_snapshot_reader(bytes.as_slice())
         .map_err(|e| format!("restore: {e:?}"))?;
-    let oracle = expected(generation);
+    let oracle = expected(generation, side, seed);
     let exact = written && restored.generation() == generation && read(&mut restored)? == oracle;
     println!("generation={generation} snapshot_exact={exact}");
     // Measure the entire process, including the independent oracle and

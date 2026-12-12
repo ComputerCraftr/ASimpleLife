@@ -51,6 +51,26 @@ for mode in advance repeat cancel interrupt rollback recover multi partial; do
 done
 ```
 
+A separate, predeclared larger-input supplement uses `--wide-soup` in place of
+the two file names. It constructs a 1,728 × 1,728, 37% soup with seed
+`0xc48703ab952e61fd`, loads it through `try_load_grid`, toggles 4,096 cells
+with the same deterministic edit formula as the original fixture, and loads
+the edited board through the same public API. Its row and shape workspaces are
+225,280 and 229,376 entries. Run the same modes in fresh processes:
+
+```sh
+for mode in advance repeat cancel interrupt rollback recover multi partial; do
+  target/release/future_measure --gc-pressure-audit "$mode" --wide-soup || exit 1
+done
+```
+
+The supplement uses the same 32 MiB hard cap and 24 MiB minimum initial
+engine-owned footprint, exact-board and snapshot checks, allocation-attempt
+checks, and cancellation/retry gates. As in the original audit, fixture loads
+and explicit reservations precede the measured advance window; the hard cap
+is installed before reservation and advance. A fixture that does not reach
+the minimum or fails loading remains a failed pressure result.
+
 The audit checks a successful step, two successive steps, an ordinary-entry
 two-tick continuation, early cancellation, cancellation after one committed
 tick, partial construction and retry paths. It counts Rust allocation attempts
