@@ -336,7 +336,7 @@ impl HashLifeSession {
         self.ensure_active_run();
         let mut remaining = generations;
         #[cfg(all(feature = "pressure-jump-backoff", feature = "future-memory-audit"))]
-        let mut progress = pressure_progress::Progress::new();
+        let mut progress = pressure_progress::Progress::new(requested_generation);
         #[cfg(feature = "pressure-jump-backoff")]
         let mut retry_step_cap = MAX_COORD_STEP_EXP;
         while remaining != 0 {

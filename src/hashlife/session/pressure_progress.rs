@@ -7,16 +7,20 @@ static ENABLED: OnceLock<bool> = OnceLock::new();
 
 pub(super) struct Progress {
     previous: Option<Instant>,
+    events: u64,
+    target: u64,
 }
 
 impl Progress {
-    pub(super) fn new() -> Self {
+    pub(super) fn new(target: u64) -> Self {
         let enabled = *ENABLED.get_or_init(|| {
             std::env::var_os("ASL_TRACE_HASHLIFE_MEMORY").as_deref()
                 == Some(std::ffi::OsStr::new("1"))
         });
         Self {
             previous: enabled.then(Instant::now),
+            events: 0,
+            target,
         }
     }
 
@@ -24,6 +28,10 @@ impl Progress {
         let Some(previous) = self.previous else {
             return;
         };
+        self.events = self.events.saturating_add(1);
+        if !should_report(self.events, phase, session.current_generation, self.target) {
+            return;
+        }
         let now = Instant::now();
         self.previous = Some(now);
         let e = &session.engine;
@@ -52,5 +60,23 @@ impl Progress {
             e.stats.result_cache.jump_result_cache_misses,
             e.stats.transform.orientation_requests,
         );
+    }
+}
+
+fn should_report(events: u64, phase: &str, generation: u64, target: u64) -> bool {
+    events <= 64 || events.is_power_of_two() || phase != "committed" || generation == target
+}
+
+#[cfg(test)]
+mod tests {
+    use super::should_report;
+
+    #[test]
+    fn long_run_trace_is_bounded_and_reports_retry_and_final_events() {
+        assert!(should_report(64, "committed", 128, 1024));
+        assert!(!should_report(65, "committed", 129, 1024));
+        assert!(should_report(128, "committed", 256, 1024));
+        assert!(should_report(131, "denied", 300, 1024));
+        assert!(should_report(133, "committed", 1024, 1024));
     }
 }
