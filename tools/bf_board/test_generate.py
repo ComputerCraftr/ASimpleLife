@@ -29,6 +29,12 @@ class FakeLayers:
     def __init__(self):
         self.layers = ["first original", "second original"]
         self.current = 0
+        self.rules = "scratch"
+        self.deletion_rules = []
+
+    def setdir(self, name, path):
+        assert name == "rules"
+        self.rules = path
 
     def setlayer(self, index):
         self.current = index
@@ -41,6 +47,7 @@ class FakeLayers:
         self.layers.insert(self.current, "private")
 
     def dellayer(self):
+        self.deletion_rules.append(self.rules)
         self.layers.pop(self.current)
         self.current = min(self.current, len(self.layers) - 1)
 
@@ -80,9 +87,10 @@ class BoardToolTests(unittest.TestCase):
                 except RuntimeError:
                     pass
                 finally:
-                    generate.restore_layers(g, old_count, old_layer)
+                    generate.restore_layers(g, old_count, old_layer, "original")
                 self.assertEqual(g.layers, ["first original", "second original"])
                 self.assertEqual(g.current, 0)
+                self.assertEqual(g.deletion_rules, ["scratch", "original"])
 
     def test_assembler_is_bounded_and_fully_parsed(self):
         source = b"0. MNZ 128 A3 A1\n1. MNZ 0 0 0\n"

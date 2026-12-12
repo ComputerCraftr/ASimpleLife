@@ -110,7 +110,17 @@ def append_private_layer(g, original_count):
     g.addlayer()
 
 
-def restore_layers(g, original_count, original_layer):
+def restore_layers(g, original_count, original_layer, original_rules):
+    # Removing the metafied layer can reactivate the Varlife layer, whose rule
+    # lives in scratch. Keep scratch rules until only that last layer remains.
+    try:
+        while g.numlayers() > original_count + 1:
+            g.setlayer(g.numlayers() - 1)
+            g.dellayer()
+    finally:
+        g.setdir("rules", original_rules)
+    # Removing the last private layer activates an original layer, which may
+    # itself require a custom rule from the user's original rules directory.
     while g.numlayers() > original_count:
         g.setlayer(g.numlayers() - 1)
         g.dellayer()
@@ -142,12 +152,11 @@ def generate(g, devkit, rom, output, byte):
     old_layer, old_count = g.getlayer(), g.numlayers()
     old_rules, old_cwd, old_path = g.getdir("rules"), os.getcwd(), sys.path[:]
     original_dialog, original_string, original_open = g.opendialog, g.getstring, g.open
-    published = False
-    try:
-        # The scratch directory is on the output filesystem so link() can
-        # publish without overwriting an existing board, even after a race.
-        with tempfile.TemporaryDirectory(prefix=".asl-qft-", dir=output.parent) as temp:
-            scratch = Path(temp)
+    # The scratch directory is on the output filesystem so link() can
+    # publish without overwriting an existing board, even after a race.
+    with tempfile.TemporaryDirectory(prefix=".asl-qft-", dir=output.parent) as temp:
+        scratch = Path(temp)
+        try:
             copy_pinned_devkit(devkit, scratch)
             program = scratch / "program.qftasm"
             program.write_bytes(data)
@@ -173,16 +182,16 @@ def generate(g, devkit, rom, output, byte):
             candidate = scratch / "output.mc"
             if not candidate.is_file() or candidate.stat().st_size == 0:
                 raise ValueError("metafier did not produce a board")
-            os.link(candidate, output)
-            published = True
-    finally:
-        g.opendialog, g.getstring, g.open = original_dialog, original_string, original_open
-        g.setdir("rules", old_rules)
-        os.chdir(old_cwd)
-        sys.path[:] = old_path
-        restore_layers(g, old_count, old_layer)
-    if published:
-        g.note(f"Created {output}. The input is initialized; no Life generations were run.")
+        finally:
+            g.opendialog, g.getstring, g.open = original_dialog, original_string, original_open
+            try:
+                restore_layers(g, old_count, old_layer, old_rules)
+            finally:
+                os.chdir(old_cwd)
+                sys.path[:] = old_path
+        # Publication is deliberately after successful state restoration.
+        os.link(candidate, output)
+    g.note(f"Created {output}. The input is initialized; no Life generations were run.")
 
 
 def main():
