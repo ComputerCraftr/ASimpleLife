@@ -402,7 +402,8 @@ fn near_cap_gc_pending_handles_resize_pause_save_and_reload() -> TestResult {
     } else {
         1600
     };
-    let large = random_soup(side, side, 37, 0x8a4d_41c2_7073_1111);
+    let width = i64::try_from(side)?;
+    let large = random_soup(width, width, 37, 0x8a4d_41c2_7073_1111);
     gc_macrocell_fixture::write_macrocell(
         &large,
         side.next_power_of_two(),
