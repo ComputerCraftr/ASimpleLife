@@ -74,6 +74,11 @@ lemma rust_optional_pages_exact:
     (n + r + a - b, b - (n + r + a), n + r + a \<le> b)"
   by (auto simp: rust_optional_pages_def split: if_splits; presburger)
 
+lemma rust_page_join_count:
+  fixes b x y :: nat
+  shows "(x - b) + (y - (b - x)) = x + y - b"
+  by arith
+
 lemma rust_optional_pages_composition:
   assumes "rust_shape_tail_slice 0 b ns = (b1, ns', x)"
     "rust_shape_tail_slice 0 b1 rs = (b2, rs', y)"
@@ -81,9 +86,19 @@ lemma rust_optional_pages_composition:
   shows "rust_optional_pages (length ns) (length rs) (length ds) b =
     (length ns' + length rs' + length ds', b3,
       length ns' + length rs' + length ds' = 0)"
-  using rust_empty_page_count[OF assms(1)] rust_empty_page_count[OF assms(2)]
-    rust_empty_page_count[OF assms(3)]
-  by (simp only: rust_optional_pages_exact prod.inject; presburger)
+proof -
+  note n = rust_empty_page_count[OF assms(1)]
+  note r = rust_empty_page_count[OF assms(2)]
+  note d = rust_empty_page_count[OF assms(3)]
+  have rem: "length ns' + length rs' + length ds' =
+      length ns + length rs + length ds - b"
+    by (simp only: n[THEN conjunct1] r[THEN conjunct1] d[THEN conjunct1]
+       n[THEN conjunct2] r[THEN conjunct2] diff_diff_left rust_page_join_count)
+  have left: "b3 = b - (length ns + length rs + length ds)"
+    by (simp only: n[THEN conjunct2] r[THEN conjunct2] d[THEN conjunct2]
+       diff_diff_left add.assoc)
+  show ?thesis by (simp only: rust_optional_pages_exact rem left; simp)
+qed
 
 lemma rust_optional_pages_poll:
   assumes "rust_optional_pages n r a rust_gc_slice_units = (pending, left, done)"
