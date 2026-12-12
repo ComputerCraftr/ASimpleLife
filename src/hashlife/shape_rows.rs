@@ -313,7 +313,7 @@ mod tests {
         let mut calls = 0;
         let result = rows.try_reserve_with(
             2 * ROWS_PER_SEGMENT,
-            |_, _| panic!("directory already has room"),
+            |_, _| Err(()),
             |v, n| {
                 calls += 1;
                 v.try_reserve_exact(n + usize::from(calls == 2))
@@ -321,6 +321,7 @@ mod tests {
             },
         );
         assert!(result.is_err());
+        assert_eq!(calls, 2);
         assert_eq!(rows.segments.as_ptr(), directory);
         assert_eq!(rows.segments.len(), 1);
         assert_eq!(rows.allocated_bytes(), bytes);
