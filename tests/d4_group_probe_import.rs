@@ -94,9 +94,14 @@ fn grouped_probe_rejects_shadowing_reordering_and_decoys() -> Result<(), String>
         d4_group_probe::translate(&changed, results).is_err(),
         "fallback overwrite"
     );
-    let beginning = "#[cfg(feature = \"authoritative-d4\")]\n                let owned = if";
+    let beginning = "#[cfg(feature = \"authoritative-d4\")]";
     let end = "#[cfg(not(feature = \"authoritative-d4\"))]";
-    let start = builders.find(beginning).ok_or("owned block start")?;
+    let binding = builders
+        .find("let owned = if self.allow_grouped_owner_probe")
+        .ok_or("owner binding")?;
+    let start = builders[..binding]
+        .rfind(beginning)
+        .ok_or("owned block start")?;
     let stop = builders[start..].find(end).ok_or("owned block end")? + start;
     let original = &builders[start..stop];
     let wrong = original.replace(

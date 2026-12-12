@@ -264,6 +264,7 @@ rust_checked rust_faq_trace_matches_ordered_reference rust_faq_trace_order_witne
     rust_sat_scalar_center_rejects_unsupported
     rust_candidate_four_tick_refines
     rust_group_owner_hit
+    rust_group_owner_refines_legacy_lookup
     rust_group_owner_miss_uses_fallback
     rust_group_disallowed_uses_fallback
     rust_group_miss_does_not_fabricate_value
