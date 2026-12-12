@@ -34,6 +34,18 @@ fn record_dependency_visit(engine: &mut HashLifeEngine) {
     }
 }
 
+// The caller has detached this chain from the table and notified the waiter.
+// Edge zero is a free-list header only in buffers initialized by push_dependent.
+fn finish_edge(edges: &mut [DependentEdge], head: usize) -> usize {
+    let next = edges[head].next;
+    #[cfg(feature = "pressure-reuse-edges")]
+    if edges[0].task_id == usize::MAX {
+        edges[head].next = edges[0].next;
+        edges[0].next = head;
+    }
+    next
+}
+
 pub(super) fn notify_dependents(
     engine: &mut HashLifeEngine,
     key: &CanonicalJumpKey,
@@ -58,16 +70,7 @@ pub(super) fn notify_dependents(
             if task.remaining == 0 && !engine.try_push_transient(ready, waiter_id) {
                 return;
             }
-            let next = dependent_edges[head].next;
-            #[cfg(feature = "pressure-reuse-edges")]
-            if dependent_edges
-                .first()
-                .is_some_and(|edge| edge.task_id == usize::MAX)
-            {
-                dependent_edges[head].next = dependent_edges[0].next;
-                dependent_edges[0].next = head;
-            }
-            head = next;
+            head = finish_edge(dependent_edges, head);
         }
     }
 }
@@ -96,16 +99,7 @@ pub(super) fn notify_step0_dependents(
             if task.remaining == 0 && !engine.try_push_transient(ready, waiter_id) {
                 return;
             }
-            let next = dependent_edges[head].next;
-            #[cfg(feature = "pressure-reuse-edges")]
-            if dependent_edges
-                .first()
-                .is_some_and(|edge| edge.task_id == usize::MAX)
-            {
-                dependent_edges[head].next = dependent_edges[0].next;
-                dependent_edges[0].next = head;
-            }
-            head = next;
+            head = finish_edge(dependent_edges, head);
         }
     }
 }

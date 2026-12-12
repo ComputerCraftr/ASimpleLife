@@ -122,6 +122,12 @@ list lives inside the current jump's edge buffer. Live waiters and retained
 DAG nodes never enter that list. The allocation limit still applies when
 a new entry is needed. A failed jump drops this scratch state.
 
+The optional `pressure-compact-active` feature removes a duplicate
+fingerprint from the sharded active-result index. Each probe still checks
+the exact four child IDs, their occurrence frames when applicable, the
+level, jump exponent and symmetry decision. The fingerprint selects a
+bucket and never authorizes a match on its own.
+
 To compare against a saved compressed board, run the same command with
 and without the two features, writing distinct output files. Choose an
 absolute generation later than the saved one.
