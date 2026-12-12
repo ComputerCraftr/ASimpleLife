@@ -272,7 +272,7 @@ fn deep_equal_prefix_comparison_resumes_with_bounded_work() {
     loop {
         let mut budget = 10;
         let result = compare
-            .step(&mut budget, |node| store.expand(node))
+            .step_with(&mut budget, |left, right| store.compare_visit(left, right))
             .or_invariant("valid occurrences");
         assert!(budget <= 10);
         slices += 1;
