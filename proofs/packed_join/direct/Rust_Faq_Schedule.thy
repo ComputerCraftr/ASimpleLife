@@ -7,9 +7,9 @@ unbundle bit_operations_syntax
 text \<open>The existing typed importers extract the ordered writes in each
 source tick. This array-level model applies those writes to a fresh 256-word
 array while every right-hand side reads the preceding array. The source
-schedule checker rejects extra outer statements and non-pure pre-read guards.
-This refinement concerns a successful observe call with a stable pure reader;
-it does not claim that the source budget guard accepts every input.\<close>
+schedule checker rejects extra outer statements and changed pre-read guards.
+The budget and reader count below are evaluated from the checked Rust syntax.
+The successful-result refinement assumes a stable pure reader.\<close>
 
 definition faq_schedule_write :: "64 word list \<Rightarrow> 64 word list \<Rightarrow> (nat \<times> nat \<times> nat option list) \<Rightarrow> 64 word list" where
   "faq_schedule_write current buf entry = (case entry of (dst, center, neighbours) \<Rightarrow>
@@ -152,12 +152,51 @@ theorem rust_faq_scheduled_response_matches_life:
     faq_scheduled_marked_cost_refines[where tick=4 and frame=frame and a=a and reader=reader and wa=wa and wb=wb]
   by simp
 
-theorem rust_faq_schedule_invalid_chart_refuses:
-  "rust_faq_guarded_schedule False completed output = None"
-  by (simp add: rust_faq_guarded_schedule_def)
+lemma rust_faq_preflight_counts_certificate:
+  "rust_faq_source_reads = 99 \<and> rust_faq_fixed_reads = 93 \<and>
+   rust_faq_actual_reads = rust_faq_fixed_reads \<and> rust_faq_factor_count = 115 \<and>
+   rust_faq_required_budget = rust_faq_source_reads + 18 * rust_faq_factor_count +
+     6 * 64 + 64 * 32 + 5 * 256 * 2"
+  by eval
 
-theorem rust_faq_schedule_incomplete_refuses:
-  "rust_faq_guarded_schedule valid False output = None"
-  by (simp add: rust_faq_guarded_schedule_def)
+theorem rust_faq_schedule_invalid_chart_refuses:
+  "rust_faq_guarded_schedule False budget output = None \<and>
+   rust_faq_reader_calls False budget = 0"
+  by (simp add: rust_faq_guarded_schedule_def rust_faq_reader_calls_def rust_faq_preflight_def)
+
+theorem rust_faq_schedule_insufficient_budget_refuses_before_read:
+  assumes "budget < rust_faq_required_budget"
+  shows "rust_faq_guarded_schedule valid budget output = None \<and>
+    rust_faq_reader_calls valid budget = 0"
+  using assms by (simp add: rust_faq_guarded_schedule_def rust_faq_reader_calls_def rust_faq_preflight_def)
+
+theorem rust_faq_schedule_sufficient_budget_reads:
+  assumes "rust_faq_required_budget \<le> budget"
+  shows "rust_faq_guarded_schedule True budget output = Some output \<and>
+    rust_faq_reader_calls True budget = rust_faq_fixed_reads"
+  using assms rust_faq_preflight_counts_certificate
+  by (simp add: rust_faq_guarded_schedule_def rust_faq_reader_calls_def rust_faq_preflight_def)
+
+theorem rust_faq_scheduled_caller_matches_life:
+  fixes reader :: "nat \<times> nat \<Rightarrow> bool" and wa wb :: "8 word"
+  assumes valid: "rust_valid_chart frame seam marks" and lane: "a < 64"
+    and admissible: "rust_faq_admissible_lanes ! a"
+    and budget: "rust_faq_required_budget \<le> budget"
+    and world: "\<And>j. j \<in> set (rust_faq_required ! 0) \<Longrightarrow>
+      world (faq_xy j) = (case faq_expected_port (j mod 16) (j div 16) of
+        Some p \<Rightarrow> bit a p
+      | None \<Rightarrow> reader (the (rust_chart_point frame (j mod 16,j div 16))))"
+  shows "rust_faq_guarded_schedule (rust_valid_chart frame seam marks) budget
+    (rust_faq_response_lane a
+      (rust_marked_coefficient (faq_scheduled_marked_cost 2 frame a reader wa wb))
+      (rust_marked_coefficient (faq_scheduled_marked_cost 4 frame a reader wa wb))) =
+    Some (faq_ordered_reference (unat (rust_marked_coefficient (faq_life_marked_cost 2 world wa wb)))
+            (unat (rust_marked_coefficient (faq_life_marked_cost 4 world wa wb))),
+          faq_ordered_reference (unat (rust_marked_coefficient (faq_life_marked_cost 4 world wa wb)))
+            (unat (rust_marked_coefficient (faq_life_marked_cost 2 world wa wb))),
+          (rust_marked_coefficient (faq_life_marked_cost 2 world wa wb),
+           rust_marked_coefficient (faq_life_marked_cost 4 world wa wb)))"
+  using rust_faq_scheduled_response_matches_life[OF valid lane admissible world] valid budget
+  by (simp add: rust_faq_guarded_schedule_def rust_faq_preflight_def)
 
 end
