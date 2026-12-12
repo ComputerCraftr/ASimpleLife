@@ -1,5 +1,5 @@
 theory Rust_Monge_Physical
-  imports Rust_Faq_Marked
+  imports Rust_Faq_Schedule
 begin
 
 unbundle bit_operations_syntax
@@ -331,6 +331,40 @@ proof -
   show ?thesis
     using rust_monge_global_witness_filter[OF r c z, where cost=cost] physical
     unfolding m_def by simp
+qed
+
+
+text \<open>All supplied observations here are in the original physical lane order.
+The optional minimum search changes neither the exact branch's factors nor
+the ordering of tied completions.\<close>
+
+theorem rust_monge_failed_guard_exact:
+  assumes "if carry then small True = None else full True = None"
+  shows "rust_monge_attempt carry (if carry then small else full) = rust_monge_exact carry small full"
+  using assms by (cases carry; simp add: rust_monge_attempt_def rust_monge_exact_def)
+
+theorem rust_monge_scheduled_physical_cost:
+  fixes reader :: "nat \<times> nat \<Rightarrow> bool" and u v :: "8 word"
+  assumes valid: "rust_valid_chart frame seam marks"
+    and lane: "i < (if carry then 4 else 32)"
+    and world: "\<And>j. j \<in> set (rust_faq_required ! 0) \<Longrightarrow>
+      world (faq_xy j) = monge_world carry frame reader i j"
+    and time: "tick = 2 \<or> tick = 4"
+  defines "src \<equiv> monge_input carry frame reader"
+  shows "rust_monge_cost (faq_scheduled_observation tick 0 src)
+       (faq_scheduled_observation tick 1 src) u v i =
+    (if synchronous_ticks tick world (faq_xy 118) then unat u else 0) +
+    (if synchronous_ticks tick world (faq_xy 120) then unat v else 0)"
+proof -
+  have bound: "tick < 5" using time by auto
+  have marks: "118 \<in> set (rust_faq_required ! tick)" "120 \<in> set (rust_faq_required ! tick)"
+    using time faq_marked_source_membership by auto
+  have reads: "faq_scheduled_observation tick 0 src = faq_packed tick src 118"
+      "faq_scheduled_observation tick 1 src = faq_packed tick src 120"
+    using time rust_faq_sequential_arrays_match_packed[OF bound marks(1), where src=src]
+      rust_faq_sequential_arrays_match_packed[OF bound marks(2), where src=src]
+    by (auto simp: rust_faq_selected_observation_addresses)
+  show ?thesis unfolding reads src_def by (rule rust_monge_physical_cost[OF valid lane world time])
 qed
 
 end

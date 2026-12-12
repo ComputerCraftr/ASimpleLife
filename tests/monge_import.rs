@@ -154,14 +154,33 @@ fn physical_masks_and_latent_position_are_source_bound() -> Result<(), String> {
 fn cost_publication_and_guard_are_checked() -> Result<(), String> {
     let lower = rust_import::monge_inlets::summaries;
     let expected = lower(SOURCE)?;
-    let renamed = SOURCE.replace(
-        "fn valid_order(order: [u8; 4]) -> bool {\n    let mut used = 0_u8;\n    for item in order {\n        if item >= 4 || used & (1 << item) != 0 {\n            return false;\n        }\n        used |= 1 << item;\n    }\n    true\n}",
-        "fn valid_order(input: [u8; 4]) -> bool {\n    let mut seen = 0_u8;\n    for value in input {\n        if value >= 4 || seen & (1 << value) != 0 {\n            return false;\n        }\n        seen |= 1 << value;\n    }\n    true\n}",
-    );
-    assert_ne!(renamed, SOURCE);
-    assert_eq!(lower(&renamed)?, expected);
+    let lf = SOURCE.replace("\r\n", "\n");
+    for original in [&lf, &lf.replace('\n', "\r\n")] {
+        let (start, rest) = original
+            .split_once("fn valid_order(")
+            .ok_or("missing order")?;
+        let (body, tail) = rest.split_once("fn lane(").ok_or("missing lane")?;
+        let renamed = body
+            .replace("order", "input")
+            .replace("used", "seen")
+            .replace("item", "value");
+        assert_ne!(body, renamed);
+        assert_eq!(
+            lower(&format!("{start}fn valid_order({renamed}fn lane({tail}"))?,
+            expected
+        );
+        assert_eq!(lower(original)?, expected);
+    }
     assert_ne!(lower(&SOURCE.replace("cost(3)?", "cost(2)?"))?, expected);
     for (before, after) in [
+        (
+            "summarize_carry(demand, factors, false)",
+            "summarize_carry(demand, factors, true)",
+        ),
+        (
+            "summarize(demand, factors, false)",
+            "summarize(demand, factors, true)",
+        ),
         ("item >= 4 || used", "item > 4 || used"),
         ("used |= 1 << item", "used = 1 << item"),
         ("minors[1] > 0", "minors[0] > 0"),

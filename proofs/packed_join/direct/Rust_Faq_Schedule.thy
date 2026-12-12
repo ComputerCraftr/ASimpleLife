@@ -161,9 +161,9 @@ definition faq_scheduled_observation :: "nat \<Rightarrow> nat \<Rightarrow> (na
 
 lemma rust_faq_selected_observation_addresses:
   "faq_scheduled_observation 2 0 src = faq_schedule_arrays 2 src ! 118"
-  "faq_scheduled_observation 2 1 src = faq_schedule_arrays 2 src ! 120"
+  "faq_scheduled_observation 2 (Suc 0) src = faq_schedule_arrays 2 src ! 120"
   "faq_scheduled_observation 4 0 src = faq_schedule_arrays 4 src ! 118"
-  "faq_scheduled_observation 4 1 src = faq_schedule_arrays 4 src ! 120"
+  "faq_scheduled_observation 4 (Suc 0) src = faq_schedule_arrays 4 src ! 120"
   by (simp_all add: faq_scheduled_observation_def rust_faq_observation_sources_def)
 
 definition faq_selected_marked_cost :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> ((nat \<times> nat) \<Rightarrow> bool) \<Rightarrow> 8 word \<Rightarrow> 8 word \<Rightarrow> nat" where

@@ -310,6 +310,25 @@ fn carry_minor(expr: &Expr) -> Result<String, String> {
 
 pub fn summaries(source: &str) -> Result<String, String> {
     let file = syn::parse_file(source).map_err(|e| e.to_string())?;
+    let mut exact = file.items.iter().filter_map(|item| match item {
+        Item::Fn(f) if f.sig.ident == "exact_result" => Some(f),
+        _ => None,
+    });
+    let expected_exact: syn::ItemFn = parse_quote! {
+        pub(in crate::hashlife) fn exact_result(
+            demand: CostDemand,
+            factors: [[u64; 2]; 2],
+        ) -> Option<CostResult> {
+            if demand.carry_sector {
+                summarize_carry(demand, factors, false)
+            } else {
+                summarize(demand, factors, false)
+            }
+        }
+    };
+    if exact.next() != Some(&expected_exact) || exact.next().is_some() {
+        return Err("changed exact fallback".into());
+    }
     // This is a fail-closed lowering of this exact bitmap loop to a set of
     // seen indices. Its bitmap-to-set interpretation is part of the trusted
     // importer; the HOL invariant checks the resulting finite loop.
@@ -439,6 +458,8 @@ definition rust_monge_caller :: "bool \<Rightarrow> nat list \<Rightarrow> nat l
     (if \<not> rust_monge_valid_order rows \<or> \<not> rust_monge_valid_order cols \<or>
       (carry \<and> (rows \<noteq> [0,1,2,3] \<or> cols \<noteq> [0,1,2,3])) then None
      else case observation of None \<Rightarrow> None | Some values \<Rightarrow> rust_monge_attempt carry (summarize values))"
+definition rust_monge_exact :: "bool \<Rightarrow> (bool \<Rightarrow> 'a option) \<Rightarrow> (bool \<Rightarrow> 'a option) \<Rightarrow> 'a option" where
+  "rust_monge_exact carry small full = (if carry then small False else full False)"
 definition rust_monge_minor :: "(nat \<Rightarrow> nat) \<Rightarrow> int" where
   "rust_monge_minor cost = {curvature}"
 definition rust_monge_carry_summary :: "(nat \<Rightarrow> nat) \<Rightarrow> bool \<Rightarrow> (nat \<times> nat set) option" where
