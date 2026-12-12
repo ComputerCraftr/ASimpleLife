@@ -56,10 +56,14 @@ pub mod monge_inlets;
 )]
 pub mod monge_schedule;
 pub mod parent;
+#[allow(dead_code, reason = "Native proof and focused tests")]
+pub mod sat_caller;
 pub mod sat_crop;
 pub mod sat_packed;
 pub mod sat_phases;
 pub mod sat_scalar;
+#[allow(dead_code, reason = "Native proof and focused tests")]
+pub mod sat_scheduler;
 pub mod separator;
 
 use syn::{BinOp, Expr, FnArg, Item, ItemFn, Lit, Pat, ReturnType, Stmt, Type};

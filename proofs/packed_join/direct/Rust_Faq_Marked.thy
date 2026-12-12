@@ -70,7 +70,7 @@ two packed observations. The right hand side is the independent Life rule at
 physical chart coordinates with the same receiver weights.\<close>
 
 theorem rust_faq_marked_cost_from_physical_reader:
-  fixes reader :: "nat \<times> nat \<Rightarrow> bool" and w0 w1 :: "8 word"
+  fixes reader :: "nat \<times> nat \<Rightarrow> bool" and wa wb :: "8 word"
   assumes valid: "rust_valid_chart frame seam marks" and lane: "a < 64"
     and world: "\<And>j. j \<in> set (rust_faq_required ! 0) \<Longrightarrow>
       world (faq_xy j) = (case faq_expected_port (j mod 16) (j div 16) of
@@ -78,9 +78,9 @@ theorem rust_faq_marked_cost_from_physical_reader:
       | None \<Rightarrow> reader (the (rust_chart_point frame (j mod 16,j div 16))))"
     and time: "tick = 2 \<or> tick = 4"
   defines "src \<equiv> \<lambda>j. the (rust_faq_init_value frame j rust_faq_assignment_masks None reader)"
-  shows "rust_monge_cost (faq_packed tick src 118) (faq_packed tick src 120) w0 w1 a =
-    (if synchronous_ticks tick world (faq_xy 118) then unat w0 else 0) +
-    (if synchronous_ticks tick world (faq_xy 120) then unat w1 else 0)"
+  shows "rust_monge_cost (faq_packed tick src 118) (faq_packed tick src 120) wa wb a =
+    (if synchronous_ticks tick world (faq_xy 118) then unat wa else 0) +
+    (if synchronous_ticks tick world (faq_xy 120) then unat wb else 0)"
 proof -
   have sel0: "(if tick = 2 then 0 else 1, 0, 118) \<in> set (rust_faq_observation_sources ! tick)"
     by (rule faq_observation_selection_at_marks(1)[OF time])

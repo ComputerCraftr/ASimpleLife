@@ -30,6 +30,12 @@ lemma candidate_result_is_boundary_result:
   by (simp add: rust_candidate_tile_result_def rust_separator_boundary_result_def
       rust_separator_border_def)
 
+lemma capped_border_life:
+  fixes n k :: nat
+  shows "(min 4 (min 4 n + k) = 3 \<or> (alive \<and> min 4 (min 4 n + k) = 2)) =
+         (n + k = 3 \<or> (alive \<and> n + k = 2))"
+  by (auto simp: min_def; arith)
+
 lemma rust_candidate_tile_boundary_cell:
   fixes tile h v d :: "64 word" and x y :: nat
   assumes xy: "x < 8" "y < 8" and boundary: "square_border 8 (x,y)"
@@ -73,8 +79,10 @@ proof -
     unfolding result by (rule imported_boundary_rule[OF range border interior])
   have center: "finite_tile_grid tile (int x,int y) = bit tile ?i"
     using xy by (simp add: finite_tile_grid_def)
-  show ?thesis using bit_rule count h1_count outer center
-    by (auto simp: life_rule_def filter_append min_def; arith)
+  have extra: "length (filter id (replicate n True)) = n" for n by simp
+  show ?thesis
+    by (simp only: bit_rule count h1_count outer center life_rule_def filter_append
+          length_append extra capped_border_life)
 qed
 
 lemma rust_candidate_tile_interior_cell:

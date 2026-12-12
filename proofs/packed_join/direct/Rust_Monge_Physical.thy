@@ -95,6 +95,9 @@ theorem rust_monge_carry_fallback_complete:
 
 theorem rust_monge_guard_after_elimination:
   fixes cost rows cols :: "nat \<Rightarrow> nat"
+    and cell :: "nat \<Rightarrow> nat \<Rightarrow> nat"
+    and scan :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat"
+    and w :: "nat \<Rightarrow> nat"
   defines "cell \<equiv> rust_monge_cell cost rows cols"
     and "scan \<equiv> \<lambda>r lo hi. fst (rust_monge_scan cell r lo hi)"
     and "w \<equiv> \<lambda>r. scan r 0 3"
