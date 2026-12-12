@@ -1,0 +1,68 @@
+theory Rust_D4_Shape_Bytes
+  imports Rust_D4_Composition
+begin
+
+text \<open>The byte layout is checked for the authoritative feature and the
+u32 fallback separately. The exact Rust derived Hash implementation and the
+mapping between byte-identical values and any particular hasher's output are
+trusted library semantics; collision freedom is not asserted.\<close>
+
+lemma rust_shape_raw_full_roundtrip:
+  "rust_shape_raw_bytes (rust_shape_new_bytes orbit) = orbit"
+  by (rule bit_eqI) (auto simp: rust_shape_raw_bytes_def rust_shape_new_bytes_def bit_or_iff bit_push_bit_iff bit_ucast_iff bit_drop_bit_eq dest: bit_imp_le_length; arith)
+
+lemma rust_shape_frame_replacement_preserves_raw:
+  "rust_shape_raw_bytes (rust_shape_replace_frame (rust_shape_new_bytes orbit) frame) = orbit"
+  using rust_shape_raw_full_roundtrip[of orbit]
+  by (simp add: rust_shape_raw_bytes_def rust_shape_replace_frame_def rust_shape_new_bytes_def)
+
+lemma rust_shape_new_frame_zero:
+  "rust_shape_frame_code (rust_shape_new_bytes orbit) = Some 0"
+  by (simp add: rust_shape_frame_code_def rust_shape_new_bytes_def rust_d4_all_def)
+
+lemma rust_shape_replaced_frame:
+  assumes "frame < 8"
+  shows "rust_shape_frame_code (rust_shape_replace_frame (rust_shape_new_bytes orbit) (of_nat frame)) = Some frame"
+  using rust_d4_source_codes_agree(1)[OF assms] assms
+  by (simp add: rust_shape_frame_code_def rust_shape_replace_frame_def rust_shape_new_bytes_def unat_of_nat)
+
+lemma rust_shape_bad_frame_rejected:
+  assumes "8 \<le> unat frame"
+  shows "rust_shape_frame_code (rust_shape_replace_frame (rust_shape_new_bytes orbit) frame) = None"
+  using assms by (simp add: rust_shape_frame_code_def rust_shape_replace_frame_def rust_shape_new_bytes_def)
+
+lemma rust_shape_index_full_u32:
+  assumes "32 \<le> usize_bits"
+  shows "rust_shape_index usize_bits (rust_shape_replace_frame (rust_shape_new_bytes orbit) frame) = Some (unat orbit)"
+proof -
+  have bound: "unat orbit < 2^32"
+    using unsigned_less[of orbit] by simp
+  have width: "(2::nat)^32 \<le> 2^usize_bits"
+    by (rule power_increasing[OF assms]) simp
+  show ?thesis using bound width rust_shape_frame_replacement_preserves_raw[of orbit frame]
+    by (simp add: rust_shape_index_def; arith)
+qed
+
+lemma rust_shape_widen_full_layout:
+  "rust_shape_widen (rust_shape_replace_frame (rust_shape_new_bytes orbit) frame) =
+    ((ucast orbit :: 64 word) OR push_bit 32 (ucast frame))"
+  by (rule bit_eqI) (auto simp: rust_shape_widen_def rust_shape_replace_frame_def rust_shape_new_bytes_def bit_or_iff bit_push_bit_iff bit_ucast_iff bit_drop_bit_eq dest: bit_imp_le_length; arith)
+
+lemma rust_shape_bytes_injective:
+  assumes "rust_shape_replace_frame (rust_shape_new_bytes a) fa = rust_shape_replace_frame (rust_shape_new_bytes b) fb"
+  shows "a = b" "fa = fb"
+proof -
+  show "a = b" using arg_cong[OF assms, where f=rust_shape_raw_bytes] rust_shape_frame_replacement_preserves_raw by metis
+  show "fa = fb" using arg_cong[OF assms, where f="\<lambda>xs. xs ! 4"]
+    by (simp add: rust_shape_replace_frame_def rust_shape_new_bytes_def)
+qed
+
+lemma rust_shape_full_u32_max_admitted:
+  "rust_shape_raw_bytes (rust_shape_new_bytes (4294967295 :: 32 word)) = 4294967295"
+  by (rule rust_shape_raw_full_roundtrip)
+
+lemma rust_shape_legacy_preserves_word:
+  "rust_shape_legacy_raw orbit = orbit" "rust_shape_legacy_widen orbit = (ucast orbit :: 64 word)"
+  by (simp_all add: rust_shape_legacy_raw_def rust_shape_legacy_widen_def)
+
+end
