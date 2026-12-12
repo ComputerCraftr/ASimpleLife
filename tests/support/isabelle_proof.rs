@@ -145,7 +145,10 @@ const DONORS: &[(&str, &str)] = &[
     ("cache_lifecycle.rs", "src/hashlife/cache_lifecycle.rs"),
     ("d4_store.rs", "src/hashlife/canonical/d4_store.rs"),
     ("d4_intern.rs", "src/hashlife/canonical/d4_intern.rs"),
-    ("jump_collection.rs", "src/hashlife/session/collection.rs"),
+    (
+        "jump_collection.rs",
+        "src/hashlife/session/collection/jump_entry.rs",
+    ),
     (
         "jump_error.rs",
         "src/hashlife/session/collection/advance_error.rs",

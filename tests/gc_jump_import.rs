@@ -6,7 +6,7 @@ mod gc_reserved;
 
 #[test]
 fn committed_jump_import_rejects_changed_guards() -> Result<(), String> {
-    let collection = include_str!("../src/hashlife/session/collection.rs");
+    let collection = include_str!("../src/hashlife/session/collection/jump_entry.rs");
     let owner = include_str!("../src/hashlife/session/collection/tail_advance.rs");
     let errors = include_str!("../src/hashlife/session/collection/advance_error.rs");
     let session = include_str!("../src/hashlife/session.rs");

@@ -42,6 +42,17 @@ pub fn translate(
     }).collect();
     let setter: syn::Block = parse_quote!({
         self.split_jumps = enabled;
+        #[cfg(feature = "reserved-gc-step")]
+        let prepared = self.stream.is_some();
+        #[cfg(not(feature = "reserved-gc-step"))]
+        let prepared = false;
+        if enabled
+            && !prepared
+            && let Owner::Session(session) = &self.owner
+            && session.allocated_bytes() < session.limits.soft_memory_bytes
+        {
+            self.phase = Phase::Advance;
+        }
     });
     if setters.len() != 1
         || setters[0].attrs != [parse_quote!(#[cfg(feature = "gc-between-jumps")])]

@@ -243,7 +243,28 @@ fn run_worker(
                 || next_viewport.is_some()
             {
                 gc_trace.reset();
+                let starting_generation = state.simulation.polled_start_generation();
                 state.simulation.cancel_polled_advance();
+                if let Some(start) = starting_generation {
+                    let completed = state.simulation.hashlife_generation().saturating_sub(start);
+                    if completed != 0 {
+                        if let Some((_, advance)) = &mut state.exact_advance {
+                            advance.completed = advance.completed.saturating_add(completed);
+                        }
+                        if let Some(advance) = &mut continuous_advance {
+                            advance.completed = advance.completed.saturating_add(completed);
+                        }
+                        let Some(revision) = state.state_revision.checked_add(1) else {
+                            let _ = events.send(WorkerEvent::Error(
+                                "worker revisions exhausted; no further state was committed".into(),
+                            ));
+                            break;
+                        };
+                        state.state_revision = revision;
+                        state.presentation.pending = true;
+                        dirty = true;
+                    }
+                }
                 if let Some(next) = next_viewport {
                     if !apply_viewport(&mut state, next) {
                         let _ = events.send(WorkerEvent::Error(state.status.clone()));
@@ -270,7 +291,7 @@ fn run_worker(
                 if let Some((request_id, mut advance)) = state.exact_advance.take() {
                     let result = advance.step(
                         &mut state.simulation,
-                        &command_client.pause,
+                        &command_client.interrupt,
                         &stop_requested,
                     );
                     if state.simulation.has_polled_advance() {

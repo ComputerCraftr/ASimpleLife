@@ -98,6 +98,17 @@ impl HashLifeOwnedAdvance {
     #[cfg(feature = "gc-between-jumps")]
     pub(super) fn enable_jump_boundaries(&mut self, enabled: bool) {
         self.split_jumps = enabled;
+        #[cfg(feature = "reserved-gc-step")]
+        let prepared = self.stream.is_some();
+        #[cfg(not(feature = "reserved-gc-step"))]
+        let prepared = false;
+        if enabled
+            && !prepared
+            && let Owner::Session(session) = &self.owner
+            && session.allocated_bytes() < session.limits.soft_memory_bytes
+        {
+            self.phase = Phase::Advance;
+        }
     }
 
     #[cfg(any(
