@@ -71,6 +71,10 @@ rust_checked rust_faq_trace_matches_ordered_reference rust_faq_trace_order_witne
     rust_interval_modulus_bounds
     rust_interval_remainder_bounds
     rust_apply_interval_admitted
+    rust_mask_step_nohit
+    rust_mask_step_first_hit
+    rust_mask_fold_all_first_hit
+    rust_mask_steps_all_first_hit
     rust_caller_both_orders_chronological
     rust_caller_values_forward_nohit
     rust_caller_values_first_hit

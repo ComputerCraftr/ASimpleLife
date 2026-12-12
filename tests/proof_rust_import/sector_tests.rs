@@ -337,7 +337,9 @@ fn encoded_caller_receipt_rejects_composition_and_carry_mutants() -> Result<(), 
     let source = include_str!("../../src/hashlife/scheduler/packed_parent/through_glider.rs");
     let original = import::encoded_interval::caller::translate(source)?;
     assert!(original.contains("rust_caller_values"));
+    assert!(original.contains("rust_mask_fold"));
     for (before, after) in [
+        ("for mask in 0_u8..16 {", "for mask in 0_u8..15 {"),
         ("if mask == source_mask {", "if mask != source_mask {"),
         (
             "        no_hit_masks,\n        first_hit:",

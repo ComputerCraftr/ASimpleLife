@@ -200,6 +200,19 @@ definition rust_caller_values :: "8 word \<Rightarrow> 16 word \<Rightarrow> 8 w
           rust_apply_interval first_channels first_prior right_frame covector modulus
         else rust_apply_interval inlet first_prior (map (\<lambda>i. left_frame ! unat i) right_frame) covector modulus)
         in case second of None \<Rightarrow> None | Some (last_channels, last_prior) \<Rightarrow> Some (first_prior, last_prior)))"
+
+definition rust_mask_step :: "16 word \<Rightarrow> 8 word list \<Rightarrow> 8 word list \<Rightarrow> 16 word list \<Rightarrow> 16 word \<Rightarrow> (16 word \<times> 16 word) option \<Rightarrow> 8 word \<Rightarrow> (16 word \<times> 16 word) option" where
+  "rust_mask_step prior left_frame right_frame covector modulus masks inlet =
+    (case masks of None \<Rightarrow> None | Some (mask_a, mask_b) \<Rightarrow>
+      (case rust_apply_interval inlet prior left_frame covector modulus of None \<Rightarrow> None
+       | Some (channels, first_prior) \<Rightarrow>
+         (case rust_nohit_branch channels first_prior right_frame covector modulus mask_a mask_b inlet of
+            None \<Rightarrow> None | Some (next_a, next_b, receipt) \<Rightarrow> Some (next_a, next_b))))"
+
+definition rust_mask_fold :: "16 word \<Rightarrow> 8 word list \<Rightarrow> 8 word list \<Rightarrow> 16 word list \<Rightarrow> 16 word \<Rightarrow> (16 word \<times> 16 word) option" where
+  "rust_mask_fold prior left_frame right_frame covector modulus =
+    foldl (rust_mask_step prior left_frame right_frame covector modulus)
+      (Some (0, 0)) (map (of_nat :: nat \<Rightarrow> 8 word) [0..<16])"
 "#.into())
 }
 

@@ -160,4 +160,53 @@ lemma rust_caller_both_orders_chronological:
   unfolding first_f_def first_r_def
   by (rule rust_caller_chronological[OF forward], rule rust_caller_chronological[OF reverse])
 
+lemma rust_mask_step_nohit:
+  fixes inlet :: "8 word" and prior modulus mask_a mask_b next_prior :: "16 word"
+  assumes inlet: "unat inlet < 16"
+    and first: "rust_apply_interval inlet prior left_frame covector modulus = Some (channels, 0)"
+    and next_result: "rust_apply_interval channels 0 right_frame covector modulus = Some (next_channels, next_prior)"
+  shows "rust_mask_step prior left_frame right_frame covector modulus (Some (mask_a, mask_b)) inlet =
+    Some (mask_a OR push_bit (unat inlet) (1 :: 16 word),
+      (if next_prior = 0 then mask_b OR push_bit (unat inlet) (1 :: 16 word) else mask_b))"
+  using assms by (simp add: rust_mask_step_def rust_nohit_branch_def)
+
+lemma rust_mask_step_first_hit:
+  fixes inlet :: "8 word" and prior modulus mask_a mask_b first_prior :: "16 word"
+  assumes inlet: "unat inlet < 16" and first_hit: "first_prior \<noteq> 0"
+    and first: "rust_apply_interval inlet prior left_frame covector modulus = Some (channels, first_prior)"
+  shows "rust_mask_step prior left_frame right_frame covector modulus (Some (mask_a, mask_b)) inlet = Some (mask_a, mask_b)"
+  using assms by (simp add: rust_mask_step_def rust_nohit_branch_def)
+
+lemma rust_mask_steps_all_first_hit:
+  fixes inlets :: "8 word list" and prior modulus mask_a mask_b :: "16 word"
+  assumes hits: "\<forall>inlet \<in> set inlets. unat inlet < 16 \<and>
+    (\<exists>channels first_prior. first_prior \<noteq> 0 \<and>
+      rust_apply_interval inlet prior left_frame covector modulus = Some (channels, first_prior))"
+  shows "foldl (rust_mask_step prior left_frame right_frame covector modulus)
+    (Some (mask_a, mask_b)) inlets = Some (mask_a, mask_b)"
+  using hits
+proof (induction inlets)
+  case Nil
+  then show ?case by simp
+next
+  case (Cons inlet inlets)
+  then obtain channels first_prior where inlet: "unat inlet < 16" and hit: "first_prior \<noteq> 0"
+    and first: "rust_apply_interval inlet prior left_frame covector modulus = Some (channels, first_prior)" by auto
+  have one: "rust_mask_step prior left_frame right_frame covector modulus (Some (mask_a, mask_b)) inlet = Some (mask_a, mask_b)"
+    using rust_mask_step_first_hit[OF inlet hit first] .
+  have rest: "\<forall>inlet \<in> set inlets. unat inlet < 16 \<and>
+    (\<exists>channels first_prior. first_prior \<noteq> 0 \<and>
+      rust_apply_interval inlet prior left_frame covector modulus = Some (channels, first_prior))"
+    using Cons.prems by auto
+  show ?case using Cons.IH[OF rest] one by simp
+qed
+
+lemma rust_mask_fold_all_first_hit:
+  fixes prior modulus :: "16 word"
+  assumes hits: "\<forall>inlet \<in> set (map (of_nat :: nat \<Rightarrow> 8 word) [0..<16]). unat inlet < 16 \<and>
+    (\<exists>channels first_prior. first_prior \<noteq> 0 \<and>
+      rust_apply_interval inlet prior left_frame covector modulus = Some (channels, first_prior))"
+  shows "rust_mask_fold prior left_frame right_frame covector modulus = Some (0, 0)"
+  unfolding rust_mask_fold_def by (rule rust_mask_steps_all_first_hit[OF hits])
+
 end
