@@ -346,15 +346,15 @@ definition rust_source_authenticate :: "64 word list \<Rightarrow> 8 word option
     if parent_words = rust_source_expected inlet_bits then Some inlet_bits else None)"
 
 definition rust_glider_crop :: "8 word \<Rightarrow> int \<Rightarrow> 64 word list" where
-  "rust_glider_crop mask d = map (\<lambda>tile. foldl (\<lambda>packed (px,py).
+  "rust_glider_crop inlet_bits d = map (\<lambda>tile. foldl (\<lambda>packed (px,py).
     let x = px + d - 8; y = py + d - 8 in
       if nat (y div 8) * 2 + nat (x div 8) = tile then
         packed OR push_bit (nat (y mod 8) * 8 + nat (x mod 8)) (1 :: 64 word)
-      else packed) 0 (rust_source_cells mask)) [0..<4]"
+      else packed) 0 (rust_source_cells inlet_bits)) [0..<4]"
 
 definition rust_glider_solve :: "64 word list \<Rightarrow> nat \<Rightarrow> (64 word list \<times> 8 word) option" where
   "rust_glider_solve words n =
-    (if n = 4 \<or> n = 8 then map_option (\<lambda>mask. (rust_glider_crop mask (if n = 4 then 1 else 2),mask))
+    (if n = 4 \<or> n = 8 then map_option (\<lambda>inlet_bits. (rust_glider_crop inlet_bits (if n = 4 then 1 else 2),inlet_bits))
        (rust_source_authenticate words) else None)"
 "#.into())
 }
