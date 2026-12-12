@@ -6,10 +6,36 @@ use crate::hashlife::gc::GC_SLICE_UNITS;
 use crate::hashlife::shape_rows::SegmentedRows;
 use crate::probe_table::ShapeHandleTable;
 
+#[cfg(feature = "pressure-compact-answer")]
+type StoredFingerprint = [u32; 2];
+#[cfg(not(feature = "pressure-compact-answer"))]
+type StoredFingerprint = u64;
+
+#[cfg(feature = "pressure-compact-answer")]
+fn store_fingerprint(value: u64) -> StoredFingerprint {
+    let bytes = value.to_le_bytes();
+    [
+        u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]),
+        u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]),
+    ]
+}
+#[cfg(not(feature = "pressure-compact-answer"))]
+fn store_fingerprint(value: u64) -> StoredFingerprint {
+    value
+}
+#[cfg(feature = "pressure-compact-answer")]
+fn load_fingerprint(value: StoredFingerprint) -> u64 {
+    u64::from(value[0]) | (u64::from(value[1]) << 32)
+}
+#[cfg(not(feature = "pressure-compact-answer"))]
+fn load_fingerprint(value: StoredFingerprint) -> u64 {
+    value
+}
+
 #[derive(Debug, Copy, Clone)]
 struct Answer {
     key: ActiveKey,
-    fingerprint: u64,
+    fingerprint: StoredFingerprint,
     value: PackedSymmetryKey,
 }
 
@@ -67,7 +93,7 @@ impl DenseActive {
     fn lookup(&self, key: &ActiveKey, fingerprint: u64) -> Option<u32> {
         self.tables[Self::shard(fingerprint)].get_matching_fingerprint(fingerprint, |id| {
             let row = &self.rows[id as usize];
-            row.fingerprint == fingerprint && row.key == *key
+            load_fingerprint(row.fingerprint) == fingerprint && row.key == *key
         })
     }
     pub(in crate::hashlife) fn get_with_fingerprint(
@@ -88,7 +114,7 @@ impl DenseActive {
             .get_matching_fingerprint_metered(fingerprint, |id| {
                 let row = &self.rows[id as usize];
                 let mut receipt = row.key.equality_receipt(&key);
-                receipt.equal &= row.fingerprint == fingerprint;
+                receipt.equal &= load_fingerprint(row.fingerprint) == fingerprint;
                 receipt.primitives.logical_compare += 1;
                 receipt.primitives.word_load_64 += 3;
                 receipt
@@ -134,7 +160,9 @@ impl DenseActive {
             .map_err(|_| ProbeReserveError::Allocation)
             .and_then(|()| {
                 table.try_reserve_with(additional, |id| {
-                    self.rows.get(id as usize).map(|row| row.fingerprint)
+                    self.rows
+                        .get(id as usize)
+                        .map(|row| load_fingerprint(row.fingerprint))
                 })
             });
         self.table_bytes = self.table_bytes - old + table.allocated_bytes();
@@ -160,7 +188,7 @@ impl DenseActive {
         let id = u32::try_from(self.rows.len()).map_err(|_| ProbeReserveError::CapacityOverflow)?;
         self.rows.push(Answer {
             key,
-            fingerprint,
+            fingerprint: store_fingerprint(fingerprint),
             value,
         });
         if let Err(err) = self.tables[Self::shard(fingerprint)].insert_reserved(id, fingerprint) {

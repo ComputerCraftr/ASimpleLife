@@ -99,3 +99,34 @@ fn unreserved_insert_and_replacement_leave_no_partial_or_duplicate_entry() {
         Some(value(8))
     );
 }
+
+#[cfg(feature = "pressure-compact-answer")]
+#[test]
+fn compact_answer_keeps_full_fingerprint_and_smaller_layout() {
+    #[allow(dead_code)]
+    struct Original {
+        key: ActiveKey,
+        fingerprint: u64,
+        value: PackedSymmetryKey,
+    }
+    assert!(size_of::<Answer>() < size_of::<Original>());
+    for word in [0, u64::MAX, 0x1234_5678_9abc_def0, 0x0000_0001_0000_0011] {
+        assert_eq!(load_fingerprint(store_fingerprint(word)), word);
+    }
+    let mut index = DenseActive::new(ProbeMode::Mutable);
+    let a = entry(101);
+    let b = entry(102);
+    let first = (7_u64 << 58) | 17;
+    let second = first | (1_u64 << 32);
+    for (key, hash, result) in [(a, first, value(1)), (b, second, value(2))] {
+        let (reserve, _) = index.try_reserve_for_metered(hash, 1);
+        reserve.or_invariant("reserve");
+        index
+            .try_insert_with_fingerprint(key, hash, result)
+            .or_invariant("insert");
+    }
+    assert_eq!(index.get_with_fingerprint(&a, first), Some(value(1)));
+    assert_eq!(index.get_with_fingerprint(&b, second), Some(value(2)));
+    assert_eq!(index.get_with_fingerprint(&a, second), None);
+    assert_eq!(index.get_with_fingerprint(&b, first), None);
+}
