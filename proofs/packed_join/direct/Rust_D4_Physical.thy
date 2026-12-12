@@ -64,7 +64,8 @@ next
     "action = rust_d4_composition_table !
       (rust_d4_composition_table ! (rust_d4_inverse_code frame) ! fixed) ! frame"
     using rust_d4_physical_member_conjugate[OF bound] member by blast
-  have fixed_bound: "fixed < 8" using fixed(1) by (auto simp: d4_mask_members_def)
+  have fixed_bound: "fixed < 8" using fixed(1) unfolding d4_mask_members_def
+    by (simp only: set_filter; auto)
   have transport: "integer_square_map (rust_d4_action frame) l
       (integer_square_map (rust_d4_action action) l p) =
     integer_square_map (rust_d4_action fixed) l

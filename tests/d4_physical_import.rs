@@ -27,7 +27,7 @@ fn physical_stabilizer_and_reuse_reject_semantic_mutations() -> Result<(), Strin
             "stabilizer & (1 << fixed.fingerprint_code()) != 0",
             "stabilizer & (1 << fixed.fingerprint_code()) == 0",
         ),
-        ("stabilizer == 1", "stabilizer == 0"),
+        ("|| stabilizer == 1 ||", "|| stabilizer == 0 ||"),
     ] {
         let changed = adapters.replacen(before, after, 1);
         assert_ne!(adapters, changed);
