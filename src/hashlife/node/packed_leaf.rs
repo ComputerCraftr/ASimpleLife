@@ -225,10 +225,18 @@ mod tests {
             "only an exact resident hit should select HashLife"
         );
         let warm_before = session.hashlife_runtime_stats();
+        let warm_materializations = session.hashlife_sample_materializations();
+        REJECT_COORDINATE_UNPACKING.with(|reject| reject.set(true));
+        let warm_guard = RejectUnpacking;
         session
             .advance_hashlife_root(1)
             .map_err(|e| format!("warm advance: {e:?}"))?;
         let warm_after = session.hashlife_runtime_stats();
+        assert_eq!(
+            session.hashlife_sample_materializations(),
+            warm_materializations
+        );
+        drop(warm_guard);
         assert!(
             warm_after.result_cache.jump_result_cache_hits
                 > warm_before.result_cache.jump_result_cache_hits
