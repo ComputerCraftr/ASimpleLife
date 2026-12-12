@@ -27,6 +27,7 @@ pub(crate) struct SchedulerTraversalStats {
     #[cfg(any(test, feature = "experimental-future"))]
     pub(crate) constraint_separator: ConstraintSeparatorStats,
     pub(crate) packed_parent_cold_joins: usize,
+    pub(crate) packed_parent_word_kernel_lanes: usize,
     pub(crate) closed_action_guards: usize,
     pub(crate) closed_action_hits: usize,
     pub(crate) packed_separator_inputs: usize,
