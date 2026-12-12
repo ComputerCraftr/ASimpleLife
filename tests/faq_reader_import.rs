@@ -8,6 +8,14 @@ fn physical_reader_rejects_quadrant_and_bounds_mutations() -> Result<(), String>
     assert!(expected.contains("rust_faq_node_sample"));
     for (before, after) in [
         ("relative_x >= size", "relative_x > size"),
+        (
+            "i128::from(x) - i128::from(origin_x)",
+            "i128::from(x) + i128::from(origin_x)",
+        ),
+        (
+            "i128::from(y) - i128::from(origin_y)",
+            "i128::from(y) - i128::from(origin_x)",
+        ),
         ("relative_y < 0", "relative_y <= 0"),
         (
             "let half = 1_i128 << (level - 1)",
