@@ -15,6 +15,11 @@ thread_local! {
     static SOLVER_THREAD: Cell<bool> = const { Cell::new(false) };
 }
 
+// The upper bit rides on the counter already updated by every attempt. While
+// unarmed this adds no atomic operation or TLS lookup to the allocator path.
+const ATTEMPT_ARMED: usize = 1_usize << (usize::BITS - 1);
+const ATTEMPT_COUNT: usize = ATTEMPT_ARMED - 1;
+
 struct AllocationAudit {
     // Record calls before delegating, including failed requests and in-place growth.
     attempts: [AtomicUsize; 3],
@@ -38,6 +43,11 @@ pub(super) fn checkpoint(phase: AllocationAuditCheckpoint) -> Option<AllocationA
     match phase {
         AllocationAuditCheckpoint::BeforeSolver => {
             SOLVER_THREAD.with(|owner| owner.set(true));
+            // Arm first and disarm last: a foreign attempt at either boundary
+            // may conservatively invalidate a receipt, but cannot be missed.
+            for counter in &AUDIT.attempts {
+                counter.fetch_or(ATTEMPT_ARMED, SeqCst);
+            }
             AUDIT.in_solver.store(true, SeqCst);
             let live = AUDIT.logical_live.load(SeqCst);
             AUDIT.preexisting.store(live, SeqCst);
@@ -57,6 +67,9 @@ pub(super) fn checkpoint(phase: AllocationAuditCheckpoint) -> Option<AllocationA
         }
         AllocationAuditCheckpoint::AfterSolver => {
             AUDIT.in_solver.store(false, SeqCst);
+            for counter in &AUDIT.attempts {
+                counter.fetch_and(ATTEMPT_COUNT, SeqCst);
+            }
             SOLVER_THREAD.with(|owner| owner.set(false));
             if AUDIT.invalid.load(Relaxed) || AUDIT.foreign_allocation.load(SeqCst) {
                 return None;
@@ -77,7 +90,7 @@ pub(super) fn checkpoint(phase: AllocationAuditCheckpoint) -> Option<AllocationA
 
 #[cfg(feature = "resumable-gc")]
 pub(super) fn attempts() -> [usize; 3] {
-    std::array::from_fn(|i| AUDIT.attempts[i].load(SeqCst))
+    std::array::from_fn(|i| AUDIT.attempts[i].load(SeqCst) & ATTEMPT_COUNT)
 }
 
 impl AllocationAudit {
@@ -104,6 +117,17 @@ impl AllocationAudit {
             self.peak.fetch_max(next, Relaxed);
         } else {
             self.invalid.store(true, Relaxed);
+        }
+    }
+
+    #[inline]
+    fn record_attempt(&self, index: usize) {
+        let previous = self.attempts[index].fetch_add(1, SeqCst);
+        if previous & ATTEMPT_ARMED != 0 && !SOLVER_THREAD.try_with(Cell::get).unwrap_or(false) {
+            self.foreign_allocation.store(true, SeqCst);
+        }
+        if previous & ATTEMPT_COUNT == ATTEMPT_COUNT {
+            self.invalid.store(true, SeqCst);
         }
     }
 
@@ -142,7 +166,7 @@ impl AllocationAudit {
 // Counters perform no allocation and cannot unwind.
 unsafe impl GlobalAlloc for AllocationAudit {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        self.attempts[0].fetch_add(1, SeqCst);
+        self.record_attempt(0);
         self.reserve(layout.size());
         // SAFETY: Forward the allocator caller's layout to System unchanged.
         let ptr = unsafe { System.alloc(layout) };
@@ -155,7 +179,7 @@ unsafe impl GlobalAlloc for AllocationAudit {
     }
 
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        self.attempts[1].fetch_add(1, SeqCst);
+        self.record_attempt(1);
         self.reserve(layout.size());
         // SAFETY: Forward the allocator caller's layout to System unchanged.
         let ptr = unsafe { System.alloc_zeroed(layout) };
@@ -175,7 +199,7 @@ unsafe impl GlobalAlloc for AllocationAudit {
     }
 
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        self.attempts[2].fetch_add(1, SeqCst);
+        self.record_attempt(2);
         // A moving realloc may allocate the new block before freeing the old
         // one. Charge both even when System can extend the block in place.
         self.reserve(new_size);
@@ -196,6 +220,47 @@ unsafe impl GlobalAlloc for AllocationAudit {
 mod tests {
     use super::*;
     use a_simple_life::RequiredExt;
+
+    #[test]
+    fn armed_foreign_failed_attempts_are_seen_before_return_without_oom() {
+        let audit = AllocationAudit::new();
+        SOLVER_THREAD.with(|owner| owner.set(true));
+        for counter in &audit.attempts {
+            counter.fetch_or(ATTEMPT_ARMED, SeqCst);
+        }
+        audit.in_solver.store(true, SeqCst);
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                for kind in 0..3 {
+                    audit.foreign_allocation.store(false, SeqCst);
+                    // Record the same pre-System hook used by alloc,
+                    // alloc_zeroed and realloc; no real OOM is requested.
+                    audit.record_attempt(kind);
+                    assert!(audit.foreign_allocation.load(SeqCst), "kind {kind}");
+                }
+            });
+        });
+        assert_eq!(
+            audit
+                .attempts
+                .each_ref()
+                .map(|n| n.load(SeqCst) & ATTEMPT_COUNT),
+            [1, 1, 1]
+        );
+        // A foreign attempt has already been recorded even if its System call
+        // would return only after the solver has been disarmed.
+        audit.in_solver.store(false, SeqCst);
+        for counter in &audit.attempts {
+            counter.fetch_and(ATTEMPT_COUNT, SeqCst);
+        }
+        assert!(audit.foreign_allocation.load(SeqCst));
+        audit.foreign_allocation.store(false, SeqCst);
+        std::thread::scope(|scope| {
+            scope.spawn(|| audit.record_attempt(0));
+        });
+        assert!(!audit.foreign_allocation.load(SeqCst));
+        SOLVER_THREAD.with(|owner| owner.set(false));
+    }
 
     #[test]
     fn allocator_receipt_bounds_reallocation_and_releases_actual_blocks() {
