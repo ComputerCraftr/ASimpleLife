@@ -147,7 +147,9 @@ impl TerminalProcess {
             status.success(),
             "PTY resize failed for {columns}x{rows}: {status}"
         );
-        self.signal(Signal::SIGWINCH)?;
+        // TIOCSWINSZ already notifies the foreground process group.
+        // The child owns this controlling PTY. Injecting another SIGWINCH
+        // after stty exits races the next key with a duplicate resize.
         self.wait_for_text_since(start, expected.as_bytes())?;
         if rows >= 12 && columns >= 24 {
             self.wait_until("a complete resized border", |process| {
