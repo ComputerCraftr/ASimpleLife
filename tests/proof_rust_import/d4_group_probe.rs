@@ -1,5 +1,5 @@
 //! Source-checked grouped owner probe, miss fallback, and frame adaptation.
-use syn::{Expr, ImplItem, Item, Stmt, parse_quote, visit::Visit};
+use syn::{ImplItem, Item, Stmt, parse_quote, visit::Visit};
 fn method<'a>(file: &'a syn::File, name: &str) -> Result<&'a syn::ImplItemFn, String> {
     let mut fs=file.items.iter().filter_map(|i|match i {Item::Impl(x) if x.trait_.is_none() && matches!(x.self_ty.as_ref(),syn::Type::Path(p) if p.qself.is_none() && p.path.is_ident("HashLifeEngine"))=>Some(&x.items),_=>None}).flatten().filter_map(|i|match i {ImplItem::Fn(f) if f.sig.ident==name=>Some(f),_=>None});
     let f = fs.next().ok_or_else(|| format!("missing {name}"))?;
@@ -134,7 +134,7 @@ pub fn translate(builders: &str, results: &str) -> Result<String, String> {
         let jump_probe = self.canonical_jump_probe((query.node, query.step_exp));
         if self.allocation_failed() { return results; }
         self.record_fingerprint_probe(jump_probe.used_cached_fingerprint, 1);
-        (jump_probe.key, jump_probe.node.symmetry.inverse(), jump_probe.fingerprint)
+        (jump_probe.key, jump_probe.node.symmetry.inverse(), jump_probe.fingerprint,)
     };);
     let resident: Stmt = parse_quote!(let (mut cached, probe_accounting) = Self::probe_table_many(
         &self.result_caches.jump, // Preserve source punctuation.
@@ -176,7 +176,7 @@ pub fn translate(builders: &str, results: &str) -> Result<String, String> {
     {
         return Err("grouped probe ordering and lane output".into());
     }
-    for s in [
+    for (index, s) in [
         owned,
         no_owned,
         choice,
@@ -187,9 +187,14 @@ pub fn translate(builders: &str, results: &str) -> Result<String, String> {
         combined,
         output,
         materialize,
-    ] {
+    ]
+    .into_iter()
+    .enumerate()
+    {
         if !nodes.all.contains(&&s) {
-            return Err("grouped probe/adapter dataflow".into());
+            return Err(format!(
+                "grouped probe/adapter dataflow at statement {index}"
+            ));
         }
     }
     Ok(r#"definition rust_group_owner_lookup :: "bool \<Rightarrow> 'k \<Rightarrow> nat \<Rightarrow> 'v option \<Rightarrow> ('k \<times> nat \<times> 'v option) option \<Rightarrow> ('k \<times> nat \<times> 'v option) option" where
