@@ -122,18 +122,27 @@ impl HashLifeTailReclamation<'_> {
 impl TailCursor {
     fn poll(&mut self, session: &mut HashLifeSession) -> bool {
         let started = std::time::Instant::now();
-        let changes_allocation = self.phase == 0 || self.phase == 3;
+        let changes_allocation = matches!(self.phase, 0 | 3 | 6);
         match self.phase {
             0 => {
                 // All weak holders are discarded before any mandatory entry is
                 // removed. The fixed future ticket arrays are bounded; table
                 // and vector storage is released rather than scanned.
-                session.engine.release_optional_cache_storage();
-                session.engine.active_jump_results.release_storage();
+                session.engine.begin_bounded_optional_release();
                 // Charge the entire slice as a reserved upper bound for the
                 // fixed ticket arrays and fixed number of storage releases.
                 session.engine.record_gc_engine_slice(GC_SLICE_UNITS, 0);
-                self.phase = 1;
+                self.phase = 6;
+            }
+            6 => {
+                let mut budget = GC_SLICE_UNITS;
+                let done = session.engine.release_optional_pages_slice(&mut budget);
+                session
+                    .engine
+                    .record_gc_engine_slice(GC_SLICE_UNITS, budget);
+                if done {
+                    self.phase = 1;
+                }
             }
             1 => {
                 let engine = &mut session.engine;

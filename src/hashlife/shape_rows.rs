@@ -160,6 +160,25 @@ impl<T: Copy> SegmentedRows<T> {
         self.len = 0;
     }
 
+    /// Release a logically empty segmented workspace in bounded page units.
+    /// The directory remains allocated and charged; each page contains Copy rows.
+    #[cfg(all(
+        feature = "resumable-gc",
+        any(
+            feature = "segmented-transform-storage",
+            feature = "pressure-dense-active"
+        )
+    ))]
+    pub(super) fn release_empty_pages_slice(&mut self, budget: &mut usize) -> bool {
+        debug_assert_eq!(self.len, 0);
+        while *budget != 0 && !self.segments.is_empty() {
+            *budget -= 1;
+            let page = self.segments.pop().or_invariant("empty workspace segment");
+            self.segment_bytes -= page.capacity() * std::mem::size_of::<T>();
+        }
+        self.segments.is_empty()
+    }
+
     /// Release only segments wholly beyond the published logical rows.
     /// Each segment removal consumes one unit; allocator latency is external.
     #[cfg(feature = "pressure-shape-trim")]
@@ -240,6 +259,37 @@ mod tests {
         assert_eq!(rows[ROWS_PER_SEGMENT - 1], row(true));
         assert_eq!(rows.capacity(), 2 * ROWS_PER_SEGMENT);
     }
+    #[cfg(all(
+        feature = "resumable-gc",
+        any(
+            feature = "segmented-transform-storage",
+            feature = "pressure-dense-active"
+        )
+    ))]
+    #[test]
+    fn empty_workspace_release_yields_at_the_exact_page_budget() {
+        // Zero-sized rows exercise more than one full slice without allocating
+        // multi-gigabyte page contents.
+        let mut rows = SegmentedRows::<()>::new();
+        rows.try_reserve_exact(4097 * ROWS_PER_SEGMENT)
+            .or_invariant("page directory");
+        let mut zero = 0;
+        assert!(!rows.release_empty_pages_slice(&mut zero));
+        assert_eq!(rows.segments.len(), 4097);
+        let mut full = 4096;
+        assert!(!rows.release_empty_pages_slice(&mut full));
+        assert_eq!(full, 0);
+        assert_eq!(rows.segments.len(), 1);
+        let mut one = 1;
+        assert!(rows.release_empty_pages_slice(&mut one));
+        assert_eq!(one, 0);
+        assert_eq!(rows.segments.len(), 0);
+        rows.try_reserve_exact(1)
+            .or_invariant("regrow after release");
+        rows.push(());
+        assert_eq!(rows.len(), 1);
+    }
+
     #[cfg(feature = "pressure-shape-trim")]
     #[test]
     fn unused_tail_release_is_sliced_and_preserves_published_rows() {

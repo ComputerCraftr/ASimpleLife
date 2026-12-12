@@ -164,6 +164,21 @@ impl DenseActive {
     pub(in crate::hashlife) fn release_storage(&mut self) {
         *self = Self::new(ProbeMode::Mutable);
     }
+    #[cfg(feature = "resumable-gc")]
+    pub(in crate::hashlife) fn begin_bounded_release(&mut self) {
+        // Each of the fixed 64 shards contains only flat allocation owners.
+        for table in &mut self.tables {
+            table.release_storage();
+        }
+        self.table_bytes = 0;
+        self.rows.clear();
+    }
+
+    #[cfg(feature = "resumable-gc")]
+    pub(in crate::hashlife) fn release_pages_slice(&mut self, budget: &mut usize) -> bool {
+        self.rows.release_empty_pages_slice(budget)
+    }
+
     /// At a quiescent pressure compaction, give back at most one slice of
     /// unused pages. Keep the directory and empty shards if they do not fit
     /// in this slice. Their capacity remains charged and reusable.

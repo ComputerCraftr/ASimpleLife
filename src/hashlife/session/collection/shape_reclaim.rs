@@ -64,14 +64,18 @@ impl ShapeReclaimCursor {
     pub(super) fn poll(&mut self, session: &mut HashLifeSession) -> HashLifeShapeReclaimPoll {
         let engine = &mut session.engine;
         let started = std::time::Instant::now();
-        let changes_allocation = self.phase == 0 || self.phase == 4;
+        let changes_allocation = matches!(self.phase, 0 | 4 | 7);
         let mut budget = GC_SLICE_UNITS;
         match self.phase {
             0 => {
-                engine.release_optional_cache_storage();
-                engine.active_jump_results.release_storage();
+                engine.begin_bounded_optional_release();
                 budget = 0; // Reserve the full fixed cache-release allowance.
-                self.phase = 1;
+                self.phase = 7;
+            }
+            7 => {
+                if engine.release_optional_pages_slice(&mut budget) {
+                    self.phase = 1;
+                }
             }
             1 => {
                 // A dead physical node can otherwise be resurrected through

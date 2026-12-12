@@ -9,7 +9,8 @@ use crate::hashlife::work::{PrimitiveWorkV1, WorkPhase};
 #[cfg(not(feature = "compact-node-index"))]
 use crate::probe_table::ProbeInsertCursor;
 use crate::probe_table::SliceReport;
-
+#[cfg(feature = "resumable-gc")]
+mod bounded_release;
 mod node_index;
 #[cfg(feature = "resumable-gc")]
 pub(super) mod quiescent;

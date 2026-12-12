@@ -1,0 +1,79 @@
+//! Exclusive weak-owner invalidation followed by bounded segmented-page release.
+use super::*;
+
+impl HashLifeEngine {
+    /// The caller owns the session and has not started mandatory filtering.
+    /// Emptying every weak owner first makes an interrupted page release safe.
+    pub(in crate::hashlife) fn begin_bounded_optional_release(&mut self) {
+        self.result_caches
+            .apply_lifecycle(CacheStorageLifecycle::ReleaseStorage);
+        self.canonical_caches
+            .apply_lifecycle(CacheStorageLifecycle::ReleaseStorage, false);
+        self.embed_layout_cache = std::collections::HashMap::new();
+        self.begin_bounded_transform_release();
+        self.release_future_state();
+        #[cfg(feature = "pressure-dense-active")]
+        self.active_jump_results.begin_bounded_release();
+        #[cfg(not(feature = "pressure-dense-active"))]
+        self.active_jump_results.release_storage();
+    }
+
+    pub(in crate::hashlife) fn release_optional_pages_slice(&mut self, budget: &mut usize) -> bool {
+        if !self.release_transform_pages_slice(budget) {
+            return false;
+        }
+        #[cfg(feature = "pressure-dense-active")]
+        {
+            self.active_jump_results.release_pages_slice(budget)
+        }
+        #[cfg(not(feature = "pressure-dense-active"))]
+        {
+            true
+        }
+    }
+}
+
+#[cfg(all(test, feature = "segmented-transform-storage"))]
+mod tests {
+    use super::*;
+    use crate::RequiredExt;
+
+    #[test]
+    fn interrupted_page_release_leaves_a_usable_exact_engine() {
+        let mut engine = HashLifeEngine::default();
+        engine.begin_allocation_transaction(u128::MAX);
+        let root = engine.join(
+            engine.live_leaf,
+            engine.dead_leaf,
+            engine.dead_leaf,
+            engine.dead_leaf,
+        );
+        engine.ensure_packed_transform_state();
+        engine
+            .transform_state
+            .nodes
+            .try_reserve_exact(8192)
+            .or_invariant("transform pages");
+        engine
+            .transform_state
+            .packed_roots
+            .try_reserve_exact(8192)
+            .or_invariant("root pages");
+        assert_eq!(engine.take_allocation_failure(), None);
+        let epoch = engine.arena_epoch;
+        let before = engine.allocated_bytes();
+        engine.begin_bounded_optional_release();
+        assert_eq!(engine.transform_state.nodes.len(), 0);
+        let mut one = 1;
+        assert!(!engine.release_optional_pages_slice(&mut one));
+        assert_eq!(one, 0);
+        assert!(engine.allocated_bytes() < before);
+        // Dropping the cursor here models cancellation before publication.
+        engine.ensure_packed_transform_state();
+        assert_eq!(engine.transform_state.nodes.len(), 2);
+        assert_eq!(engine.arena_epoch, epoch);
+        assert!(engine.node_cell_alive(root, 0, 0, 0, 0));
+        assert!(!engine.node_cell_alive(root, 0, 0, 1, 0));
+        assert_eq!(engine.take_allocation_failure(), None);
+    }
+}

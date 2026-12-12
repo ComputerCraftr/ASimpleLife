@@ -50,6 +50,45 @@ impl HashLifeEngine {
         }
     }
 
+    /// Invalidate all transform IDs before bounded release of their pages.
+    #[cfg(feature = "resumable-gc")]
+    pub(in crate::hashlife) fn begin_bounded_transform_release(&mut self) {
+        self.transform_state.canonical_cache.release_storage();
+        self.transform_state.intern.release_storage();
+        #[cfg(test)]
+        self.transform_state.cache.release_storage();
+        #[cfg(feature = "segmented-transform-storage")]
+        {
+            self.transform_state.nodes.clear();
+            self.transform_state.packed_roots.clear();
+        }
+        #[cfg(not(feature = "segmented-transform-storage"))]
+        {
+            self.transform_state.nodes = Vec::new();
+            self.transform_state.packed_roots = Vec::new();
+        }
+    }
+
+    #[cfg(feature = "resumable-gc")]
+    pub(in crate::hashlife) fn release_transform_pages_slice(
+        &mut self,
+        budget: &mut usize,
+    ) -> bool {
+        #[cfg(feature = "segmented-transform-storage")]
+        {
+            self.transform_state.nodes.release_empty_pages_slice(budget)
+                && self
+                    .transform_state
+                    .packed_roots
+                    .release_empty_pages_slice(budget)
+        }
+        #[cfg(not(feature = "segmented-transform-storage"))]
+        {
+            let _ = budget;
+            true
+        }
+    }
+
     pub(in crate::hashlife) fn clear_packed_transform_state(&mut self) {
         self.clear_packed_transform_tables(CacheStorageLifecycle::RetainCapacity);
     }
