@@ -402,11 +402,29 @@ mod tests {
             observation,
             &baseline["measurement"]["work"]["throughFirstHit"]
         );
+        // The reverse request has its own baseline and nonzero initial prior;
+        // swapping interval order is not reverse-time Life evolution.
+        request["case"]["workload"]["frames"] = serde_json::json!([[1, 0, 3, 2], [3, 0, 1, 2]]);
+        let reverse_baseline: serde_json::Value =
+            serde_json::from_str(&measure_request_json(&request.to_string())?)
+                .map_err(|e| e.to_string())?;
+        assert_eq!(
+            reverse["measurement"]["exactDigest"],
+            reverse_baseline["measurement"]["exactDigest"]
+        );
+        assert_eq!(
+            reverse["measurement"]["work"]["throughFirstHit"],
+            reverse_baseline["measurement"]["work"]["throughFirstHit"]
+        );
+        request["case"]["workload"]["frames"] = serde_json::json!([[3, 0, 1, 2], [1, 0, 3, 2]]);
         for enabled in [false, true] {
             request["controls"]["throughSector"] = serde_json::json!(enabled);
             request["case"]["workload"]["physical_seam"] = serde_json::json!([1, 0, 2, 3]);
             assert!(measure_request_json(&request.to_string()).is_err());
             request["case"]["workload"]["physical_seam"] = serde_json::json!([0, 1, 2, 3]);
+            request["case"]["workload"]["prior"] = serde_json::json!(0);
+            assert!(measure_request_json(&request.to_string()).is_err());
+            request["case"]["workload"]["prior"] = serde_json::json!(1);
             request["case"]["workload"]["covector"] = serde_json::json!([1, 0, 0, 0]);
             assert!(measure_request_json(&request.to_string()).is_err());
             request["case"]["workload"]["covector"] = serde_json::json!([1, -1, 0, 0]);
@@ -471,6 +489,24 @@ mod tests {
             reverse["measurement"]["work"]["throughFirstHit"]["encodedPowers"],
             serde_json::json!([3, 1, 4])
         );
+        // These two distinct order-12 sectors project to the same four-port
+        // chart, but the receipt must retain the original sector powers.
+        request["case"]["workload"]["frames"] =
+            serde_json::json!([[0, 20, 13, 17], [0, 20, 13, 17]]);
+        let sector_zero: serde_json::Value =
+            serde_json::from_str(&measure_request_json(&request.to_string())?)
+                .map_err(|e| e.to_string())?;
+        request["case"]["workload"]["frames"] = serde_json::json!([[8, 22, 3, 19], [8, 22, 3, 19]]);
+        let sector_four: serde_json::Value =
+            serde_json::from_str(&measure_request_json(&request.to_string())?)
+                .map_err(|e| e.to_string())?;
+        let a = &sector_zero["measurement"]["work"]["throughFirstHit"];
+        let b = &sector_four["measurement"]["work"]["throughFirstHit"];
+        for field in ["sourceMask", "values", "noHitMasks", "firstHit"] {
+            assert_eq!(a[field], b[field]);
+        }
+        assert_eq!(a["encodedPowers"], serde_json::json!([0, 0, 0]));
+        assert_eq!(b["encodedPowers"], serde_json::json!([4, 4, 8]));
         drop(reset);
         request["case"]["workload"]["frames"] = serde_json::json!(frames);
         request["controls"]["throughSector"] = serde_json::json!(false);

@@ -12,7 +12,7 @@ lemma rust_mask_single_bit:
   fixes inlet :: "8 word"
   assumes "unat inlet < 16" "position < 16"
   shows "bit (push_bit (unat inlet) (1 :: 16 word)) position \<longleftrightarrow> position = unat inlet"
-  using assms by (auto simp: bit_push_bit_iff bit_1_iff; arith)
+  using assms by (simp only: bit_push_bit_iff bit_1_iff possible_bit_word; simp add: le_antisym_conv)
 
 lemma rust_mask_step_nohit_bits:
   fixes inlet :: "8 word" and prior modulus mask_a mask_b next_prior :: "16 word"
@@ -73,7 +73,7 @@ next
     using Cons.IH[OF valid_rest steps_rest, of ?next_a ?next_b] by blast
   have single: "bit ?one position \<longleftrightarrow> position = unat inlet"
     using rust_mask_single_bit[OF inlet position] .
-  show ?case using one result bits_a bits_b single by (auto simp: bit_or_iff)
+  show ?case using one result bits_a bits_b single by (cases "flag_a inlet"; cases "flag_b inlet"; auto simp: bit_or_iff bit_exp_iff)
 qed
 
 definition rust_first_nohit_flag :: "16 word \<Rightarrow> 8 word list \<Rightarrow> 16 word list \<Rightarrow> 16 word \<Rightarrow> 8 word \<Rightarrow> bool" where

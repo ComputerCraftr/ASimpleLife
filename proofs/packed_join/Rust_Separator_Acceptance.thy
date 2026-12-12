@@ -1,5 +1,5 @@
 theory Rust_Separator_Acceptance
-  imports Rust_Separator_Proof Rust_Encoded_Cycle Rust_Encoded_Mask_Bits Rust_Monge_Lane Rust_Monge_Certificate
+  imports Rust_Separator_Proof Rust_Encoded_Cycle Rust_Encoded_Mask_Bits Rust_Encoded_Seam Rust_Monge_Lane Rust_Monge_Certificate
     Rust_Faq_Circuit Rust_Faq_Cone Rust_Faq_Trace Rust_Sat_Packed Rust_GC_Mark
 begin
 
@@ -87,6 +87,9 @@ rust_checked rust_faq_trace_matches_ordered_reference rust_faq_trace_order_witne
     rust_caller_values_forward_nohit
     rust_caller_values_first_hit
     rust_two_value_first_hit_chronological
+    rust_encoded_guarded_composition
+    rust_encoded_admitted_physical_seam
+    rust_encoded_relative_chart_at
     rust_encoded_seam_rejects_mismatch
     rust_first_interval_source_prior
     rust_nohit_branch_stops_on_prior_hit
