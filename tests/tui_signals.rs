@@ -396,8 +396,18 @@ fn near_cap_gc_pending_handles_resize_pause_save_and_reload() -> TestResult {
     let source = dir.join("large.mc");
     let saved = dir.join("saved.hldb");
     let replacement = dir.join("replacement.rle");
-    let large = random_soup(1600, 1600, 37, 0x8a4d_41c2_7073_1111);
-    gc_macrocell_fixture::write_macrocell(&large, 2048, source.to_str().ok_or("source path")?)?;
+    // Compact handles retain fewer bytes per row. Keep the same pressure floor.
+    let side: usize = if cfg!(feature = "compact-node-index") {
+        2384
+    } else {
+        1600
+    };
+    let large = random_soup(side, side, 37, 0x8a4d_41c2_7073_1111);
+    gc_macrocell_fixture::write_macrocell(
+        &large,
+        side.next_power_of_two(),
+        source.to_str().ok_or("source path")?,
+    )?;
     drop(large);
     std::fs::write(&replacement, b"x = 2, y = 2, rule = B3/S23\n2o$2o!\n")?;
     let mut command = Command::new(std::env::current_exe()?);
