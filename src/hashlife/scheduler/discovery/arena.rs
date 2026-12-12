@@ -326,6 +326,10 @@ impl HashLifeEngine {
         let mut hit_count = 0usize;
         for lane in 0..active_lanes {
             #[cfg(feature = "pressure-result-reclaim")]
+            if self.poll_advance_cancellation() {
+                return present;
+            }
+            #[cfg(feature = "pressure-result-reclaim")]
             {
                 let active = self
                     .active_jump_results

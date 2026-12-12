@@ -428,4 +428,31 @@ mod tests {
         engine.scheduler_active = false;
         assert_eq!(engine.take_allocation_failure(), None);
     }
+    #[cfg(feature = "pressure-result-reclaim")]
+    #[test]
+    fn cancelled_resident_pin_keeps_result_for_retry() {
+        use std::sync::{Arc, atomic::AtomicBool};
+        let mut engine = HashLifeEngine::default();
+        let source = tile(&mut engine, (1 << 18) | (1 << 19) | (1 << 26) | (1 << 27));
+        let result = engine.advance_one_generation_centered(source);
+        engine.insert_jump_result((source, 0), result);
+        let key = engine.canonical_jump_probe((source, 0)).key;
+        let resident = engine
+            .result_caches
+            .jump
+            .get(&key)
+            .or_invariant("resident result");
+        engine.active_jump_results.release_storage();
+        let cancel = Arc::new(AtomicBool::new(true));
+        engine.advance_cancellation = Some([cancel.clone(), cancel]);
+        engine.scheduler_active = true;
+        assert!(!engine.probe_jump_cache_presence_batch(&[key], 1)[0]);
+        assert_eq!(engine.active_jump_results.get(&key), None);
+        assert_eq!(engine.result_caches.jump.get(&key), Some(resident));
+        assert!(engine.take_allocation_failure().is_some());
+        engine.advance_cancellation = None;
+        assert!(engine.probe_jump_cache_presence_batch(&[key], 1)[0]);
+        assert_eq!(engine.active_jump_results.get(&key), Some(resident));
+        engine.scheduler_active = false;
+    }
 }
