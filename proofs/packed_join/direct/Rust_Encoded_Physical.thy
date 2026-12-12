@@ -47,7 +47,16 @@ fun encoded_list_ticks :: "nat \<Rightarrow> (int \<times> int) list \<Rightarro
 
 lemma encoded_list_ticks_exact:
   "(p \<in> set (encoded_list_ticks n cells)) = synchronous_ticks n (\<lambda>q. q \<in> set cells) p"
-  by (induction n) (auto simp: encoded_list_step_exact fun_eq_iff)
+proof (induction n arbitrary: p)
+  case 0
+  then show ?case by simp
+next
+  case (Suc n)
+  have same: "(\<lambda>q. q \<in> set (encoded_list_ticks n cells)) =
+      synchronous_ticks n (\<lambda>q. q \<in> set cells)"
+    by (rule ext, rule Suc.IH)
+  show ?case by (simp only: encoded_list_ticks.simps encoded_list_step_exact synchronous_ticks.simps same)
+qed
 
 definition encoded_shift_cells :: "int \<Rightarrow> (int \<times> int) list \<Rightarrow> (int \<times> int) list" where
   "encoded_shift_cells d cells = map (\<lambda>(x,y). (x+d,y+d)) cells"
