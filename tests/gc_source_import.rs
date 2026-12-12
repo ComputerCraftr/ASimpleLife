@@ -9,25 +9,30 @@ fn mark_clear_import_uses_checked_out_source_and_rejects_mutations() -> Result<(
     let term = gc_mark::render_gc_mark(ARENA, GC)?;
     assert!(term.contains("rust_gc_slice_units = 4096"));
     assert!(term.contains("cursor div 64"));
-    for mutant in [
-        ARENA.replacen(
-            "self.segments[segment].mark_words[word] = 0;\n            *cursor += 1;\n            *budget -= 1;",
-            "self.segments[segment].mark_words[word] = 0;\n            *cursor += 1;\n            *budget -= 2;",
-            1,
-        ),
-        ARENA.replacen(
-            "*cursor < total && *budget > 0",
-            "*cursor <= total && *budget > 0",
-            1,
-        ),
-        ARENA.replacen(
-            "self.segments[segment].mark_words[word] = 0;",
-            "self.segments[segment].mark_words[word] = 1;",
-            1,
-        ),
-    ] {
-        assert_ne!(mutant, ARENA);
-        assert!(gc_mark::render_gc_mark(&mutant, GC).is_err());
+    let lf = ARENA.replace("\r\n", "\n");
+    for arena in [&lf, &lf.replace('\n', "\r\n")] {
+        assert_eq!(gc_mark::render_gc_mark(arena, GC)?, term);
+        let (prefix, body) = arena
+            .split_once("self.segments[segment].mark_words[word] = 0;")
+            .ok_or("missing mark clear")?;
+        let budget = body.replacen("*budget -= 1;", "*budget -= 2;", 1);
+        assert_ne!(body, budget);
+        for mutant in [
+            format!("{prefix}self.segments[segment].mark_words[word] = 0;{budget}"),
+            arena.replacen(
+                "*cursor < total && *budget > 0",
+                "*cursor <= total && *budget > 0",
+                1,
+            ),
+            arena.replacen(
+                "self.segments[segment].mark_words[word] = 0;",
+                "self.segments[segment].mark_words[word] = 1;",
+                1,
+            ),
+        ] {
+            assert_ne!(&mutant, arena);
+            assert!(gc_mark::render_gc_mark(&mutant, GC).is_err());
+        }
     }
     let changed = GC.replacen(
         "const GC_SLICE_UNITS: usize = 4096;",
