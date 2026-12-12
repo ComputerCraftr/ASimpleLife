@@ -1,11 +1,92 @@
 //! Request-local active results split by exact fingerprint into single-owner shards.
 use super::{CanonicalJumpKey, PackedSymmetryKey};
-#[cfg(test)]
+#[cfg(any(test, feature = "pressure-compact-active"))]
 use crate::probe_table::ProbeKey;
 use crate::probe_table::{ProbeMode, ProbeReserveError, ProbeTable, ProbeWorkReceipt, SliceReport};
 
 const SHARDS: usize = 64;
-type Table = ProbeTable<CanonicalJumpKey, PackedSymmetryKey>;
+#[cfg(not(feature = "pressure-compact-active"))]
+type ActiveKey = CanonicalJumpKey;
+#[cfg(feature = "pressure-compact-active")]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct ActiveKey {
+    children: [u32; 4],
+    level: u32,
+    step_exp: u32,
+    #[cfg(feature = "authoritative-d4")]
+    frames: u16,
+    symmetry_admitted: bool,
+}
+
+#[cfg(feature = "pressure-compact-active")]
+impl From<CanonicalJumpKey> for ActiveKey {
+    fn from(key: CanonicalJumpKey) -> Self {
+        Self {
+            children: key.structural.children.map(super::CanonicalNodeRef::raw),
+            level: key.structural.level,
+            step_exp: key.step_exp,
+            #[cfg(feature = "authoritative-d4")]
+            frames: key
+                .structural
+                .children
+                .iter()
+                .enumerate()
+                .fold(0, |bits, (i, child)| {
+                    bits | (u16::from(child.frame() as u8) << (i * 3))
+                }),
+            symmetry_admitted: key.symmetry_admitted,
+        }
+    }
+}
+
+#[cfg(feature = "pressure-compact-active")]
+impl ProbeKey for ActiveKey {
+    // ActiveIndex always uses the explicit original jump fingerprint, including
+    // for rehashing. This hash is only a fallback for generic table operations.
+    fn fingerprint(&self) -> u64 {
+        let mut hash = u64::from(self.level) ^ (u64::from(self.step_exp) << 32);
+        for child in self.children {
+            hash = hash.rotate_left(11) ^ u64::from(child);
+        }
+        #[cfg(feature = "authoritative-d4")]
+        {
+            hash ^= u64::from(self.frames);
+        }
+        hash ^ u64::from(self.symmetry_admitted)
+    }
+
+    fn equality_receipt(&self, other: &Self) -> crate::probe_table::ProbeKeyEqualityReceipt {
+        if self.step_exp != other.step_exp {
+            return super::fixed_key_equality(false, 1);
+        }
+        if self.symmetry_admitted != other.symmetry_admitted {
+            return super::fixed_key_equality(false, 2);
+        }
+        if self.level != other.level {
+            return super::fixed_key_equality(false, 3);
+        }
+        for i in 0..4 {
+            let equal = self.children[i] == other.children[i];
+            #[cfg(feature = "authoritative-d4")]
+            let equal = equal && ((self.frames ^ other.frames) >> (3 * i)) & 7 == 0;
+            if !equal {
+                return super::fixed_key_equality(false, 4 + i as u128);
+            }
+        }
+        super::fixed_key_equality(true, 7)
+    }
+}
+
+type Table = ProbeTable<ActiveKey, PackedSymmetryKey>;
+
+#[cfg(feature = "pressure-compact-active")]
+fn active_key(key: &CanonicalJumpKey) -> ActiveKey {
+    (*key).into()
+}
+#[cfg(not(feature = "pressure-compact-active"))]
+fn active_key(key: &CanonicalJumpKey) -> ActiveKey {
+    *key
+}
 
 #[derive(Debug)]
 pub(super) struct ActiveIndex {
@@ -63,14 +144,15 @@ impl ActiveIndex {
         key: &CanonicalJumpKey,
         fingerprint: u64,
     ) -> Option<PackedSymmetryKey> {
-        self.tables[Self::shard(fingerprint)].get_with_fingerprint(key, fingerprint)
+        self.tables[Self::shard(fingerprint)].get_with_fingerprint(&active_key(key), fingerprint)
     }
     pub(super) fn get_with_fingerprint_metered(
         &self,
         key: &CanonicalJumpKey,
         fingerprint: u64,
     ) -> (Option<PackedSymmetryKey>, ProbeWorkReceipt) {
-        self.tables[Self::shard(fingerprint)].get_with_fingerprint_metered(key, fingerprint)
+        self.tables[Self::shard(fingerprint)]
+            .get_with_fingerprint_metered(&active_key(key), fingerprint)
     }
     pub(super) fn reservation_bytes_for_insert_with_fingerprint(
         &self,
@@ -78,7 +160,7 @@ impl ActiveIndex {
         fingerprint: u64,
     ) -> Result<u128, ProbeReserveError> {
         self.tables[Self::shard(fingerprint)]
-            .reservation_bytes_for_insert_with_fingerprint(key, fingerprint)
+            .reservation_bytes_for_insert_with_fingerprint(&active_key(key), fingerprint)
     }
     pub(super) fn try_reserve_for_metered(
         &mut self,
@@ -100,7 +182,7 @@ impl ActiveIndex {
         let table = &mut self.tables[Self::shard(fingerprint)];
         let old_bytes = table.allocated_bytes();
         let old_len = table.len();
-        let result = table.try_insert_with_fingerprint(key, fingerprint, value);
+        let result = table.try_insert_with_fingerprint(active_key(&key), fingerprint, value);
         self.storage = self.storage - old_bytes + table.allocated_bytes();
         self.entries = self.entries - old_len + table.len();
         result
@@ -123,6 +205,49 @@ mod tests {
             step_exp: 1,
             symmetry_admitted: false,
         }
+    }
+
+    #[cfg(feature = "pressure-compact-active")]
+    #[test]
+    fn compact_active_keys_preserve_exact_equality_and_receipts() {
+        let base = key(41);
+        let mut variants = vec![base];
+        let mut different = base;
+        different.step_exp += 1;
+        variants.push(different);
+        different = base;
+        different.symmetry_admitted = !different.symmetry_admitted;
+        variants.push(different);
+        different = base;
+        different.structural.level += 1;
+        variants.push(different);
+        for i in 0..4 {
+            different = base;
+            different.structural.children[i] = CanonicalShapeId::from_raw(42);
+            variants.push(different);
+            #[cfg(feature = "authoritative-d4")]
+            for frame in Symmetry::ALL {
+                different = base;
+                different.structural.children[i] =
+                    different.structural.children[i].with_frame(frame);
+                variants.push(different);
+            }
+        }
+        for a in &variants {
+            for b in &variants {
+                let left = ActiveKey::from(*a);
+                let right = ActiveKey::from(*b);
+                assert_eq!(left == right, a == b);
+                let original = a.equality_receipt(b);
+                let packed = left.equality_receipt(&right);
+                assert_eq!(packed.equal, original.equal);
+                assert_eq!(
+                    packed.primitives.logical_compare,
+                    original.primitives.logical_compare
+                );
+            }
+        }
+        assert!(std::mem::size_of::<ActiveKey>() < std::mem::size_of::<CanonicalJumpKey>());
     }
 
     #[test]
