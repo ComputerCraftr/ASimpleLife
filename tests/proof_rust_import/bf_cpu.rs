@@ -93,7 +93,7 @@ pub fn translate(source: &str) -> Result<String, String> {
     });
     let f = fns.next().ok_or("lowerer missing")?;
     if fns.next().is_some()
-        || !file.attrs.is_empty()
+        || file.attrs.iter().any(|a| !a.path().is_ident("doc"))
         || f.attrs.iter().any(|a| !a.path().is_ident("doc"))
     {
         return Err("ambiguous lowerer".into());
