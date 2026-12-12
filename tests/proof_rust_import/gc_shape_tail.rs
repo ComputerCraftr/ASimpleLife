@@ -99,9 +99,9 @@ pub fn translate(rows: &str, trim: &str, gc: &str) -> Result<String, String> {
     if !compact.ends_with(&tail) {
         return Err("changed trim publication position".into());
     }
-    Ok(r#"definition rust_shape_tail_required :: "nat ⇒ nat" where
+    Ok(r#"definition rust_shape_tail_required :: "nat \<Rightarrow> nat" where
   "rust_shape_tail_required live = (live + 4095) div 4096"
-definition rust_shape_tail_slice :: "nat ⇒ nat ⇒ nat list ⇒ nat × nat list × nat" where
+definition rust_shape_tail_slice :: "nat \<Rightarrow> nat \<Rightarrow> nat list \<Rightarrow> nat \<times> nat list \<times> nat" where
   "rust_shape_tail_slice live budget capacities =
     (let count = min budget (length capacities - rust_shape_tail_required live) in
       (budget - count, take (length capacities - count) capacities,

@@ -105,15 +105,15 @@ pub fn translate(layout: &str, otca: &str, read: &str) -> Result<String, String>
         }
     }
     Ok(
-        r#"definition rust_bf_writer_state :: "nat ⇒ nat ⇒ nat" where
+        r#"definition rust_bf_writer_state :: "nat \<Rightarrow> nat \<Rightarrow> nat" where
   "rust_bf_writer_state input i = (if (input div 2^(15-i)) mod 2 = 1 then 7 else 6)"
-definition rust_bf_writer_chart_x :: "int ⇒ int ⇒ int" where
+definition rust_bf_writer_chart_x :: "int \<Rightarrow> int \<Rightarrow> int" where
   "rust_bf_writer_chart_x bit dx = 337 + 16 * bit + dx"
-definition rust_bf_writer_chart_y :: "int ⇒ int" where
+definition rust_bf_writer_chart_y :: "int \<Rightarrow> int" where
   "rust_bf_writer_chart_y slot = 239 + 16 * slot"
-definition rust_bf_chart_world_x :: "int ⇒ int" where
+definition rust_bf_chart_world_x :: "int \<Rightarrow> int" where
   "rust_bf_chart_world_x x = -(2^22) + (x + 376) * 2048 + 530"
-definition rust_bf_chart_world_y :: "int ⇒ int" where
+definition rust_bf_chart_world_y :: "int \<Rightarrow> int" where
   "rust_bf_chart_world_y y = 1 - (2^22) + (y + 536) * 2048 + 104"
 "#
         .into(),

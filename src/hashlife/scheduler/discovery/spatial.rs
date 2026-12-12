@@ -11,6 +11,8 @@ impl HashLifeEngine {
         state: &mut RecursiveSchedulerState<'_>,
     ) -> bool {
         debug_assert!(candidates.is_empty());
+        #[cfg(all(test, feature = "spatial-jump"))]
+        PROJECTED.set(PROJECTED.get() + projected.len());
         let Some(records) = self.build_step0_provisional_records_staged(projected) else {
             return false;
         };
@@ -30,5 +32,65 @@ impl HashLifeEngine {
         }
         self.flush_recursive_kernel_candidates(false, candidates, state);
         !self.allocation_failed()
+    }
+}
+
+#[cfg(all(test, feature = "spatial-jump"))]
+std::thread_local! {
+    static PROJECTED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(all(test, feature = "spatial-jump"))]
+#[test]
+fn spatial_jump_preserves_seams_and_retries_in_all_frames() {
+    use crate::bitgrid::BitGrid;
+    use crate::life::GameOfLife;
+    use std::sync::{Arc, atomic::AtomicBool};
+    for frame in 0..8 {
+        let mut grid = BitGrid::empty();
+        for (mut x, mut y) in [
+            (-1, 0),
+            (0, 1),
+            (1, -1),
+            (1, 0),
+            (1, 1),
+            (-2, -2),
+            (2, 0),
+            (-40001, 0),
+            (40001, 0),
+        ] {
+            if frame & 1 != 0 {
+                x = -x;
+            }
+            if frame & 2 != 0 {
+                y = -y;
+            }
+            if frame & 4 != 0 {
+                (x, y) = (y, x);
+            }
+            grid.set(x, y, true);
+        }
+        let mut session = HashLifeSession::new();
+        session
+            .try_load_grid(&grid)
+            .or_invariant("wide sparse chart");
+        let cancelled = Arc::new(AtomicBool::new(true));
+        assert!(session.advance_root_cancellable(8, &cancelled).is_err());
+        assert_eq!(session.generation(), 0);
+        let before = PROJECTED.get();
+        session.advance_root(8).or_invariant("retry projected jump");
+        assert!(PROJECTED.get() > before);
+        let mut oracle = GameOfLife::new(grid);
+        for _ in 0..8 {
+            oracle.step();
+        }
+        let result = session
+            .extract_grid(GridExtractionPolicy::FullGridIfUnder {
+                max_population: 1024,
+                max_chunks: 1024,
+                max_bounds_span: 200000,
+            })
+            .or_invariant("projected result");
+        assert_eq!(&result, oracle.grid());
     }
 }
