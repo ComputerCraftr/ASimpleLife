@@ -1,5 +1,5 @@
 theory Rust_Spatial_Jump
-  imports H2_Halo
+  imports Rust_Import H2_Halo
 begin
 
 text \<open>The imported guard uses the root level for its 16-level policy and
@@ -26,7 +26,7 @@ lemma spatial_axis_projection_halo:
   assumes "0 \<le> halo" "2 * halo \<le> x" "x < 6 * halo" "int ticks \<le> halo"
     "x - int ticks \<le> q" "q \<le> x + int ticks"
   shows "spatial_axis_start halo x \<le> q" "q < spatial_axis_start halo x + 4 * halo"
-  using assms by (auto simp: spatial_axis_start_def split: if_splits; arith)
+  using assms by (auto simp: spatial_axis_start_def split: if_splits) (arith)+
 
 text \<open>A parent has side eight times halo. Either of the two overlapping
 half-side children covers the required radius around its output quarter.
