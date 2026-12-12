@@ -1,5 +1,5 @@
 theory Rust_Separator_Acceptance
-  imports Rust_Separator_Proof Rust_Encoded_Cycle Rust_Encoded_Mask_Bits Rust_Encoded_Seam Rust_Monge_Lane Rust_Monge_Certificate
+  imports Rust_GC_Reserved Rust_Sat_Scheduler Rust_Sat_Caller Rust_Encoded_Terminal Rust_Faq_Fallback Rust_Faq_Response Rust_Encoded_Source Rust_Monge_Physical Rust_Encoded_Chronology_Exact Rust_Separator_Proof Rust_Encoded_Cycle Rust_Encoded_Mask_Bits Rust_Encoded_Seam Rust_Monge_Lane Rust_Monge_Certificate
     Rust_Encoded_Masks Rust_Faq_Masks Rust_Chart_Frame Rust_Faq_Contraction Rust_Faq_Observations Rust_Faq_Initialization Rust_Faq_Trace Rust_Sat_Packed Rust_GC_Mark
 begin
 
@@ -7,6 +7,48 @@ text \<open>The full build requires the scalar source contracts, including guard
 composition and the action on the resulting center.\<close>
 
 rust_checked rust_faq_trace_matches_ordered_reference rust_faq_trace_order_witness
+    rust_faq_response_admitted
+    rust_faq_response_rejected
+    rust_faq_response_marked_coefficients
+    rust_faq_response_matches_marked_life
+    rust_source_patch_coordinates_in_parent
+    rust_source_admission_exact_patches
+    rust_source_rejects_other_packed_parents
+    rust_source_all_sixteen_patches_admitted
+    rust_source_extra_live_cell_rejected
+    rust_source_displaced_patch_rejected
+    rust_source_reflected_patch_rejected
+    rust_encoded_sequential_values_finite
+    rust_encoded_selected_values_exact
+    rust_encoded_guarded_selected_chronology
+    rust_encoded_wrong_frame_order_witness
+    rust_encoded_prior_reset_witness
+    rust_faq_marked_lanes_from_physical_reader
+    rust_faq_marked_cost_from_physical_reader
+    rust_monge_inlet_certificate
+    rust_monge_physical_input
+    rust_monge_physical_cost
+    rust_encoded_admitted_two_order_first_hit
+    rust_sat_caller_dispatch_equality
+    rust_sat_caller_refusal
+    rust_sat_scheduler_fast_exit
+    rust_sat_scheduler_refusal_continues
+    rust_sat_scheduler_caller_refusal_continues
+    rust_sat_caller_cancel_before
+    rust_sat_caller_cancel_after
+    rust_sat_caller_center_refines
+    rust_sat_caller_guard_refusal
+    rust_monge_carry_fallback_complete
+    rust_monge_guard_after_elimination
+    rust_faq_fallback_optimized
+    rust_faq_fallback_cached
+    rust_faq_fallback_sampled
+    rust_faq_fallback_refusal
+    rust_reserved_pending_excludes_collection
+    rust_reserved_resume_identity
+    rust_reserved_cancel_or_failure
+    rust_reserved_publication
+    rust_reserved_pending_sequence
     rust_chart_rejects_out_of_range_frame
     rust_valid_chart_seam
     rust_valid_chart_marks
@@ -47,7 +89,6 @@ rust_checked rust_faq_trace_matches_ordered_reference rust_faq_trace_order_witne
     rust_candidate_add_refines_circuit
     rust_candidate_tile_saturated_fold
     rust_candidate_crop_matches_ordered
-    rust_candidate_center_rejects_unsupported
     rust_candidate_center_agrees_if_join_refines
     rust_occurrence_transform_valid
     rust_occurrence_transform_malformed

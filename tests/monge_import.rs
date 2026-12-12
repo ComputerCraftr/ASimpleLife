@@ -106,3 +106,41 @@ fn witnesses_use_natural_labels_for_both_flags() -> Result<(), String> {
     }
     Ok(())
 }
+
+#[test]
+fn physical_masks_and_latent_position_are_source_bound() -> Result<(), String> {
+    let lower = rust_import::monge_inlets::translate;
+    let original = lower(SOURCE)?;
+    for (a, b) in [
+        ("0xff00_ff00_u64", "0xff00_ffff_u64"),
+        ("0b1100", "0b1010"),
+        ("0xaaaa_aaaa_u64", "0xaaaa_aaab_u64"),
+    ] {
+        assert_ne!(original, lower(&SOURCE.replace(a, b))?);
+    }
+    for (a, b) in [
+        ("((6, 6), latent)", "((6, 7), latent)"),
+        ("ports, None, read", "ports, latent, read"),
+        ("mask & 0xf", "mask & 0x7"),
+    ] {
+        assert!(lower(&SOURCE.replace(a, b)).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn cost_publication_and_guard_are_checked() -> Result<(), String> {
+    let lower = rust_import::monge_inlets::summaries;
+    let expected = lower(SOURCE)?;
+    assert_ne!(lower(&SOURCE.replace("cost(3)?", "cost(2)?"))?, expected);
+    for (before, after) in [
+        ("minors[1] > 0", "minors[0] > 0"),
+        ("cost == minimum", "cost < minimum"),
+        ("min_cost: minimum", "min_cost: 0"),
+        ("demand.columns[col]", "demand.rows[col]"),
+        ("demand.columns[usize::from(index)]", "index"),
+    ] {
+        assert!(lower(&SOURCE.replace(before, after)).is_err(), "{before}");
+    }
+    Ok(())
+}

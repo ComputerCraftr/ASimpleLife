@@ -21,7 +21,7 @@ enum ProofMode {
     Typed,
 }
 
-const DONORS: [(&str, &str); 19] = [
+const DONORS: [(&str, &str); 24] = [
     (
         "separator.rs",
         "src/hashlife/scheduler/packed_parent/separator.rs",
@@ -75,8 +75,22 @@ const DONORS: [(&str, &str); 19] = [
         "closed_action.rs",
         "src/hashlife/scheduler/packed_parent/closed_action.rs",
     ),
+    (
+        "faq_workload.rs",
+        "src/hashlife/future/runtime/workloads/faq_four_tick.rs",
+    ),
+    ("discovery.rs", "src/hashlife/scheduler/discovery.rs"),
     ("arena.rs", "src/hashlife/arena.rs"),
     ("gc.rs", "src/hashlife/gc.rs"),
+    (
+        "reserved_step.rs",
+        "src/hashlife/session/collection/reserved_step.rs",
+    ),
+    ("memory.rs", "src/hashlife/memory.rs"),
+    (
+        "tail_advance.rs",
+        "src/hashlife/session/collection/tail_advance.rs",
+    ),
 ];
 
 pub(super) fn run() -> Result<()> {
@@ -267,8 +281,13 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         faq_ai,
         faq,
         sat,
+        faq_workload,
+        discovery,
         arena,
         gc,
+        stream,
+        memory,
+        owner,
     ] = contents.as_slice()
     else {
         return Err("missing Rust donor".into());
@@ -290,12 +309,14 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
     let sector_definitions = [
         rust_import::encoded_port::render_decoder(ports, parent)?,
         rust_import::encoded_port::render_glider_positions(glider, parent)?,
+        rust_import::encoded_source::render(glider)?,
         rust_import::encoded_masks::render(shortcut)?,
         rust_import::encoded_interval::translate(glider)?,
         rust_import::encoded_interval::translate_nohit(glider)?,
         rust_import::encoded_interval::translate_seam(glider)?,
         rust_import::encoded_interval::translate_first_hit(glider)?,
         rust_import::encoded_interval::caller::translate(glider)?,
+        rust_import::monge_inlets::translate(monge_four)?,
         rust_import::monge::lane_definition(monge_four)?,
         rust_import::monge::elimination_definition(monge_four)?,
         rust_import::monge::cost_definition(monge_four)?,
@@ -304,6 +325,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::monge_schedule::schedule_definition(monge)?,
         rust_import::monge_schedule::scanner_definition(monge)?,
         rust_import::monge_schedule::certificate_definition(monge)?,
+        rust_import::monge_inlets::summaries(monge_four)?,
         rust_import::chart_frame::render(faq_ai, faq)?,
         rust_import::faq_circuit::translate(faq)?,
         rust_import::faq_cone::translate(faq)?,
@@ -313,11 +335,16 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::faq_observations::translate(faq)?,
         rust_import::faq_coefficient::translate(faq)?,
         rust_import::faq_trace::translate(faq)?,
+        rust_import::faq_response::translate(faq)?,
+        rust_import::faq_fallback::translate(faq_workload)?,
         rust_import::sat_phases::translate(sat)?,
         rust_import::sat_scalar::translate(sat)?,
         rust_import::sat_packed::translate(sat)?,
         rust_import::sat_crop::translate(sat)?,
+        rust_import::sat_caller::translate(parent)?,
+        rust_import::sat_scheduler::translate(discovery)?,
         rust_import::gc_mark::render_gc_mark(arena, gc)?,
+        rust_import::gc_reserved::translate(stream, memory, owner)?,
     ]
     .join("\n");
     let insertion = generated

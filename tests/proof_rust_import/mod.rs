@@ -20,19 +20,27 @@ pub mod d4_occurrence_new;
 pub mod encoded_interval;
 pub mod encoded_masks;
 pub mod encoded_port;
+#[allow(dead_code, reason = "Native proof and focused tests")]
+pub mod encoded_source;
 pub mod faq_circuit;
 pub mod faq_coefficient;
 pub mod faq_cone;
+#[allow(dead_code, reason = "Native proof and focused tests")]
+pub mod faq_fallback;
 pub mod faq_forward;
 pub mod faq_initialization;
 pub mod faq_masks;
 pub mod faq_observations;
+#[allow(dead_code, reason = "Native proof and focused tests")]
+pub mod faq_response;
 pub mod faq_trace;
 #[allow(
     dead_code,
     reason = "Checked by the shared proof driver and a dedicated import test"
 )]
 pub mod gc_mark;
+#[allow(dead_code, reason = "Native proof and focused tests")]
+pub mod gc_reserved;
 pub mod h1;
 pub mod h2_guard;
 pub mod join;
@@ -42,16 +50,22 @@ pub mod joined_full;
     reason = "Checked by the shared proof driver and a dedicated import test"
 )]
 pub mod monge;
+#[allow(dead_code, reason = "Used by the native driver and Monge import tests")]
+pub mod monge_inlets;
 #[allow(
     dead_code,
     reason = "Checked by the shared proof driver and a dedicated import test"
 )]
 pub mod monge_schedule;
 pub mod parent;
+#[allow(dead_code, reason = "Native proof and focused tests")]
+pub mod sat_caller;
 pub mod sat_crop;
 pub mod sat_packed;
 pub mod sat_phases;
 pub mod sat_scalar;
+#[allow(dead_code, reason = "Native proof and focused tests")]
+pub mod sat_scheduler;
 pub mod separator;
 
 use syn::{BinOp, Expr, FnArg, Item, ItemFn, Lit, Pat, ReturnType, Stmt, Type};
