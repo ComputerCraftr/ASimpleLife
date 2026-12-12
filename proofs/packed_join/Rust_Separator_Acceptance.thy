@@ -31,6 +31,9 @@ rust_checked rust_faq_trace_matches_ordered_reference rust_faq_trace_order_witne
     rust_encoded_admitted_two_order_first_hit
     rust_sat_caller_dispatch_equality
     rust_sat_caller_refusal
+    rust_sat_dispatch_miss_exact
+    rust_sat_root_exact_fallback
+    rust_sat_root_crop_dispatch
     rust_sat_scheduler_fast_exit
     rust_sat_scheduler_refusal_continues
     rust_sat_scheduler_caller_refusal_continues
