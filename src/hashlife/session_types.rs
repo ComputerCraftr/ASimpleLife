@@ -11,40 +11,25 @@ pub struct SessionAdvanceStats {
     pub reached_generation: u64,
 }
 
-#[cfg(feature = "resumable-gc")]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct HashLifeReclamationStats {
-    /// Successful reuse of a previously reclaimed arena slot in this session.
-    pub reclaimed_slot_reuses: u64,
-    /// Successful claims from the published canonical-shape free chain.
-    pub reclaimed_shape_row_reuses: u64,
-    pub canonical_shape_rows: usize,
-    pub canonical_shape_index_entries: usize,
-    pub canonical_shape_index_capacity: usize,
-    pub canonical_shape_index_bytes: usize,
-    /// Most recent collection decision; useful for opt-in GC diagnostics.
-    pub last_gc_reason: &'static str,
-    pub gc_nodes_before_mark: usize,
-    pub gc_nodes_after_mark: usize,
-    /// Optional cache backing storage released by bounded reclamation polls.
-    pub gc_cache_bytes_released: usize,
-}
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HashLifeExecutionStats {
     pub allocated_bytes: u128,
     pub nodes: usize,
     pub arena_epoch: u64,
     pub gc_runs: usize,
+    /// Successful reuse of a previously reclaimed arena slot in this session.
     #[cfg(feature = "resumable-gc")]
-    pub reclamation: HashLifeReclamationStats,
-    /// Sampled engine-owned capacity peak; lifetime coverage is incomplete.
-    #[cfg(feature = "future-memory-audit")]
-    pub engine_sampled_owned_peak_bytes: u128,
-    #[cfg(feature = "future-memory-audit")]
-    pub engine_scoped_total_peak_bytes: u128,
-    #[cfg(feature = "future-memory-audit")]
-    pub engine_lifetime_coverage_complete: bool,
+    pub reclaimed_slot_reuses: u64,
+    /// Most recent collection decision; useful for opt-in GC diagnostics.
+    #[cfg(feature = "resumable-gc")]
+    pub last_gc_reason: &'static str,
+    #[cfg(feature = "resumable-gc")]
+    pub gc_nodes_before_mark: usize,
+    #[cfg(feature = "resumable-gc")]
+    pub gc_nodes_after_mark: usize,
+    /// Optional cache backing storage released by bounded reclamation polls.
+    #[cfg(feature = "resumable-gc")]
+    pub gc_cache_bytes_released: usize,
     pub dependency_stalls: usize,
     pub materializations: usize,
     pub candidate_lanes: usize,
@@ -232,4 +217,23 @@ pub(crate) enum HashLifeMaterializationError {
 pub(crate) struct HashLifeCheckpointProfile {
     pub metadata_reads: usize,
     pub subtree_visits: usize,
+}
+
+/// Diagnostics for canonical storage and reuse, separate from execution counters.
+#[cfg(feature = "resumable-gc")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HashLifeReclamationStats {
+    /// Successful claims from the published canonical-shape free chain.
+    pub reclaimed_shape_row_reuses: u64,
+    pub canonical_shape_rows: usize,
+    pub canonical_shape_index_entries: usize,
+    pub canonical_shape_index_capacity: usize,
+    pub canonical_shape_index_bytes: usize,
+    /// Sampled engine-owned capacity peak; lifetime coverage is incomplete.
+    #[cfg(feature = "future-memory-audit")]
+    pub engine_sampled_owned_peak_bytes: u128,
+    #[cfg(feature = "future-memory-audit")]
+    pub engine_scoped_total_peak_bytes: u128,
+    #[cfg(feature = "future-memory-audit")]
+    pub engine_lifetime_coverage_complete: bool,
 }
