@@ -8,7 +8,12 @@ fn faq_fallback_import_rejects_changed_selection_and_cache() -> Result<(), Strin
     let original = import::faq_fallback::translate(source)?;
     let formatted = source.replacen("if chart.is_none()", "if /* cache */ chart.is_none()", 1);
     assert_eq!(original, import::faq_fallback::translate(&formatted)?);
+    let mutated = source.replacen("n == 3 ||", "n == 4 ||", 1);
+    assert_ne!(original, import::faq_fallback::translate(&mutated)?);
     for (before, after) in [
+        ("for dy in 0..3", "for dy in 0..2"),
+        ("board = next;", "next = board;"),
+        ("if tick == 2 || tick == 4", "if tick == 1 || tick == 4"),
         (
             "session.try_faq_four_tick(origin, demand, budget)",
             "session.try_faq_four_tick(origin, demand, 0)",

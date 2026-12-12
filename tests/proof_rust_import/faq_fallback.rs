@@ -70,6 +70,91 @@ fn pattern(p: &Pat, variant: &str, variable: Option<&str>) -> bool {
 
 /// Emit the exact choice and optional chart-cache dataflow, with solver,
 /// sampling, and literal evaluation abstracted as fallible inputs.
+/// Recognize only the simultaneous 16x16 stencil. The two counts are read
+/// from the source rather than supplied by the independent HOL Life rule.
+fn literal_counts(literal: &syn::ItemFn) -> Result<(u8, u8), String> {
+    fn body<'a>(
+        block: &'a syn::Block,
+        expected: syn::Pat,
+        range: Expr,
+    ) -> Result<&'a syn::Block, String> {
+        let mut loops = block.stmts.iter().filter_map(|stmt| match stmt {
+            Stmt::Expr(Expr::ForLoop(f), None) if *f.pat == expected => Some(f),
+            _ => None,
+        });
+        let f = loops.next().ok_or("missing scalar loop")?;
+        if loops.next().is_some() || !f.attrs.is_empty() || f.label.is_some() || *f.expr != range {
+            return Err("ambiguous scalar loop or range".into());
+        }
+        Ok(&f.body)
+    }
+    use syn::parse_quote;
+    let assignment = body(
+        &literal.block,
+        parse_quote!(assignment),
+        parse_quote!(0_u8..64),
+    )?;
+    let ticks = body(assignment, parse_quote!(tick), parse_quote!(1..=4))?;
+    let [init, rows, publish, readout] = ticks.stmts.as_slice() else {
+        return Err("scalar tick schedule".into());
+    };
+    let row = body(ticks, parse_quote!(y), parse_quote!(1..15))?;
+    let cells = body(row, parse_quote!(x), parse_quote!(1..15))?;
+    let [_, _, Stmt::Expr(Expr::Assign(write), _)] = cells.stmts.as_slice() else {
+        return Err("scalar cell assignment".into());
+    };
+    let Expr::Binary(rule) = write.right.as_ref() else {
+        return Err("scalar rule".into());
+    };
+    let Expr::Binary(birth) = rule.left.as_ref() else {
+        return Err("scalar birth".into());
+    };
+    let Expr::Paren(and) = rule.right.as_ref() else {
+        return Err("scalar survival".into());
+    };
+    let Expr::Binary(and) = and.expr.as_ref() else {
+        return Err("scalar conjunction".into());
+    };
+    let Expr::Binary(survival) = and.left.as_ref() else {
+        return Err("scalar count".into());
+    };
+    let b = &birth.right;
+    let k = &survival.right;
+    let expected: Stmt = parse_quote! {
+        for y in 1..15 {
+            for x in 1..15 {
+                let mut n = 0;
+                for dy in 0..3 {
+                    for dx in 0..3 {
+                        if (dx, dy) != (1, 1) {
+                            n += u8::from(board[y + dy - 1][x + dx - 1]);
+                        }
+                    }
+                }
+                next[y][x] = n == #b || (n == #k && board[y][x]);
+            }
+        }
+    };
+    if *rows != expected
+        || *init != parse_quote!(let mut next = [[false; 16]; 16];)
+        || *publish != parse_quote!(board = next;)
+        || !matches!(readout,Stmt::Expr(Expr::If(f),None) if *f.cond==parse_quote!(tick == 2 || tick == 4) && f.else_branch.is_none())
+    {
+        return Err("scalar stencil or publication".into());
+    }
+    let count = |value: &Expr| match value {
+        Expr::Lit(syn::ExprLit {
+            attrs,
+            lit: syn::Lit::Int(n),
+        }) if attrs.is_empty() && n.suffix().is_empty() => n.base10_parse::<u8>().ok(),
+        _ => None,
+    };
+    Ok((
+        count(b).ok_or("birth count")?,
+        count(k).ok_or("survival count")?,
+    ))
+}
+
 pub fn translate(source: &str) -> Result<String, String> {
     let file = syn::parse_file(source).map_err(|e| e.to_string())?;
     let mut functions = file.items.iter().filter_map(|i| match i {
@@ -94,6 +179,7 @@ pub fn translate(source: &str) -> Result<String, String> {
     {
         return Err("FAQ literal value type".into());
     }
+    let (birth, survival) = literal_counts(literals[0])?;
     let position = f.block.stmts.iter().position(|s| matches!(s,Stmt::Expr(Expr::ForLoop(l),None) if matches!(l.pat.as_ref(),Pat::Ident(i) if i.ident=="iteration"))).ok_or("FAQ loop location")?;
     let Some(Stmt::Local(chart)) = position.checked_sub(1).and_then(|i| f.block.stmts.get(i))
     else {
@@ -247,11 +333,16 @@ pub fn translate(source: &str) -> Result<String, String> {
     }
     // The source's chart field is an Option<[u64; 4]>, hence copying it into
     // literal leaves the cached value available for the next iteration.
-    Ok(r#"definition rust_faq_fallback :: "bool \<Rightarrow> 'r option \<Rightarrow> 'c option \<Rightarrow> 'c option \<Rightarrow> ('c \<Rightarrow> 'r option) \<Rightarrow> ('r \<times> 'c option) option" where
+    Ok(format!(
+        r#"definition rust_literal_rule :: "bool \<Rightarrow> bool list \<Rightarrow> bool" where
+  "rust_literal_rule alive ns \<longleftrightarrow> length (filter id ns) = {birth} \<or> (length (filter id ns) = {survival} \<and> alive)"
+
+definition rust_faq_fallback :: "bool \<Rightarrow> 'r option \<Rightarrow> 'c option \<Rightarrow> 'c option \<Rightarrow> ('c \<Rightarrow> 'r option) \<Rightarrow> ('r \<times> 'c option) option" where
   "rust_faq_fallback enabled candidate cached sample literal =
     (case (if enabled then candidate else None) of
        Some r \<Rightarrow> Some (r,cached)
      | None \<Rightarrow> (case (case cached of Some c \<Rightarrow> Some c | None \<Rightarrow> sample) of
           None \<Rightarrow> None | Some c \<Rightarrow> map_option (\<lambda>r. (r,Some c)) (literal c)))"
-"#.into())
+"#
+    ))
 }

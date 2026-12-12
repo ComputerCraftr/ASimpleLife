@@ -43,6 +43,9 @@ rust_checked rust_faq_trace_matches_ordered_reference rust_faq_trace_order_witne
     rust_sat_caller_guard_refusal
     rust_monge_carry_fallback_complete
     rust_monge_guard_after_elimination
+    rust_literal_rule_matches
+    rust_literal_cone_exact
+    rust_literal_both_marks
     rust_faq_fallback_optimized
     rust_faq_fallback_cached
     rust_faq_fallback_sampled
