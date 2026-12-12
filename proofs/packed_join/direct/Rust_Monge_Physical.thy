@@ -391,7 +391,7 @@ theorem rust_monge_carry_scheduled_caller:
       (if synchronous_ticks 4 (worlds i) (faq_xy 120) then unat v else 0)"
 proof -
   have observed: "rust_faq_guarded_schedule (rust_valid_chart frame seam marks) budget cost = Some cost"
-    using rust_faq_schedule_sufficient_budget_reads[OF budget, where output=cost] valid by simp
+    using valid budget by (simp add: rust_faq_guarded_schedule_def rust_faq_preflight_def)
   have order: "rust_monge_valid_order [0,1,2,3]"
     by (simp add: rust_monge_valid_order_invariant)
   show "rust_monge_caller True [0,1,2,3] [0,1,2,3]
