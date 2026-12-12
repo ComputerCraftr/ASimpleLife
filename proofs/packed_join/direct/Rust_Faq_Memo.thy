@@ -22,7 +22,7 @@ lemma rust_faq_memo_hit_correct:
   assumes "memo \<in> rust_faq_memo_reachable spec"
     "rust_faq_memo_lookup memo key cancelled = Some value"
   shows "value = spec key"
-  using assms rust_faq_memo_reachable_valid
+  using assms(2) rust_faq_memo_reachable_valid[OF assms(1)]
   by (cases memo) (auto simp: rust_faq_memo_valid_def rust_faq_memo_lookup_def split: prod.splits if_splits)
 
 lemma rust_faq_memo_hit_matches_all_key_fields:

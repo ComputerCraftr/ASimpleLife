@@ -16,7 +16,7 @@ theorem rust_slot_least_eligible:
 proof (cases "\<exists>b. free w b \<and> k \<le> b")
   case True
   have vi: "v = w" "i = (LEAST b. free w b \<and> k \<le> b)"
-    using pick True by (simp_all add: rust_slot_pick_def)
+    using pick True by (auto simp: rust_slot_pick_def; metis)
   have hit: "free w i \<and> k \<le> i" unfolding vi(2) by (rule LeastI_ex[OF True])
   have bound: "\<And>j. free w j \<and> k \<le> j \<Longrightarrow> i \<le> j"
     unfolding vi(2) by (rule Least_le)
@@ -55,6 +55,7 @@ theorem rust_slot_probe_bound:
   assumes "b \<le> rust_gc_slice_units"
   shows "rust_slot_probe_budget b n \<le> 63"
     "min b 32 + 64 * rust_slot_probe_budget b n \<le> b"
-  using assms by (auto simp: rust_slot_probe_budget_def rust_gc_slice_units_def min_def split: if_splits; presburger)
+  using assms unfolding rust_slot_probe_budget_def rust_gc_slice_units_def
+  by (auto simp: min_def split: if_splits) presburger+
 
 end
