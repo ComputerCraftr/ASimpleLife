@@ -38,7 +38,12 @@ lemma rust_uniform_parent_stabilizer_sets:
   "{action \<in> {0..<8}. rust_uniform_parent_action transform action [child,child,child,child] =
        [child,child,child,child]} =
     {action \<in> {0..<8}. transform action child = child}"
-  using rust_uniform_parent_stabilizer_is_child_stabilizer by auto
+proof (rule set_eqI)
+  fix a :: nat
+  show "a \<in> {action \<in> {0..<8}. rust_uniform_parent_action transform action [child,child,child,child] =
+         [child,child,child,child]} \<longleftrightarrow> a \<in> {action \<in> {0..<8}. transform action child = child}"
+    by (cases "a < 8") (simp_all add: rust_uniform_parent_stabilizer_is_child_stabilizer)
+qed
 
 theorem rust_uniform_parent_occurrence_transport:
   fixes orbit :: "32 word" and frame action mask :: nat
