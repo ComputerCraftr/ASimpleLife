@@ -181,6 +181,18 @@ mod tests {
         assert_eq!(index.get_with_fingerprint(&second, same), Some(value));
         assert_eq!(index.get_with_fingerprint(&third, other), Some(value));
         assert_eq!(index.get_with_fingerprint(&third, same), None);
+        for seed in 4..132 {
+            let entry = key(seed);
+            let (reserved, _) = index.try_reserve_for_metered(same, 1);
+            reserved.or_invariant("grow collision shard");
+            index
+                .try_insert_with_fingerprint(entry, same, value)
+                .or_invariant("insert collision");
+        }
+        for seed in 4..132 {
+            assert_eq!(index.get_with_fingerprint(&key(seed), same), Some(value));
+        }
+        assert_eq!(index.len(), 131);
         let old = index.allocated_bytes();
         assert!(index.allocated_bytes_for(same) < old);
         let _ = index.clear_sliced();
