@@ -282,6 +282,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::encoded_port::render_glider_positions(glider, parent)?,
         rust_import::encoded_interval::translate(glider)?,
         rust_import::encoded_interval::translate_nohit(glider)?,
+        rust_import::encoded_interval::translate_seam(glider)?,
         rust_import::monge::lane_definition(monge_four)?,
         rust_import::monge::elimination_definition(monge_four)?,
         rust_import::monge_schedule::schedule_definition(monge)?,

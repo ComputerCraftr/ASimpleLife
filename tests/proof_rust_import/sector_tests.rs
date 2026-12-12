@@ -202,6 +202,16 @@ fn encoded_nohit_import_rejects_changed_branch_semantics() -> Result<(), String>
         import::encoded_interval::translate_nohit(&formatted)?
     );
     for (from, to) in [
+        (
+            "chart_frame(demand.frames[0])?",
+            "chart_frame(demand.frames[1])?",
+        ),
+        ("channels: mask,", "channels: 0,"),
+        ("prior: demand.prior,", "prior: 0,"),
+        (
+            "apply_interval(initial, frames[0], demand)",
+            "apply_interval(initial, frames[1], demand)",
+        ),
         ("if first.prior == 0 {", "if first.prior != 0 {"),
         ("if next.prior == 0 {", "if next.prior != 0 {"),
         (
@@ -222,6 +232,41 @@ fn encoded_nohit_import_rejects_changed_branch_semantics() -> Result<(), String>
         if mutant == source || import::encoded_interval::translate_nohit(&mutant).is_ok() {
             return Err(format!("no-hit mutant unexpectedly admitted: {from}"));
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn encoded_seam_import_rejects_incompatible_mutations() -> Result<(), String> {
+    let source = include_str!("../../src/hashlife/scheduler/packed_parent/through_glider.rs");
+    let original = import::encoded_interval::translate_seam(source)?;
+    assert!(original.contains("rust_encoded_seam_refuses"));
+    let formatted = source.replacen(
+        "demand.physical_seam !=",
+        "demand.physical_seam /* seam */ !=",
+        1,
+    );
+    assert_eq!(
+        original,
+        import::encoded_interval::translate_seam(&formatted)?
+    );
+    for (before, after) in [
+        (
+            "physical_seam != [0, 1, 2, 3]",
+            "physical_seam != [0, 2, 1, 3]",
+        ),
+        (
+            "physical_seam != [0, 1, 2, 3]",
+            "physical_seam == [0, 1, 2, 3]",
+        ),
+        (
+            "physical_seam != [0, 1, 2, 3]",
+            "physical_seam != [0, 1, 2, 3] && false",
+        ),
+    ] {
+        let mutant = source.replacen(before, after, 1);
+        assert_ne!(source, mutant);
+        assert!(import::encoded_interval::translate_seam(&mutant).is_err());
     }
     Ok(())
 }

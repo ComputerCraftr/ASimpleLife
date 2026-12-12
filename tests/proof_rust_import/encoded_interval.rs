@@ -560,6 +560,24 @@ pub fn translate_nohit(source: &str) -> Result<String, String> {
     if mutable || !frame_values.attrs.is_empty() || frame_values.elems.len() != 2 {
         return Err("unsupported first-hit chart array".into());
     }
+    for (position, value) in frame_values.elems.iter().enumerate() {
+        let Expr::Try(checked) = value else {
+            return Err("checked chart required".into());
+        };
+        if !checked.attrs.is_empty()
+            || !matches!(checked.expr.as_ref(), Expr::Call(call)
+            if call.attrs.is_empty() && is_path(&call.func, "chart_frame") && call.args.len() == 1
+            && matches!(&call.args[0], Expr::Index(index) if index.attrs.is_empty()
+                && matches!(index.expr.as_ref(), Expr::Field(field) if field.attrs.is_empty()
+                    && matches!(&field.member, syn::Member::Named(id) if id == "frames")
+                    && is_path(&field.base, &arguments[1]))
+                && matches!(index.index.as_ref(), Expr::Lit(lit) if lit.attrs.is_empty()
+                    && matches!(&lit.lit, syn::Lit::Int(n) if n.suffix().is_empty()
+                        && n.base10_parse::<usize>().ok() == Some(position)))))
+        {
+            return Err("unsupported checked chart".into());
+        }
+    }
     let (masks, mutable, initial_masks) = local(masks_stmt)?;
     if !mutable || tokens(initial_masks) != "[0_u16 ; 2]" {
         return Err("unsupported first-hit masks".into());
@@ -572,15 +590,46 @@ pub fn translate_nohit(source: &str) -> Result<String, String> {
     {
         return Err("unsupported first-hit iteration".into());
     }
-    let [_, first_stmt, second_stmt, _] = iteration.body.stmts.as_slice() else {
+    let [initial_stmt, first_stmt, second_stmt, _] = iteration.body.stmts.as_slice() else {
         return Err("unsupported first-hit loop".into());
     };
+    let (initial, initial_mutable, initial_expr) = local(initial_stmt)?;
+    let Expr::Struct(initial_value) = initial_expr else {
+        return Err("initial continuation required".into());
+    };
+    if initial_mutable
+        || !initial_value.attrs.is_empty()
+        || initial_value.rest.is_some()
+        || !initial_value.path.is_ident("Continuation")
+        || initial_value.fields.len() != 2
+        || !initial_value.fields.iter().any(|f| {
+            f.attrs.is_empty()
+                && matches!(&f.member, syn::Member::Named(id) if id == "channels")
+                && is_path(&f.expr, &mask)
+        })
+        || !initial_value.fields.iter().any(|f| {
+            f.attrs.is_empty()
+                && matches!(&f.member, syn::Member::Named(id) if id == "prior")
+                && matches!(&f.expr, Expr::Field(field) if field.attrs.is_empty()
+                && matches!(&field.member, syn::Member::Named(id) if id == "prior")
+                && is_path(&field.base, &arguments[1]))
+        })
+    {
+        return Err("unsupported initial continuation".into());
+    }
     let (first, mutable, first_expr) = local(first_stmt)?;
     if mutable
         || !matches!(first_expr, Expr::Call(call) if call.attrs.is_empty()
         && matches!(call.func.as_ref(), Expr::Path(path) if path.attrs.is_empty()
             && path.qself.is_none() && path.path.is_ident("apply_interval"))
-        && call.args.len() == 3)
+        && call.args.len() == 3
+        && call.args.first().is_some_and(|arg| is_path(arg, &initial))
+        && call.args.last().is_some_and(|arg| is_path(arg, &arguments[1]))
+        && matches!(&call.args[1], Expr::Index(index) if index.attrs.is_empty()
+            && is_path(&index.expr, &frames)
+            && matches!(index.index.as_ref(), Expr::Lit(lit) if lit.attrs.is_empty()
+                && matches!(&lit.lit, syn::Lit::Int(n) if n.suffix().is_empty()
+                    && n.base10_parse::<u8>().ok() == Some(0)))))
     {
         return Err("unsupported first interval binding".into());
     }
@@ -658,7 +707,7 @@ pub fn translate_nohit(source: &str) -> Result<String, String> {
         return Err("unsupported no-hit result".into());
     }
     let mut bindings = arguments;
-    bindings.extend([frames, masks, mask, first, next]);
+    bindings.extend([frames, masks, mask, initial, first, next]);
     bindings.sort();
     if bindings.windows(2).any(|pair| pair[0] == pair[1])
         || bindings.iter().any(|name| {
@@ -668,6 +717,10 @@ pub fn translate_nohit(source: &str) -> Result<String, String> {
         return Err("shadowed first-hit binding".into());
     }
     Ok(r#"
+definition rust_first_interval :: "8 word \<Rightarrow> 16 word \<Rightarrow> 8 word list \<Rightarrow> 16 word list \<Rightarrow> 16 word \<Rightarrow> (8 word \<times> 16 word) option" where
+  "rust_first_interval inlet initial_prior first_frame covector modulus =
+    rust_apply_interval inlet initial_prior first_frame covector modulus"
+
 definition rust_nohit_branch :: "8 word \<Rightarrow> 16 word \<Rightarrow> 8 word list \<Rightarrow> 16 word list \<Rightarrow> 16 word \<Rightarrow> 16 word \<Rightarrow> 16 word \<Rightarrow> 8 word \<Rightarrow> (16 word \<times> 16 word \<times> 16 word option) option" where
   "rust_nohit_branch first_channels first_prior next_frame covector modulus mask_a mask_b inlet =
     (if unat inlet \<ge> 16 then None else
@@ -680,4 +733,82 @@ definition rust_nohit_branch :: "8 word \<Rightarrow> 16 word \<Rightarrow> 8 wo
                Some next_prior))
       else Some (mask_a, mask_b, None))"
 "#.into())
+}
+
+/// Import the rejecting physical-seam clause of the caller's admission guard.
+/// The remainder of the guard and source authentication are not modeled here.
+pub fn translate_seam(source: &str) -> Result<String, String> {
+    translate(source)?;
+    let file = syn::parse_file(source).map_err(|e| e.to_string())?;
+    let funcs: Vec<_> = file
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Fn(f) if f.sig.ident == "authenticate_demand" => Some(f),
+            _ => None,
+        })
+        .collect();
+    let [function] = funcs.as_slice() else {
+        return Err("ambiguous seam guard".into());
+    };
+    if function.attrs.iter().any(|a| !a.path().is_ident("doc"))
+        || function.sig.constness.is_some()
+        || function.sig.asyncness.is_some()
+        || !matches!(function.sig.safety, syn::Safety::Default)
+        || function.sig.abi.is_some()
+        || !function.sig.generics.params.is_empty()
+        || function.sig.generics.where_clause.is_some()
+        || function.sig.inputs.len() != 2
+        || function.block.stmts.len() != 4
+    {
+        return Err("unsupported seam guard".into());
+    }
+    let FnArg::Typed(argument) = &function.sig.inputs[1] else {
+        return Err("seam demand required".into());
+    };
+    let (demand, mutable) = name(&argument.pat)?;
+    if mutable || tokens(&argument.ty) != "Demand" {
+        return Err("unsupported seam demand".into());
+    }
+    let Stmt::Expr(Expr::If(branch), _) = &function.block.stmts[2] else {
+        return Err("seam branch required".into());
+    };
+    if !branch.attrs.is_empty()
+        || branch.else_branch.is_some()
+        || !matches!(branch.then_branch.stmts.as_slice(), [Stmt::Expr(Expr::Return(ret), _)]
+            if ret.attrs.is_empty() && ret.expr.as_ref().is_some_and(|v| is_path(v, "None")))
+    {
+        return Err("unsupported seam refusal".into());
+    }
+    let mut clause = branch.cond.as_ref();
+    while let Expr::Binary(binary) = clause {
+        if binary.attrs.is_empty() && matches!(binary.op, BinOp::Or(_)) {
+            clause = &binary.left;
+        } else {
+            break;
+        }
+    }
+    let Expr::Binary(compare) = clause else {
+        return Err("seam comparison required".into());
+    };
+    if !compare.attrs.is_empty()
+        || !matches!(compare.op, BinOp::Ne(_))
+        || !matches!(compare.left.as_ref(), Expr::Field(field) if field.attrs.is_empty()
+            && matches!(&field.member, syn::Member::Named(id) if id == "physical_seam")
+            && is_path(&field.base, &demand))
+    {
+        return Err("unsupported physical seam comparison".into());
+    }
+    let Expr::Array(expected) = compare.right.as_ref() else {
+        return Err("seam array required".into());
+    };
+    if !expected.attrs.is_empty() || expected.elems.len() != 4 || !expected.elems.iter().enumerate().all(|(i, e)| {
+        matches!(e, Expr::Lit(lit) if lit.attrs.is_empty() && matches!(&lit.lit, syn::Lit::Int(n)
+            if n.suffix().is_empty() && n.base10_parse::<usize>().ok() == Some(i)))
+    }) { return Err("unsupported physical seam".into()); }
+    Ok(r#"
+definition rust_encoded_seam_refuses :: "8 word list \<Rightarrow> bool" where
+  "rust_encoded_seam_refuses seam = (seam \<noteq> [0, 1, 2, 3])"
+"#
+    .into())
 }

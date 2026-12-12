@@ -102,4 +102,13 @@ lemma rust_nohit_branch_carries_prior_and_masks:
       Some next_prior)"
   using assms by (simp add: rust_nohit_branch_def)
 
+lemma rust_encoded_seam_rejects_mismatch:
+  "seam \<noteq> [0, 1, 2, 3] \<Longrightarrow> rust_encoded_seam_refuses seam"
+  by (simp add: rust_encoded_seam_refuses_def)
+
+lemma rust_first_interval_source_prior:
+  "rust_first_interval inlet prior frame covector modulus =
+    rust_apply_interval inlet prior frame covector modulus"
+  by (simp add: rust_first_interval_def)
+
 end

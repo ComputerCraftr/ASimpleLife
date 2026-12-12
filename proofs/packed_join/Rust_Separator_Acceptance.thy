@@ -67,6 +67,8 @@ rust_checked rust_faq_trace_matches_ordered_reference rust_faq_trace_order_witne
     rust_interval_modulus_bounds
     rust_interval_remainder_bounds
     rust_apply_interval_admitted
+    rust_encoded_seam_rejects_mismatch
+    rust_first_interval_source_prior
     rust_nohit_branch_stops_on_prior_hit
     rust_nohit_branch_carries_prior_and_masks
     rust_monge_lane_label
