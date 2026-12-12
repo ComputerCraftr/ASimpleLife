@@ -17,8 +17,8 @@ fn projected_overlap_and_phase_geometry_is_source_bound() -> Result<(), String> 
         ),
         ("[_, nw_ne, nw_sw, nw_se]", "[_, nw_ne, nw_se, nw_sw]"),
         (
-            "self.node_columns.quadrants(nw)[3]",
-            "self.node_columns.quadrants(nw)[2]",
+            "self.node_columns.quadrants(nw)[3],",
+            "self.node_columns.quadrants(nw)[2],",
         ),
         (
             "resolved_join_2[unique].or_invariant",

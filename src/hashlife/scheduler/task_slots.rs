@@ -40,12 +40,11 @@ impl HashLifeEngine {
     ) -> Option<usize> {
         #[cfg(feature = "pressure-reuse-tasks")]
         {
-            if tasks.is_empty() {
-                if !self.try_push_transient(tasks, Some(link(END)))
-                    || !self.try_push_transient(keys, None)
-                {
-                    return None;
-                }
+            if tasks.is_empty()
+                && (!self.try_push_transient(tasks, Some(link(END)))
+                    || !self.try_push_transient(keys, None))
+            {
+                return None;
             }
             if let Some(head) = next_link(tasks[0])
                 && head != END
