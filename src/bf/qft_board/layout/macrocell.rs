@@ -71,3 +71,20 @@ pub(super) fn decode(bytes: &[u8]) -> Result<Cells, String> {
     }
     Ok(cells)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::decode;
+
+    #[test]
+    fn golly_origin_and_backreferences_are_checked() -> Result<(), String> {
+        let cells = decode(b"[M2]\n#R Varlife\n1 1 2 3 4\n")?;
+        assert_eq!(cells.get(&(-1, 0)), Some(&1));
+        assert_eq!(cells.get(&(0, 0)), Some(&2));
+        assert_eq!(cells.get(&(-1, 1)), Some(&3));
+        assert_eq!(cells.get(&(0, 1)), Some(&4));
+        assert!(decode(b"[M2]\n2 1 0 0 0\n").is_err());
+        assert!(decode(b"[M2]\n1 0 0 0 8\n").is_err());
+        Ok(())
+    }
+}

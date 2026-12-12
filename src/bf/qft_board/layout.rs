@@ -58,6 +58,9 @@ fn parse_pattern(text: &str) -> Result<Pattern, String> {
         }
         let n = if count == 0 { 1 } else { count };
         count = 0;
+        if n > 4096 || x > 4096 || y > 4096 || out.len() > 65536 {
+            return Err("QFT component exceeds the pinned pattern bounds".into());
+        }
         match b {
             b'$' => {
                 y += n;
@@ -227,5 +230,21 @@ fn ram_multiplexer(cells: &mut Cells, p: &[Pattern], x: i32, left: bool) {
             (10, 1),
             true,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_pattern;
+
+    #[test]
+    fn multistate_pattern_decoding_is_bounded_and_exact() -> Result<(), String> {
+        let pattern = parse_pattern("2bB$2.D!ignored")?;
+        assert_eq!(pattern, vec![(2, 0, 2), (2, 1, 4)]);
+        assert!(parse_pattern("2bB").is_err());
+        assert!(parse_pattern("3Z!").is_err());
+        assert!(parse_pattern("2147483647B!").is_err());
+        assert!(parse_pattern("999999999999999999999999B!").is_err());
+        Ok(())
     }
 }
