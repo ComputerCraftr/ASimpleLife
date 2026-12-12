@@ -61,3 +61,31 @@ pattern and template before distributing any borrowed assets. The
 [Lisp-in-Life build instructions](https://github.com/woodrush/lisp-in-life/blob/main/build.md)
 describe its QFT toolchain and two-state metafication. The experimental emitter
 does not vendor or automatically build those assets.
+
+## Reproduce the input-dependent CPU check
+
+Start with `,+.` to read a byte, increment it and write the result. Compile
+once and build two boards from that same ROM with inputs 254 and 0. Name the
+boards `input254.mc` and `input0.mc`. The generator supplies the inactive
+ROM padding needed for the short program.
+
+```sh
+target/release/bf_life --emit-qftasm -- ',+.' > increment.qftasm
+```
+
+After generating both boards in Golly, use its headless `bgolly` executable
+to advance each board. The fixed increment divides the target exactly.
+Check the generation printed by the reader before interpreting the result.
+
+```sh
+for input in 254 0; do
+  target/release/bf_life --read-qft-ram "input$input.mc"
+  bgolly -a HashLife -M 2048 -i 67108864 -m 4630511616 \
+    -o "result$input.mc" "input$input.mc"
+  target/release/bf_life --read-qft-ram "result$input.mc"
+done
+```
+
+At 131,072 complete cycles the expected PC is 65535 and READY is 1.
+Input 254 should produce 255 and input 0 should produce 1. A circuit with
+a fixed output cannot pass both checks. The loop example above runs longer.
