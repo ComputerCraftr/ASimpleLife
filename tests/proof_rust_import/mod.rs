@@ -85,6 +85,8 @@ pub mod monge_inlets;
     reason = "Checked by the shared proof driver and a dedicated import test"
 )]
 pub mod monge_schedule;
+#[allow(dead_code, reason = "Native proof and focused tests")]
+pub mod monge_session;
 pub mod parent;
 #[allow(dead_code, reason = "Native proof and focused tests")]
 pub mod sat_caller;

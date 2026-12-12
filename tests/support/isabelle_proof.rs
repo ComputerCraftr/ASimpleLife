@@ -397,6 +397,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::faq_trace::translate(faq)?,
         rust_import::faq_response::translate(faq)?,
         rust_import::faq_schedule::translate(faq)?,
+        rust_import::monge_session::translate(faq_session)?,
         rust_import::faq_chart_world::translate(faq_session, faq_ai, faq, bitgrid)?,
         rust_import::bf_rom::translate(bf_rom)?,
         rust_import::faq_memo::translate(faq_session, faq, faq_runtime)?,
