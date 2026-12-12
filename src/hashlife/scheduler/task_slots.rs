@@ -65,6 +65,37 @@ impl HashLifeEngine {
         Some(id)
     }
 
+    pub(super) fn install_recursive_task(
+        &mut self,
+        tasks: &mut Vec<Option<TaskRecord>>,
+        keys: &mut Vec<Option<CanonicalJumpKey>>,
+        index: &mut ProbeTable<CanonicalJumpKey, usize>,
+        key: CanonicalJumpKey,
+        record: TaskRecord,
+    ) -> Option<usize> {
+        #[cfg(feature = "pressure-reuse-tasks")]
+        {
+            let id = self.claim_recursive_task_slot(tasks, keys)?;
+            if !self.try_insert_transient_table(index, key, id) {
+                return None;
+            }
+            tasks[id] = Some(record);
+            keys[id] = Some(key);
+            Some(id)
+        }
+        #[cfg(not(feature = "pressure-reuse-tasks"))]
+        {
+            let id = tasks.len();
+            if !self.try_insert_transient_table(index, key, id)
+                || !self.try_push_transient(tasks, Some(record))
+                || !self.try_push_transient(keys, Some(key))
+            {
+                return None;
+            }
+            Some(id)
+        }
+    }
+
     #[cfg(feature = "pressure-reuse-tasks")]
     fn record_task_reuse_work(&mut self) {
         #[cfg(any(test, feature = "experimental-future"))]

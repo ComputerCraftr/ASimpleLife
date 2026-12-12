@@ -395,21 +395,8 @@ impl HashLifeEngine {
                     for record in &parent_records {
                         let canonical_task = record.discovered.key;
                         let [q00, q01, q02, q10, q11, q12, q20, q21, q22] = record.overlaps;
-                        let Some(task_id) =
-                            self.claim_recursive_task_slot(&mut tasks, &mut task_keys)
-                        else {
-                            return self.dead_leaf;
-                        };
                         self.stats.scheduler.scheduler_tasks += 1;
-                        if !self.try_insert_transient_table(
-                            &mut task_index,
-                            canonical_task,
-                            task_id,
-                        ) {
-                            return self.dead_leaf;
-                        }
-                        task_keys[task_id] = Some(canonical_task);
-                        tasks[task_id] = Some(TaskRecord {
+                        let task_record = TaskRecord {
                             remaining: 0,
                             task: PendingTask::PhaseOne {
                                 next_exp: record.next_exp,
@@ -423,7 +410,16 @@ impl HashLifeEngine {
                                 h: q21,
                                 i: q22,
                             },
-                        });
+                        };
+                        let Some(task_id) = self.install_recursive_task(
+                            &mut tasks,
+                            &mut task_keys,
+                            &mut task_index,
+                            canonical_task,
+                            task_record,
+                        ) else {
+                            return self.dead_leaf;
+                        };
                         let task = tasks[task_id].as_mut().or_invariant("required value");
                         let child_range_start = usize::from(record.child_arena_start);
                         let child_range_end =
