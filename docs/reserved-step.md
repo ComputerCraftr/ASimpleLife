@@ -64,6 +64,11 @@ for mode in advance repeat cancel interrupt rollback recover multi partial; do
 done
 ```
 
+For the larger input, rollback and recovery first cancel after 16 advance
+polls. At that point traversal may still be crossing empty space. A second
+attempt cancels after 4,096 advance polls and requires actual slot reuse
+before any successful retry.
+
 The supplement uses the same 32 MiB hard cap and 24 MiB minimum initial
 engine-owned footprint, exact-board and snapshot checks, allocation-attempt
 checks, and cancellation/retry gates. As in the original audit, fixture loads
@@ -179,3 +184,9 @@ before comparing memory or elapsed time. Rows stay pinned during a jump,
 so a jump can still exceed the budget. Probe counts do not cover all
 insertion and rehash work. Neither feature guarantees a bound on elapsed
 time or process memory.
+
+The optional `pressure-compact-answer` layout stores the fingerprint
+as two 32-bit words to avoid padding each answer. Both halves participate
+in lookup. During pressure compaction the dense table can give back its
+pages once all active answers have drained. This can reduce the memory
+retained between jumps. It cannot release answers still needed by a jump.

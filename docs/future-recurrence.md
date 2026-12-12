@@ -80,7 +80,15 @@ the comparison.
 Two copies of a shape can have different orientations on the board. The
 `authoritative-d4` build feature gives those copies a shared exact shape ID
 and records the orientation separately so seams and returned crops line up.
-The feature is opt-in.
+The feature is opt-in. A child reference uses four bytes for the orbit
+number and one for the frame. The snapshot format is unchanged.
+
+For eligible grouped queries, the scheduler looks up the exact owner
+key in the resident and active answer tables before constructing an
+oriented representative. A miss still runs the ordinary canonical lookup.
+Even an owner hit can require an oriented result for the caller. If the
+optional transform cache cannot grow, repeated children of the same
+parent share their converted result within that join.
 
 The scheduler checks for a cached answer before building overlaps. On a
 miss, ordinary and projected tasks can read the physical quadrants and
