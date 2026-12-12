@@ -131,7 +131,8 @@ proof -
     "rust_encoded_chart f = None" "rust_encoded_chart g = None"
     using rust_encoded_direct_charts_are_admitted first second by (auto simp: list_all_iff)
   have seam_eq: "seam = [0,1,2,3]" using seam by (simp add: rust_encoded_seam_refuses_def)
-  have bound: "unat (of_nat inlet :: 8 word) = inlet" using inlet by simp
+  have byte_bound: "inlet < 256" using inlet by arith
+  have bound: "unat (of_nat inlet :: 8 word) = inlet" using byte_bound by (simp add: unat_of_nat)
   show "rust_encoded_dispatch enabled sector limit level before epoch epoch' after
       (case rust_encoded_bounded_admission words seam prior f g of None \<Rightarrow> None
        | Some _ \<Rightarrow> rust_shortcut_fallback (rust_shortcut_source_receipt True words prior f g) None) =
