@@ -126,4 +126,55 @@ proof -
     by (simp add: cell_def rust_monge_cell_def rust_monge_eliminate_def Let_def)
 qed
 
+(* The implementation records the best completions for every cell.  A global
+   witness is obtained by retaining just those whose cost is the global minimum;
+   this retains both completions when they tie. *)
+theorem rust_monge_global_witness_filter:
+  fixes cost :: "nat \<Rightarrow> nat"
+  assumes r: "r < 4" and c: "c < 4" and z: "z < 2"
+  defines "k \<equiv> (r * 4 + c) * 2"
+    and "m \<equiv> Min (cost ` {0..<32})"
+  shows "(k + z \<in> rust_monge_witnesses cost \<and> cost (k + z) = m)
+       \<longleftrightarrow> cost (k + z) = m"
+proof -
+  have k0: "k < 32" and k1: "k + 1 < 32"
+    using r c unfolding k_def by arith+
+  have lower0: "m \<le> cost k"
+    unfolding m_def by (rule Min_le) (use k0 in auto)
+  have lower1: "m \<le> cost (k + 1)"
+    unfolding m_def by (rule Min_le) (use k1 in auto)
+  have cases: "z = 0 \<or> z = 1" using z by arith
+  have witness: "cost (k + z) = m \<Longrightarrow> k + z \<in> rust_monge_witnesses cost"
+    using rust_monge_all_witness_bits[OF r c z, folded k_def] lower0 lower1 cases
+    by (auto simp: min_def)
+  show ?thesis using witness by blast
+qed
+
+theorem rust_monge_physical_global_witness:
+  fixes reader :: "nat \<times> nat \<Rightarrow> bool" and u v :: "8 word"
+  assumes valid: "rust_valid_chart frame seam marks"
+    and r: "r < 4" and c: "c < 4" and z: "z < 2"
+    and world: "\<And>j. j \<in> set (rust_faq_required ! 0) \<Longrightarrow>
+      world (faq_xy j) = monge_world False frame reader ((r * 4 + c) * 2 + z) j"
+    and time: "tick = 2 \<or> tick = 4"
+  defines "src \<equiv> monge_input False frame reader"
+    and "cost \<equiv> rust_monge_cost (faq_packed tick src 118) (faq_packed tick src 120) u v"
+    and "m \<equiv> Min (cost ` {0..<32})"
+  shows "(((r * 4 + c) * 2 + z \<in> rust_monge_witnesses cost \<and>
+       cost ((r * 4 + c) * 2 + z) = m) \<longleftrightarrow>
+      (if synchronous_ticks tick world (faq_xy 118) then unat u else 0) +
+      (if synchronous_ticks tick world (faq_xy 120) then unat v else 0) = m)"
+proof -
+  have lane: "(r * 4 + c) * 2 + z < (if False then 4 else 32)"
+    using r c z by arith
+  have physical: "cost ((r * 4 + c) * 2 + z) =
+      (if synchronous_ticks tick world (faq_xy 118) then unat u else 0) +
+      (if synchronous_ticks tick world (faq_xy 120) then unat v else 0)"
+    unfolding cost_def src_def
+    by (rule rust_monge_physical_cost[OF valid lane world time])
+  show ?thesis
+    using rust_monge_global_witness_filter[OF r c z, where cost=cost] physical
+    unfolding m_def by simp
+qed
+
 end
