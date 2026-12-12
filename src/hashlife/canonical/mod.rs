@@ -19,7 +19,7 @@ pub(super) mod orientations;
 mod parents;
 pub(super) mod results;
 mod shape_index;
-#[cfg(feature = "reserved-gc-step")]
+#[cfg(all(feature = "reserved-gc-step", not(feature = "authoritative-d4")))]
 pub(in crate::hashlife) mod shape_preflight;
 mod shapes;
 mod transform;

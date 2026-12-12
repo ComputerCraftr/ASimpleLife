@@ -34,6 +34,10 @@ impl ShapePreflight {
         }
     }
 
+    pub(in crate::hashlife) fn key(&self) -> CanonicalStructKey {
+        self.key
+    }
+
     pub(in crate::hashlife) fn poll(
         &mut self,
         engine: &HashLifeEngine,
@@ -94,6 +98,49 @@ impl ShapePreflight {
     }
 }
 
+impl HashLifeEngine {
+    /// Publish a previously proved vacant shape slot into already-owned rows.
+    /// The caller has exclusive ownership and has completed mandatory preflight.
+    pub(in crate::hashlife) fn publish_prepared_shape(
+        &mut self,
+        key: CanonicalStructKey,
+        vacancy: PreparedVacancy,
+    ) -> Option<CanonicalNodeRef> {
+        if !self
+            .canonical_caches
+            .shape_intern
+            .prepared_is_current(vacancy)
+        {
+            return None;
+        }
+        let prefix = self.canonical_key_prefix(key);
+        let h2_empty = self.h2_shape_fact(key, prefix);
+        let meta = CanonicalShapeMeta {
+            key,
+            prefix,
+            stabilizer: if key.level == 0 { u8::MAX } else { 1 },
+            h2_empty,
+        };
+        if let Some(id) = self.canonical_caches.free_shape_head {
+            self.claim_free_shape(meta, id, |engine, _, id| {
+                engine
+                    .canonical_caches
+                    .shape_intern
+                    .commit_prepared(vacancy, id.raw())
+            })
+            .or_invariant("prepared recycled shape publication");
+            return Some(id);
+        }
+        let id = CanonicalNodeRef::try_from(self.canonical_caches.shapes.len()).ok()?;
+        self.canonical_caches.shapes.push(meta);
+        self.canonical_caches
+            .shape_intern
+            .commit_prepared(vacancy, id.raw())
+            .or_invariant("prepared shape publication");
+        Some(id)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -122,6 +169,38 @@ mod tests {
             cursor.poll(&engine, &mut budget),
             ShapePreflightPoll::Found(shape)
         );
+        engine.scheduler_active = false;
+    }
+    #[test]
+    fn novel_shape_is_published_only_after_vacancy_is_complete() {
+        let mut engine = HashLifeEngine::default();
+        assert!(engine.prepare_mandatory_node_batch_growth(1));
+        let refs = [
+            engine.live_leaf,
+            engine.dead_leaf,
+            engine.live_leaf,
+            engine.dead_leaf,
+        ]
+        .map(|child| engine.node_columns.identity_ref(child));
+        let key = engine.canonical_parent_key(1, refs);
+        assert!(engine.find_canonical_shape(&key).is_none());
+        engine.scheduler_active = true;
+        let before = engine.canonical_caches.shapes.len();
+        let mut cursor = ShapePreflight::new(&engine, key);
+        let mut short = VALIDATION_UNITS;
+        assert_eq!(
+            cursor.poll(&engine, &mut short),
+            ShapePreflightPoll::Pending
+        );
+        assert_eq!(engine.canonical_caches.shapes.len(), before);
+        let mut budget = crate::hashlife::gc::GC_SLICE_UNITS;
+        let ShapePreflightPoll::Vacant(vacancy) = cursor.poll(&engine, &mut budget) else {
+            panic!("expected vacant shape index");
+        };
+        let shape = engine
+            .publish_prepared_shape(key, vacancy)
+            .or_invariant("shape publication");
+        assert_eq!(engine.find_canonical_shape(&key), Some(shape));
         engine.scheduler_active = false;
     }
 }

@@ -1,6 +1,7 @@
 //! Bounded, mutation-free prerequisite for an exclusive parent join.
 use super::*;
 use crate::hashlife::arena::{ReusableSlotCursor, SlotSearchPoll};
+use crate::hashlife::{CanonicalNodeRef, CanonicalStructKey};
 use crate::probe_table::{PreparedLookup, PreparedVacancy, ShapeHandleCursor};
 
 const VALIDATION_UNITS: usize = 128;
@@ -249,8 +250,19 @@ impl ReservedJoin {
                 };
                 #[cfg(feature = "authoritative-d4")]
                 let identity = None;
-                // A novel shape and the D4 owner still use synchronous shape
-                // acquisition; the reserved units do not bound that work.
+                #[cfg(not(feature = "authoritative-d4"))]
+                let prepared_shape = match self.shape_result {
+                    Some(
+                        crate::hashlife::canonical::shape_preflight::ShapePreflightPoll::Vacant(
+                            slot,
+                        ),
+                    ) => Some((self.shape.as_ref().or_invariant("shape cursor").key(), slot)),
+                    _ => None,
+                };
+                #[cfg(feature = "authoritative-d4")]
+                let prepared_shape = None;
+                // The D4 owner and growth fallbacks remain synchronous; this
+                // reservation does not bound their work.
                 if *budget < 256 {
                     return None;
                 }
@@ -258,7 +270,13 @@ impl ReservedJoin {
                 engine.record_reusable_slot_search(examined);
                 Some(
                     engine
-                        .intern_preselected_parent(self.key, node, index_slot)
+                        .intern_preselected_parent(
+                            self.key,
+                            node,
+                            index_slot,
+                            identity,
+                            prepared_shape,
+                        )
                         .unwrap_or_else(|| engine.intern_parent(self.key)),
                 )
             }
@@ -292,7 +310,7 @@ pub(super) fn existing(engine: &mut HashLifeEngine, key: PackedNodeKey) -> Optio
                 examined,
             } => {
                 engine.record_reusable_slot_search(examined);
-                return engine.intern_preselected_parent(key, node, index_slot, None);
+                return engine.intern_preselected_parent(key, node, index_slot, None, None);
             }
             JoinPreflightPoll::Unavailable => return None,
             JoinPreflightPoll::Invalidated => {
@@ -309,6 +327,7 @@ impl HashLifeEngine {
         reusable: Option<NodeId>,
         index_slot: PreparedVacancy,
         known_identity: Option<CanonicalNodeRef>,
+        prepared_shape: Option<(CanonicalStructKey, PreparedVacancy)>,
     ) -> Option<NodeId> {
         if self.intern.reservation_bytes(1).ok()? != 0
             || !self.intern.prepared_is_current(index_slot)
@@ -325,9 +344,24 @@ impl HashLifeEngine {
         if !self.prepare_mandatory_node_growth_inner(1, reusable.is_some()) {
             return Some(self.dead_leaf);
         }
-        let identity = known_identity.unwrap_or_else(|| {
+        #[cfg(not(feature = "authoritative-d4"))]
+        let identity = if let Some(shape) = known_identity {
+            shape
+        } else if let Some((shape_key, vacancy)) = prepared_shape {
+            match self.publish_prepared_shape(shape_key, vacancy) {
+                Some(shape) => shape,
+                None => return None,
+            }
+        } else {
             self.build_node_identity_ref(key.level, key.children, population.value())
-        });
+        };
+        #[cfg(feature = "authoritative-d4")]
+        let identity = {
+            let _ = prepared_shape;
+            known_identity.unwrap_or_else(|| {
+                self.build_node_identity_ref(key.level, key.children, population.value())
+            })
+        };
         if self.allocation_failed() {
             return Some(self.dead_leaf);
         }
