@@ -104,6 +104,11 @@ impl HashLifeOwnedAdvance {
     }
 
     #[cfg(all(test, feature = "reserved-gc-step"))]
+    pub(super) fn stream_gc_guard_active(&self) -> bool {
+        matches!(&self.owner, Owner::Session(session) if session.engine.scheduler_active)
+    }
+
+    #[cfg(all(test, feature = "reserved-gc-step"))]
     pub(super) fn has_prepared_stream(&self) -> bool {
         self.stream.is_some()
     }
@@ -179,6 +184,15 @@ impl HashLifeOwnedAdvance {
             {
                 super::shape_reclaim::clear_mark(session);
                 session.pending_shape_reclaim = None;
+            }
+            #[cfg(feature = "reserved-gc-step")]
+            if self
+                .stream
+                .as_ref()
+                .is_some_and(|cursor| cursor.is_started())
+                && let Owner::Session(session) = &mut self.owner
+            {
+                session.engine.scheduler_active = false;
             }
             let reached_generation = match &self.owner {
                 Owner::Session(session) => session.current_generation,
@@ -435,8 +449,17 @@ impl HashLifeOwnedAdvance {
     /// Return the last committed session, cancelling any unfinished advance.
     pub fn into_session(self) -> HashLifeSession {
         let shape_mark = matches!(self.phase, Phase::ShapeMark | Phase::ShapeReclaim);
+        #[cfg(feature = "reserved-gc-step")]
+        let stream_started = self
+            .stream
+            .as_ref()
+            .is_some_and(|cursor| cursor.is_started());
         match self.owner {
             Owner::Session(mut session) => {
+                #[cfg(feature = "reserved-gc-step")]
+                if stream_started {
+                    session.engine.scheduler_active = false;
+                }
                 if shape_mark {
                     super::shape_reclaim::clear_mark(&mut session);
                     session.pending_shape_reclaim = None;

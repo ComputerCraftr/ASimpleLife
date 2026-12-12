@@ -25,6 +25,10 @@ pub(super) struct Stream {
     pub(super) next: u32,
     level: u32,
     origin: (i64, i64),
+    source_root: NodeId,
+    source_epoch: u64,
+    source_generation: u32,
+    started: bool,
     // Completed Morton siblings at each unfinished level. The fourth
     // child triggers an immediate join and a carry to the next level.
     siblings: [[NodeId; 3]; 11],
@@ -229,8 +233,16 @@ impl Stream {
             next: 0,
             level,
             origin,
+            source_root: root,
+            source_epoch: 0,
+            source_generation: 0,
+            started: false,
             siblings: [[root; 3]; 11],
         })
+    }
+
+    pub(super) fn is_started(&self) -> bool {
+        self.started
     }
 
     fn tile(&self, engine: &HashLifeEngine, mut node: NodeId, x: u32, y: u32) -> u16 {
@@ -312,6 +324,39 @@ impl Stream {
         s: &mut HashLifeSession,
     ) -> Option<Result<SessionAdvanceStats, HashLifeAdvanceError>> {
         let root = s.current_root.or_invariant("exclusive step retains a root");
+        if !self.started {
+            assert!(
+                s.engine.at_gc_safepoint(),
+                "reserved step must start at a safepoint"
+            );
+            assert_eq!(
+                s.engine.retained_roots.as_slice(),
+                [root],
+                "reserved root must stay retained"
+            );
+            self.source_root = root;
+            self.source_epoch = s.engine.arena_epoch;
+            self.source_generation = s.engine.node_columns.slot_generation(root);
+            self.started = true;
+            // The owned continuation contains unpublished sibling IDs. Keep GC
+            // disabled across polls until they are either published or dropped.
+            s.engine.scheduler_active = true;
+        } else {
+            assert!(s.engine.scheduler_active, "reserved step lost GC exclusion");
+            assert_eq!(
+                root, self.source_root,
+                "reserved root changed while in flight"
+            );
+            assert_eq!(
+                s.engine.arena_epoch, self.source_epoch,
+                "arena epoch changed while in flight"
+            );
+            assert_eq!(
+                s.engine.node_columns.slot_generation(root),
+                self.source_generation,
+                "reserved root slot was reused while in flight"
+            );
+        }
         let start = s.current_generation;
         let saved = (
             s.current_root,
@@ -328,9 +373,13 @@ impl Stream {
         let failure = s.take_segment_allocation_error(saved, start, 1);
         s.engine.allocation_hard_limit = s.limits.hard_memory_bytes;
         if let Some(err) = failure {
+            s.engine.scheduler_active = false;
+            self.started = false;
             return Some(Err(err));
         }
         let result = ready?;
+        s.engine.scheduler_active = false;
+        self.started = false;
         s.current_root = Some(result);
         s.engine.record_retained_root(result);
         s.current_origin_x = self.origin.0;
@@ -376,6 +425,7 @@ mod tests {
             count += 1;
             assert!(count < 100_000);
         }
+        assert!(op.stream_gc_guard_active());
         pause.store(true, Ordering::Relaxed);
         assert!(matches!(
             op.poll(),
@@ -385,6 +435,7 @@ mod tests {
             }))
         ));
         let mut session = op.into_session();
+        assert!(session.engine.at_gc_safepoint());
         assert_eq!(session.generation(), 0);
         assert_eq!(
             session.sample_grid().or_invariant("after cancellation"),
