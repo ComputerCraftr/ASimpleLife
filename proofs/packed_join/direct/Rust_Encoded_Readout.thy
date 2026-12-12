@@ -136,4 +136,78 @@ proof -
     by (auto simp: rust_two_value_first_hit_def)
 qed
 
+
+text \<open>The admitted charts make both interval calls total. The second
+request reverses the order of the charts with the same incoming prior; it is
+not a reverse-time Life evolution. No successful-step premise is needed.\<close>
+lemma rust_encoded_two_steps_total:
+  assumes first: "f \<in> set encoded_legal_charts"
+    and second: "g \<in> set encoded_legal_charts"
+  shows "\<exists>mid value last final_value.
+    rust_apply_interval inlet prior f [1,-1,0,0] 8 = Some (mid,value) \<and>
+    rust_apply_interval mid value g [1,-1,0,0] 8 = Some (last,final_value)"
+proof -
+  obtain mid value where step1:
+    "rust_apply_interval inlet prior f [1,-1,0,0] 8 = Some (mid,value)"
+    using rust_apply_interval_admitted[where input_channels=inlet and input_prior=prior
+      and frame=f and covector="[1,-1,0,0]" and modulus=8]
+      rust_encoded_legal_chart_bounds[OF first] by auto
+  obtain last final_value where step2:
+    "rust_apply_interval mid value g [1,-1,0,0] 8 = Some (last,final_value)"
+    using rust_apply_interval_admitted[where input_channels=mid and input_prior=value
+      and frame=g and covector="[1,-1,0,0]" and modulus=8]
+      rust_encoded_legal_chart_bounds[OF second] by auto
+  show ?thesis using step1 step2 by blast
+qed
+
+theorem rust_encoded_physical_both_order_first_hit:
+  fixes words :: "64 word list" and seam :: "8 word list"
+  assumes source: "rust_source_authenticate words = Some (of_nat inlet)"
+    and inlet: "inlet < 16" and seam: "\<not> rust_encoded_seam_refuses seam"
+    and prior: "1 \<le> prior" "prior < 8"
+    and first: "f \<in> set encoded_legal_charts"
+    and second: "g \<in> set encoded_legal_charts"
+    and index: "i < 4"
+  shows "\<exists>mid value last final_value reverse_mid reverse_value reverse_last reverse_final
+      mask4 mask8 reverse_mask4 reverse_mask8.
+    rust_apply_interval (of_nat inlet) (of_nat prior) f [1,-1,0,0] 8 = Some (mid,value) \<and>
+    rust_apply_interval mid value g [1,-1,0,0] 8 = Some (last,final_value) \<and>
+    rust_apply_interval (of_nat inlet) (of_nat prior) g [1,-1,0,0] 8 = Some (reverse_mid,reverse_value) \<and>
+    rust_apply_interval reverse_mid reverse_value f [1,-1,0,0] 8 = Some (reverse_last,reverse_final) \<and>
+    rust_caller_values (of_nat inlet) (of_nat prior) f g [1,-1,0,0] 8 = Some (value,final_value) \<and>
+    rust_caller_values (of_nat inlet) (of_nat prior) g f [1,-1,0,0] 8 = Some (reverse_value,reverse_final) \<and>
+    rust_mask_fold (of_nat prior) f g [1,-1,0,0] 8 = Some (mask4,mask8) \<and>
+    rust_mask_fold (of_nat prior) g f [1,-1,0,0] 8 = Some (reverse_mask4,reverse_mask8) \<and>
+    (bit mask4 inlet \<longleftrightarrow> value = 0) \<and>
+    (bit mask8 inlet \<longleftrightarrow> value = 0 \<and> final_value = 0) \<and>
+    (bit reverse_mask4 inlet \<longleftrightarrow> reverse_value = 0) \<and>
+    (bit reverse_mask8 inlet \<longleftrightarrow> reverse_value = 0 \<and> reverse_final = 0) \<and>
+    (bit mid i \<longleftrightarrow> synchronous_ticks 4
+      (\<lambda>p. p \<in> set (rust_source_cells (of_nat inlet))) (encoded_marker f i 1)) \<and>
+    (bit last i \<longleftrightarrow> synchronous_ticks 8
+      (\<lambda>p. p \<in> set (rust_source_cells (of_nat inlet))) (encoded_marker (encoded_frame_compose f g) i 2)) \<and>
+    (bit reverse_mid i \<longleftrightarrow> synchronous_ticks 4
+      (\<lambda>p. p \<in> set (rust_source_cells (of_nat inlet))) (encoded_marker g i 1)) \<and>
+    (bit reverse_last i \<longleftrightarrow> synchronous_ticks 8
+      (\<lambda>p. p \<in> set (rust_source_cells (of_nat inlet))) (encoded_marker (encoded_frame_compose g f) i 2)) \<and>
+    (rust_two_value_first_hit value final_value = Some 0 \<longleftrightarrow> value \<noteq> 0) \<and>
+    (rust_two_value_first_hit value final_value = Some 1 \<longleftrightarrow> value = 0 \<and> final_value \<noteq> 0) \<and>
+    (rust_two_value_first_hit value final_value = None \<longleftrightarrow> value = 0 \<and> final_value = 0) \<and>
+    (rust_two_value_first_hit reverse_value reverse_final = Some 0 \<longleftrightarrow> reverse_value \<noteq> 0) \<and>
+    (rust_two_value_first_hit reverse_value reverse_final = Some 1 \<longleftrightarrow> reverse_value = 0 \<and> reverse_final \<noteq> 0) \<and>
+    (rust_two_value_first_hit reverse_value reverse_final = None \<longleftrightarrow> reverse_value = 0 \<and> reverse_final = 0)"
+proof -
+  obtain mid value last final_value where forward:
+    "rust_apply_interval (of_nat inlet) (of_nat prior) f [1,-1,0,0] 8 = Some (mid,value)"
+    "rust_apply_interval mid value g [1,-1,0,0] 8 = Some (last,final_value)"
+    using rust_encoded_two_steps_total[OF first second, where inlet="of_nat inlet" and prior="of_nat prior"] by blast
+  obtain reverse_mid reverse_value reverse_last reverse_final where reverse:
+    "rust_apply_interval (of_nat inlet) (of_nat prior) g [1,-1,0,0] 8 = Some (reverse_mid,reverse_value)"
+    "rust_apply_interval reverse_mid reverse_value f [1,-1,0,0] 8 = Some (reverse_last,reverse_final)"
+    using rust_encoded_two_steps_total[OF second first, where inlet="of_nat inlet" and prior="of_nat prior"] by blast
+  note forward_hit = rust_encoded_physical_first_hit[OF source inlet seam prior first second index forward]
+  note reverse_hit = rust_encoded_physical_first_hit[OF source inlet seam prior second first index reverse]
+  show ?thesis using forward reverse forward_hit reverse_hit by blast
+qed
+
 end
