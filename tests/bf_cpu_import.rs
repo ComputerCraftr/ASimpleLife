@@ -9,6 +9,9 @@ fn source_opcodes_and_guards_are_authenticated() -> Result<(), String> {
     assert!(original.contains("MNZ 128 1 5"));
     assert!(original.contains("MNZ 128 65534 0"));
     for (before, after) in [
+        ("MNZ 128 A3 A1", "MNZ 128 A4 A1"),
+        ("unique.len() > 1024", "unique.len() > 2048"),
+        ("{i}. {op}", "{op}"),
         ("MNZ 128 B1 4", "MNZ 128 B1 5"),
         ("n.rem_euclid(64)", "n.rem_euclid(63)"),
         ("n.rem_euclid(256)", "n.rem_euclid(255)"),

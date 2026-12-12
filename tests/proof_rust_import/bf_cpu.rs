@@ -146,6 +146,16 @@ pub fn translate(source: &str) -> Result<String, String> {
     if loop_arm.stmts != loop_expected.stmts {
         return Err("loop entry changed".into());
     }
+    let input_expected: syn::Block = syn::parse_quote!({
+        if in_loop {
+            return Err("QFTASM I/O inside loops is unsupported".into());
+        }
+        inputs += 1;
+        emit(&mut code, "MNZ 128 A3 A1".into())?;
+    });
+    if arm_block(&arms, "Input")?.stmts != input_expected.stmts {
+        return Err("input guard or address changed".into());
+    }
     let output = arm_block(&arms, "Output")?;
     // The two guard/counter statements are checked independently of the opcode.
     if output.stmts.len() != 3
@@ -167,7 +177,7 @@ pub fn translate(source: &str) -> Result<String, String> {
         || stmts[1] != syn::parse_quote!(let mut inputs = 0;)
         || stmts[2] != syn::parse_quote!(let mut outputs = 0;)
         || stmts[6]
-            != syn::parse_quote!(let mut stack = vec![Frame::Sequence { nodes: program, next: 0, in_loop: false }];)
+            != syn::parse_quote!(let mut stack = vec![Frame::Sequence { nodes: program, next: 0, in_loop: false, }];)
     {
         return Err("unexpected lowering traversal initialization".into());
     }
@@ -204,7 +214,7 @@ pub fn translate(source: &str) -> Result<String, String> {
     let expected_first: Stmt =
         syn::parse_quote!(let Some(node) = nodes.get(next) else { continue; };);
     let expected_second: Stmt =
-        syn::parse_quote!(stack.push(Frame::Sequence { nodes, next: next + 1, in_loop }););
+        syn::parse_quote!(stack.push(Frame::Sequence { nodes, next: next + 1, in_loop, }););
     if sequence_body.block.stmts.len() != 3
         || sequence_body.block.stmts[0] != expected_first
         || sequence_body.block.stmts[1] != expected_second
@@ -228,6 +238,20 @@ pub fn translate(source: &str) -> Result<String, String> {
         .ok_or("I/O guard")?;
     if start != 5 || end != 8 || end + 2 >= stmts.len() {
         return Err("startup/termination ordering".into());
+    }
+    let suffix: syn::Block = syn::parse_quote!({
+        let unique: std::collections::HashSet<_> = code.iter().collect();
+        if unique.len() > 1024 {
+            return Err("QFTASM program exceeds 10-bit instruction table".into());
+        }
+        Ok(code
+            .iter()
+            .enumerate()
+            .map(|(i, op)| format!("{i}. {op}\n"))
+            .collect())
+    });
+    if stmts[end + 3..] != suffix.stmts {
+        return Err("instruction table guard or ROM emission changed".into());
     }
     let termination = commands(&syn::Block {
         brace_token: f.block.brace_token,
