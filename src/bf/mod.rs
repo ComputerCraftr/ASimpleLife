@@ -14,6 +14,7 @@ mod life_slots;
 mod lowered_ir;
 mod optimizer;
 mod polynomial_emit;
+mod qft_read;
 mod qftasm;
 mod summary;
 mod symbolic;
