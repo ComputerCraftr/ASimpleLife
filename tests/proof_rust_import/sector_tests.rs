@@ -363,3 +363,40 @@ fn encoded_caller_receipt_rejects_composition_and_carry_mutants() -> Result<(), 
     }
     Ok(())
 }
+
+#[test]
+fn faq_support_import_tracks_loops_and_rejects_unsupported_bounds() -> Result<(), String> {
+    let source = include_str!("../../src/hashlife/scheduler/packed_parent/faq_four_tick.rs");
+    let original = import::faq_cone::translate(source)?;
+    let support = import::faq_cone::import_support(source)?;
+    for (tick, row) in support.iter().enumerate() {
+        for (lane, &present) in row.iter().enumerate() {
+            let x = lane % 16;
+            let y = lane / 16;
+            let radius = 4 - tick;
+            let expected =
+                y.abs_diff(7) <= radius && (x.abs_diff(6) <= radius || x.abs_diff(8) <= radius);
+            assert_eq!(present, expected, "tick {tick}, lane {lane}");
+        }
+    }
+    assert_eq!(support[0].iter().filter(|&&present| present).count(), 99);
+    for (before, after) in [
+        ("for tick in [2, 4]", "for tick in [2, 3]"),
+        ("for dx in 0..3 {", "for dx in 0..2 {"),
+    ] {
+        let mutant = source.replacen(before, after, 1);
+        assert_ne!(source, mutant);
+        assert_ne!(original, import::faq_cone::translate(&mutant)?);
+    }
+    for (before, after) in [
+        ("tick - 1][", "tick - 6]["),
+        ("for tick in (1..=4).rev()", "for tick in (1..=8).rev()"),
+        ("required[tick][", "required[9]["),
+    ] {
+        let mutant = source.replacen(before, after, 1);
+        assert_ne!(source, mutant);
+        assert!(import::faq_cone::translate(&mutant).is_err());
+    }
+    assert!(import::faq_cone::translate(&format!("{source}\ntype usize = u8;")).is_err());
+    Ok(())
+}
