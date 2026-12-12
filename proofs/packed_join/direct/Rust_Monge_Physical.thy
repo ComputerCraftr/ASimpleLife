@@ -366,7 +366,7 @@ proof -
     by (auto simp: rust_faq_selected_observation_addresses)
   show ?thesis
     apply (subst reads(1), subst reads(2))
-    unfolding src_def by (rule rust_monge_physical_cost[OF valid lane world time])
+    by (unfold src_def, rule rust_monge_physical_cost[OF valid lane world time])
 qed
 
 end
