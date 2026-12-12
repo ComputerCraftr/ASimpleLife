@@ -22,6 +22,11 @@ fn refusal_and_publication_are_bound_to_the_stream() -> Result<(), String> {
             "s.current_generation = start + 1;",
             "s.current_generation = start + 2;",
         ),
+        (
+            "s.current_origin_y = self.origin.1;",
+            "s.current_origin_y = self.origin.0;",
+        ),
+        ("s.clear_cached_samples();", "s.current_root = None;"),
         ("let result = ready?;", "let result = Some(root)?;"),
     ] {
         let m = STREAM.replace(a, b);
@@ -58,5 +63,57 @@ fn refusal_and_publication_are_bound_to_the_stream() -> Result<(), String> {
         )
         .is_err()
     );
+    for (a, b) in [
+        ("self.phase != Phase::Done", "self.phase == Phase::Done"),
+        ("tokens.iter().any", "tokens.iter().all"),
+        (
+            "reached_generation.saturating_sub(self.starting_generation)",
+            "0",
+        ),
+    ] {
+        let changed = OWNER.replace(a, b);
+        assert_ne!(OWNER, changed);
+        assert!(lower(STREAM, MEMORY, &changed).is_err(), "{a}");
+    }
+    Ok(())
+}
+
+#[path = "proof_rust_import/gc_walk.rs"]
+mod gc_walk;
+
+#[test]
+fn live_references_and_charges_come_from_the_walk() -> Result<(), String> {
+    let walk = include_str!("../src/hashlife/gc/root_walk.rs");
+    let gc = include_str!("../src/hashlife/gc.rs");
+    let arena = include_str!("../src/hashlife/arena.rs");
+    let lower = gc_walk::translate;
+    let expected = lower(walk, gc, arena)?;
+    for (a, b) in [
+        ("budget -= 6;", "budget -= 5;"),
+        ("next_child == 4", "next_child == 3"),
+        ("cursor.root - empty_count", "0"),
+        ("cursor.walk.depth == 0", "cursor.walk.depth <= 1"),
+        ("mark(node);", "mark(self.live_leaf);"),
+    ] {
+        let m = walk.replace(a, b);
+        assert_ne!(walk, m);
+        assert!(lower(&m, gc, arena).is_err(), "{a}");
+    }
+    let changed = walk
+        .replace("budget >= 6", "budget >= 5")
+        .replace("budget -= 6", "budget -= 5");
+    assert_ne!(expected, lower(&changed, gc, arena)?);
+    for (a, b) in [
+        ("(generation & !SLOT_FREE) + 1", "generation & !SLOT_FREE"),
+        ("let marked = self.is_marked(index);", "let marked = false;"),
+        (
+            "generation & !SLOT_FREE < SLOT_FREE - 1",
+            "generation & !SLOT_FREE <= SLOT_FREE - 1",
+        ),
+    ] {
+        let m = arena.replace(a, b);
+        assert_ne!(arena, m);
+        assert!(lower(walk, gc, &m).is_err(), "{a}");
+    }
     Ok(())
 }

@@ -3,7 +3,20 @@
 //! correctness and panic freedom are separate obligations.
 use syn::{Expr, Item, Stmt, parse_quote};
 
-fn method<'a>(file: &'a syn::File, ty: &str, name: &str) -> Result<&'a [Stmt], String> {
+pub(super) fn method<'a>(file: &'a syn::File, ty: &str, name: &str) -> Result<&'a [Stmt], String> {
+    method_with_cfg(file, ty, name, false)
+}
+pub(super) fn method_with_cfg<'a>(
+    file: &'a syn::File,
+    ty: &str,
+    name: &str,
+    resumable: bool,
+) -> Result<&'a [Stmt], String> {
+    let expected: Vec<syn::Attribute> = if resumable {
+        vec![parse_quote!(#[cfg(feature = "resumable-gc")])]
+    } else {
+        vec![]
+    };
     let mut found = None;
     for item in &file.items {
         if let Item::Impl(i) = item
@@ -14,7 +27,10 @@ fn method<'a>(file: &'a syn::File, ty: &str, name: &str) -> Result<&'a [Stmt], S
                 if let syn::ImplItem::Fn(f) = item
                     && f.sig.ident == name
                     && (!i.attrs.is_empty()
-                        || f.attrs.iter().any(|a| !a.path().is_ident("doc"))
+                        || f.attrs
+                            .iter()
+                            .filter(|a| !a.path().is_ident("doc"))
+                            .ne(expected.iter())
                         || found.replace(f.block.stmts.as_slice()).is_some())
                 {
                     return Err(format!("ambiguous {name}"));
@@ -65,10 +81,12 @@ pub fn translate(stream: &str, memory: &str, owner: &str) -> Result<String, Stri
     let stream = parse(stream)?;
     let memory = parse(memory)?;
     let owner = parse(owner)?;
-    if [&stream, &memory, &owner]
-        .into_iter()
-        .any(|f| f.attrs.iter().any(|a| !a.path().is_ident("doc")))
-    {
+    if [&stream, &memory, &owner].into_iter().any(|f| {
+        f.attrs
+            .iter()
+            .filter(|a| !a.path().is_ident("doc"))
+            .ne(expected.iter())
+    }) {
         return Err("configured GC source".into());
     }
     let [Stmt::Expr(safe, None)] = method(&memory, "HashLifeEngine", "at_gc_safepoint")? else {
@@ -93,13 +111,13 @@ pub fn translate(stream: &str, memory: &str, owner: &str) -> Result<String, Stri
         finish,
         publish,
         retain,
-        _,
-        _,
+        x,
+        y,
         advance,
-        _,
+        centered,
         epoch,
-        _,
-        _,
+        clear_samples,
+        success,
     ] = method(&stream, "Stream", "poll")?
     else {
         return Err("reserved poll flow".into());
@@ -183,6 +201,17 @@ pub fn translate(stream: &str, memory: &str, owner: &str) -> Result<String, Stri
         || *pending != parse_quote!(let result=ready?;)
         || *publish != parse_quote!(s.current_root=Some(result);)
         || *retain != parse_quote!(s.engine.record_retained_root(result);)
+        || *x != parse_quote!(s.current_origin_x = self.origin.0;)
+        || *y != parse_quote!(s.current_origin_y = self.origin.1;)
+        || *centered != parse_quote!(s.root_is_centered = false;)
+        || *clear_samples != parse_quote!(s.clear_cached_samples();)
+        || *success
+            != parse_quote!(Some(Ok(SessionAdvanceStats {
+                requested_generations: 1,
+                completed_generations: 1,
+                starting_generation: start,
+                reached_generation: start + 1,
+            })))
         || *advance != parse_quote!(s.current_generation=start+1;)
         || *epoch != parse_quote!(s.checkpoint_epoch=s.checkpoint_epoch.wrapping_add(1);)
     {
@@ -192,11 +221,52 @@ pub fn translate(stream: &str, memory: &str, owner: &str) -> Result<String, Stri
     else {
         return Err("cancel branch".into());
     };
-    let [_, _, Stmt::Expr(Expr::If(clear), None), ..] = cancel.then_branch.stmts.as_slice() else {
+    if !cancel.attrs.is_empty()
+        || cancel.else_branch.is_some()
+        || *cancel.cond
+            != parse_quote!(
+                self.phase != Phase::Done
+                    && self.cancellation.as_ref().is_some_and(|tokens| tokens
+                        .iter()
+                        .any(|token| token.load(Ordering::Relaxed)))
+            )
+        || method(&stream, "Stream", "is_started")? != [parse_quote!(self.started)]
+    {
+        return Err("stream cancellation guard".into());
+    }
+    let [
+        _,
+        _,
+        Stmt::Expr(Expr::If(clear), None),
+        reached,
+        result,
+        store,
+        done,
+        stop,
+    ] = cancel.then_branch.stmts.as_slice()
+    else {
         return Err("cancel release".into());
     };
     let clear_stmt: Stmt = parse_quote!(session.engine.scheduler_active=false;);
-    if clear.then_branch.stmts.as_slice() != [clear_stmt]
+    if clear.attrs != [parse_quote!(#[cfg(feature = "reserved-gc-step")])]
+        || *reached
+            != parse_quote!(let reached_generation = match &self.owner {
+            Owner::Session(session) => session.current_generation,
+            Owner::Reclaim(_) | Owner::Vacant => {
+                crate::invariant_failure!("cancelled session exists")
+            }
+        };)
+        || *result
+            != parse_quote!(let result = Err(HashLifeAdvanceError::Cancelled {
+            starting_generation: self.starting_generation,
+            requested_delta: self.generations,
+            completed_generations: reached_generation.saturating_sub(self.starting_generation),
+            reached_generation,
+        });)
+        || *store != parse_quote!(self.result = Some(result);)
+        || *done != parse_quote!(self.phase = Phase::Done;)
+        || *stop != parse_quote!(return HashLifeAdvancePoll::Complete(result);)
+        || clear.then_branch.stmts.as_slice() != [clear_stmt]
         || *clear.cond
             != parse_quote!(self.stream.as_ref().is_some_and(|cursor|cursor.is_started()) && let Owner::Session(session)=&mut self.owner)
         || clear.else_branch.is_some()
