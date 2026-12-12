@@ -41,6 +41,17 @@ struct MandatoryShapeBatchReservation {
 }
 
 impl HashLifeEngine {
+    pub(super) fn canonical_shape_rows_allocated_bytes(&self) -> usize {
+        #[cfg(not(feature = "compact-shape-index"))]
+        {
+            self.canonical_caches.shapes.capacity() * size_of::<super::CanonicalShapeMeta>()
+        }
+        #[cfg(feature = "compact-shape-index")]
+        {
+            self.canonical_caches.shapes.allocated_bytes()
+        }
+    }
+
     pub(super) fn poll_advance_cancellation(&mut self) -> bool {
         if self.advance_cancellation.as_ref().is_some_and(|tokens| {
             tokens
@@ -489,8 +500,7 @@ impl HashLifeEngine {
         }
 
         let before = wide_allocated_bytes(self.allocated_bytes());
-        let old = (self.canonical_caches.shapes.capacity() as u128)
-            * size_of::<super::CanonicalShapeMeta>() as u128;
+        let old = self.canonical_shape_rows_allocated_bytes() as u128;
         let metadata_result = if shape.metadata_extra == 0 {
             Ok(())
         } else {
@@ -498,9 +508,14 @@ impl HashLifeEngine {
                 .shapes
                 .try_reserve_exact(shape.metadata_extra)
         };
-        let new = (self.canonical_caches.shapes.capacity() as u128)
-            * size_of::<super::CanonicalShapeMeta>() as u128;
+        let new = self.canonical_shape_rows_allocated_bytes() as u128;
+        #[cfg(not(feature = "compact-shape-index"))]
         self.record_retained_replacement(before, old, new);
+        #[cfg(feature = "compact-shape-index")]
+        {
+            let _ = (before, old, new);
+            self.sample_allocation_lifetime();
+        }
         if metadata_result.is_err() {
             return self.reject_allocation(candidate);
         }
@@ -561,8 +576,7 @@ impl HashLifeEngine {
             return self.reject_allocation(reservation.bytes);
         }
         let before = wide_allocated_bytes(self.allocated_bytes());
-        let old = (self.canonical_caches.shapes.capacity() as u128)
-            * size_of::<super::CanonicalShapeMeta>() as u128;
+        let old = self.canonical_shape_rows_allocated_bytes() as u128;
         let metadata_result = if reservation.metadata_extra == 0 {
             Ok(())
         } else {
@@ -570,9 +584,14 @@ impl HashLifeEngine {
                 .shapes
                 .try_reserve_exact(reservation.metadata_extra)
         };
-        let new = (self.canonical_caches.shapes.capacity() as u128)
-            * size_of::<super::CanonicalShapeMeta>() as u128;
+        let new = self.canonical_shape_rows_allocated_bytes() as u128;
+        #[cfg(not(feature = "compact-shape-index"))]
         self.record_retained_replacement(before, old, new);
+        #[cfg(feature = "compact-shape-index")]
+        {
+            let _ = (before, old, new);
+            self.sample_allocation_lifetime();
+        }
         if metadata_result.is_err() {
             return self.reject_allocation(reservation.bytes);
         }
@@ -611,12 +630,25 @@ impl HashLifeEngine {
                 return None;
             }
         };
+        #[cfg(not(feature = "compact-shape-index"))]
         let (metadata_extra, metadata_bytes) = match vector_growth::<super::CanonicalShapeMeta>(
             self.canonical_caches.shapes.len(),
             self.canonical_caches.shapes.capacity(),
             appended,
         ) {
             Some(growth) => growth,
+            None => {
+                self.reject_allocation(u128::MAX);
+                return None;
+            }
+        };
+        #[cfg(feature = "compact-shape-index")]
+        let (metadata_extra, metadata_bytes) = match self
+            .canonical_caches
+            .shapes
+            .growth_reservation_bytes(appended)
+        {
+            Some(bytes) => (appended, bytes),
             None => {
                 self.reject_allocation(u128::MAX);
                 return None;
