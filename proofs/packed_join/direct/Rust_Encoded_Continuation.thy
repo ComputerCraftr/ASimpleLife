@@ -130,4 +130,13 @@ lemma rust_caller_values_first_hit:
   shows "rust_caller_values inlet prior left_frame right_frame covector modulus = Some (first_prior, next_prior)"
   using assms by (simp add: rust_caller_values_def)
 
+lemma rust_caller_both_orders_chronological:
+  assumes forward: "rust_caller_values inlet prior left_frame right_frame covector modulus = Some (forward_first, forward_second)"
+    and reverse: "rust_caller_values inlet prior right_frame left_frame covector modulus = Some (reverse_first, reverse_second)"
+  shows "rust_two_value_first_hit forward_first forward_second =
+    (if forward_first \<noteq> 0 then Some 0 else if forward_second \<noteq> 0 then Some 1 else None)"
+    and "rust_two_value_first_hit reverse_first reverse_second =
+    (if reverse_first \<noteq> 0 then Some 0 else if reverse_second \<noteq> 0 then Some 1 else None)"
+  by (simp_all add: rust_two_value_first_hit_def)
+
 end

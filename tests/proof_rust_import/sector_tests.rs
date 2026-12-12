@@ -340,6 +340,14 @@ fn encoded_caller_receipt_rejects_composition_and_carry_mutants() -> Result<(), 
     for (before, after) in [
         ("if mask == source_mask {", "if mask != source_mask {"),
         (
+            "        no_hit_masks,\n        first_hit:",
+            "        no_hit_masks: [0, 0],\n        first_hit:",
+        ),
+        (
+            "        values,\n        no_hit_masks,",
+            "        values: [0, 0],\n        no_hit_masks,",
+        ),
+        (
             "frames[0][usize::from(frames[1][i])]",
             "frames[1][usize::from(frames[0][i])]",
         ),

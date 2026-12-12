@@ -41,11 +41,11 @@ pub fn translate(source: &str) -> Result<String, String> {
     let [
         source_stmt,
         frames_stmt,
-        _,
+        masks_stmt,
         selected_stmt,
         Stmt::Expr(Expr::ForLoop(iter), _),
-        _,
-        _,
+        values_stmt,
+        Stmt::Expr(Expr::Call(output), None),
     ] = function.block.stmts.as_slice()
     else {
         return Err("unsupported receipt caller".into());
@@ -58,6 +58,38 @@ pub fn translate(source: &str) -> Result<String, String> {
         return Err("source authentication required".into());
     }
     let (frames, _, _) = local(frames_stmt)?;
+    let (masks, _, _) = local(masks_stmt)?;
+    let (values, _, _) = local(values_stmt)?;
+    if !output.attrs.is_empty() || !is_path(&output.func, "Some") || output.args.len() != 1 {
+        return Err("first-hit publication required".into());
+    }
+    let Expr::Struct(record) = &output.args[0] else {
+        return Err("first-hit record required".into());
+    };
+    if !record.attrs.is_empty()
+        || !record.path.is_ident("FirstHit")
+        || record.rest.is_some()
+        || ![
+            ("source_mask", source_mask.as_str()),
+            ("values", values.as_str()),
+            ("no_hit_masks", masks.as_str()),
+        ]
+        .iter()
+        .all(|(label, binding)| {
+            record
+                .fields
+                .iter()
+                .filter(|f| {
+                    f.attrs.is_empty()
+                        && matches!(&f.member, syn::Member::Named(id) if id == *label)
+                        && is_path(&f.expr, binding)
+                })
+                .count()
+                == 1
+        })
+    {
+        return Err("source receipt publication required".into());
+    }
     let (selected, _, _) = local(selected_stmt)?;
     let (mask, _) = name(&iter.pat)?;
     let [_, first_stmt, second_stmt, Stmt::Expr(Expr::If(chosen), _)] = iter.body.stmts.as_slice()
