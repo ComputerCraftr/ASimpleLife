@@ -162,8 +162,9 @@ impl HashLifeOwnedAdvance {
         )
     }
 
-    /// Poll at most one GC slice. Once GC preparation is finished, the Life
-    /// advance is synchronous and may take longer than a GC slice.
+    /// Poll at most one GC slice or one prepared packed-tile batch. An
+    /// unprepared advance uses the synchronous scheduler. Individual packed
+    /// tile joins can still exceed the GC work-unit budget.
     pub fn poll(&mut self) -> HashLifeAdvancePoll {
         if self.phase != Phase::Done
             && self

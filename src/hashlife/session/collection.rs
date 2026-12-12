@@ -182,8 +182,9 @@ impl HashLifeSession {
     }
 
     /// Move this session into an opt-in advance continuation. GC preparation
-    /// yields between bounded polls; the eventual Life advance remains the
-    /// existing synchronous operation.
+    /// yields between bounded polls. A current reserved-step admission can
+    /// also advance packed tiles incrementally; otherwise Life uses the
+    /// existing synchronous scheduler.
     #[cfg(feature = "resumable-gc")]
     pub fn into_polled_advance(self, generations: u64) -> HashLifeOwnedAdvance {
         tail_advance::begin(self, generations, None)
