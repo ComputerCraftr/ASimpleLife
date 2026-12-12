@@ -315,6 +315,11 @@ impl NodeColumns {
         segment.generations[row]
     }
 
+    #[cfg(feature = "reserved-gc-step")]
+    pub(super) fn is_free_slot(&self, node: NodeId) -> bool {
+        self.slot_generation(node) & SLOT_FREE != 0
+    }
+
     #[cfg(feature = "resumable-gc")]
     pub(super) fn slot_revision(&self) -> u64 {
         self.slot_revision

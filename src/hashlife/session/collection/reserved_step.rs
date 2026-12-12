@@ -1,5 +1,5 @@
-//! Explicit bounded one-tick admission for a committed, unshared root. The
-//! ordinary multi-generation scheduler never uses this traversal implicitly.
+//! Prepared, opt-in packed ticks for a committed, unshared root. The owned
+//! advance may select this traversal when both reservations remain current.
 use super::*;
 use std::sync::{Arc, atomic::AtomicBool};
 
