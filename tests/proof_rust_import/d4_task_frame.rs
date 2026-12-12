@@ -123,7 +123,17 @@ pub fn translate(results: &str, flush: &str) -> Result<String, String> {
     }
     let commit = method(&flush, "commit_phase2_provisional_batch")?;
     let set_input: Stmt = parse_quote!(lane_state.packed_input = PackedSymmetryKey {
-        packed: self.node_columns.packed_key(lane_state.result), symmetry: Symmetry::Identity,
+        packed: owner, // Preserve source punctuation.
+        symmetry: Symmetry::Identity,
+    };);
+    let set_owner: Stmt = parse_quote!(let owner = if provisional.physical_to_owner == Symmetry::Identity {
+        physical
+    } else {
+        self.oriented_packed_result(
+            physical, // Preserve source punctuation.
+            Symmetry::Identity,
+            provisional.physical_to_owner,
+        )
     };);
     let mut producers = commit.iter().filter_map(|stmt| match stmt {
         Stmt::Expr(Expr::ForLoop(f), None) if f.body.stmts.contains(&set_input) => Some(f),
@@ -131,14 +141,21 @@ pub fn translate(results: &str, flush: &str) -> Result<String, String> {
     });
     let producer = producers.next().ok_or("phase packing loop")?;
     if producers.next().is_some()
-        || producer.body.stmts.len() != 4
-        || producer.body.stmts[2] != set_input
+        || producer.body.stmts.len() != 7
         || producer.body.stmts[1]
             != parse_quote!(lane_state.result = if let Some(resolved) = resolved[lane] { resolved } else { self.stats.scheduler.join_shortcut_avoided += 1; lane_state.fallback };)
+        || producer.body.stmts[2]
+            != parse_quote!(let physical = self.node_columns.packed_key(lane_state.result);)
+        || producer.body.stmts[3] != set_owner
+        || producer.body.stmts[4]
+            != parse_quote!(if self.allocation_failed() {
+                return;
+            })
+        || producer.body.stmts[5] != set_input
         || !commit
             .contains(&parse_quote!(self.canonicalize_phase2_commit_lanes(&mut lanes[..active]);))
     {
-        return Err("phase producer packing".into());
+        return Err("phase producer packing and owner adaptation".into());
     }
     Ok(r#"definition rust_task_frame_single :: "bool \<Rightarrow> bool \<Rightarrow> 'a \<Rightarrow> ('a \<times> nat) \<Rightarrow> ('a \<times> nat)" where
   "rust_task_frame_single enabled admitted packed fallback = (if enabled then (packed,0) else if admitted then fallback else (packed,0))"

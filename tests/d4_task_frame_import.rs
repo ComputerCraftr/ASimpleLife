@@ -47,8 +47,8 @@ fn task_frame_publication_and_fallback_are_source_bound() -> Result<(), String> 
     );
     assert!(d4_task_frame::translate(&changed, flush).is_err());
     let changed = flush.replacen(
-        "packed: self.node_columns.packed_key(lane_state.result)",
-        "packed: self.node_columns.packed_key(lane_state.fallback)",
+        "let physical = self.node_columns.packed_key(lane_state.result)",
+        "let physical = self.node_columns.packed_key(lane_state.fallback)",
         1,
     );
     assert_ne!(changed, flush);

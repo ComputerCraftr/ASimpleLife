@@ -118,8 +118,52 @@ pub fn translate(
     if physical.block != expected_physical {
         return Err("physical source and fallback".into());
     }
+    let mut an = Nodes::default();
+    an.visit_block(&method(&arena, "probe_and_attach_recursive_parent_overlaps")?.block);
+    if !contains_stmt(
+        &an,
+        parse_quote!(let Some(identity) = self.physical_discovered_identity(parent_records[lane].discovered) else { return false; };),
+    ) || !contains_assign(&an, parse_quote!(identities[lane]), parse_quote!(identity))
+    {
+        return Err("ordinary physical overlap source".into());
+    }
+    let mut bn = Nodes::default();
+    bn.visit_block(&method(&builders, "build_step0_provisional_records_staged")?.block);
+    let physical_choice: Expr = parse_quote!(if physical_frame {
+        self.physical_discovered_identity(*discovered_task)?
+    } else {
+        CanonicalNodeIdentity {
+            packed: self.realize_discovered_packed(*discovered_task)?,
+            structural: discovered_task.key.structural,
+            symmetry: Symmetry::Identity,
+        }
+    });
+    if !contains_assign(&bn, parse_quote!(identities[lane]), physical_choice) {
+        return Err("physical overlap input selection".into());
+    }
     let mut dn = Nodes::default();
     dn.visit_block(&method(&discovery, "advance_power_of_two_recursive_in_scope")?.block);
+    let mut ordinary_loops = dn
+        .loops
+        .iter()
+        .filter(|f| *f.expr == parse_quote!(&parent_records));
+    let ordinary = ordinary_loops.next().ok_or("ordinary parent loop")?;
+    if ordinary_loops.next().is_some() {
+        return Err("ambiguous ordinary parent loop".into());
+    }
+    let mut ordinary_nodes = Nodes::default();
+    ordinary_nodes.visit_block(&ordinary.body);
+    if !contains_stmt(
+        &ordinary_nodes,
+        parse_quote!(let frame = self.step0_physical_to_owner(record.discovered);),
+    ) || !contains_field(
+        &ordinary_nodes,
+        "TaskRecord",
+        "physical_to_owner",
+        parse_quote!(frame),
+    ) {
+        return Err("ordinary parent frame binding".into());
+    }
     if !contains_stmt(
         &dn,
         parse_quote!(let frame = self.step0_physical_to_owner(record.discovered);),
@@ -150,6 +194,23 @@ pub fn translate(
         parse_quote!(self.step0_physical_to_owner(*task)),
     ) {
         return Err("projected carrier propagation".into());
+    }
+    let mut projected_loops = sn
+        .loops
+        .iter()
+        .filter(|f| *f.expr == parse_quote!(records.into_iter().zip(projected.iter())));
+    let projected = projected_loops.next().ok_or("projected record loop")?;
+    if projected_loops.next().is_some() || *projected.pat != parse_quote!((mut record, task)) {
+        return Err("projected record pairing".into());
+    }
+    let mut projected_nodes = Nodes::default();
+    projected_nodes.visit_block(&projected.body);
+    if !contains_assign(
+        &projected_nodes,
+        parse_quote!(record.physical_to_owner),
+        parse_quote!(self.step0_physical_to_owner(*task)),
+    ) {
+        return Err("projected frame binding".into());
     }
     for name in [
         "build_phase1_provisional_records_batch",

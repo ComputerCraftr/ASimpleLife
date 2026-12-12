@@ -38,6 +38,27 @@ fn carrier_frame_and_owner_publication_reject_mutants() -> Result<(), String> {
     );
     assert_ne!(changed, spatial);
     assert!(d4_carrier::translate(discovery, &changed, arena, builders, flush).is_err());
+    let changed = spatial.replacen(
+        "records.into_iter().zip(projected.iter())",
+        "records.into_iter().zip(projected.iter().rev())",
+        1,
+    );
+    assert_ne!(changed, spatial);
+    assert!(d4_carrier::translate(discovery, &changed, arena, builders, flush).is_err());
+    let changed = arena.replacen(
+        "self.physical_discovered_identity(parent_records[lane].discovered)",
+        "self.physical_discovered_identity(parent_records[0].discovered)",
+        1,
+    );
+    assert_ne!(changed, arena);
+    assert!(d4_carrier::translate(discovery, spatial, &changed, builders, flush).is_err());
+    let changed = builders.replacen(
+        "self.physical_discovered_identity(*discovered_task)?",
+        "self.realize_discovered_packed(*discovered_task)?",
+        1,
+    );
+    assert_ne!(changed, builders);
+    assert!(d4_carrier::translate(discovery, spatial, arena, &changed, flush).is_err());
     let changed = arena.replacen(
         "structural: self.oriented_shape_key(occurrence)",
         "structural: task.key.structural",
