@@ -1,9 +1,5 @@
 //! Source-linked little-endian CanonicalShapeId representation and adapters.
-use quote::ToTokens;
 use syn::{ImplItem, Item, parse_quote};
-fn tokens<T: ToTokens>(value: &T) -> String {
-    value.to_token_stream().to_string()
-}
 fn check_method(imp: &syn::ItemImpl, name: &str, expected: syn::ImplItemFn) -> Result<(), String> {
     let mut fs = imp.items.iter().filter_map(|item| match item {
         ImplItem::Fn(f) if f.sig.ident == name => Some(f),
@@ -139,7 +135,7 @@ pub fn translate(source: &str) -> Result<String, String> {
         Item::Impl(i)
             if i.trait_
                 .as_ref()
-                .is_some_and(|(_, p, _)| tokens(p) == "From < CanonicalShapeId >")
+                .is_some_and(|(p, _)| *p == parse_quote!(From<CanonicalShapeId>))
                 && matches!(i.self_ty.as_ref(),syn::Type::Path(p) if p.path.is_ident("u64")) =>
         {
             Some(i)
@@ -168,7 +164,7 @@ pub fn translate(source: &str) -> Result<String, String> {
             }
         ),
     )?;
-    let mut from_usize=file.items.iter().filter_map(|item|match item {Item::Impl(i) if i.trait_.as_ref().is_some_and(|(_,p,_)|tokens(p)=="TryFrom < usize >") && matches!(i.self_ty.as_ref(),syn::Type::Path(p) if p.path.is_ident("CanonicalShapeId"))=>Some(i),_=>None});
+    let mut from_usize=file.items.iter().filter_map(|item|match item {Item::Impl(i) if i.trait_.as_ref().is_some_and(|(p, _)| *p == parse_quote!(TryFrom<usize>)) && matches!(i.self_ty.as_ref(),syn::Type::Path(p) if p.path.is_ident("CanonicalShapeId"))=>Some(i),_=>None});
     let from_usize_item = from_usize.next().ok_or("shape usize conversion")?;
     if from_usize.next().is_some() || !from_usize_item.attrs.is_empty() {
         return Err("ambiguous shape usize conversion".into());
