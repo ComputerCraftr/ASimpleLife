@@ -548,9 +548,7 @@ fn measure_side(
         .unwrap_or(true);
     let available =
         !audit.measurement.exact_digest.is_empty() && timing.measurement.elapsed_nanos != 0;
-    let expected_limit = case
-        .allocation_hard_limit_bytes
-        .unwrap_or_else(|| crate::hashlife::HashLifeLimits::default().hard_memory_bytes);
+    let expected_limit = super::corpus_v1_hard_limit(case.allocation_hard_limit_bytes);
     if audit.tracked_memory_limit_bytes != expected_limit
         || timing.tracked_memory_limit_bytes != expected_limit
         || audit.observed_retained_high_water_bytes == 0

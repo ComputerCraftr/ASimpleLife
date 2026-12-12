@@ -517,10 +517,9 @@ pub(super) fn transform_8x8(bits: u64, symmetry: u8) -> u64 {
 fn validate_inventory(cases: &[CorpusCaseV1], failures: &mut BTreeSet<PromotionRejectionV1>) {
     let mut names = BTreeSet::new();
     for case in cases {
-        let allocation_limit_valid = case.allocation_hard_limit_bytes.is_none_or(|limit| {
-            (256 * 1024..=crate::hashlife::HashLifeLimits::default().hard_memory_bytes)
-                .contains(&limit)
-        });
+        let allocation_limit_valid = case
+            .allocation_hard_limit_bytes
+            .is_none_or(|limit| (256 * 1024..=super::CORPUS_V1_HARD_MEMORY_BYTES).contains(&limit));
         let pressure_limit_valid =
             case.family != "near-pressure" || case.allocation_hard_limit_bytes.is_some();
         let reuse_family = matches!(

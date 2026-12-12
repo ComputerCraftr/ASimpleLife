@@ -1,7 +1,9 @@
 use super::measurement::tile_node;
 use super::*;
 use crate::bitgrid::BitGrid;
-use crate::hashlife::future::promotion::{CorpusCaseV1, WorkloadV1};
+use crate::hashlife::future::promotion::{
+    CorpusCaseV1, WorkloadV1, corpus_v1_hard_limit, corpus_v1_soft_limit,
+};
 use sha2::{Digest, Sha256};
 use std::hash::{BuildHasher, Hasher};
 
@@ -290,14 +292,8 @@ pub(super) fn digest(bytes: &[u8]) -> String {
         .collect()
 }
 
-// Pin the v1 measurement defaults independently of the public app defaults,
-// so registered comparisons remain valid across revisions.
-const CORPUS_V1_SOFT_MEMORY_BYTES: u128 = 704 * 1024 * 1024;
-const CORPUS_V1_HARD_MEMORY_BYTES: u128 = 896 * 1024 * 1024;
-
 fn allocation_limit(case: &CorpusCaseV1) -> u128 {
-    case.allocation_hard_limit_bytes
-        .unwrap_or(CORPUS_V1_HARD_MEMORY_BYTES)
+    corpus_v1_hard_limit(case.allocation_hard_limit_bytes)
 }
 
 fn measure_case(
@@ -549,7 +545,7 @@ fn measure_grid(
     let started = std::time::Instant::now();
     let hard_memory_bytes = allocation_limit(&request.case);
     let mut session = HashLifeSession::with_limits(crate::hashlife::HashLifeLimits {
-        soft_memory_bytes: CORPUS_V1_SOFT_MEMORY_BYTES.min(hard_memory_bytes),
+        soft_memory_bytes: corpus_v1_soft_limit(hard_memory_bytes, false),
         hard_memory_bytes,
     });
     let mut observed_retained_high_water_bytes = session.allocated_bytes();

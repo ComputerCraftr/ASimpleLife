@@ -1,6 +1,25 @@
 use super::*;
 use crate::RequiredExt;
 
+#[test]
+fn corpus_v1_limits_remain_independent_of_public_defaults() {
+    let mib = 1024_u128 * 1024;
+    assert_eq!(corpus_v1_hard_limit(None), 896 * mib);
+    assert_eq!(
+        corpus_v1_soft_limit(corpus_v1_hard_limit(None), false),
+        704 * mib
+    );
+    assert_eq!(corpus_v1_hard_limit(Some(32 * mib)), 32 * mib);
+    assert_eq!(corpus_v1_soft_limit(32 * mib, false), 32 * mib);
+    assert_eq!(corpus_v1_soft_limit(32 * mib, true), 24 * mib);
+    assert_eq!(corpus_v1_soft_limit(896 * mib, true), 672 * mib);
+    assert_eq!(corpus_v1_soft_limit(2048 * mib, false), 704 * mib);
+    assert_eq!(
+        crate::hashlife::HashLifeLimits::default().hard_memory_bytes,
+        2048 * mib
+    );
+}
+
 fn identity(corpus: &str, split: &str) -> BenchmarkIdentityV1 {
     BenchmarkIdentityV1 {
         candidate: "candidate-sha256".into(),
