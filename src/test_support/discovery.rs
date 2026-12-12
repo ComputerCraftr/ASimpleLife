@@ -38,6 +38,11 @@ fn excluded_directory(root: &Path, path: &Path) -> bool {
     if name == ".git" {
         return true;
     }
+    // Fresh proof builds stage byte-identical Rust donors here. The Git
+    // index and explicit Cargo targets remain additive below this filter.
+    if name == "evidence" && path.parent() == Some(root) {
+        return true;
+    }
     if name == "vendor" {
         return path.parent() == Some(root);
     }
@@ -275,6 +280,8 @@ fn source_named_target_and_vendor_are_not_generated_output() {
         "Cargo.toml",
         "src/target/owned.rs",
         "src/vendor/owned.c",
+        "src/evidence/analysis.rs",
+        "evidence/packed-join-proof/sources/duplicate.rs",
         "crates/a/Cargo.toml",
         "crates/a/src/target/inner.rs",
         "crates/a/target/generated.rs",
@@ -291,6 +298,7 @@ fn source_named_target_and_vendor_are_not_generated_output() {
         paths,
         vec![
             root.join("crates/a/src/target/inner.rs"),
+            root.join("src/evidence/analysis.rs"),
             root.join("src/target/owned.rs"),
             root.join("src/vendor/owned.c")
         ]
