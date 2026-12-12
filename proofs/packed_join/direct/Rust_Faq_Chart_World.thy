@@ -26,13 +26,13 @@ proof -
   have bounds: "j div 16 \<le> 15" "j mod 16 \<le> 15"
     using faq_init_bounds assms by (auto simp: list_all_iff)
   show ?thesis using bounds
-    by (simp add: faq_chart_world_def faq_xy_def)
+    by (auto simp: faq_chart_world_def faq_xy_def split: option.splits)
 qed
 
 lemma rust_faq_guarded_origin_coordinate:
   assumes "rust_faq_origin_valid origin" "offset \<le> 15"
   shows "-(2^63) \<le> origin + int offset" "origin + int offset < (2::int)^63"
-  using assms by (auto simp: rust_faq_origin_valid_def; arith)
+  using assms by (auto simp: rust_faq_origin_valid_def; arith)+
 
 theorem rust_faq_guarded_chart_coordinate:
   assumes valid: "rust_valid_chart frame seam marks"
@@ -46,8 +46,10 @@ proof -
   have frame: "frame < 8" by (rule rust_valid_chart_frame_bound[OF valid])
   have bounds: "j mod 16 \<le> 15" "j div 16 \<le> 15"
     using faq_init_bounds source by (auto simp: list_all_iff)
-  obtain x y where point: "rust_chart_point frame (j mod 16,j div 16) = Some (x,y)"
-    using frame bounds by (auto simp: rust_chart_point_def split: prod.splits)
+  obtain xy where mapped: "rust_chart_point frame (j mod 16,j div 16) = Some xy"
+    using frame bounds by (auto simp: rust_chart_point_def)
+  obtain x y where pair: "xy = (x,y)" by (cases xy) auto
+  note point = mapped[unfolded pair]
   have xy: "x \<le> 15" "y \<le> 15"
     using rust_chart_point_bounds[OF frame bounds point] by auto
   show thesis by (rule that[OF point rust_faq_guarded_origin_coordinate[OF xorigin xy(1)]
