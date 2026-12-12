@@ -35,7 +35,7 @@ lemma rust_spatial_center_selectors:
   by (simp add: rust_spatial_center_quads_def)
 
 lemma rust_spatial_schedule_restores_order:
-  "map ((!) rust_spatial_phase_schedule_order) rust_spatial_phase_schedule_order = [0,1,2,3]"
+  "map (nth rust_spatial_phase_schedule_order) rust_spatial_phase_schedule_order = [0,1,2,3]"
   by (simp add: rust_spatial_phase_schedule_order_def)
 
 lemma rust_spatial_phase_window_origins:

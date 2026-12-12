@@ -21,7 +21,7 @@ enum ProofMode {
     Typed,
 }
 
-const DONORS: [(&str, &str); 41] = [
+const DONORS: [(&str, &str); 43] = [
     (
         "separator.rs",
         "src/hashlife/scheduler/packed_parent/separator.rs",
@@ -36,6 +36,8 @@ const DONORS: [(&str, &str); 41] = [
     ),
     ("d4_adapters.rs", "src/hashlife/canonical/d4_adapters.rs"),
     ("d4_results.rs", "src/hashlife/canonical/results.rs"),
+    ("simd.rs", "src/hashlife/simd.rs"),
+    ("builders.rs", "src/hashlife/simd/builders.rs"),
     ("d4_flush.rs", "src/hashlife/scheduler/flush.rs"),
     ("canonical_mod.rs", "src/hashlife/canonical/mod.rs"),
     (
@@ -292,6 +294,8 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         occurrence,
         adapters,
         d4_results,
+        simd,
+        builders,
         d4_flush,
         canonical,
         candidate,
@@ -389,6 +393,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::sat_caller::translate(parent)?,
         rust_import::sat_scheduler::translate(discovery)?,
         rust_import::spatial_jump::translate(discovery, spatial)?,
+        rust_import::spatial_overlap::translate(simd, builders, d4_flush)?,
         rust_import::candidate_four_tick::translate(candidate)?,
         rust_import::gc_mark::render_gc_mark(arena, gc)?,
         rust_import::gc_walk::translate(root_walk, gc, arena)?,

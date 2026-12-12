@@ -1,13 +1,6 @@
 //! Source checks for the spatial 3x3 overlap and four child assemblies.
+use super::spatial_method::method;
 use syn::{Expr, ImplItem, Item, Stmt, parse_quote, visit::Visit};
-fn method<'a>(file: &'a syn::File, name: &str) -> Result<&'a syn::ImplItemFn, String> {
-    let mut fs = file.items.iter().filter_map(|i| match i { Item::Impl(x) if x.trait_.is_none() && matches!(x.self_ty.as_ref(), syn::Type::Path(p) if p.qself.is_none() && p.path.is_ident("HashLifeEngine")) => Some(&x.items), _ => None }).flatten().filter_map(|i| match i { ImplItem::Fn(f) if f.sig.ident == name => Some(f), _ => None });
-    let f = fs.next().ok_or_else(|| format!("missing {name}"))?;
-    if fs.next().is_some() {
-        return Err(format!("ambiguous {name}"));
-    }
-    Ok(f)
-}
 #[derive(Default)]
 struct Nodes<'a> {
     structs: Vec<&'a syn::ExprStruct>,
@@ -190,7 +183,7 @@ pub fn translate(simd: &str, builders: &str, flush: &str) -> Result<String, Stri
         }
         (centered_lanes, population_lanes.0)
     });
-    if *centered.block != expected_centered {
+    if centered.block != expected_centered {
         return Err("centered overlap order".into());
     }
     let phase = method(&flush, "commit_phase1_provisional_batch")?;

@@ -1,5 +1,7 @@
 #[path = "proof_rust_import/spatial_jump.rs"]
 mod spatial_jump;
+#[path = "proof_rust_import/spatial_method.rs"]
+mod spatial_method;
 
 #[test]
 fn spatial_guard_and_same_exponent_reject_mutations() -> Result<(), String> {

@@ -754,3 +754,7 @@ pub mod spatial_jump;
 
 #[allow(dead_code, reason = "Shared native proof driver and focused tests")]
 pub mod candidate_four_tick;
+
+mod spatial_method;
+#[allow(dead_code, reason = "Native proof and focused tests")]
+pub mod spatial_overlap;
