@@ -6,6 +6,11 @@ use crate::hashing::{hash_leaf_population, hash_u64_words_with_level};
 
 use super::{CanonicalNodeRef, NodeId, PackedNodeKey, PopulationCount, PopulationStat};
 
+#[cfg(feature = "reserved-gc-step")]
+mod slot_search;
+#[cfg(feature = "reserved-gc-step")]
+pub(in crate::hashlife) use slot_search::{ReusableSlotCursor, SlotSearchPoll};
+
 pub(super) const NODE_SEGMENT_SHIFT: usize = 12;
 pub(super) const NODE_SEGMENT_LEN: usize = 1 << NODE_SEGMENT_SHIFT;
 const NODE_SEGMENT_MASK: usize = NODE_SEGMENT_LEN - 1;
@@ -382,51 +387,68 @@ impl NodeColumns {
     /// capped and charged to ordinary execution; each group lookup is O(1).
     #[cfg(feature = "resumable-gc")]
     pub(super) fn reusable_node_after(&self, minimum: usize) -> (Option<NodeId>, usize) {
-        if self.free_slots == 0
-            || !self.free_index_enabled
-            || self.slot_revision.checked_add(1).is_none()
+        #[cfg(feature = "reserved-gc-step")]
         {
-            return (None, 0);
-        }
-        let Some(start) = minimum.checked_add(1).filter(|start| *start < self.len) else {
-            return (None, 0);
-        };
-        let first_segment = start / NODE_SEGMENT_LEN;
-        let end = self.segments.len().min(first_segment.saturating_add(4096));
-        let mut examined = 0;
-        for segment_index in first_segment..end {
-            examined += 1;
-            let segment = &self.segments[segment_index];
-            if segment.free_epoch != self.free_epoch {
-                continue;
+            let mut cursor = ReusableSlotCursor::new(minimum);
+            loop {
+                let mut budget = crate::hashlife::gc::GC_SLICE_UNITS;
+                match cursor.poll(self, &mut budget) {
+                    SlotSearchPoll::Pending => {}
+                    SlotSearchPoll::Complete(node) => return (node, cursor.examined()),
+                    SlotSearchPoll::Invalidated => {
+                        crate::invariant_failure!("free index changed during synchronous lookup")
+                    }
+                }
             }
-            let first_row = if segment_index == first_segment {
-                start % NODE_SEGMENT_LEN
-            } else {
-                0
+        }
+        #[cfg(not(feature = "reserved-gc-step"))]
+        {
+            if self.free_slots == 0
+                || !self.free_index_enabled
+                || self.slot_revision.checked_add(1).is_none()
+            {
+                return (None, 0);
+            }
+            let Some(start) = minimum.checked_add(1).filter(|start| *start < self.len) else {
+                return (None, 0);
             };
-            let first_word = first_row / 64;
-            let first_bit = first_row % 64;
-            let first = segment.free_words[first_word] & (u64::MAX << first_bit);
-            let (word, bits) = if first != 0 {
-                (first_word, first)
-            } else {
-                let remaining =
-                    segment.free_summary & (u64::MAX << first_word) & !(1_u64 << first_word);
-                if remaining == 0 {
+            let first_segment = start / NODE_SEGMENT_LEN;
+            let end = self.segments.len().min(first_segment.saturating_add(4096));
+            let mut examined = 0;
+            for segment_index in first_segment..end {
+                examined += 1;
+                let segment = &self.segments[segment_index];
+                if segment.free_epoch != self.free_epoch {
                     continue;
                 }
-                let word =
-                    usize::try_from(remaining.trailing_zeros()).or_invariant("free group index");
-                (word, segment.free_words[word])
-            };
-            let bit = usize::try_from(bits.trailing_zeros()).or_invariant("free bit index");
-            return (
-                Some(node_id(segment_index * NODE_SEGMENT_LEN + word * 64 + bit)),
-                examined,
-            );
+                let first_row = if segment_index == first_segment {
+                    start % NODE_SEGMENT_LEN
+                } else {
+                    0
+                };
+                let first_word = first_row / 64;
+                let first_bit = first_row % 64;
+                let first = segment.free_words[first_word] & (u64::MAX << first_bit);
+                let (word, bits) = if first != 0 {
+                    (first_word, first)
+                } else {
+                    let remaining =
+                        segment.free_summary & (u64::MAX << first_word) & !(1_u64 << first_word);
+                    if remaining == 0 {
+                        continue;
+                    }
+                    let word = usize::try_from(remaining.trailing_zeros())
+                        .or_invariant("free group index");
+                    (word, segment.free_words[word])
+                };
+                let bit = usize::try_from(bits.trailing_zeros()).or_invariant("free bit index");
+                return (
+                    Some(node_id(segment_index * NODE_SEGMENT_LEN + word * 64 + bit)),
+                    examined,
+                );
+            }
+            (None, examined)
         }
-        (None, examined)
     }
 
     #[cfg(feature = "resumable-gc")]

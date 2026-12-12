@@ -29,28 +29,112 @@ impl PhysicalLookup<'_> {
                 return Some(None);
             }
         };
-        let engine = self.engine;
-        let key = self.key;
-        let invalid = std::cell::Cell::new(false);
-        let result = engine.intern.lookup_slice_matching(cursor, budget, |raw| {
-            let node = NodeId::try_from(raw as usize).or_invariant("node handle");
-            if node.index() >= engine.node_count() {
-                invalid.set(true);
-                return fixed_key_equality(false, 1);
-            }
-            let mut receipt = engine.node_key_for_index(node).equality_receipt(&key);
-            receipt.primitives.word_load_64 += 5;
-            receipt
-        });
-        assert!(!invalid.get(), "physical index references an absent node");
-        let result = result?;
-        let result = result.map(|raw| NodeId::try_from(raw as usize).or_invariant("node handle"));
+        let result = self
+            .engine
+            .poll_physical_lookup_cursor(self.key, cursor, budget)?;
         self.done = Some(result);
         Some(result)
     }
 }
 
+/// Detached lookup for an exclusive reserved-step owner. Every poll checks
+/// that no arena or index mutation occurred since the cursor was created.
+#[cfg(feature = "reserved-gc-step")]
+pub(in crate::hashlife) struct DetachedPhysicalLookup {
+    key: PackedNodeKey,
+    cursor: crate::probe_table::ShapeHandleCursor,
+    index_revision: u64,
+    arena_epoch: u64,
+    slot_revision: u64,
+    node_count: usize,
+    done: Option<Option<NodeId>>,
+}
+
+#[cfg(feature = "reserved-gc-step")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::hashlife) enum DetachedLookupPoll {
+    Pending,
+    Complete(Option<NodeId>),
+    Invalidated,
+}
+
+#[cfg(feature = "reserved-gc-step")]
+impl DetachedPhysicalLookup {
+    pub(in crate::hashlife) fn begin(engine: &HashLifeEngine, key: PackedNodeKey) -> Option<Self> {
+        if !engine.scheduler_active {
+            return None;
+        }
+        Some(Self {
+            key,
+            cursor: engine
+                .intern
+                .begin_insert_slice(key.fingerprint(), 0)
+                .ok()?,
+            index_revision: engine.intern.revision()?,
+            arena_epoch: engine.arena_epoch,
+            slot_revision: engine.node_columns.slot_revision(),
+            node_count: engine.node_count(),
+            done: None,
+        })
+    }
+
+    pub(in crate::hashlife) fn poll(
+        &mut self,
+        engine: &HashLifeEngine,
+        budget: &mut usize,
+    ) -> DetachedLookupPoll {
+        // Bound the identity and ownership checks independently of probe work.
+        const VALIDATION_UNITS: usize = 32;
+        if *budget < VALIDATION_UNITS {
+            return DetachedLookupPoll::Pending;
+        }
+        *budget -= VALIDATION_UNITS;
+        if !engine.scheduler_active
+            || engine.intern.revision() != Some(self.index_revision)
+            || engine.arena_epoch != self.arena_epoch
+            || engine.node_columns.slot_revision() != self.slot_revision
+            || engine.node_count() != self.node_count
+        {
+            return DetachedLookupPoll::Invalidated;
+        }
+        if let Some(done) = self.done {
+            return DetachedLookupPoll::Complete(done);
+        }
+        match engine.poll_physical_lookup_cursor(self.key, &mut self.cursor, budget) {
+            None => DetachedLookupPoll::Pending,
+            Some(result) => {
+                self.done = Some(result);
+                DetachedLookupPoll::Complete(result)
+            }
+        }
+    }
+}
+
 impl HashLifeEngine {
+    #[cfg(feature = "compact-node-index")]
+    fn poll_physical_lookup_cursor(
+        &self,
+        key: PackedNodeKey,
+        cursor: &mut crate::probe_table::ShapeHandleCursor,
+        budget: &mut usize,
+    ) -> Option<Option<NodeId>> {
+        let invalid = std::cell::Cell::new(false);
+        let result = self.intern.lookup_slice_matching(cursor, budget, |raw| {
+            let node = NodeId::try_from(raw as usize).or_invariant("node handle");
+            if node.index() >= self.node_count() {
+                invalid.set(true);
+                return fixed_key_equality(false, 1);
+            }
+            let mut receipt = self.node_key_for_index(node).equality_receipt(&key);
+            receipt.primitives.word_load_64 += 5;
+            receipt
+        });
+        assert!(!invalid.get(), "physical index references an absent node");
+        result.map(|value| {
+            value.map(|raw| NodeId::try_from(raw as usize).or_invariant("node handle"))
+        })
+    }
+
     #[cfg(feature = "compact-node-index")]
     pub(super) fn node_key_for_index(&self, node: NodeId) -> PackedNodeKey {
         if self.node_columns.level(node) == 0 {
@@ -99,6 +183,19 @@ impl HashLifeEngine {
         }
         #[cfg(feature = "compact-node-index")]
         {
+            #[cfg(feature = "reserved-gc-step")]
+            if let Some(mut cursor) = DetachedPhysicalLookup::begin(self, *key) {
+                loop {
+                    let mut budget = crate::hashlife::gc::GC_SLICE_UNITS;
+                    match cursor.poll(self, &mut budget) {
+                        DetachedLookupPoll::Pending => {}
+                        DetachedLookupPoll::Complete(result) => return result,
+                        DetachedLookupPoll::Invalidated => crate::invariant_failure!(
+                            "physical index changed during synchronous lookup"
+                        ),
+                    }
+                }
+            }
             let mut cursor = self.begin_physical_lookup(*key);
             loop {
                 let mut budget = crate::hashlife::gc::GC_SLICE_UNITS;
@@ -194,5 +291,45 @@ mod tests {
         assert_eq!(cursor.poll(&mut 0), Some(Some(node)));
         assert_eq!(engine.intern.len(), entries);
         assert_eq!(engine.find_node(&key), Some(node));
+    }
+    #[cfg(feature = "reserved-gc-step")]
+    #[test]
+    fn detached_lookup_rejects_mutation_between_polls() {
+        let mut engine = HashLifeEngine::default();
+        let first = engine.join(
+            engine.live_leaf,
+            engine.dead_leaf,
+            engine.dead_leaf,
+            engine.live_leaf,
+        );
+        let key = engine.node_columns.packed_key(first);
+        engine.scheduler_active = true;
+        let mut cursor =
+            DetachedPhysicalLookup::begin(&engine, key).or_invariant("cursor admitted");
+        let mut no_budget = 0;
+        assert_eq!(
+            cursor.poll(&engine, &mut no_budget),
+            DetachedLookupPoll::Pending
+        );
+        assert_eq!(no_budget, 0);
+        let mut budget = crate::probe_table::INDIRECT_GROUP_UNITS - 1;
+        assert_eq!(
+            cursor.poll(&engine, &mut budget),
+            DetachedLookupPoll::Pending
+        );
+        let second = engine.join(
+            engine.dead_leaf,
+            engine.live_leaf,
+            engine.dead_leaf,
+            engine.live_leaf,
+        );
+        assert_ne!(first, second);
+        let mut budget = crate::hashlife::gc::GC_SLICE_UNITS;
+        assert_eq!(
+            cursor.poll(&engine, &mut budget),
+            DetachedLookupPoll::Invalidated
+        );
+        engine.scheduler_active = false;
+        assert_eq!(engine.find_node(&key), Some(first));
     }
 }

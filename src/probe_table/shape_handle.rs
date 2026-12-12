@@ -9,6 +9,7 @@ pub(crate) struct ShapeHandleTable {
     handles: Vec<u32>,
     len: usize,
     deleted: usize,
+    revision: u64,
 }
 
 impl std::fmt::Debug for ShapeHandleTable {
@@ -66,14 +67,25 @@ impl ShapeHandleTable {
             handles,
             len: 0,
             deleted: 0,
+            revision: 0,
         })
     }
     #[cfg(feature = "compact-transform-index")]
     pub(crate) fn release_storage(&mut self) {
+        self.touch();
         self.controls = Vec::new();
         self.handles = Vec::new();
         self.len = 0;
         self.deleted = 0;
+    }
+    fn touch(&mut self) {
+        self.revision = self.revision.saturating_add(1);
+    }
+
+    /// A saturated revision is never admitted to a detached continuation.
+    #[cfg(feature = "reserved-gc-step")]
+    pub(crate) fn revision(&self) -> Option<u64> {
+        (self.revision != u64::MAX).then_some(self.revision)
     }
     pub(crate) fn len(&self) -> usize {
         self.len
@@ -123,6 +135,7 @@ impl ShapeHandleTable {
         self.controls[index / GROUP_WIDTH].0[index % GROUP_WIDTH]
     }
     fn set_control(&mut self, index: usize, value: u8) {
+        self.touch();
         self.controls[index / GROUP_WIDTH].0[index % GROUP_WIDTH] = value;
     }
     fn handle(&self, index: usize) -> u32 {
@@ -182,6 +195,7 @@ impl ShapeHandleTable {
             let fingerprint = fingerprint_of(handle).ok_or(ProbeReserveError::Full)?;
             next.insert_unique_no_grow(handle, fingerprint)?;
         }
+        next.revision = self.revision.saturating_add(1);
         *self = next;
         Ok(())
     }
@@ -281,14 +295,18 @@ impl ShapeHandleTable {
         (None, receipt)
     }
     pub(crate) fn clear_slice(&mut self, cursor: &mut usize, budget: &mut usize) -> bool {
+        // Reserve one unit for invalidating suspended read cursors.
         let count = self
             .controls
             .len()
             .saturating_sub(*cursor)
-            .min(*budget / GROUP_WIDTH);
-        self.controls[*cursor..*cursor + count].fill(ControlGroup::EMPTY);
-        *cursor += count;
-        *budget -= count * GROUP_WIDTH;
+            .min(budget.saturating_sub(1) / GROUP_WIDTH);
+        if count != 0 {
+            self.touch();
+            self.controls[*cursor..*cursor + count].fill(ControlGroup::EMPTY);
+            *cursor += count;
+            *budget -= count * GROUP_WIDTH + 1;
+        }
         if *cursor == self.controls.len() {
             self.len = 0;
             self.deleted = 0;
@@ -622,6 +640,28 @@ mod tests {
             assert_eq!(result, if group == 0 { None } else { Some(None) });
         }
         assert_eq!(full.len(), 32);
+    }
+
+    #[cfg(feature = "reserved-gc-step")]
+    #[test]
+    fn handle_revision_invalidates_on_clear_and_never_wraps() {
+        let mut table = ShapeHandleTable::try_with_slots(32).or_invariant("table");
+        table.insert_reserved(7, 17).or_invariant("insert");
+        let before = table.revision().or_invariant("revision");
+        let mut cursor = 0;
+        let mut short = GROUP_WIDTH;
+        assert!(!table.clear_slice(&mut cursor, &mut short));
+        assert_eq!(cursor, 0);
+        assert_eq!(table.revision(), Some(before));
+        let mut budget = GROUP_WIDTH + 1;
+        assert!(!table.clear_slice(&mut cursor, &mut budget));
+        assert_eq!(budget, 0);
+        assert_ne!(table.revision(), Some(before));
+        let mut remainder = GROUP_WIDTH + 1;
+        assert!(table.clear_slice(&mut cursor, &mut remainder));
+        table.revision = u64::MAX - 1;
+        table.insert_reserved(8, 19).or_invariant("insert");
+        assert_eq!(table.revision(), None);
     }
 
     #[test]
