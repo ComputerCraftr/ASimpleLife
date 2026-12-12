@@ -347,6 +347,7 @@ pub(super) enum PendingTask {
 
 #[derive(Clone, Copy)]
 pub(super) struct TaskRecord {
+    pub(super) physical_to_owner: Symmetry,
     pub(super) remaining: u8,
     pub(super) task: PendingTask,
 }
@@ -389,6 +390,7 @@ pub(super) enum Step0LaneDispatch {
 
 #[derive(Clone, Copy)]
 pub(super) struct SimdProvisionalRecord {
+    pub(super) physical_to_owner: Symmetry,
     pub(super) cache_key: CanonicalJumpKey,
     pub(super) level: u32,
     pub(super) inputs: SimdProvisionalInputs,
@@ -405,6 +407,7 @@ pub(super) struct Phase1ReadyLane {
 
 #[derive(Clone, Copy)]
 pub(super) struct Phase2ReadyLane {
+    pub(super) physical_to_owner: Symmetry,
     pub(super) key: CanonicalJumpKey,
     pub(super) next_exp: u32,
     pub(super) inputs: [NodeId; 4],

@@ -40,7 +40,7 @@ impl HashLifeEngine {
         provisional_candidate_keys.clear();
     }
 
-    fn step0_physical_to_owner(&self, task: DiscoveredJumpTask) -> Symmetry {
+    pub(super) fn step0_physical_to_owner(&self, task: DiscoveredJumpTask) -> Symmetry {
         #[cfg(feature = "authoritative-d4")]
         if task.canonical_packed.is_none() {
             return self
@@ -249,6 +249,7 @@ impl HashLifeEngine {
             }
             state.task_keys[task_id] = Some(provisional.cache_key);
             state.tasks[task_id] = Some(TaskRecord {
+                physical_to_owner: provisional.physical_to_owner,
                 remaining: 0,
                 task: PendingTask::PhaseTwo {
                     next_exp,
@@ -370,7 +371,7 @@ impl HashLifeEngine {
             };
             lane_state.packed_input = PackedSymmetryKey {
                 packed: self.node_columns.packed_key(lane_state.result),
-                symmetry: Symmetry::Identity,
+                symmetry: provisional.physical_to_owner,
             };
             self.stats.simd.scalar_commit_lanes += 1;
         }

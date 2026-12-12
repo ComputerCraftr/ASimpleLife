@@ -122,6 +122,7 @@ impl HashLifeEngine {
         }; SIMD_BATCH_LANES];
         let mut phase1_pending = 0usize;
         let mut phase2_ready = [Phase2ReadyLane {
+            physical_to_owner: Symmetry::Identity,
             key: CanonicalJumpKey::empty(),
             next_exp: 0,
             inputs: [NodeId::ZERO; 4],
@@ -402,6 +403,7 @@ impl HashLifeEngine {
                         ) || !self.try_push_transient(
                             &mut tasks,
                             Some(TaskRecord {
+                                physical_to_owner: Symmetry::Identity,
                                 remaining: 0,
                                 task: PendingTask::PhaseOne {
                                     next_exp: record.next_exp,
@@ -571,6 +573,7 @@ impl HashLifeEngine {
                         task_keys[task_id] = None;
                         task_index.remove(&task_key);
                         phase2_ready[phase2_pending] = Phase2ReadyLane {
+                            physical_to_owner: task.physical_to_owner,
                             key: task_key,
                             next_exp,
                             inputs: [nw, ne, sw, se],

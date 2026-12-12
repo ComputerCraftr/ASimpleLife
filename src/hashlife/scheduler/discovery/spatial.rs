@@ -13,10 +13,15 @@ impl HashLifeEngine {
         debug_assert!(candidates.is_empty());
         #[cfg(all(test, feature = "spatial-jump"))]
         PROJECTED.set(PROJECTED.get() + projected.len());
-        let Some(records) = self.build_step0_provisional_records_staged(projected, false) else {
+        let Some(records) = self.build_step0_provisional_records_staged(projected, true) else {
             return false;
         };
-        for mut record in records.into_iter().take(projected.len()) {
+        for (mut record, task) in records.into_iter().zip(projected.iter()) {
+            record.physical_to_owner = self.step0_physical_to_owner(*task);
+            #[cfg(all(test, feature = "spatial-jump"))]
+            if task.canonical_packed.is_none() && record.physical_to_owner != Symmetry::Identity {
+                PROJECTED_PHYSICAL.set(PROJECTED_PHYSICAL.get() + 1);
+            }
             let task_id = state.tasks.len();
             record.payload = SimdProvisionalPayload::PhaseOne {
                 source_task_id: task_id,
@@ -38,6 +43,7 @@ impl HashLifeEngine {
 #[cfg(all(test, feature = "spatial-jump"))]
 std::thread_local! {
     static PROJECTED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static PROJECTED_PHYSICAL: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(all(test, feature = "spatial-jump"))]
@@ -46,6 +52,7 @@ fn spatial_jump_preserves_seams_and_retries_in_all_frames() {
     use crate::bitgrid::BitGrid;
     use crate::life::GameOfLife;
     use std::sync::{Arc, atomic::AtomicBool};
+    PROJECTED_PHYSICAL.set(0);
     for frame in 0..8 {
         let mut grid = BitGrid::empty();
         for (mut x, mut y) in [
@@ -93,4 +100,8 @@ fn spatial_jump_preserves_seams_and_retries_in_all_frames() {
             .or_invariant("projected result");
         assert_eq!(&result, oracle.grid());
     }
+    assert!(
+        PROJECTED_PHYSICAL.get() > 0,
+        "nonidentity projected frame must dispatch"
+    );
 }
