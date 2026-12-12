@@ -294,8 +294,7 @@ impl Stream {
         let mut budget = crate::hashlife::gc::GC_SLICE_UNITS;
         for _ in 0..BUILD_STEPS_PER_POLL {
             let stage_units = if matches!(self.phase, BuildPhase::Tile) {
-                // Four bounded depth-12 walks, Morton decoding and scalar H1.
-                512
+                1024
             } else {
                 32
             };

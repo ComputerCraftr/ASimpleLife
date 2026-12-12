@@ -423,8 +423,9 @@ impl ShapeHandleTable {
             return Err(ProbeReserveError::WorkLimitExceeded);
         }
         let revision = cursor.revision;
-        // Loading and matching a control group costs 32 units. Each matching
-        // lane reserves another 32, and 64 covers the fixed group bookkeeping.
+        // Reserve 96 units for the three 16-byte control comparisons, group
+        // load and bookkeeping. Each matching lane reserves 32: at most six
+        // metadata loads, five key comparisons, and lane/index bookkeeping.
         // A short poll pays for its attempted load but leaves the cursor intact.
         while *budget >= 32 && cursor.groups_remaining != 0 {
             *budget -= 32;
