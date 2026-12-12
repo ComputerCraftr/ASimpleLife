@@ -242,10 +242,12 @@ pub fn import_support(source: &str) -> Result<[[bool; 256]; 5], String> {
     });
     let f = functions.next().ok_or("FAQ observe missing")?;
     let expected: syn::Signature = syn::parse_quote!(fn observe<F: FnMut(u8, u8) -> bool>(demand: Demand, budget: usize, port_masks: [u64; 6], latent: Option<((u8, u8), u64)>, mut read: F) -> Option<Observations>);
+    let mut signature = f.sig.clone();
+    signature.inputs.pop_punct();
     if functions.next().is_some()
         || f.attrs.iter().any(|a| !a.path().is_ident("doc"))
         || !matches!(&f.vis, syn::Visibility::Restricted(v) if v.path.is_ident("super"))
-        || f.sig.to_token_stream().to_string() != expected.to_token_stream().to_string()
+        || signature.to_token_stream().to_string() != expected.to_token_stream().to_string()
     {
         return Err("FAQ observe ambiguity".into());
     }
