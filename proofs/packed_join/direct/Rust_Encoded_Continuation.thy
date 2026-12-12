@@ -111,4 +111,10 @@ lemma rust_first_interval_source_prior:
     rust_apply_interval inlet prior frame covector modulus"
   by (simp add: rust_first_interval_def)
 
+lemma rust_two_value_first_hit_chronological:
+  "rust_two_value_first_hit first_value second_value = Some 0 \<longleftrightarrow> first_value \<noteq> 0"
+  "rust_two_value_first_hit first_value second_value = Some 1 \<longleftrightarrow> first_value = 0 \<and> second_value \<noteq> 0"
+  "rust_two_value_first_hit first_value second_value = None \<longleftrightarrow> first_value = 0 \<and> second_value = 0"
+  by (simp_all add: rust_two_value_first_hit_def)
+
 end

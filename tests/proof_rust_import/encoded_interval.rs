@@ -812,3 +812,137 @@ definition rust_encoded_seam_refuses :: "8 word list \<Rightarrow> bool" where
 "#
     .into())
 }
+
+/// Import only the final two-value first-hit selection in the actual caller.
+pub fn translate_first_hit(source: &str) -> Result<String, String> {
+    translate_nohit(source)?;
+    let file = syn::parse_file(source).map_err(|e| e.to_string())?;
+    let functions: Vec<_> = file
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Fn(f) if f.sig.ident == "first_hit" => Some(f),
+            _ => None,
+        })
+        .collect();
+    let [function] = functions.as_slice() else {
+        return Err("ambiguous first-hit caller".into());
+    };
+    let [
+        _,
+        _,
+        _,
+        source_values_stmt,
+        _,
+        values_stmt,
+        Stmt::Expr(Expr::Call(result), None),
+    ] = function.block.stmts.as_slice()
+    else {
+        return Err("unsupported first-hit caller result".into());
+    };
+    let (source_values, mutable, initial) = local(source_values_stmt)?;
+    if !mutable || !is_path(initial, "None") {
+        return Err("unsupported initial source values".into());
+    }
+    let (values, mutable, value_expr) = local(values_stmt)?;
+    if mutable
+        || !matches!(value_expr, Expr::Try(t) if t.attrs.is_empty() && is_path(&t.expr, &source_values))
+    {
+        return Err("unsupported selected source values".into());
+    }
+    if !result.attrs.is_empty() || !is_path(&result.func, "Some") || result.args.len() != 1 {
+        return Err("unsupported first-hit result".into());
+    }
+    let Expr::Struct(record) = &result.args[0] else {
+        return Err("first-hit record required".into());
+    };
+    if !record.attrs.is_empty() || !record.path.is_ident("FirstHit") || record.rest.is_some() {
+        return Err("unsupported first-hit record".into());
+    }
+    let fields: Vec<_> = record
+        .fields
+        .iter()
+        .filter(|f| matches!(&f.member, syn::Member::Named(id) if id == "first_hit"))
+        .collect();
+    let [field] = fields.as_slice() else {
+        return Err("ambiguous first-hit field".into());
+    };
+    let Expr::MethodCall(and_then) = &field.expr else {
+        return Err("first-hit conversion required".into());
+    };
+    if !field.attrs.is_empty()
+        || !and_then.attrs.is_empty()
+        || and_then.method != "and_then"
+        || and_then.turbofish.is_some()
+        || and_then.args.len() != 1
+    {
+        return Err("unsupported first-hit conversion".into());
+    }
+    let Expr::MethodCall(position) = and_then.receiver.as_ref() else {
+        return Err("position required".into());
+    };
+    if !position.attrs.is_empty()
+        || position.method != "position"
+        || position.turbofish.is_some()
+        || position.args.len() != 1
+        || !matches!(position.receiver.as_ref(), Expr::MethodCall(iter) if iter.attrs.is_empty()
+            && iter.method == "iter" && iter.turbofish.is_none() && iter.args.is_empty() && is_path(&iter.receiver, &values))
+    {
+        return Err("unsupported first-hit position".into());
+    }
+    let Expr::Closure(predicate) = &position.args[0] else {
+        return Err("first-hit predicate required".into());
+    };
+    if !predicate.attrs.is_empty()
+        || predicate.inputs.len() != 1
+        || predicate.asyncness.is_some()
+        || predicate.movability.is_some()
+        || predicate.capture.is_some()
+        || predicate.lifetimes.is_some()
+    {
+        return Err("unsupported first-hit predicate".into());
+    }
+    let Pat::Reference(reference) = &predicate.inputs[0] else {
+        return Err("reference predicate required".into());
+    };
+    let (observation, mutable) = name(&reference.pat)?;
+    if mutable
+        || !reference.attrs.is_empty()
+        || reference.mutability.is_some()
+        || !matches!(predicate.body.as_ref(), Expr::Binary(compare) if compare.attrs.is_empty()
+            && matches!(compare.op, BinOp::Ne(_)) && is_path(&compare.left, &observation)
+            && matches!(compare.right.as_ref(), Expr::Lit(lit) if lit.attrs.is_empty()
+                && matches!(&lit.lit, syn::Lit::Int(n) if n.suffix().is_empty() && n.base10_parse::<u8>().ok() == Some(0))))
+    {
+        return Err("unsupported first-hit test".into());
+    }
+    let Expr::Closure(convert) = &and_then.args[0] else {
+        return Err("index conversion required".into());
+    };
+    if !convert.attrs.is_empty()
+        || convert.inputs.len() != 1
+        || convert.asyncness.is_some()
+        || convert.movability.is_some()
+        || convert.capture.is_some()
+        || convert.lifetimes.is_some()
+    {
+        return Err("unsupported index conversion".into());
+    }
+    let (index, mutable) = name(&convert.inputs[0])?;
+    if mutable
+        || !matches!(convert.body.as_ref(), Expr::MethodCall(ok) if ok.attrs.is_empty()
+        && ok.method == "ok" && ok.turbofish.is_none() && ok.args.is_empty()
+        && matches!(ok.receiver.as_ref(), Expr::Call(call) if call.attrs.is_empty() && call.args.len() == 1
+            && is_path(&call.args[0], &index) && matches!(call.func.as_ref(), Expr::Path(path)
+                if path.attrs.is_empty() && path.qself.is_none() && path.path.leading_colon.is_none()
+                && path.path.segments.len() == 2 && path.path.segments[0].ident == "u8"
+                && path.path.segments[1].ident == "try_from")))
+    {
+        return Err("unsupported index conversion".into());
+    }
+    Ok(r#"
+definition rust_two_value_first_hit :: "16 word \<Rightarrow> 16 word \<Rightarrow> 8 word option" where
+  "rust_two_value_first_hit first_value second_value =
+     (if first_value \<noteq> 0 then Some 0 else if second_value \<noteq> 0 then Some 1 else None)"
+"#.into())
+}

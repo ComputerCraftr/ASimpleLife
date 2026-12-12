@@ -270,3 +270,32 @@ fn encoded_seam_import_rejects_incompatible_mutations() -> Result<(), String> {
     }
     Ok(())
 }
+
+#[test]
+fn encoded_first_hit_selection_rejects_mutants() -> Result<(), String> {
+    let source = include_str!("../../src/hashlife/scheduler/packed_parent/through_glider.rs");
+    let original = import::encoded_interval::translate_first_hit(source)?;
+    assert!(original.contains("rust_two_value_first_hit"));
+    let formatted = source.replacen(
+        ".position(|&v| v != 0)",
+        ".position(|&v| /* observed */ v != 0)",
+        1,
+    );
+    assert_eq!(
+        original,
+        import::encoded_interval::translate_first_hit(&formatted)?
+    );
+    for (before, after) in [
+        (".position(|&v| v != 0)", ".position(|&v| v == 0)"),
+        (".position(|&v| v != 0)", ".rposition(|&v| v != 0)"),
+        (
+            ".and_then(|v| u8::try_from(v).ok())",
+            ".and_then(|v| u8::try_from(v + 1).ok())",
+        ),
+    ] {
+        let mutant = source.replacen(before, after, 1);
+        assert_ne!(source, mutant);
+        assert!(import::encoded_interval::translate_first_hit(&mutant).is_err());
+    }
+    Ok(())
+}
