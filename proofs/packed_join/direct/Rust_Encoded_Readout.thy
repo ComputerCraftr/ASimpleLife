@@ -25,8 +25,16 @@ lemma rust_encoded_authenticated_parent_read:
     and inlet: "inlet < 16" and x: "x < 32" and y: "y < 32"
   shows "encoded_parent_read words x y \<longleftrightarrow>
     (int x, int y) \<in> set (rust_source_cells (of_nat inlet))"
-  using rust_encoded_packed_source_cells_finite rust_source_admission_exact_patches[OF source]
-    inlet x y by (auto simp: list_all_iff rust_source_expected_def Let_def)
+proof -
+  have a: "inlet \<in> set [0..<16]" using inlet by simp
+  have b: "y \<in> set [0..<32]" using y by simp
+  have c: "x \<in> set [0..<32]" using x by simp
+  note packed = rust_encoded_packed_source_cells_finite[unfolded list_all_iff Let_def]
+  note row = bspec[OF packed a]
+  note col = bspec[OF row b]
+  show ?thesis using bspec[OF col c]
+    by (simp only: rust_source_expected_def rust_source_admission_exact_patches(3)[OF source])
+qed
 
 definition encoded_marker :: "8 word list \<Rightarrow> nat \<Rightarrow> int \<Rightarrow> (int \<times> int)" where
   "encoded_marker frame i shift =
@@ -73,8 +81,16 @@ proof -
       set (encoded_shift_cells 1 (rust_source_cells (of_nat inlet)))) \<and>
     (bit end_channels i \<longleftrightarrow> encoded_marker (encoded_frame_compose f g) i 2 \<in>
       set (encoded_shift_cells 2 (rust_source_cells (of_nat inlet))))"
-    using rust_encoded_physical_channel_bridge_finite prior inlet first second index step1 step2
-    by (auto simp: list_all_iff split: option.splits prod.splits)
+  proof -
+    have a: "prior \<in> set [1..<8]" using prior by simp
+    have b: "inlet \<in> set [0..<16]" using inlet by simp
+    note cert = rust_encoded_physical_channel_bridge_finite[unfolded list_all_iff]
+    note by_prior = bspec[OF cert a]
+    note by_input = bspec[OF by_prior b]
+    note by_first = bspec[OF by_input first]
+    note actual = bspec[OF by_first second]
+    show ?thesis using actual step1 step2 index by auto
+  qed
   show ?thesis
     using rust_encoded_source_physical_endpoints[OF source inlet seam, where q="encoded_marker f i 1"]
       rust_encoded_source_physical_endpoints[OF source inlet seam, where q="encoded_marker (encoded_frame_compose f g) i 2"]
@@ -115,6 +131,7 @@ proof -
     "bit mask8 inlet \<longleftrightarrow> value = 0 \<and> final_value = 0"
     using rust_encoded_selected_mask_bits[OF inlet first second caller] by blast
   show ?thesis
+    apply (rule exI[where x=mask4], rule exI[where x=mask8])
     using caller masks rust_encoded_physical_channel_readouts[OF source inlet seam prior first second index step1 step2]
     by (auto simp: rust_two_value_first_hit_def)
 qed

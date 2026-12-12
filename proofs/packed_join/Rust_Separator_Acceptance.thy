@@ -188,6 +188,7 @@ rust_checked rust_faq_trace_matches_ordered_reference rust_faq_trace_order_witne
     rust_sat_scalar_center_rejects_unsupported
     rust_gc_mark_clear_step_exact
     rust_gc_mark_clear_slice_at_most_4096_writes
+    rust_encoded_authenticated_parent_read
     rust_encoded_physical_channel_readouts
     rust_encoded_physical_first_hit
     rust_encoded_source_physical_endpoints
