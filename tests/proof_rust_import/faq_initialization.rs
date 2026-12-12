@@ -125,6 +125,143 @@ fn position(expr: &Expr) -> bool {
         && path(&pair.elems[0], "x")
         && path(&pair.elems[1], "y")
 }
+
+fn same_xy(expr: &Expr, name: &str) -> bool {
+    let Expr::Binary(equal) = expr else {
+        return false;
+    };
+    let Expr::Unary(deref) = equal.left.as_ref() else {
+        return false;
+    };
+    let Expr::Tuple(pair) = equal.right.as_ref() else {
+        return false;
+    };
+    equal.attrs.is_empty()
+        && matches!(equal.op, BinOp::Eq(_))
+        && deref.attrs.is_empty()
+        && matches!(deref.op, syn::UnOp::Deref(_))
+        && path(&deref.expr, name)
+        && pair.attrs.is_empty()
+        && pair.elems.len() == 2
+        && path(&pair.elems[0], "x")
+        && path(&pair.elems[1], "y")
+}
+fn latent_filter(expr: &Expr) -> bool {
+    let Expr::MethodCall(filter) = expr else {
+        return false;
+    };
+    if !filter.attrs.is_empty()
+        || filter.method != "filter"
+        || filter.turbofish.is_some()
+        || filter.args.len() != 1
+        || !path(&filter.receiver, "latent")
+    {
+        return false;
+    }
+    let Expr::Closure(closure) = &filter.args[0] else {
+        return false;
+    };
+    if !closure.attrs.is_empty()
+        || closure.lifetimes.is_some()
+        || closure.constness.is_some()
+        || closure.asyncness.is_some()
+        || closure.capture.is_some()
+        || closure.inputs.len() != 1
+        || !matches!(closure.output, syn::ReturnType::Default)
+    {
+        return false;
+    }
+    let Pat::Tuple(pattern) = &closure.inputs[0] else {
+        return false;
+    };
+    pattern.attrs.is_empty()
+        && pattern.elems.len() == 2
+        && matches!(&pattern.elems[0],Pat::Ident(i) if i.ident=="position" && i.attrs.is_empty() && i.by_ref.is_none() && i.mutability.is_none() && i.subpat.is_none())
+        && matches!(&pattern.elems[1],Pat::Wild(w) if w.attrs.is_empty())
+        && same_xy(&closure.body, "position")
+}
+fn point_read_branch(expr: &Expr) -> bool {
+    let Expr::Block(block) = expr else {
+        return false;
+    };
+    if !block.attrs.is_empty() || block.label.is_some() {
+        return false;
+    }
+    let [
+        Stmt::Local(local),
+        Stmt::Expr(Expr::Assign(assign), Some(_)),
+    ] = block.block.stmts.as_slice()
+    else {
+        return false;
+    };
+    let Pat::Tuple(bindings) = &local.pat else {
+        return false;
+    };
+    let Some(init) = &local.init else {
+        return false;
+    };
+    let Expr::Try(try_) = init.expr.as_ref() else {
+        return false;
+    };
+    let Expr::Call(point) = try_.expr.as_ref() else {
+        return false;
+    };
+    if !local.attrs.is_empty()
+        || !bindings.attrs.is_empty()
+        || bindings.elems.len() != 2
+        || !matches!(&bindings.elems[0],Pat::Ident(i) if i.ident=="px" && i.attrs.is_empty() && i.by_ref.is_none() && i.mutability.is_none() && i.subpat.is_none())
+        || !matches!(&bindings.elems[1],Pat::Ident(i) if i.ident=="py" && i.attrs.is_empty() && i.by_ref.is_none() && i.mutability.is_none() && i.subpat.is_none())
+        || init.diverge.is_some()
+        || !try_.attrs.is_empty()
+        || !point.attrs.is_empty()
+        || !path(&point.func, "point")
+        || point.args.len() != 2
+        || !matches!(&point.args[0],Expr::Field(f) if f.attrs.is_empty() && path(&f.base,"demand") && matches!(&f.member,syn::Member::Named(n) if n=="frame"))
+        || !matches!(&point.args[1],Expr::Tuple(t) if t.attrs.is_empty() && t.elems.len()==2 && path(&t.elems[0],"x") && path(&t.elems[1],"y"))
+        || !assign.attrs.is_empty()
+        || !index(&assign.left, "current", "i")
+    {
+        return false;
+    }
+    let Expr::If(read) = assign.right.as_ref() else {
+        return false;
+    };
+    let Expr::Call(call) = read.cond.as_ref() else {
+        return false;
+    };
+    let Some((_, otherwise)) = &read.else_branch else {
+        return false;
+    };
+    let Expr::Block(other) = otherwise.as_ref() else {
+        return false;
+    };
+    read.attrs.is_empty()
+        && call.attrs.is_empty()
+        && path(&call.func, "read")
+        && call.args.len() == 2
+        && path(&call.args[0], "px")
+        && path(&call.args[1], "py")
+        && matches!(read.then_branch.stmts.as_slice(),[Stmt::Expr(Expr::Path(p),None)] if p.attrs.is_empty() && p.qself.is_none() && p.path.to_token_stream().to_string()=="u64 :: MAX")
+        && other.attrs.is_empty()
+        && other.label.is_none()
+        && matches!(other.block.stmts.as_slice(),[Stmt::Expr(Expr::Lit(l),None)] if l.attrs.is_empty() && matches!(&l.lit,syn::Lit::Int(n) if n.suffix().is_empty() && n.base10_parse::<u64>().ok()==Some(0)))
+}
+fn latent_and_reader(expr: &Expr) -> bool {
+    let Expr::If(branch) = expr else { return false };
+    let Expr::Let(let_) = branch.cond.as_ref() else {
+        return false;
+    };
+    let Some((_, otherwise)) = &branch.else_branch else {
+        return false;
+    };
+    branch.attrs.is_empty()
+        && let_.attrs.is_empty()
+        && matches!(let_.pat.as_ref(),Pat::TupleStruct(p) if p.attrs.is_empty() && p.path.is_ident("Some") && p.elems.len()==1 && matches!(&p.elems[0],Pat::Tuple(t) if t.attrs.is_empty() && t.elems.len()==2 && matches!(&t.elems[0],Pat::Wild(w) if w.attrs.is_empty()) && matches!(&t.elems[1],Pat::Ident(i) if i.ident=="mask" && i.attrs.is_empty() && i.by_ref.is_none() && i.mutability.is_none() && i.subpat.is_none())))
+        && latent_filter(&let_.expr)
+        && matches!(branch.then_branch.stmts.as_slice(),[Stmt::Expr(Expr::Assign(a),Some(_))] if a.attrs.is_empty() && index(&a.left,"current","i") && path(&a.right,"mask"))
+        && point_read_branch(otherwise)
+}
+
 pub fn import_layout(source: &str) -> Result<Vec<InitialCell>, String> {
     let support = super::faq_cone::import_support(source)?;
     let file = syn::parse_file(source).map_err(|e| e.to_string())?;
@@ -221,7 +358,10 @@ pub fn import_layout(source: &str) -> Result<Vec<InitialCell>, String> {
         return Err("FAQ init port condition".into());
     };
     if !branch.attrs.is_empty()
-        || branch.else_branch.is_none()
+        || branch
+            .else_branch
+            .as_ref()
+            .is_none_or(|(_, other)| !latent_and_reader(other))
         || !let_.attrs.is_empty()
         || !matches!(let_.pat.as_ref(),Pat::TupleStruct(p) if p.attrs.is_empty() && p.path.is_ident("Some") && p.elems.len()==1 && matches!(&p.elems[0],Pat::Ident(i) if i.ident=="port" && i.attrs.is_empty() && i.by_ref.is_none() && i.mutability.is_none() && i.subpat.is_none()))
         || !position(&let_.expr)
@@ -264,6 +404,19 @@ pub fn translate(source: &str) -> Result<String, String> {
         .collect::<Vec<_>>()
         .join(", ");
     Ok(format!(
-        "definition rust_faq_init_sources :: \"(nat \\<times> nat \\<times> nat \\<times> nat option) list\" where\n  \"rust_faq_init_sources = [{rows}]\"\n"
+        r#"definition rust_faq_init_sources :: "(nat \<times> nat \<times> nat \<times> nat option) list" where
+  "rust_faq_init_sources = [{rows}]"
+
+definition rust_faq_init_value :: "nat \<Rightarrow> nat \<Rightarrow> 64 word list \<Rightarrow> ((nat \<times> nat) \<times> 64 word) option \<Rightarrow> ((nat \<times> nat) \<Rightarrow> bool) \<Rightarrow> 64 word option" where
+  "rust_faq_init_value frame lane masks latent reader =
+    (if lane \<ge> 256 \<or> length masks \<noteq> 6 then None else
+      case List.find (\<lambda>entry. fst entry = lane) rust_faq_init_sources of
+        None \<Rightarrow> Some 0
+      | Some (i,x,y,port) \<Rightarrow> (case port of Some p \<Rightarrow> Some (masks ! p)
+          | None \<Rightarrow> (case latent of
+              Some (pos,value) \<Rightarrow> if pos = (x,y) then Some value else
+                (case rust_chart_point frame (x,y) of None \<Rightarrow> None | Some physical \<Rightarrow> Some (if reader physical then NOT 0 else 0))
+            | None \<Rightarrow> (case rust_chart_point frame (x,y) of None \<Rightarrow> None | Some physical \<Rightarrow> Some (if reader physical then NOT 0 else 0))))"
+"#
     ))
 }

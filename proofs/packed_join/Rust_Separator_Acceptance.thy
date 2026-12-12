@@ -19,6 +19,10 @@ rust_checked rust_faq_trace_matches_ordered_reference rust_faq_trace_order_witne
     rust_faq_source_support_refines
     rust_faq_forward_factors_refine
     rust_faq_initial_port_layout_refines
+    rust_faq_initial_port_value
+    rust_faq_initial_latent_value
+    rust_faq_initial_reader_value
+    rust_faq_from_physical_reader
     rust_faq_contracted_lane
     rust_faq_observation_selection_refines
     rust_sat_scalar_center_refines
