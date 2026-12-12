@@ -60,6 +60,7 @@ fn read(session: &mut HashLifeSession) -> Result<BitGrid, String> {
 struct Window {
     result: HashLifeAdvancePoll,
     calls: [usize; 3],
+    by_phase: [[usize; 3]; 6],
     polls: usize,
     worst_ns: u128,
     elapsed_ns: u128,
@@ -74,12 +75,18 @@ fn advance(
     let before = attempts();
     let start = Instant::now();
     let mut op = session.into_polled_advance_interruptible(1, Arc::clone(pause), Arc::clone(stop));
+    let mut by_phase = [[0_usize; 3]; 6];
     let mut polls = 0;
     let mut worst_ns = 0;
     let result = loop {
+        let phase = op.audit_phase();
+        let previous = attempts();
         let at = Instant::now();
         let r = op.poll();
         worst_ns = worst_ns.max(at.elapsed().as_nanos());
+        for (i, call) in attempts().into_iter().enumerate() {
+            by_phase[phase][i] += call.wrapping_sub(previous[i]);
+        }
         polls += 1;
         if interrupt && polls == 3 {
             pause.store(true, Ordering::Relaxed);
@@ -97,6 +104,7 @@ fn advance(
         Window {
             result,
             calls,
+            by_phase,
             polls,
             worst_ns,
             elapsed_ns,
@@ -118,6 +126,10 @@ impl Window {
         )
     }
     fn report(&self) {
+        println!(
+            "mark/reclaim/shape-mark/shape-reclaim/advance/done={:?}",
+            self.by_phase
+        );
         println!(
             "result={:?} alloc={} zeroed={} realloc={} polls={} max_ns={} elapsed_ns={}",
             self.result,

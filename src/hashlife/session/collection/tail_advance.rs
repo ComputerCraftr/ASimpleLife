@@ -74,6 +74,19 @@ pub(super) fn begin(
 }
 
 impl HashLifeOwnedAdvance {
+    /// Index for fixed-size pressure audit counters. Reporting happens after the window.
+    #[cfg(feature = "future-memory-audit")]
+    pub fn audit_phase(&self) -> usize {
+        match self.phase {
+            Phase::Mark => 0,
+            Phase::Reclaim => 1,
+            Phase::ShapeMark => 2,
+            Phase::ShapeReclaim => 3,
+            Phase::Advance => 4,
+            Phase::Done => 5,
+        }
+    }
+
     pub(crate) fn is_reclaiming(&self) -> bool {
         matches!(
             self.phase,
