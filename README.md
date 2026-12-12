@@ -287,6 +287,8 @@ For the [bounded CPU workflow](docs/bf-qftasm.md), use
 The native compiler builds the shared Conway board and can advance it to an
 absolute target generation before saving. Use
 `bf_life --read-qft-ram start.hldb` to inspect the initial registers.
+The [native checkpoint walkthrough](docs/bf-qftasm.md#follow-one-physical-byte-through-halt)
+follows this program from input 254 to output 255, READY and HALT.
 
 The experimental `--emit-life-slots` and `--read-life-slots` commands
 use persistent physical two-slot registers with a sticky ready cell. The

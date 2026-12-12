@@ -40,8 +40,48 @@ file stays intact.
 
 Read registers only at generation zero or complete 35,328-generation cycles.
 A single Life tick is useful for verifying snapshot advancement, but cannot
-demonstrate a CPU instruction. The full terminal examples below ran in
-Golly. Their generation counts can exceed the native engine's capacity.
+demonstrate a CPU instruction.
+
+## Follow one physical byte through HALT
+
+The short program `,+.` reads a byte, increments it and writes the byte back.
+A native HashLife run with input 254 reached HALT using only saved native
+boards. Golly independently reproduced the cells at the output, READY and
+HALT checkpoints. The longer loop example above has a separate Golly
+terminal check. Its full native run remains unverified.
+
+This is a long-running check. Use a fresh directory for the checkpoints.
+The run used a release build of revision `7e8440b` with the optional features
+below and a 2 GiB engine limit. Other builds can use different amounts of
+memory. The example keeps the earlier board if any step fails.
+
+```sh
+set -e
+features=authoritative-d4,pressure-flat-answer,pressure-short-prefix,pressure-reuse-tasks,pressure-shape-trim,packed-eight-crop,pressure-root-resident,pressure-reuse-edges,reserved-gc-step,future-memory-audit
+cargo build --release --locked --features "$features" --bin a_simple_life
+cargo build --release --locked --bin bf_life
+mkdir cpu-check
+previous=cpu-check/0.hldb
+target/release/a_simple_life --headless --bf-qft ',+.' --qft-input 254 \
+  --qft-devkit "$QFT_DEVKIT" --export-binary "$previous"
+target/release/bf_life --read-qft-ram "$previous"
+for cycle in 7600 15200 22800 30400 38000 45600 53200 56320 63920 71520 79120 86720
+do
+  next="cpu-check/$cycle.hldb"
+  target/release/a_simple_life --headless --load "$previous" \
+    --hashlife-memory-mib 2048 --target-generation "$((cycle * 35328))" \
+    --export-binary "$next"
+  target/release/bf_life --read-qft-ram "$next"
+  previous="$next"
+done
+```
+
+At cycle 56,320 the output and READY are both zero. At 63,920 the output
+is 255 while READY is still zero. At 71,520 READY is one. At 86,720 the
+program counter is 65535 and the decoder reports `halted=true`. These
+are sampled states. The samples do not identify the first tick of each
+transition. Compare decoded boards at the same generation, since identical
+cells can have different amounts of empty padding in a snapshot.
 
 ## Independent Golly workflow
 
