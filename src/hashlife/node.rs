@@ -6,6 +6,8 @@ use crate::RequiredExt;
 use crate::bitgrid::{BitGrid, CHUNK_SIZE, Cell, Coord};
 use crate::probe_table::ProbeKey;
 
+#[cfg(feature = "reserved-gc-step")]
+mod join_preflight;
 #[cfg(feature = "packed-leaf")]
 mod packed_leaf;
 
@@ -610,7 +612,14 @@ impl HashLifeEngine {
 
     pub(super) fn join(&mut self, nw: NodeId, ne: NodeId, sw: NodeId, se: NodeId) -> NodeId {
         let level = self.node_columns.level(nw) + 1;
-        self.intern_parent(PackedNodeKey::new(level, [nw, ne, sw, se]))
+        let key = PackedNodeKey::new(level, [nw, ne, sw, se]);
+        #[cfg(feature = "reserved-gc-step")]
+        if self.scheduler_active
+            && let Some(node) = join_preflight::existing(self, key)
+        {
+            return node;
+        }
+        self.intern_parent(key)
     }
 
     fn intern_parent(&mut self, key: PackedNodeKey) -> NodeId {
