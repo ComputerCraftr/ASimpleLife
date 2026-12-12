@@ -13,6 +13,8 @@ use std::sync::atomic::{
 
 thread_local! {
     static SOLVER_THREAD: Cell<bool> = const { Cell::new(false) };
+    static SOLVER_ATTEMPTS: Cell<[usize; 3]> = const { Cell::new([0; 3]) };
+    static SOLVER_START_ATTEMPTS: Cell<[usize; 3]> = const { Cell::new([0; 3]) };
 }
 
 // The upper bit rides on the counter already updated by every attempt. While
@@ -43,11 +45,11 @@ pub(super) fn checkpoint(phase: AllocationAuditCheckpoint) -> Option<AllocationA
     match phase {
         AllocationAuditCheckpoint::BeforeSolver => {
             SOLVER_THREAD.with(|owner| owner.set(true));
+            SOLVER_ATTEMPTS.with(|counts| counts.set([0; 3]));
             // Arm first and disarm last: a foreign attempt at either boundary
             // may conservatively invalidate a receipt, but cannot be missed.
-            for counter in &AUDIT.attempts {
-                counter.fetch_or(ATTEMPT_ARMED, SeqCst);
-            }
+            let start = AUDIT.arm_attempts();
+            SOLVER_START_ATTEMPTS.with(|counts| counts.set(start));
             AUDIT.in_solver.store(true, SeqCst);
             let live = AUDIT.logical_live.load(SeqCst);
             AUDIT.preexisting.store(live, SeqCst);
@@ -67,8 +69,10 @@ pub(super) fn checkpoint(phase: AllocationAuditCheckpoint) -> Option<AllocationA
         }
         AllocationAuditCheckpoint::AfterSolver => {
             AUDIT.in_solver.store(false, SeqCst);
-            for counter in &AUDIT.attempts {
-                counter.fetch_and(ATTEMPT_COUNT, SeqCst);
+            let start = SOLVER_START_ATTEMPTS.with(Cell::get);
+            let owned = SOLVER_ATTEMPTS.with(Cell::get);
+            if !AUDIT.disarm_attempts(start, owned) {
+                AUDIT.foreign_allocation.store(true, SeqCst);
             }
             SOLVER_THREAD.with(|owner| owner.set(false));
             if AUDIT.invalid.load(Relaxed) || AUDIT.foreign_allocation.load(SeqCst) {
@@ -120,11 +124,39 @@ impl AllocationAudit {
         }
     }
 
+    fn arm_attempts(&self) -> [usize; 3] {
+        std::array::from_fn(|i| self.attempts[i].fetch_or(ATTEMPT_ARMED, SeqCst) & ATTEMPT_COUNT)
+    }
+
+    fn disarm_attempts(&self, start: [usize; 3], owned: [usize; 3]) -> bool {
+        let end: [usize; 3] = std::array::from_fn(|i| {
+            self.attempts[i].fetch_and(ATTEMPT_COUNT, SeqCst) & ATTEMPT_COUNT
+        });
+        (0..3).all(|i| end[i].checked_sub(start[i]) == Some(owned[i]))
+    }
+
     #[inline]
     fn record_attempt(&self, index: usize) {
         let previous = self.attempts[index].fetch_add(1, SeqCst);
-        if previous & ATTEMPT_ARMED != 0 && !SOLVER_THREAD.try_with(Cell::get).unwrap_or(false) {
-            self.foreign_allocation.store(true, SeqCst);
+        if previous & ATTEMPT_ARMED != 0 {
+            if SOLVER_THREAD.try_with(Cell::get).unwrap_or(false) {
+                if SOLVER_ATTEMPTS
+                    .try_with(|counts| {
+                        let mut values = counts.get();
+                        if let Some(next) = values[index].checked_add(1) {
+                            values[index] = next;
+                            counts.set(values);
+                        } else {
+                            self.invalid.store(true, SeqCst);
+                        }
+                    })
+                    .is_err()
+                {
+                    self.invalid.store(true, SeqCst);
+                }
+            } else {
+                self.foreign_allocation.store(true, SeqCst);
+            }
         }
         if previous & ATTEMPT_COUNT == ATTEMPT_COUNT {
             self.invalid.store(true, SeqCst);
@@ -220,6 +252,29 @@ unsafe impl GlobalAlloc for AllocationAudit {
 mod tests {
     use super::*;
     use a_simple_life::RequiredExt;
+
+    #[test]
+    fn disarm_rejects_foreign_attempt_paused_before_flag_store() {
+        let audit = AllocationAudit::new();
+        SOLVER_THREAD.with(|owner| owner.set(true));
+        SOLVER_ATTEMPTS.with(|counts| counts.set([0; 3]));
+        let start = audit.arm_attempts();
+        audit.record_attempt(0);
+        // This is the worker's completed fetch_add, paused before its
+        // foreign_allocation store. No allocator failure or OOM is needed.
+        let previous = audit.attempts[2].fetch_add(1, SeqCst);
+        assert_ne!(previous & ATTEMPT_ARMED, 0);
+        assert!(!audit.foreign_allocation.load(SeqCst));
+        let owned = SOLVER_ATTEMPTS.with(Cell::get);
+        assert_eq!(owned, [1, 0, 0]);
+        assert!(!audit.disarm_attempts(start, owned));
+
+        SOLVER_ATTEMPTS.with(|counts| counts.set([0; 3]));
+        let start = audit.arm_attempts();
+        audit.record_attempt(1);
+        assert!(audit.disarm_attempts(start, SOLVER_ATTEMPTS.with(Cell::get)));
+        SOLVER_THREAD.with(|owner| owner.set(false));
+    }
 
     #[test]
     fn armed_foreign_failed_attempts_are_seen_before_return_without_oom() {
