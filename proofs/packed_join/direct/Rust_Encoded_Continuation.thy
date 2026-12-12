@@ -130,13 +130,34 @@ lemma rust_caller_values_first_hit:
   shows "rust_caller_values inlet prior left_frame right_frame covector modulus = Some (first_prior, next_prior)"
   using assms by (simp add: rust_caller_values_def)
 
+
+definition interval_hit :: "(8 word \<times> 16 word) option \<Rightarrow> (8 word \<times> 16 word) option \<Rightarrow> 8 word option" where
+  "interval_hit first second = (case first of None \<Rightarrow> None
+    | Some (_,p) \<Rightarrow> if p \<noteq> 0 then Some 0 else
+      (case second of None \<Rightarrow> None | Some (_,q) \<Rightarrow> if q \<noteq> 0 then Some 1 else None))"
+
+lemma rust_caller_chronological:
+  assumes result: "rust_caller_values inlet prior f g covector modulus = Some (a,b)"
+  defines "first \<equiv> rust_apply_interval inlet prior f covector modulus"
+  shows "rust_two_value_first_hit a b =
+    interval_hit first (case first of None \<Rightarrow> None | Some (channels,p) \<Rightarrow>
+      rust_apply_interval channels p g covector modulus)"
+  using result unfolding first_def
+  by (auto simp: rust_caller_values_def Let_def interval_hit_def rust_two_value_first_hit_def
+      split: option.splits prod.splits if_splits)
+
 lemma rust_caller_both_orders_chronological:
-  assumes forward: "rust_caller_values inlet prior left_frame right_frame covector modulus = Some (forward_first, forward_second)"
-    and reverse: "rust_caller_values inlet prior right_frame left_frame covector modulus = Some (reverse_first, reverse_second)"
-  shows "rust_two_value_first_hit forward_first forward_second =
-    (if forward_first \<noteq> 0 then Some 0 else if forward_second \<noteq> 0 then Some 1 else None)"
-    and "rust_two_value_first_hit reverse_first reverse_second =
-    (if reverse_first \<noteq> 0 then Some 0 else if reverse_second \<noteq> 0 then Some 1 else None)"
-  by (simp_all add: rust_two_value_first_hit_def)
+  assumes forward: "rust_caller_values inlet prior left_frame right_frame covector modulus = Some (a,b)"
+    and reverse: "rust_caller_values inlet prior right_frame left_frame covector modulus = Some (c,d)"
+  defines "first_f \<equiv> rust_apply_interval inlet prior left_frame covector modulus"
+    and "first_r \<equiv> rust_apply_interval inlet prior right_frame covector modulus"
+  shows "rust_two_value_first_hit a b =
+    interval_hit first_f (case first_f of None \<Rightarrow> None | Some (channels,p) \<Rightarrow>
+      rust_apply_interval channels p right_frame covector modulus)"
+    and "rust_two_value_first_hit c d =
+    interval_hit first_r (case first_r of None \<Rightarrow> None | Some (channels,p) \<Rightarrow>
+      rust_apply_interval channels p left_frame covector modulus)"
+  unfolding first_f_def first_r_def
+  by (rule rust_caller_chronological[OF forward], rule rust_caller_chronological[OF reverse])
 
 end
