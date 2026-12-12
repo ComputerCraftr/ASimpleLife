@@ -208,3 +208,17 @@ To exercise both layouts with real pressure, build `future_measure` with
 `reserved-gc-step,future-memory-audit,pressure-flat-answer,pressure-short-prefix,pressure-shape-trim,pressure-reuse-tasks,pressure-reuse-edges,spatial-jump`
 and run the wide soup audit above. Check the pressure floor for each build.
 Smaller rows do not guarantee that every requested jump fits.
+
+### Eight-tick cache misses
+
+With `packed-eight-crop`, a long jump can use sixteen existing 8×8 words
+to compute a missing 16×16 answer. This applies to a 32×32 node at exponent
+three when the scheduler root is at least level 16. Eight ticks can only
+depend on cells up to eight positions away, so the input square contains
+everything needed for the center. The kernel updates 32 columns in a word
+at once. It does not require a particular SIMD instruction set.
+
+The feature enables `spatial-jump` and `packed-leaf`. It is off by default.
+The proof checks the packed calculation. Runtime tests check physical tile
+orientation and exercise a real scheduler miss. Neither test establishes
+that this option is faster on every board.
