@@ -77,16 +77,20 @@ class FaqQualificationTests(unittest.TestCase):
                 original = copy.deepcopy(self.report)
                 target = next(c for c in self.report['cases'] if c['family'] == 'faq-warm')['pairs'][0]
                 pressure = next(c for c in self.report['cases'] if c['family'] == 'near-pressure')['pairs'][0]
-                if defect == 'memo': target['candidateMemory']['measurement']['work']['faqFourTick']['cacheHits'] = 0
-                if defect == 'scope': target['candidate']['allocationAuditScope'] = 'd4-joint-v1'
-                if defect == 'h2': target['candidate']['measurement']['pathReceipt']['h2EmptyGuardEnabled'] = False
+                if defect == 'memo':
+                    target['candidateMemory']['measurement']['work']['faqFourTick']['cacheHits'] = 0
+                if defect == 'scope':
+                    target['candidate']['allocationAuditScope'] = 'd4-joint-v1'
+                if defect == 'h2':
+                    target['candidate']['measurement']['pathReceipt']['h2EmptyGuardEnabled'] = False
                 if defect == 'warmup_pressure':
                     pressure['candidate']['observedRetainedHighWaterBytes'] = 1
                     pressure['candidate']['measurement']['memoryEvidence']['sampledOwnedPeakBytes'] = 1
                 if defect == 'audit_pressure':
                     pressure['baselineMemory']['observedRetainedHighWaterBytes'] = 1
                     pressure['baselineMemory']['measurement']['memoryEvidence']['sampledOwnedPeakBytes'] = 1
-                if defect == 'pin': self.report['binarySha256After'] = 'f' * 64
+                if defect == 'pin':
+                    self.report['binarySha256After'] = 'f' * 64
                 self.assertFalse(self.evaluate()['qualified'])
                 self.report = original
 
@@ -94,12 +98,15 @@ class FaqQualificationTests(unittest.TestCase):
         for defect in ('cap', 'prelude', 'boolean'):
             corpus = copy.deepcopy(self.corpus)
             case = next(c for c in corpus['holdout'] if c['family'] == 'near-pressure')
-            if defect == 'cap': case['allocationHardLimitBytes'] = 32000000
-            if defect == 'prelude': case['workload']['prelude_generations'] = 127
+            if defect == 'cap':
+                case['allocationHardLimitBytes'] = 32000000
+            if defect == 'prelude':
+                case['workload']['prelude_generations'] = 127
             if defect == 'boolean':
                 case = next(c for c in corpus['holdout'] if c['family'] == 'faq-cold')
                 case['workload']['repetitions'] = True
-            with self.assertRaises(ValueError): gate.validate_faq_corpus(corpus)
+            with self.assertRaises(ValueError):
+                gate.validate_faq_corpus(corpus)
         self.registration['binarySha256'] = self.report['binarySha256'] = self.report['binarySha256After'] = 'a' * 64
         self.assertFalse(self.evaluate()['qualified'])
 
@@ -125,9 +132,12 @@ class FaqQualificationTests(unittest.TestCase):
         for defect in ('phase', 'impossible_peak', 'inline'):
             original = copy.deepcopy(self.report)
             audit = next(c for c in self.report['cases'] if c['family'] == 'snapshot-round-trip')['pairs'][0]['baselineMemory']
-            if defect == 'phase': audit['allocationPhaseRequestedPeakBytes'][7] = 0
-            if defect == 'impossible_peak': audit['allocationPhaseRequestedPeakBytes'][7] += 1
-            if defect == 'inline': audit['engineAccountedInlineLowerBoundBytes'] = 50000
+            if defect == 'phase':
+                audit['allocationPhaseRequestedPeakBytes'][7] = 0
+            if defect == 'impossible_peak':
+                audit['allocationPhaseRequestedPeakBytes'][7] += 1
+            if defect == 'inline':
+                audit['engineAccountedInlineLowerBoundBytes'] = 50000
             self.assertFalse(self.evaluate()['qualified'])
             self.report = original
 
