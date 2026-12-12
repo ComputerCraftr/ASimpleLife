@@ -54,6 +54,8 @@ pub struct HashLifeSession {
     pending_shape_reclaim: Option<collection::ShapeReclaimCursor>,
     #[cfg(feature = "resumable-gc")]
     shape_reclaim_after_node: bool,
+    #[cfg(feature = "reserved-gc-step")]
+    reserved_step: Option<collection::reserved_step::PreparedStep>,
     active_run: bool,
     previous_root: Option<NodeId>,
     current_root: Option<NodeId>,
@@ -92,6 +94,8 @@ impl Default for HashLifeSession {
             pending_shape_reclaim: None,
             #[cfg(feature = "resumable-gc")]
             shape_reclaim_after_node: false,
+            #[cfg(feature = "reserved-gc-step")]
+            reserved_step: None,
             active_run: false,
             previous_root: None,
             current_root: None,

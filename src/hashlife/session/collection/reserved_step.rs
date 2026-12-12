@@ -5,6 +5,22 @@ use std::sync::{Arc, atomic::AtomicBool};
 
 const MAX_LEVEL: u32 = 12;
 const TILES_PER_POLL: u32 = 64;
+/// Admission is bound to the committed root and both identity epochs.
+#[derive(Clone, Copy, Debug)]
+pub(in crate::hashlife::session) struct PreparedStep {
+    root: NodeId,
+    generation: u64,
+    arena_epoch: u64,
+    slot_revision: u64,
+    shape_epoch: u64,
+    shape_revision: u64,
+    node_count: usize,
+    shape_count: usize,
+    node_index_len: usize,
+    shape_index_len: usize,
+    row_limit: usize,
+}
+
 pub(super) struct Stream {
     pub(super) next: u32,
     level: u32,
@@ -18,6 +34,7 @@ impl HashLifeSession {
     /// Reserve both authoritative indexes and both row stores before entering
     /// pressure. Capacity is retained even if the second reservation fails.
     pub fn reserve_step_rows(&mut self, rows: usize) -> bool {
+        self.reserved_step = None;
         if !self.engine.at_gc_safepoint() || self.current_root.is_none() {
             return false;
         }
@@ -37,7 +54,23 @@ impl HashLifeSession {
         let failed = self.engine.take_allocation_failure().is_some();
         self.engine.allocation_hard_limit = self.limits.hard_memory_bytes;
         self.memory_budget.sync_retained(self.allocated_bytes());
-        ready && !failed && self.allocated_bytes() <= limit
+        let ok = ready && !failed && self.allocated_bytes() <= limit;
+        if ok {
+            self.reserved_step = Some(PreparedStep {
+                root: self.current_root.or_invariant("reserved root exists"),
+                generation: self.current_generation,
+                arena_epoch: self.engine.arena_epoch,
+                slot_revision: self.engine.node_columns.slot_revision(),
+                shape_epoch: self.engine.canonical_caches.shape_epoch,
+                shape_revision: self.engine.canonical_caches.shape_reuse_revision,
+                node_count: self.engine.node_count(),
+                shape_count: self.engine.canonical_caches.shapes.len(),
+                node_index_len: self.engine.intern.len(),
+                shape_index_len: self.engine.canonical_caches.shape_intern.len(),
+                row_limit: rows,
+            });
+        }
+        ok
     }
 
     /// Limit activation to an explicit one-step request. Invalid geometry or
@@ -56,8 +89,123 @@ impl HashLifeSession {
     }
 }
 
+pub(super) fn rebase_error(
+    error: HashLifeAdvanceError,
+    start: u64,
+    requested: u64,
+    reached: u64,
+) -> HashLifeAdvanceError {
+    let completed = reached.saturating_sub(start);
+    match error {
+        HashLifeAdvanceError::Cancelled { .. } => HashLifeAdvanceError::Cancelled {
+            starting_generation: start,
+            requested_delta: requested,
+            completed_generations: completed,
+            reached_generation: reached,
+        },
+        HashLifeAdvanceError::NotLoaded { .. } => HashLifeAdvanceError::NotLoaded {
+            starting_generation: start,
+            requested_delta: requested,
+            completed_generations: completed,
+            reached_generation: reached,
+        },
+        HashLifeAdvanceError::MemoryBudgetExceeded {
+            allocated_bytes,
+            limit_bytes,
+            ..
+        } => HashLifeAdvanceError::MemoryBudgetExceeded {
+            starting_generation: start,
+            requested_delta: requested,
+            completed_generations: completed,
+            requested_generation: start.saturating_add(requested),
+            reached_generation: reached,
+            allocated_bytes,
+            limit_bytes,
+        },
+        HashLifeAdvanceError::GenerationOverflow { .. } => {
+            HashLifeAdvanceError::GenerationOverflow {
+                starting_generation: start,
+                requested_delta: requested,
+                completed_generations: completed,
+                reached_generation: reached,
+            }
+        }
+        HashLifeAdvanceError::CoordinateRangeExceeded { required_level, .. } => {
+            HashLifeAdvanceError::CoordinateRangeExceeded {
+                starting_generation: start,
+                requested_delta: requested,
+                completed_generations: completed,
+                reached_generation: reached,
+                required_level,
+            }
+        }
+        HashLifeAdvanceError::AllocationFailed {
+            requested_bytes, ..
+        } => HashLifeAdvanceError::AllocationFailed {
+            starting_generation: start,
+            requested_delta: requested,
+            completed_generations: completed,
+            reached_generation: reached,
+            requested_bytes,
+        },
+        HashLifeAdvanceError::NodeIdExhausted { .. } => HashLifeAdvanceError::NodeIdExhausted {
+            starting_generation: start,
+            requested_delta: requested,
+            completed_generations: completed,
+            reached_generation: reached,
+        },
+        HashLifeAdvanceError::CanonicalReferenceExhausted { .. } => {
+            HashLifeAdvanceError::CanonicalReferenceExhausted {
+                starting_generation: start,
+                requested_delta: requested,
+                completed_generations: completed,
+                reached_generation: reached,
+            }
+        }
+    }
+}
+
 impl Stream {
-    fn new(s: &HashLifeSession) -> Option<Self> {
+    /// Auto-admit only a still-current, fully prepared committed session.
+    pub(super) fn from_prepared(s: &HashLifeSession, generations: u64) -> Option<Self> {
+        let prepared = s.reserved_step?;
+        let root = s.current_root?;
+        if generations == 0
+            || s.current_generation.checked_add(generations).is_none()
+            || prepared.root != root
+            || prepared.generation != s.current_generation
+            || prepared.arena_epoch != s.engine.arena_epoch
+            || prepared.slot_revision != s.engine.node_columns.slot_revision()
+            || prepared.shape_epoch != s.engine.canonical_caches.shape_epoch
+            || prepared.shape_revision != s.engine.canonical_caches.shape_reuse_revision
+            || prepared.node_count != s.engine.node_count()
+            || prepared.shape_count != s.engine.canonical_caches.shapes.len()
+            || prepared.node_index_len != s.engine.intern.len()
+            || prepared.shape_index_len != s.engine.canonical_caches.shape_intern.len()
+            || prepared.row_limit < s.engine.node_count()
+            || !s
+                .engine
+                .reserved_shape_mark_covers(prepared.row_limit.max(prepared.shape_count))
+        {
+            return None;
+        }
+        // At most one root level is added per tick. Requiring the complete
+        // worst-case geometry keeps subsequent ticks on this owned path.
+        let initial_level = s.engine.node_columns.level(root);
+        let extra = u32::try_from(generations.checked_sub(1)?).ok()?;
+        if initial_level.checked_add(extra)? > MAX_LEVEL {
+            return None;
+        }
+        let mut origin = (s.current_origin_x, s.current_origin_y);
+        for offset in 0..generations {
+            origin = (origin.0.checked_sub(2)?, origin.1.checked_sub(2)?);
+            let level = initial_level.checked_add(u32::try_from(offset).ok()?)?;
+            RootGeometry::new(level.checked_add(1)?, origin.0, origin.1).ok()?;
+        }
+        Self::new(s)
+    }
+
+    pub(super) fn new(s: &HashLifeSession) -> Option<Self> {
         let root = s.current_root?;
         let level = s.engine.node_columns.level(root);
         if !(2..=MAX_LEVEL).contains(&level)
@@ -290,5 +438,81 @@ mod tests {
         assert_eq!(session.generation(), 0);
         session.set_limits(HashLifeLimits::default());
         assert_eq!(session.sample_grid().or_invariant("still loaded"), grid);
+    }
+
+    #[test]
+    fn prepared_ordinary_advance_commits_two_ticks_and_matches_scalar() {
+        let initial = random_soup(32, 35, 37, 0x6a21);
+        let expected = step_grid(&step_grid(&initial));
+        let mut session = HashLifeSession::new();
+        session.try_load_grid(&initial).or_invariant("initial load");
+        assert!(session.reserve_step_rows(16_384));
+        assert!(session.reserve_gc_shape_workspace(20_000));
+        let mut advance = session.into_polled_advance(2);
+        assert!(advance.has_prepared_stream());
+        let result = loop {
+            match advance.poll() {
+                HashLifeAdvancePoll::Pending => {}
+                HashLifeAdvancePoll::Complete(result) => break result.or_invariant("advance"),
+            }
+        };
+        assert_eq!(
+            (result.starting_generation, result.reached_generation),
+            (0, 2)
+        );
+        assert_eq!(
+            (result.requested_generations, result.completed_generations),
+            (2, 2)
+        );
+        let mut session = advance.into_session();
+        assert_eq!(session.sample_grid().or_invariant("result"), expected);
+    }
+
+    #[test]
+    fn cancellation_after_one_prepared_tick_preserves_committed_state() {
+        let initial = random_soup(32, 35, 37, 0x6a22);
+        let expected = step_grid(&initial);
+        let mut session = HashLifeSession::new();
+        session.try_load_grid(&initial).or_invariant("initial load");
+        assert!(session.reserve_step_rows(16_384));
+        assert!(session.reserve_gc_shape_workspace(20_000));
+        let pause = Arc::new(AtomicBool::new(false));
+        let stop = Arc::new(AtomicBool::new(false));
+        let mut advance = session.into_polled_advance_interruptible(2, pause.clone(), stop);
+        assert!(advance.has_prepared_stream());
+        while advance.committed_generation() == 0 {
+            assert_eq!(advance.poll(), HashLifeAdvancePoll::Pending);
+        }
+        pause.store(true, Ordering::Relaxed);
+        assert_eq!(
+            advance.poll(),
+            HashLifeAdvancePoll::Complete(Err(HashLifeAdvanceError::Cancelled {
+                starting_generation: 0,
+                requested_delta: 2,
+                completed_generations: 1,
+                reached_generation: 1,
+            }))
+        );
+        let mut session = advance.into_session();
+        assert_eq!(session.generation(), 1);
+        assert_eq!(
+            session.sample_grid().or_invariant("committed result"),
+            expected
+        );
+    }
+
+    #[test]
+    fn changed_root_invalidates_prepared_admission() {
+        let mut session = HashLifeSession::new();
+        session
+            .try_load_grid(&BitGrid::from_cells(&[(0, 0)]))
+            .or_invariant("first load");
+        assert!(session.reserve_step_rows(16_384));
+        assert!(session.reserve_gc_shape_workspace(20_000));
+        session
+            .try_load_grid(&BitGrid::from_cells(&[(1, 1), (2, 2), (3, 3)]))
+            .or_invariant("replacement");
+        let advance = session.into_polled_advance(1);
+        assert!(!advance.has_prepared_stream());
     }
 }

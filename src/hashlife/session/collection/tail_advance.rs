@@ -66,11 +66,22 @@ pub(super) fn begin(
             || session.shape_reclaim_after_node)
         && allocated <= limits.hard_memory_bytes;
     let starting_generation = session.current_generation;
+    #[cfg(feature = "reserved-gc-step")]
+    let stream = super::reserved_step::Stream::from_prepared(&session, generations);
+    #[cfg(feature = "reserved-gc-step")]
+    let stream_admitted = stream.is_some();
     HashLifeOwnedAdvance {
         #[cfg(feature = "reserved-gc-step")]
-        stream: None,
+        stream,
         owner: Owner::Session(session),
         generations,
+        #[cfg(feature = "reserved-gc-step")]
+        phase: if mark || stream_admitted {
+            Phase::Mark
+        } else {
+            Phase::Advance
+        },
+        #[cfg(not(feature = "reserved-gc-step"))]
         phase: if mark { Phase::Mark } else { Phase::Advance },
         result: None,
         released_bytes: 0,
@@ -80,6 +91,23 @@ pub(super) fn begin(
 }
 
 impl HashLifeOwnedAdvance {
+    #[cfg(any(
+        all(test, feature = "reserved-gc-step"),
+        feature = "future-memory-audit"
+    ))]
+    pub(super) fn committed_generation(&self) -> u64 {
+        match &self.owner {
+            Owner::Session(session) => session.current_generation,
+            Owner::Reclaim(reclaim) => reclaim.committed_generation(),
+            Owner::Vacant => crate::invariant_failure!("owned session exists"),
+        }
+    }
+
+    #[cfg(all(test, feature = "reserved-gc-step"))]
+    pub(super) fn has_prepared_stream(&self) -> bool {
+        self.stream.is_some()
+    }
+
     #[cfg(all(test, feature = "reserved-gc-step"))]
     pub(super) fn stream_progress(&self) -> u32 {
         self.stream.as_ref().map_or(0, |s| s.next)
@@ -88,6 +116,25 @@ impl HashLifeOwnedAdvance {
     pub(super) fn use_reserved_step(&mut self, stream: super::reserved_step::Stream) {
         self.stream = Some(stream);
         self.phase = Phase::Mark;
+    }
+
+    /// Committed progress and stream admission for allocation-audit reporting.
+    #[cfg(feature = "future-memory-audit")]
+    pub fn audit_committed_generations(&self) -> u64 {
+        self.committed_generation()
+            .saturating_sub(self.starting_generation)
+    }
+
+    #[cfg(feature = "future-memory-audit")]
+    pub fn audit_reserved_stream(&self) -> bool {
+        #[cfg(feature = "reserved-gc-step")]
+        {
+            self.stream.is_some()
+        }
+        #[cfg(not(feature = "reserved-gc-step"))]
+        {
+            false
+        }
     }
 
     /// Index for fixed-size pressure audit counters. Reporting happens after the window.
@@ -133,11 +180,17 @@ impl HashLifeOwnedAdvance {
                 super::shape_reclaim::clear_mark(session);
                 session.pending_shape_reclaim = None;
             }
+            let reached_generation = match &self.owner {
+                Owner::Session(session) => session.current_generation,
+                Owner::Reclaim(_) | Owner::Vacant => {
+                    crate::invariant_failure!("cancelled session exists")
+                }
+            };
             let result = Err(HashLifeAdvanceError::Cancelled {
                 starting_generation: self.starting_generation,
                 requested_delta: self.generations,
-                completed_generations: 0,
-                reached_generation: self.starting_generation,
+                completed_generations: reached_generation.saturating_sub(self.starting_generation),
+                reached_generation,
             });
             self.result = Some(result);
             self.phase = Phase::Done;
@@ -291,15 +344,79 @@ impl HashLifeOwnedAdvance {
                     let Some(result) = cursor.poll(session) else {
                         return HashLifeAdvancePoll::Pending;
                     };
-                    self.result = Some(result);
-                    self.phase = Phase::Done;
-                    return HashLifeAdvancePoll::Complete(result);
+                    match result {
+                        Ok(_) => {
+                            let completed = session
+                                .current_generation
+                                .saturating_sub(self.starting_generation);
+                            if completed < self.generations {
+                                if let Some(next) = super::reserved_step::Stream::new(session) {
+                                    *cursor = next;
+                                    self.phase = Phase::Mark;
+                                    return HashLifeAdvancePoll::Pending;
+                                }
+                                // Preserve exact behavior if a later root no longer
+                                // admits this optional stream. The ordinary path owns
+                                // the remaining ticks; allocation is not promised.
+                                self.stream = None;
+                                self.phase = Phase::Advance;
+                                return HashLifeAdvancePoll::Pending;
+                            }
+                            let completed = Ok(SessionAdvanceStats {
+                                requested_generations: self.generations,
+                                completed_generations: completed,
+                                starting_generation: self.starting_generation,
+                                reached_generation: session.current_generation,
+                            });
+                            self.result = Some(completed);
+                            self.phase = Phase::Done;
+                            return HashLifeAdvancePoll::Complete(completed);
+                        }
+                        Err(error) => {
+                            // A failed tick preserves the latest committed root.
+                            let failed = Err(super::reserved_step::rebase_error(
+                                error,
+                                self.starting_generation,
+                                self.generations,
+                                session.current_generation,
+                            ));
+                            self.result = Some(failed);
+                            self.phase = Phase::Done;
+                            return HashLifeAdvancePoll::Complete(failed);
+                        }
+                    }
                 }
+                let already = session
+                    .current_generation
+                    .saturating_sub(self.starting_generation);
+                let remaining = self.generations.saturating_sub(already);
                 let result = match &self.cancellation {
                     Some([pause, stop]) => {
-                        session.advance_root_interruptible(self.generations, pause, stop)
+                        session.advance_root_interruptible(remaining, pause, stop)
                     }
-                    None => session.advance_root(self.generations),
+                    None => session.advance_root(remaining),
+                };
+                #[cfg(feature = "reserved-gc-step")]
+                let result = if already == 0 {
+                    result
+                } else {
+                    result
+                        .map(|_| SessionAdvanceStats {
+                            requested_generations: self.generations,
+                            completed_generations: session
+                                .current_generation
+                                .saturating_sub(self.starting_generation),
+                            starting_generation: self.starting_generation,
+                            reached_generation: session.current_generation,
+                        })
+                        .map_err(|error| {
+                            super::reserved_step::rebase_error(
+                                error,
+                                self.starting_generation,
+                                self.generations,
+                                session.current_generation,
+                            )
+                        })
                 };
                 self.result = Some(result);
                 self.phase = Phase::Done;

@@ -74,6 +74,14 @@ pub(super) fn begin_scattered_owned(session: HashLifeSession) -> HashLifeOwnedTa
 }
 
 impl HashLifeOwnedTailReclamation {
+    #[cfg(any(
+        all(test, feature = "reserved-gc-step"),
+        feature = "future-memory-audit"
+    ))]
+    pub(super) fn committed_generation(&self) -> u64 {
+        self.session.current_generation
+    }
+
     /// Advance at most one reclamation slice without borrowing the session
     /// across calls. The continuation retains exclusive ownership.
     pub fn poll(&mut self) -> HashLifeTailPoll {

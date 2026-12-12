@@ -1,5 +1,5 @@
 #[cfg(feature = "reserved-gc-step")]
-mod reserved_step;
+pub(super) mod reserved_step;
 use super::*;
 
 #[cfg(feature = "resumable-gc")]

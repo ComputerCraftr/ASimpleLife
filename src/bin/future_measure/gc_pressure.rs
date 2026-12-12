@@ -67,6 +67,7 @@ struct Window {
     advance_polls: usize,
     worst_ns: u128,
     elapsed_ns: u128,
+    reserved_stream: bool,
 }
 
 fn advance(
@@ -74,13 +75,20 @@ fn advance(
     pause: &Arc<AtomicBool>,
     stop: &Arc<AtomicBool>,
     mode: &str,
+    ticks: u64,
 ) -> (HashLifeSession, Window) {
     let before = attempts();
     let start = Instant::now();
     #[cfg(feature = "reserved-gc-step")]
-    let mut op = session.into_reserved_step(Arc::clone(pause), Arc::clone(stop));
+    let mut op = if ticks == 1 {
+        session.into_reserved_step(Arc::clone(pause), Arc::clone(stop))
+    } else {
+        session.into_polled_advance_interruptible(ticks, Arc::clone(pause), Arc::clone(stop))
+    };
     #[cfg(not(feature = "reserved-gc-step"))]
-    let mut op = session.into_polled_advance_interruptible(1, Arc::clone(pause), Arc::clone(stop));
+    let mut op =
+        session.into_polled_advance_interruptible(ticks, Arc::clone(pause), Arc::clone(stop));
+    let reserved_stream = op.audit_reserved_stream();
     let mut by_phase = [[0_usize; 3]; 6];
     let mut polls = 0;
     let mut advance_polls = 0;
@@ -98,6 +106,7 @@ fn advance(
         advance_polls += usize::from(phase == 4);
         if (matches!(mode, "cancel" | "interrupt") && polls == 3)
             || (matches!(mode, "rollback" | "recover") && advance_polls == 16)
+            || (mode == "partial" && op.audit_committed_generations() == 1)
         {
             pause.store(true, Ordering::Relaxed);
         }
@@ -119,13 +128,14 @@ fn advance(
             advance_polls,
             worst_ns,
             elapsed_ns,
+            reserved_stream,
         },
     )
 }
 
 impl Window {
-    fn finished(&self) -> bool {
-        matches!(self.result,HashLifeAdvancePoll::Complete(Ok(stats)) if stats.completed_generations==1)
+    fn finished(&self, ticks: u64) -> bool {
+        matches!(self.result,HashLifeAdvancePoll::Complete(Ok(stats)) if stats.completed_generations==ticks)
     }
     fn cancelled(&self) -> bool {
         matches!(
@@ -136,13 +146,16 @@ impl Window {
             }))
         )
     }
+    fn cancelled_at(&self, completed: u64) -> bool {
+        matches!(self.result, HashLifeAdvancePoll::Complete(Err(HashLifeAdvanceError::Cancelled { completed_generations, .. })) if completed_generations == completed)
+    }
     fn report(&self) {
         println!(
             "mark/reclaim/shape-mark/shape-reclaim/advance/done={:?}",
             self.by_phase
         );
         println!(
-            "result={:?} alloc={} zeroed={} realloc={} polls={} advance_polls={} max_ns={} elapsed_ns={}",
+            "result={:?} alloc={} zeroed={} realloc={} polls={} advance_polls={} max_ns={} elapsed_ns={} reserved_stream={}",
             self.result,
             self.calls[0],
             self.calls[1],
@@ -150,7 +163,8 @@ impl Window {
             self.polls,
             self.advance_polls,
             self.worst_ns,
-            self.elapsed_ns
+            self.elapsed_ns,
+            self.reserved_stream
         );
     }
 }
@@ -161,7 +175,14 @@ pub(super) fn run(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
     };
     if !matches!(
         mode.as_str(),
-        "advance" | "interrupt" | "repeat" | "cancel" | "rollback" | "recover"
+        "advance"
+            | "interrupt"
+            | "repeat"
+            | "cancel"
+            | "rollback"
+            | "recover"
+            | "multi"
+            | "partial"
     ) {
         return Err("invalid audit mode".into());
     }
@@ -194,17 +215,23 @@ pub(super) fn run(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
         soft_memory_bytes: CAP * 3 / 5,
         hard_memory_bytes: CAP,
     });
-    let (session, cancel) = advance(session, &pause, &stop, "advance");
+    let (session, cancel) = advance(session, &pause, &stop, "advance", 1);
     let cancelled = cancel.cancelled() && session.generation() == 0;
     pause.store(false, Ordering::Relaxed);
-    let (session, first) = advance(session, &pause, &stop, mode);
+    let ticks = if matches!(mode.as_str(), "multi" | "partial") {
+        2
+    } else {
+        1
+    };
+    let (session, first) = advance(session, &pause, &stop, mode, ticks);
     let first_generation = session.generation();
     let (mut session, second) = if (matches!(mode.as_str(), "interrupt" | "recover")
         && first.cancelled())
-        || (mode == "repeat" && first.finished())
+        || (mode == "repeat" && first.finished(1))
+        || (mode == "partial" && first.cancelled_at(1))
     {
         pause.store(false, Ordering::Relaxed);
-        let (s, r) = advance(session, &pause, &stop, "advance");
+        let (s, r) = advance(session, &pause, &stop, "advance", 1);
         (s, Some(r))
     } else {
         (session, None)
@@ -252,15 +279,23 @@ pub(super) fn run(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
             first.cancelled()
                 && first_generation == 0
                 && generation == 1
-                && second.is_some_and(|r| r.finished())
+                && second.is_some_and(|r| r.finished(1))
         }
-        "repeat" => {
-            first.finished()
+        "multi" => first.reserved_stream && first.finished(2) && generation == 2,
+        "partial" => {
+            first.reserved_stream
+                && first.cancelled_at(1)
                 && first_generation == 1
                 && generation == 2
-                && second.is_some_and(|r| r.finished())
+                && second.is_some_and(|r| r.finished(1))
         }
-        _ => first.finished() && generation == 1,
+        "repeat" => {
+            first.finished(1)
+                && first_generation == 1
+                && generation == 2
+                && second.is_some_and(|r| r.finished(1))
+        }
+        _ => first.finished(1) && generation == 1,
     };
     if !cancelled
         || !progress

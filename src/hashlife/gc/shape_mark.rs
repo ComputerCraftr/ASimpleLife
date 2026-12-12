@@ -47,6 +47,22 @@ impl ShapeMarkCursor {
 }
 
 impl HashLifeEngine {
+    #[cfg(feature = "reserved-gc-step")]
+    pub(in crate::hashlife) fn reserved_shape_mark_covers(&self, rows: usize) -> bool {
+        let Some(words) = rows.checked_add(63).map(|value| value / 64) else {
+            return false;
+        };
+        self.last_collection
+            .pending_shape_mark
+            .as_ref()
+            .or(self.last_collection.spare_shape_mark.as_ref())
+            .is_some_and(|cursor| {
+                cursor.reserved
+                    && cursor.words.capacity() >= words
+                    && cursor.stack.capacity() >= SHAPE_STACK_LIMIT
+            })
+    }
+
     /// Prepare reusable mark storage before an allocation-free polling window.
     pub(in crate::hashlife) fn reserve_shape_mark_workspace(
         &mut self,
