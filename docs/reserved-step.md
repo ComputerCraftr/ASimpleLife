@@ -142,3 +142,20 @@ These experiments leave the default memory limits unchanged. The explicit
 `--hashlife-memory-mib` limit covers engine allocations. Measure process
 memory separately. Successful small jumps do not establish that a larger
 request will fit.
+
+### Reusing storage during a jump
+
+Two opt-in features reduce the space needed while one jump is in progress.
+`pressure-reuse-tasks` lets a later recursive task use a slot after the
+older task has finished notifying its dependents. Slots still referenced
+by a buffered first phase stay reserved. `pressure-dense-active` stores
+completed answers in shared pages of 4,096 rows. A growing shard rebuilds
+its index of row numbers without copying the answers. A lookup still
+compares the full key, even when two fingerprints collide.
+
+For a paired check, repeat the command above with both feature names
+appended to the feature list. Compare the reloaded boards and generation
+before comparing memory or elapsed time. Rows stay pinned during a jump,
+so a jump can still exceed the budget. Probe counts do not cover all
+insertion and rehash work. Neither feature guarantees a bound on elapsed
+time or process memory.
