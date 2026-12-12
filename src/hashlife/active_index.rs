@@ -1,8 +1,8 @@
 //! Request-local active results split by exact fingerprint into single-owner shards.
 use super::{CanonicalJumpKey, PackedSymmetryKey};
-use crate::probe_table::{
-    ProbeKey, ProbeMode, ProbeReserveError, ProbeTable, ProbeWorkReceipt, SliceReport,
-};
+#[cfg(test)]
+use crate::probe_table::ProbeKey;
+use crate::probe_table::{ProbeMode, ProbeReserveError, ProbeTable, ProbeWorkReceipt, SliceReport};
 
 const SHARDS: usize = 64;
 type Table = ProbeTable<CanonicalJumpKey, PackedSymmetryKey>;
