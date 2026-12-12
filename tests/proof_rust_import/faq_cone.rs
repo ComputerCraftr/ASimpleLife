@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use syn::{BinOp, Expr, Item, Pat, Stmt};
 
 #[derive(Clone, Copy)]
-enum Value {
+pub(super) enum Value {
     Nat(u64),
     Pair(u64, u64),
 }
@@ -12,7 +12,7 @@ enum Value {
 fn path(expr: &Expr, name: &str) -> bool {
     matches!(expr, Expr::Path(p) if p.attrs.is_empty() && p.qself.is_none() && p.path.is_ident(name))
 }
-fn natural(expr: &Expr, vars: &BTreeMap<String, Value>) -> Result<u64, String> {
+pub(super) fn natural(expr: &Expr, vars: &BTreeMap<String, Value>) -> Result<u64, String> {
     super::lower_expression(
         expr,
         |expr| match expr {
@@ -56,7 +56,7 @@ fn natural(expr: &Expr, vars: &BTreeMap<String, Value>) -> Result<u64, String> {
         },
     )
 }
-fn cells(expr: &Expr, vars: &BTreeMap<String, Value>) -> Result<(usize, usize), String> {
+pub(super) fn cells(expr: &Expr, vars: &BTreeMap<String, Value>) -> Result<(usize, usize), String> {
     let Expr::Index(cell) = expr else {
         return Err("FAQ cone cell".into());
     };
@@ -74,7 +74,7 @@ fn cells(expr: &Expr, vars: &BTreeMap<String, Value>) -> Result<(usize, usize), 
     }
     Ok((tick, position))
 }
-fn iter_values(
+pub(super) fn iter_values(
     expr: &Expr,
     vars: &BTreeMap<String, Value>,
     marks: &[Value],

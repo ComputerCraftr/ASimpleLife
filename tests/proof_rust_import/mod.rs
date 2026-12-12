@@ -18,6 +18,7 @@ pub mod encoded_interval;
 pub mod encoded_port;
 pub mod faq_circuit;
 pub mod faq_cone;
+pub mod faq_forward;
 pub mod faq_trace;
 #[allow(
     dead_code,

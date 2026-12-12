@@ -402,3 +402,63 @@ fn faq_support_import_tracks_loops_and_rejects_unsupported_bounds() -> Result<()
     assert!(import::faq_cone::translate(&format!("{source}\ntype usize = u8;")).is_err());
     Ok(())
 }
+
+#[test]
+fn faq_forward_import_tracks_every_factor_and_source_mutations() -> Result<(), String> {
+    let source = include_str!("../../src/hashlife/scheduler/packed_parent/faq_four_tick.rs");
+    let support = import::faq_cone::import_support(source)?;
+    let factors = import::faq_forward::import_factors(source)?;
+    assert_eq!(factors.len(), 5);
+    assert!(factors[0].is_empty());
+    for tick in 1..5 {
+        assert_eq!(
+            factors[tick].len(),
+            support[tick].iter().filter(|&&v| v).count()
+        );
+        for &(dst, center, neighbours) in &factors[tick] {
+            assert!(support[tick][dst]);
+            assert_eq!(dst, center);
+            let x = dst % 16;
+            let y = dst / 16;
+            let expected = [
+                y * 16 + x - 17,
+                y * 16 + x - 16,
+                y * 16 + x - 15,
+                y * 16 + x - 1,
+                y * 16 + x + 1,
+                y * 16 + x + 15,
+                y * 16 + x + 16,
+                y * 16 + x + 17,
+            ]
+            .map(Some);
+            assert_eq!(neighbours, expected, "tick {tick}, lane {dst}");
+            for address in neighbours.into_iter().flatten() {
+                assert!(support[tick - 1][address]);
+            }
+        }
+    }
+    let original = import::faq_forward::translate(source)?;
+    for (before, after) in [
+        ("if (dx, dy) != (1, 1)", "if (dx, dy) != (0, 0)"),
+        (
+            "next[y * 16 + x] = next_cell(current[y * 16 + x], neighbours);",
+            "next[y * 16 + x] = next_cell(current[y * 16 + x + 1], neighbours);",
+        ),
+    ] {
+        let mutant = source.replacen(before, after, 1);
+        assert_ne!(source, mutant);
+        assert_ne!(original, import::faq_forward::translate(&mutant)?);
+    }
+    for (before, after) in [
+        ("neighbours[n] =", "neighbours[9] ="),
+        (
+            "next_cell(current[y * 16 + x], neighbours)",
+            "next_cell(current[y * 16 + x], current)",
+        ),
+    ] {
+        let mutant = source.replacen(before, after, 1);
+        assert_ne!(source, mutant);
+        assert!(import::faq_forward::translate(&mutant).is_err());
+    }
+    Ok(())
+}
