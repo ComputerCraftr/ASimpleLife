@@ -31,11 +31,40 @@ pub fn render(
     cursor_source: &str,
     symmetry_source: &str,
     adapters_source: &str,
+    canonical_source: &str,
 ) -> Result<String, String> {
     let store = syn::parse_file(store_source).map_err(|e| e.to_string())?;
     let cursor = syn::parse_file(cursor_source).map_err(|e| e.to_string())?;
     let symmetry = syn::parse_file(symmetry_source).map_err(|e| e.to_string())?;
     let adapters = syn::parse_file(adapters_source).map_err(|e| e.to_string())?;
+    let canonical = syn::parse_file(canonical_source).map_err(|e| e.to_string())?;
+    for name in ["d4_store", "d4_intern", "d4_adapters"] {
+        let declarations: Vec<_> = canonical
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Mod(m) if m.ident == name => Some(m),
+                _ => None,
+            })
+            .collect();
+        let cfg: syn::Attribute = parse_quote!(#[cfg(feature = "authoritative-d4")]);
+        let allow: syn::Attribute = parse_quote!(#[allow(dead_code)]);
+        let [module] = declarations.as_slice() else {
+            return Err(format!("missing or ambiguous {name} module"));
+        };
+        let expected = match name {
+            "d4_intern" => vec![cfg, allow],
+            "d4_adapters" => vec![allow],
+            _ => vec![cfg],
+        };
+        if module.attrs != expected
+            || module.content.is_some()
+            || module.unsafety.is_some()
+            || !matches!(module.vis, syn::Visibility::Inherited)
+        {
+            return Err(format!("configured {name} module changed"));
+        }
+    }
     let apply_frame: syn::ImplItemFn = parse_quote!(
         #[cfg(feature = "authoritative-d4")]
         pub(in crate::hashlife) fn apply_shape_frame(
@@ -129,6 +158,22 @@ pub fn render(
         return CanonicalNodeRef::DEAD;
     });
     let intern = method(&store, "HashLifeEngine", "intern_d4_shape")?;
+    let intern_signature: syn::ImplItemFn = parse_quote!(
+        pub(super) fn intern_d4_shape(
+            &mut self,
+            key: CanonicalStructKey,
+            reclaim: bool,
+            budget: &mut usize,
+            started: &mut std::time::Instant,
+        ) -> CanonicalNodeRef {
+        }
+    );
+    if !intern.attrs.is_empty()
+        || intern.sig != intern_signature.sig
+        || intern.vis != intern_signature.vis
+    {
+        return Err("uniform owner signature changed".into());
+    }
     if intern.block.stmts.first() != Some(&fast)
         || intern.block.stmts.get(1)
             != Some(
@@ -183,10 +228,40 @@ pub fn render(
             self.generated_child = 0;
         }
     });
-    if method(&cursor, "ParentCursor", "step")?.block.stmts.first() != Some(&generated) {
+    let step = method(&cursor, "ParentCursor", "step")?;
+    let step_signature: syn::ImplItemFn = parse_quote!(
+        pub(super) fn step<S: OrbitStore<Probe = P>>(
+            &mut self,
+            store: &mut S,
+            budget: &mut usize,
+        ) -> Result<Option<Occurrence>, NormalizeError<S::Error>> {
+        }
+    );
+    if !step.attrs.is_empty()
+        || step.sig != step_signature.sig
+        || step.vis != step_signature.vis
+        || step.block.stmts.first() != Some(&generated)
+    {
         return Err("generic parent child transport changed".into());
     }
     let insertion = method(&store, "EngineStore", "intern_step")?;
+    let insertion_signature: syn::ImplItemFn = parse_quote!(
+        fn intern_step(
+            &mut self,
+            children: Children,
+            stabilizer: u8,
+            _: u64,
+            probe: &mut Option<Self::Probe>,
+            budget: &mut usize,
+        ) -> Result<Option<u32>, ()> {
+        }
+    );
+    if !insertion.attrs.is_empty()
+        || insertion.sig != insertion_signature.sig
+        || insertion.vis != insertion_signature.vis
+    {
+        return Err("uniform interner signature changed".into());
+    }
     let key_stmt: Stmt = parse_quote!(let key = self.engine.canonical_parent_key(self.level, children.map(from_occurrence)););
     if insertion.block.stmts.first() != Some(&key_stmt) {
         return Err("uniform physical child key changed".into());
