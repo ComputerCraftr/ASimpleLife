@@ -68,7 +68,8 @@ definition monge_tree_cost where
       (faq_scheduled_observation 4 1 src) u v i)"
 
 theorem rust_monge_tree_session_carry:
-  fixes u v :: "8 word" and cost :: "nat \<Rightarrow> nat"
+  fixes root :: nat and ox oy cx cy :: int
+    and u v :: "8 word" and cost :: "nat \<Rightarrow> nat"
   assumes level: "level < 127"
     and children: "\<And>node i. pop node = 0 \<Longrightarrow> i < 4 \<Longrightarrow> pop (child node i) = 0"
     and valid: "rust_valid_chart frame seam marks"
@@ -118,7 +119,8 @@ proof -
 qed
 
 theorem rust_monge_tree_session_latent:
-  fixes u v :: "8 word" and cost :: "nat \<Rightarrow> nat"
+  fixes root :: nat and ox oy cx cy :: int
+    and u v :: "8 word" and cost :: "nat \<Rightarrow> nat"
     and cell :: "nat \<Rightarrow> nat \<Rightarrow> nat"
     and w :: "nat \<Rightarrow> nat" and selected :: "nat list"
   assumes level: "level < 127"
