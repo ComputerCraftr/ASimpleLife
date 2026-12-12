@@ -73,16 +73,24 @@ impl HashLifeEngine {
         loop {
             let meta = self.canonical_caches.shapes[shape.index()];
             let frame = shape.frame();
+            #[cfg(not(feature = "pressure-short-prefix"))]
             if frame == Symmetry::Identity || meta.key.level == 0 {
                 return meta.prefix;
             }
             if meta.key.level <= 3 {
+                #[cfg(feature = "pressure-short-prefix")]
+                let word = meta.prefix;
+                #[cfg(not(feature = "pressure-short-prefix"))]
+                let word = meta.prefix.words[0];
+                let physical = if frame == Symmetry::Identity {
+                    word
+                } else {
+                    pullback_packed_morton_prefix(word, meta.key.level, frame)
+                };
                 return SemanticPrefix {
-                    words: [
-                        pullback_packed_morton_prefix(meta.prefix.words[0], meta.key.level, frame),
-                        0,
-                    ],
-                    ..meta.prefix
+                    words: [physical, 0],
+                    bit_len: 1 << (2 * meta.key.level),
+                    complete: true,
                 };
             }
             if meta.key.level == 4 {
@@ -259,7 +267,7 @@ impl HashLifeEngine {
         let h2_empty = self.h2_shape_fact(structural, prefix);
         self.insert_owned_shape(CanonicalShapeMeta {
             key: structural,
-            prefix,
+            prefix: prefix.stored(),
             stabilizer: if structural.level == 0 { u8::MAX } else { 1 },
             h2_empty,
         })
@@ -404,7 +412,7 @@ impl HashLifeEngine {
             let h2_empty = self.h2_shape_fact(key, prefix);
             self.canonical_caches.shapes.push(CanonicalShapeMeta {
                 key,
-                prefix,
+                prefix: prefix.stored(),
                 stabilizer: if key.level == 0 { u8::MAX } else { 1 },
                 h2_empty,
             });
@@ -456,7 +464,7 @@ impl HashLifeEngine {
             let h2_empty = self.h2_shape_fact(key, prefix);
             self.canonical_caches.shapes.push(CanonicalShapeMeta {
                 key,
-                prefix,
+                prefix: prefix.stored(),
                 stabilizer: if key.level == 0 { u8::MAX } else { 1 },
                 h2_empty,
             });
@@ -543,7 +551,7 @@ mod tests {
                 .or_invariant("test id");
             engine.canonical_caches.shapes.push(CanonicalShapeMeta {
                 key,
-                prefix: SemanticPrefix::default(),
+                prefix: SemanticPrefix::default().stored(),
                 stabilizer: 1,
                 h2_empty: false,
             });
@@ -568,7 +576,7 @@ mod tests {
                 .or_invariant("test id");
             engine.canonical_caches.shapes.push(CanonicalShapeMeta {
                 key,
-                prefix: SemanticPrefix::default(),
+                prefix: SemanticPrefix::default().stored(),
                 stabilizer: 1,
                 h2_empty: false,
             });

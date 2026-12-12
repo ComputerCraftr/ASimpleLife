@@ -194,7 +194,7 @@ mod tests {
     fn row(alive: bool) -> CanonicalShapeMeta {
         CanonicalShapeMeta {
             key: CanonicalStructKey::leaf(alive),
-            prefix: SemanticPrefix::leaf(alive),
+            prefix: SemanticPrefix::leaf(alive).stored(),
             stabilizer: 255,
             h2_empty: false,
         }

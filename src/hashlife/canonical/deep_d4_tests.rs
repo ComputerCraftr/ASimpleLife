@@ -951,3 +951,27 @@ fn grouped_owner_hits_preserve_all_frames_and_blocked_fallback() {
     assert_eq!(got, [result, result]);
     assert_eq!(blocked.stats.scheduler.frames.grouped_owned_probes, 0);
 }
+
+#[cfg(feature = "pressure-short-prefix")]
+#[test]
+fn deferred_high_prefix_agrees_with_literal_morton_cells_in_every_frame() {
+    assert!(size_of::<CanonicalShapeMeta>() <= 56);
+    let mut engine = HashLifeEngine::default();
+    for level in 0..=7 {
+        let grid = random_grid(1 << level, 0x9316_af12, 112);
+        let node = node_from_grid(&mut engine, &grid);
+        let shape = engine.node_columns.identity_ref(node);
+        for action in Symmetry::ALL {
+            let framed = engine.apply_shape_frame(shape, action);
+            let prefix = engine.canonical_prefix(framed);
+            let bits = grid.transformed(action).morton_bits();
+            let mut words = [0u64; 2];
+            for (index, &alive) in bits.iter().take(128).enumerate() {
+                words[index / 64] |= u64::from(alive) << (63 - index % 64);
+            }
+            assert_eq!(prefix.words, words, "level {level} {action:?}");
+            assert_eq!(usize::from(prefix.bit_len), bits.len().min(128));
+            assert_eq!(prefix.complete, bits.len() <= 128);
+        }
+    }
+}

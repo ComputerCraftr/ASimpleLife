@@ -13,6 +13,24 @@ fn from_occurrence(shape: Occurrence) -> CanonicalNodeRef {
     CanonicalNodeRef::from_raw(shape.orbit()).with_frame(shape.frame().inverse())
 }
 
+impl HashLifeEngine {
+    fn d4_metadata(&mut self, key: CanonicalStructKey, stabilizer: u8) -> CanonicalShapeMeta {
+        // Above 8×8, H2 composes the four child facts. Exact ordering uses
+        // labelled children. Only a prefix request needs the leading path.
+        let prefix = if cfg!(feature = "pressure-short-prefix") && key.level > 3 {
+            SemanticPrefix::default()
+        } else {
+            self.canonical_key_prefix(key)
+        };
+        CanonicalShapeMeta {
+            key,
+            prefix: prefix.stored(),
+            stabilizer,
+            h2_empty: self.h2_shape_fact(key, prefix),
+        }
+    }
+}
+
 struct EngineStore<'a> {
     engine: &'a mut HashLifeEngine,
     level: u32,
@@ -155,17 +173,8 @@ impl OrbitStore for EngineStore<'_> {
             if !self.engine.prepare_mandatory_shape_growth() {
                 return Err(());
             }
-            let prefix = self.engine.canonical_key_prefix(key);
-            let h2_empty = self.engine.h2_shape_fact(key, prefix);
-            let id = self
-                .engine
-                .insert_owned_shape(CanonicalShapeMeta {
-                    key,
-                    prefix,
-                    stabilizer,
-                    h2_empty,
-                })
-                .ok_or(())?;
+            let meta = self.engine.d4_metadata(key, stabilizer);
+            let id = self.engine.insert_owned_shape(meta).ok_or(())?;
             return Ok(Some(id.raw()));
         }
         #[cfg(feature = "compact-shape-index")]
@@ -199,17 +208,8 @@ impl OrbitStore for EngineStore<'_> {
                     return Ok(None);
                 }
                 *budget -= work;
-                let prefix = self.engine.canonical_key_prefix(key);
-                let h2_empty = self.engine.h2_shape_fact(key, prefix);
-                self.engine
-                    .canonical_caches
-                    .shapes
-                    .push(CanonicalShapeMeta {
-                        key,
-                        prefix,
-                        stabilizer,
-                        h2_empty,
-                    });
+                let meta = self.engine.d4_metadata(key, stabilizer);
+                self.engine.canonical_caches.shapes.push(meta);
             }
             let start = self.engine.begin_shape_index_slice(key, id, stage_row);
             #[cfg(feature = "compact-shape-index")]
@@ -259,17 +259,8 @@ impl OrbitStore for EngineStore<'_> {
                         self.engine.canonical_caches.shapes.len()
                             < self.engine.canonical_caches.shapes.capacity()
                     );
-                    let prefix = self.engine.canonical_key_prefix(key);
-                    let h2_empty = self.engine.h2_shape_fact(key, prefix);
-                    self.engine
-                        .canonical_caches
-                        .shapes
-                        .push(CanonicalShapeMeta {
-                            key,
-                            prefix,
-                            stabilizer,
-                            h2_empty,
-                        });
+                    let meta = self.engine.d4_metadata(key, stabilizer);
+                    self.engine.canonical_caches.shapes.push(meta);
                     Ok(Some(id.raw()))
                 }
             }

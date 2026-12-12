@@ -224,6 +224,16 @@ struct SemanticPrefix {
 impl SemanticPrefix {
     const LIMIT: usize = 128;
 
+    #[cfg(feature = "pressure-short-prefix")]
+    fn stored(self) -> u64 {
+        self.words[0]
+    }
+
+    #[cfg(not(feature = "pressure-short-prefix"))]
+    fn stored(self) -> Self {
+        self
+    }
+
     fn leaf(alive: bool) -> Self {
         Self {
             words: [u64::from(alive) << 63, 0],
@@ -267,6 +277,9 @@ impl SemanticPrefix {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct CanonicalShapeMeta {
     key: CanonicalStructKey,
+    #[cfg(feature = "pressure-short-prefix")]
+    prefix: u64,
+    #[cfg(not(feature = "pressure-short-prefix"))]
     prefix: SemanticPrefix,
     stabilizer: u8,
     h2_empty: bool,

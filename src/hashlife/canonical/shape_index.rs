@@ -258,7 +258,7 @@ mod tests {
             CanonicalNodeRef::try_from(engine.canonical_caches.shapes.len()).or_invariant("id");
         let old = CanonicalShapeMeta {
             key: CanonicalStructKey::leaf(false),
-            prefix: SemanticPrefix::default(),
+            prefix: SemanticPrefix::default().stored(),
             stabilizer: 0,
             h2_empty: false,
         };
@@ -267,7 +267,7 @@ mod tests {
         engine.canonical_caches.free_shape_count = 1;
         let replacement = CanonicalShapeMeta {
             key: CanonicalStructKey::leaf(true),
-            prefix: SemanticPrefix::default(),
+            prefix: SemanticPrefix::default().stored(),
             stabilizer: 1,
             h2_empty: true,
         };
