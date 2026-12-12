@@ -378,7 +378,7 @@ pub(super) struct RecursiveParentChildRef {
 pub(super) struct DiscoveredJumpTask {
     pub(super) key: CanonicalJumpKey,
     pub(super) source_node: NodeId,
-    pub(super) canonical_packed: PackedNodeKey,
+    pub(super) canonical_packed: Option<PackedNodeKey>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

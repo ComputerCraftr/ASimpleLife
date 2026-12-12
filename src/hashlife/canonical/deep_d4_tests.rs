@@ -763,3 +763,36 @@ fn invariant_result_reuses_physical_packed_root_without_realization() {
         asymmetric.transformed(Symmetry::Rotate90)
     );
 }
+
+#[test]
+#[cfg(feature = "authoritative-d4")]
+fn discovery_key_defers_physical_owner_until_expansion() {
+    use std::sync::{Arc, atomic::AtomicBool};
+
+    let mut engine = HashLifeEngine::default();
+    let source = node_from_grid(&mut engine, &random_grid(8, 0x4d59_5df4_d0f3_3173, 97));
+    let before = engine.stats.transform.packed_recursive_transform_misses;
+    let tasks = engine.discovered_jump_tasks_from_nodes([source, source], 0);
+    assert_eq!(tasks[0].key, tasks[1].key);
+    assert!(tasks.iter().all(|task| task.canonical_packed.is_none()));
+    assert_eq!(
+        engine.stats.transform.packed_recursive_transform_misses,
+        before
+    );
+    let realized = engine
+        .realize_discovered_packed(tasks[0])
+        .or_invariant("live task realizes");
+    let actual = engine.canonical_jump_probe((source, 0));
+    assert_eq!(tasks[0].key, actual.key);
+    assert_eq!(realized, actual.node.packed);
+
+    let cancelled = Arc::new(AtomicBool::new(true));
+    engine.advance_cancellation = Some([cancelled.clone(), cancelled]);
+    assert!(engine.realize_discovered_packed(tasks[1]).is_none());
+    assert_eq!(
+        engine.take_allocation_failure(),
+        Some(EngineAllocationFailure::Cancelled)
+    );
+    engine.advance_cancellation = None;
+    assert_eq!(engine.realize_discovered_packed(tasks[1]), Some(realized));
+}

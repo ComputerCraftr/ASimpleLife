@@ -34,7 +34,7 @@ impl HashLifeEngine {
                 task: DiscoveredJumpTask {
                     key: CanonicalJumpKey::empty(),
                     source_node: NodeId::ZERO,
-                    canonical_packed: PackedNodeKey::new(0, [NodeId::ZERO; 4]),
+                    canonical_packed: None,
                 },
                 duplicate_count: 0,
             },
@@ -106,7 +106,7 @@ impl HashLifeEngine {
             task: DiscoveredJumpTask {
                 key: CanonicalJumpKey::empty(),
                 source_node: NodeId::ZERO,
-                canonical_packed: PackedNodeKey::new(0, [NodeId::ZERO; 4]),
+                canonical_packed: None,
             },
             duplicate_count: 0,
         }; N];
@@ -141,8 +141,12 @@ impl HashLifeEngine {
         }; DISCOVER_BATCH];
         let mut fingerprints = [0_u64; DISCOVER_BATCH];
         for lane in 0..parent_count {
+            let Some(packed) = self.realize_discovered_packed(parent_records[lane].discovered)
+            else {
+                return false;
+            };
             identities[lane] = CanonicalNodeIdentity {
-                packed: parent_records[lane].discovered.canonical_packed,
+                packed,
                 structural: parent_records[lane].canonical_structural,
                 symmetry: Symmetry::Identity,
             };
@@ -173,7 +177,7 @@ impl HashLifeEngine {
                 task: DiscoveredJumpTask {
                     key: CanonicalJumpKey::empty(),
                     source_node: NodeId::ZERO,
-                    canonical_packed: PackedNodeKey::new(0, [NodeId::ZERO; 4]),
+                    canonical_packed: None,
                 },
                 duplicate_count: 0,
             },
@@ -250,17 +254,13 @@ impl HashLifeEngine {
         }
 
         for chunk_index in 0..chunk_unique_count {
-            let jump_probe = self.canonical_jump_probe((
+            let discovered = self.discover_jump_task(
                 chunk_queries[chunk_index].node,
                 chunk_queries[chunk_index].step_exp,
-            ));
+            );
             chunk_child_states[chunk_index] = ChunkChildState {
                 compacted: CompactedDiscoveredTask {
-                    task: DiscoveredJumpTask {
-                        key: jump_probe.key,
-                        source_node: chunk_queries[chunk_index].node,
-                        canonical_packed: jump_probe.node.packed,
-                    },
+                    task: discovered,
                     duplicate_count: 1,
                 },
                 present: false,
@@ -273,6 +273,51 @@ impl HashLifeEngine {
         (chunk_child_states, chunk_unique_count)
     }
 
+    /// Key-only discovery is sufficient for cache presence and duplicate
+    /// checks. A physical owner-frame tree is realized only if expansion needs it.
+    fn discover_jump_task(&mut self, source_node: NodeId, step_exp: u32) -> DiscoveredJumpTask {
+        #[cfg(feature = "authoritative-d4")]
+        if self.should_symmetry_canonicalize_jump_node(source_node) {
+            self.record_symmetry_gate_decision(source_node);
+            let occurrence = self.node_columns.identity_ref(source_node);
+            return DiscoveredJumpTask {
+                key: CanonicalJumpKey {
+                    structural: self.canonical_caches.shapes[occurrence.index()].key,
+                    step_exp,
+                    symmetry_admitted: true,
+                },
+                source_node,
+                canonical_packed: None,
+            };
+        }
+        let probe = self.canonical_jump_probe((source_node, step_exp));
+        DiscoveredJumpTask {
+            key: probe.key,
+            source_node,
+            canonical_packed: Some(probe.node.packed),
+        }
+    }
+
+    pub(in crate::hashlife) fn realize_discovered_packed(
+        &mut self,
+        task: DiscoveredJumpTask,
+    ) -> Option<PackedNodeKey> {
+        if let Some(packed) = task.canonical_packed {
+            return Some(packed);
+        }
+        if self.poll_advance_cancellation() {
+            return None;
+        }
+        let probe = self.canonicalize_packed_node(task.source_node);
+        if self.allocation_failed() || self.poll_advance_cancellation() {
+            return None;
+        }
+        if probe.node.structural != task.key.structural {
+            crate::invariant_failure!("discovered D4 owner changed before realization");
+        }
+        Some(probe.node.packed)
+    }
+
     pub(in crate::hashlife) fn discovered_jump_tasks_from_nodes<const N: usize>(
         &mut self,
         child_nodes: [NodeId; N],
@@ -281,7 +326,7 @@ impl HashLifeEngine {
         let mut child_keys = [DiscoveredJumpTask {
             key: CanonicalJumpKey::empty(),
             source_node: NodeId::ZERO,
-            canonical_packed: PackedNodeKey::new(0, [NodeId::ZERO; 4]),
+            canonical_packed: None,
         }; N];
         for lane in 0..N {
             let child = child_nodes[lane];
@@ -292,13 +337,7 @@ impl HashLifeEngine {
                 child_keys[lane] = child_keys[previous_lane];
                 continue;
             }
-            let jump_probe = self.canonical_jump_probe((child, step_exp));
-            let discovered = DiscoveredJumpTask {
-                key: jump_probe.key,
-                source_node: child,
-                canonical_packed: jump_probe.node.packed,
-            };
-            child_keys[lane] = discovered;
+            child_keys[lane] = self.discover_jump_task(child, step_exp);
         }
         child_keys
     }

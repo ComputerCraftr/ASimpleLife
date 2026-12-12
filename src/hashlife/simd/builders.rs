@@ -26,8 +26,9 @@ impl HashLifeEngine {
         }; SIMD_BATCH_LANES];
         let mut fingerprints = [0_u64; SIMD_BATCH_LANES];
         for (lane, discovered_task) in discovered_tasks.iter().enumerate() {
+            let packed = self.realize_discovered_packed(*discovered_task)?;
             identities[lane] = CanonicalNodeIdentity {
-                packed: discovered_task.canonical_packed,
+                packed,
                 structural: discovered_task.key.structural,
                 symmetry: Symmetry::Identity,
             };

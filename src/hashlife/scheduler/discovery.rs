@@ -73,7 +73,7 @@ impl HashLifeEngine {
         discover.push(DiscoveredJumpTask {
             key: root_jump_probe.key,
             source_node: root_node,
-            canonical_packed: root_jump_probe.node.packed,
+            canonical_packed: Some(root_jump_probe.node.packed),
         });
         let Some(mut task_index) = self.try_transient_probe_table(task_capacity) else {
             return self.dead_leaf;
@@ -99,7 +99,7 @@ impl HashLifeEngine {
         let mut batch = [DiscoveredJumpTask {
             key: CanonicalJumpKey::empty(),
             source_node: NodeId::ZERO,
-            canonical_packed: PackedNodeKey::new(0, [NodeId::ZERO; 4]),
+            canonical_packed: None,
         }; DISCOVER_BATCH];
         let mut batch_keys = [CanonicalJumpKey::empty(); DISCOVER_BATCH];
         let mut action_owners = owners::ActionOwners::new();
@@ -655,7 +655,7 @@ impl HashLifeEngine {
         discover.push(DiscoveredJumpTask {
             key: root_jump_probe.key,
             source_node: root_node,
-            canonical_packed: root_jump_probe.node.packed,
+            canonical_packed: Some(root_jump_probe.node.packed),
         });
         let Some(mut task_index) = self.try_transient_probe_table(task_capacity) else {
             return self.dead_leaf;
@@ -682,7 +682,7 @@ impl HashLifeEngine {
         let mut batch = [DiscoveredJumpTask {
             key: CanonicalJumpKey::empty(),
             source_node: NodeId::ZERO,
-            canonical_packed: PackedNodeKey::new(0, [NodeId::ZERO; 4]),
+            canonical_packed: None,
         }; DISCOVER_BATCH];
         let mut batch_keys = [CanonicalJumpKey::empty(); DISCOVER_BATCH];
         let mut action_owners = owners::ActionOwners::new();

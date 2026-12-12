@@ -132,7 +132,7 @@ mod tests {
         let batch = [DiscoveredJumpTask {
             key: probe.key,
             source_node: source,
-            canonical_packed: probe.node.packed,
+            canonical_packed: Some(probe.node.packed),
         }];
         let task_index = ProbeTable::new(ProbeMode::Mutable);
         let cancellation = Arc::new(AtomicBool::new(true));
