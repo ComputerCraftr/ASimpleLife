@@ -14,6 +14,7 @@ impl HashLifeEngine {
     pub(in crate::hashlife) fn build_step0_provisional_records_staged(
         &mut self,
         discovered_tasks: &[DiscoveredJumpTask],
+        physical_frame: bool,
     ) -> Option<[SimdProvisionalRecord; SIMD_BATCH_LANES]> {
         if discovered_tasks.is_empty() {
             return None;
@@ -27,7 +28,7 @@ impl HashLifeEngine {
         let mut fingerprints = [0_u64; SIMD_BATCH_LANES];
         for (lane, discovered_task) in discovered_tasks.iter().enumerate() {
             #[cfg(feature = "authoritative-d4")]
-            let physical = if discovered_task.canonical_packed.is_none() {
+            let physical = if physical_frame && discovered_task.canonical_packed.is_none() {
                 let occurrence = self.node_columns.identity_ref(discovered_task.source_node);
                 Some(CanonicalNodeIdentity {
                     packed: self.node_columns.packed_key(discovered_task.source_node),
@@ -38,7 +39,10 @@ impl HashLifeEngine {
                 None
             };
             #[cfg(not(feature = "authoritative-d4"))]
-            let physical: Option<CanonicalNodeIdentity> = None;
+            let physical: Option<CanonicalNodeIdentity> = {
+                let _ = physical_frame;
+                None
+            };
             if self.poll_advance_cancellation() {
                 return None;
             }

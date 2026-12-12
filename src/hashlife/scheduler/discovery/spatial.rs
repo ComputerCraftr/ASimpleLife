@@ -13,7 +13,7 @@ impl HashLifeEngine {
         debug_assert!(candidates.is_empty());
         #[cfg(all(test, feature = "spatial-jump"))]
         PROJECTED.set(PROJECTED.get() + projected.len());
-        let Some(records) = self.build_step0_provisional_records_staged(projected) else {
+        let Some(records) = self.build_step0_provisional_records_staged(projected, false) else {
             return false;
         };
         for mut record in records.into_iter().take(projected.len()) {
