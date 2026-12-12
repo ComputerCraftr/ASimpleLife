@@ -47,6 +47,9 @@ impl HashLifeEngine {
         if !canonical_sufficient {
             self.result_caches
                 .apply_lifecycle(CacheStorageLifecycle::ReleaseStorage);
+            if self.scheduler_active {
+                self.suppress_resident_jump_cache = true;
+            }
         }
         if !fits(wide_allocated_bytes(self.allocated_bytes())) {
             return self.reject_allocation(bytes);

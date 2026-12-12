@@ -24,6 +24,10 @@ impl HashLifeEngine {
         self.publish_future_jump_entry(key, entry);
         #[cfg(any(test, feature = "experimental-future"))]
         self.publish_parametric_jump_entry(key, entry);
+        #[cfg(feature = "pressure-result-reclaim")]
+        if self.scheduler_active && self.suppress_resident_jump_cache {
+            return;
+        }
         self.publish_optional_cache(
             |engine| &engine.result_caches.jump,
             |engine| &mut engine.result_caches.jump,

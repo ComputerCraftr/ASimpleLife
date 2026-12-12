@@ -420,6 +420,10 @@ mod tests {
         assert!(engine.ensure_mandatory_reservation(canonical_bytes + resident_bytes / 2));
         assert_eq!(engine.result_caches.jump.allocated_bytes(), 0);
         assert_eq!(engine.active_jump_results.get(&key), Some(entry));
+        assert!(engine.suppress_resident_jump_cache);
+        engine.record_and_publish_jump_entry(key, key.fingerprint(), entry);
+        assert_eq!(engine.result_caches.jump.allocated_bytes(), 0);
+        assert_eq!(engine.active_jump_results.get(&key), Some(entry));
         assert_eq!(engine.cached_jump_result((source, 0)), Some(result));
         engine.scheduler_active = false;
         assert_eq!(engine.take_allocation_failure(), None);

@@ -699,6 +699,8 @@ pub struct HashLifeEngine {
     empty_by_level: Vec<NodeId>,
     result_caches: ResultCaches,
     active_jump_results: ProbeTable<CanonicalJumpKey, PackedSymmetryKey>,
+    #[cfg(feature = "pressure-result-reclaim")]
+    suppress_resident_jump_cache: bool,
     transform_state: TransformState,
     canonical_caches: CanonicalCaches,
     future_state: future::FutureState,
@@ -754,6 +756,8 @@ impl Default for HashLifeEngine {
                 bounds: ProbeTable::new(ProbeMode::RebuildOnGc),
             },
             active_jump_results: ProbeTable::new(ProbeMode::Mutable),
+            #[cfg(feature = "pressure-result-reclaim")]
+            suppress_resident_jump_cache: false,
             transform_state: TransformState {
                 #[cfg(test)]
                 cache: ProbeTable::with_capacity(ProbeMode::Scratch, 64),

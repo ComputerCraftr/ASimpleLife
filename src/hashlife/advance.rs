@@ -114,6 +114,10 @@ impl HashLifeEngine {
 
     fn clear_active_jump_workspace(&mut self) {
         self.active_jump_results.reset();
+        #[cfg(feature = "pressure-result-reclaim")]
+        {
+            self.suppress_resident_jump_cache = false;
+        }
         self.clear_future_tickets();
     }
 }
