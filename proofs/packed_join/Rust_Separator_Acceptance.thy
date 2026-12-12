@@ -123,6 +123,14 @@ rust_checked rust_faq_trace_matches_ordered_reference rust_faq_trace_order_witne
     rust_pressure_success_fits
     rust_pressure_release_success_fits
     rust_pressure_insufficient_refusal
+    rust_pressure_secondary_selected
+    rust_pressure_secondary_exact_accounting
+    rust_pressure_secondary_bytes_eight
+    rust_pressure_secondary_preserves_resident_and_active
+    rust_pressure_secondary_releases_accounted_bytes
+    rust_pressure_default_presence_survives_secondary_release
+    rust_pressure_active_growth_requires_budget_or_reclaim
+    rust_pressure_active_denial_never_publishes
     rust_pressure_release_preserves_active
     rust_pressure_presence_requires_active_or_pin
     rust_pressure_resident_hit_requires_pin

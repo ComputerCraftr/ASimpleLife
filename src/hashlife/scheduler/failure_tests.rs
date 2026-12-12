@@ -84,7 +84,10 @@ fn mandatory_jump_publication_failure_does_not_notify_dependents() {
         - engine.result_caches.allocated_bytes() as u128
         - 1;
     #[cfg(not(feature = "pressure-result-reclaim"))]
-    let limit = retained;
+    let limit = retained + requested_bytes
+        - engine.canonical_caches.releasable_mapping_bytes()
+        - engine.result_caches.releasable_secondary_bytes()
+        - 1;
     engine.begin_allocation_transaction(limit);
 
     let mut candidates = vec![provisional];

@@ -25,6 +25,12 @@ impl HashLifeEngine {
         let releasable = self.canonical_caches.releasable_mapping_bytes();
         let canonical_sufficient =
             releasable != 0 && retained.checked_sub(releasable).is_some_and(fits);
+        let secondary = self.result_caches.releasable_secondary_bytes();
+        let secondary_sufficient = secondary != 0
+            && retained
+                .checked_sub(releasable)
+                .and_then(|after| after.checked_sub(secondary))
+                .is_some_and(fits);
         #[cfg(feature = "pressure-result-reclaim")]
         let result_sufficient = {
             let result_bytes = self.result_caches.allocated_bytes() as u128;
@@ -36,15 +42,18 @@ impl HashLifeEngine {
         };
         #[cfg(not(feature = "pressure-result-reclaim"))]
         let result_sufficient = false;
-        if !canonical_sufficient && !result_sufficient {
+        if !canonical_sufficient && !secondary_sufficient && !result_sufficient {
             return self.reject_allocation(bytes);
         }
         if releasable != 0 {
             self.canonical_caches
                 .apply_lifecycle(CacheStorageLifecycle::ReleaseStorage, false);
         }
+        if !canonical_sufficient && secondary_sufficient {
+            self.result_caches.release_secondary_storage();
+        }
         #[cfg(feature = "pressure-result-reclaim")]
-        if !canonical_sufficient {
+        if !canonical_sufficient && !secondary_sufficient {
             self.result_caches
                 .apply_lifecycle(CacheStorageLifecycle::ReleaseStorage);
             if self.scheduler_active {

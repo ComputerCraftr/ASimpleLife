@@ -159,23 +159,16 @@ impl HashLifeEngine {
             return self.reject_allocation(u128::MAX);
         };
         if projected > self.allocation_hard_limit {
-            #[cfg(feature = "pressure-result-reclaim")]
-            {
-                // An active wave owns pinned answers. Only its mandatory
-                // scratch may trigger eviction, never an optional probe.
-                if !self.scheduler_active {
-                    self.note_budget_denial();
-                    return self.reject_allocation(bytes);
-                }
-                if !self.ensure_mandatory_reservation(bytes) {
-                    self.note_budget_denial();
-                    return false;
-                }
-            }
-            #[cfg(not(feature = "pressure-result-reclaim"))]
-            {
+            // Only mandatory scratch in an active wave may evict optional
+            // storage. Its active answers and the resident jump cache remain
+            // available under the ordinary reclamation policy.
+            if !self.scheduler_active {
                 self.note_budget_denial();
                 return self.reject_allocation(bytes);
+            }
+            if !self.ensure_mandatory_reservation(bytes) {
+                self.note_budget_denial();
+                return false;
             }
         }
         self.record_reservation_bound(bytes);
@@ -425,17 +418,9 @@ impl HashLifeEngine {
                 .checked_add(self.allocation_transient_reserved)
                 .and_then(|used| used.checked_add(required_bytes))
                 .is_some_and(|projected| projected <= self.allocation_hard_limit);
-            if !permitted {
-                #[cfg(feature = "pressure-result-reclaim")]
-                if !self.ensure_mandatory_reservation(required_bytes) {
-                    self.note_budget_denial();
-                    return false;
-                }
-                #[cfg(not(feature = "pressure-result-reclaim"))]
-                {
-                    self.note_budget_denial();
-                    return self.reject_allocation(required_bytes);
-                }
+            if !permitted && !self.ensure_mandatory_reservation(required_bytes) {
+                self.note_budget_denial();
+                return false;
             }
             self.record_reservation_bound(required_bytes);
             let before = wide_allocated_bytes(self.allocated_bytes());
@@ -729,6 +714,11 @@ impl HashLifeEngine {
         #[cfg(feature = "future-memory-audit")]
         {
             let site = std::panic::Location::caller();
+            self.allocation_lifetime.last_denial_reclaimable = Some((
+                self.canonical_caches.releasable_mapping_bytes(),
+                self.result_caches.releasable_secondary_bytes(),
+                self.result_caches.jump.allocated_bytes() as u128,
+            ));
             self.allocation_lifetime.last_denial = Some((
                 site.file(),
                 site.line(),
@@ -991,3 +981,6 @@ mod allocation_tests;
 
 #[cfg(test)]
 pub(super) mod tests;
+
+#[cfg(test)]
+mod secondary_tests;

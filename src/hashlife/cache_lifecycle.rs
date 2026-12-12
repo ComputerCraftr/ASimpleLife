@@ -46,6 +46,35 @@ pub(super) fn clear_reclamation_table<K: Copy + Eq, V: Copy>(
 }
 
 impl ResultCaches {
+    /// Optional acceleration tables other than the resident jump table.
+    /// In-flight dependency presence can rely on `jump`, so it stays pinned.
+    pub(super) fn releasable_secondary_bytes(&self) -> u128 {
+        [
+            self.root.allocated_bytes(),
+            self.overlap.allocated_bytes(),
+            self.oriented.allocated_bytes(),
+            self.materialized_packed.allocated_bytes(),
+            self.structural_fast_path.allocated_bytes(),
+            self.packed_structural_fast_path.allocated_bytes(),
+            self.shells.allocated_bytes(),
+            self.bounds.allocated_bytes(),
+        ]
+        .into_iter()
+        .map(|bytes| bytes as u128)
+        .sum()
+    }
+
+    pub(super) fn release_secondary_storage(&mut self) {
+        self.root.release_storage();
+        self.overlap.release_storage();
+        self.oriented.release_storage();
+        self.materialized_packed.release_storage();
+        self.structural_fast_path.release_storage();
+        self.packed_structural_fast_path.release_storage();
+        self.shells.release_storage();
+        self.bounds.release_storage();
+    }
+
     pub(super) fn allocated_bytes(&self) -> usize {
         let Self {
             #[cfg(feature = "pressure-result-reclaim")]

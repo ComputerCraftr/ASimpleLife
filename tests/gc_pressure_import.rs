@@ -5,13 +5,15 @@ mod gc_pressure;
 fn pressure_reservation_and_pinning_reject_semantic_mutations() -> Result<(), String> {
     let mandatory = include_str!("../src/hashlife/memory/mandatory.rs");
     let discovery = include_str!("../src/hashlife/scheduler/discovery/arena.rs");
-    let original = gc_pressure::translate(mandatory, discovery)?;
+    let lifecycle = include_str!("../src/hashlife/cache_lifecycle.rs");
+    let memory = include_str!("../src/hashlife/memory.rs");
+    let original = gc_pressure::translate(mandatory, discovery, lifecycle, memory)?;
     assert!(original.contains("rust_pressure_preflight"));
     for (before, after) in [
         ("projected <= limit", "projected < limit"),
         (
-            "!canonical_sufficient && !result_sufficient",
-            "!canonical_sufficient || !result_sufficient",
+            "!canonical_sufficient && !secondary_sufficient && !result_sufficient",
+            "!canonical_sufficient || !secondary_sufficient || !result_sufficient",
         ),
         (
             "retained.checked_sub(releasable)",
@@ -29,7 +31,7 @@ fn pressure_reservation_and_pinning_reject_semantic_mutations() -> Result<(), St
         let changed = mandatory.replacen(before, after, 1);
         assert_ne!(changed, mandatory, "missing {before}");
         assert!(
-            gc_pressure::translate(&changed, discovery).is_err(),
+            gc_pressure::translate(&changed, discovery, lifecycle, memory).is_err(),
             "{before}"
         );
     }
@@ -55,7 +57,7 @@ fn pressure_reservation_and_pinning_reject_semantic_mutations() -> Result<(), St
         let changed = discovery.replacen(before, after, 1);
         assert_ne!(changed, discovery, "missing {before}");
         assert!(
-            gc_pressure::translate(mandatory, &changed).is_err(),
+            gc_pressure::translate(mandatory, &changed, lifecycle, memory).is_err(),
             "{before}"
         );
     }

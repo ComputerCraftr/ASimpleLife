@@ -96,6 +96,11 @@ impl HashLifeSession {
             "hashlife_pressure_retries phase={phase} count={}",
             a.pressure_retries
         );
+        if let Some((canonical, secondary, resident_jump)) = a.last_denial_reclaimable {
+            eprintln!(
+                "hashlife_denial_reclaimable phase={phase} canonical={canonical} secondary={secondary} resident_jump={resident_jump}"
+            );
+        }
         let e = &self.engine;
         let t = &e.stats.transform;
         eprintln!(

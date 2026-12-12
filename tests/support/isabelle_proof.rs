@@ -142,6 +142,7 @@ const DONORS: &[(&str, &str)] = &[
         "tail_advance.rs",
         "src/hashlife/session/collection/tail_advance.rs",
     ),
+    ("cache_lifecycle.rs", "src/hashlife/cache_lifecycle.rs"),
 ];
 
 pub(super) fn run() -> Result<()> {
@@ -375,6 +376,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         discovery_arena,
         memory,
         owner,
+        cache_lifecycle,
     ] = contents.as_slice()
     else {
         return Err("missing Rust donor".into());
@@ -460,7 +462,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         )?,
         rust_import::d4_task_frame::translate(d4_results, d4_flush)?,
         rust_import::gc_task_slots::translate(slots, deps, discovery)?,
-        rust_import::gc_pressure::translate(mandatory, discovery_arena)?,
+        rust_import::gc_pressure::translate(mandatory, discovery_arena, cache_lifecycle, memory)?,
         rust_import::gc_slot::translate(slot_search)?,
         rust_import::gc_reserved::translate(stream, memory, owner, errors)?,
         rust_import::gc_reserved::translate_restore(session_source)?,
