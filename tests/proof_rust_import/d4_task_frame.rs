@@ -86,7 +86,10 @@ pub fn translate(results: &str, flush: &str) -> Result<String, String> {
             input_children: if packed_input.packed.level == 0 {
                 [CanonicalShapeId::DEAD; 4]
             } else {
-                self.direct_parent_input_children(packed_input.packed, packed_input.symmetry)
+                self.direct_parent_input_children(
+                    packed_input.packed, // Preserve the source call punctuation.
+                    packed_input.symmetry,
+                )
             },
             canonical_entry: empty_entry,
         };
