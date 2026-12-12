@@ -125,6 +125,11 @@ impl HashLifeEngine {
                 invalid.set(true);
                 return fixed_key_equality(false, 1);
             }
+            #[cfg(feature = "reserved-gc-step")]
+            if self.node_columns.is_free_slot(node) {
+                invalid.set(true);
+                return fixed_key_equality(false, 1);
+            }
             let mut receipt = self.node_key_for_index(node).equality_receipt(&key);
             receipt.primitives.word_load_64 += 5;
             receipt

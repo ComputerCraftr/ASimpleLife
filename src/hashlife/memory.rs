@@ -445,7 +445,11 @@ impl HashLifeEngine {
             .ok_or(())
     }
 
-    fn prepare_mandatory_node_growth_inner(&mut self, additional: usize, reusable: bool) -> bool {
+    pub(super) fn prepare_mandatory_node_growth_inner(
+        &mut self,
+        additional: usize,
+        reusable: bool,
+    ) -> bool {
         if self.allocation_failure.is_some() {
             return false;
         }

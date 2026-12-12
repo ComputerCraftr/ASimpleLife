@@ -10,6 +10,8 @@ use crate::probe_table::ProbeKey;
 mod join_preflight;
 #[cfg(feature = "packed-leaf")]
 mod packed_leaf;
+#[cfg(feature = "resumable-gc")]
+mod reuse;
 
 #[derive(Clone, Copy)]
 struct BoundsFrame {
@@ -586,21 +588,9 @@ impl HashLifeEngine {
     pub(super) fn select_reusable_parent_slot(&mut self, children: [NodeId; 4]) -> Option<NodeId> {
         #[cfg(feature = "resumable-gc")]
         {
-            use super::work::{PrimitiveWorkV1, WorkPhase};
             let minimum = children.map(NodeId::index).into_iter().max().unwrap_or(0);
             let (reusable, examined) = self.node_columns.reusable_node_after(minimum);
-            if examined != 0 {
-                let words = examined as u128;
-                self.future_state.admission.record_phase_work(
-                    WorkPhase::OrdinaryExecution,
-                    PrimitiveWorkV1 {
-                        word_load_64: words,
-                        logical_boolean: 2 * words,
-                        logical_compare: 2 * words,
-                        ..PrimitiveWorkV1::default()
-                    },
-                );
-            }
+            self.record_reusable_slot_search(examined);
             reusable
         }
         #[cfg(not(feature = "resumable-gc"))]

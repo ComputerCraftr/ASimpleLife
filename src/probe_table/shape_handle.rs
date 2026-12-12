@@ -63,6 +63,7 @@ impl ShapeHandleCursor {
 }
 
 #[cfg(feature = "reserved-gc-step")]
+#[cfg(all(test, feature = "reserved-gc-step"))]
 fn fixed_absent() -> ProbeKeyEqualityReceipt {
     ProbeKeyEqualityReceipt {
         equal: false,
@@ -231,18 +232,6 @@ impl ShapeHandleTable {
         value: u32,
         fingerprint: u64,
     ) -> Result<(), ProbeReserveError> {
-        #[cfg(feature = "reserved-gc-step")]
-        if self.revision().is_some() {
-            let mut cursor = self.begin_insert_slice(fingerprint, value)?;
-            loop {
-                let mut budget = 4096;
-                match self.prepare_slot_slice(&mut cursor, &mut budget, |_| fixed_absent())? {
-                    None => {}
-                    Some(PreparedLookup::Vacant(slot)) => return self.commit_prepared(slot, value),
-                    Some(PreparedLookup::Found(_)) => return Err(ProbeReserveError::Full),
-                }
-            }
-        }
         self.insert_unique_no_grow(value, fingerprint)
     }
     pub(crate) fn get_matching_fingerprint(
@@ -485,15 +474,19 @@ impl ShapeHandleTable {
 
     /// Publish only if the exact table version and vacancy are still current.
     #[cfg(feature = "reserved-gc-step")]
+    pub(crate) fn prepared_is_current(&self, vacancy: PreparedVacancy) -> bool {
+        self.revision() == Some(vacancy.revision)
+            && vacancy.index < self.handles.len()
+            && matches!(self.control(vacancy.index), EMPTY | DELETED)
+    }
+
+    #[cfg(feature = "reserved-gc-step")]
     pub(crate) fn commit_prepared(
         &mut self,
         vacancy: PreparedVacancy,
         value: u32,
     ) -> Result<(), ProbeReserveError> {
-        if self.revision() != Some(vacancy.revision)
-            || vacancy.index >= self.handles.len()
-            || !matches!(self.control(vacancy.index), EMPTY | DELETED)
-        {
+        if !self.prepared_is_current(vacancy) {
             return Err(ProbeReserveError::WorkLimitExceeded);
         }
         self.write(vacancy.index, value, vacancy.fingerprint);

@@ -1,7 +1,6 @@
 //! Bounded, mutation-free prerequisite for an exclusive parent join.
 use super::*;
 use crate::hashlife::arena::{ReusableSlotCursor, SlotSearchPoll};
-use crate::hashlife::node_index::{DetachedLookupPoll, DetachedPhysicalLookup};
 use crate::probe_table::{PreparedLookup, PreparedVacancy, ShapeHandleCursor};
 
 const VALIDATION_UNITS: usize = 128;
@@ -51,6 +50,7 @@ pub(in crate::hashlife) enum JoinPreflightPoll {
     Vacant {
         node: Option<NodeId>,
         index_slot: PreparedVacancy,
+        examined: usize,
     },
     Unavailable,
     Invalidated,
@@ -58,7 +58,6 @@ pub(in crate::hashlife) enum JoinPreflightPoll {
 
 enum Phase {
     Start,
-    Physical(DetachedPhysicalLookup),
     Vacancy(ShapeHandleCursor),
     Slot {
         cursor: ReusableSlotCursor,
@@ -113,31 +112,19 @@ impl JoinPreflight {
         loop {
             match &mut self.phase {
                 Phase::Start => {
-                    let Some(cursor) = DetachedPhysicalLookup::begin(engine, self.key) else {
-                        return JoinPreflightPoll::Invalidated;
+                    let Ok(cursor) = engine.intern.begin_insert_slice(self.key.fingerprint(), 0)
+                    else {
+                        return JoinPreflightPoll::Unavailable;
                     };
-                    self.phase = Phase::Physical(cursor);
+                    self.phase = Phase::Vacancy(cursor);
                 }
-                Phase::Physical(cursor) => match cursor.poll(engine, budget) {
-                    DetachedLookupPoll::Pending => return JoinPreflightPoll::Pending,
-                    DetachedLookupPoll::Invalidated => return JoinPreflightPoll::Invalidated,
-                    DetachedLookupPoll::Complete(Some(node)) => {
-                        self.phase = Phase::Done(JoinPreflightPoll::Found(node));
-                    }
-                    DetachedLookupPoll::Complete(None) => {
-                        let Ok(cursor) =
-                            engine.intern.begin_insert_slice(self.key.fingerprint(), 0)
-                        else {
-                            return JoinPreflightPoll::Unavailable;
-                        };
-                        self.phase = Phase::Vacancy(cursor);
-                    }
-                },
                 Phase::Vacancy(cursor) => {
                     let invalid = std::cell::Cell::new(false);
                     let result = engine.intern.prepare_slot_slice(cursor, budget, |raw| {
                         let node = NodeId::try_from(raw as usize).or_invariant("node handle");
-                        if node.index() >= engine.node_count() {
+                        if node.index() >= engine.node_count()
+                            || engine.node_columns.is_free_slot(node)
+                        {
                             invalid.set(true);
                             return crate::hashlife::fixed_key_equality(false, 1);
                         }
@@ -179,6 +166,7 @@ impl JoinPreflight {
                             self.phase = Phase::Done(JoinPreflightPoll::Vacant {
                                 node,
                                 index_slot: *index_slot,
+                                examined: cursor.examined(),
                             });
                         }
                     }
@@ -199,11 +187,64 @@ pub(super) fn existing(engine: &mut HashLifeEngine, key: PackedNodeKey) -> Optio
         match cursor.poll(engine, &mut budget) {
             JoinPreflightPoll::Pending => {}
             JoinPreflightPoll::Found(node) => return Some(node),
-            JoinPreflightPoll::Vacant { .. } | JoinPreflightPoll::Unavailable => return None,
+            JoinPreflightPoll::Vacant {
+                node,
+                index_slot,
+                examined,
+            } => {
+                engine.record_reusable_slot_search(examined);
+                return engine.intern_preselected_parent(key, node, index_slot);
+            }
+            JoinPreflightPoll::Unavailable => return None,
             JoinPreflightPoll::Invalidated => {
                 crate::invariant_failure!("reserved join inputs changed during preflight")
             }
         }
+    }
+}
+
+impl HashLifeEngine {
+    fn intern_preselected_parent(
+        &mut self,
+        key: PackedNodeKey,
+        reusable: Option<NodeId>,
+        index_slot: PreparedVacancy,
+    ) -> Option<NodeId> {
+        if self.intern.reservation_bytes(1).ok()? != 0
+            || !self.intern.prepared_is_current(index_slot)
+        {
+            return None;
+        }
+        let arena_epoch = self.arena_epoch;
+        let slot_revision = self.node_columns.slot_revision();
+        let node_count = self.node_count();
+        let population = crate::hashlife::PopulationStat::sum(
+            key.children
+                .map(|child| self.node_columns.population_stat(child)),
+        );
+        if !self.prepare_mandatory_node_growth_inner(1, reusable.is_some()) {
+            return Some(self.dead_leaf);
+        }
+        let identity = self.build_node_identity_ref(key.level, key.children, population.value());
+        if self.allocation_failed() {
+            return Some(self.dead_leaf);
+        }
+        if self.arena_epoch != arena_epoch
+            || self.node_columns.slot_revision() != slot_revision
+            || self.node_count() != node_count
+            || !self.intern.prepared_is_current(index_slot)
+        {
+            return None;
+        }
+        let node =
+            self.push_node_with_identity(key.level, population, key.children, identity, reusable);
+        self.intern
+            .commit_prepared(
+                index_slot,
+                u32::try_from(node.index()).or_invariant("node handle"),
+            )
+            .or_invariant("prepared physical index vacancy changed");
+        Some(node)
     }
 }
 
@@ -262,6 +303,49 @@ mod tests {
             cursor.poll(&engine, &mut budget),
             JoinPreflightPoll::Invalidated
         );
+        engine.scheduler_active = false;
+    }
+    #[test]
+    fn vacant_preflight_resumes_and_publishes_one_exact_node() {
+        let mut engine = HashLifeEngine::default();
+        engine.scheduler_active = true;
+        let key = PackedNodeKey::new(
+            1,
+            [
+                engine.live_leaf,
+                engine.dead_leaf,
+                engine.live_leaf,
+                engine.dead_leaf,
+            ],
+        );
+        let before = engine.node_count();
+        let mut cursor = JoinPreflight::new(key);
+        let mut tiny = VALIDATION_UNITS;
+        assert_eq!(cursor.poll(&engine, &mut tiny), JoinPreflightPoll::Pending);
+        let mut budget = crate::hashlife::gc::GC_SLICE_UNITS;
+        assert!(matches!(
+            cursor.poll(&engine, &mut budget),
+            JoinPreflightPoll::Vacant { .. }
+        ));
+        assert_eq!(engine.node_count(), before);
+        let node = engine.join(
+            key.children[0],
+            key.children[1],
+            key.children[2],
+            key.children[3],
+        );
+        assert_eq!(engine.node_columns.packed_key(node), key);
+        assert_eq!(engine.node_count(), before + 1);
+        assert_eq!(
+            engine.join(
+                key.children[0],
+                key.children[1],
+                key.children[2],
+                key.children[3]
+            ),
+            node
+        );
+        assert_eq!(engine.node_count(), before + 1);
         engine.scheduler_active = false;
     }
 }
