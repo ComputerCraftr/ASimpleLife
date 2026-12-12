@@ -5,7 +5,7 @@ use syn::{
     visit::{self, Visit},
 };
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 struct BindingAudit {
     bindings: [usize; 3],
     uses: [usize; 3],
@@ -68,12 +68,15 @@ impl<'ast> Visit<'ast> for BindingAudit {
         visit::visit_expr_path(self, expr);
     }
     fn visit_macro(&mut self, mac: &'ast syn::Macro) {
-        // Only the exact error discriminator may hide syntax from Visit.
+        // Pin both opaque macros. Neither can mutate a retry binding.
         let expected: syn::Macro = parse_quote!(matches!(
             error,
             HashLifeAdvanceError::AllocationFailed { .. }
         ));
-        self.bad |= *mac != expected;
+        let completion: syn::Macro = parse_quote!(debug_assert!(
+            stop_after_segment || self.current_generation == requested_generation
+        ));
+        self.bad |= *mac != expected && *mac != completion;
     }
 }
 
@@ -168,7 +171,7 @@ pub fn translate(retry: &str, session: &str) -> Result<String, String> {
         audit.visit_stmt(stmt);
     }
     if audit.bad || audit.bindings != [1, 2, 1] || audit.writes != 1 || audit.uses != [8, 3, 2] {
-        return Err("retry bindings or writes changed".into());
+        return Err(format!("retry bindings or writes changed {audit:?}"));
     }
     let initial: Stmt = parse_quote!(#[cfg(feature = "pressure-jump-backoff")] let mut retry_step_cap = MAX_COORD_STEP_EXP;);
     if !inner.contains(&initial) {
