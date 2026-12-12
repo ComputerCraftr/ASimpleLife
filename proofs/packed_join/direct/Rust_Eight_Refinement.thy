@@ -44,7 +44,7 @@ proof (cases p)
       by (simp add: Pair eight_rows_grid_def eight_words_grid_def rust_eight_rows_init_def)
   next
     case False
-    then show ?thesis by (simp add: Pair eight_rows_grid_def eight_words_grid_def)
+    then show ?thesis by (simp only: Pair eight_rows_grid_def eight_words_grid_def fst_conv snd_conv if_False)
   qed
 qed
 
@@ -116,13 +116,18 @@ next
     fix q assume neighbour: "q \<in> neighbourhood (x,y)"
     have tie: "chebyshev_tie (x,y) q" by (rule neighbourhood_ties[OF neighbour])
     have bounds: "int n \<le> fst q" "fst q + int n < 32" "int n \<le> snd q" "snd q + int n < 32"
-      using tie Suc.prems by (auto simp: chebyshev_tie_def abs_le_iff; arith)
+      using tie Suc.prems by (auto simp: chebyshev_tie_def abs_le_iff; arith)+
     have nbound: "n \<le> 8" using Suc.prems by arith
     show "eight_rows_grid (rust_eight_rows_ticks n rows) q = synchronous_ticks n (eight_rows_grid rows) q"
-      using Suc.IH[OF nbound bounds] by (cases q) simp
+      using Suc.IH[OF nbound bounds, where rows=rows] by simp
   qed
-  show ?case using step equality by (simp add: eight_ticks_append_step)
+  show ?case using step equality by (simp only: eight_ticks_append_step synchronous_ticks.simps step equality)
 qed
+
+lemma eight_grid_cell:
+  assumes "x < 32" "y < 32"
+  shows "eight_rows_grid rows (int x,int y) = bit (rows ! Suc y) x"
+  using assms by (simp add: eight_rows_grid_def)
 
 lemma eight_result_bit:
   assumes "length words = 16" "q < 4" "x < 8" "y < 8"
@@ -135,7 +140,8 @@ proof -
   have col: "8 * (1 + q mod 2) + x = 8 + 8 * (q mod 2) + x" by arith
   have row: "9 + 8 * (q div 2) + y = Suc (8 + 8 * (q div 2) + y)" by arith
   show ?thesis using eight_pack_bit[OF assms(2-4), where rows="rust_eight_rows_ticks 8 (rust_eight_rows_init words)", unfolded col row] inside assms
-    by (simp add: rust_eight_crop_def eight_rows_grid_def)
+    apply (subst eight_grid_cell[OF inside])
+    by (simp add: rust_eight_crop_def)
 qed
 
 theorem rust_eight_crop_refines:
@@ -156,10 +162,12 @@ proof -
       by (rule eight_result_bit[OF len bounds])
     have initial: "eight_rows_grid (rust_eight_rows_init words) = eight_words_grid words"
       by (rule ext; rule eight_initial_grid)
+    have halo: "8 \<le> (8::nat)" "int 8 \<le> ?x" "?x + int 8 < 32" "int 8 \<le> ?y" "?y + int 8 < 32"
+      using safe by arith+
     have evolution: "eight_rows_grid (rust_eight_rows_ticks 8 (rust_eight_rows_init words)) (?x,?y) =
       synchronous_ticks 8 (eight_words_grid words) (?x,?y)"
-      using eight_shrinking_region[where n=8 and rows="rust_eight_rows_init words" and x=?x and y=?y] safe
-      by (simp only: initial; simp)
+      using eight_shrinking_region[OF halo, where rows="rust_eight_rows_init words"]
+      by (simp only: initial)
     have outside: "synchronous_ticks 8 (eight_words_grid words) (?x,?y) = synchronous_ticks 8 world (?x,?y)"
       by (rule rust_eight_center_exterior_independent[OF safe exterior])
     show ?thesis using packed evolution outside by simp

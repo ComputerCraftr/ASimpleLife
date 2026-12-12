@@ -30,8 +30,8 @@ lemma rust_eight_row_matches_life_rule:
      bit (push_bit 1 center) column, bit (drop_bit 1 center) column,
      bit (push_bit 1 south) column, bit south column, bit (drop_bit 1 south) column]"
   apply (subst eight_boolean_rule[symmetric])
-  using assms
-  by (simp add: rust_eight_row_def rust_eight_triple_def Let_def bit_xor_iff bit_and_iff bit_or_iff bit_not_iff)
+  apply (simp only: rust_eight_row_def rust_eight_triple_def Let_def fst_conv snd_conv bit_xor_iff bit_and_iff bit_or_iff bit_not_iff possible_bit_word)
+  using assms by (simp; satx)
 
 lemma rust_eight_rows_step_cell:
   assumes "0 < row" "row < 33" "column < 32"
