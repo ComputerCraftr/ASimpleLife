@@ -765,12 +765,57 @@ pub fn translate_seam(source: &str) -> Result<String, String> {
     {
         return Err("unsupported seam guard".into());
     }
+    let FnArg::Typed(words_argument) = &function.sig.inputs[0] else {
+        return Err("source words required".into());
+    };
+    let (words, words_mutable) = name(&words_argument.pat)?;
+    if words_mutable || tokens(&words_argument.ty) != "[u64 ; 16]" {
+        return Err("unsupported source words".into());
+    }
     let FnArg::Typed(argument) = &function.sig.inputs[1] else {
         return Err("seam demand required".into());
     };
     let (demand, mutable) = name(&argument.pat)?;
     if mutable || tokens(&argument.ty) != "Demand" {
         return Err("unsupported seam demand".into());
+    }
+    let (encoded, encoded_mutable, encoded_expr) = local(&function.block.stmts[0])?;
+    if encoded_mutable
+        || !matches!(encoded_expr, Expr::MethodCall(map) if map.attrs.is_empty()
+        && map.method == "map" && map.turbofish.is_none() && map.args.len() == 1
+        && matches!(map.receiver.as_ref(), Expr::Field(f) if f.attrs.is_empty()
+            && matches!(&f.member, syn::Member::Named(id) if id == "frames") && is_path(&f.base, &demand))
+        && matches!(&map.args[0], Expr::Path(p) if p.attrs.is_empty() && p.qself.is_none()
+            && p.path.leading_colon.is_none() && p.path.segments.len() == 3
+            && p.path.segments[0].ident == "super" && p.path.segments[1].ident == "port_transport"
+            && p.path.segments[2].ident == "encoded_chart"))
+    {
+        return Err("encoded chart lookup required".into());
+    }
+    let is_encoded_option = |expr: &Expr, expected: usize| {
+        matches!(expr, Expr::MethodCall(m) if m.attrs.is_empty() && m.method == "is_some"
+            && m.turbofish.is_none() && m.args.is_empty()
+            && matches!(m.receiver.as_ref(), Expr::Index(i) if i.attrs.is_empty()
+                && is_path(&i.expr, &encoded)
+                && matches!(i.index.as_ref(), Expr::Lit(l) if l.attrs.is_empty()
+                    && matches!(&l.lit, syn::Lit::Int(n) if n.suffix().is_empty()
+                        && n.base10_parse::<usize>().ok() == Some(expected)))))
+    };
+    if !matches!(&function.block.stmts[1], Stmt::Expr(Expr::If(early), _)
+        if early.attrs.is_empty() && early.else_branch.is_none()
+        && matches!(early.cond.as_ref(), Expr::Binary(b) if b.attrs.is_empty()
+            && matches!(b.op, BinOp::Ne(_)) && is_encoded_option(&b.left, 0)
+            && is_encoded_option(&b.right, 1))
+        && matches!(early.then_branch.stmts.as_slice(), [Stmt::Expr(Expr::Return(ret), _)]
+            if ret.attrs.is_empty() && ret.expr.as_ref().is_some_and(|v| is_path(v, "None"))))
+    {
+        return Err("mixed encoded chart refusal required".into());
+    }
+    if !matches!(&function.block.stmts[3], Stmt::Expr(Expr::Call(call), None)
+        if call.attrs.is_empty() && is_path(&call.func, "authenticate") && call.args.len() == 1
+            && is_path(&call.args[0], &words))
+    {
+        return Err("packed source authentication required".into());
     }
     let Stmt::Expr(Expr::If(branch), _) = &function.block.stmts[2] else {
         return Err("seam branch required".into());
@@ -781,6 +826,20 @@ pub fn translate_seam(source: &str) -> Result<String, String> {
             if ret.attrs.is_empty() && ret.expr.as_ref().is_some_and(|v| is_path(v, "None")))
     {
         return Err("unsupported seam refusal".into());
+    }
+    // Bind the complete refusing condition, not just its first seam clause:
+    // otherwise a later operand could return a forged Some before source authentication.
+    let expected_guard: Expr = syn::parse_str(&format!(
+        "{demand}.physical_seam != [0, 1, 2, 3] || {demand}.modulus < 2 || \
+         {demand}.modulus > 256 || !{demand}.modulus.is_power_of_two() || \
+         {demand}.prior == 0 || {demand}.prior >= {demand}.modulus || \
+         {demand}.frames.into_iter().any(|frame| chart_frame(frame).is_none()) || \
+         {demand}.covector.iter().map(|&v| i32::from(v)).sum::<i32>()\
+         .rem_euclid(i32::from({demand}.modulus)) != 0"
+    ))
+    .map_err(|e| format!("invalid expected guard: {e}"))?;
+    if branch.cond.as_ref() != &expected_guard {
+        return Err("unsupported demand guard".into());
     }
     let mut clause = branch.cond.as_ref();
     while let Expr::Binary(binary) = clause {

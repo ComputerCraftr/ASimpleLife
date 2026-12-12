@@ -252,6 +252,17 @@ fn encoded_seam_import_rejects_incompatible_mutations() -> Result<(), String> {
     );
     for (before, after) in [
         (
+            "if encoded[0].is_some() != encoded[1].is_some() {\n        return None;",
+            "if encoded[0].is_some() != encoded[1].is_some() {\n        return Some(0);",
+        ),
+        ("    authenticate(words)\n}", "    Some(0)\n}"),
+        ("|| demand.prior == 0", "|| demand.prior != 0"),
+        (
+            "|| demand.prior >= demand.modulus",
+            "|| demand.prior > demand.modulus",
+        ),
+        ("|| demand.modulus < 2", "|| { return Some(0); }"),
+        (
             "physical_seam != [0, 1, 2, 3]",
             "physical_seam != [0, 2, 1, 3]",
         ),
