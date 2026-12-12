@@ -405,6 +405,11 @@ impl HashLifeEngine {
                 .and_then(|used| used.checked_add(required_bytes))
                 .is_some_and(|projected| projected <= self.allocation_hard_limit);
             if !permitted {
+                #[cfg(feature = "pressure-result-reclaim")]
+                if !self.ensure_mandatory_reservation(required_bytes) {
+                    return false;
+                }
+                #[cfg(not(feature = "pressure-result-reclaim"))]
                 return self.reject_allocation(required_bytes);
             }
             self.record_reservation_bound(required_bytes);

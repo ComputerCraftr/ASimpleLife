@@ -325,11 +325,26 @@ impl HashLifeEngine {
         self.record_kernel_accounting(probe_accounting);
         let mut hit_count = 0usize;
         for lane in 0..active_lanes {
-            present[lane] = cached[lane].is_some()
-                || self
+            #[cfg(feature = "pressure-result-reclaim")]
+            {
+                let active = self
                     .active_jump_results
                     .get_with_fingerprint(&keys[lane], fingerprints[lane])
                     .is_some();
+                present[lane] = if let Some(entry) = cached[lane] {
+                    active || self.record_active_jump_result(keys[lane], fingerprints[lane], entry)
+                } else {
+                    active
+                };
+            }
+            #[cfg(not(feature = "pressure-result-reclaim"))]
+            {
+                present[lane] = cached[lane].is_some()
+                    || self
+                        .active_jump_results
+                        .get_with_fingerprint(&keys[lane], fingerprints[lane])
+                        .is_some();
+            }
             // A certified future result is a completed dependency even when
             // this structural key has never been published. Pin the exact
             // entry in the mandatory active table before skipping discovery.

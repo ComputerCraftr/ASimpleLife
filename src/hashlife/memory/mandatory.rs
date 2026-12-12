@@ -23,15 +23,31 @@ impl HashLifeEngine {
             return true;
         }
         let releasable = self.canonical_caches.releasable_mapping_bytes();
-        if releasable == 0
-            || retained
-                .checked_sub(releasable)
-                .is_none_or(|after| !fits(after))
-        {
+        let canonical_sufficient =
+            releasable != 0 && retained.checked_sub(releasable).is_some_and(fits);
+        #[cfg(feature = "pressure-result-reclaim")]
+        let result_sufficient = {
+            let result_bytes = self.result_caches.allocated_bytes() as u128;
+            result_bytes != 0
+                && retained
+                    .checked_sub(releasable)
+                    .and_then(|after| after.checked_sub(result_bytes))
+                    .is_some_and(fits)
+        };
+        #[cfg(not(feature = "pressure-result-reclaim"))]
+        let result_sufficient = false;
+        if !canonical_sufficient && !result_sufficient {
             return self.reject_allocation(bytes);
         }
-        self.canonical_caches
-            .apply_lifecycle(CacheStorageLifecycle::ReleaseStorage, false);
+        if releasable != 0 {
+            self.canonical_caches
+                .apply_lifecycle(CacheStorageLifecycle::ReleaseStorage, false);
+        }
+        #[cfg(feature = "pressure-result-reclaim")]
+        if !canonical_sufficient {
+            self.result_caches
+                .apply_lifecycle(CacheStorageLifecycle::ReleaseStorage);
+        }
         if !fits(wide_allocated_bytes(self.allocated_bytes())) {
             return self.reject_allocation(bytes);
         }

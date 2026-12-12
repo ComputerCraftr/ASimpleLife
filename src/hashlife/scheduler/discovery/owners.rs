@@ -390,4 +390,38 @@ mod tests {
             );
         }
     }
+    #[cfg(feature = "pressure-result-reclaim")]
+    #[test]
+    fn resident_dependency_is_pinned_before_pressure_eviction() {
+        let mut engine = HashLifeEngine::default();
+        let source = tile(&mut engine, (1 << 18) | (1 << 19) | (1 << 26) | (1 << 27));
+        let result = engine.advance_one_generation_centered(source);
+        engine.insert_jump_result((source, 0), result);
+        let key = engine.canonical_jump_probe((source, 0)).key;
+        let entry = engine
+            .result_caches
+            .jump
+            .get(&key)
+            .or_invariant("resident result");
+        engine
+            .result_caches
+            .jump
+            .try_reserve(1024)
+            .or_invariant("resident capacity");
+        engine.active_jump_results.release_storage();
+        engine.scheduler_active = true;
+        assert!(engine.probe_jump_cache_presence_batch(&[key], 1)[0]);
+        assert_eq!(engine.active_jump_results.get(&key), Some(entry));
+        let resident_bytes = engine.result_caches.allocated_bytes() as u128;
+        let canonical_bytes = engine.canonical_caches.releasable_mapping_bytes();
+        let retained = engine.allocated_bytes() as u128;
+        assert!(resident_bytes > 2);
+        engine.begin_allocation_transaction(retained);
+        assert!(engine.ensure_mandatory_reservation(canonical_bytes + resident_bytes / 2));
+        assert_eq!(engine.result_caches.jump.allocated_bytes(), 0);
+        assert_eq!(engine.active_jump_results.get(&key), Some(entry));
+        assert_eq!(engine.cached_jump_result((source, 0)), Some(result));
+        engine.scheduler_active = false;
+        assert_eq!(engine.take_allocation_failure(), None);
+    }
 }

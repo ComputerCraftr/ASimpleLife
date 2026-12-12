@@ -740,3 +740,65 @@ fn transform_growth_reclaims_only_sufficient_optional_mappings() {
         assert_eq!(engine.take_allocation_failure().is_none(), enough);
     }
 }
+
+#[cfg(feature = "pressure-result-reclaim")]
+#[test]
+fn active_result_growth_reclaims_only_when_complete_reservation_fits() {
+    for enough in [false, true] {
+        let mut engine = HashLifeEngine::default();
+        let root = engine.join(
+            engine.live_leaf,
+            engine.dead_leaf,
+            engine.live_leaf,
+            engine.dead_leaf,
+        );
+        let probe = engine.canonical_jump_probe((root, 1));
+        let entry = crate::hashlife::PackedSymmetryKey {
+            packed: probe.node.packed,
+            symmetry: probe.node.symmetry,
+        };
+        engine
+            .result_caches
+            .jump
+            .try_reserve(256)
+            .or_invariant("resident capacity");
+        engine.result_caches.jump.insert(probe.key, entry);
+        engine.active_jump_results.release_storage();
+        let requested = engine
+            .active_jump_results
+            .reservation_bytes_for_insert_with_fingerprint(&probe.key, probe.fingerprint)
+            .or_invariant("active reservation");
+        let resident = engine.result_caches.allocated_bytes() as u128;
+        let canonical = engine.canonical_caches.releasable_mapping_bytes();
+        assert!(requested > 0 && resident + canonical >= requested);
+        let retained = wide_allocated_bytes(engine.allocated_bytes());
+        let cap = if enough {
+            retained
+        } else {
+            retained + requested - resident - canonical - 1
+        };
+        engine.begin_allocation_transaction(cap);
+        engine.scheduler_active = true;
+        assert_eq!(
+            engine.record_active_jump_result(probe.key, probe.fingerprint, entry),
+            enough
+        );
+        engine.scheduler_active = false;
+        if enough {
+            assert_eq!(engine.active_jump_results.get(&probe.key), Some(entry));
+            assert!(
+                engine.result_caches.jump.allocated_bytes() == 0
+                    || engine.canonical_caches.releasable_mapping_bytes() == 0
+            );
+            assert!(wide_allocated_bytes(engine.allocated_bytes()) <= cap);
+            assert_eq!(engine.take_allocation_failure(), None);
+        } else {
+            assert_eq!(engine.result_caches.jump.get(&probe.key), Some(entry));
+            assert_eq!(
+                engine.canonical_caches.releasable_mapping_bytes(),
+                canonical
+            );
+            assert!(engine.take_allocation_failure().is_some());
+        }
+    }
+}
