@@ -34,6 +34,8 @@ pub mod encoded_masks;
 pub mod encoded_port;
 #[allow(dead_code, reason = "Native proof and focused tests")]
 pub mod encoded_source;
+#[allow(dead_code, reason = "Native proof and focused tests")]
+pub mod faq_chart_world;
 pub mod faq_circuit;
 pub mod faq_coefficient;
 pub mod faq_cone;

@@ -21,7 +21,7 @@ enum ProofMode {
     Typed,
 }
 
-const DONORS: [(&str, &str); 51] = [
+const DONORS: [(&str, &str); 52] = [
     (
         "eight_crop.rs",
         "src/hashlife/scheduler/packed_parent/eight_crop.rs",
@@ -101,6 +101,7 @@ const DONORS: [(&str, &str); 51] = [
     ("shape_trim.rs", "src/hashlife/gc/shape_trim.rs"),
     ("qft_read.rs", "src/bf/qft_read.rs"),
     ("qftasm.rs", "src/bf/qftasm.rs"),
+    ("bitgrid.rs", "src/bitgrid.rs"),
     ("faq_demand.rs", "src/hashlife/session/faq_demand.rs"),
     ("spatial.rs", "src/hashlife/scheduler/discovery/spatial.rs"),
     ("task_slots.rs", "src/hashlife/scheduler/task_slots.rs"),
@@ -334,6 +335,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         shape_trim,
         qft_read,
         qftasm,
+        bitgrid,
         faq_session,
         spatial,
         slots,
@@ -386,10 +388,8 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::monge_schedule::scanner_definition(monge)?,
         rust_import::monge_schedule::certificate_definition(monge)?,
         rust_import::monge_inlets::summaries(monge_four)?,
-        rust_import::chart_frame::render(faq_ai, faq)?,
         rust_import::faq_circuit::translate(faq)?,
         rust_import::faq_cone::translate(faq)?,
-        rust_import::faq_initialization::translate(faq)?,
         rust_import::faq_masks::translate(faq)?,
         rust_import::faq_forward::translate(faq)?,
         rust_import::faq_observations::translate(faq)?,
@@ -397,7 +397,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::faq_trace::translate(faq)?,
         rust_import::faq_response::translate(faq)?,
         rust_import::faq_schedule::translate(faq)?,
-        rust_import::faq_session::translate(faq_session)?,
+        rust_import::faq_chart_world::translate(faq_session, faq_ai, faq, bitgrid)?,
         rust_import::bf_rom::translate(bf_rom)?,
         rust_import::faq_memo::translate(faq_session, faq, faq_runtime)?,
         rust_import::bf_read::translate(qft_read)?,
