@@ -185,7 +185,10 @@ pub fn translate(source: &str) -> Result<String, String> {
     for (port, mask) in masks.iter_mut().enumerate() {
         for assignment in 0_u64..64 {
             let vars = BTreeMap::from([
-                ("port".to_owned(), port as u64),
+                (
+                    "port".to_owned(),
+                    u64::try_from(port).map_err(|_| "FAQ port index")?,
+                ),
                 ("assignment".to_owned(), assignment),
             ]);
             let value = super::h2_guard::expression(&test.left, &vars, 32)?;
