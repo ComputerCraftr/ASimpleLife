@@ -758,3 +758,6 @@ pub mod candidate_four_tick;
 mod spatial_method;
 #[allow(dead_code, reason = "Native proof and focused tests")]
 pub mod spatial_overlap;
+
+#[allow(dead_code, reason = "Native proof and focused tests")]
+pub mod faq_reader;
