@@ -327,10 +327,10 @@ definition rust_uniform_quad_perms :: "nat list list" where
 definition rust_uniform_parent_action :: "(nat \<Rightarrow> 'a \<Rightarrow> 'a) \<Rightarrow> nat \<Rightarrow> 'a list \<Rightarrow> 'a list" where
   "rust_uniform_parent_action transform action children = map (\<lambda>i. transform action (children ! i)) (rust_uniform_quad_perms ! rust_d4_inverse_code action)"
 definition rust_uniform_parent_frame :: "nat \<Rightarrow> nat \<Rightarrow> nat" where
-  "rust_uniform_parent_frame mask child_frame = rust_d4_inverse_code (rust_d4_normalized_table ! mask ! (rust_d4_inverse_code child_frame))"
+  "rust_uniform_parent_frame stabilizer child_frame = rust_d4_inverse_code (rust_d4_normalized_table ! stabilizer ! (rust_d4_inverse_code child_frame))"
 definition rust_uniform_return_frame :: "32 word \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat option" where
-  "rust_uniform_return_frame orbit child_frame mask = (case rust_occurrence_new orbit (rust_d4_inverse_code child_frame) of
-    None \<Rightarrow> None | Some raw \<Rightarrow> (case rust_occurrence_normalized raw mask of
+  "rust_uniform_return_frame orbit child_frame stabilizer = (case rust_occurrence_new orbit (rust_d4_inverse_code child_frame) of
+    None \<Rightarrow> None | Some raw \<Rightarrow> (case rust_occurrence_normalized raw stabilizer of
       None \<Rightarrow> None | Some result \<Rightarrow> map_option rust_d4_inverse_code (rust_occurrence_frame result)))"
 "#.to_string())
 }

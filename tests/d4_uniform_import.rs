@@ -60,10 +60,6 @@ fn check(
             "Occurrence::new(orbit, Symmetry::Identity)",
         ),
         (
-            ".and_then(|value| value.normalized(stabilizer))",
-            ".and_then(|value| value.normalized(1))",
-        ),
-        (
             "let meta = self.engine.d4_metadata(key, stabilizer);",
             "let meta = self.engine.d4_metadata(key, 1);",
         ),
@@ -79,6 +75,19 @@ fn check(
             "accepted mutant: {before}"
         );
     }
+    // Limit this mutation to the checked uniform-parent method. The same
+    // expression also appears in the earlier packed-minimum implementation.
+    let start = store
+        .find("fn intern_d4_shape(")
+        .ok_or("uniform method missing")?;
+    let (prefix, method) = store.split_at(start);
+    let changed_method = donor_mutation::mutate_once(
+        method,
+        ".and_then(|value| value.normalized(stabilizer))",
+        ".and_then(|value| value.normalized(1))",
+    );
+    let changed = format!("{prefix}{changed_method}");
+    assert!(d4_uniform::render(&changed, cursor, symmetry, adapters, canonical).is_err());
     for (before, after) in [
         (
             "action.inverse().quadrant_perm()[self.generated_child]",
