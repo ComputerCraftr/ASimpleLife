@@ -39,6 +39,8 @@ pub mod faq_trace;
     reason = "Checked by the shared proof driver and a dedicated import test"
 )]
 pub mod gc_mark;
+#[allow(dead_code, reason = "Native proof and focused tests")]
+pub mod gc_reserved;
 pub mod h1;
 pub mod h2_guard;
 pub mod join;

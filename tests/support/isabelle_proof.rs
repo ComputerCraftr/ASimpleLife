@@ -21,7 +21,7 @@ enum ProofMode {
     Typed,
 }
 
-const DONORS: [(&str, &str); 21] = [
+const DONORS: [(&str, &str); 24] = [
     (
         "separator.rs",
         "src/hashlife/scheduler/packed_parent/separator.rs",
@@ -82,6 +82,15 @@ const DONORS: [(&str, &str); 21] = [
     ("discovery.rs", "src/hashlife/scheduler/discovery.rs"),
     ("arena.rs", "src/hashlife/arena.rs"),
     ("gc.rs", "src/hashlife/gc.rs"),
+    (
+        "reserved_step.rs",
+        "src/hashlife/session/collection/reserved_step.rs",
+    ),
+    ("memory.rs", "src/hashlife/memory.rs"),
+    (
+        "tail_advance.rs",
+        "src/hashlife/session/collection/tail_advance.rs",
+    ),
 ];
 
 pub(super) fn run() -> Result<()> {
@@ -276,6 +285,9 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         discovery,
         arena,
         gc,
+        stream,
+        memory,
+        owner,
     ] = contents.as_slice()
     else {
         return Err("missing Rust donor".into());
@@ -332,6 +344,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::sat_caller::translate(parent)?,
         rust_import::sat_scheduler::translate(discovery)?,
         rust_import::gc_mark::render_gc_mark(arena, gc)?,
+        rust_import::gc_reserved::translate(stream, memory, owner)?,
     ]
     .join("\n");
     let insertion = generated

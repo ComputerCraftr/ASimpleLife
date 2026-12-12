@@ -1,0 +1,221 @@
+//! Scope: control of the reserved stream's root identity and GC exclusion.
+//! The allocation transaction and tile producer are opaque. Their data
+//! correctness and panic freedom are separate obligations.
+use syn::{Expr, Item, Stmt, parse_quote};
+
+fn method<'a>(file: &'a syn::File, ty: &str, name: &str) -> Result<&'a [Stmt], String> {
+    let mut found = None;
+    for item in &file.items {
+        if let Item::Impl(i) = item
+            && matches!(&*i.self_ty,syn::Type::Path(t) if t.path.is_ident(ty))
+            && i.trait_.is_none()
+        {
+            for item in &i.items {
+                if let syn::ImplItem::Fn(f) = item
+                    && f.sig.ident == name
+                    && (!i.attrs.is_empty()
+                        || f.attrs.iter().any(|a| !a.path().is_ident("doc"))
+                        || found.replace(f.block.stmts.as_slice()).is_some())
+                {
+                    return Err(format!("ambiguous {name}"));
+                }
+            }
+        }
+    }
+    found.ok_or_else(|| format!("missing {name}"))
+}
+
+fn assertion(s: &Stmt, expected: &[Expr]) -> Result<(), String> {
+    use syn::parse::Parser;
+    let Stmt::Macro(m) = s else {
+        return Err("missing assertion".into());
+    };
+    let name = if expected.len() == 1 {
+        "assert"
+    } else {
+        "assert_eq"
+    };
+    if !m.attrs.is_empty() || !m.mac.path.is_ident(name) {
+        return Err("missing release-mode assertion".into());
+    }
+    let args = syn::punctuated::Punctuated::<Expr, syn::Token![,]>::parse_terminated
+        .parse2(m.mac.tokens.clone())
+        .map_err(|e| e.to_string())?;
+    if args.len() != expected.len() + 1
+        || !args.iter().take(expected.len()).eq(expected)
+        || !matches!(args.last(),Some(Expr::Lit(l)) if matches!(l.lit,syn::Lit::Str(_)))
+    {
+        return Err(format!("unsupported {name}"));
+    }
+    Ok(())
+}
+
+fn flag(s: &Stmt) -> Result<&'static str, String> {
+    if *s == parse_quote!(s.engine.scheduler_active = true;) {
+        Ok("True")
+    } else if *s == parse_quote!(s.engine.scheduler_active = false;) {
+        Ok("False")
+    } else {
+        Err("missing scheduler exclusion flag".into())
+    }
+}
+
+pub fn translate(stream: &str, memory: &str, owner: &str) -> Result<String, String> {
+    let parse = |s| syn::parse_file(s).map_err(|e| e.to_string());
+    let stream = parse(stream)?;
+    let memory = parse(memory)?;
+    let owner = parse(owner)?;
+    if [&stream, &memory, &owner]
+        .into_iter()
+        .any(|f| f.attrs.iter().any(|a| !a.path().is_ident("doc")))
+    {
+        return Err("configured GC source".into());
+    }
+    let [Stmt::Expr(safe, None)] = method(&memory, "HashLifeEngine", "at_gc_safepoint")? else {
+        return Err("safepoint body".into());
+    };
+    if *safe != parse_quote!(!self.scheduler_active && !self.allocation_transaction_active) {
+        return Err("changed safepoint".into());
+    }
+    let [
+        root,
+        Stmt::Expr(Expr::If(start), None),
+        generation,
+        saved,
+        cap,
+        begin,
+        build,
+        check,
+        restore,
+        Stmt::Expr(Expr::If(failed), None),
+        pending,
+        release,
+        finish,
+        publish,
+        retain,
+        _,
+        _,
+        advance,
+        _,
+        epoch,
+        _,
+        _,
+    ] = method(&stream, "Stream", "poll")?
+    else {
+        return Err("reserved poll flow".into());
+    };
+    if *root != parse_quote!(let root=s.current_root.or_invariant("exclusive step retains a root");)
+        || *generation != parse_quote!(let start=s.current_generation;)
+        || *start.cond != parse_quote!(!self.started)
+        || !start.attrs.is_empty()
+    {
+        return Err("stream entry".into());
+    }
+    let [
+        safe,
+        retained,
+        save_root,
+        save_epoch,
+        save_slot,
+        mark,
+        acquire,
+    ] = start.then_branch.stmts.as_slice()
+    else {
+        return Err("start shape".into());
+    };
+    assertion(safe, &[parse_quote!(s.engine.at_gc_safepoint())])?;
+    assertion(
+        retained,
+        &[
+            parse_quote!(s.engine.retained_roots.as_slice()),
+            parse_quote!([root]),
+        ],
+    )?;
+    if *save_root != parse_quote!(self.source_root=root;)
+        || *save_epoch != parse_quote!(self.source_epoch=s.engine.arena_epoch;)
+        || *save_slot
+            != parse_quote!(self.source_generation=s.engine.node_columns.slot_generation(root);)
+        || *mark != parse_quote!(self.started=true;)
+    {
+        return Err("source identity capture".into());
+    }
+    let Some((_, other)) = &start.else_branch else {
+        return Err("missing resume".into());
+    };
+    let Expr::Block(other) = &**other else {
+        return Err("resume".into());
+    };
+    let [active, r, e, g] = other.block.stmts.as_slice() else {
+        return Err("resume checks".into());
+    };
+    assertion(active, &[parse_quote!(s.engine.scheduler_active)])?;
+    assertion(r, &[parse_quote!(root), parse_quote!(self.source_root)])?;
+    assertion(
+        e,
+        &[
+            parse_quote!(s.engine.arena_epoch),
+            parse_quote!(self.source_epoch),
+        ],
+    )?;
+    assertion(
+        g,
+        &[
+            parse_quote!(s.engine.node_columns.slot_generation(root)),
+            parse_quote!(self.source_generation),
+        ],
+    )?;
+    let [abort, reset, ret] = failed.then_branch.stmts.as_slice() else {
+        return Err("error exit".into());
+    };
+    if *saved
+        != parse_quote!(let saved=(s.current_root,s.current_origin_x,s.current_origin_y,start,s.root_is_centered,);)
+        || *cap != parse_quote!(let cap=s.allocated_bytes().min(s.limits.hard_memory_bytes);)
+        || *begin != parse_quote!(s.engine.begin_allocation_transaction(cap);)
+        || *build != parse_quote!(let ready=self.build(&mut s.engine,root);)
+        || *check != parse_quote!(let failure=s.take_segment_allocation_error(saved,start,1);)
+        || *restore != parse_quote!(s.engine.allocation_hard_limit=s.limits.hard_memory_bytes;)
+        || !matches!(&*failed.cond,Expr::Let(l) if l.attrs.is_empty() && *l.pat==parse_quote!(Some(err)) && *l.expr==parse_quote!(failure))
+        || failed.else_branch.is_some()
+        || !failed.attrs.is_empty()
+        || *reset != *finish
+        || *finish != parse_quote!(self.started=false;)
+        || *ret != parse_quote!(return Some(Err(err));)
+        || *pending != parse_quote!(let result=ready?;)
+        || *publish != parse_quote!(s.current_root=Some(result);)
+        || *retain != parse_quote!(s.engine.record_retained_root(result);)
+        || *advance != parse_quote!(s.current_generation=start+1;)
+        || *epoch != parse_quote!(s.checkpoint_epoch=s.checkpoint_epoch.wrapping_add(1);)
+    {
+        return Err("reserved publication".into());
+    }
+    let [Stmt::Expr(Expr::If(cancel), None), ..] = method(&owner, "HashLifeOwnedAdvance", "poll")?
+    else {
+        return Err("cancel branch".into());
+    };
+    let [_, _, Stmt::Expr(Expr::If(clear), None), ..] = cancel.then_branch.stmts.as_slice() else {
+        return Err("cancel release".into());
+    };
+    let clear_stmt: Stmt = parse_quote!(session.engine.scheduler_active=false;);
+    if clear.then_branch.stmts.as_slice() != [clear_stmt]
+        || *clear.cond
+            != parse_quote!(self.stream.as_ref().is_some_and(|cursor|cursor.is_started()) && let Owner::Session(session)=&mut self.owner)
+        || clear.else_branch.is_some()
+    {
+        return Err("cancellation left GC excluded".into());
+    }
+    let acquire = flag(acquire)?;
+    let release = flag(release)?;
+    let abort = flag(abort)?;
+    Ok(format!(
+        r#"definition rust_reserved_safe :: "bool \<Rightarrow> bool \<Rightarrow> bool" where
+  "rust_reserved_safe active tx = (\<not> active \<and> \<not> tx)"
+definition rust_reserved_resume :: "bool \<Rightarrow> (nat \<times> 64 word \<times> 32 word) \<Rightarrow> (nat \<times> 64 word \<times> 32 word) \<Rightarrow> bool" where
+  "rust_reserved_resume active saved current = (active \<and> saved = current)"
+definition rust_reserved_poll :: "bool \<Rightarrow> bool \<Rightarrow> nat option \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> 64 word \<Rightarrow> (bool \<times> nat \<times> nat \<times> 64 word)" where
+  "rust_reserved_poll cancelled failed ready root gen epoch =
+    (if cancelled then (False,root,gen,epoch) else if failed then ({abort},root,gen,epoch)
+     else case ready of None \<Rightarrow> ({acquire},root,gen,epoch)
+       | Some result \<Rightarrow> ({release},result,Suc gen,epoch + 1))"
+"#
+    ))
+}

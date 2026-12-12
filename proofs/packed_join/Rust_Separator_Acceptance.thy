@@ -1,5 +1,5 @@
 theory Rust_Separator_Acceptance
-  imports Rust_Sat_Scheduler Rust_Sat_Caller Rust_Encoded_Terminal Rust_Faq_Fallback Rust_Faq_Response Rust_Encoded_Source Rust_Monge_Physical Rust_Encoded_Chronology_Exact Rust_Separator_Proof Rust_Encoded_Cycle Rust_Encoded_Mask_Bits Rust_Encoded_Seam Rust_Monge_Lane Rust_Monge_Certificate
+  imports Rust_GC_Reserved Rust_Sat_Scheduler Rust_Sat_Caller Rust_Encoded_Terminal Rust_Faq_Fallback Rust_Faq_Response Rust_Encoded_Source Rust_Monge_Physical Rust_Encoded_Chronology_Exact Rust_Separator_Proof Rust_Encoded_Cycle Rust_Encoded_Mask_Bits Rust_Encoded_Seam Rust_Monge_Lane Rust_Monge_Certificate
     Rust_Encoded_Masks Rust_Faq_Masks Rust_Chart_Frame Rust_Faq_Contraction Rust_Faq_Observations Rust_Faq_Initialization Rust_Faq_Trace Rust_Sat_Packed Rust_GC_Mark
 begin
 
@@ -44,6 +44,11 @@ rust_checked rust_faq_trace_matches_ordered_reference rust_faq_trace_order_witne
     rust_faq_fallback_cached
     rust_faq_fallback_sampled
     rust_faq_fallback_refusal
+    rust_reserved_pending_excludes_collection
+    rust_reserved_resume_identity
+    rust_reserved_cancel_or_failure
+    rust_reserved_publication
+    rust_reserved_pending_sequence
     rust_chart_rejects_out_of_range_frame
     rust_valid_chart_seam
     rust_valid_chart_marks

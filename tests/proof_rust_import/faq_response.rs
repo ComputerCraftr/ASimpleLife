@@ -164,10 +164,7 @@ pub fn translate(source: &str) -> Result<String, String> {
         .block
         .stmts
         .iter()
-        .filter_map(|s| match s {
-            Stmt::Local(l) if matches!(&l.pat,Pat::Ident(i) if i.ident=="out") => Some(s),
-            _ => None,
-        })
+        .filter(|s| matches!(s, Stmt::Local(l) if matches!(&l.pat,Pat::Ident(i) if i.ident=="out")))
         .collect();
     let [out] = outputs.as_slice() else {
         return Err("FAQ output local ambiguity".into());
