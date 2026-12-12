@@ -50,6 +50,8 @@ pub mod gc_mark;
 #[allow(dead_code, reason = "Native proof and focused tests")]
 pub mod gc_reserved;
 #[allow(dead_code, reason = "Native proof and focused tests")]
+pub mod gc_slot;
+#[allow(dead_code, reason = "Native proof and focused tests")]
 pub mod gc_walk;
 pub mod h1;
 pub mod h2_guard;

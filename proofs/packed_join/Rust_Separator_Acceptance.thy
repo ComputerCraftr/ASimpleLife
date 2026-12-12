@@ -1,5 +1,5 @@
 theory Rust_Separator_Acceptance
-  imports Rust_Bf_Read Rust_Bf_Cpu Rust_Faq_Session Rust_Faq_Schedule Rust_Encoded_Readout Rust_Encoded_Physical Rust_GC_Walk Rust_Sat_Scheduler Rust_Sat_Caller Rust_Encoded_Terminal Rust_Faq_Fallback Rust_Faq_Response Rust_Encoded_Source Rust_Monge_Physical Rust_Encoded_Chronology_Exact Rust_Separator_Proof Rust_Encoded_Cycle Rust_Encoded_Mask_Bits Rust_Encoded_Seam Rust_Monge_Lane Rust_Monge_Certificate
+  imports Rust_GC_Slot Rust_Bf_Read Rust_Bf_Cpu Rust_Faq_Session Rust_Faq_Schedule Rust_Encoded_Readout Rust_Encoded_Physical Rust_GC_Walk Rust_Sat_Scheduler Rust_Sat_Caller Rust_Encoded_Terminal Rust_Faq_Fallback Rust_Faq_Response Rust_Encoded_Source Rust_Monge_Physical Rust_Encoded_Chronology_Exact Rust_Separator_Proof Rust_Encoded_Cycle Rust_Encoded_Mask_Bits Rust_Encoded_Seam Rust_Monge_Lane Rust_Monge_Certificate
     Rust_Encoded_Masks Rust_Faq_Masks Rust_Chart_Frame Rust_Faq_Contraction Rust_Faq_Observations Rust_Faq_Initialization Rust_Faq_Trace Rust_Sat_Packed Rust_GC_Mark
 begin
 
@@ -91,6 +91,10 @@ rust_checked rust_faq_trace_matches_ordered_reference rust_faq_trace_order_witne
     rust_reserved_publication
     rust_prepared_admission_identity
     rust_prepared_stale_identity_refused
+    rust_slot_least_eligible
+    rust_slot_miss_exact
+    rust_slot_after_child
+    rust_slot_probe_bound
     rust_reserved_stage_debits
     rust_reserved_pending_sequence
     rust_walk_resume_requires_current_identity
