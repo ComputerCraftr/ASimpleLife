@@ -152,6 +152,33 @@ theorem rust_faq_scheduled_response_matches_life:
     faq_scheduled_marked_cost_refines[where tick=4 and frame=frame and a=a and reader=reader and wa=wa and wb=wb]
   by simp
 
+
+definition faq_scheduled_observation :: "nat \<Rightarrow> nat \<Rightarrow> (nat \<Rightarrow> 64 word) \<Rightarrow> 64 word" where
+  "faq_scheduled_observation tick mark src =
+    (case List.find (\<lambda>(row,col,k). row = tick div 2 - 1 \<and> col = mark)
+        (rust_faq_observation_sources ! tick) of
+      None \<Rightarrow> 0 | Some (row,col,k) \<Rightarrow> faq_schedule_arrays tick src ! k)"
+
+lemma rust_faq_selected_observation_addresses:
+  "faq_scheduled_observation 2 0 src = faq_schedule_arrays 2 src ! 118"
+  "faq_scheduled_observation 2 1 src = faq_schedule_arrays 2 src ! 120"
+  "faq_scheduled_observation 4 0 src = faq_schedule_arrays 4 src ! 118"
+  "faq_scheduled_observation 4 1 src = faq_schedule_arrays 4 src ! 120"
+  by (simp_all add: faq_scheduled_observation_def rust_faq_observation_sources_def)
+
+definition faq_selected_marked_cost :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> ((nat \<times> nat) \<Rightarrow> bool) \<Rightarrow> 8 word \<Rightarrow> 8 word \<Rightarrow> nat" where
+  "faq_selected_marked_cost tick frame a reader wa wb =
+    (let src = \<lambda>j. the (rust_faq_init_value frame j rust_faq_assignment_masks None reader)
+     in rust_monge_cost (faq_scheduled_observation tick 0 src)
+         (faq_scheduled_observation tick 1 src) wa wb a)"
+
+lemma rust_faq_selected_marked_cost:
+  assumes "tick = 2 \<or> tick = 4"
+  shows "faq_selected_marked_cost tick frame a reader wa wb =
+    faq_scheduled_marked_cost tick frame a reader wa wb"
+  using assms by (auto simp: faq_selected_marked_cost_def faq_scheduled_marked_cost_def
+      Let_def rust_faq_selected_observation_addresses)
+
 lemma rust_faq_preflight_counts_certificate:
   "rust_faq_source_reads = 99 \<and> rust_faq_fixed_reads = 93 \<and>
    rust_faq_actual_reads = rust_faq_fixed_reads \<and> rust_faq_factor_count = 115 \<and>
@@ -198,5 +225,30 @@ theorem rust_faq_scheduled_caller_matches_life:
            rust_marked_coefficient (faq_life_marked_cost 4 world wa wb)))"
   using rust_faq_scheduled_response_matches_life[OF valid lane admissible world] valid budget
   by (simp add: rust_faq_guarded_schedule_def rust_faq_preflight_def)
+
+
+theorem rust_faq_selected_caller_matches_life:
+  fixes reader :: "nat \<times> nat \<Rightarrow> bool" and wa wb :: "8 word"
+  assumes valid: "rust_valid_chart frame seam marks" and lane: "a < 64"
+    and admissible: "rust_faq_admissible_lanes ! a"
+    and budget: "rust_faq_required_budget \<le> budget"
+    and world: "\<And>j. j \<in> set (rust_faq_required ! 0) \<Longrightarrow>
+      world (faq_xy j) = (case faq_expected_port (j mod 16) (j div 16) of
+        Some p \<Rightarrow> bit a p
+      | None \<Rightarrow> reader (the (rust_chart_point frame (j mod 16,j div 16))))"
+  shows "rust_faq_guarded_schedule (rust_valid_chart frame seam marks) budget
+    (rust_faq_response_lane a
+      (rust_marked_coefficient (faq_selected_marked_cost 2 frame a reader wa wb))
+      (rust_marked_coefficient (faq_selected_marked_cost 4 frame a reader wa wb))) =
+    Some (faq_ordered_reference (unat (rust_marked_coefficient (faq_life_marked_cost 2 world wa wb)))
+            (unat (rust_marked_coefficient (faq_life_marked_cost 4 world wa wb))),
+          faq_ordered_reference (unat (rust_marked_coefficient (faq_life_marked_cost 4 world wa wb)))
+            (unat (rust_marked_coefficient (faq_life_marked_cost 2 world wa wb))),
+          (rust_marked_coefficient (faq_life_marked_cost 2 world wa wb),
+           rust_marked_coefficient (faq_life_marked_cost 4 world wa wb)))"
+  using rust_faq_scheduled_caller_matches_life[OF valid lane admissible budget world]
+    rust_faq_selected_marked_cost[where tick=2 and frame=frame and a=a and reader=reader and wa=wa and wb=wb]
+    rust_faq_selected_marked_cost[where tick=4 and frame=frame and a=a and reader=reader and wa=wa and wb=wb]
+  by simp
 
 end
