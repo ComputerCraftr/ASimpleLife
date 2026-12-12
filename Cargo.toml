@@ -7,6 +7,7 @@ edition = "2024"
 resumable-gc = []
 compact-shape-index = []
 compact-node-index = ["compact-shape-index", "resumable-gc"]
+compact-transform-index = ["compact-node-index"]
 authoritative-d4 = []
 packed-leaf = []
 experimental-future = []

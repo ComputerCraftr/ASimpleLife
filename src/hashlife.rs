@@ -24,6 +24,7 @@ use wide::u64x8;
 mod advance;
 mod arena;
 mod node_index;
+mod transform_index;
 #[cfg(feature = "compact-shape-index")]
 mod shape_rows;
 mod cache_lifecycle;
@@ -639,7 +640,7 @@ struct TransformState {
     #[cfg(test)]
     cache: ProbeTable<TransformCacheKey, NodeId>,
     canonical_cache: ProbeTable<PackedSymmetryKey, PackedTransformId>,
-    intern: ProbeTable<PackedTransformShapeKey, PackedTransformId>,
+    intern: transform_index::TransformIndex,
     nodes: Vec<PackedTransformNode>,
     packed_roots: Vec<Option<PackedNodeKey>>,
 }
@@ -740,7 +741,10 @@ impl Default for HashLifeEngine {
                 #[cfg(test)]
                 cache: ProbeTable::with_capacity(ProbeMode::Scratch, 64),
                 canonical_cache: ProbeTable::new(ProbeMode::RebuildOnGc),
+                #[cfg(not(feature = "compact-transform-index"))]
                 intern: ProbeTable::new(ProbeMode::AppendOnly),
+                #[cfg(feature = "compact-transform-index")]
+                intern: crate::probe_table::ShapeHandleTable::new(),
                 nodes: Vec::new(),
                 packed_roots: Vec::new(),
             },

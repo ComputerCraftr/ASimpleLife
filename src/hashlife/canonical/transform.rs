@@ -46,7 +46,34 @@ impl HashLifeEngine {
             report.merge(lifecycle.apply(&mut self.transform_state.cache));
         }
         report.merge(lifecycle.apply(&mut self.transform_state.canonical_cache));
+        #[cfg(not(feature = "compact-transform-index"))]
         report.merge(lifecycle.apply(&mut self.transform_state.intern));
+        #[cfg(feature = "compact-transform-index")]
+        {
+            if lifecycle == CacheStorageLifecycle::ReleaseStorage {
+                self.transform_state.intern.release_storage();
+            } else {
+                let mut cursor = 0;
+                loop {
+                    let mut budget = crate::hashlife::gc::GC_SLICE_UNITS;
+                    let start = std::time::Instant::now();
+                    let done = self
+                        .transform_state
+                        .intern
+                        .clear_slice(&mut cursor, &mut budget);
+                    if lifecycle == CacheStorageLifecycle::Reclaim {
+                        report.observe(
+                            crate::hashlife::gc::GC_SLICE_UNITS - budget,
+                            start.elapsed().as_nanos(),
+                        );
+                    }
+                    if done {
+                        break;
+                    }
+                    std::thread::yield_now();
+                }
+            }
+        }
         self.transform_state.nodes.clear();
         self.transform_state.packed_roots.clear();
         report
@@ -85,9 +112,7 @@ impl HashLifeEngine {
                     ],
                 )));
             if self
-                .transform_state
-                .intern
-                .try_insert(
+                .insert_transform_index(
                     PackedTransformShapeKey {
                         level: 0,
                         children: [
@@ -118,7 +143,7 @@ impl HashLifeEngine {
         children: [PackedTransformId; 4],
     ) -> PackedTransformId {
         let shape = PackedTransformShapeKey { level, children };
-        if let Some(existing) = self.transform_state.intern.get(&shape) {
+        if let Some(existing) = self.find_transform(&shape) {
             return existing;
         }
         if !self.prepare_mandatory_transform_growth(1) {
@@ -142,7 +167,7 @@ impl HashLifeEngine {
             canonical_ref,
         });
         self.transform_state.packed_roots.push(None);
-        if self.transform_state.intern.try_insert(shape, id).is_err() {
+        if self.insert_transform_index(shape, id).is_err() {
             self.transform_state.nodes.pop();
             self.transform_state.packed_roots.pop();
             self.reject_allocation(1);
