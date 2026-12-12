@@ -10,12 +10,16 @@ type Table = ProbeTable<CanonicalJumpKey, PackedSymmetryKey>;
 #[derive(Debug)]
 pub(super) struct ActiveIndex {
     tables: [Table; SHARDS],
+    storage: usize,
+    entries: usize,
 }
 
 impl ActiveIndex {
     pub(super) fn new(mode: ProbeMode) -> Self {
         Self {
             tables: std::array::from_fn(|_| Table::new(mode)),
+            storage: 0,
+            entries: 0,
         }
     }
     fn shard(fingerprint: u64) -> usize {
@@ -25,34 +29,33 @@ impl ActiveIndex {
     pub(super) fn allocated_bytes(&self) -> usize {
         // Unlike the original single inline table, the extra shard headers are
         // directly accounted as well as all backing allocations.
-        self.tables
-            .iter()
-            .map(Table::allocated_bytes)
-            .sum::<usize>()
-            + std::mem::size_of::<Self>()
-            - std::mem::size_of::<Table>()
+        self.storage + std::mem::size_of::<Self>() - std::mem::size_of::<Table>()
     }
     pub(super) fn allocated_bytes_for(&self, fingerprint: u64) -> usize {
         self.tables[Self::shard(fingerprint)].allocated_bytes()
     }
     pub(super) fn len(&self) -> usize {
-        self.tables.iter().map(Table::len).sum()
+        self.entries
     }
     pub(super) fn reset(&mut self) {
         for table in &mut self.tables {
             table.reset();
         }
+        self.entries = 0;
     }
     pub(super) fn release_storage(&mut self) {
         for table in &mut self.tables {
             table.release_storage();
         }
+        self.entries = 0;
+        self.storage = 0;
     }
     pub(super) fn clear_sliced(&mut self) -> SliceReport {
         let mut report = SliceReport::default();
         for table in &mut self.tables {
             report.merge(super::cache_lifecycle::clear_reclamation_table(table));
         }
+        self.entries = 0;
         report
     }
     pub(super) fn get_with_fingerprint(
@@ -82,7 +85,11 @@ impl ActiveIndex {
         fingerprint: u64,
         additional: usize,
     ) -> (Result<(), ProbeReserveError>, ProbeWorkReceipt) {
-        self.tables[Self::shard(fingerprint)].try_reserve_metered(additional)
+        let table = &mut self.tables[Self::shard(fingerprint)];
+        let old = table.allocated_bytes();
+        let result = table.try_reserve_metered(additional);
+        self.storage = self.storage - old + table.allocated_bytes();
+        result
     }
     pub(super) fn try_insert_with_fingerprint(
         &mut self,
@@ -90,7 +97,13 @@ impl ActiveIndex {
         fingerprint: u64,
         value: PackedSymmetryKey,
     ) -> Result<Option<PackedSymmetryKey>, ProbeReserveError> {
-        self.tables[Self::shard(fingerprint)].try_insert_with_fingerprint(key, fingerprint, value)
+        let table = &mut self.tables[Self::shard(fingerprint)];
+        let old_bytes = table.allocated_bytes();
+        let old_len = table.len();
+        let result = table.try_insert_with_fingerprint(key, fingerprint, value);
+        self.storage = self.storage - old_bytes + table.allocated_bytes();
+        self.entries = self.entries - old_len + table.len();
+        result
     }
     #[cfg(test)]
     pub(super) fn get(&self, key: &CanonicalJumpKey) -> Option<PackedSymmetryKey> {
@@ -99,7 +112,10 @@ impl ActiveIndex {
     #[cfg(test)]
     pub(super) fn try_reserve(&mut self, additional: usize) -> Result<(), ProbeReserveError> {
         for table in &mut self.tables {
-            table.try_reserve(additional)?;
+            let old = table.allocated_bytes();
+            let result = table.try_reserve(additional);
+            self.storage = self.storage - old + table.allocated_bytes();
+            result?;
         }
         Ok(())
     }
@@ -110,7 +126,13 @@ impl ActiveIndex {
         value: PackedSymmetryKey,
     ) -> Option<PackedSymmetryKey> {
         let fingerprint = key.fingerprint();
-        self.tables[Self::shard(fingerprint)].insert(key, value)
+        let table = &mut self.tables[Self::shard(fingerprint)];
+        let old_bytes = table.allocated_bytes();
+        let old_len = table.len();
+        let result = table.insert(key, value);
+        self.storage = self.storage - old_bytes + table.allocated_bytes();
+        self.entries = self.entries - old_len + table.len();
+        result
     }
 }
 
