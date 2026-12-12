@@ -91,6 +91,21 @@ impl HashLifeSession {
             a.scoped_transient_peak_bytes,
             a.lifetime_coverage_complete
         );
+        let e = &self.engine;
+        eprintln!(
+            "hashlife_components phase={phase} nodes={} arena={} node_index={} shapes={} shape_index={} canonical={} transform={} results={} active={} future={} scoped_peak={:?}",
+            e.node_count(),
+            e.node_columns.allocated_bytes(),
+            e.intern.allocated_bytes(),
+            e.canonical_shape_rows_allocated_bytes(),
+            e.canonical_caches.shape_intern.allocated_bytes(),
+            e.canonical_caches.allocated_bytes(),
+            e.transform_state.allocated_bytes(),
+            e.result_caches.allocated_bytes(),
+            e.active_jump_results.allocated_bytes(),
+            e.future_state.allocated_bytes(),
+            a.scoped_peak_attribution,
+        );
     }
 
     /// Current canonical storage. Sampled peaks may miss short-lived allocations.
