@@ -177,6 +177,63 @@ impl JoinPreflight {
     }
 }
 
+/// An exclusive, resumable physical lookup and free-slot search. Final shape
+/// acquisition still uses the ordinary synchronous implementation.
+pub(in crate::hashlife) struct ReservedJoin {
+    key: PackedNodeKey,
+    cursor: JoinPreflight,
+}
+
+impl ReservedJoin {
+    pub(in crate::hashlife) fn new(engine: &mut HashLifeEngine, children: [NodeId; 4]) -> Self {
+        engine.invalidate_incremental_mark_authority();
+        let key = PackedNodeKey::new(engine.node_columns.level(children[0]) + 1, children);
+        Self {
+            key,
+            cursor: JoinPreflight::new(key),
+        }
+    }
+
+    pub(in crate::hashlife) fn poll(
+        &mut self,
+        engine: &mut HashLifeEngine,
+        budget: &mut usize,
+    ) -> Option<NodeId> {
+        match self.cursor.poll(engine, budget) {
+            JoinPreflightPoll::Pending => None,
+            JoinPreflightPoll::Found(node) => Some(node),
+            JoinPreflightPoll::Vacant {
+                node,
+                index_slot,
+                examined,
+            } => {
+                // This reservation only limits preflight work. Shape acquisition
+                // below is synchronous and is not a complete poll-work bound.
+                if *budget < 256 {
+                    return None;
+                }
+                *budget -= 256;
+                engine.record_reusable_slot_search(examined);
+                Some(
+                    engine
+                        .intern_preselected_parent(self.key, node, index_slot)
+                        .unwrap_or_else(|| engine.intern_parent(self.key)),
+                )
+            }
+            JoinPreflightPoll::Unavailable => {
+                if *budget < 256 {
+                    return None;
+                }
+                *budget -= 256;
+                Some(engine.intern_parent(self.key))
+            }
+            JoinPreflightPoll::Invalidated => {
+                crate::invariant_failure!("reserved join inputs changed during preflight")
+            }
+        }
+    }
+}
+
 /// Synchronous compatibility path; an owned continuation may retain the
 /// cursor instead of draining it here.
 pub(super) fn existing(engine: &mut HashLifeEngine, key: PackedNodeKey) -> Option<NodeId> {
@@ -346,6 +403,40 @@ mod tests {
             node
         );
         assert_eq!(engine.node_count(), before + 1);
+        engine.scheduler_active = false;
+    }
+    #[test]
+    fn reserved_join_keeps_its_cursor_across_short_polls() {
+        let mut engine = HashLifeEngine::default();
+        let children = [
+            engine.live_leaf,
+            engine.dead_leaf,
+            engine.live_leaf,
+            engine.dead_leaf,
+        ];
+        engine.scheduler_active = true;
+        let before = engine.node_count();
+        let mut task = ReservedJoin::new(&mut engine, children);
+        let mut short = VALIDATION_UNITS;
+        assert_eq!(task.poll(&mut engine, &mut short), None);
+        assert_eq!(engine.node_count(), before);
+        let mut result = None;
+        for _ in 0..16 {
+            let mut budget = crate::hashlife::gc::GC_SLICE_UNITS;
+            if let Some(node) = task.poll(&mut engine, &mut budget) {
+                result = Some(node);
+                break;
+            }
+        }
+        let node = result.or_invariant("join made progress");
+        assert_eq!(
+            engine.node_columns.packed_key(node),
+            PackedNodeKey::new(1, children)
+        );
+        assert_eq!(
+            engine.join(children[0], children[1], children[2], children[3]),
+            node
+        );
         engine.scheduler_active = false;
     }
 }

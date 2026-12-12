@@ -7,7 +7,7 @@ use crate::bitgrid::{BitGrid, CHUNK_SIZE, Cell, Coord};
 use crate::probe_table::ProbeKey;
 
 #[cfg(feature = "reserved-gc-step")]
-mod join_preflight;
+pub(in crate::hashlife) mod join_preflight;
 #[cfg(feature = "packed-leaf")]
 mod packed_leaf;
 #[cfg(feature = "resumable-gc")]
