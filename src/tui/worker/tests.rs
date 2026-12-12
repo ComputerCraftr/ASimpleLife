@@ -102,33 +102,21 @@ fn ordered_relative_commands_are_cumulative() {
     let _ = handle.commands.send(ControlCommand::Pause);
     let _ = handle.commands.send(ControlCommand::AdvanceBy(10));
     let _ = handle.commands.send(ControlCommand::AdvanceBy(20));
+    let _ = handle.commands.send(ControlCommand::Shutdown);
     let mut completed = 0;
     while let Ok(event) = handle.events.recv_timeout(Duration::from_secs(2)) {
         if matches!(event, WorkerEvent::CommandCompleted(_)) {
             completed += 1;
-            if completed == 2 {
-                break;
-            }
         }
         if event == WorkerEvent::Stopped {
             break;
         }
     }
     assert_eq!(completed, 2, "both accepted relative commands must execute");
-    let deadline = Instant::now() + Duration::from_secs(2);
-    let frame = loop {
-        if let Some(frame) = handle.frames.take()
-            && frame.generation == 30
-        {
-            break frame;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "worker must publish the committed frame"
-        );
-        thread::sleep(WORKER_IDLE_WAIT);
-    };
-    let _ = handle.commands.send(ControlCommand::Shutdown);
+    let frame = handle
+        .frames
+        .take()
+        .or_invariant("worker should publish its latest committed frame");
     assert_eq!(
         frame.generation, 30,
         "relative advances must be cumulative at worker dequeue time"
@@ -141,6 +129,7 @@ fn absolute_target_rejects_a_generation_already_passed() {
     let _ = handle.commands.send(ControlCommand::Pause);
     let _ = handle.commands.send(ControlCommand::AdvanceBy(10));
     let _ = handle.commands.send(ControlCommand::AdvanceTo(5));
+    let _ = handle.commands.send(ControlCommand::Shutdown);
 
     let mut target_error = None;
     while let Ok(event) = handle.events.recv_timeout(Duration::from_secs(2)) {
@@ -148,7 +137,6 @@ fn absolute_target_rejects_a_generation_already_passed() {
             && message.contains("already passed")
         {
             target_error = Some(message.clone());
-            let _ = handle.commands.send(ControlCommand::Shutdown);
         }
         if event == WorkerEvent::Stopped {
             break;

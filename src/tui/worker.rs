@@ -238,9 +238,12 @@ fn run_worker(
                 state.simulation.polled_released_bytes(),
             );
             let next_viewport = viewport.take();
-            if stop_requested.load(Ordering::Relaxed)
-                || command_client.interrupt.load(Ordering::Relaxed)
-                || next_viewport.is_some()
+            let cancel_requested = if state.exact_advance.is_some() {
+                command_client.pause.load(Ordering::Relaxed)
+            } else {
+                command_client.interrupt.load(Ordering::Relaxed)
+            };
+            if stop_requested.load(Ordering::Relaxed) || cancel_requested || next_viewport.is_some()
             {
                 gc_trace.reset();
                 let starting_generation = state.simulation.polled_start_generation();
@@ -272,7 +275,7 @@ fn run_worker(
                     restored_viewport = true;
                     dirty = true;
                 }
-                if command_client.interrupt.load(Ordering::Relaxed) {
+                if cancel_requested {
                     if let Some((request_id, advance)) = state.exact_advance.take() {
                         state.status = format!(
                             "interrupted after {} committed generations",
@@ -291,7 +294,7 @@ fn run_worker(
                 if let Some((request_id, mut advance)) = state.exact_advance.take() {
                     let result = advance.step(
                         &mut state.simulation,
-                        &command_client.interrupt,
+                        &command_client.pause,
                         &stop_requested,
                     );
                     if state.simulation.has_polled_advance() {
@@ -848,7 +851,15 @@ impl Advance {
             || stop.load(Ordering::Relaxed)
         {
             #[cfg(feature = "resumable-gc")]
-            simulation.cancel_polled_advance();
+            {
+                let start = simulation.polled_start_generation();
+                simulation.cancel_polled_advance();
+                if let Some(start) = start {
+                    self.completed = self
+                        .completed
+                        .saturating_add(simulation.hashlife_generation().saturating_sub(start));
+                }
+            }
             return Ok(true);
         }
         let delta = (self.requested - self.completed).min(self.chunk);

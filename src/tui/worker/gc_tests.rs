@@ -62,3 +62,30 @@ fn worker_pause_restores_a_pending_gc_session_and_retry_is_exact() {
         small
     );
 }
+
+#[cfg(feature = "gc-between-jumps")]
+#[test]
+fn direct_pause_reports_committed_partial_progress() {
+    let mut simulation = SimulationSession::new();
+    let grid = BitGrid::from_cells(&[(0, 0), (1, 0), (0, 1), (1, 1)]);
+    simulation
+        .try_load_hashlife_state(&grid)
+        .or_invariant("root");
+    let pause = Arc::new(AtomicBool::new(false));
+    let stop = Arc::new(AtomicBool::new(false));
+    let mut advance = Advance::new(3);
+    assert!(
+        !advance
+            .step(&mut simulation, &pause, &stop)
+            .or_invariant("first segment")
+    );
+    assert!(simulation.has_polled_advance());
+    pause.store(true, Ordering::Relaxed);
+    assert!(
+        advance
+            .step(&mut simulation, &pause, &stop)
+            .or_invariant("pause")
+    );
+    assert_eq!(advance.completed, 1);
+    assert_eq!(simulation.hashlife_generation(), 1);
+}
