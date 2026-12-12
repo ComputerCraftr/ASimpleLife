@@ -21,7 +21,7 @@ enum ProofMode {
     Typed,
 }
 
-const DONORS: [(&str, &str); 59] = [
+const DONORS: &[(&str, &str)] = &[
     (
         "eight_crop.rs",
         "src/hashlife/scheduler/packed_parent/eight_crop.rs",
@@ -256,7 +256,7 @@ pub(super) fn run() -> Result<()> {
 }
 
 fn verify_live_donors(root: &Path, sources: &Path) -> Result<()> {
-    for (name, relative) in DONORS {
+    for &(name, relative) in DONORS {
         if fs::read(root.join(relative))? != fs::read(sources.join(name))? {
             return Err(format!("Rust donor changed during proof build: {relative}").into());
         }
@@ -304,7 +304,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
     fs::create_dir_all(&sources)?;
     let mut contents = Vec::with_capacity(DONORS.len());
     let mut commands = String::new();
-    for (name, relative) in DONORS {
+    for &(name, relative) in DONORS {
         let source = fs::read_to_string(root.join(relative))?;
         fs::write(sources.join(name), &source)?;
         write!(commands, "rust_file \"sources/{name}\" \"")?;
