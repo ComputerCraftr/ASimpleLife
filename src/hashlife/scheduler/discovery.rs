@@ -10,6 +10,7 @@ mod owners;
 #[cfg(any(test, feature = "experimental-future"))]
 pub(super) mod packed;
 mod schedule;
+mod spatial;
 
 #[cfg(test)]
 std::thread_local! {
@@ -150,6 +151,8 @@ impl HashLifeEngine {
                 parent_records.clear();
                 let mut base_tasks = [batch[0]; SIMD_BATCH_LANES];
                 let mut base_nodes = [self.dead_leaf; SIMD_BATCH_LANES];
+                let mut projected = [batch[0]; SIMD_BATCH_LANES];
+                let mut projected_count = 0;
                 let mut base_count = 0;
                 let mut discovered_present =
                     self.probe_jump_cache_presence_batch(&batch_keys, batch_len);
@@ -311,6 +314,19 @@ impl HashLifeEngine {
                         continue;
                     }
 
+                    if cfg!(feature = "spatial-jump")
+                        && level >= 16
+                        && discovered_step_exp <= discovered_level - 3
+                    {
+                        if !projected[..projected_count]
+                            .iter()
+                            .any(|item| item.key == canonical_task)
+                        {
+                            projected[projected_count] = discovered;
+                            projected_count += 1;
+                        }
+                        continue;
+                    }
                     if !self.try_push_transient(
                         &mut parent_records,
                         RecursiveParentBatchRecord {
@@ -327,6 +343,23 @@ impl HashLifeEngine {
                     }
                 }
 
+                if projected_count != 0
+                    && !self.schedule_spatial_batch(
+                        &projected[..projected_count],
+                        &mut phase_one_candidates,
+                        &mut RecursiveSchedulerState {
+                            discover: &mut discover,
+                            task_index: &mut task_index,
+                            tasks: &mut tasks,
+                            task_keys: &mut task_keys,
+                            dependents: &mut dependents,
+                            dependent_edges: &mut dependent_edges,
+                            ready: &mut ready,
+                        },
+                    )
+                {
+                    return self.dead_leaf;
+                }
                 if base_count != 0 {
                     let base_results = self.base_transition_batch(base_nodes, base_count);
                     for lane in 0..base_count {
