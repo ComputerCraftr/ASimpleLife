@@ -92,6 +92,21 @@ impl HashLifeSession {
             a.lifetime_coverage_complete
         );
         let e = &self.engine;
+        let t = &e.stats.transform;
+        eprintln!(
+            "hashlife_d4 phase={phase} authoritative={} shape_rows={} transform_rows={} requests={} resolved_signatures={} orientation_hits={} recursive_hits={} recursive_misses={} materializations={} candidate_requests={} exact_comparisons={}",
+            cfg!(feature = "authoritative-d4"),
+            e.canonical_caches.shapes.len(),
+            e.transform_state.nodes.len(),
+            t.orientation_requests,
+            t.orientation_resolved_signatures,
+            t.orientation_cache_hits,
+            t.packed_recursive_transform_hits,
+            t.packed_recursive_transform_misses,
+            t.packed_cache_result_materializations,
+            t.d4_candidate_requests,
+            t.d4_exact_comparator_calls,
+        );
         eprintln!(
             "hashlife_components phase={phase} nodes={} arena={} node_index={} shapes={} shape_index={} canonical={} transform={} results={} active={} future={} scoped_peak={:?} denial={:?}",
             e.node_count(),
