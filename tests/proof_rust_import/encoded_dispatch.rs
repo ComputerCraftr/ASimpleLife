@@ -13,10 +13,9 @@ fn method<'a>(file: &'a syn::File, name: &str) -> Result<&'a syn::ImplItemFn, St
         for entry in &block.items {
             if let ImplItem::Fn(f) = entry
                 && f.sig.ident == name
+                && found.replace(f).is_some()
             {
-                if found.replace(f).is_some() {
-                    return Err(format!("ambiguous {name}"));
-                }
+                return Err(format!("ambiguous {name}"));
             }
         }
     }
