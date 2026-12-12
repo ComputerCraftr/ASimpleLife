@@ -1,5 +1,4 @@
 //! Narrow source import of the QFTASM primitive instruction sequences.
-use quote::ToTokens;
 use syn::{Expr, Item, Pat, Stmt, visit::Visit};
 
 #[derive(Default)]
@@ -24,9 +23,9 @@ fn commands(block: &syn::Block) -> Result<Vec<String>, String> {
         let Expr::Call(call) = t.expr.as_ref() else {
             return Err("instruction call".into());
         };
-        if call.func.to_token_stream().to_string() != "emit"
+        if *call.func != syn::parse_quote!(emit)
             || call.args.len() != 2
-            || call.args[0].to_token_stream().to_string() != "& mut code"
+            || call.args[0] != syn::parse_quote!(&mut code)
         {
             return Err("instruction target".into());
         }
@@ -42,14 +41,28 @@ fn commands(block: &syn::Block) -> Result<Vec<String>, String> {
         let syn::Lit::Str(s) = &lit.lit else {
             return Err("instruction literal".into());
         };
-        result.push(s.value());
+        let op = s.value();
+        if !op
+            .bytes()
+            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == b' ')
+        {
+            return Err("opcode is outside the QFT literal alphabet".into());
+        }
+        result.push(op);
     }
     Ok(result)
 }
 fn arm_block<'a>(arms: &'a [&syn::Arm], name: &str) -> Result<&'a syn::Block, String> {
+    let is_variant = |path: &syn::Path| {
+        path.leading_colon.is_none()
+            && path.segments.len() == 2
+            && path.segments[0].ident == "BfIr"
+            && path.segments[1].ident == name
+            && path.segments.iter().all(|s| s.arguments.is_empty())
+    };
     let mut found = arms.iter().filter(|a| match &a.pat {
-        Pat::TupleStruct(p) => p.path.to_token_stream().to_string() == format!("BfIr :: {name}"),
-        Pat::Path(p) => p.path.to_token_stream().to_string() == format!("BfIr :: {name}"),
+        Pat::TupleStruct(p) => is_variant(&p.path),
+        Pat::Path(p) => is_variant(&p.path),
         _ => false,
     });
     let arm = found.next().ok_or_else(|| format!("missing {name}"))?;
@@ -65,13 +78,13 @@ fn list(xs: &[String]) -> String {
     format!(
         "[{}]",
         xs.iter()
-            .map(|s| format!("''{}''", s.replace('\'', "")))
+            .map(|s| format!("''{s}''"))
             .collect::<Vec<_>>()
             .join(", ")
     )
 }
-/// Emit only literal startup/output/termination opcodes. Dynamic pointer/cell
-/// arithmetic, loops and machine execution are intentionally not asserted.
+/// Bind emitted opcodes and the bounded arithmetic projection. Physical execution
+/// and the semantics of arbitrary nested loops remain separate obligations.
 pub fn translate(source: &str) -> Result<String, String> {
     let file = syn::parse_file(source).map_err(|e| e.to_string())?;
     let mut fns = file.items.iter().filter_map(|item| match item {
@@ -79,7 +92,10 @@ pub fn translate(source: &str) -> Result<String, String> {
         _ => None,
     });
     let f = fns.next().ok_or("lowerer missing")?;
-    if fns.next().is_some() {
+    if fns.next().is_some()
+        || !file.attrs.is_empty()
+        || f.attrs.iter().any(|a| !a.path().is_ident("doc"))
+    {
         return Err("ambiguous lowerer".into());
     }
     let mut visitor = Matches::default();
@@ -191,10 +207,23 @@ pub fn translate(source: &str) -> Result<String, String> {
     let Stmt::Expr(Expr::Match(frame_match), None) = &w.body.stmts[0] else {
         return Err("missing frame dispatch".into());
     };
-    if frame_match.expr.to_token_stream().to_string() != "frame" || frame_match.arms.len() != 2 {
+    if *frame_match.expr != syn::parse_quote!(frame) || frame_match.arms.len() != 2 {
         return Err("frame dispatch changed".into());
     }
-    let close = frame_match.arms.iter().find(|arm| matches!(&arm.pat, Pat::Struct(p) if p.path.to_token_stream().to_string() == "Frame :: Close")).ok_or("close frame")?;
+    let close = frame_match
+        .arms
+        .iter()
+        .find(|arm| {
+            arm.attrs.is_empty()
+                && arm.pat
+                    == syn::parse_quote!(Frame::Close {
+                        top,
+                        branch,
+                        exit,
+                        body_start,
+                    })
+        })
+        .ok_or("close frame")?;
     let Expr::Block(close_body) = close.body.as_ref() else {
         return Err("close frame body".into());
     };
@@ -207,7 +236,19 @@ pub fn translate(source: &str) -> Result<String, String> {
     if close_body.block.stmts != close_expected.stmts {
         return Err("loop close changed".into());
     }
-    let sequence = frame_match.arms.iter().find(|arm| matches!(&arm.pat, Pat::Struct(p) if p.path.to_token_stream().to_string() == "Frame :: Sequence")).ok_or("sequence frame")?;
+    let sequence = frame_match
+        .arms
+        .iter()
+        .find(|arm| {
+            arm.attrs.is_empty()
+                && arm.pat
+                    == syn::parse_quote!(Frame::Sequence {
+                        nodes,
+                        next,
+                        in_loop,
+                    })
+        })
+        .ok_or("sequence frame")?;
     let Expr::Block(sequence_body) = sequence.body.as_ref() else {
         return Err("sequence body".into());
     };
@@ -226,12 +267,13 @@ pub fn translate(source: &str) -> Result<String, String> {
         .iter()
         .position(|s| *s == syn::parse_quote!(emit(&mut code, "MNZ 128 32 1".into())?;))
         .ok_or("startup")?;
+    #[rustfmt::skip]
     let end = stmts
         .iter()
         .position(|s| {
             *s == syn::parse_quote!(if inputs != 1 || outputs != 1 {
                 return Err(
-                    "QFTASM sector requires exactly one input and one output instruction".into(),
+                    "QFTASM sector requires exactly one input and one output instruction".into()
                 );
             })
         })
