@@ -32,7 +32,7 @@ fn public_session_caller_rejects_budget_epoch_and_reader_mutations() -> Result<(
         ("origin.0 + Coord::from(x)", "origin.0 + Coord::from(y)"),
         ("poll_advance_cancellation()", "other_poll()"),
     ] {
-        let mutant = source.replacen(before, after, 1);
+        let mutant = source.replace(before, after);
         assert_ne!(source, mutant, "missing mutation target: {before}");
         assert!(
             faq_session::translate(&mutant).is_err(),

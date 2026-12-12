@@ -35,6 +35,7 @@ pub mod faq_observations;
 pub mod faq_response;
 #[allow(dead_code, reason = "Native proof and focused tests")]
 pub mod faq_schedule;
+#[allow(dead_code, reason = "Native proof and focused tests")]
 pub mod faq_session;
 pub mod faq_trace;
 #[allow(

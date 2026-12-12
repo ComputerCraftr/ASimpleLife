@@ -232,9 +232,17 @@ theorem rust_faq_monge_latent_schedule:
     and budget: "rust_faq_required_budget \<le> budget"
   shows "rust_faq_latent_schedule (rust_valid_chart frame seam marks) budget (6,6) output = Some output"
     and "rust_faq_latent_reader_calls (rust_valid_chart frame seam marks) budget (6,6) = 92"
-  using valid budget rust_faq_monge_latent_position rust_faq_preflight_counts_certificate
-  by (simp_all add: rust_faq_latent_schedule_def rust_faq_latent_reader_calls_def rust_faq_actual_reads_def rust_faq_fixed_reads_def
-      rust_faq_latent_preflight_def rust_faq_preflight_def)
+proof -
+  have pos: "rust_faq_latent_preflight True rust_faq_required_budget (6,6)"
+    by eval
+  have accepted: "rust_faq_latent_preflight (rust_valid_chart frame seam marks) budget (6,6)"
+    using pos valid budget by (simp add: rust_faq_latent_preflight_def rust_faq_preflight_def)
+  show "rust_faq_latent_schedule (rust_valid_chart frame seam marks) budget (6,6) output = Some output"
+    by (simp only: rust_faq_latent_schedule_def accepted if_True)
+  have read_count: "rust_faq_actual_reads - 1 = 92" by eval
+  show "rust_faq_latent_reader_calls (rust_valid_chart frame seam marks) budget (6,6) = 92"
+    by (simp only: rust_faq_latent_reader_calls_def accepted if_True read_count)
+qed
 
 theorem rust_faq_scheduled_caller_matches_life:
   fixes reader :: "nat \<times> nat \<Rightarrow> bool" and wa wb :: "8 word"
