@@ -38,6 +38,10 @@ impl HashLifeEngine {
             if !self.try_push_transient(candidates, record) {
                 return false;
             }
+            #[cfg(any(test, feature = "experimental-future"))]
+            {
+                self.stats.scheduler.frames.projected_lanes += 1;
+            }
             self.stats.scheduler.scheduler_tasks += 1;
         }
         self.flush_recursive_kernel_candidates(false, candidates, state);

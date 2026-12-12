@@ -96,7 +96,19 @@ def validate_campaign(campaign):
             or any(not path or not all(type(value) is bool for value in path.values())
                    for path in (campaign["baselinePath"], campaign["candidatePath"]))):
         raise ValueError("registered dispatch path flags must be boolean")
-    if campaign["candidatePath"].get("authoritativeD4Enabled") or campaign["targetFamily"] == "d4-repeat":
+    if campaign["targetFamily"] == "spatial-wide":
+        baseline = campaign["baselinePath"]
+        targets = [item["case"] for item in campaign["cases"]
+                   if item["case"]["family"] == "spatial-wide"]
+        if (campaign["auditScope"] != "d4-joint-v1"
+                or baseline.get("spatialJumpEnabled") is not False
+                or campaign["candidatePath"] != dict(baseline, spatialJumpEnabled=True)
+                or len(targets) < 2 or len({case["seed"] for case in targets}) != len(targets)
+                or any(case["workload"].get("operation") != "wide-soup" for case in targets)
+                or not any(item["case"]["workload"].get("operation") == "wide-soup-warm"
+                           for item in campaign["cases"])):
+            raise ValueError("spatial comparison requires distinct wide targets, warm control, and only the spatial feature changed")
+    elif campaign["candidatePath"].get("authoritativeD4Enabled") or campaign["targetFamily"] == "d4-repeat":
         baseline = campaign["baselinePath"]
         if (campaign["targetFamily"] != "d4-repeat" or campaign["auditScope"] != "d4-joint-v1"
                 or baseline.get("authoritativeD4Enabled") is not False
@@ -215,6 +227,21 @@ def check_d4_execution(sample, family, candidate):
                 raise ValueError(f"missing D4 execution witness {key}")
 
 
+def check_spatial_execution(sample, case, candidate):
+    path = sample["measurement"]["pathReceipt"]
+    lanes = path.get("spatialProjectedLanes")
+    warm = path.get("spatialWarmHitDelta")
+    warm_projected = path.get("spatialWarmProjectedDelta")
+    if (type(lanes) is not int or lanes < 0 or type(warm) is not int or warm < 0
+            or type(warm_projected) is not int or warm_projected < 0):
+        raise ValueError("missing spatial dispatch evidence")
+    if not candidate and lanes != 0:
+        raise ValueError("disabled spatial path dispatched a lane")
+    if case["workload"].get("operation") == "wide-soup-warm" and (warm == 0 or warm_projected != 0):
+        raise ValueError("warm control did not bypass projected work with a resident result")
+    return case["family"] != "spatial-wide" or not candidate or lanes > 0
+
+
 def validate_pair(samples, item, campaign, previous_digest):
     case = item["case"]
     cap = case.get("allocationHardLimitBytes", 896 * 1024 * 1024)
@@ -240,8 +267,10 @@ def validate_pair(samples, item, campaign, previous_digest):
         expected_path = campaign["candidatePath"] if role.startswith("candidate") else campaign["baselinePath"]
         if any(path.get(key) is not value for key, value in expected_path.items()):
             raise ValueError("compiled path did not match registration")
-        if campaign["targetFamily"] == "d4-repeat":
+        if campaign["targetFamily"] in ("d4-repeat", "spatial-wide"):
             check_d4_execution(sample, case["family"], role.startswith("candidate"))
+        if campaign["targetFamily"] == "spatial-wide":
+            dispatch_passes &= check_spatial_execution(sample, case, role.startswith("candidate"))
         peak = measurement["memoryEvidence"]["sampledOwnedPeakBytes"]
         retained = sample["observedRetainedHighWaterBytes"]
         if (type(peak) is not int or type(retained) is not int or not 0 < peak <= cap

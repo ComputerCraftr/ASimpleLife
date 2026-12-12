@@ -58,6 +58,31 @@ class RepeatableSpeedupTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.evaluate()
 
+    def test_spatial_registration_and_execution_evidence(self):
+        campaign = json.loads(Path(__file__).with_name("hashlife_spatial_jump_v2.json").read_text())
+        gate.validate_campaign(campaign)
+        wrong = copy.deepcopy(campaign)
+        wrong["candidatePath"]["packedLeafEnabled"] = False
+        with self.assertRaises(ValueError):
+            gate.validate_campaign(wrong)
+        case = campaign["cases"][0]["case"]
+        sample = {"measurement": {"pathReceipt": {"spatialProjectedLanes": 1,
+                                                   "spatialWarmHitDelta": 0,
+                                                   "spatialWarmProjectedDelta": 0}}}
+        self.assertTrue(gate.check_spatial_execution(sample, case, True))
+        with self.assertRaises(ValueError):
+            gate.check_spatial_execution(sample, case, False)
+        sample["measurement"]["pathReceipt"]["spatialProjectedLanes"] = 0
+        self.assertFalse(gate.check_spatial_execution(sample, case, True))
+        warm = campaign["cases"][2]["case"]
+        with self.assertRaises(ValueError):
+            gate.check_spatial_execution(sample, warm, True)
+        sample["measurement"]["pathReceipt"]["spatialWarmHitDelta"] = 1
+        self.assertTrue(gate.check_spatial_execution(sample, warm, True))
+        sample["measurement"]["pathReceipt"]["spatialWarmProjectedDelta"] = 1
+        with self.assertRaises(ValueError):
+            gate.check_spatial_execution(sample, warm, True)
+
     def test_d4_owner_is_the_only_dispatch_change_and_uses_new_inputs(self):
         campaign = json.loads(Path(__file__).with_name("hashlife_d4_unified_v2.json").read_text())
         gate.validate_campaign(campaign)

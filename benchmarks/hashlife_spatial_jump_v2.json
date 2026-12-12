@@ -1,0 +1,114 @@
+{
+  "schemaVersion": 2,
+  "name": "spatial-jump-independent-v2",
+  "targetFamily": "spatial-wide",
+  "trials": 3,
+  "warmups": 1,
+  "measuredPairs": 7,
+  "auditScope": "d4-joint-v1",
+  "requireNativeBaseTarget": false,
+  "baselinePath": {
+    "authoritativeD4Enabled": false,
+    "h2EmptyGuardEnabled": true,
+    "packedParentEnabled": true,
+    "separatorEnabled": true,
+    "packedLeafEnabled": true,
+    "spatialJumpEnabled": false
+  },
+  "candidatePath": {
+    "authoritativeD4Enabled": false,
+    "h2EmptyGuardEnabled": true,
+    "packedParentEnabled": true,
+    "separatorEnabled": true,
+    "packedLeafEnabled": true,
+    "spatialJumpEnabled": true
+  },
+  "cases": [
+    {
+      "case": {
+        "name": "spatial-wide-a",
+        "family": "spatial-wide",
+        "seed": 13393234560359209544,
+        "workload": {
+          "kind": "d4-session",
+          "operation": "wide-soup",
+          "side": 32,
+          "generations": 16
+        }
+      },
+      "baseDispatch": "unrestricted"
+    },
+    {
+      "case": {
+        "name": "spatial-wide-b",
+        "family": "spatial-wide",
+        "seed": 6752084202212331913,
+        "workload": {
+          "kind": "d4-session",
+          "operation": "wide-soup",
+          "side": 40,
+          "generations": 32
+        }
+      },
+      "baseDispatch": "unrestricted"
+    },
+    {
+      "case": {
+        "name": "spatial-warm",
+        "family": "warm",
+        "seed": 2873651727273302829,
+        "workload": {
+          "kind": "d4-session",
+          "operation": "wide-soup-warm",
+          "side": 32,
+          "generations": 16
+        }
+      },
+      "baseDispatch": "unrestricted"
+    },
+    {
+      "case": {
+        "name": "spatial-normal",
+        "family": "normal",
+        "seed": 3812838562686567187,
+        "workload": {
+          "kind": "d4-session",
+          "operation": "soup",
+          "side": 32,
+          "generations": 16
+        }
+      },
+      "baseDispatch": "unrestricted"
+    },
+    {
+      "case": {
+        "name": "spatial-pressure-a",
+        "family": "near-pressure",
+        "seed": 10493224298976280028,
+        "workload": {
+          "kind": "d4-session",
+          "operation": "pressure-gc",
+          "side": 32,
+          "generations": 128
+        },
+        "allocationHardLimitBytes": 33554432
+      },
+      "baseDispatch": "unrestricted"
+    },
+    {
+      "case": {
+        "name": "spatial-pressure-b",
+        "family": "near-pressure",
+        "seed": 8085705787077454471,
+        "workload": {
+          "kind": "d4-session",
+          "operation": "pressure-gc",
+          "side": 32,
+          "generations": 128
+        },
+        "allocationHardLimitBytes": 33554432
+      },
+      "baseDispatch": "unrestricted"
+    }
+  ]
+}

@@ -69,16 +69,31 @@ pub(super) fn measure_session(
         || !(1..=8192).contains(&generations)
         || !matches!(
             operation,
-            "snapshot-open" | "snapshot-round-trip" | "pressure-gc" | "soup"
+            "snapshot-open"
+                | "snapshot-round-trip"
+                | "pressure-gc"
+                | "soup"
+                | "wide-soup"
+                | "wide-soup-warm"
         )
     {
         return Err("invalid bounded D4 session workload".into());
     }
     checkpoint(AllocationAuditCheckpoint::BeforeSolver);
-    let started = std::time::Instant::now();
+    let mut started = std::time::Instant::now();
     // Inputs and snapshot buffers are created after the memory checkpoint.
-    let grid =
+    let mut grid =
         crate::generators::random_soup(i64::from(side), i64::from(side), 35, request.case.seed);
+    if operation.starts_with("wide-soup") {
+        for (x, y) in [
+            (65536, 65536),
+            (65537, 65536),
+            (65536, 65537),
+            (65537, 65537),
+        ] {
+            grid.set(x, y, true);
+        }
+    }
     #[cfg(feature = "future-memory-audit")]
     checkpoint(AllocationAuditCheckpoint::Phase(0));
     let hard = allocation_limit(&request.case);
@@ -153,11 +168,37 @@ pub(super) fn measure_session(
             checkpoint(AllocationAuditCheckpoint::Phase(5));
         }
     }
-    retained = retained.max(session.allocated_bytes());
-    // The session's persistent run is active after loading; sequential
-    // advances and this collection retain one cumulative GC receipt.
+    if operation.starts_with("wide-soup") {
+        let (x0, _, x1, _) = session
+            .viewport_root_bounds()
+            .ok_or("wide root unavailable")?;
+        if x1 - x0 + 1 < 65536 {
+            return Err("wide input did not reach level 16".into());
+        }
+    }
     let first = generations / 2;
-    for (index, ticks) in [first, generations - first].into_iter().enumerate() {
+    let ticks_pair = [first, generations - first];
+    let mut warm_hit_start = 0;
+    let mut warm_projected_start = 0;
+    if operation == "wide-soup-warm" {
+        for ticks in ticks_pair {
+            if ticks > 0 {
+                session
+                    .advance_root(ticks)
+                    .map_err(|error| format!("warm advance: {error:?}"))?;
+            }
+        }
+        session
+            .try_load_grid(&grid)
+            .map_err(|error| format!("warm reload: {error:?}"))?;
+        let prior = session.future_measurement(request.profile, &request.case.name, 0, &[])?;
+        warm_hit_start = prior.cutover_counters.jump_cache_hits;
+        warm_projected_start = prior.cutover_counters.path_receipt.spatial_projected_lanes;
+        started = std::time::Instant::now();
+    }
+    retained = retained.max(session.allocated_bytes());
+    // Prime and measured warm advances use exactly the same sequence.
+    for (index, ticks) in ticks_pair.into_iter().enumerate() {
         if ticks > 0 {
             session
                 .advance_root(ticks)
@@ -179,6 +220,23 @@ pub(super) fn measure_session(
     checkpoint(AllocationAuditCheckpoint::AfterSolver);
     let mut measurement =
         session.future_measurement(request.profile, &request.case.name, elapsed, &[])?;
+    if operation == "wide-soup-warm" {
+        measurement
+            .cutover_counters
+            .path_receipt
+            .spatial_warm_hit_delta = measurement
+            .cutover_counters
+            .jump_cache_hits
+            .saturating_sub(warm_hit_start);
+        measurement
+            .cutover_counters
+            .path_receipt
+            .spatial_warm_projected_delta = measurement
+            .cutover_counters
+            .path_receipt
+            .spatial_projected_lanes
+            .saturating_sub(warm_projected_start);
+    }
     let actual = session
         .extract_grid(crate::hashlife::GridExtractionPolicy::FullGridIfUnder {
             max_population: oracle::MAX_CELLS as u128,
@@ -196,6 +254,23 @@ pub(super) fn measure_session(
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn spatial_wide_session_attests_real_dispatch_and_exact_grid() -> Result<(), String> {
+        let request = serde_json::json!({"schemaVersion": 1, "profile": "interface8", "warmPrefix": false,
+            "allocationAuditScope": "d4-joint-v1", "case": {"name": "wide-dispatch", "family": "spatial-wide", "seed": 9,
+                "workload": {"kind": "d4-session", "operation": "wide-soup", "side": 16, "generations": 16}}});
+        let output = super::super::measure_request_json(&request.to_string())?;
+        let envelope: serde_json::Value =
+            serde_json::from_str(&output).map_err(|error| error.to_string())?;
+        let path = &envelope["measurement"]["pathReceipt"];
+        assert_eq!(path["spatialJumpEnabled"], cfg!(feature = "spatial-jump"));
+        let lanes = path["spatialProjectedLanes"]
+            .as_u64()
+            .ok_or("missing lane evidence")?;
+        assert_eq!(lanes > 0, cfg!(feature = "spatial-jump"));
+        Ok(())
+    }
 
     #[test]
     fn d4_selection_pressure_calibration() -> Result<(), String> {

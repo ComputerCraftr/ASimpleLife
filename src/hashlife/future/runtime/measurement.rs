@@ -62,6 +62,10 @@ pub struct CutoverCounters {
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct CutoverPathReceipt {
+    pub spatial_jump_enabled: bool,
+    pub spatial_projected_lanes: usize,
+    pub spatial_warm_hit_delta: usize,
+    pub spatial_warm_projected_delta: usize,
     pub authoritative_d4_enabled: bool,
     pub authoritative_d4_orbit_records: usize,
     /// Uncached orientation requests plus attested acquired root frames.
@@ -183,6 +187,10 @@ pub(in crate::hashlife) fn report(
             d4_candidate_requests: engine.stats.transform.d4_candidate_requests,
             d4_duplicate_candidates: engine.stats.transform.d4_duplicate_candidates,
             path_receipt: CutoverPathReceipt {
+                spatial_jump_enabled: cfg!(feature = "spatial-jump"),
+                spatial_projected_lanes: engine.stats.scheduler.frames.projected_lanes,
+                spatial_warm_hit_delta: 0,
+                spatial_warm_projected_delta: 0,
                 authoritative_d4_enabled,
                 authoritative_d4_orbit_records: if authoritative_d4_enabled {
                     // The two leaf records exist before acquiring any input.
