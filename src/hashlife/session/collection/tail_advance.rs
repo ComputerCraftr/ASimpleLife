@@ -45,12 +45,21 @@ pub(super) fn begin(
 ) -> HashLifeOwnedAdvance {
     let allocated = session.allocated_bytes();
     let limits = session.limits();
+    #[cfg(feature = "compact-node-index")]
+    let node_forecast = {
+        let index = &session.engine.intern;
+        let batch = index.len().div_ceil(16).max(1);
+        session.engine.node_count() > session.engine.last_collection.nodes
+            && index.reservation_bytes(batch).is_ok_and(|bytes| bytes != 0)
+    };
+    #[cfg(not(feature = "compact-node-index"))]
+    let node_forecast = false;
     let mark = generations != 0
         && session.current_root.is_some()
         && session.engine.at_gc_safepoint()
         && session.engine.retained_roots.len() <= 1
         && session.engine.retained_roots.first().copied() == session.current_root
-        && allocated >= limits.soft_memory_bytes
+        && (allocated >= limits.soft_memory_bytes || node_forecast)
         && allocated <= limits.hard_memory_bytes;
     let starting_generation = session.current_generation;
     HashLifeOwnedAdvance {
@@ -130,17 +139,26 @@ impl HashLifeOwnedAdvance {
                 };
                 #[cfg(not(feature = "compact-shape-index"))]
                 let shape_forecast = false;
+                #[cfg(feature = "compact-node-index")]
+                let node_forecast = {
+                    let index = &session.engine.intern;
+                    let batch = index.len().div_ceil(16).max(1);
+                    session.engine.node_count() > session.engine.last_collection.nodes
+                        && index.reservation_bytes(batch).is_ok_and(|bytes| bytes != 0)
+                };
+                #[cfg(not(feature = "compact-node-index"))]
+                let node_forecast = false;
                 let scattered = dead == 0
                     && session.engine.completed_scattered_dead_slots().is_some()
-                    && near_hard;
+                    && (near_hard || node_forecast);
                 if session.engine.node_columns.has_free_slots() || (dead == 0 && !scattered) {
-                    self.phase = if near_hard || shape_forecast {
+                    self.phase = if near_hard || shape_forecast || node_forecast {
                         Phase::ShapeMark
                     } else {
                         Phase::Advance
                     };
                 } else {
-                    session.shape_reclaim_after_node = scattered || shape_forecast;
+                    session.shape_reclaim_after_node = scattered || shape_forecast || node_forecast;
                     let Owner::Session(session) = std::mem::replace(&mut self.owner, Owner::Vacant)
                     else {
                         crate::invariant_failure!("owned session exists");
