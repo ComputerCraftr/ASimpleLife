@@ -44,6 +44,7 @@ mod signature;
 mod simd;
 mod snapshot;
 mod stats;
+mod transform_index;
 mod work;
 #[cfg(feature = "future-memory-audit")]
 #[doc(hidden)]
@@ -642,7 +643,7 @@ struct TransformState {
     #[cfg(test)]
     cache: ProbeTable<TransformCacheKey, NodeId>,
     canonical_cache: ProbeTable<PackedSymmetryKey, PackedTransformId>,
-    intern: ProbeTable<PackedTransformShapeKey, PackedTransformId>,
+    intern: transform_index::TransformIndex,
     nodes: Vec<PackedTransformNode>,
     #[cfg(not(feature = "resumable-gc"))]
     materialized: Vec<Option<NodeId>>,
@@ -745,7 +746,10 @@ impl Default for HashLifeEngine {
                 #[cfg(test)]
                 cache: ProbeTable::with_capacity(ProbeMode::Scratch, 64),
                 canonical_cache: ProbeTable::new(ProbeMode::RebuildOnGc),
+                #[cfg(not(feature = "compact-transform-index"))]
                 intern: ProbeTable::new(ProbeMode::AppendOnly),
+                #[cfg(feature = "compact-transform-index")]
+                intern: crate::probe_table::ShapeHandleTable::new(),
                 nodes: Vec::new(),
                 #[cfg(not(feature = "resumable-gc"))]
                 materialized: Vec::new(),

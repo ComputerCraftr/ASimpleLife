@@ -537,9 +537,7 @@ fn full_transform_columns() -> HashLifeEngine {
     engine.transform_state.nodes = vec![leaf; 32];
     engine.transform_state.packed_roots = vec![None; 32];
     engine
-        .transform_state
-        .intern
-        .try_reserve(1)
+        .reserve_transform_index(1)
         .or_invariant("intern storage");
     engine
 }

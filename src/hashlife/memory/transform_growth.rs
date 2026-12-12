@@ -227,10 +227,13 @@ impl HashLifeEngine {
         }
         let before = wide_allocated_bytes(self.allocated_bytes());
         let old = wide_allocated_bytes(self.transform_state.intern.allocated_bytes());
-        let intern_result = self.transform_state.intern.try_reserve(additional);
+        let intern_result = self.reserve_transform_index(additional);
         let new = wide_allocated_bytes(self.transform_state.intern.allocated_bytes());
         self.record_retained_replacement(before, old, new);
         if intern_result.is_err() {
+            if self.poll_advance_cancellation() {
+                return false;
+            }
             return self.reject_allocation(candidate);
         }
         true

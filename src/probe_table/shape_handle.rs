@@ -67,6 +67,13 @@ impl ShapeHandleTable {
             deleted: 0,
         })
     }
+    #[cfg(feature = "compact-transform-index")]
+    pub(crate) fn release_storage(&mut self) {
+        self.controls = Vec::new();
+        self.handles = Vec::new();
+        self.len = 0;
+        self.deleted = 0;
+    }
     pub(crate) fn len(&self) -> usize {
         self.len
     }
