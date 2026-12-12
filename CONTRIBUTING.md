@@ -21,7 +21,7 @@ explanation. Link to the relevant command, source file, or recorded result.
   Before retiring it, confirm that useful changes are integrated or saved in
   a named recovery ref. Keep Finder metadata, build outputs, and raw validation
   logs out of commits. Save local execution evidence under
-  `target/evidence/` and keep portable policies and inputs in Git. Run
+  `evidence/` and keep portable policies and inputs in Git. Run
   `python3 -B benchmarks/check_evidence.py` before sharing benchmark changes.
   See [.gitignore](.gitignore).
 
@@ -75,5 +75,5 @@ runner.
 - Give commands with their working directory, required tools, and the result a
   reader should expect. Check a command after moving the files it uses.
 - Mark dated measurements and proof receipts with the revision they cover.
-  Keep machine-local logs under `target/`. Link to checked-in instructions or
+  Keep machine-local logs under `evidence/`. Link to checked-in instructions or
   a tracked record so the documentation works in a fresh checkout.

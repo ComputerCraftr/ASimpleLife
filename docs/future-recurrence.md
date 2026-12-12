@@ -209,12 +209,12 @@ To regenerate the query from the runtime guard table, run from the repository
 root with Cargo and Z3 installed.
 
 ```sh
-mkdir -p target/evidence
-ASL_CLOSED_ACTION_SMT_OUTPUT="$PWD/target/evidence/closed-action.smt2" \
+mkdir -p evidence
+ASL_CLOSED_ACTION_SMT_OUTPUT="$PWD/evidence/closed-action.smt2" \
   cargo test --locked --release --lib \
   hashlife::scheduler::packed_parent::closed_action::tests::export_closed_action_sat_query_when_requested \
   -- --exact
-z3 -T:30 target/evidence/closed-action.smt2
+z3 -T:30 evidence/closed-action.smt2
 ```
 
 The generated discrepancy query is unsatisfiable for the declared guard.
@@ -225,8 +225,9 @@ result transport and duplicate work across discovery waves.
 ## Local Measurements
 
 Save generated registrations, raw measurements, and proof output locally
-under ignored `target/evidence/`. Existing local reports in other ignored
-build folders can stay there. Checked-in benchmark definitions and tests
+under ignored `evidence/` outside Cargo’s build directory. Before running
+`cargo clean`, preserve older receipts and private work outside every Cargo
+target directory. Checked-in benchmark definitions and tests
 contain portable policy and workload inputs.
 
 Build `future_measure` in release mode with `future-work-audit` and
@@ -284,7 +285,7 @@ the case order between trials. Memory-audit processes use the same requests.
 
 Use the [version 2 controller](../benchmarks/hashlife_promotion.py) to
 register the recorded executable paths before measurement. Keep registration,
-raw pairs and reports under `target/`. The original controller remains
+raw pairs and reports under `evidence/`. The original controller remains
 available for historical receipts.
 
 ```sh
@@ -294,9 +295,9 @@ python3 -B benchmarks/hashlife_promotion.py register \
   --baseline /path/to/baseline/future_measure --candidate /path/to/candidate/future_measure \
   --baseline-audit /path/to/audit/baseline/future_measure \
   --candidate-audit /path/to/audit/candidate/future_measure \
-  --supervisor /path/to/isabelle_watchdog-test --output target/evidence/packed-tile-v2
+  --supervisor /path/to/isabelle_watchdog-test --output evidence/packed-tile-v2
 python3 -B benchmarks/hashlife_promotion.py run \
-  --registration target/evidence/packed-tile-v2/registration.json
+  --registration evidence/packed-tile-v2/registration.json
 ```
 
 ## Exact Join Cutover Measurements
@@ -312,7 +313,7 @@ python3 -B benchmarks/hashlife_cutover.py \
   --supervisor /absolute/path/to/isabelle_watchdog-test \
   --baseline-binary /absolute/path/to/baseline/future_measure \
   --binary /absolute/path/to/candidate/future_measure \
-  --split selection --output target/evidence/cutover-selection.json
+  --split selection --output evidence/cutover-selection.json
 ```
 
 The controller sends each launch request to the Rust supervisor. Each paired
@@ -323,7 +324,7 @@ seven measured pairs. Use a separate report path for the frozen holdout.
 The [legacy registration generator](../benchmarks/hashlife_cutover_registration.py)
 adds local executable pins to a portable policy. Pass
 `--policy`, `--corpus`, the same timing and audit executables, and the
-supervisor. Write its `--output` below `target/evidence/`.
+supervisor. Write its `--output` below `evidence/`.
 
 For the holdout, pass `--registration` with the frozen corpus hash, the
 controller and supervisor hashes, the baseline and candidate executable

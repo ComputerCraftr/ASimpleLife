@@ -95,7 +95,7 @@ pub(super) fn run() -> Result<()> {
         Some(path) => PathBuf::from(path),
         None => {
             let nonce = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
-            root.join("target/packed-join-proof")
+            root.join("evidence/packed-join-proof")
                 .join(format!("run-{}-{nonce}", std::process::id()))
         }
     };
