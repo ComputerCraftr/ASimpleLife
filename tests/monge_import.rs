@@ -122,8 +122,30 @@ fn physical_masks_and_latent_position_are_source_bound() -> Result<(), String> {
         ("((6, 6), latent)", "((6, 7), latent)"),
         ("ports, None, read", "ports, latent, read"),
         ("mask & 0xf", "mask & 0x7"),
+        (
+            "!valid_order(demand.rows) || !valid_order(demand.columns)",
+            "!valid_order(demand.rows) && !valid_order(demand.columns)",
+        ),
+        (
+            "demand.rows != [0, 1, 2, 3] || demand.columns != [0, 1, 2, 3]",
+            "demand.rows != [0, 1, 2, 3] && demand.columns != [0, 1, 2, 3]",
+        ),
+        (
+            "result.source_reads = observation.source_reads",
+            "result.source_reads = 0",
+        ),
+        (
+            "result.life_factors = observation.factors",
+            "result.life_factors = 0",
+        ),
+        (
+            "result.work_bound = observation.work_bound",
+            "result.work_bound = 0",
+        ),
+        ("return Some(result);", "return None;"),
     ] {
-        assert!(lower(&SOURCE.replace(a, b)).is_err());
+        assert!(SOURCE.contains(a), "mutation did not match: {a}");
+        assert!(lower(&SOURCE.replace(a, b)).is_err(), "{a}");
     }
     Ok(())
 }

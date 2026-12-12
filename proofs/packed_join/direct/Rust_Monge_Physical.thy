@@ -252,6 +252,34 @@ proof -
     by (simp add: cell_def selected_def w_def scan_def)
 qed
 
+lemma rust_monge_caller_rejects:
+  "\<not> rust_monge_valid_order rows \<or> \<not> rust_monge_valid_order cols \<Longrightarrow>
+    rust_monge_caller carry rows cols observation summarize = None"
+  "carry \<Longrightarrow> rows \<noteq> [0,1,2,3] \<or> cols \<noteq> [0,1,2,3] \<Longrightarrow>
+    rust_monge_caller carry rows cols observation summarize = None"
+  "observation = None \<Longrightarrow>
+    rust_monge_caller carry rows cols observation summarize = None"
+  by (simp_all add: rust_monge_caller_def)
+
+theorem rust_monge_caller_guarded_global:
+  fixes cost :: "nat \<Rightarrow> nat"
+    and cell :: "nat \<Rightarrow> nat \<Rightarrow> nat"
+    and scan :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat"
+    and w :: "nat \<Rightarrow> nat" and selected :: "nat list"
+  assumes rows: "rust_monge_valid_order rows" and cols: "rust_monge_valid_order cols"
+    and observed: "observation = Some values"
+    and summary: "summarize values =
+      (\<lambda>g. if g then (if rust_monge_certify cell then Some (rust_monge_schedule scan) else None)
+       else Some (rust_monge_full scan))"
+  defines "cell \<equiv> rust_monge_cell cost ((!) rows) ((!) cols)"
+    and "scan \<equiv> \<lambda>r lo hi. fst (rust_monge_scan cell r lo hi)"
+    and "w \<equiv> \<lambda>r. scan r 0 3"
+    and "selected \<equiv> [w 0,w 1,w 2,w 3]"
+  shows "rust_monge_caller False rows cols observation summarize = Some selected"
+    and "rust_monge_row_cost cell selected = Min (cost ` {0..<32})"
+  using rust_monge_guarded_global_cost[OF rows cols, where cost=cost] rows cols observed summary
+  by (simp_all add: rust_monge_caller_def cell_def scan_def w_def selected_def)
+
 (* The implementation records the best completions for every cell.  A global
    witness is obtained by retaining just those whose cost is the global minimum;
    this retains both completions when they tie. *)
