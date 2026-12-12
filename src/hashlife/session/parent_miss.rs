@@ -144,4 +144,76 @@ mod tests {
         assert!(session.advance_root_cancellable(1, &cancelled).is_err());
         assert!(!session.parent_miss_cached());
     }
+
+    #[cfg(feature = "resumable-gc")]
+    #[test]
+    fn real_slot_reuse_invalidates_resident_witness() {
+        let cells: Vec<_> = (0_i64..24)
+            .flat_map(|y| {
+                (0_i64..24)
+                    .filter_map(move |x| ((x * 13 + y * 19 + x * y) % 7 < 3).then_some((x, y)))
+            })
+            .collect();
+        let grid = BitGrid::from_cells(&cells);
+        let mut session = HashLifeSession::new();
+        session.try_load_grid(&grid).or_invariant("fixture load");
+        session.advance_root(1).or_invariant("populate jump cache");
+        session
+            .try_load_grid(&grid)
+            .or_invariant("reload exact source");
+        assert!(session.parent_miss_cached());
+        let witness = session.parent_miss_witness.or_invariant("resident witness");
+        let dead = session.engine.dead_leaf;
+        let live = session.engine.live_leaf;
+        let pool: Vec<_> = (0_u8..16)
+            .map(|bits| {
+                let leaves = [dead, live];
+                let children = [0, 1, 2, 3].map(|shift| leaves[usize::from((bits >> shift) & 1)]);
+                session
+                    .engine
+                    .join(children[0], children[1], children[2], children[3])
+            })
+            .collect();
+        for &node in &pool {
+            session.engine.record_retained_root(node);
+        }
+        session.engine.mark_live_nodes();
+        session.engine.filter_caches_to_live_nodes();
+        session.engine.clear_packed_transform_state_sliced();
+        let mut cursor = 0;
+        loop {
+            let mut budget = 4_096;
+            if session
+                .engine
+                .node_columns
+                .publish_free_slots_slice(&mut cursor, &mut budget)
+            {
+                break;
+            }
+        }
+        assert!(
+            session.engine.node_columns.has_free_slots(),
+            "fixture must have reclaimed slots"
+        );
+        let before = session.engine.node_columns.slot_revision();
+        session.engine.id_capacity.node_count = session.engine.node_count();
+        for index in 0_usize..256 {
+            let a = pool[index % 16];
+            let b = pool[(index / 16) % 16];
+            let _ = session.engine.join(a, b, pool[3], pool[12]);
+            if session.engine.node_columns.slot_revision() != before {
+                break;
+            }
+        }
+        assert_ne!(
+            session.engine.node_columns.slot_revision(),
+            before,
+            "must actually recycle a slot"
+        );
+        assert_ne!(
+            session.engine.node_columns.slot_revision(),
+            witness.slot_revision
+        );
+        assert!(!session.parent_miss_cached());
+    }
 }
