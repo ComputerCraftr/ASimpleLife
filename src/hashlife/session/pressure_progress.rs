@@ -35,12 +35,19 @@ impl Progress {
         let now = Instant::now();
         self.previous = Some(now);
         let e = &session.engine;
+        // Only a compiler-provided source basename and line are emitted; paths
+        // and user input are never included in the diagnostic.
+        let denial_site = e
+            .allocation_lifetime
+            .last_denial
+            .map(|(file, line, ..)| (source_basename(file), line));
+        let releasable_canonical = e.canonical_caches.releasable_mapping_bytes();
         let denial = e
             .allocation_lifetime
             .last_denial
             .map(|(_, _, request, retained, transient)| (request, retained, transient));
         eprintln!(
-            "hashlife_segment phase={phase} start={start} generation={} exponent={exp} elapsed_ns={} owned={} nodes={} shape_rows={} shape_storage={} arena={} node_index={} shape_index={} canonical={} transform={} result={} active={} gc_runs_total={} gc_reason={} retries_total={} jump_hits_total={} jump_misses_total={} orientation_requests_total={} last_denial={denial:?}",
+            "hashlife_segment phase={phase} start={start} generation={} exponent={exp} elapsed_ns={} owned={} nodes={} shape_rows={} shape_storage={} arena={} node_index={} shape_index={} canonical={} transform={} result={} active={} gc_runs_total={} gc_reason={} retries_total={} jump_hits_total={} jump_misses_total={} orientation_requests_total={} releasable_canonical={releasable_canonical} denial_site={denial_site:?} last_denial={denial:?}",
             session.current_generation,
             now.duration_since(previous).as_nanos(),
             session.allocated_bytes(),
@@ -64,13 +71,23 @@ impl Progress {
     }
 }
 
+fn source_basename(file: &str) -> &str {
+    file.rsplit(['/', '\\']).next().unwrap_or("unknown")
+}
+
 fn should_report(events: u64, phase: &str, generation: u64, target: u64) -> bool {
     events <= 64 || events.is_power_of_two() || phase != "committed" || generation == target
 }
 
 #[cfg(test)]
 mod tests {
-    use super::should_report;
+    use super::{should_report, source_basename};
+
+    #[test]
+    fn source_site_omits_directory_on_supported_hosts() {
+        assert_eq!(source_basename("src/hashlife/memory.rs"), "memory.rs");
+        assert_eq!(source_basename(r"C:\workspace\memory.rs"), "memory.rs");
+    }
 
     #[test]
     fn long_run_trace_is_bounded_and_reports_retry_and_final_events() {
