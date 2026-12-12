@@ -25,6 +25,8 @@ pub mod encoded_source;
 pub mod faq_circuit;
 pub mod faq_coefficient;
 pub mod faq_cone;
+#[allow(dead_code, reason = "Native proof and focused tests")]
+pub mod faq_fallback;
 pub mod faq_forward;
 pub mod faq_initialization;
 pub mod faq_masks;

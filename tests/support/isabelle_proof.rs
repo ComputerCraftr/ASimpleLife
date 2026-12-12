@@ -21,7 +21,7 @@ enum ProofMode {
     Typed,
 }
 
-const DONORS: [(&str, &str); 19] = [
+const DONORS: [(&str, &str); 20] = [
     (
         "separator.rs",
         "src/hashlife/scheduler/packed_parent/separator.rs",
@@ -74,6 +74,10 @@ const DONORS: [(&str, &str); 19] = [
     (
         "closed_action.rs",
         "src/hashlife/scheduler/packed_parent/closed_action.rs",
+    ),
+    (
+        "faq_workload.rs",
+        "src/hashlife/future/runtime/workloads/faq_four_tick.rs",
     ),
     ("arena.rs", "src/hashlife/arena.rs"),
     ("gc.rs", "src/hashlife/gc.rs"),
@@ -267,6 +271,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         faq_ai,
         faq,
         sat,
+        faq_workload,
         arena,
         gc,
     ] = contents.as_slice()
@@ -317,6 +322,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::faq_coefficient::translate(faq)?,
         rust_import::faq_trace::translate(faq)?,
         rust_import::faq_response::translate(faq)?,
+        rust_import::faq_fallback::translate(faq_workload)?,
         rust_import::sat_phases::translate(sat)?,
         rust_import::sat_scalar::translate(sat)?,
         rust_import::sat_packed::translate(sat)?,

@@ -1,4 +1,5 @@
 #[path = "proof_rust_import/mod.rs"]
+#[allow(dead_code, reason = "Only the FAQ fallback importer is exercised here")]
 mod import;
 
 #[test]

@@ -83,4 +83,37 @@ proof -
       rust_faq_contracted_lane[OF low init t marks(2)])
 qed
 
+theorem rust_monge_carry_fallback_complete:
+  fixes cost :: "nat \<Rightarrow> nat"
+  defines "m \<equiv> Min (cost ` {0..<4})"
+  shows "rust_monge_attempt True (rust_monge_carry_summary cost) =
+    Some (m, {i. i < 4 \<and> cost i = m})"
+    and "rust_monge_carry_summary cost True = None \<longleftrightarrow>
+      cost 0 + cost 3 > cost 1 + cost 2"
+  by (auto simp: rust_monge_carry_summary_def rust_monge_attempt_def
+        rust_monge_minor_def m_def Let_def split: if_splits; linarith)
+
+theorem rust_monge_guard_after_elimination:
+  fixes cost rows cols :: "nat \<Rightarrow> nat"
+  defines "cell \<equiv> rust_monge_cell cost rows cols"
+    and "scan \<equiv> \<lambda>r lo hi. fst (rust_monge_scan cell r lo hi)"
+    and "w \<equiv> \<lambda>r. scan r 0 3"
+  shows "rust_monge_attempt False
+      (\<lambda>g. if g then (if rust_monge_certify cell then Some (rust_monge_schedule scan) else None)
+       else Some (rust_monge_full scan)) = Some [w 0,w 1,w 2,w 3]"
+    and "\<And>r c. c < 4 \<Longrightarrow> cell r (w r) \<le> cell r c"
+    and "\<And>r c. cell r c =
+      min (cost ((rows r * 4 + cols c) * 2)) (cost ((rows r * 4 + cols c) * 2+1))"
+proof -
+  show "rust_monge_attempt False
+      (\<lambda>g. if g then (if rust_monge_certify cell then Some (rust_monge_schedule scan) else None)
+       else Some (rust_monge_full scan)) = Some [w 0,w 1,w 2,w 3]"
+    unfolding w_def scan_def by (rule rust_monge_guarded_rows)
+  show "cell r (w r) \<le> cell r c" if "c < 4" for r c
+    using rust_monge_scan_leftmost[where low_col=0 and high_col=3 and cost=cell and row=r and other=c]
+      that by (simp add: w_def scan_def)
+  show "cell r c = min (cost ((rows r * 4 + cols c) * 2)) (cost ((rows r * 4 + cols c) * 2+1))" for r c
+    by (simp add: cell_def rust_monge_cell_def rust_monge_eliminate_def Let_def)
+qed
+
 end
