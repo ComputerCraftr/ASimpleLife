@@ -1,4 +1,4 @@
-use super::import;
+use super::{import, mutate_once};
 
 #[test]
 fn faq_circuit_import_tracks_operations_and_rejects_unsafe_syntax() -> Result<(), String> {
@@ -78,7 +78,7 @@ fn sat_scalar_import_checks_source_lookup_and_guard() -> Result<(), String> {
         ("PHASES.iter().find", "PHASES.iter().position"),
         ("let &(_, alternate)", "let &(alternate, _)"),
     ] {
-        let mutant = source.replacen(before, after, 1);
+        let mutant = mutate_once(source, before, after);
         assert_ne!(source, mutant);
         assert!(import::sat_scalar::translate(&mutant).is_err());
     }
@@ -311,7 +311,7 @@ fn sat_packed_import_tracks_masks_and_rejects_altered_primitives() -> Result<(),
             "matches | u64x4::splat(next)",
         ),
     ] {
-        let mutant = source.replacen(before, after, 1);
+        let mutant = mutate_once(source, before, after);
         assert_ne!(mutant, source);
         assert_ne!(original, import::sat_packed::translate(&mutant)?);
     }
@@ -324,7 +324,7 @@ fn sat_packed_import_tracks_masks_and_rejects_altered_primitives() -> Result<(),
             "if !odd {\n            alternate |=",
         ),
     ] {
-        let mutant = source.replacen(before, after, 1);
+        let mutant = mutate_once(source, before, after);
         assert_ne!(mutant, source);
         assert!(import::sat_packed::translate(&mutant).is_err());
     }
@@ -359,7 +359,7 @@ fn encoded_caller_receipt_rejects_composition_and_carry_mutants() -> Result<(), 
             "source_values = Some([last, first.prior]);",
         ),
     ] {
-        let mutant = source.replacen(before, after, 1);
+        let mutant = mutate_once(source, before, after);
         assert_ne!(source, mutant);
         assert!(import::encoded_interval::caller::translate(&mutant).is_err());
     }
