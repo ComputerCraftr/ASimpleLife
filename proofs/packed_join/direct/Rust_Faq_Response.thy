@@ -20,11 +20,11 @@ theorem rust_faq_response_rejected:
   using assms by (simp add: rust_faq_response_lane_def)
 
 theorem rust_faq_response_marked_coefficients:
-  fixes n0 n1 :: "16 word"
+  fixes n0 n1 :: "nat"
   assumes "a < 64" "rust_faq_admissible_lanes ! a"
   shows "rust_faq_response_lane a (rust_marked_coefficient n0) (rust_marked_coefficient n1) =
-    (faq_ordered_reference ((unat n0 choose 2) mod 25) ((unat n1 choose 2) mod 25),
-     faq_ordered_reference ((unat n1 choose 2) mod 25) ((unat n0 choose 2) mod 25),
+    (faq_ordered_reference ((n0 choose 2) mod 25) ((n1 choose 2) mod 25),
+     faq_ordered_reference ((n1 choose 2) mod 25) ((n0 choose 2) mod 25),
      (rust_marked_coefficient n0, rust_marked_coefficient n1))"
   using assms by (simp add: rust_faq_response_lane_def rust_marked_trace_both_orders)
 
@@ -51,11 +51,11 @@ theorem rust_faq_response_matches_marked_life:
       world (faq_xy j) = (case faq_expected_port (j mod 16) (j div 16) of
         Some p \<Rightarrow> bit a p
       | None \<Rightarrow> reader (the (rust_chart_point frame (j mod 16,j div 16))))"
-  defines "c2 \<equiv> rust_marked_coefficient (of_nat (faq_life_marked_cost 2 world w0 w1))"
-    and "c4 \<equiv> rust_marked_coefficient (of_nat (faq_life_marked_cost 4 world w0 w1))"
+  defines "c2 \<equiv> rust_marked_coefficient (faq_life_marked_cost 2 world w0 w1)"
+    and "c4 \<equiv> rust_marked_coefficient (faq_life_marked_cost 4 world w0 w1)"
   shows "rust_faq_response_lane a
-      (rust_marked_coefficient (of_nat (faq_imported_marked_cost 2 frame a reader w0 w1)))
-      (rust_marked_coefficient (of_nat (faq_imported_marked_cost 4 frame a reader w0 w1))) =
+      (rust_marked_coefficient (faq_imported_marked_cost 2 frame a reader w0 w1))
+      (rust_marked_coefficient (faq_imported_marked_cost 4 frame a reader w0 w1)) =
     (faq_ordered_reference (unat c2) (unat c4),
      faq_ordered_reference (unat c4) (unat c2), (c2,c4))"
 proof -

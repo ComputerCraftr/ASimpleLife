@@ -303,8 +303,8 @@ pub fn render(source: &str) -> Result<String, String> {
     verify_auth(&file)?;
     Ok(r#"
 definition rust_source_cells :: "8 word \<Rightarrow> (int \<times> int) list" where
-  "rust_source_cells mask = concat (map (\<lambda>i.
-    if bit mask i then map (\<lambda>(x,y). (fst (rust_glider_ports ! i) + x, snd (rust_glider_ports ! i) + y)) rust_glider_seed
+  "rust_source_cells inlet_bits = concat (map (\<lambda>i.
+    if bit inlet_bits i then map (\<lambda>(x,y). (fst (rust_glider_ports ! i) + x, snd (rust_glider_ports ! i) + y)) rust_glider_seed
     else []) [0..<4])"
 
 definition rust_source_pack :: "(int \<times> int) list \<Rightarrow> 64 word list" where
@@ -314,17 +314,17 @@ definition rust_source_pack :: "(int \<times> int) list \<Rightarrow> 64 word li
       else packed) 0 cells) [0..<16]"
 
 definition rust_source_expected :: "8 word \<Rightarrow> 64 word list" where
-  "rust_source_expected mask = rust_source_pack (rust_source_cells mask)"
+  "rust_source_expected inlet_bits = rust_source_pack (rust_source_cells inlet_bits)"
 
 definition rust_source_marker_mask :: "64 word list \<Rightarrow> 8 word" where
-  "rust_source_marker_mask words = foldl (\<lambda>mask i.
+  "rust_source_marker_mask parent_words = foldl (\<lambda>inlet_bits i.
     let x = fst (rust_glider_ports ! i) + 1; y = snd (rust_glider_ports ! i) in
-    if bit (words ! (nat (y div 8) * 4 + nat (x div 8))) (nat (y mod 8) * 8 + nat (x mod 8))
-    then mask OR push_bit i (1 :: 8 word) else mask) 0 [0..<4]"
+    if bit (parent_words ! (nat (y div 8) * 4 + nat (x div 8))) (nat (y mod 8) * 8 + nat (x mod 8))
+    then inlet_bits OR push_bit i (1 :: 8 word) else inlet_bits) 0 [0..<4]"
 
 definition rust_source_authenticate :: "64 word list \<Rightarrow> 8 word option" where
-  "rust_source_authenticate words = (if length words \<noteq> 16 then None else
-    let mask = rust_source_marker_mask words in
-    if words = rust_source_expected mask then Some mask else None)"
+  "rust_source_authenticate parent_words = (if length parent_words \<noteq> 16 then None else
+    let inlet_bits = rust_source_marker_mask parent_words in
+    if parent_words = rust_source_expected inlet_bits then Some inlet_bits else None)"
 "#.into())
 }
