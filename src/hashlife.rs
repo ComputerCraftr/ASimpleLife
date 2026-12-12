@@ -638,6 +638,11 @@ struct ResultCaches {
     bounds: ProbeTable<NodeId, RelativeBounds>,
 }
 
+#[cfg(not(feature = "compact-transform-roots"))]
+type TransformRootSlot = Option<PackedNodeKey>;
+#[cfg(feature = "compact-transform-roots")]
+type TransformRootSlot = Option<NodeId>;
+
 #[derive(Debug)]
 struct TransformState {
     #[cfg(test)]
@@ -647,7 +652,7 @@ struct TransformState {
     nodes: Vec<PackedTransformNode>,
     #[cfg(not(feature = "resumable-gc"))]
     materialized: Vec<Option<NodeId>>,
-    packed_roots: Vec<Option<PackedNodeKey>>,
+    packed_roots: Vec<TransformRootSlot>,
 }
 
 #[derive(Debug)]
