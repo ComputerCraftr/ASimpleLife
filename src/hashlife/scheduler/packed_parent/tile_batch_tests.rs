@@ -70,10 +70,10 @@ fn packed_batch_reuses_low_shapes_without_changing_physical_frames() {
         0x7c81_3844_aa12_9e01,
     ];
     let mut output = [engine.dead_leaf; 8];
-    PACKED_NIBBLE_REUSES.with(|count| count.set(0));
+    let before = engine.stats.scheduler.frames.packed_nibble_reuses;
     tile_nodes_8x8(&mut engine, &input, &mut output);
     assert!(!engine.allocation_failed());
-    assert!(PACKED_NIBBLE_REUSES.with(|count| count.get()) >= input.len() * 16 - 16);
+    assert!(engine.stats.scheduler.frames.packed_nibble_reuses - before >= input.len() * 16 - 16);
     for (&bits, &node) in input.iter().zip(&output) {
         assert_cells(&engine, node, bits);
     }

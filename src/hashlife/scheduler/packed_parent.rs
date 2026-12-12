@@ -59,11 +59,6 @@ pub(super) fn packed_parent_h1(children: [u16; 4]) -> u16 {
     crop
 }
 
-#[cfg(all(test, feature = "authoritative-d4"))]
-std::thread_local! {
-    static PACKED_NIBBLE_REUSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
 /// Materialize already-packed row-major tiles in input order. A complete
 /// pair uses the selected native kernel; a singleton uses the scalar tail.
 #[cfg(feature = "authoritative-d4")]
@@ -162,9 +157,7 @@ fn tile_node_impl(
                             .or_invariant("2x2 packed nibble");
                     let cache = low_nodes.as_deref_mut().or_invariant("packed tile cache");
                     if let Some(node) = cache[nibble] {
-                        #[cfg(test)]
-                        PACKED_NIBBLE_REUSES.with(|count| count.set(count.get().saturating_add(1)));
-                        #[cfg(feature = "future-memory-audit")]
+                        #[cfg(any(test, feature = "future-memory-audit"))]
                         {
                             engine.stats.scheduler.frames.packed_nibble_reuses += 1;
                         }
