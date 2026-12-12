@@ -124,6 +124,11 @@ impl HashLifeSession {
             e.stats.scheduler.frames.projected_nonidentity_lanes,
             e.stats.scheduler.frames.recursive_nonidentity_lanes,
         );
+        #[cfg(feature = "packed-eight-crop")]
+        eprintln!(
+            "hashlife_eight_tick phase={phase} crops={}",
+            e.stats.scheduler.frames.eight_tick_crops
+        );
         eprintln!(
             "hashlife_grouped_owner phase={phase} probes={} fallbacks={}",
             e.stats.scheduler.frames.grouped_owned_probes,

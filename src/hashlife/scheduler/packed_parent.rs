@@ -6,6 +6,8 @@ mod closed_action;
 mod constraint_separator;
 #[cfg(any(test, feature = "experimental-future"))]
 pub(in crate::hashlife) mod deep_constraint;
+#[cfg(feature = "packed-eight-crop")]
+mod eight_crop;
 #[cfg(any(test, feature = "experimental-future"))]
 pub(in crate::hashlife) mod faq_four_tick;
 #[cfg(test)]
@@ -241,6 +243,10 @@ impl HashLifeEngine {
         if root_level >= 16 && exponent == 2 && self.node_columns.level(node) == 4 {
             return self.try_exact_separator_parent(node, 4);
         }
+        #[cfg(feature = "packed-eight-crop")]
+        if root_level >= 16 && exponent == 3 && self.node_columns.level(node) == 5 {
+            return Some(self.packed_eight_crop(node));
+        }
         let _ = (node, exponent, root_level);
         None
     }
@@ -305,7 +311,7 @@ impl HashLifeEngine {
         Some(result)
     }
 
-    #[cfg(any(test, feature = "experimental-future"))]
+    #[cfg(any(test, feature = "experimental-future", feature = "packed-eight-crop"))]
     fn packed_level_five_words(&self, node: NodeId) -> [u64; 16] {
         let mut words = [0_u64; 16];
         for (quadrant, child) in self.node_columns.quadrants(node).into_iter().enumerate() {

@@ -26,6 +26,8 @@ pub(crate) struct FrameDispatchStats {
     pub(crate) projected_physical_lanes: usize,
     pub(crate) projected_nonidentity_lanes: usize,
     pub(crate) recursive_nonidentity_lanes: usize,
+    #[cfg(feature = "packed-eight-crop")]
+    pub(crate) eight_tick_crops: usize,
     pub(crate) grouped_owned_probes: usize,
     pub(crate) grouped_owned_fallbacks: usize,
 }
