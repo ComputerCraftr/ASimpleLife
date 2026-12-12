@@ -31,6 +31,8 @@ pub(in crate::hashlife) use faq_demand::POISON_FAQ_SOURCE;
 mod inspection;
 mod macrocell;
 mod measurement;
+#[cfg(feature = "pressure-jump-backoff")]
+mod pressure_retry;
 mod recurrence;
 mod rle_export;
 
@@ -330,6 +332,8 @@ impl HashLifeSession {
         }
         self.ensure_active_run();
         let mut remaining = generations;
+        #[cfg(feature = "pressure-jump-backoff")]
+        let mut retry_step_cap = MAX_COORD_STEP_EXP;
         while remaining != 0 {
             self.collect_before_allocation();
             if self
@@ -362,6 +366,8 @@ impl HashLifeSession {
             // Apply low powers before large expanding jumps. F^a and F^b commute for
             // one deterministic transition, while this order keeps early roots compact.
             let desired_step_exp = remaining.trailing_zeros().min(MAX_COORD_STEP_EXP);
+            #[cfg(feature = "pressure-jump-backoff")]
+            let desired_step_exp = desired_step_exp.min(retry_step_cap);
             if let Err(required_level) = self.crop_empty_outer_quadrants() {
                 if let Some(error) = self.take_segment_allocation_error(
                     saved_segment,
@@ -442,6 +448,25 @@ impl HashLifeSession {
             if let Some(error) =
                 self.take_segment_allocation_error(saved_segment, starting_generation, generations)
             {
+                #[cfg(feature = "pressure-jump-backoff")]
+                if step_exp > 0
+                    && self.pressure_retry_is_admitted()
+                    && matches!(error, HashLifeAdvanceError::AllocationFailed { .. })
+                {
+                    if let Some(cancelled) =
+                        self.pressure_retry_cancellation(starting_generation, generations)
+                    {
+                        return Err(cancelled);
+                    }
+                    self.reclaim_failed_jump();
+                    if let Some(cancelled) =
+                        self.pressure_retry_cancellation(starting_generation, generations)
+                    {
+                        return Err(cancelled);
+                    }
+                    retry_step_cap = step_exp - 1;
+                    continue;
+                }
                 return Err(error);
             }
             let staged_origin_x = self.current_origin_x.checked_add(root_size / 4);

@@ -83,6 +83,10 @@ impl HashLifeEngine {
             "HashLife allocation transactions must not overlap"
         );
         self.allocation_hard_limit = hard_limit;
+        #[cfg(feature = "pressure-jump-backoff")]
+        {
+            self.allocation_lifetime.pressure_denied = false;
+        }
         self.allocation_transient_reserved = 0;
         self.allocation_lifetime.scoped_transient_bytes = 0;
         self.sample_allocation_lifetime();
@@ -703,6 +707,13 @@ impl HashLifeEngine {
 
     #[cfg_attr(feature = "future-memory-audit", track_caller)]
     pub(super) fn reject_allocation(&mut self, requested_bytes: u128) -> bool {
+        #[cfg(feature = "pressure-jump-backoff")]
+        if self.allocation_failure.is_none() && requested_bytes != u128::MAX {
+            self.allocation_lifetime.pressure_denied = wide_allocated_bytes(self.allocated_bytes())
+                .checked_add(self.allocation_transient_reserved)
+                .and_then(|used| used.checked_add(requested_bytes))
+                .is_none_or(|projected| projected > self.allocation_hard_limit);
+        }
         #[cfg(feature = "future-memory-audit")]
         {
             let site = std::panic::Location::caller();

@@ -6,6 +6,7 @@ edition = "2024"
 [features]
 default = ["packed-leaf"]
 resumable-gc = []
+pressure-jump-backoff = ["resumable-gc"]
 pressure-result-reclaim = ["resumable-gc"]
 pressure-sharded-active = ["pressure-result-reclaim"]
 compact-shape-index = []
