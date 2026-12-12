@@ -539,7 +539,15 @@ mod tests {
             .engine
             .maybe_garbage_collect_with_budget("root_changed", u128::MAX);
         assert_eq!(session.engine.stats.gc.gc_reason, "root_changed_mark_only");
-        let replacement = session.engine.join(root, empty, empty, empty);
+        // The free bitmap may choose a lower eligible hole first. Require
+        // reuse of the actual checkpoint slot, independent of search order.
+        let replacement = (1_u8..16)
+            .map(|mask| {
+                let child = |bit: u8| if mask & (1 << bit) == 0 { empty } else { root };
+                session.engine.join(child(0), child(1), child(2), child(3))
+            })
+            .find(|id| id.index() == old_slot)
+            .or_invariant("fixture must claim the recycled checkpoint slot");
         assert_eq!(
             replacement.index(),
             old_slot,
