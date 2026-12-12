@@ -122,13 +122,17 @@ jobs:
       # FreeBSD 15.1 is the production release:
       # https://www.freebsd.org/releases/
       - name: Run the shared CI plan in a FreeBSD guest
-        uses: vmactions/freebsd-vm@v1.6.0
+        uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b # v1.6.0
         with:
           release: "15.1"
           arch: x86_64
+          copyback: "false"
           prepare: |
-            pkg install -y rust python3
+            set -eu
+            env ASSUME_ALWAYS_YES=yes pkg install -y rust python3
           run: |
+            set -eu
+            uname -a
             test "$(uname -s)" = FreeBSD
             test "$(uname -m)" = amd64
             case "$(uname -r)" in 15.1-RELEASE*) ;; *) exit 1 ;; esac
