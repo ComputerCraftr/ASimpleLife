@@ -437,7 +437,11 @@ impl HashLifeEngine {
         root_step_exp: u32,
     ) -> NodeId {
         self.with_transient_allocation_scope(|engine| {
-            engine.advance_power_of_two_recursive_in_scope(root_node, root_step_exp)
+            if cfg!(feature = "spatial-jump") && engine.node_columns.level(root_node) >= 16 {
+                engine.advance_power_of_two_recursive_in_scope::<true>(root_node, root_step_exp)
+            } else {
+                engine.advance_power_of_two_recursive_in_scope::<false>(root_node, root_step_exp)
+            }
         })
     }
 }

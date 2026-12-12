@@ -431,7 +431,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::sat_crop::translate(sat)?,
         rust_import::sat_caller::translate(parent)?,
         rust_import::sat_scheduler::translate(discovery)?,
-        rust_import::spatial_jump::translate(discovery, spatial)?,
+        rust_import::spatial_jump::translate(discovery, spatial, discovery_arena)?,
         rust_import::faq_reader::translate(node)?,
         rust_import::spatial_overlap::translate(simd, builders, d4_flush)?,
         rust_import::candidate_four_tick::translate(candidate)?,

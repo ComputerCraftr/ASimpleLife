@@ -17,7 +17,7 @@ std::thread_local! {
 }
 
 impl HashLifeEngine {
-    fn advance_power_of_two_recursive_in_scope(
+    fn advance_power_of_two_recursive_in_scope<const SPATIAL: bool>(
         &mut self,
         root_node: NodeId,
         root_step_exp: u32,
@@ -308,10 +308,7 @@ impl HashLifeEngine {
                         continue;
                     }
 
-                    if cfg!(feature = "spatial-jump")
-                        && level >= 16
-                        && discovered_step_exp <= discovered_level - 3
-                    {
+                    if SPATIAL && discovered_step_exp <= discovered_level - 3 {
                         if !projected[..projected_count]
                             .iter()
                             .any(|item| item.key == canonical_task)

@@ -15,9 +15,22 @@ impl<'ast> Visit<'ast> for Loops<'ast> {
         syn::visit::visit_expr_for_loop(self, f);
     }
 }
-pub fn translate(discovery: &str, spatial: &str) -> Result<String, String> {
+#[derive(Default)]
+struct ProjectedLocals<'a> {
+    found: Vec<&'a syn::Local>,
+}
+impl<'ast> Visit<'ast> for ProjectedLocals<'ast> {
+    fn visit_local(&mut self, local: &'ast syn::Local) {
+        if local.pat == parse_quote!(mut projected) {
+            self.found.push(local);
+        }
+        syn::visit::visit_local(self, local);
+    }
+}
+pub fn translate(discovery: &str, spatial: &str, arena: &str) -> Result<String, String> {
     let discovery = syn::parse_file(discovery).map_err(|e| e.to_string())?;
     let spatial = syn::parse_file(spatial).map_err(|e| e.to_string())?;
+    let arena = syn::parse_file(arena).map_err(|e| e.to_string())?;
     let advance = method(&discovery, "advance_power_of_two_recursive_in_scope")?;
     if !advance
         .block
@@ -25,6 +38,32 @@ pub fn translate(discovery: &str, spatial: &str) -> Result<String, String> {
         .contains(&parse_quote!(let level = self.node_columns.level(root_node) as usize;))
     {
         return Err("root level provenance".into());
+    }
+    let generic: syn::Generics = parse_quote!(<const SPATIAL: bool>);
+    if advance.sig.generics != generic {
+        return Err("spatial const specialization".into());
+    }
+    let caller = method(&arena, "advance_power_of_two_recursive_impl")?;
+    let expected_caller: syn::Block = parse_quote!({
+        self.with_transient_allocation_scope(|engine| {
+            if cfg!(feature = "spatial-jump") && engine.node_columns.level(root_node) >= 16 {
+                engine.advance_power_of_two_recursive_in_scope::<true>(root_node, root_step_exp)
+            } else {
+                engine.advance_power_of_two_recursive_in_scope::<false>(root_node, root_step_exp)
+            }
+        })
+    });
+    if caller.block != expected_caller {
+        return Err("spatial specialization call site".into());
+    }
+    let mut projected_locals = ProjectedLocals::default();
+    projected_locals.visit_block(&advance.block);
+    let expected: Stmt = parse_quote!(let mut projected = [batch[0]; SIMD_BATCH_LANES];);
+    let Stmt::Local(expected_local) = expected else {
+        return Err("expected a buffer declaration".into());
+    };
+    if projected_locals.found.as_slice() != [&expected_local] {
+        return Err("projected buffer eligibility".into());
     }
     let mut loops = Loops::default();
     loops.visit_block(&advance.block);
@@ -40,19 +79,17 @@ pub fn translate(discovery: &str, spatial: &str) -> Result<String, String> {
     {
         return Err("discovered level or exponent provenance".into());
     }
-    let expected_guard: Stmt = parse_quote!(if cfg!(feature = "spatial-jump")
-        && level >= 16
-        && discovered_step_exp <= discovered_level - 3
-    {
-        if !projected[..projected_count]
-            .iter()
-            .any(|item| item.key == canonical_task)
-        {
-            projected[projected_count] = discovered;
-            projected_count += 1;
-        }
-        continue;
-    });
+    let expected_guard: Stmt =
+        parse_quote!(if SPATIAL && discovered_step_exp <= discovered_level - 3 {
+            if !projected[..projected_count]
+                .iter()
+                .any(|item| item.key == canonical_task)
+            {
+                projected[projected_count] = discovered;
+                projected_count += 1;
+            }
+            continue;
+        });
     let i = statements
         .iter()
         .position(|s| *s == expected_guard)
@@ -125,6 +162,10 @@ pub fn translate(discovery: &str, spatial: &str) -> Result<String, String> {
             };
             if !self.try_push_transient(candidates, record) {
                 return false;
+            }
+            #[cfg(any(test, feature = "experimental-future"))]
+            {
+                self.stats.scheduler.frames.projected_lanes += 1;
             }
             self.stats.scheduler.scheduler_tasks += 1;
         }
