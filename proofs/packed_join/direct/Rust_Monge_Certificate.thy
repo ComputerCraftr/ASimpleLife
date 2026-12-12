@@ -88,9 +88,9 @@ lemma rust_monge_labelled_completions:
   fixes costs :: "nat \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> nat"
   defines "x \<equiv> costs (rows i) (cols j)"
   shows "rust_monge_eliminate (x False) (x True) =
-    (Min (range x), \<forall>z. x False \<le> x z, \<forall>z. x True \<le> x z)"
+    (Min (range x), (\<forall>z. x False \<le> x z), (\<forall>z. x True \<le> x z))"
 proof -
-  have "range x = {x False, x True}" by (auto intro: range_eqI split: bool.splits; metis (full_types) bool.exhaust)
+  have "range x = {x False, x True}" by (auto simp: image_iff ex_bool_eq)
   then show ?thesis by (simp add: rust_monge_eliminate_def all_bool_eq min.commute)
 qed
 
@@ -103,7 +103,7 @@ lemma rust_monge_certified_matches_full_scan:
 proof -
   have full: "w r \<le> 3 \<and> cost r (w r) \<le> cost r c \<and>
     (c < w r \<longrightarrow> cost r (w r) < cost r c)" if "c \<le> 3" for r c
-    using rust_monge_scan_leftmost[of 0 c 3 cost r] that by (simp add: w_def)
+    using rust_monge_scan_leftmost[where low_col=0 and other=c and high_col=3 and cost=cost and row=r] that by (simp add: w_def)
   have bound: "w r < 4" for r using full[of 0 r] by auto
   have ordered: "w r \<le> w s" if "r \<le> s" "s < 4" for r s
   proof (rule rust_monge_certify_orders_leftmost[OF cert that bound bound])
@@ -119,9 +119,9 @@ proof -
     fix r lo hi assume "r < 4" and lo: "lo \<le> w r" and hi: "w r \<le> hi" and h: "hi < 4"
     have part: "scan r lo hi \<le> hi \<and> cost r (scan r lo hi) \<le> cost r (w r) \<and>
       (w r < scan r lo hi \<longrightarrow> cost r (scan r lo hi) < cost r (w r))"
-      using rust_monge_scan_leftmost[OF lo hi, of cost r] by (simp add: scan_def)
+      using rust_monge_scan_leftmost[OF lo hi, where cost=cost and row=r] by (simp add: scan_def)
     have "scan r lo hi \<le> 3" using part h by arith
-    then show "scan r lo hi = w r" using part full[of "scan r lo hi" r] by force
+    then show "scan r lo hi = w r" using part full[of "scan r lo hi" r] by (cases "scan r lo hi < w r"; cases "w r < scan r lo hi"; auto)
   qed
 qed
 
