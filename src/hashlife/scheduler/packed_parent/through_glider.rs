@@ -300,6 +300,14 @@ mod tests {
         );
         assert_eq!((reverse.values, reverse.first_hit), ([0, 0], None));
         assert_ne!(forward.no_hit_masks[1], reverse.no_hit_masks[1]);
+        // Reverse must start from the raw inlet universe, rather than from
+        // the forward no-hit restriction. Both orders retain the same prior.
+        let raw_reverse = reverse.no_hit_masks[0];
+        let filtered_reverse = raw_reverse & forward.no_hit_masks[0];
+        assert_eq!(forward.no_hit_masks[0], 0x55aa);
+        assert_eq!(raw_reverse, 0x6666);
+        assert_eq!(filtered_reverse, 0x4422);
+        assert_eq!(raw_reverse & !forward.no_hit_masks[0], 0x2244);
         let mut wrong = demand;
         wrong.physical_seam.swap(0, 1);
         assert!(first_hit(source, wrong).is_none());
@@ -330,6 +338,47 @@ mod tests {
         let right = first_hit(complement, mod8).or_invariant("complement source");
         assert_eq!((left.values[0], right.values[0]), (2, 0));
         assert_ne!(left.source_mask, right.source_mask);
+    }
+
+    #[test]
+    fn encoded_sector_does_not_authorize_a_different_physical_placement() {
+        let mut source = [0_u64; 16];
+        let mut displaced = [0_u64; 16];
+        for (x, y) in GLIDER {
+            put(&mut source, 4, 8 + x, 8 + y);
+            put(&mut displaced, 4, 9 + x, 8 + y);
+        }
+        let base = Demand {
+            frames: [[0, 20, 13, 17]; 2],
+            covector: [1, -1, 0, 0],
+            modulus: 4,
+            prior: 1,
+            physical_seam: [0, 1, 2, 3],
+        };
+        let mut sector_four = base;
+        sector_four.frames = [[8, 22, 3, 19]; 2];
+        let zero = first_hit(source, base).or_invariant("sector zero admitted");
+        let four = first_hit(source, sector_four).or_invariant("sector four admitted");
+        assert_eq!(
+            (
+                zero.source_mask,
+                zero.values,
+                zero.no_hit_masks,
+                zero.first_hit
+            ),
+            (
+                four.source_mask,
+                four.values,
+                four.no_hit_masks,
+                four.first_hit
+            )
+        );
+        assert_eq!(zero.encoded_powers, Some([0, 0, 0]));
+        assert_eq!(four.encoded_powers, Some([4, 4, 8]));
+        assert!(first_hit(displaced, base).is_none());
+        assert!(first_hit(displaced, sector_four).is_none());
+        sector_four.physical_seam.swap(0, 1);
+        assert!(first_hit(source, sector_four).is_none());
     }
 
     #[test]
