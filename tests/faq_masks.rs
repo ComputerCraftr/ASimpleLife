@@ -1,3 +1,7 @@
+#[allow(
+    dead_code,
+    reason = "Shared importer modules for focused source checks"
+)]
 #[path = "proof_rust_import/mod.rs"]
 mod import;
 
