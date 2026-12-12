@@ -515,13 +515,18 @@ fn near_cap_gc_pending_handles_resize_pause_save_and_reload() -> TestResult {
 
     // A fresh identical fixture is allowed to finish, proving the traced
     // worker path releases arena storage rather than only cancelling it.
+    let unthrottle = dir.join("gc-unthrottle");
     let mut command = Command::new(std::env::current_exe()?);
     command
         .args(["--exact", "gc_pending_pty_fixture", "--nocapture"])
         .env("ASL_GC_PTY_FIXTURE", &source)
-        .env("ASL_TRACE_GC_PENDING", "1");
+        .env("ASL_TRACE_GC_PENDING", "1")
+        .env("ASL_TRACE_GC_UNTHROTTLE_FILE", &unthrottle);
     let mut completed = TerminalProcess::start_command(true, 24, 120, command)?;
     completed.wait_for_text(b"GC_PENDING_1")?;
+    // The pending state has been observed; let real collection finish at its
+    // ordinary polling speed while retaining the positive release assertion.
+    std::fs::write(&unthrottle, b"go")?;
     completed.wait_for_text(b"GC_RELEASED_")?;
     let screen = completed.screen.screen().contents();
     let released = screen
