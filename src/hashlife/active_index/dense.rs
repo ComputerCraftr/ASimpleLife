@@ -1,0 +1,171 @@
+//! Active answers live in append-only pages for the duration of a jump.
+//! Growing a shard moves only handles. Its source fingerprint is preserved,
+//! including when a caller deliberately supplies colliding fingerprints.
+use super::*;
+use crate::hashlife::gc::GC_SLICE_UNITS;
+use crate::hashlife::shape_rows::SegmentedRows;
+use crate::probe_table::ShapeHandleTable;
+
+#[derive(Debug, Copy, Clone)]
+struct Answer {
+    key: ActiveKey,
+    fingerprint: u64,
+    value: PackedSymmetryKey,
+}
+
+#[derive(Debug)]
+pub(in crate::hashlife) struct DenseActive {
+    tables: [ShapeHandleTable; SHARDS],
+    rows: SegmentedRows<Answer>,
+    table_bytes: usize,
+}
+
+impl DenseActive {
+    pub(in crate::hashlife) fn new(mode: ProbeMode) -> Self {
+        debug_assert_eq!(mode, ProbeMode::Mutable);
+        Self {
+            tables: std::array::from_fn(|_| ShapeHandleTable::default()),
+            rows: SegmentedRows::new(),
+            table_bytes: 0,
+        }
+    }
+    pub(in crate::hashlife) fn allocated_bytes(&self) -> usize {
+        self.table_bytes + self.rows.allocated_bytes() + size_of::<Self>()
+            - size_of::<crate::probe_table::ProbeTable<CanonicalJumpKey, PackedSymmetryKey>>()
+    }
+    pub(in crate::hashlife) fn allocated_bytes_for(&self, fingerprint: u64) -> usize {
+        // A single reservation can extend both this shard and the shared directory.
+        self.tables[Self::shard(fingerprint)].allocated_bytes() + self.rows.allocated_bytes()
+    }
+    pub(in crate::hashlife) fn len(&self) -> usize {
+        self.rows.len()
+    }
+    pub(in crate::hashlife) fn reset(&mut self) {
+        let _ = self.clear_sliced();
+    }
+    pub(in crate::hashlife) fn release_storage(&mut self) {
+        *self = Self::new(ProbeMode::Mutable);
+    }
+    pub(in crate::hashlife) fn clear_sliced(&mut self) -> SliceReport {
+        let mut report = SliceReport::default();
+        for table in &mut self.tables {
+            let mut cursor = 0;
+            loop {
+                let mut budget = GC_SLICE_UNITS;
+                let start = std::time::Instant::now();
+                let done = table.clear_slice(&mut cursor, &mut budget);
+                report.observe(GC_SLICE_UNITS - budget, start.elapsed().as_nanos());
+                if done {
+                    break;
+                }
+                std::thread::yield_now();
+            }
+        }
+        self.rows.clear();
+        report
+    }
+    fn lookup(&self, key: &ActiveKey, fingerprint: u64) -> Option<u32> {
+        self.tables[Self::shard(fingerprint)].get_matching_fingerprint(fingerprint, |id| {
+            let row = &self.rows[id as usize];
+            row.fingerprint == fingerprint && row.key == *key
+        })
+    }
+    pub(in crate::hashlife) fn get_with_fingerprint(
+        &self,
+        key: &CanonicalJumpKey,
+        fingerprint: u64,
+    ) -> Option<PackedSymmetryKey> {
+        self.lookup(&active_key(key), fingerprint)
+            .map(|id| self.rows[id as usize].value)
+    }
+    pub(in crate::hashlife) fn get_with_fingerprint_metered(
+        &self,
+        key: &CanonicalJumpKey,
+        fingerprint: u64,
+    ) -> (Option<PackedSymmetryKey>, ProbeWorkReceipt) {
+        let key = active_key(key);
+        let (found, receipt) = self.tables[Self::shard(fingerprint)]
+            .get_matching_fingerprint_metered(fingerprint, |id| {
+                let row = &self.rows[id as usize];
+                let mut receipt = row.key.equality_receipt(&key);
+                receipt.equal &= row.fingerprint == fingerprint;
+                receipt.primitives.logical_compare += 1;
+                receipt.primitives.word_load_64 += 3;
+                receipt
+            });
+        (found.map(|id| self.rows[id as usize].value), receipt)
+    }
+    pub(in crate::hashlife) fn reservation_bytes_for_insert_with_fingerprint(
+        &self,
+        key: &CanonicalJumpKey,
+        fingerprint: u64,
+    ) -> Result<u128, ProbeReserveError> {
+        let table = &self.tables[Self::shard(fingerprint)];
+        if self.rows.len() < self.rows.capacity() && table.len() < table.capacity() {
+            return Ok(0);
+        }
+        if self.lookup(&active_key(key), fingerprint).is_some() {
+            return Ok(0);
+        }
+        let rows = self
+            .rows
+            .growth_reservation_bytes(1)
+            .ok_or(ProbeReserveError::CapacityOverflow)?;
+        table
+            .reservation_bytes(1)?
+            .checked_add(rows)
+            .ok_or(ProbeReserveError::CapacityOverflow)
+    }
+    pub(in crate::hashlife) fn try_reserve_for_metered(
+        &mut self,
+        fingerprint: u64,
+        additional: usize,
+    ) -> (Result<(), ProbeReserveError>, ProbeWorkReceipt) {
+        let table = &mut self.tables[Self::shard(fingerprint)];
+        let old = table.allocated_bytes();
+        // Rehash and allocator work is not metered by the handle table.
+        let receipt = ProbeWorkReceipt {
+            key_equality_complete: false,
+            ..Default::default()
+        };
+        let result = self
+            .rows
+            .try_reserve_exact(additional)
+            .map_err(|_| ProbeReserveError::Allocation)
+            .and_then(|()| {
+                table.try_reserve_with(additional, |id| {
+                    self.rows.get(id as usize).map(|row| row.fingerprint)
+                })
+            });
+        self.table_bytes = self.table_bytes - old + table.allocated_bytes();
+        (result, receipt)
+    }
+    pub(in crate::hashlife) fn try_insert_with_fingerprint(
+        &mut self,
+        key: CanonicalJumpKey,
+        fingerprint: u64,
+        value: PackedSymmetryKey,
+    ) -> Result<Option<PackedSymmetryKey>, ProbeReserveError> {
+        let key = active_key(&key);
+        if let Some(id) = self.lookup(&key, fingerprint) {
+            return Ok(Some(std::mem::replace(
+                &mut self.rows[id as usize].value,
+                value,
+            )));
+        }
+        if self.rows.len() == self.rows.capacity() {
+            return Err(ProbeReserveError::Full);
+        }
+        let id = u32::try_from(self.rows.len()).map_err(|_| ProbeReserveError::CapacityOverflow)?;
+        self.rows.push(Answer {
+            key,
+            fingerprint,
+            value,
+        });
+        if let Err(err) = self.tables[Self::shard(fingerprint)].insert_reserved(id, fingerprint) {
+            self.rows.pop();
+            return Err(err);
+        }
+        Ok(None)
+    }
+}

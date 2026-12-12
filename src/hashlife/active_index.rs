@@ -2,7 +2,7 @@
 use super::{CanonicalJumpKey, PackedSymmetryKey};
 #[cfg(any(test, feature = "pressure-compact-active"))]
 use crate::probe_table::ProbeKey;
-use crate::probe_table::{ProbeMode, ProbeReserveError, ProbeTable, ProbeWorkReceipt, SliceReport};
+use crate::probe_table::{ProbeMode, ProbeReserveError, ProbeWorkReceipt, SliceReport};
 
 const SHARDS: usize = 64;
 #[cfg(not(feature = "pressure-compact-active"))]
@@ -77,7 +77,12 @@ impl ProbeKey for ActiveKey {
     }
 }
 
-type Table = ProbeTable<ActiveKey, PackedSymmetryKey>;
+#[cfg(feature = "pressure-dense-active")]
+mod dense;
+#[cfg(feature = "pressure-dense-active")]
+use dense::DenseActive as ActiveIndexStorage;
+#[cfg(not(feature = "pressure-dense-active"))]
+type Table = crate::probe_table::ProbeTable<ActiveKey, PackedSymmetryKey>;
 
 #[cfg(feature = "pressure-compact-active")]
 fn active_key(key: &CanonicalJumpKey) -> ActiveKey {
@@ -88,24 +93,24 @@ fn active_key(key: &CanonicalJumpKey) -> ActiveKey {
     *key
 }
 
+#[cfg(not(feature = "pressure-dense-active"))]
 #[derive(Debug)]
-pub(super) struct ActiveIndex {
+pub(super) struct ActiveIndexStorage {
     tables: [Table; SHARDS],
     storage: usize,
     entries: usize,
 }
 
-impl ActiveIndex {
+pub(super) type ActiveIndex = ActiveIndexStorage;
+
+#[cfg(not(feature = "pressure-dense-active"))]
+impl ActiveIndexStorage {
     pub(super) fn new(mode: ProbeMode) -> Self {
         Self {
             tables: std::array::from_fn(|_| Table::empty(mode)),
             storage: 0,
             entries: 0,
         }
-    }
-    fn shard(fingerprint: u64) -> usize {
-        // Use high bits: ProbeTable itself uses the low bits for its first group.
-        (fingerprint >> 58) as usize
     }
     pub(super) fn allocated_bytes(&self) -> usize {
         // Unlike the original single inline table, the extra shard headers are
@@ -186,6 +191,13 @@ impl ActiveIndex {
         self.storage = self.storage - old_bytes + table.allocated_bytes();
         self.entries = self.entries - old_len + table.len();
         result
+    }
+}
+
+impl ActiveIndexStorage {
+    fn shard(fingerprint: u64) -> usize {
+        // Use high bits: ProbeTable itself uses the low bits for its first group.
+        (fingerprint >> 58) as usize
     }
     #[cfg(test)]
     pub(super) fn get(&self, key: &CanonicalJumpKey) -> Option<PackedSymmetryKey> {

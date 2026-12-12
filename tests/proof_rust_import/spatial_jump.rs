@@ -114,15 +114,14 @@ pub fn translate(discovery: &str, spatial: &str) -> Result<String, String> {
             return false;
         };
         for mut record in records.into_iter().take(projected.len()) {
-            let task_id = state.tasks.len();
+            let Some(task_id) = self.claim_recursive_task_slot(state.tasks, state.task_keys) else {
+                return false;
+            };
             record.payload = SimdProvisionalPayload::PhaseOne {
                 source_task_id: task_id, // Preserve source punctuation.
                 next_exp: record.cache_key.step_exp,
             };
-            if !self.try_push_transient(state.tasks, None)
-                || !self.try_push_transient(state.task_keys, None)
-                || !self.try_push_transient(candidates, record)
-            {
+            if !self.try_push_transient(candidates, record) {
                 return false;
             }
             self.stats.scheduler.scheduler_tasks += 1;
