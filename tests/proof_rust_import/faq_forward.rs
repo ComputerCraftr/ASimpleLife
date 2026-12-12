@@ -123,9 +123,13 @@ pub fn import_factors(source: &str) -> Result<Vec<Vec<Factor>>, String> {
         return Err("FAQ observations scope".into());
     };
     let tick = loop_stmt(f.block.stmts.get(start + 1).ok_or("FAQ tick loop")?, "tick")?;
-    let [next_init, y_stmt, _observe, _current] = tick.body.stmts.as_slice() else {
+    let [next_init, y_stmt, _observe, publish] = tick.body.stmts.as_slice() else {
         return Err("FAQ tick body".into());
     };
+    if !matches!(publish, Stmt::Expr(Expr::Assign(a),Some(_)) if a.attrs.is_empty() && path(&a.left,"current") && path(&a.right,"next"))
+    {
+        return Err("changed simultaneous tick publication".into());
+    }
     initialized_array(next_init, "next", 256)?;
     let y = loop_stmt(y_stmt, "y")?;
     let [x_stmt] = y.body.stmts.as_slice() else {
