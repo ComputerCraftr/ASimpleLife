@@ -473,8 +473,10 @@ mod tests {
     }
     #[test]
     fn vacant_preflight_resumes_and_publishes_one_exact_node() {
-        let mut engine = HashLifeEngine::default();
-        engine.scheduler_active = true;
+        let mut engine = HashLifeEngine {
+            scheduler_active: true,
+            ..HashLifeEngine::default()
+        };
         let key = PackedNodeKey::new(
             1,
             [

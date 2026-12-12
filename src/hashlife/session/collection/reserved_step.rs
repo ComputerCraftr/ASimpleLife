@@ -335,9 +335,7 @@ impl Stream {
                     let join = self.join.get_or_insert_with(|| {
                         crate::hashlife::node::join_preflight::ReservedJoin::new(engine, children)
                     });
-                    let Some(value) = join.poll(engine, &mut budget) else {
-                        return None;
-                    };
+                    let value = join.poll(engine, &mut budget)?;
                     self.join = None;
                     *node = value;
                     if engine.allocation_failed() {
@@ -378,9 +376,7 @@ impl Stream {
                         let join = self.join.get_or_insert_with(|| {
                             crate::hashlife::node::join_preflight::ReservedJoin::new(engine, leaves)
                         });
-                        let Some(value) = join.poll(engine, &mut budget) else {
-                            return None;
-                        };
+                        let value = join.poll(engine, &mut budget)?;
                         self.join = None;
                         children[*next] = value;
                         *next += 1;
@@ -390,9 +386,7 @@ impl Stream {
                                 engine, *children,
                             )
                         });
-                        let Some(node) = join.poll(engine, &mut budget) else {
-                            return None;
-                        };
+                        let node = join.poll(engine, &mut budget)?;
                         self.join = None;
                         self.next += 1;
                         self.phase = BuildPhase::Carry {
@@ -424,9 +418,7 @@ impl Stream {
                     let join = self.join.get_or_insert_with(|| {
                         crate::hashlife::node::join_preflight::ReservedJoin::new(engine, children)
                     });
-                    let Some(value) = join.poll(engine, &mut budget) else {
-                        return None;
-                    };
+                    let value = join.poll(engine, &mut budget)?;
                     self.join = None;
                     *node = value;
                     if engine.allocation_failed() {
