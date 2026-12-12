@@ -113,23 +113,32 @@ pub fn translate(source: &str) -> Result<String, String> {
         return Err("ambiguous Monge solve".into());
     }
     let [
-        _,
+        guard,
         Stmt::Expr(Expr::If(branch), None),
         ports,
         Stmt::Local(latent),
         observe,
         values,
-        _,
-        _,
-        _,
-        _,
-        _,
+        result,
+        reads,
+        factors,
+        work,
+        returned,
     ] = f.block.stmts.as_slice()
     else {
         return Err("unexpected solve body".into());
     };
-    let [_, carry_ports, carry_observe, carry_values, _, _, _, _, _] =
-        branch.then_branch.stmts.as_slice()
+    let [
+        carry_guard,
+        carry_ports,
+        carry_observe,
+        carry_values,
+        carry_result,
+        carry_reads,
+        carry_factors,
+        carry_work,
+        carry_returned,
+    ] = branch.then_branch.stmts.as_slice()
     else {
         return Err("unexpected carry body".into());
     };
@@ -140,6 +149,33 @@ pub fn translate(source: &str) -> Result<String, String> {
         || *branch.cond != parse_quote!(demand.carry_sector)
     {
         return Err("changed sector".into());
+    }
+    if *guard
+        != parse_quote! {
+            if !valid_order(demand.rows) || !valid_order(demand.columns) { return None; }
+        }
+        || *carry_guard
+            != parse_quote! {
+                if demand.rows != [0, 1, 2, 3] || demand.columns != [0, 1, 2, 3] { return None; }
+            }
+        || *result
+            != parse_quote! {
+                let mut result = summarize(demand, values, true).or_else(|| summarize(demand, values, false))?;
+            }
+        || *carry_result
+            != parse_quote! {
+                let mut result = summarize_carry(demand, values, true).or_else(|| summarize_carry(demand, values, false))?;
+            }
+        || *reads != parse_quote!(result.source_reads = observation.source_reads;)
+        || *factors != parse_quote!(result.life_factors = observation.factors;)
+        || *work != parse_quote!(result.work_bound = observation.work_bound;)
+        || *returned != parse_quote!(Some(result))
+        || *carry_reads != *reads
+        || *carry_factors != *factors
+        || *carry_work != *work
+        || *carry_returned != parse_quote!(return Some(result);)
+    {
+        return Err("changed Monge caller guard, fallback, or publication".into());
     }
     observation(observe, values, false)?;
     observation(carry_observe, carry_values, true)?;
@@ -398,6 +434,11 @@ pub fn summaries(source: &str) -> Result<String, String> {
     (item < 4 \<and> item \<notin> used \<and> rust_monge_order_loop rest (insert item used))"
 definition rust_monge_valid_order :: "nat list \<Rightarrow> bool" where
   "rust_monge_valid_order order = (length order = 4 \<and> rust_monge_order_loop order {{}})"
+definition rust_monge_caller :: "bool \<Rightarrow> nat list \<Rightarrow> nat list \<Rightarrow> 'a option \<Rightarrow> ('a \<Rightarrow> bool \<Rightarrow> 'b option) \<Rightarrow> 'b option" where
+  "rust_monge_caller carry rows cols observation summarize =
+    (if \<not> rust_monge_valid_order rows \<or> \<not> rust_monge_valid_order cols \<or>
+      (carry \<and> (rows \<noteq> [0,1,2,3] \<or> cols \<noteq> [0,1,2,3])) then None
+     else case observation of None \<Rightarrow> None | Some values \<Rightarrow> rust_monge_attempt carry (summarize values))"
 definition rust_monge_minor :: "(nat \<Rightarrow> nat) \<Rightarrow> int" where
   "rust_monge_minor cost = {curvature}"
 definition rust_monge_carry_summary :: "(nat \<Rightarrow> nat) \<Rightarrow> bool \<Rightarrow> (nat \<times> nat set) option" where
