@@ -416,7 +416,7 @@ definition rust_faq_init_value :: "nat \<Rightarrow> nat \<Rightarrow> 64 word l
           | None \<Rightarrow> (case latent of
               Some (pos,value) \<Rightarrow> if pos = (x,y) then Some value else
                 (case rust_chart_point frame (x,y) of None \<Rightarrow> None | Some physical \<Rightarrow> Some (if reader physical then NOT 0 else 0))
-            | None \<Rightarrow> (case rust_chart_point frame (x,y) of None \<Rightarrow> None | Some physical \<Rightarrow> Some (if reader physical then NOT 0 else 0))))"
+            | None \<Rightarrow> (case rust_chart_point frame (x,y) of None \<Rightarrow> None | Some physical \<Rightarrow> Some (if reader physical then NOT 0 else 0)))))"
 "#
     ))
 }
