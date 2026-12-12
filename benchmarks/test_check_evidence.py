@@ -22,7 +22,7 @@ class EvidenceHygieneTests(unittest.TestCase):
         self.assertIsNotNone(check.leak(Path("target/evidence/pair.json"), lambda: ""))
         self.assertIsNotNone(check.leak(Path("benchmarks/results.jsonl"), lambda: ""))
         self.assertIsNotNone(check.leak(Path("docs/notes.md"), lambda: "See target/future-measurements/run-a"))
-        self.assertIsNone(check.leak(Path("docs/notes.md"), lambda: "Write new output under target/evidence/."))
+        self.assertIsNone(check.leak(Path("docs/notes.md"), lambda: "Write new output under evidence/."))
 
     def test_legacy_local_registration_pins_new_artifacts_without_changing_policy(self):
         with tempfile.TemporaryDirectory() as folder:

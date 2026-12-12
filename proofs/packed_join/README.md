@@ -74,7 +74,7 @@ order, and liveness under GC, cancellation, and allocation failure.
 
 The Rust driver defaults to the native Isabelle2026 installation on macOS.
 Set `ISABELLE` to select another executable. It creates fresh output and a
-fresh Isabelle user directory under `target/packed-join-proof/`. An explicit
+fresh Isabelle user directory under `evidence/packed-join-proof/`. An explicit
 `ASL_PROOF_OUTPUT` must be an absolute path to a new output directory.
 
 The same Rust watchdog supervises compiler, generated-C, benchmark, and Isabelle

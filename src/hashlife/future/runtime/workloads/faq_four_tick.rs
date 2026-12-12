@@ -527,6 +527,117 @@ mod tests {
     }
 
     #[test]
+    fn faq_public_frames_match_literal_and_guards_do_not_read_source() -> Result<(), String> {
+        struct Reset;
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                POISON_FAQ_SOURCE.with(|flag| flag.set(false));
+            }
+        }
+        let _reset = Reset;
+        let mut words = [0_u64; 4];
+        for i in [0_usize, 8, 13, 21, 22, 23, 27, 31, 35, 37, 43, 56, 60, 76] {
+            let (x, y) = (3 + i % 9, 3 + i / 9);
+            words[(y / 8) * 2 + x / 8] |= 1_u64 << ((y % 8) * 8 + x % 8);
+        }
+        let mut request = serde_json::json!({"schemaVersion":1,"profile":"interface8","warmPrefix":false,
+            "case":{"name":"faq-frame-guards","family":"experimental","seed":0,"workload":{
+                "kind":"faq-four-tick","words":words,"frame":0,"seam":[0,1,2,3,4,5],
+                "marks":[[6,7],[8,7]],"weights":[2,5],"work_budget":10000,"repetitions":1}},
+            "controls":{"warmHit":false,"packedParent":false,"separator":false,"separatorCandidate":false,
+                "directCanonical":false,"exhaustiveOrientations":false,"h2EmptyGuard":false,"faqMarked":true}});
+        for frame in 0_u8..8 {
+            let transform = |(mut x, mut y): (u8, u8)| {
+                if frame & 1 != 0 {
+                    x = 15 - x;
+                }
+                for _ in 0..frame / 2 {
+                    (x, y) = (15 - y, x);
+                }
+                (x, y)
+            };
+            let marks = [(6_u8, 7_u8), (8, 7)].map(transform);
+            request["case"]["workload"]["frame"] = frame.into();
+            request["case"]["workload"]["marks"] = serde_json::json!(marks);
+            request["controls"]["faqMarked"] = true.into();
+            let candidate: serde_json::Value =
+                serde_json::from_str(&measure_request_json(&request.to_string())?)
+                    .map_err(|e| e.to_string())?;
+            assert_eq!(
+                candidate["measurement"]["work"]["faqFourTick"]["optimized"],
+                true
+            );
+            assert_eq!(
+                candidate["measurement"]["work"]["faqFourTick"]["guardedSourceReads"],
+                93
+            );
+            request["controls"]["faqMarked"] = false.into();
+            let baseline: serde_json::Value =
+                serde_json::from_str(&measure_request_json(&request.to_string())?)
+                    .map_err(|e| e.to_string())?;
+            assert_eq!(
+                candidate["measurement"]["exactDigest"], baseline["measurement"]["exactDigest"],
+                "frame {frame}"
+            );
+            for field in ["coefficients", "forward", "reverse"] {
+                assert_eq!(
+                    candidate["measurement"]["work"]["faqFourTick"][field],
+                    baseline["measurement"]["work"]["faqFourTick"][field],
+                    "frame {frame}, {field}"
+                );
+            }
+            for assignment in 0_u8..64 {
+                if !(2..=4).contains(&assignment.count_ones()) {
+                    let index = usize::from(assignment);
+                    assert_eq!(
+                        candidate["measurement"]["work"]["faqFourTick"]["forward"][index],
+                        255
+                    );
+                    assert_eq!(
+                        candidate["measurement"]["work"]["faqFourTick"]["reverse"][index],
+                        255
+                    );
+                }
+            }
+        }
+        request["controls"]["faqMarked"] = true.into();
+        request["case"]["workload"]["frame"] = 0.into();
+        request["case"]["workload"]["marks"] = serde_json::json!([[6, 7], [8, 7]]);
+        POISON_FAQ_SOURCE.with(|flag| flag.set(true));
+        request["case"]["workload"]["work_budget"] = 0.into();
+        let fallback: serde_json::Value =
+            serde_json::from_str(&measure_request_json(&request.to_string())?)
+                .map_err(|e| e.to_string())?;
+        assert_eq!(
+            fallback["measurement"]["work"]["faqFourTick"]["optimized"],
+            false
+        );
+        assert_eq!(
+            fallback["measurement"]["work"]["faqFourTick"]["literalChartReads"],
+            256
+        );
+        request["controls"]["faqMarked"] = false.into();
+        let baseline: serde_json::Value =
+            serde_json::from_str(&measure_request_json(&request.to_string())?)
+                .map_err(|e| e.to_string())?;
+        assert_eq!(
+            fallback["measurement"]["exactDigest"],
+            baseline["measurement"]["exactDigest"]
+        );
+        request["controls"]["faqMarked"] = true.into();
+        request["case"]["workload"]["work_budget"] = 10000.into();
+        request["case"]["workload"]["seam"] = serde_json::json!([1, 0, 2, 3, 4, 5]);
+        assert!(measure_request_json(&request.to_string()).is_err());
+        request["case"]["workload"]["seam"] = serde_json::json!([0, 1, 2, 3, 4, 5]);
+        request["case"]["workload"]["marks"] = serde_json::json!([[8, 7], [6, 7]]);
+        assert!(measure_request_json(&request.to_string()).is_err());
+        request["case"]["workload"]["marks"] = serde_json::json!([[6, 7], [8, 7]]);
+        request["case"]["workload"]["frame"] = 8.into();
+        assert!(measure_request_json(&request.to_string()).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn interacting_hasse_first_hit_carries_the_nonzero_prior() -> Result<(), String> {
         struct Reset;
         impl Drop for Reset {

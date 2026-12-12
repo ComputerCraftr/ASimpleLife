@@ -18,12 +18,14 @@ pub mod d4_occurrence_access;
 pub mod d4_occurrence_methods;
 pub mod d4_occurrence_new;
 pub mod encoded_interval;
+pub mod encoded_masks;
 pub mod encoded_port;
 pub mod faq_circuit;
 pub mod faq_coefficient;
 pub mod faq_cone;
 pub mod faq_forward;
 pub mod faq_initialization;
+pub mod faq_masks;
 pub mod faq_observations;
 pub mod faq_trace;
 #[allow(

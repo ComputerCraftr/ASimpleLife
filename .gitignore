@@ -29,6 +29,7 @@ target/
 *.pdb
 
 # Machine-specific benchmark and proof evidence
+/evidence/
 /target/evidence/
 /benchmarks/evidence/
 /proofs/packed_join/evidence/

@@ -5,7 +5,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 pub(super) fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("target/future-measurements")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("evidence/future-measurements")
 }
 
 pub(super) fn report_path(override_env: &str, name: &str) -> PathBuf {

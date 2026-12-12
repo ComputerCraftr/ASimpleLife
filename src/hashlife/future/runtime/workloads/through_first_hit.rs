@@ -384,6 +384,18 @@ mod tests {
             serde_json::json!([0, 0])
         );
         assert!(reverse["measurement"]["work"]["throughFirstHit"]["firstHit"].is_null());
+        // Reversing the raw ordered demand is not the same as reversing
+        // only the inlets retained by the forward no-hit mask.
+        let forward_mask = observation["noHitMasks"][0]
+            .as_u64()
+            .ok_or("missing forward mask")?;
+        let reverse_mask = reverse["measurement"]["work"]["throughFirstHit"]["noHitMasks"][0]
+            .as_u64()
+            .ok_or("missing reverse mask")?;
+        assert_eq!(forward_mask, 0x55aa);
+        assert_eq!(reverse_mask, 0x6666);
+        assert_eq!(forward_mask & reverse_mask, 0x4422);
+        assert_eq!(reverse_mask & !forward_mask, 0x2244);
         assert_eq!(
             forward["measurement"]["constraintReceipt"]["throughSectorHits"],
             1
@@ -526,6 +538,17 @@ mod tests {
             request["case"]["workload"]["physical_seam"] = serde_json::json!([1, 0, 2, 3]);
             assert!(measure_request_json(&request.to_string()).is_err());
             request["case"]["workload"]["physical_seam"] = serde_json::json!([0, 1, 2, 3]);
+            let mut displaced = [0_u64; 16];
+            for (dx, dy) in GLIDER {
+                let (x, y) = (9 + dx, 8 + dy);
+                displaced[(y / 8) * 4 + x / 8] |= 1_u64 << ((y % 8) * 8 + x % 8);
+            }
+            request["case"]["workload"]["words"] = serde_json::json!(displaced);
+            for sector in [[0, 20, 13, 17], [8, 22, 3, 19]] {
+                request["case"]["workload"]["frames"] = serde_json::json!([sector, sector]);
+                assert!(measure_request_json(&request.to_string()).is_err());
+            }
+            request["case"]["workload"]["words"] = serde_json::json!(words);
             request["case"]["workload"]["frames"] = serde_json::json!([[20, 17, 13, 8], frames[1]]);
             assert!(measure_request_json(&request.to_string()).is_err());
             request["case"]["workload"]["frames"] = serde_json::json!(frames);

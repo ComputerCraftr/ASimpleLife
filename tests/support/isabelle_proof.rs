@@ -21,7 +21,7 @@ enum ProofMode {
     Typed,
 }
 
-const DONORS: [(&str, &str); 18] = [
+const DONORS: [(&str, &str); 19] = [
     (
         "separator.rs",
         "src/hashlife/scheduler/packed_parent/separator.rs",
@@ -50,6 +50,10 @@ const DONORS: [(&str, &str); 18] = [
     (
         "through_glider.rs",
         "src/hashlife/scheduler/packed_parent/through_glider.rs",
+    ),
+    (
+        "through_mask.rs",
+        "src/hashlife/scheduler/packed_parent/through_mask.rs",
     ),
     (
         "monge.rs",
@@ -91,7 +95,7 @@ pub(super) fn run() -> Result<()> {
         Some(path) => PathBuf::from(path),
         None => {
             let nonce = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
-            root.join("target/packed-join-proof")
+            root.join("evidence/packed-join-proof")
                 .join(format!("run-{}-{nonce}", std::process::id()))
         }
     };
@@ -257,6 +261,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         parent,
         ports,
         glider,
+        shortcut,
         monge,
         monge_four,
         faq_ai,
@@ -285,6 +290,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
     let sector_definitions = [
         rust_import::encoded_port::render_decoder(ports, parent)?,
         rust_import::encoded_port::render_glider_positions(glider, parent)?,
+        rust_import::encoded_masks::render(shortcut)?,
         rust_import::encoded_interval::translate(glider)?,
         rust_import::encoded_interval::translate_nohit(glider)?,
         rust_import::encoded_interval::translate_seam(glider)?,
@@ -302,6 +308,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::faq_circuit::translate(faq)?,
         rust_import::faq_cone::translate(faq)?,
         rust_import::faq_initialization::translate(faq)?,
+        rust_import::faq_masks::translate(faq)?,
         rust_import::faq_forward::translate(faq)?,
         rust_import::faq_observations::translate(faq)?,
         rust_import::faq_coefficient::translate(faq)?,
