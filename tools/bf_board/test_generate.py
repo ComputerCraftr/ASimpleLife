@@ -25,7 +25,44 @@ class FakeGolly:
         self.cells[(x, y)] = value
 
 
+class FakeLayers:
+    def __init__(self):
+        self.layers = ["first original", "second original"]
+        self.current = 0
+
+    def setlayer(self, index):
+        self.current = index
+
+    def numlayers(self):
+        return len(self.layers)
+
+    def addlayer(self):
+        self.current += 1
+        self.layers.insert(self.current, "private")
+
+    def dellayer(self):
+        self.layers.pop(self.current)
+        self.current = min(self.current, len(self.layers) - 1)
+
+
 class BoardToolTests(unittest.TestCase):
+    def test_cleanup_keeps_later_original_layer_on_success_and_failure(self):
+        for fail in (False, True):
+            with self.subTest(fail=fail):
+                g = FakeLayers()
+                old_count, old_layer = g.numlayers(), g.current
+                try:
+                    generate.append_private_layer(g, old_count)
+                    g.addlayer()  # The metafier creates a second temporary layer.
+                    if fail:
+                        raise RuntimeError("simulated generator failure")
+                except RuntimeError:
+                    pass
+                finally:
+                    generate.restore_layers(g, old_count, old_layer)
+                self.assertEqual(g.layers, ["first original", "second original"])
+                self.assertEqual(g.current, 0)
+
     def test_assembler_is_bounded_and_fully_parsed(self):
         source = b"0. MNZ 128 A3 A1\n1. MNZ 0 0 0\n"
         self.assertEqual(generate.validate_rom(source), source.decode("ascii"))

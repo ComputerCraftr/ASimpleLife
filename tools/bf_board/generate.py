@@ -84,6 +84,20 @@ def set_input(g, byte):
         raise ValueError("QFT register initialization did not round-trip")
 
 
+def append_private_layer(g, original_count):
+    # Golly inserts a layer after the current one, not necessarily at the end.
+    # Append after all existing layers so cleanup cannot delete a user's layer.
+    g.setlayer(original_count - 1)
+    g.addlayer()
+
+
+def restore_layers(g, original_count, original_layer):
+    while g.numlayers() > original_count:
+        g.setlayer(g.numlayers() - 1)
+        g.dellayer()
+    g.setlayer(original_layer)
+
+
 def generate(g, devkit, rom, output, byte):
     """Generate into a private temp directory, publishing only a completed board."""
     devkit, rom, output = map(lambda value: Path(value).expanduser().resolve(), (devkit, rom, output))
@@ -112,7 +126,7 @@ def generate(g, devkit, rom, output, byte):
             program.write_bytes(data)
             os.chdir(scratch)
             g.setdir("rules", str(scratch) + os.sep)
-            g.addlayer()
+            append_private_layer(g, old_count)
             g.open(str(scratch / "QFT_hashedrom_v11.mc"))
             g.opendialog = lambda *args: str(program)
             sizes = iter(("95", "1"))
@@ -137,10 +151,7 @@ def generate(g, devkit, rom, output, byte):
         g.setdir("rules", old_rules)
         os.chdir(old_cwd)
         sys.path[:] = old_path
-        while g.numlayers() > old_count:
-            g.setlayer(g.numlayers() - 1)
-            g.dellayer()
-        g.setlayer(old_layer)
+        restore_layers(g, old_count, old_layer)
     if published:
         g.note(f"Created {output}. The input is initialized; no Life generations were run.")
 
