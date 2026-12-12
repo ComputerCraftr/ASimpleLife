@@ -78,7 +78,7 @@ impl DenseActive {
     #[cfg(feature = "pressure-shape-trim")]
     pub(in crate::hashlife) fn trim_idle_storage(&mut self) -> SliceReport {
         let mut report = SliceReport::default();
-        if self.rows.len() != 0 {
+        if !self.rows.is_empty() {
             return report;
         }
         let start = std::time::Instant::now();
@@ -87,7 +87,7 @@ impl DenseActive {
         const FINAL_RELEASE: usize = 1 + 2 * SHARDS;
         if self.rows.release_unused_tail_slice(&mut budget)
             && budget >= FINAL_RELEASE
-            && self.table_bytes != 0
+            && (self.table_bytes != 0 || self.rows.allocated_bytes() != 0)
         {
             self.release_storage();
             budget -= FINAL_RELEASE;
@@ -98,7 +98,7 @@ impl DenseActive {
     pub(in crate::hashlife) fn clear_sliced(&mut self) -> SliceReport {
         let mut report = SliceReport::default();
         // No published row implies there are no live handles to clear.
-        if self.rows.len() == 0 {
+        if self.rows.is_empty() {
             return report;
         }
         for table in &mut self.tables {

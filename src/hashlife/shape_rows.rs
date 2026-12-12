@@ -32,7 +32,10 @@ impl<T: Copy> SegmentedRows<T> {
     pub(super) fn len(&self) -> usize {
         self.len
     }
-    #[cfg(feature = "segmented-transform-storage")]
+    #[cfg(any(
+        feature = "segmented-transform-storage",
+        feature = "pressure-dense-active"
+    ))]
     pub(super) fn is_empty(&self) -> bool {
         self.len == 0
     }
