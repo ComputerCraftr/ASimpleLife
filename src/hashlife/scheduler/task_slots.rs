@@ -10,6 +10,7 @@ const END: u32 = u32::MAX;
 #[cfg(feature = "pressure-reuse-tasks")]
 fn link(next: u32) -> TaskRecord {
     TaskRecord {
+        physical_to_owner: Symmetry::Identity,
         remaining: u8::MAX,
         task: PendingTask::PhaseTwo {
             next_exp: next,
@@ -27,6 +28,7 @@ fn next_link(record: Option<TaskRecord>) -> Option<u32> {
         Some(TaskRecord {
             remaining: u8::MAX,
             task: PendingTask::PhaseTwo { next_exp, .. },
+            ..
         }) => Some(next_exp),
         _ => None,
     }

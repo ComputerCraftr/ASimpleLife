@@ -103,10 +103,21 @@ pub fn translate(discovery: &str, spatial: &str) -> Result<String, String> {
         debug_assert!(candidates.is_empty());
         #[cfg(all(test, feature = "spatial-jump"))]
         PROJECTED.set(PROJECTED.get() + projected.len());
-        let Some(records) = self.build_step0_provisional_records_staged(projected) else {
+        let Some(records) = self.build_step0_provisional_records_staged(projected, true) else {
             return false;
         };
-        for mut record in records.into_iter().take(projected.len()) {
+        for (mut record, task) in records.into_iter().zip(projected.iter()) {
+            record.physical_to_owner = self.step0_physical_to_owner(*task);
+            #[cfg(feature = "future-memory-audit")]
+            if task.key.symmetry_admitted {
+                self.stats.scheduler.projected_physical_lanes += 1;
+                self.stats.scheduler.projected_nonidentity_lanes +=
+                    usize::from(record.physical_to_owner != Symmetry::Identity);
+            }
+            #[cfg(all(test, feature = "spatial-jump"))]
+            if task.key.symmetry_admitted && record.physical_to_owner != Symmetry::Identity {
+                PROJECTED_PHYSICAL.set(PROJECTED_PHYSICAL.get() + 1);
+            }
             let Some(task_id) = self.claim_recursive_task_slot(state.tasks, state.task_keys) else {
                 return false;
             };

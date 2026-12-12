@@ -17,21 +17,56 @@ impl HashLifeEngine {
 
         let active = provisional_candidate_keys.len();
         let Some(provisional_candidates) =
-            self.build_step0_provisional_records_staged(provisional_candidate_keys)
+            self.build_step0_provisional_records_staged(provisional_candidate_keys, true)
         else {
             return;
         };
-        provisional_candidate_keys.clear();
-
         self.stats.simd.step0_kernel_candidate_batches += 1;
         self.stats.simd.step0_kernel_candidate_lanes += active;
         let packed = Self::pack_simd_batch(&provisional_candidates[..active]);
         let batch_result = self.evaluate_simd_batch(&packed);
         for (lane, &provisional) in provisional_candidates[..active].iter().enumerate() {
-            self.schedule_step0_provisional_task(provisional, batch_result.lanes[lane], state);
+            let frame = self.step0_physical_to_owner(provisional_candidate_keys[lane]);
+            self.schedule_step0_provisional_task(
+                provisional,
+                batch_result.lanes[lane],
+                frame,
+                state,
+            );
             if self.allocation_failed() {
                 return;
             }
+        }
+        provisional_candidate_keys.clear();
+    }
+
+    pub(super) fn step0_physical_to_owner(&self, task: DiscoveredJumpTask) -> Symmetry {
+        #[cfg(feature = "authoritative-d4")]
+        if task.key.symmetry_admitted {
+            return self
+                .node_columns
+                .identity_ref(task.source_node)
+                .frame()
+                .inverse();
+        }
+        let _ = task;
+        Symmetry::Identity
+    }
+
+    pub(super) fn publish_step0_task(
+        &mut self,
+        key: CanonicalJumpKey,
+        result: NodeId,
+        frame: Symmetry,
+    ) {
+        let owner = if frame == Symmetry::Identity {
+            result
+        } else {
+            let packed = self.node_columns.packed_key(result);
+            self.materialize_oriented_packed_result(packed, Symmetry::Identity, frame)
+        };
+        if !self.allocation_failed() {
+            self.insert_canonical_jump_result(key, owner);
         }
     }
 
@@ -39,6 +74,7 @@ impl HashLifeEngine {
         &mut self,
         provisional: SimdProvisionalRecord,
         lane_result: SimdLaneResult,
+        physical_to_owner: Symmetry,
         state: &mut Step0SchedulerState<'_>,
     ) {
         debug_assert!(matches!(
@@ -58,6 +94,7 @@ impl HashLifeEngine {
                 Some(Step0TaskRecord {
                     remaining: 0,
                     children,
+                    physical_to_owner,
                 }),
             )
             || !self.try_push_transient(state.task_keys, Some(provisional.cache_key))
@@ -212,6 +249,7 @@ impl HashLifeEngine {
             }
             state.task_keys[task_id] = Some(provisional.cache_key);
             state.tasks[task_id] = Some(TaskRecord {
+                physical_to_owner: provisional.physical_to_owner,
                 remaining: 0,
                 task: PendingTask::PhaseTwo {
                     next_exp,
@@ -331,8 +369,21 @@ impl HashLifeEngine {
                 self.stats.scheduler.join_shortcut_avoided += 1;
                 lane_state.fallback
             };
+            let physical = self.node_columns.packed_key(lane_state.result);
+            let owner = if provisional.physical_to_owner == Symmetry::Identity {
+                physical
+            } else {
+                self.oriented_packed_result(
+                    physical,
+                    Symmetry::Identity,
+                    provisional.physical_to_owner,
+                )
+            };
+            if self.allocation_failed() {
+                return;
+            }
             lane_state.packed_input = PackedSymmetryKey {
-                packed: self.node_columns.packed_key(lane_state.result),
+                packed: owner,
                 symmetry: Symmetry::Identity,
             };
             self.stats.simd.scalar_commit_lanes += 1;

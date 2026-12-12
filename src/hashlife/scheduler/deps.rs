@@ -177,10 +177,12 @@ mod tests {
         };
         let mut tasks = vec![
             Some(TaskRecord {
+                physical_to_owner: crate::hashlife::Symmetry::Identity,
                 remaining: 2,
                 task: task(),
             }),
             Some(TaskRecord {
+                physical_to_owner: crate::hashlife::Symmetry::Identity,
                 remaining: 1,
                 task: task(),
             }),

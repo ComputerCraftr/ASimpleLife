@@ -7,6 +7,7 @@ fn mandatory_jump_publication_failure_does_not_notify_dependents() {
     let source = engine.empty(3);
     let probe = engine.canonical_jump_probe((source, 1));
     let provisional = SimdProvisionalRecord {
+        physical_to_owner: Symmetry::Identity,
         cache_key: probe.key,
         level: probe.key.structural.level,
         inputs: SimdProvisionalInputs::Four {
@@ -47,6 +48,7 @@ fn mandatory_jump_publication_failure_does_not_notify_dependents() {
 
     // Keep scheduler-side state usable without charging the engine transaction.
     let mut tasks = vec![Some(TaskRecord {
+        physical_to_owner: Symmetry::Identity,
         remaining: 1,
         task: PendingTask::PhaseTwo {
             next_exp: 0,

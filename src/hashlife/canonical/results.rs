@@ -38,7 +38,7 @@ impl HashLifeEngine {
     }
 
     #[inline]
-    fn oriented_packed_result(
+    pub(in crate::hashlife) fn oriented_packed_result(
         &mut self,
         packed: PackedNodeKey,
         cached_result_symmetry: Symmetry,

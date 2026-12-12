@@ -17,16 +17,6 @@ std::thread_local! {
 }
 
 impl HashLifeEngine {
-    pub(in crate::hashlife::scheduler) fn advance_power_of_two_recursive_impl(
-        &mut self,
-        root_node: NodeId,
-        root_step_exp: u32,
-    ) -> NodeId {
-        self.with_transient_allocation_scope(|engine| {
-            engine.advance_power_of_two_recursive_in_scope(root_node, root_step_exp)
-        })
-    }
-
     fn advance_power_of_two_recursive_in_scope(
         &mut self,
         root_node: NodeId,
@@ -114,6 +104,7 @@ impl HashLifeEngine {
             return self.dead_leaf;
         };
         let mut phase1_ready = [Phase1ReadyLane {
+            physical_to_owner: Symmetry::Identity,
             task_id: 0,
             key: CanonicalJumpKey::empty(),
             next_exp: 0,
@@ -121,6 +112,7 @@ impl HashLifeEngine {
         }; SIMD_BATCH_LANES];
         let mut phase1_pending = 0usize;
         let mut phase2_ready = [Phase2ReadyLane {
+            physical_to_owner: Symmetry::Identity,
             key: CanonicalJumpKey::empty(),
             next_exp: 0,
             inputs: [NodeId::ZERO; 4],
@@ -334,8 +326,6 @@ impl HashLifeEngine {
                         RecursiveParentBatchRecord {
                             discovered,
                             next_exp: discovered_step_exp - 1,
-                            canonical_structural: canonical_task.structural,
-                            canonical_fingerprint: canonical_task.structural.fingerprint(),
                             overlaps: [NodeId::ZERO; 9],
                             child_arena_start: 0,
                             child_arena_len: 0,
@@ -396,7 +386,9 @@ impl HashLifeEngine {
                         let canonical_task = record.discovered.key;
                         let [q00, q01, q02, q10, q11, q12, q20, q21, q22] = record.overlaps;
                         self.stats.scheduler.scheduler_tasks += 1;
+                        let frame = self.step0_physical_to_owner(record.discovered);
                         let task_record = TaskRecord {
+                            physical_to_owner: frame,
                             remaining: 0,
                             task: PendingTask::PhaseOne {
                                 next_exp: record.next_exp,
@@ -530,6 +522,7 @@ impl HashLifeEngine {
                         });
                         task_index.remove(&task_key);
                         phase1_ready[phase1_pending] = Phase1ReadyLane {
+                            physical_to_owner: task.physical_to_owner,
                             task_id,
                             key: task_key,
                             next_exp,
@@ -571,6 +564,7 @@ impl HashLifeEngine {
                         task_keys[task_id] = None;
                         task_index.remove(&task_key);
                         phase2_ready[phase2_pending] = Phase2ReadyLane {
+                            physical_to_owner: task.physical_to_owner,
                             key: task_key,
                             next_exp,
                             inputs: [nw, ne, sw, se],
@@ -975,7 +969,7 @@ impl HashLifeEngine {
                 return self.dead_leaf;
             }
             let result = self.join(q00, q01, q10, q11);
-            self.insert_canonical_jump_result(task_key, result);
+            self.publish_step0_task(task_key, result, task.physical_to_owner);
             if self.allocation_failed() {
                 return self.dead_leaf;
             }

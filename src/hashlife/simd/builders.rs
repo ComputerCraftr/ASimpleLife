@@ -14,6 +14,7 @@ impl HashLifeEngine {
     pub(in crate::hashlife) fn build_step0_provisional_records_staged(
         &mut self,
         discovered_tasks: &[DiscoveredJumpTask],
+        physical_frame: bool,
     ) -> Option<[SimdProvisionalRecord; SIMD_BATCH_LANES]> {
         if discovered_tasks.is_empty() {
             return None;
@@ -26,13 +27,16 @@ impl HashLifeEngine {
         }; SIMD_BATCH_LANES];
         let mut fingerprints = [0_u64; SIMD_BATCH_LANES];
         for (lane, discovered_task) in discovered_tasks.iter().enumerate() {
-            let packed = self.realize_discovered_packed(*discovered_task)?;
-            identities[lane] = CanonicalNodeIdentity {
-                packed,
-                structural: discovered_task.key.structural,
-                symmetry: Symmetry::Identity,
+            identities[lane] = if physical_frame {
+                self.physical_discovered_identity(*discovered_task)?
+            } else {
+                CanonicalNodeIdentity {
+                    packed: self.realize_discovered_packed(*discovered_task)?,
+                    structural: discovered_task.key.structural,
+                    symmetry: Symmetry::Identity,
+                }
             };
-            fingerprints[lane] = discovered_task.key.structural.fingerprint();
+            fingerprints[lane] = identities[lane].structural.fingerprint();
         }
         self.stats.scheduler.cache_probe_batches += 1;
         self.stats.scheduler.scheduler_probe_batches += 1;
@@ -49,6 +53,7 @@ impl HashLifeEngine {
             return None;
         }
         let mut provisional_candidates = [SimdProvisionalRecord {
+            physical_to_owner: Symmetry::Identity,
             cache_key: CanonicalJumpKey::empty(),
             level: 0,
             inputs: SimdProvisionalInputs::Nine {
@@ -65,6 +70,7 @@ impl HashLifeEngine {
             let input_populations = population_lanes[lane];
             self.stats.simd.step0_provisional_records += 1;
             provisional_candidates[lane] = SimdProvisionalRecord {
+                physical_to_owner: Symmetry::Identity,
                 cache_key,
                 level: cache_key.structural.level,
                 inputs: SimdProvisionalInputs::Nine {
@@ -368,6 +374,7 @@ impl HashLifeEngine {
                 input_nodes.map(|node| u64::from(self.node_columns.population(node) != 0));
             self.stats.simd.phase1_provisional_records += 1;
             out.push(SimdProvisionalRecord {
+                physical_to_owner: ready.physical_to_owner,
                 cache_key: ready.key,
                 level: ready.key.structural.level,
                 inputs: SimdProvisionalInputs::Nine {
@@ -432,6 +439,7 @@ impl HashLifeEngine {
                 input_nodes.map(|node| u64::from(self.node_columns.population(node) != 0));
             self.stats.simd.phase2_provisional_records += 1;
             out.push(SimdProvisionalRecord {
+                physical_to_owner: ready.physical_to_owner,
                 cache_key: ready.key,
                 level: ready.key.structural.level,
                 inputs: SimdProvisionalInputs::Four {
@@ -471,6 +479,7 @@ mod failure_tests {
         let failure = engine.allocation_failure;
         let before = engine.stats.result_cache.jump_result_cache_lookups;
         let ready = Phase2ReadyLane {
+            physical_to_owner: Symmetry::Identity,
             key: probe.key,
             next_exp: 1,
             inputs: [source; 4],
@@ -478,6 +487,7 @@ mod failure_tests {
         let mut output = Vec::with_capacity(SIMD_BATCH_LANES);
         engine.build_phase2_provisional_records_batch(&[ready; SIMD_BATCH_LANES], 1, &mut output);
         let phase_one = Phase1ReadyLane {
+            physical_to_owner: Symmetry::Identity,
             task_id: 0,
             key: probe.key,
             next_exp: 1,

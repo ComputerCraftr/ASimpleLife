@@ -119,6 +119,12 @@ impl HashLifeSession {
                 .oriented_transform_root_reconstructions,
         );
         eprintln!(
+            "hashlife_projected_frames phase={phase} physical={} nonidentity={} recursive_nonidentity={}",
+            e.stats.scheduler.projected_physical_lanes,
+            e.stats.scheduler.projected_nonidentity_lanes,
+            e.stats.scheduler.recursive_nonidentity_lanes,
+        );
+        eprintln!(
             "hashlife_components phase={phase} nodes={} arena={} node_index={} shapes={} shape_index={} canonical={} transform={} results={} active={} future={} scoped_peak={:?} denial={:?}",
             e.node_count(),
             e.node_columns.allocated_bytes(),

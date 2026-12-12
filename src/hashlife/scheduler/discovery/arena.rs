@@ -141,16 +141,16 @@ impl HashLifeEngine {
         }; DISCOVER_BATCH];
         let mut fingerprints = [0_u64; DISCOVER_BATCH];
         for lane in 0..parent_count {
-            let Some(packed) = self.realize_discovered_packed(parent_records[lane].discovered)
+            #[cfg(feature = "future-memory-audit")]
+            if self.step0_physical_to_owner(parent_records[lane].discovered) != Symmetry::Identity {
+                self.stats.scheduler.recursive_nonidentity_lanes += 1;
+            }
+            let Some(identity) = self.physical_discovered_identity(parent_records[lane].discovered)
             else {
                 return false;
             };
-            identities[lane] = CanonicalNodeIdentity {
-                packed,
-                structural: parent_records[lane].canonical_structural,
-                symmetry: Symmetry::Identity,
-            };
-            fingerprints[lane] = parent_records[lane].canonical_fingerprint;
+            identities[lane] = identity;
+            fingerprints[lane] = identity.structural.fingerprint();
         }
         let Some(overlaps) = self.probe_and_build_canonical_overlaps_staged(
             &identities,
@@ -298,6 +298,29 @@ impl HashLifeEngine {
         }
     }
 
+    pub(in crate::hashlife) fn physical_discovered_identity(
+        &mut self,
+        task: DiscoveredJumpTask,
+    ) -> Option<CanonicalNodeIdentity> {
+        if self.poll_advance_cancellation() {
+            return None;
+        }
+        #[cfg(feature = "authoritative-d4")]
+        if task.key.symmetry_admitted {
+            let occurrence = self.node_columns.identity_ref(task.source_node);
+            return Some(CanonicalNodeIdentity {
+                packed: self.node_columns.packed_key(task.source_node),
+                structural: self.oriented_shape_key(occurrence),
+                symmetry: Symmetry::Identity,
+            });
+        }
+        Some(CanonicalNodeIdentity {
+            packed: self.realize_discovered_packed(task)?,
+            structural: task.key.structural,
+            symmetry: Symmetry::Identity,
+        })
+    }
+
     pub(in crate::hashlife) fn realize_discovered_packed(
         &mut self,
         task: DiscoveredJumpTask,
@@ -404,5 +427,17 @@ impl HashLifeEngine {
         }
         self.stats.canonical_fallback.jump_presence_probe_hits += hit_count;
         present
+    }
+}
+
+impl HashLifeEngine {
+    pub(in crate::hashlife::scheduler) fn advance_power_of_two_recursive_impl(
+        &mut self,
+        root_node: NodeId,
+        root_step_exp: u32,
+    ) -> NodeId {
+        self.with_transient_allocation_scope(|engine| {
+            engine.advance_power_of_two_recursive_in_scope(root_node, root_step_exp)
+        })
     }
 }

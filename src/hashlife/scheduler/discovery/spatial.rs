@@ -13,10 +13,21 @@ impl HashLifeEngine {
         debug_assert!(candidates.is_empty());
         #[cfg(all(test, feature = "spatial-jump"))]
         PROJECTED.set(PROJECTED.get() + projected.len());
-        let Some(records) = self.build_step0_provisional_records_staged(projected) else {
+        let Some(records) = self.build_step0_provisional_records_staged(projected, true) else {
             return false;
         };
-        for mut record in records.into_iter().take(projected.len()) {
+        for (mut record, task) in records.into_iter().zip(projected.iter()) {
+            record.physical_to_owner = self.step0_physical_to_owner(*task);
+            #[cfg(feature = "future-memory-audit")]
+            if task.key.symmetry_admitted {
+                self.stats.scheduler.projected_physical_lanes += 1;
+                self.stats.scheduler.projected_nonidentity_lanes +=
+                    usize::from(record.physical_to_owner != Symmetry::Identity);
+            }
+            #[cfg(all(test, feature = "spatial-jump"))]
+            if task.key.symmetry_admitted && record.physical_to_owner != Symmetry::Identity {
+                PROJECTED_PHYSICAL.set(PROJECTED_PHYSICAL.get() + 1);
+            }
             let Some(task_id) = self.claim_recursive_task_slot(state.tasks, state.task_keys) else {
                 return false;
             };
@@ -37,6 +48,7 @@ impl HashLifeEngine {
 #[cfg(all(test, feature = "spatial-jump"))]
 std::thread_local! {
     static PROJECTED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static PROJECTED_PHYSICAL: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(all(test, feature = "spatial-jump"))]
@@ -45,6 +57,7 @@ fn spatial_jump_preserves_seams_and_retries_in_all_frames() {
     use crate::bitgrid::BitGrid;
     use crate::life::GameOfLife;
     use std::sync::{Arc, atomic::AtomicBool};
+    PROJECTED_PHYSICAL.set(0);
     for frame in 0..8 {
         let mut grid = BitGrid::empty();
         for (mut x, mut y) in [
@@ -92,4 +105,8 @@ fn spatial_jump_preserves_seams_and_retries_in_all_frames() {
             .or_invariant("projected result");
         assert_eq!(&result, oracle.grid());
     }
+    assert!(
+        PROJECTED_PHYSICAL.get() > 0,
+        "nonidentity projected frame must dispatch"
+    );
 }
