@@ -157,7 +157,7 @@ qed
 lemma rust_monge_all_lane_coordinates:
   "({0..<32} :: nat set) = (\<Union>a\<in>{0..<4}. \<Union>b\<in>{0..<4}. \<Union>z\<in>{0..<2}.
     {(a * 4 + b) * 2 + z})"
-  by (auto; presburger)
+  by (rule set_eqI) (auto; presburger)
 
 theorem rust_monge_selected_rows_global:
   fixes cost :: "nat \<Rightarrow> nat"
@@ -196,16 +196,16 @@ proof -
     unfolding rust_monge_row_cost_def
     using cell_lower w selected_nth by auto
   have right_bound: "rust_monge_row_cost cell selected \<le> cost ((a*4+b)*2+z)"
-    if "a < 4" "b < 4" "z < 2" for a b z
+    if a: "a < 4" and b: "b < 4" and z: "z < 2" for a b z
   proof -
     obtain r where r: "r < 4" "rows ! r = a"
-      using rust_monge_valid_order_coverage(3)[OF rows that(1)] by blast
+      using rust_monge_valid_order_coverage(3)[OF rows a] by blast
     obtain c where c: "c < 4" "cols ! c = b"
-      using rust_monge_valid_order_coverage(3)[OF cols that(2)] by blast
+      using rust_monge_valid_order_coverage(3)[OF cols b] by blast
     have best: "rust_monge_row_cost cell selected \<le> cell r (w r)"
       unfolding rust_monge_row_cost_def by (rule Min_le) (use r selected_nth in auto)
     have "cell r c \<le> cost ((a*4+b)*2+z)"
-      using that c r unfolding cell_def rust_monge_cell_def rust_monge_eliminate_def
+      using z c r unfolding cell_def rust_monge_cell_def rust_monge_eliminate_def
       by (cases z; auto simp: Let_def min_def; arith)
     then show ?thesis using best w[OF c(1)] by linarith
   qed
