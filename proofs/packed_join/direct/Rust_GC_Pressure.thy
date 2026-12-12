@@ -9,13 +9,13 @@ immutable. They do not establish allocator accounting or table internals.\<close
 lemma rust_pressure_success_fits:
   assumes "rust_pressure_preflight retained transient bytes limit word_limit releasable result_bytes enabled after"
   shows "rust_pressure_fits retained transient bytes limit word_limit \<or> rust_pressure_fits after transient bytes limit word_limit"
-  using assms by (auto simp: rust_pressure_preflight_def)
+  using assms unfolding rust_pressure_preflight_def by (auto split: if_splits)
 
 lemma rust_pressure_release_success_fits:
   assumes "\<not> rust_pressure_fits retained transient bytes limit word_limit"
     "rust_pressure_preflight retained transient bytes limit word_limit releasable result_bytes enabled after"
   shows "after + transient + bytes \<le> limit" "after + transient + bytes \<le> word_limit"
-  using assms by (auto simp: rust_pressure_preflight_def rust_pressure_fits_def)
+  using rust_pressure_success_fits[OF assms(2)] assms(1) unfolding rust_pressure_fits_def by blast+
 
 lemma rust_pressure_insufficient_refusal:
   assumes "\<not> rust_pressure_fits retained transient bytes limit word_limit"
