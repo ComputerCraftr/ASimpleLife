@@ -253,3 +253,52 @@ fn hashlife_budget_applies_during_macrocell_import_and_both_advances() {
     );
     fs::remove_file(path).or_invariant("remove fixture");
 }
+
+#[test]
+fn compressed_round_trip_preserves_more_than_the_text_cell_limit() {
+    let dir = std::env::temp_dir().join(format!("asl-shared-{}", std::process::id()));
+    fs::create_dir_all(&dir).or_invariant("shared DAG directory");
+    let source = dir.join("shared.mc");
+    let first = dir.join("first.hldb");
+    let exported = dir.join("exported.mc");
+    let second = dir.join("second.hldb");
+    // Five asymmetric cells per tile, shared through eleven parent levels.
+    let mut wire = String::from("[M2]\n#R B3/S23\n#G 17\n.*$..*$***$\n");
+    for level in 4..=14 {
+        let child = level - 3;
+        wire.push_str(&format!("{level} {child} {child} {child} {child}\n"));
+    }
+    fs::write(&source, wire).or_invariant("shared DAG");
+    for (input, flag, output) in [
+        (&source, "--export-binary", &first),
+        (&first, "--export-macrocell", &exported),
+        (&exported, "--export-binary", &second),
+    ] {
+        let run = Command::new(env!("CARGO_BIN_EXE_a_simple_life"))
+            .args(["--headless", "--load"])
+            .arg(input)
+            .arg(flag)
+            .arg(output)
+            .output()
+            .or_invariant("compressed round trip");
+        assert!(
+            run.status.success(),
+            "{}",
+            String::from_utf8_lossy(&run.stderr)
+        );
+        assert!(fs::metadata(output).or_invariant("compressed output").len() < 4096);
+    }
+    assert_eq!(
+        fs::read(first).or_invariant("original"),
+        fs::read(&second).or_invariant("restored")
+    );
+    let check = Command::new(env!("CARGO_BIN_EXE_a_simple_life"))
+        .args(["--headless", "--load"])
+        .arg(second)
+        .args(["--steps", "1", "--delay-ms", "0"])
+        .output()
+        .or_invariant("verify population");
+    assert!(check.status.success());
+    assert!(String::from_utf8_lossy(&check.stdout).contains("generation=17 population=20971520 "));
+    fs::remove_dir_all(dir).or_invariant("cleanup");
+}
