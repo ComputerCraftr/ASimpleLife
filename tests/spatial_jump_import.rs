@@ -38,7 +38,7 @@ fn spatial_guard_and_same_exponent_reject_mutations() -> Result<(), String> {
             "next_exp: record.cache_key.step_exp - 1",
         ),
         (
-            "build_step0_provisional_records_staged(projected)",
+            "build_step0_provisional_records_staged(projected, true)",
             "build_other(projected)",
         ),
         (

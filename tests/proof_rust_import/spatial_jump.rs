@@ -89,8 +89,6 @@ pub fn translate(discovery: &str, spatial: &str) -> Result<String, String> {
     let expected_record: Expr = parse_quote!(RecursiveParentBatchRecord {
         discovered,
         next_exp: discovered_step_exp - 1,
-        canonical_structural: canonical_task.structural,
-        canonical_fingerprint: canonical_task.structural.fingerprint(),
         overlaps: [NodeId::ZERO; 9],
         child_arena_start: 0,
         child_arena_len: 0,
