@@ -704,3 +704,34 @@ fn recursive_occurrence_replay_matches_coordinate_life_control() {
     }
     assert_eq!(checks, 1024);
 }
+
+#[test]
+#[cfg(feature = "authoritative-d4")]
+fn invariant_result_reuses_physical_packed_root_without_realization() {
+    let mut engine = HashLifeEngine::default();
+    let mut symmetric = OracleGrid::empty(8);
+    for (x, y) in [(1, 1), (6, 1), (1, 6), (6, 6)] {
+        symmetric.set(x, y, true);
+    }
+    let root = node_from_grid(&mut engine, &symmetric);
+    let packed = engine.node_columns.packed_key(root);
+    let misses = engine.stats.transform.packed_recursive_transform_misses;
+    let actual =
+        engine.materialize_oriented_packed_result(packed, Symmetry::Identity, Symmetry::Rotate90);
+    assert_eq!(grid_from_node(&engine, actual, 8), symmetric);
+    assert_eq!(
+        engine.stats.transform.packed_recursive_transform_misses,
+        misses
+    );
+
+    let mut asymmetric = symmetric.clone();
+    asymmetric.set(2, 1, true);
+    let root = node_from_grid(&mut engine, &asymmetric);
+    let packed = engine.node_columns.packed_key(root);
+    let actual =
+        engine.materialize_oriented_packed_result(packed, Symmetry::Identity, Symmetry::Rotate90);
+    assert_eq!(
+        grid_from_node(&engine, actual, 8),
+        asymmetric.transformed(Symmetry::Rotate90)
+    );
+}

@@ -56,6 +56,15 @@ impl HashLifeEngine {
         if combined == Symmetry::Identity {
             packed
         } else {
+            // A live authoritative occurrence carries an exact stabilizer in
+            // its physical frame. A fixing action needs no realized transform.
+            #[cfg(feature = "authoritative-d4")]
+            if let Some(node) = self.find_node(&packed) {
+                let occurrence = self.node_columns.identity_ref(node);
+                if self.shape_stabilizer(occurrence) & (1 << (combined as u8)) != 0 {
+                    return packed;
+                }
+            }
             let cache_key = PackedSymmetryKey {
                 packed,
                 symmetry: combined,
