@@ -590,3 +590,117 @@ fn recursive_orbit_owner_preserves_ordered_child_frames_across_all_actions() {
         }
     }
 }
+
+#[cfg(feature = "authoritative-d4")]
+fn grid_from_occurrence(
+    engine: &HashLifeEngine,
+    root: CanonicalNodeRef,
+    side: usize,
+) -> OracleGrid {
+    let mut result = OracleGrid::empty(side);
+    let mut work = vec![(root, 0_usize, 0_usize, side)];
+    while let Some((shape, x, y, width)) = work.pop() {
+        if width == 1 {
+            result.set(x, y, shape.raw() == CanonicalShapeId::LIVE.raw());
+        } else {
+            let half = width / 2;
+            let children = engine.oriented_shape_children(shape);
+            for (i, child) in children.into_iter().enumerate() {
+                work.push((child, x + (i % 2) * half, y + (i / 2) * half, half));
+            }
+        }
+    }
+    result
+}
+
+#[cfg(feature = "authoritative-d4")]
+fn reference_centered_life(input: &OracleGrid) -> OracleGrid {
+    let mut result = OracleGrid::empty(input.side / 2);
+    let offset = input.side / 4;
+    for y in 0..result.side {
+        for x in 0..result.side {
+            let cx = x + offset;
+            let cy = y + offset;
+            let mut neighbours = 0;
+            for dy in 0..3 {
+                for dx in 0..3 {
+                    if (dx, dy) != (1, 1) && input.get(cx + dx - 1, cy + dy - 1) {
+                        neighbours += 1;
+                    }
+                }
+            }
+            result.set(
+                x,
+                y,
+                neighbours == 3 || (neighbours == 2 && input.get(cx, cy)),
+            );
+        }
+    }
+    result
+}
+
+#[test]
+#[cfg(feature = "authoritative-d4")]
+fn recursive_occurrence_replay_matches_coordinate_life_control() {
+    // Same seed, xorshift32 stream, reflection cases, empty case and 8x8/16x16
+    // sizes as the independent 1,024-orientation control.
+    let mut seed = 1_223_713_u32;
+    let mut checks = 0;
+    for side in [8, 16] {
+        for case in 0..64 {
+            let mut grid = OracleGrid::empty(side);
+            for y in 0..side {
+                for x in 0..side {
+                    seed ^= seed << 13;
+                    seed ^= seed >> 17;
+                    seed ^= seed << 5;
+                    grid.set(x, y, seed & 1 != 0);
+                }
+            }
+            if case % 4 == 0 {
+                for y in 0..side {
+                    for x in 0..side / 2 {
+                        grid.set(side - 1 - x, y, grid.get(x, y));
+                    }
+                }
+            }
+            if case == 63 {
+                grid = OracleGrid::empty(side);
+            }
+            let mut engine = HashLifeEngine::default();
+            let root = node_from_grid(&mut engine, &grid);
+            let reference = engine.node_columns.identity_ref(root);
+            let expected_stabilizer = oracle_stabilizer(&grid);
+            assert_eq!(engine.shape_stabilizer(reference), expected_stabilizer);
+            assert_eq!(grid_from_occurrence(&engine, reference, side), grid);
+            for action in Symmetry::ALL {
+                let expected = grid.transformed(action);
+                let transformed_node = node_from_grid(&mut engine, &expected);
+                let transformed = engine.node_columns.identity_ref(transformed_node);
+                assert_eq!(
+                    reference.raw(),
+                    transformed.raw(),
+                    "side={side} case={case} action={action:?}"
+                );
+                assert_eq!(
+                    engine.apply_shape_frame(reference, action),
+                    transformed,
+                    "relative frame: side={side} case={case} action={action:?}"
+                );
+                assert_eq!(
+                    grid_from_occurrence(&engine, transformed, side),
+                    expected,
+                    "oriented reconstruction: side={side} case={case} action={action:?}"
+                );
+                let successor = engine.advance_pow2(transformed_node, 0);
+                assert_eq!(
+                    grid_from_node(&engine, successor, side / 2),
+                    reference_centered_life(&expected),
+                    "Life/seam: side={side} case={case} action={action:?}"
+                );
+                checks += 1;
+            }
+        }
+    }
+    assert_eq!(checks, 1024);
+}
