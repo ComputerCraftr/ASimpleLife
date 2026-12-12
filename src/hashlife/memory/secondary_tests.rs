@@ -185,6 +185,85 @@ fn active_growth_reclaims_only_sufficient_non_jump_caches() {
     }
 }
 
+#[test]
+fn active_transient_reservation_reclaims_only_when_it_fits() {
+    for enough in [false, true] {
+        let mut engine = HashLifeEngine::default();
+        let root = engine.join(
+            engine.live_leaf,
+            engine.dead_leaf,
+            engine.dead_leaf,
+            engine.dead_leaf,
+        );
+        let identity = engine.node_columns.identity_ref(root);
+        let probe = engine.canonical_jump_probe((root, 1));
+        let entry = PackedSymmetryKey {
+            packed: probe.node.packed,
+            symmetry: Symmetry::Identity,
+        };
+        engine.result_caches.jump.insert(probe.key, entry);
+        super::tests::reserve_active_fixture(&mut engine, probe.fingerprint)
+            .or_invariant("active reserve");
+        engine
+            .active_jump_results
+            .try_insert_with_fingerprint(probe.key, probe.fingerprint, entry)
+            .or_invariant("active answer");
+        engine
+            .canonical_caches
+            .node
+            .try_reserve(128)
+            .or_invariant("canonical mapping");
+        engine
+            .result_caches
+            .overlap
+            .try_reserve(256)
+            .or_invariant("secondary cache");
+        let retained = wide_allocated_bytes(engine.allocated_bytes());
+        let canonical = engine.canonical_caches.releasable_mapping_bytes();
+        let secondary = engine.result_caches.releasable_secondary_bytes();
+        assert!(canonical > 0 && secondary > 0);
+        #[cfg(feature = "pressure-result-reclaim")]
+        let all_reclaimable = canonical + engine.result_caches.allocated_bytes() as u128;
+        #[cfg(not(feature = "pressure-result-reclaim"))]
+        let all_reclaimable = canonical + secondary;
+        let requested = all_reclaimable + 1;
+        let reclaim = if enough {
+            canonical + secondary
+        } else {
+            all_reclaimable + 1
+        };
+        let cap = retained + requested - reclaim;
+        engine.begin_allocation_transaction(cap);
+        engine.scheduler_active = true;
+        assert_eq!(engine.reserve_transient_bytes(requested), enough);
+        assert_eq!(engine.result_caches.jump.get(&probe.key), Some(entry));
+        assert_eq!(
+            engine
+                .active_jump_results
+                .get_with_fingerprint(&probe.key, probe.fingerprint),
+            Some(entry)
+        );
+        assert_eq!(engine.node_columns.identity_ref(root), identity);
+        assert!(engine.node_cell_alive(root, 0, 0, 0, 0));
+        if enough {
+            assert_eq!(engine.canonical_caches.releasable_mapping_bytes(), 0);
+            assert_eq!(engine.result_caches.releasable_secondary_bytes(), 0);
+            assert!(
+                wide_allocated_bytes(engine.allocated_bytes())
+                    + engine.allocation_transient_reserved
+                    <= cap
+            );
+            assert_eq!(engine.take_allocation_failure(), None);
+        } else {
+            assert_eq!(wide_allocated_bytes(engine.allocated_bytes()), retained);
+            assert_eq!(engine.result_caches.releasable_secondary_bytes(), secondary);
+            assert!(
+                matches!(engine.take_allocation_failure(), Some(EngineAllocationFailure::Allocation { requested_bytes }) if requested_bytes == requested)
+            );
+        }
+    }
+}
+
 #[cfg(feature = "future-memory-audit")]
 #[test]
 fn denial_attribution_captures_pre_cleanup_reclaimable_bytes() {

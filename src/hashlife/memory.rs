@@ -159,23 +159,16 @@ impl HashLifeEngine {
             return self.reject_allocation(u128::MAX);
         };
         if projected > self.allocation_hard_limit {
-            #[cfg(feature = "pressure-result-reclaim")]
-            {
-                // An active wave owns pinned answers. Only its mandatory
-                // scratch may trigger eviction, never an optional probe.
-                if !self.scheduler_active {
-                    self.note_budget_denial();
-                    return self.reject_allocation(bytes);
-                }
-                if !self.ensure_mandatory_reservation(bytes) {
-                    self.note_budget_denial();
-                    return false;
-                }
-            }
-            #[cfg(not(feature = "pressure-result-reclaim"))]
-            {
+            // Only mandatory scratch in an active wave may evict optional
+            // storage. Its active answers and the resident jump cache remain
+            // available under the ordinary reclamation policy.
+            if !self.scheduler_active {
                 self.note_budget_denial();
                 return self.reject_allocation(bytes);
+            }
+            if !self.ensure_mandatory_reservation(bytes) {
+                self.note_budget_denial();
+                return false;
             }
         }
         self.record_reservation_bound(bytes);
