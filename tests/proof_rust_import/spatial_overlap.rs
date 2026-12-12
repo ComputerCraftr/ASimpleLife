@@ -233,6 +233,7 @@ pub fn translate(simd: &str, builders: &str, flush: &str) -> Result<String, Stri
         return Err("phase scheduling order".into());
     }
     let expected_task: Expr = parse_quote!(Some(TaskRecord {
+        physical_to_owner: provisional.physical_to_owner,
         remaining: 0,
         task: PendingTask::PhaseTwo {
             next_exp,
