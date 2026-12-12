@@ -1,6 +1,8 @@
 use super::*;
 use crate::hashlife::PopulationStat;
 
+#[cfg(feature = "compact-node-index")]
+mod compact_node;
 #[cfg(feature = "resumable-gc")]
 mod mark_authority;
 
@@ -807,8 +809,16 @@ fn scheduler_refuses_released_transform_scratch_at_hard_limit() {
 #[test]
 fn hard_pressure_releases_transform_backing_storage_and_reinitializes_lazily() {
     let mut engine = HashLifeEngine::default();
-    engine.transform_state.nodes.reserve(16_384);
-    engine.transform_state.packed_roots.reserve(16_384);
+    engine
+        .transform_state
+        .nodes
+        .try_reserve_exact(16_384)
+        .or_invariant("reserve transform storage");
+    engine
+        .transform_state
+        .packed_roots
+        .try_reserve_exact(16_384)
+        .or_invariant("reserve transform storage");
     let bytes_before = engine.allocated_bytes();
 
     engine.release_optional_cache_storage();
@@ -966,34 +976,4 @@ fn shared_d4_orbits_preflight_rebuilds_framed_root_without_allocation() {
     );
     assert!(engine.stats.gc.gc_engine_slice_max_units <= GC_SLICE_UNITS);
     assert!(engine.stats.gc.gc_cache_slice_max_units <= GC_SLICE_UNITS);
-}
-
-#[cfg(feature = "compact-node-index")]
-#[test]
-fn compact_node_rebuild_yields_at_group_boundary_and_resumes() {
-    let mut engine = HashLifeEngine::default();
-    let mut clear_cursor = 0;
-    let mut budget = GC_SLICE_UNITS;
-    assert!(engine.intern.clear_slice(&mut clear_cursor, &mut budget));
-    let mut cursor = InternCursor {
-        next_node: 0,
-        pending: None,
-        pending_key: None,
-        work: PrimitiveWorkV1::default(),
-    };
-    let minimum = crate::probe_table::INDIRECT_GROUP_UNITS;
-    assert!(!engine.rebuild_intern_slice(&mut cursor, minimum));
-    assert_eq!(cursor.next_node, 0);
-    assert!(cursor.pending.is_none());
-    assert!(!engine.rebuild_intern_slice(&mut cursor, minimum + 1));
-    assert_eq!(cursor.next_node, 1);
-    while !engine.rebuild_intern_slice(&mut cursor, GC_SLICE_UNITS) {}
-    assert_eq!(
-        engine.find_node(&HashLifeEngine::packed_leaf_key(false)),
-        Some(engine.dead_leaf)
-    );
-    assert_eq!(
-        engine.find_node(&HashLifeEngine::packed_leaf_key(true)),
-        Some(engine.live_leaf)
-    );
 }

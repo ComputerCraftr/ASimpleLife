@@ -32,12 +32,12 @@ impl HashLifeEngine {
     pub(in crate::hashlife) fn release_packed_transform_state(&mut self) {
         self.transform_state.canonical_cache.release_storage();
         self.transform_state.intern.release_storage();
-        self.transform_state.nodes = Vec::new();
         #[cfg(not(feature = "resumable-gc"))]
         {
             self.transform_state.materialized = Vec::new();
         }
-        self.transform_state.packed_roots = Vec::new();
+        self.transform_state.nodes = TransformNodes::new();
+        self.transform_state.packed_roots = TransformRoots::new();
         #[cfg(test)]
         {
             self.transform_state.cache.release_storage();

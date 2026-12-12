@@ -706,6 +706,11 @@ fn validated_vec_capacity_bytes<T>(elements: usize) -> Option<u128> {
     (bytes <= isize::MAX as u128).then_some(bytes)
 }
 
+#[cfg(any(
+    test,
+    not(feature = "compact-shape-index"),
+    not(feature = "segmented-transform-storage")
+))]
 fn vector_growth<T>(len: usize, capacity: usize, additional: usize) -> Option<(usize, u128)> {
     let required = len.checked_add(additional)?;
     if required <= capacity {

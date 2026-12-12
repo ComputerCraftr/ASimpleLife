@@ -643,16 +643,25 @@ type TransformRootSlot = Option<PackedNodeKey>;
 #[cfg(feature = "compact-transform-roots")]
 type TransformRootSlot = Option<NodeId>;
 
+#[cfg(not(feature = "segmented-transform-storage"))]
+type TransformNodes = Vec<PackedTransformNode>;
+#[cfg(feature = "segmented-transform-storage")]
+type TransformNodes = shape_rows::SegmentedRows<PackedTransformNode>;
+#[cfg(not(feature = "segmented-transform-storage"))]
+type TransformRoots = Vec<TransformRootSlot>;
+#[cfg(feature = "segmented-transform-storage")]
+type TransformRoots = shape_rows::SegmentedRows<TransformRootSlot>;
+
 #[derive(Debug)]
 struct TransformState {
     #[cfg(test)]
     cache: ProbeTable<TransformCacheKey, NodeId>,
     canonical_cache: ProbeTable<PackedSymmetryKey, PackedTransformId>,
     intern: transform_index::TransformIndex,
-    nodes: Vec<PackedTransformNode>,
     #[cfg(not(feature = "resumable-gc"))]
     materialized: Vec<Option<NodeId>>,
-    packed_roots: Vec<TransformRootSlot>,
+    nodes: TransformNodes,
+    packed_roots: TransformRoots,
 }
 
 #[derive(Debug)]
@@ -755,10 +764,10 @@ impl Default for HashLifeEngine {
                 intern: ProbeTable::new(ProbeMode::AppendOnly),
                 #[cfg(feature = "compact-transform-index")]
                 intern: crate::probe_table::ShapeHandleTable::new(),
-                nodes: Vec::new(),
                 #[cfg(not(feature = "resumable-gc"))]
                 materialized: Vec::new(),
-                packed_roots: Vec::new(),
+                nodes: TransformNodes::new(),
+                packed_roots: TransformRoots::new(),
             },
             canonical_caches: CanonicalCaches {
                 shape_epoch: 0,
