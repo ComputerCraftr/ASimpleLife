@@ -241,7 +241,7 @@ pub fn render(source: &str) -> Result<String, String> {
     let arms: Vec<_> = choose.arms.iter().collect();
     if arms
         .iter()
-        .any(|a| !a.attrs.is_empty() || a.guard.is_some())
+        .any(|a| !a.attrs.is_empty() || matches!(a.pat, Pat::Guard(_)))
         || !matches!(&arms[0].pat, Pat::Lit(l) if number(&Expr::Lit(l.clone()),1))
         || !matches!(&arms[1].pat, Pat::Lit(l) if number(&Expr::Lit(l.clone()),7))
         || !matches!(&arms[2].pat, Pat::Wild(w) if w.attrs.is_empty())

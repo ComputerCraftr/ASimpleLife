@@ -28,6 +28,7 @@ fn imported_masks_follow_source_truth_and_routing() -> Result<(), String> {
             "usize::from(*first.get(usize::from(*second.first()?))?)",
             "usize::from(*second.get(usize::from(*first.first()?))?)",
         ),
+        ("1 => !p & n", "1 if false => !p & n"),
         ("1 => !p & n", "1 => p & n"),
         ("7 => p & !n", "7 => !p & n"),
         ("first_no_hit & !(p2 ^ n2)", "first_no_hit | !(p2 ^ n2)"),
