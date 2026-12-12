@@ -6,6 +6,33 @@ mod sector_tests;
 
 use import::{Contract, translate, verify_geometry};
 
+// Preserve the original donor bytes. Only the test's mutation fragments
+// follow the checkout's line endings.
+fn mutate_once(source: &str, before: &str, after: &str) -> String {
+    let changed = if source.contains("\r\n") {
+        source.replacen(
+            &before.replace('\n', "\r\n"),
+            &after.replace('\n', "\r\n"),
+            1,
+        )
+    } else {
+        source.replacen(before, after, 1)
+    };
+    assert_ne!(source, changed, "missing mutation target {before:?}");
+    changed
+}
+
+#[test]
+fn multiline_mutations_preserve_checkout_line_endings() {
+    for eol in ["\n", "\r\n"] {
+        let text = ["a", "b", "a", "b"].join(eol);
+        assert_eq!(
+            mutate_once(&text, "a\nb", "c\nd"),
+            ["c", "d", "a", "b"].join(eol)
+        );
+    }
+}
+
 const SOURCE: &str = include_str!("../src/hashlife/scheduler/packed_parent/separator.rs");
 const H1_SOURCE: &str = include_str!("../src/hashlife/kernels/future.rs");
 const PARENT_SOURCE: &str = include_str!("../src/hashlife/scheduler/packed_parent.rs");
@@ -551,10 +578,10 @@ fn d4_composition_import_tracks_rust_entries_and_rejects_changed_indexing() -> R
     assert_eq!(table[0], [0, 1, 2, 3, 4, 5, 6, 7]);
     let rendered = import::d4_composition::render_composition(source)?;
     assert!(rendered.contains("rust_d4_composition_table ::"));
-    let changed = source.replacen(
+    let changed = mutate_once(
+        source,
         "                Rotate180,\n                Rotate270,\n                Identity,",
         "                Rotate90,\n                Rotate270,\n                Identity,",
-        1,
     );
     assert_ne!(changed, source);
     assert_ne!(import::d4_composition::import_composition(&changed)?, table);
@@ -570,10 +597,10 @@ fn d4_composition_import_tracks_rust_entries_and_rejects_changed_indexing() -> R
     );
     assert_ne!(cfg_method, source);
     assert!(import::d4_composition::import_composition(&cfg_method).is_err());
-    let reordered = source.replacen(
+    let reordered = mutate_once(
+        source,
         "    Identity,\n    Rotate90,",
         "    Rotate90,\n    Identity,",
-        1,
     );
     assert_ne!(reordered, source);
     assert!(import::d4_composition::import_composition(&reordered).is_err());
@@ -594,10 +621,10 @@ fn d4_all_and_fingerprint_import_track_source_and_reject_configuration() -> Resu
         import::d4_composition::import_fingerprint(hashlife)?,
         [0, 1, 2, 3, 4, 5, 6, 7]
     );
-    let changed_all = symmetry.replacen(
+    let changed_all = mutate_once(
+        symmetry,
         "Self::Rotate90,\n        Self::Rotate180,",
         "Self::Rotate180,\n        Self::Rotate90,",
-        1,
     );
     assert_ne!(changed_all, symmetry);
     assert_ne!(
@@ -653,7 +680,11 @@ fn d4_normalization_interprets_actual_bounded_source() -> Result<(), String> {
     let hashlife = include_str!("../src/hashlife.rs");
     let canonical = include_str!("../src/hashlife/canonical/mod.rs");
     import::d4_normalization::verify_module_links(hashlife, canonical)?;
-    let disabled = canonical.replacen("#[cfg(feature = \"authoritative-d4\")]\n#[allow(dead_code)] // Staged owner primitives; engine wiring follows.\nmod d4_occurrence;", "mod d4_occurrence;", 1);
+    let disabled = mutate_once(
+        canonical,
+        "#[cfg(feature = \"authoritative-d4\")]\n#[allow(dead_code)] // Staged owner primitives; engine wiring follows.\nmod d4_occurrence;",
+        "mod d4_occurrence;",
+    );
     assert_ne!(disabled, canonical);
     assert!(import::d4_normalization::verify_module_links(hashlife, &disabled).is_err());
     let all = import::d4_composition::import_all(symmetry)?;
