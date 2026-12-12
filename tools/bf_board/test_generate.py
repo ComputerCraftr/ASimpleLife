@@ -46,6 +46,14 @@ class FakeLayers:
 
 
 class BoardToolTests(unittest.TestCase):
+    def test_metafier_opens_only_the_temporary_board(self):
+        opened = []
+        root = Path('/private/scratch')
+        generate.open_metafied(opened.append, root, 'output.mc')
+        self.assertEqual(opened, ['/private/scratch/output.mc'])
+        with self.assertRaises(ValueError):
+            generate.open_metafied(opened.append, root, '../other.mc')
+
     def test_cleanup_keeps_later_original_layer_on_success_and_failure(self):
         for fail in (False, True):
             with self.subTest(fail=fail):

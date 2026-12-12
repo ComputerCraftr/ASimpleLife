@@ -98,6 +98,14 @@ def restore_layers(g, original_count, original_layer):
     g.setlayer(original_layer)
 
 
+def open_metafied(open_file, scratch, path):
+    # Golly resolves relative paths against its own app directory, not the
+    # Python working directory used by the pinned metafier's file writes.
+    if path != "output.mc":
+        raise ValueError("unexpected metafier open path")
+    return open_file(str(scratch / path))
+
+
 def generate(g, devkit, rom, output, byte):
     """Generate into a private temp directory, publishing only a completed board."""
     devkit, rom, output = map(lambda value: Path(value).expanduser().resolve(), (devkit, rom, output))
@@ -114,7 +122,7 @@ def generate(g, devkit, rom, output, byte):
 
     old_layer, old_count = g.getlayer(), g.numlayers()
     old_rules, old_cwd, old_path = g.getdir("rules"), os.getcwd(), sys.path[:]
-    original_dialog, original_string = g.opendialog, g.getstring
+    original_dialog, original_string, original_open = g.opendialog, g.getstring, g.open
     published = False
     try:
         # The scratch directory is on the output filesystem so link() can
@@ -140,14 +148,16 @@ def generate(g, devkit, rom, output, byte):
                 raise ValueError("board bounds do not match the verified QFT readback layout")
             g.select(rect)
             metafier = scratch / "MetafierV3.py"
+            g.open = lambda path: open_metafied(original_open, scratch, path)
             exec(compile(metafier.read_bytes(), str(metafier), "exec"), {"__name__": "__main__"})
+            g.open = original_open
             candidate = scratch / "output.mc"
             if not candidate.is_file() or candidate.stat().st_size == 0:
                 raise ValueError("metafier did not produce a board")
             os.link(candidate, output)
             published = True
     finally:
-        g.opendialog, g.getstring = original_dialog, original_string
+        g.opendialog, g.getstring, g.open = original_dialog, original_string, original_open
         g.setdir("rules", old_rules)
         os.chdir(old_cwd)
         sys.path[:] = old_path
