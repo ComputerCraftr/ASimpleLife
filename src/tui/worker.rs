@@ -229,6 +229,10 @@ fn run_worker(
         #[cfg(feature = "resumable-gc")]
         let mut restored_viewport = false;
         #[cfg(feature = "resumable-gc")]
+        let mut publish_commit = false;
+        #[cfg(not(feature = "resumable-gc"))]
+        let publish_commit = false;
+        #[cfg(feature = "resumable-gc")]
         if state.simulation.has_polled_advance() {
             gc_trace.announce(
                 &events,
@@ -361,6 +365,7 @@ fn run_worker(
                 // A completed owned operation may have committed generations;
                 // the last published frame remains valid until this refresh.
                 if state.simulation.hashlife_generation() != starting_generation {
+                    publish_commit = true;
                     let Some(revision) = state.state_revision.checked_add(1) else {
                         let _ = events.send(WorkerEvent::Error(
                             "worker revisions exhausted; no further state was committed".into(),
@@ -405,7 +410,11 @@ fn run_worker(
 
         // Ordered commands remain behind an exact advance until it completes
         // or is paused. Latest viewport intent can render between its slices.
-        if state.exact_advance.is_none() && (waiting_save.is_none() || !state.save_active()) {
+        // A queued shutdown must not discard the last committed frame.
+        if !publish_commit
+            && state.exact_advance.is_none()
+            && (waiting_save.is_none() || !state.save_active())
+        {
             match waiting_save.take().map_or_else(|| commands.try_recv(), Ok) {
                 Ok(envelope)
                     if matches!(envelope.command, ControlCommand::Save(_))
