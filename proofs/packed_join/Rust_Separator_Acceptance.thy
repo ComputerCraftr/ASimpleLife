@@ -1,5 +1,5 @@
 theory Rust_Separator_Acceptance
-  imports Rust_Separator_Proof Rust_Encoded_Cycle Rust_Monge_Lane Rust_Monge_Schedule
+  imports Rust_Separator_Proof Rust_Encoded_Cycle Rust_Encoded_Continuation Rust_Monge_Lane Rust_Monge_Schedule
     Rust_Faq_Circuit Rust_Faq_Trace Rust_Sat_Closure Rust_GC_Mark
 begin
 
@@ -61,6 +61,14 @@ rust_checked rust_faq_trace_matches_ordered_reference rust_faq_trace_order_witne
     rust_encoded_decoder_matches_all_powers
     rust_encoded_decoder_rejects_stale_labels
     rust_encoded_decode_binds_complete_frame
+    rust_interval_source_bit
+    rust_interval_step_source_bit
+    rust_interval_signed_covector_bounds
+    rust_interval_modulus_bounds
+    rust_interval_remainder_bounds
+    rust_apply_interval_admitted
+    rust_nohit_branch_stops_on_prior_hit
+    rust_nohit_branch_carries_prior_and_masks
     rust_monge_lane_label
     rust_monge_lane_label_bound
     rust_monge_schedule_refines_ordered_minima

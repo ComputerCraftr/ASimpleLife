@@ -1,0 +1,105 @@
+theory Rust_Encoded_Continuation
+  imports Rust_Import
+begin
+
+text \<open>
+The imported interval is defined from the Rust function body. Its admitted
+frame has four byte-valued source indices below eight, the covector consists
+of four signed sixteen-bit words, and the modulus is a nonzero sixteen-bit
+word. These lemmas concern the source-derived scalar update. No scheduler,
+seam, chart identity, or temporal closure is assumed here.
+\<close>
+
+lemma rust_interval_source_bit:
+  fixes input_channels :: "8 word"
+  shows "(drop_bit n input_channels AND (1 :: 8 word)) =
+    (if bit input_channels n then 1 else 0)"
+  by (rule bit_eqI) (auto simp: bit_and_iff bit_drop_bit_eq bit_1_iff; metis add.right_neutral gr0I)
+
+lemma rust_interval_step_source_bit:
+  fixes input_channels channels :: "8 word"
+  assumes "i < length frame" "i < length covector"
+  shows "rust_interval_step input_channels frame covector i (channels, observation) =
+    (channels OR push_bit i (if bit input_channels (unat (frame ! i)) then 1 else 0),
+     observation + (if bit input_channels (unat (frame ! i)) then sint (covector ! i) else 0))"
+  by (simp add: rust_interval_step_def rust_interval_source_bit Let_def)
+
+lemma rust_interval_signed_covector_bounds:
+  fixes coefficient :: "16 word"
+  shows "-32768 \<le> sint coefficient" "sint coefficient < 32768"
+  using sint_ge[of coefficient] sint_less[of coefficient] by simp_all
+
+lemma rust_interval_modulus_bounds:
+  fixes modulus :: "16 word"
+  assumes "unat modulus > 0"
+  shows "0 < int (unat modulus)" "int (unat modulus) < 65536"
+proof -
+  show "0 < int (unat modulus)" using assms by (simp only: of_nat_0_less_iff)
+  have "unat modulus < 65536" using unsigned_less[of modulus] by simp
+  then show "int (unat modulus) < 65536"
+    by (simp only: of_nat_less_iff of_nat_numeral)
+qed
+
+lemma rust_interval_remainder_bounds:
+  fixes modulus :: "16 word" and numerator :: int
+  assumes "unat modulus > 0"
+  shows "0 \<le> numerator mod int (unat modulus)"
+    "numerator mod int (unat modulus) < 65536"
+proof -
+  have positive: "0 < int (unat modulus)"
+    and upper: "int (unat modulus) < 65536"
+    using rust_interval_modulus_bounds[OF assms] by auto
+  show "0 \<le> numerator mod int (unat modulus)" using positive by simp
+  have "numerator mod int (unat modulus) < int (unat modulus)"
+    using positive by simp
+  with upper show "numerator mod int (unat modulus) < 65536" by arith
+qed
+
+theorem rust_apply_interval_admitted:
+  fixes input_channels :: "8 word" and input_prior modulus :: "16 word"
+  assumes frame: "length frame = 4"
+    and covector: "length covector = 4"
+    and modulus: "unat modulus > 0"
+    and shifts: "\<And>i. i < 4 \<Longrightarrow> unat (frame ! i) < 8"
+  shows "\<exists>channels prior. rust_apply_interval input_channels input_prior frame covector modulus =
+    Some (channels, prior)"
+proof -
+  obtain channels observation where folded:
+    "foldl (\<lambda>accum i. rust_interval_step input_channels frame covector i accum)
+      ((0 :: 8 word), (0 :: int)) [0..<4] = (channels, observation)"
+    by (cases "foldl (\<lambda>accum i. rust_interval_step input_channels frame covector i accum)
+      ((0 :: 8 word), (0 :: int)) [0..<4]") auto
+  let ?remainder = "(int (unat input_prior) + observation) mod int (unat modulus)"
+  have bounds: "0 \<le> ?remainder" "?remainder < 65536"
+    using rust_interval_remainder_bounds[OF modulus, of "int (unat input_prior) + observation"]
+    by auto
+  have safe: "\<forall>i<4. \<not> 8 \<le> unat (frame ! i)"
+    using shifts by (meson not_le)
+  have result: "rust_apply_interval input_channels input_prior frame covector modulus =
+    Some (channels, of_int ?remainder)"
+    using frame covector modulus safe bounds folded
+    by (simp add: rust_apply_interval_def Let_def)
+  from result show ?thesis by blast
+qed
+
+lemma rust_nohit_branch_stops_on_prior_hit:
+  fixes first_channels inlet :: "8 word"
+    and first_prior modulus mask_a mask_b :: "16 word"
+  assumes "unat inlet < 16" "first_prior \<noteq> 0"
+  shows "rust_nohit_branch first_channels first_prior next_frame covector modulus mask_a mask_b inlet =
+    Some (mask_a, mask_b, None)"
+  using assms by (simp add: rust_nohit_branch_def)
+
+lemma rust_nohit_branch_carries_prior_and_masks:
+  fixes first_channels inlet :: "8 word"
+    and first_prior modulus mask_a mask_b next_prior :: "16 word"
+  assumes inlet: "unat inlet < 16" and nohit: "first_prior = 0"
+    and next_result: "rust_apply_interval first_channels first_prior next_frame covector modulus =
+      Some (next_channels, next_prior)"
+  shows "rust_nohit_branch first_channels first_prior next_frame covector modulus mask_a mask_b inlet =
+    Some (mask_a OR push_bit (unat inlet) (1 :: 16 word),
+      (if next_prior = 0 then mask_b OR push_bit (unat inlet) (1 :: 16 word) else mask_b),
+      Some next_prior)"
+  using assms by (simp add: rust_nohit_branch_def)
+
+end

@@ -12,6 +12,7 @@ pub mod d4_normalization;
 pub mod d4_occurrence_access;
 pub mod d4_occurrence_methods;
 pub mod d4_occurrence_new;
+pub mod encoded_interval;
 pub mod encoded_port;
 pub mod faq_circuit;
 pub mod faq_trace;

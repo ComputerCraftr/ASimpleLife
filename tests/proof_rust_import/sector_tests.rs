@@ -134,3 +134,94 @@ fn faq_trace_import_checks_order_and_u16_bounds() -> Result<(), String> {
     assert!(import::faq_trace::translate(&format!("{source}\ntype u16 = u64;")).is_err());
     Ok(())
 }
+
+#[test]
+fn encoded_interval_import_tracks_rust_control_and_types() -> Result<(), String> {
+    let source = include_str!("../../src/hashlife/scheduler/packed_parent/through_glider.rs");
+    let original = import::encoded_interval::translate(source)?;
+    assert!(original.contains("definition rust_interval_step"));
+    assert!(original.contains("definition rust_apply_interval"));
+    assert!(original.contains(r"\<Rightarrow>"));
+    let formatted = source.replacen(
+        "let value = (state.channels >> source) & 1;",
+        "let value = /* independent formatting */ (state.channels >> source) & 1;",
+        1,
+    );
+    assert_eq!(original, import::encoded_interval::translate(&formatted)?);
+    let renamed = source
+        .replace(
+            "state: Continuation, frame: [u8; 4], demand: Demand",
+            "input: Continuation, frame: [u8; 4], demand: Demand",
+        )
+        .replace("state.channels", "input.channels")
+        .replace("state.prior", "input.prior");
+    assert_eq!(original, import::encoded_interval::translate(&renamed)?);
+    for (from, to) in [
+        ("state.channels >> source", "state.channels << source"),
+        ("& 1;", "& 3;"),
+        ("channels |= value << i;", "channels ^= value << i;"),
+        (
+            "i32::from(value) * i32::from(demand.covector[i])",
+            "i32::from(value) + i32::from(demand.covector[i])",
+        ),
+        (
+            ".rem_euclid(i32::from(demand.modulus))",
+            ".wrapping_rem(i32::from(demand.modulus))",
+        ),
+        ("covector: [i16; 4]", "covector: [u16; 4]"),
+        (
+            "fn apply_interval(",
+            "#[cfg(target_arch = \"x86_64\")] fn apply_interval(",
+        ),
+        (
+            "channels |= value << i;",
+            "#[cfg(target_arch = \"x86_64\")] channels |= value << i;",
+        ),
+    ] {
+        let mutant = source.replacen(from, to, 1);
+        if mutant == source || import::encoded_interval::translate(&mutant).is_ok() {
+            return Err(format!("interval mutant unexpectedly admitted: {from}"));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn encoded_nohit_import_rejects_changed_branch_semantics() -> Result<(), String> {
+    let source = include_str!("../../src/hashlife/scheduler/packed_parent/through_glider.rs");
+    let original = import::encoded_interval::translate_nohit(source)?;
+    assert!(original.contains("definition rust_nohit_branch"));
+    assert!(original.contains(r"\<Rightarrow>"));
+    let formatted = source.replacen(
+        "if first.prior == 0 {",
+        "if /* no-hit */ first.prior == 0 {",
+        1,
+    );
+    assert_eq!(
+        original,
+        import::encoded_interval::translate_nohit(&formatted)?
+    );
+    for (from, to) in [
+        ("if first.prior == 0 {", "if first.prior != 0 {"),
+        ("if next.prior == 0 {", "if next.prior != 0 {"),
+        (
+            "no_hit_masks[0] |= 1_u16 << mask;",
+            "no_hit_masks[1] |= 1_u16 << mask;",
+        ),
+        (
+            "no_hit_masks[1] |= 1_u16 << mask;",
+            "no_hit_masks[1] ^= 1_u16 << mask;",
+        ),
+        (
+            "apply_interval(first, frames[1], demand)",
+            "apply_interval(first, frames[0], demand)",
+        ),
+        ("Some(next.prior)", "Some(first.prior)"),
+    ] {
+        let mutant = source.replacen(from, to, 1);
+        if mutant == source || import::encoded_interval::translate_nohit(&mutant).is_ok() {
+            return Err(format!("no-hit mutant unexpectedly admitted: {from}"));
+        }
+    }
+    Ok(())
+}
