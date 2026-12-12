@@ -14,6 +14,8 @@ pub(crate) struct EngineAllocationLifetime {
     pub(crate) sampled_owned_peak_bytes: u128,
     /// Capacity acquired through scratch helpers and held until their enclosing scope ends.
     pub(crate) scoped_transient_bytes: u128,
+    #[cfg(feature = "future-memory-audit")]
+    pub(crate) scoped_transient_peak_bytes: u128,
     pub(crate) scoped_total_peak_bytes: u128,
     /// Old and new capacities assumed simultaneous on successful replacement.
     pub(crate) replacement_bound_peak_bytes: u128,
@@ -49,6 +51,11 @@ impl HashLifeEngine {
         accounting.sampled_owned_bytes = owned;
         accounting.sampled_owned_peak_bytes = accounting.sampled_owned_peak_bytes.max(owned);
         let scoped_transient = accounting.scoped_transient_bytes;
+        #[cfg(feature = "future-memory-audit")]
+        {
+            accounting.scoped_transient_peak_bytes =
+                accounting.scoped_transient_peak_bytes.max(scoped_transient);
+        }
         let scoped_total = owned.saturating_add(scoped_transient);
         if scoped_total > accounting.scoped_total_peak_bytes {
             accounting.scoped_total_peak_bytes = scoped_total;

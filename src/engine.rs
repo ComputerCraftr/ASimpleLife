@@ -166,6 +166,11 @@ impl SimulationSession {
         }
     }
 
+    #[cfg(feature = "future-memory-audit")]
+    pub(crate) fn trace_hashlife_memory(&self, phase: &str) {
+        self.hashlife_session.trace_memory(phase);
+    }
+
     pub fn set_hashlife_limits(&mut self, limits: HashLifeLimits) {
         self.hashlife_session.set_limits(limits);
     }

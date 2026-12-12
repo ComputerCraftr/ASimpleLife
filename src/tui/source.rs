@@ -9,6 +9,7 @@ use crate::bf::{
 use crate::cli::Config;
 use crate::engine::SimulationSession;
 use crate::generators::{pattern_by_name, random_soup};
+use crate::hashlife::HashLifeLimits;
 use crate::persistence::{
     PersistenceFormat, deserialize_life_grid_from_reader, read_format_header, read_rle,
 };
@@ -33,12 +34,19 @@ pub(super) fn encode_session_rle(
 
 pub fn prepare_config_source(config: &Config) -> Result<PreparedSource, String> {
     let mut prepared = if let Some(path) = config.load.as_deref() {
-        prepare_file_source(path)?
+        prepare_file_with_limits(path, config.hashlife_limits)?
     } else if let Some(source) = config.bf.as_deref() {
-        prepare_bf_source(source)?
+        prepare_bf_with_limits(source, config.hashlife_limits)?
     } else {
-        prepare_grid(initial_grid(config), config.pattern.clone(), 0)?
+        prepare_grid(
+            initial_grid(config),
+            config.pattern.clone(),
+            0,
+            config.hashlife_limits,
+        )?
     };
+    #[cfg(feature = "future-memory-audit")]
+    prepared.session.trace_hashlife_memory("loaded");
     if let Some(target) = config.target_generation {
         let current = prepared.session.hashlife_generation();
         if target < current {
@@ -46,9 +54,10 @@ pub fn prepare_config_source(config: &Config) -> Result<PreparedSource, String> 
                 "target generation {target} is before loaded generation {current}"
             ));
         }
-        prepared
-            .session
-            .advance_hashlife_root(target - current)
+        let outcome = prepared.session.advance_hashlife_root(target - current);
+        #[cfg(feature = "future-memory-audit")]
+        prepared.session.trace_hashlife_memory("target");
+        outcome
             .map_err(|error| format!("failed to reach target generation {target}: {error:?}"))?;
     }
     Ok(prepared)
@@ -65,10 +74,17 @@ pub fn prepare_named_source(name: &str, config: &Config) -> Result<PreparedSourc
     } else {
         pattern_by_name(name).ok_or_else(|| format!("unknown Life seed {name:?}"))?
     };
-    prepare_grid(grid, name.to_string(), 0)
+    prepare_grid(grid, name.to_string(), 0, config.hashlife_limits)
 }
 
 pub fn prepare_file_source(path: &str) -> Result<PreparedSource, String> {
+    prepare_file_with_limits(path, HashLifeLimits::default())
+}
+
+pub(super) fn prepare_file_with_limits(
+    path: &str,
+    limits: HashLifeLimits,
+) -> Result<PreparedSource, String> {
     let mut options = OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
@@ -104,27 +120,31 @@ pub fn prepare_file_source(path: &str) -> Result<PreparedSource, String> {
     {
         return Err(format!("source {path:?} must be a regular file"));
     }
-    prepare_file_reader(BufReader::new(file), path)
+    prepare_file_reader(BufReader::new(file), path, limits)
 }
 
-fn prepare_file_reader(mut reader: impl BufRead, path: &str) -> Result<PreparedSource, String> {
+fn prepare_file_reader(
+    mut reader: impl BufRead,
+    path: &str,
+    limits: HashLifeLimits,
+) -> Result<PreparedSource, String> {
     let (format, header) = read_format_header(&mut reader)
         .map_err(|error| format!("failed to read {path:?}: {error}"))?;
     let source = Cursor::new(header).chain(reader);
     match format {
-        PersistenceFormat::HashLifeBinary => {
-            prepare_hashlife_file(path, |session| session.load_hashlife_binary_reader(source))
-        }
-        PersistenceFormat::HashLifeSnapshot => prepare_hashlife_file(path, |session| {
+        PersistenceFormat::HashLifeBinary => prepare_hashlife_file(path, limits, |session| {
+            session.load_hashlife_binary_reader(source)
+        }),
+        PersistenceFormat::HashLifeSnapshot => prepare_hashlife_file(path, limits, |session| {
             session.load_hashlife_snapshot_reader(source)
         }),
-        PersistenceFormat::Macrocell => prepare_hashlife_file(path, |session| {
+        PersistenceFormat::Macrocell => prepare_hashlife_file(path, limits, |session| {
             session.load_hashlife_macrocell_reader(source)
         }),
         PersistenceFormat::LegacyLife106 | PersistenceFormat::Plaintext => {
             let grid =
                 crate::legacy_life::read(source, format == PersistenceFormat::LegacyLife106)?;
-            prepare_grid(grid, path.to_string(), 0)
+            prepare_grid(grid, path.to_string(), 0, limits)
         }
         PersistenceFormat::Rle => {
             let pattern = read_rle(source).map_err(|error| error.to_string())?;
@@ -132,21 +152,23 @@ fn prepare_file_reader(mut reader: impl BufRead, path: &str) -> Result<PreparedS
                 crate::bitgrid::BitGrid::from_cells(&pattern.cells),
                 path.to_string(),
                 pattern.generation,
+                limits,
             )
         }
         PersistenceFormat::LifeGrid => {
             let grid =
                 deserialize_life_grid_from_reader(source).map_err(|error| error.to_string())?;
-            prepare_grid(grid, path.to_string(), 0)
+            prepare_grid(grid, path.to_string(), 0, limits)
         }
     }
 }
 
 fn prepare_hashlife_file(
     path: &str,
+    limits: HashLifeLimits,
     load: impl FnOnce(&mut SimulationSession) -> Result<(), crate::hashlife::HashLifeConversionError>,
 ) -> Result<PreparedSource, String> {
-    let mut session = SimulationSession::new();
+    let mut session = SimulationSession::with_hashlife_limits(limits);
     load(&mut session).map_err(|error| format!("failed to load {path:?}: {error:?}"))?;
     Ok(PreparedSource {
         session,
@@ -155,6 +177,13 @@ fn prepare_hashlife_file(
 }
 
 pub fn prepare_bf_source(source_or_path: &str) -> Result<PreparedSource, String> {
+    prepare_bf_with_limits(source_or_path, HashLifeLimits::default())
+}
+
+pub(super) fn prepare_bf_with_limits(
+    source_or_path: &str,
+    limits: HashLifeLimits,
+) -> Result<PreparedSource, String> {
     let source = if Path::new(source_or_path).is_file() {
         fs::read_to_string(source_or_path)
             .map_err(|error| format!("failed to read BF source {source_or_path:?}: {error}"))?
@@ -174,15 +203,21 @@ pub fn prepare_bf_source(source_or_path: &str) -> Result<PreparedSource, String>
     let optimized = optimize_with_opts(parsed, opts);
     let program = compile_to_life_circuit(&optimized, opts)
         .map_err(|error| format!("BF-to-Life compilation failed: {error}"))?;
-    prepare_grid(program.initial_grid().clone(), "brainfuck".to_string(), 0)
+    prepare_grid(
+        program.initial_grid().clone(),
+        "brainfuck".to_string(),
+        0,
+        limits,
+    )
 }
 
 fn prepare_grid(
     grid: crate::bitgrid::BitGrid,
     label: String,
     generation: u64,
+    limits: HashLifeLimits,
 ) -> Result<PreparedSource, String> {
-    let mut session = SimulationSession::new();
+    let mut session = SimulationSession::with_hashlife_limits(limits);
     session
         .try_load_hashlife_state_at_generation(&grid, generation)
         .map_err(|error| format!("failed to embed source in HashLife: {error:?}"))?;
@@ -272,8 +307,9 @@ mod tests {
         fs::write(&replacement, b"not a persistence file\n").or_invariant("replacement source");
         let opened = File::open(&path).or_invariant("open original source");
         fs::rename(&replacement, &path).or_invariant("replace source path");
-        let prepared = prepare_file_reader(BufReader::new(opened), "source")
-            .or_invariant("open handle should retain original source");
+        let prepared =
+            prepare_file_reader(BufReader::new(opened), "source", HashLifeLimits::default())
+                .or_invariant("open handle should retain original source");
         assert_eq!(
             prepared.session.hashlife_population_count(),
             Some(crate::hashlife::PopulationCount::Exact(1))

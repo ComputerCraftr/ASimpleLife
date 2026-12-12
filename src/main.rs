@@ -65,7 +65,8 @@ fn main() {
     let initial = initial_grid(&config);
     let start_generation = config.target_generation.unwrap_or(0);
     let classification = "not_requested".to_string();
-    let mut startup_simulation = (start_generation > 0).then(SimulationSession::new);
+    let mut startup_simulation = (start_generation > 0)
+        .then(|| SimulationSession::with_hashlife_limits(config.hashlife_limits));
     let mut startup_population = None;
     let startup_state_materialized = true;
     let startup_generation = start_generation;
@@ -108,7 +109,9 @@ fn main() {
     let mut simulation = if start_generation > 0 {
         startup_simulation
     } else if config.step_generations > 1 {
-        Some(SimulationSession::new())
+        Some(SimulationSession::with_hashlife_limits(
+            config.hashlife_limits,
+        ))
     } else {
         None
     };

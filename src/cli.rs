@@ -2,6 +2,7 @@ use std::env;
 
 use crate::benchmark::BenchmarkFormat;
 use crate::generators::pattern_by_name;
+use crate::hashlife::HashLifeLimits;
 
 const APP_PATTERN_HELP: &str = "glider | blinker | block | pulsar | diehard | acorn | r_pentomino | gosper_glider_gun | glider_producing_switch_engine | blinker_puffer_1 | random";
 const BENCHMARK_FAMILY_HELP: &str = "iid,structured,clustered,smallbox,smallbox_5x5,methuselah,mover,gun,delayed,ash,gadget,emitter";
@@ -20,6 +21,7 @@ pub struct Config {
     pub classify_only: bool,
     pub seed: u64,
     pub run_mode: RunMode,
+    pub hashlife_limits: HashLifeLimits,
     pub load: Option<String>,
     pub bf: Option<String>,
     pub export_rle: Option<String>,
@@ -51,6 +53,7 @@ impl Default for Config {
             classify_only: false,
             seed: 1,
             run_mode: RunMode::Auto,
+            hashlife_limits: HashLifeLimits::default(),
             load: None,
             bf: None,
             export_rle: None,
@@ -111,6 +114,19 @@ where
                 }
                 source_flag = Some("--pattern");
                 config.pattern = next_string(&mut args, "--pattern")?;
+            }
+            "--hashlife-memory-mib" => {
+                let mib: u64 = next_parsed(&mut args, "--hashlife-memory-mib")?;
+                let bytes = mib.checked_mul(1024 * 1024)
+                    .filter(|&n| n != 0 && usize::try_from(n).is_ok())
+                    .ok_or_else(|| CliAction::Error("--hashlife-memory-mib requires a positive MiB count that fits in addressable bytes".into()))?;
+                let hard_memory_bytes = u128::from(bytes);
+                let defaults = HashLifeLimits::default();
+                config.hashlife_limits = HashLifeLimits {
+                    hard_memory_bytes,
+                    soft_memory_bytes: hard_memory_bytes * defaults.soft_memory_bytes
+                        / defaults.hard_memory_bytes,
+                };
             }
             "--steps" => {
                 config.steps = next_parsed(&mut args, "--steps")?;
@@ -379,6 +395,7 @@ pub fn print_help() {
     println!("  --pattern <name>   {APP_PATTERN_HELP}");
     println!("  --steps <n>        number of generations to run");
     println!("  --tui              force the interactive TUI");
+    println!("  --hashlife-memory-mib <n>  HashLife allocation budget in MiB (default 896)");
     println!("  --headless         force finite noninteractive rendering");
     println!("  --load <file>      load RLE, XRLE, Golly Macrocell, or a native file");
     println!("  --export-macrocell <file>  export the prepared state as Golly Macrocell");
@@ -420,6 +437,7 @@ mod tests {
         parse_benchmark_from, parse_from,
     };
     use crate::benchmark::BenchmarkFormat;
+    use crate::hashlife::HashLifeLimits;
     use crate::{RequiredErrorExt, RequiredExt};
 
     #[test]

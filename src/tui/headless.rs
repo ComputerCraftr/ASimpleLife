@@ -88,10 +88,12 @@ pub fn run_headless_source(config: &Config) -> Result<(), String> {
     let mut stdout = io::stdout().lock();
     for frame_index in 0..config.steps {
         if frame_index != 0 {
-            prepared
+            let outcome = prepared
                 .session
-                .advance_hashlife_root(config.step_generations)
-                .map_err(|error| format!("HashLife advance failed: {error:?}"))?;
+                .advance_hashlife_root(config.step_generations);
+            #[cfg(feature = "future-memory-audit")]
+            prepared.session.trace_hashlife_memory("advance");
+            outcome.map_err(|error| format!("HashLife advance failed: {error:?}"))?;
         }
         let sample = viewport
             .sample(&mut prepared.session)

@@ -23,7 +23,7 @@ use super::protocol::{
     ViewportRequest, WorkerEvent, WorkerStatus, WorkerTuning,
 };
 use super::source::{
-    prepare_bf_source, prepare_config_source, prepare_file_source, prepare_named_source,
+    prepare_bf_with_limits, prepare_config_source, prepare_file_with_limits, prepare_named_source,
 };
 use super::termination::TuiExit;
 use super::worker::{WorkerHandle, start_worker};
@@ -674,9 +674,13 @@ fn submit_prompt(worker: &WorkerHandle, state: &mut UiState, config: &Config) {
                 .name("source-preparation".to_string())
                 .spawn(move || {
                     let result = match prompt.kind {
-                        PromptKind::Open => prepare_file_source(&value),
+                        PromptKind::Open => {
+                            prepare_file_with_limits(&value, config.hashlife_limits)
+                        }
                         PromptKind::Seed => prepare_named_source(&value, &config),
-                        PromptKind::Brainfuck => prepare_bf_source(&value),
+                        PromptKind::Brainfuck => {
+                            prepare_bf_with_limits(&value, config.hashlife_limits)
+                        }
                         _ => Err("invalid source prompt".to_string()),
                     };
                     let _ = sender.send(result);

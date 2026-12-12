@@ -71,6 +71,28 @@ impl HashLifeSession {
         }
     }
 
+    #[cfg(feature = "future-memory-audit")]
+    pub(crate) fn trace_memory(&self, phase: &str) {
+        if std::env::var_os("ASL_TRACE_HASHLIFE_MEMORY").as_deref()
+            != Some(std::ffi::OsStr::new("1"))
+        {
+            return;
+        }
+        let a = &self.engine.allocation_lifetime;
+        eprintln!(
+            "hashlife_memory phase={phase} generation={} retained_bytes={} hard_bytes={} soft_bytes={} sampled_peak_bytes={} reservation_bound_peak_bytes={} scoped_total_peak_bytes={} scoped_transient_peak_bytes={} coverage_complete={}",
+            self.generation(),
+            self.allocated_bytes(),
+            self.limits.hard_memory_bytes,
+            self.limits.soft_memory_bytes,
+            a.sampled_owned_peak_bytes,
+            a.reservation_bound_peak_bytes,
+            a.scoped_total_peak_bytes,
+            a.scoped_transient_peak_bytes,
+            a.lifetime_coverage_complete
+        );
+    }
+
     /// Current canonical storage. Sampled peaks may miss short-lived allocations.
     #[cfg(feature = "resumable-gc")]
     pub fn reclamation_stats(&self) -> super::super::HashLifeReclamationStats {
