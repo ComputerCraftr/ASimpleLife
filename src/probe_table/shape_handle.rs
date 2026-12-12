@@ -318,6 +318,45 @@ impl ShapeHandleTable {
             read_only: false,
         })
     }
+    /// Read-only group cursor. The caller must keep this table unchanged for
+    /// the lifetime of the cursor and bound each equality callback. `None`
+    /// means yield; a completed miss is `Some(None)` even on a full wrap.
+    #[cfg(feature = "compact-node-index")]
+    pub(crate) fn lookup_slice_matching(
+        &self,
+        cursor: &mut ShapeHandleCursor,
+        budget: &mut usize,
+        mut equal: impl FnMut(u32) -> ProbeKeyEqualityReceipt,
+    ) -> Option<Option<u32>> {
+        while *budget >= INDIRECT_GROUP_UNITS && cursor.groups_remaining != 0 {
+            *budget -= INDIRECT_GROUP_UNITS;
+            let controls = self.controls[cursor.group];
+            cursor.receipt.add(control_compare, GROUP_WIDTH as u128);
+            let mut candidates = controls.matching(tag(cursor.fingerprint));
+            while candidates != 0 {
+                cursor.receipt.add(compare, 1);
+                cursor.receipt.add(arithmetic, 3);
+                let index = cursor.group * GROUP_WIDTH + candidates.trailing_zeros() as usize;
+                let value = self.handle(index);
+                if cursor.receipt.record_key_equality(equal(value)) {
+                    return Some(Some(value));
+                }
+                cursor.receipt.add(arithmetic, 1);
+                cursor.receipt.add(boolean, 1);
+                candidates &= candidates - 1;
+            }
+            cursor.receipt.add(control_compare, GROUP_WIDTH as u128);
+            cursor.receipt.add(compare, 1);
+            cursor.groups_remaining -= 1;
+            if controls.matching(EMPTY) != 0 || cursor.groups_remaining == 0 {
+                return Some(None);
+            }
+            cursor.receipt.add(arithmetic, 2);
+            cursor.receipt.add(boolean, 1);
+            cursor.group = (cursor.group + 1) & (self.controls.len() - 1);
+        }
+        None
+    }
     pub(crate) fn insert_slice_matching(
         &mut self,
         cursor: &mut ShapeHandleCursor,
@@ -516,6 +555,73 @@ mod tests {
             );
             assert_eq!(table.get_matching_fingerprint(17, |id| id == 199), None);
         }
+    }
+
+    #[cfg(feature = "compact-node-index")]
+    #[test]
+    fn immutable_lookup_yields_on_collision_and_finishes_full_wrap() {
+        fn equality(equal: bool) -> ProbeKeyEqualityReceipt {
+            ProbeKeyEqualityReceipt {
+                equal,
+                primitives: ProbePrimitiveReceipt::default(),
+                complete: false,
+            }
+        }
+        let mut table = ShapeHandleTable::try_with_slots(256).or_invariant("table");
+        for id in 0..224_u32 {
+            table.insert_reserved(id, 17).or_invariant("insert");
+        }
+        let before = (table.len(), table.allocated_bytes());
+        let mut cursor = table.begin_insert_slice(17, 0).or_invariant("cursor");
+        let mut short = INDIRECT_GROUP_UNITS - 1;
+        assert_eq!(
+            table.lookup_slice_matching(&mut cursor, &mut short, |_| equality(false)),
+            None
+        );
+        assert_eq!(short, INDIRECT_GROUP_UNITS - 1);
+        let mut slices = 0;
+        let found = loop {
+            let mut budget = INDIRECT_GROUP_UNITS;
+            let result =
+                table.lookup_slice_matching(&mut cursor, &mut budget, |id| equality(id == 223));
+            assert!(budget <= INDIRECT_GROUP_UNITS);
+            slices += 1;
+            if let Some(found) = result {
+                break found;
+            }
+        };
+        assert_eq!(found, Some(223));
+        assert!(slices > 1);
+        assert_eq!((table.len(), table.allocated_bytes()), before);
+
+        let mut bounded = table
+            .begin_insert_slice(17, 0)
+            .or_invariant("bounded cursor");
+        let mut budget = 4096;
+        assert_eq!(
+            table.lookup_slice_matching(&mut bounded, &mut budget, |id| equality(id == 223)),
+            None
+        );
+        assert_eq!(budget, 0);
+        let mut budget = 4096;
+        assert_eq!(
+            table.lookup_slice_matching(&mut bounded, &mut budget, |id| equality(id == 223)),
+            Some(Some(223))
+        );
+        assert!(budget <= 4096);
+
+        let mut full = ShapeHandleTable::try_with_slots(32).or_invariant("full table");
+        for id in 0..32_u32 {
+            full.write(usize::try_from(id).or_invariant("id"), id, 17);
+        }
+        let mut miss = full.begin_insert_slice(17, 0).or_invariant("cursor");
+        for group in 0..2 {
+            let mut budget = INDIRECT_GROUP_UNITS;
+            let result = full.lookup_slice_matching(&mut miss, &mut budget, |_| equality(false));
+            assert_eq!(budget, 0);
+            assert_eq!(result, if group == 0 { None } else { Some(None) });
+        }
+        assert_eq!(full.len(), 32);
     }
 
     #[test]
