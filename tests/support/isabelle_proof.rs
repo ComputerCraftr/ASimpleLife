@@ -21,7 +21,7 @@ enum ProofMode {
     Typed,
 }
 
-const DONORS: [(&str, &str); 46] = [
+const DONORS: [(&str, &str); 47] = [
     (
         "separator.rs",
         "src/hashlife/scheduler/packed_parent/separator.rs",
@@ -36,6 +36,7 @@ const DONORS: [(&str, &str); 46] = [
     ),
     ("d4_adapters.rs", "src/hashlife/canonical/d4_adapters.rs"),
     ("d4_results.rs", "src/hashlife/canonical/results.rs"),
+    ("handles.rs", "src/hashlife/handles.rs"),
     ("node.rs", "src/hashlife/node.rs"),
     ("simd.rs", "src/hashlife/simd.rs"),
     ("builders.rs", "src/hashlife/simd/builders.rs"),
@@ -297,6 +298,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         occurrence,
         adapters,
         d4_results,
+        handles,
         node,
         simd,
         builders,
@@ -404,6 +406,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::candidate_four_tick::translate(candidate)?,
         rust_import::gc_mark::render_gc_mark(arena, gc)?,
         rust_import::gc_walk::translate(root_walk, gc, arena)?,
+        rust_import::d4_shape_bytes::translate(handles)?,
         rust_import::d4_physical::translate(adapters, d4_results, symmetry)?,
         rust_import::d4_carrier::translate(
             discovery,
