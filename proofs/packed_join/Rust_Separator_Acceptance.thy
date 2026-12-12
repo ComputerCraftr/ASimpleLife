@@ -1,5 +1,5 @@
 theory Rust_Separator_Acceptance
-  imports Rust_Separator_Proof Rust_Encoded_Cycle Rust_Encoded_Continuation Rust_Monge_Lane Rust_Monge_Certificate
+  imports Rust_Separator_Proof Rust_Encoded_Cycle Rust_Encoded_Mask_Bits Rust_Monge_Lane Rust_Monge_Certificate
     Rust_Faq_Circuit Rust_Faq_Cone Rust_Faq_Trace Rust_Sat_Packed Rust_GC_Mark
 begin
 
@@ -71,6 +71,14 @@ rust_checked rust_faq_trace_matches_ordered_reference rust_faq_trace_order_witne
     rust_interval_modulus_bounds
     rust_interval_remainder_bounds
     rust_apply_interval_admitted
+    rust_mask_fold_admitted_mixed_bits
+    rust_mask_fold_sixteen_mixed_bits
+    rust_mask_fold_source_mixed_bits
+    rust_mask_step_flags
+    rust_mask_fold_mixed_bits
+    rust_mask_step_nohit_bits
+    rust_mask_step_hit_bits
+    rust_mask_single_bit
     rust_mask_step_nohit
     rust_mask_step_first_hit
     rust_mask_fold_all_first_hit

@@ -161,9 +161,9 @@ lemma rust_monge_all_witness_bits:
   shows "k + z \<in> rust_monge_witnesses cost \<longleftrightarrow>
          cost (k+z) = min (cost k) (cost (k+1))"
 proof -
-  have same: "(i * 4 + j) * 2 + t = k + z \<Longrightarrow> j < 4 \<Longrightarrow> t < 2 \<Longrightarrow>
-        (i * 4 + j) * 2 = k \<and> t = z" for i j t
-    using assms(2,3) unfolding k_def by presburger
+  have same: "k + z = n * 2 + t \<Longrightarrow> t < 2 \<Longrightarrow>
+        n * 2 = k \<and> z = t" for n t :: nat
+    using assms(3) unfolding k_def by arith
   show ?thesis
   proof
     assume member: "k + z \<in> rust_monge_witnesses cost"
@@ -172,9 +172,9 @@ proof -
        (k+z = (i*4+j)*2+1 \<and> cost ((i*4+j)*2+1) \<le> cost ((i*4+j)*2))"
       by (auto simp: rust_monge_witnesses_def Let_def rust_monge_eliminate_def split: if_splits; blast)
     have left: "k+z = (i*4+j)*2 \<Longrightarrow> (i*4+j)*2 = k \<and> z=0"
-      using same[of i j 0] j by (simp add: eq_commute)
+      using same[where n="i*4+j" and t=0] by simp
     have right: "k+z = (i*4+j)*2+1 \<Longrightarrow> (i*4+j)*2 = k \<and> z=1"
-      using same[of i j 1] j by (simp add: eq_commute)
+      using same[where n="i*4+j" and t=1] by simp
     show "cost (k+z) = min (cost k) (cost (k+1))"
       using choice left right by (elim disjE conjE; auto simp: min_def)
   next
@@ -185,7 +185,7 @@ proof -
       apply (rule UN_I[OF lessThan_iff[THEN iffD2, OF assms(1)]])
       apply (rule UN_I[OF lessThan_iff[THEN iffD2, OF assms(2)]])
       using h cases_z unfolding k_def
-      by (elim disjE; simp_all add: Let_def rust_monge_eliminate_def min_def)
+      by (elim disjE; auto simp: Let_def rust_monge_eliminate_def min_def split: if_splits)
   qed
 qed
 
