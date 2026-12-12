@@ -39,7 +39,8 @@ next
   case (Suc level)
   have child_empty: "\<And>i a b. i < 4 \<Longrightarrow> \<not> faq_tree_cell pop child level (child node i) a b"
   proof -
-    fix i a b assume bound: "i < 4"
+    fix i :: nat and a b :: int
+    assume bound: "i < 4"
     have "pop (child node i) = 0" by (rule children[OF Suc.prems bound])
     then show "\<not> faq_tree_cell pop child level (child node i) a b"
       by (rule Suc.IH)
@@ -52,7 +53,11 @@ lemma rust_faq_reader_i64_difference_fits_i128:
   assumes "- (2^63) \<le> coordinate" "coordinate < 2^63"
     "- (2^63) \<le> origin" "origin < 2^63"
   shows "- (2^127) \<le> coordinate - origin" "coordinate - origin < 2^127"
-  using assms by (norm_num at *; linarith)+
+  proof -
+  have room: "2 * (2::int)^63 < 2^127" by eval
+  show "- (2^127) \<le> coordinate - origin" using room assms by linarith
+  show "coordinate - origin < 2^127" using room assms by linarith
+qed
 
 lemma rust_faq_node_walk_refines_tree:
   assumes empty: "\<And>level node x y. pop node = 0 \<Longrightarrow> \<not> faq_tree_cell pop child level node x y"
@@ -80,7 +85,7 @@ theorem rust_faq_physical_reader_local_population:
 proof (rule rust_faq_physical_reader_refines[OF level])
   fix l n a b assume "pop n = 0"
   then show "\<not> faq_tree_cell pop child l n a b"
-    by (rule faq_tree_empty_from_child_populations[OF children])
+    by (rule faq_tree_empty_from_child_populations[where pop=pop and child=child, OF children])
 qed
 
 theorem rust_faq_selected_physical_caller_matches_life:
