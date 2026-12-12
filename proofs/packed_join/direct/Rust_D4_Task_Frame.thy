@@ -2,10 +2,10 @@ theory Rust_D4_Task_Frame
   imports Rust_D4_Physical Rust_D4_Math
 begin
 
-text ‹These results describe the source-checked entry and adapter projection.
+text \<open>These results describe the source-checked entry and adapter projection.
 The producer must actually compute the result in its canonical task frame;
 node liveness, exact cache key identity, and the implementation of the
-fallback transform remain separate obligations.›
+fallback transform remain separate obligations.\<close>
 
 lemma rust_task_frame_single_identity:
   "rust_task_frame_single True admitted packed fallback = (packed,0)"
@@ -20,7 +20,7 @@ lemma rust_task_frame_phase_identity:
   by (simp add: rust_task_frame_phase_def)
 
 lemma rust_task_frame_phase_nonidentity_fallback:
-  assumes "frame ≠ 0"
+  assumes "frame \<noteq> 0"
   shows "rust_task_frame_phase enabled admitted (packed,frame) fallback = (if admitted then fallback else (packed,frame))"
   using assms by (simp add: rust_task_frame_phase_def)
 
@@ -28,14 +28,14 @@ lemma rust_task_frame_identity_adapter:
   assumes "requested < 8"
   shows "rust_task_frame_adapter 0 requested = requested"
 proof -
-  have "requested=0 ∨ requested=1 ∨ requested=2 ∨ requested=3 ∨ requested=4 ∨ requested=5 ∨ requested=6 ∨ requested=7"
+  have "requested=0 \<or> requested=1 \<or> requested=2 \<or> requested=3 \<or> requested=4 \<or> requested=5 \<or> requested=6 \<or> requested=7"
     using assms by arith
   then show ?thesis by (auto simp: rust_task_frame_adapter_def rust_d4_inverse_code_def rust_d4_composition_table_def)
 qed
 
 theorem rust_task_frame_physical_transport:
   assumes "requested < 8"
-    "⋀q. moved_world (integer_square_map (rust_d4_action requested) side q) = task_world q"
+    "\<And>q. moved_world (integer_square_map (rust_d4_action requested) side q) = task_world q"
   shows "synchronous_ticks ticks moved_world
     (integer_square_map (rust_d4_action (rust_task_frame_adapter 0 requested)) side p) =
     synchronous_ticks ticks task_world p"

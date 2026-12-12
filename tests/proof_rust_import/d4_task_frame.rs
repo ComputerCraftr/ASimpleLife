@@ -140,11 +140,11 @@ pub fn translate(results: &str, flush: &str) -> Result<String, String> {
     {
         return Err("phase producer packing".into());
     }
-    Ok(r#"definition rust_task_frame_single :: "bool ⇒ bool ⇒ 'a ⇒ ('a × nat) ⇒ ('a × nat)" where
+    Ok(r#"definition rust_task_frame_single :: "bool \<Rightarrow> bool \<Rightarrow> 'a \<Rightarrow> ('a \<times> nat) \<Rightarrow> ('a \<times> nat)" where
   "rust_task_frame_single enabled admitted packed fallback = (if enabled then (packed,0) else if admitted then fallback else (packed,0))"
-definition rust_task_frame_phase :: "bool ⇒ bool ⇒ ('a × nat) ⇒ ('a × nat) ⇒ ('a × nat)" where
-  "rust_task_frame_phase enabled admitted input fallback = (if enabled ∧ snd input = 0 then input else if ¬ admitted then input else fallback)"
-definition rust_task_frame_adapter :: "nat ⇒ nat ⇒ nat" where
+definition rust_task_frame_phase :: "bool \<Rightarrow> bool \<Rightarrow> ('a \<times> nat) \<Rightarrow> ('a \<times> nat) \<Rightarrow> ('a \<times> nat)" where
+  "rust_task_frame_phase enabled admitted input fallback = (if enabled \<and> snd input = 0 then input else if \<not> admitted then input else fallback)"
+definition rust_task_frame_adapter :: "nat \<Rightarrow> nat \<Rightarrow> nat" where
   "rust_task_frame_adapter cached requested = rust_d4_composition_table ! (rust_d4_inverse_code cached) ! requested"
 "#.into())
 }
