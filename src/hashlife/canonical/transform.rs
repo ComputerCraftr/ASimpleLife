@@ -32,10 +32,6 @@ impl HashLifeEngine {
     pub(in crate::hashlife) fn release_packed_transform_state(&mut self) {
         self.transform_state.canonical_cache.release_storage();
         self.transform_state.intern.release_storage();
-        #[cfg(not(feature = "resumable-gc"))]
-        {
-            self.transform_state.materialized = Vec::new();
-        }
         self.transform_state.nodes = TransformNodes::new();
         self.transform_state.packed_roots = TransformRoots::new();
         #[cfg(test)]
@@ -92,10 +88,6 @@ impl HashLifeEngine {
             }
         }
         self.transform_state.nodes.clear();
-        #[cfg(not(feature = "resumable-gc"))]
-        {
-            self.transform_state.materialized.clear();
-        }
         self.transform_state.packed_roots.clear();
         report
     }
@@ -124,12 +116,6 @@ impl HashLifeEngine {
                     CanonicalShapeId::DEAD
                 },
             });
-            #[cfg(not(feature = "resumable-gc"))]
-            self.transform_state.materialized.push(Some(if alive {
-                self.live_leaf
-            } else {
-                self.dead_leaf
-            }));
             #[cfg(not(feature = "compact-transform-roots"))]
             self.transform_state
                 .packed_roots
@@ -207,16 +193,8 @@ impl HashLifeEngine {
             canonical_ref,
         });
         self.transform_state.packed_roots.push(None);
-        #[cfg(not(feature = "resumable-gc"))]
-        {
-            self.transform_state.materialized.push(None);
-        }
         if self.insert_transform_index(shape, id).is_err() {
             self.transform_state.nodes.pop();
-            #[cfg(not(feature = "resumable-gc"))]
-            {
-                self.transform_state.materialized.pop();
-            }
             self.transform_state.packed_roots.pop();
             self.reject_allocation(1);
             return PackedTransformId::ZERO;
@@ -378,64 +356,6 @@ impl HashLifeEngine {
     }
 }
 
-#[cfg(all(test, not(feature = "resumable-gc")))]
-impl HashLifeEngine {
-    fn materialize_packed_transform_node_internal(&mut self, id: PackedTransformId) -> NodeId {
-        if let Some(node) = self.transform_state.materialized[id.index()] {
-            return node;
-        }
-        let mut stack = [(id, false); 256];
-        let mut stack_len = 1;
-        while stack_len != 0 {
-            stack_len -= 1;
-            let (current, ready) = stack[stack_len];
-            if self.transform_state.materialized[current.index()].is_some() {
-                continue;
-            }
-            let transform_node = self.transform_state.nodes[current.index()];
-            debug_assert!(transform_node.level != 0);
-            if !ready {
-                if stack_len + 5 > stack.len() {
-                    crate::invariant_failure!(
-                        "validated packed-root depth exceeded fixed workspace"
-                    );
-                }
-                stack[stack_len] = (current, true);
-                stack_len += 1;
-                for child in transform_node.children {
-                    if self.transform_state.materialized[child.index()].is_none() {
-                        if self.transform_state.nodes[child.index()].level == 0 {
-                            let alive =
-                                self.transform_state.nodes[child.index()].leaf_population != 0;
-                            self.transform_state.materialized[child.index()] = Some(if alive {
-                                self.live_leaf
-                            } else {
-                                self.dead_leaf
-                            });
-                        } else {
-                            stack[stack_len] = (child, false);
-                            stack_len += 1;
-                        }
-                    }
-                }
-                continue;
-            }
-            let children = transform_node.children.map(|child| {
-                self.transform_state.materialized[child.index()].or_invariant(
-                    "iterative transform materialization must resolve child before parent",
-                )
-            });
-            let node = self.join(children[0], children[1], children[2], children[3]);
-            if self.allocation_failed() {
-                return self.dead_leaf;
-            }
-            self.transform_state.materialized[current.index()] = Some(node);
-        }
-        self.transform_state.materialized[id.index()]
-            .or_invariant("iterative transform materialization must resolve target")
-    }
-}
-
 impl HashLifeEngine {
     #[cfg(not(feature = "compact-transform-roots"))]
     pub(super) fn packed_root_from_transform_id(&mut self, id: PackedTransformId) -> PackedNodeKey {
@@ -515,18 +435,11 @@ impl HashLifeEngine {
         id: PackedTransformId,
     ) -> NodeId {
         self.stats.transform.packed_cache_result_materializations += 1;
-        #[cfg(not(feature = "resumable-gc"))]
-        {
-            self.materialize_packed_transform_node_internal(id)
+        let packed = self.packed_root_from_transform_id(id);
+        if self.allocation_failed() {
+            return self.dead_leaf;
         }
-        #[cfg(feature = "resumable-gc")]
-        {
-            let packed = self.packed_root_from_transform_id(id);
-            if self.allocation_failed() {
-                return self.dead_leaf;
-            }
-            self.materialize_packed_node_key_internal(packed)
-        }
+        self.materialize_packed_node_key_internal(packed)
     }
 }
 

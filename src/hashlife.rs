@@ -658,8 +658,6 @@ struct TransformState {
     cache: ProbeTable<TransformCacheKey, NodeId>,
     canonical_cache: ProbeTable<PackedSymmetryKey, PackedTransformId>,
     intern: transform_index::TransformIndex,
-    #[cfg(not(feature = "resumable-gc"))]
-    materialized: Vec<Option<NodeId>>,
     nodes: TransformNodes,
     packed_roots: TransformRoots,
 }
@@ -764,8 +762,6 @@ impl Default for HashLifeEngine {
                 intern: ProbeTable::new(ProbeMode::AppendOnly),
                 #[cfg(feature = "compact-transform-index")]
                 intern: crate::probe_table::ShapeHandleTable::new(),
-                #[cfg(not(feature = "resumable-gc"))]
-                materialized: Vec::new(),
                 nodes: TransformNodes::new(),
                 packed_roots: TransformRoots::new(),
             },

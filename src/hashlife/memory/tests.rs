@@ -715,7 +715,6 @@ fn transform_growth_reclaims_only_sufficient_optional_mappings() {
             canonical_ref: super::super::CanonicalNodeRef::DEAD,
         };
         engine.transform_state.nodes = vec![leaf; 512];
-        engine.transform_state.materialized = vec![None; 512];
         engine.transform_state.packed_roots = vec![None; 512];
         engine
             .reserve_transform_index(1)
