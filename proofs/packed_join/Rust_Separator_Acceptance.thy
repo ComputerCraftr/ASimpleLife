@@ -12,6 +12,7 @@ rust_checked rust_faq_trace_matches_ordered_reference rust_faq_trace_order_witne
     rust_faq_schedule_invalid_chart_refuses
     rust_faq_preflight_counts_certificate
     rust_faq_required_budget_exact
+    rust_faq_context_guard_counts
     rust_faq_schedule_insufficient_budget_refuses_before_read
     rust_faq_schedule_sufficient_budget_reads
     rust_faq_scheduled_caller_matches_life

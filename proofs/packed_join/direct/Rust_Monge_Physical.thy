@@ -364,7 +364,9 @@ proof -
     using time rust_faq_sequential_arrays_match_packed[OF bound marks(1), where src=src]
       rust_faq_sequential_arrays_match_packed[OF bound marks(2), where src=src]
     by (auto simp: rust_faq_selected_observation_addresses)
-  show ?thesis unfolding reads src_def by (rule rust_monge_physical_cost[OF valid lane world time])
+  show ?thesis
+    apply (subst reads(1), subst reads(2))
+    unfolding src_def by (rule rust_monge_physical_cost[OF valid lane world time])
 qed
 
 end
