@@ -86,14 +86,7 @@ proof -
   have cases: "symmetry = 0 \<or> symmetry = 1 \<or> symmetry = 2 \<or> symmetry = 3 \<or>
     symmetry = 4 \<or> symmetry = 5 \<or> symmetry = 6 \<or> symmetry = 7" using assms by arith
   have shifted: "drop_bit 13 ((flat_flags row AND 8191) OR push_bit 13 (of_nat symmetry)) = (of_nat symmetry :: 16 word)"
-  proof (rule bit_eqI)
-    fix i assume pos: "possible_bit TYPE(16 word) i"
-    have range: "[0..<16] = [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]" by eval
-    have member: "i \<in> set [0..<16]" using pos by simp
-    from member[unfolded range set_simps insert_iff empty_iff] cases
-    show "bit (drop_bit 13 ((flat_flags row AND 8191) OR push_bit 13 (of_nat symmetry))) i = bit (of_nat symmetry :: 16 word) i"
-      by (elim disjE; simp add: bit_and_iff bit_or_iff bit_push_bit_iff bit_drop_bit_eq bit_numeral_iff)
-  qed
+    using cases by (elim disjE; hypsubst; simp)
   show ?thesis using shifted assms
     by (simp add: rust_flat_value_def rust_flat_replace_def unat_of_nat)
 qed

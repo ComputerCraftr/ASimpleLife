@@ -57,11 +57,24 @@ lemma eight_pack_bit:
   shows "bit (rust_eight_pack rows q) (8*y+x) =
     bit (rows ! (9 + 8 * (q div 2) + y)) (8 * (1 + q mod 2) + x)"
 proof -
-  have xs: "x=0 \<or> x=1 \<or> x=2 \<or> x=3 \<or> x=4 \<or> x=5 \<or> x=6 \<or> x=7" using assms by arith
-  have ys: "y=0 \<or> y=1 \<or> y=2 \<or> y=3 \<or> y=4 \<or> y=5 \<or> y=6 \<or> y=7" using assms by arith
-  have range: "[0..<8] = [0,1,2,3,4,5,6,7]" by eval
-  show ?thesis using xs ys
-    by (elim disjE; hypsubst; simp add: rust_eight_pack_def eight_fold_or_bit range bit_push_bit_iff bit_ucast_iff bit_drop_bit_eq)
+  have bound: "8*y+x < 64" using assms by arith
+  have idx: "\<And>i. 8*i \<le> 8*y+x \<Longrightarrow> 8*y+x-8*i < 8 \<Longrightarrow> i = y"
+    using assms by arith
+  have len: "LENGTH(8) = 8" "LENGTH(64) = 64" by simp_all
+  have lane: "\<And>i. bit (push_bit (8*i) (ucast (ucast (drop_bit (8*(1+q mod 2))
+      (rows ! (9+8*(q div 2)+i))) :: 8 word) :: 64 word)) (8*y+x) =
+      (i=y \<and> bit (rows ! (9 + 8 * (q div 2) + y)) (8 * (1 + q mod 2) + x))"
+  proof -
+    fix i
+    show "bit (push_bit (8*i) (ucast (ucast (drop_bit (8*(1+q mod 2))
+      (rows ! (9+8*(q div 2)+i))) :: 8 word) :: 64 word)) (8*y+x) =
+      (i=y \<and> bit (rows ! (9 + 8 * (q div 2) + y)) (8 * (1 + q mod 2) + x))"
+      apply (simp only: bit_push_bit_iff possible_bit_word bit_ucast_iff bit_drop_bit_eq comp_apply len)
+      using assms bound idx[of i] by (cases "i=y"; auto; arith)
+  qed
+  show ?thesis
+    apply (simp only: rust_eight_pack_def eight_fold_or_bit lane)
+    using assms by auto
 qed
 
 lemma eight_step_grid_inside:
