@@ -296,6 +296,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::encoded_interval::translate_seam(glider)?,
         rust_import::encoded_interval::translate_first_hit(glider)?,
         rust_import::encoded_interval::caller::translate(glider)?,
+        rust_import::monge_inlets::translate(monge_four)?,
         rust_import::monge::lane_definition(monge_four)?,
         rust_import::monge::elimination_definition(monge_four)?,
         rust_import::monge::cost_definition(monge_four)?,

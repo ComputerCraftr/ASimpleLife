@@ -42,6 +42,8 @@ pub mod joined_full;
     reason = "Checked by the shared proof driver and a dedicated import test"
 )]
 pub mod monge;
+#[allow(dead_code, reason = "Used by the native driver and Monge import tests")]
+pub mod monge_inlets;
 #[allow(
     dead_code,
     reason = "Checked by the shared proof driver and a dedicated import test"

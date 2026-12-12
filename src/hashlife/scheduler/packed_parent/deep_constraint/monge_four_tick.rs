@@ -71,21 +71,10 @@ pub(in crate::hashlife) fn solve<F: FnMut(u8, u8) -> bool>(
         result.work_bound = observation.work_bound;
         return Some(result);
     }
-    let mut ports = [0_u64; 6];
-    let mut latent = 0_u64;
-    for assignment in 0..32 {
-        let row = assignment / 8;
-        let column = (assignment / 2) % 4;
-        let values = [row & 1, column & 1, row & 2, column & 2, 0, 0];
-        for (mask, value) in ports.iter_mut().zip(values) {
-            if value != 0 {
-                *mask |= 1 << assignment;
-            }
-        }
-        if assignment & 1 != 0 {
-            latent |= 1 << assignment;
-        }
-    }
+    // Each lane is [row:2 | column:2 | latent:1]. A set bit enables
+    // that inlet for the corresponding lane. The last two ports stay dead.
+    let ports = [0xff00_ff00_u64, 0xcccc_cccc, 0xffff_0000, 0xf0f0_f0f0, 0, 0];
+    let latent = 0xaaaa_aaaa_u64;
     let observation =
         faq_four_tick::observe(demand.chart, budget, ports, Some(((6, 6), latent)), read)?;
     let values = observation
