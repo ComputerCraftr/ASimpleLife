@@ -291,6 +291,14 @@ impl HashLifeSession {
         &mut self,
         generations: u64,
     ) -> Result<SessionAdvanceStats, HashLifeAdvanceError> {
+        self.advance_root_impl(generations, false)
+    }
+
+    fn advance_root_impl(
+        &mut self,
+        generations: u64,
+        defer_collection: bool,
+    ) -> Result<SessionAdvanceStats, HashLifeAdvanceError> {
         #[cfg(feature = "parent-miss-kernel")]
         {
             self.parent_miss_witness = None;
@@ -320,7 +328,11 @@ impl HashLifeSession {
                 reached_generation: starting_generation,
             },
         )?;
-        self.collect_before_allocation();
+        if !defer_collection
+            || wide_allocated_bytes(self.engine.allocated_bytes()) >= self.limits.hard_memory_bytes
+        {
+            self.collect_before_allocation();
+        }
         let allocated_bytes = wide_allocated_bytes(self.engine.allocated_bytes());
         if allocated_bytes > self.limits.hard_memory_bytes {
             return Err(HashLifeAdvanceError::MemoryBudgetExceeded {
@@ -340,7 +352,12 @@ impl HashLifeSession {
         #[cfg(feature = "pressure-jump-backoff")]
         let mut retry_step_cap = MAX_COORD_STEP_EXP;
         while remaining != 0 {
-            self.collect_before_allocation();
+            if !defer_collection
+                || wide_allocated_bytes(self.engine.allocated_bytes())
+                    >= self.limits.hard_memory_bytes
+            {
+                self.collect_before_allocation();
+            }
             if self
                 .allocation_gate
                 .check(HashLifeAllocationClass::ArenaGrowth, 1)
@@ -534,7 +551,7 @@ impl HashLifeSession {
             self.clear_cached_samples();
             remaining -= step;
             let mut allocated_bytes = allocated_bytes;
-            if allocated_bytes > self.limits.soft_memory_bytes {
+            if !defer_collection && allocated_bytes > self.limits.soft_memory_bytes {
                 let arena_epoch = self.engine.arena_epoch;
                 self.current_root = self.engine.maybe_collect_active_run(
                     self.current_root,
@@ -566,11 +583,13 @@ impl HashLifeSession {
             progress.report(self, "committed", segment_generation, step_exp);
         }
         let arena_epoch = self.engine.arena_epoch;
-        self.current_root = self.engine.maybe_collect_active_run(
-            self.current_root,
-            self.limits.soft_memory_bytes,
-            self.limits.hard_memory_bytes,
-        );
+        if !defer_collection {
+            self.current_root = self.engine.maybe_collect_active_run(
+                self.current_root,
+                self.limits.soft_memory_bytes,
+                self.limits.hard_memory_bytes,
+            );
+        }
         if self.engine.arena_epoch != arena_epoch {
             self.checkpoint_epoch = self.checkpoint_epoch.wrapping_add(1);
             self.previous_root = self.engine.retained_roots.last().copied();

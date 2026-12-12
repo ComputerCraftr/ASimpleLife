@@ -572,6 +572,10 @@ fn full_transform_columns() -> HashLifeEngine {
 }
 
 #[cfg(feature = "resumable-gc")]
+#[cfg_attr(
+    not(feature = "segmented-transform-storage"),
+    allow(clippy::iter_cloned_collect)
+)]
 #[test]
 fn transform_pressure_reservation_batches_without_exceeding_cap() {
     let mut engine = full_transform_columns();
@@ -635,6 +639,10 @@ fn transform_pressure_reservation_denies_without_partial_growth() {
 }
 
 #[cfg(feature = "resumable-gc")]
+#[cfg_attr(
+    not(feature = "segmented-transform-storage"),
+    allow(clippy::iter_cloned_collect)
+)]
 #[test]
 fn transform_sequential_peak_reclaims_only_when_full_plan_fits() {
     for enough in [false, true] {

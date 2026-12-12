@@ -19,16 +19,14 @@ impl HashLifeEngine {
     }
 
     pub(in crate::hashlife) fn release_optional_pages_slice(&mut self, budget: &mut usize) -> bool {
-        if !self.release_transform_pages_slice(budget) {
-            return false;
-        }
         #[cfg(feature = "pressure-dense-active")]
         {
-            self.active_jump_results.release_pages_slice(budget)
+            self.release_transform_pages_slice(budget)
+                && self.active_jump_results.release_pages_slice(budget)
         }
         #[cfg(not(feature = "pressure-dense-active"))]
         {
-            true
+            self.release_transform_pages_slice(budget)
         }
     }
 }

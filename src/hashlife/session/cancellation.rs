@@ -15,6 +15,16 @@ impl HashLifeSession {
         cancelled: &std::sync::Arc<std::sync::atomic::AtomicBool>,
         stop: &std::sync::Arc<std::sync::atomic::AtomicBool>,
     ) -> Result<SessionAdvanceStats, HashLifeAdvanceError> {
+        self.advance_root_interruptible_impl(delta, cancelled, stop, false)
+    }
+
+    pub(super) fn advance_root_interruptible_impl(
+        &mut self,
+        delta: u64,
+        cancelled: &std::sync::Arc<std::sync::atomic::AtomicBool>,
+        stop: &std::sync::Arc<std::sync::atomic::AtomicBool>,
+        defer_collection: bool,
+    ) -> Result<SessionAdvanceStats, HashLifeAdvanceError> {
         #[cfg(feature = "parent-miss-kernel")]
         {
             self.parent_miss_witness = None;
@@ -31,7 +41,7 @@ impl HashLifeSession {
             std::sync::Arc::clone(cancelled),
             std::sync::Arc::clone(stop),
         ]);
-        let result = self.advance_root(delta);
+        let result = self.advance_root_impl(delta, defer_collection);
         self.engine.advance_cancellation = None;
         #[cfg(feature = "parent-miss-kernel")]
         if result.is_err() {

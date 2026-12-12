@@ -11,7 +11,7 @@ pub enum HashLifeAdvancePoll {
     Complete(Result<SessionAdvanceStats, HashLifeAdvanceError>),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Phase {
     Mark,
     Reclaim,
@@ -434,11 +434,15 @@ impl HashLifeOwnedAdvance {
                 } else {
                     remaining
                 };
+                #[cfg(feature = "gc-between-jumps")]
+                let deferred = self.split_jumps;
+                #[cfg(not(feature = "gc-between-jumps"))]
+                let deferred = false;
                 let result = match &self.cancellation {
                     Some([pause, stop]) => {
-                        session.advance_root_interruptible(remaining, pause, stop)
+                        session.advance_root_interruptible_impl(remaining, pause, stop, deferred)
                     }
-                    None => session.advance_root(remaining),
+                    None => session.advance_root_impl(remaining, deferred),
                 };
                 #[cfg(feature = "gc-between-jumps")]
                 if self.split_jumps {
@@ -447,6 +451,12 @@ impl HashLifeOwnedAdvance {
                         .saturating_sub(self.starting_generation);
                     match result {
                         Ok(_) if completed < self.generations => {
+                            if session.engine.at_gc_safepoint()
+                                && session.engine.retained_roots.len() <= 1
+                                && let Some(root) = session.current_root
+                            {
+                                session.engine.record_retained_root(root);
+                            }
                             let at_boundary = session.engine.at_gc_safepoint()
                                 && session.engine.retained_roots.len() <= 1
                                 && session.engine.retained_roots.first().copied()
@@ -580,6 +590,55 @@ mod tests {
             3
         );
         session = resumed.into_session();
+        assert_eq!(
+            session.sample_grid().or_invariant("result"),
+            expected.sample_grid().or_invariant("reference")
+        );
+    }
+
+    #[cfg(feature = "gc-between-jumps")]
+    #[test]
+    fn committed_jump_publishes_root_and_enters_bounded_mark() {
+        let mut session = HashLifeSession::new();
+        let grid = random_soup(48, 48, 37, 0x9532);
+        session.try_load_grid(&grid).or_invariant("root");
+        let hard = session.allocated_bytes() * 8;
+        session.set_limits(HashLifeLimits {
+            soft_memory_bytes: 0,
+            hard_memory_bytes: hard,
+        });
+        let mut advance = session.into_jump_polled_advance(3);
+        let mut polls = 0;
+        let mut before_jump = None;
+        loop {
+            if advance.phase == Phase::Advance
+                && let Owner::Session(session) = &advance.owner
+                && session.current_generation == 0
+            {
+                before_jump = Some(session.engine.stats.gc.gc_runs);
+            }
+            assert_eq!(advance.poll(), HashLifeAdvancePoll::Pending);
+            polls += 1;
+            assert!(polls < 100_000);
+            if let Owner::Session(session) = &advance.owner
+                && session.current_generation == 1
+            {
+                assert_eq!(Some(session.engine.stats.gc.gc_runs), before_jump);
+                assert_eq!(advance.phase, Phase::Mark);
+                assert!(session.engine.at_gc_safepoint());
+                assert_eq!(
+                    session.engine.retained_roots.first().copied(),
+                    session.current_root
+                );
+                break;
+            }
+        }
+        assert_eq!(advance.poll(), HashLifeAdvancePoll::Pending);
+        let mut session = advance.into_session();
+        assert_eq!(session.current_generation, 1);
+        let mut expected = HashLifeSession::new();
+        expected.try_load_grid(&grid).or_invariant("reference root");
+        expected.advance_root(1).or_invariant("reference step");
         assert_eq!(
             session.sample_grid().or_invariant("result"),
             expected.sample_grid().or_invariant("reference")
