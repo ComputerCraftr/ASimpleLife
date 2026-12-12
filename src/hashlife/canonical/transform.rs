@@ -15,6 +15,12 @@ impl PackedTransformNode {
     }
 }
 
+#[cfg(test)]
+std::thread_local! {
+    static TEST_TRANSFORM_DESCENTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static TEST_TRANSFORM_LIMIT: std::cell::Cell<usize> = const { std::cell::Cell::new(usize::MAX) };
+}
+
 #[derive(Clone, Copy)]
 struct TransformFrame {
     packed: PackedNodeKey,
@@ -278,6 +284,28 @@ impl HashLifeEngine {
                 if let Some(child_id) = child_id {
                     stack[stack_len - 1].child_ids[child_index] = child_id;
                     continue;
+                }
+                // All children of this frame use the same symmetry. An earlier
+                // completed occurrence of the same physical node is an exact
+                // result even when optional cache admission was refused.
+                if let Some(previous) = current.children[..child_index]
+                    .iter()
+                    .position(|node| *node == current.children[child_index])
+                {
+                    stack[stack_len - 1].child_ids[child_index] =
+                        stack[stack_len - 1].child_ids[previous];
+                    continue;
+                }
+                #[cfg(test)]
+                {
+                    let visits = TEST_TRANSFORM_DESCENTS.with(|count| {
+                        let next = count.get().saturating_add(1);
+                        count.set(next);
+                        next
+                    });
+                    if TEST_TRANSFORM_LIMIT.with(|limit| visits > limit.get()) {
+                        return PackedTransformId::ZERO;
+                    }
                 }
                 if stack_len == stack.len() {
                     crate::invariant_failure!("validated transform depth exceeded fixed workspace");
@@ -725,6 +753,36 @@ mod allocation_tests {
         assert_eq!(engine.transform_state.nodes.len(), 2);
         assert_eq!(engine.transform_state.packed_roots.len(), 2);
         assert!(engine.take_allocation_failure().is_none());
+    }
+
+    #[test]
+    fn refused_cache_reuses_shared_siblings_with_linear_descent() {
+        let mut engine = HashLifeEngine::default();
+        engine.begin_allocation_transaction(u128::MAX);
+        let mut node = engine.join(
+            engine.live_leaf,
+            engine.dead_leaf,
+            engine.dead_leaf,
+            engine.dead_leaf,
+        );
+        for _ in 0..14 {
+            node = engine.join(node, node, node, node);
+        }
+        let packed = engine.node_columns.packed_key(node);
+        let expected = engine.transform_packed_node_key(packed, Symmetry::Rotate90);
+        assert_eq!(engine.take_allocation_failure(), None);
+        engine.transform_state.canonical_cache.release_storage();
+        let retained = super::super::super::memory::wide_allocated_bytes(engine.allocated_bytes());
+        engine.begin_allocation_transaction(retained);
+        TEST_TRANSFORM_DESCENTS.with(|count| count.set(0));
+        TEST_TRANSFORM_LIMIT.with(|limit| limit.set(64));
+        let actual = engine.transform_packed_node_key(packed, Symmetry::Rotate90);
+        let descents = TEST_TRANSFORM_DESCENTS.with(|count| count.get());
+        TEST_TRANSFORM_LIMIT.with(|limit| limit.set(usize::MAX));
+        assert_eq!(engine.take_allocation_failure(), None);
+        assert_eq!(engine.transform_state.canonical_cache.len(), 0);
+        assert_eq!(actual, expected);
+        assert!(descents <= 14, "unexpected transform descents: {descents}");
     }
 
     #[test]
