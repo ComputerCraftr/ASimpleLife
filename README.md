@@ -144,10 +144,16 @@ for rotations and reflections and carries an orientation for each occurrence.
 Native and scalar paths have separate work counters.
 [HashLife defaults and qualification](docs/future-recurrence.md)
 
+On very large boards, the default scheduler can advance four overlapping
+regions for the whole jump. It does this only when every region contains
+all the cells that could affect its result. Short jumps on wide boards
+became much faster in paired tests, including the cost of loading the board.
+[Spatial jump limits and comparison commands](docs/reserved-step.md#large-compressed-boards)
+
 The base kernel takes a whole 4×4 tile directly from the quadtree's packed
 shape. Suitable batches use SIMD to produce the centered 2×2 result.
 Existing result-cache hits still skip the kernel. Use
-`--no-default-features` to select the previous tile acquisition path.
+`--no-default-features --features spatial-jump` to change only tile acquisition.
 [Packed tile scope](docs/future-recurrence.md#packed-tile-simd)
 
 The engine includes allocation accounting, pressure-driven GC, and fallible

@@ -5,7 +5,7 @@ Isabelle can reason about. The build checks that the proof uses the same source
 files that were translated.
 
 The [Rust importer](../../tests/proof_rust_import/) parses the checked-out scalar H1,
-packed 8×8 parent join, ordered 16×16 separator, and experimental seven-mask
+packed 8×8 parent join, ordered 16×16 separator, and seven-mask
 separator donors with `syn`. It
 emits typed HOL words, finite array operations, bounded folds, and explicit
 option propagation for the supported constructs. The Rust driver stages

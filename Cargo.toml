@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [features]
-default = ["packed-leaf"]
+default = ["packed-leaf", "spatial-jump"]
 resumable-gc = []
 pressure-jump-backoff = ["resumable-gc"]
 pressure-reuse-edges = []

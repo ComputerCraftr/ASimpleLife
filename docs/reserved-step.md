@@ -133,7 +133,7 @@ dead shape storage and should be measured with exact snapshot comparisons.
 ## Large compressed boards
 
 A short jump on a large board can spend most of its time building answers
-for overlapping regions. The opt-in `spatial-jump` feature asks four
+for overlapping regions. The default `spatial-jump` feature asks four
 overlapping children for the whole interval when each child has enough
 unchanged input around its output. It applies to recursive roots at level
 16 or higher. A parent of side S can do this for at most S/8 ticks. Longer
@@ -153,13 +153,15 @@ the exact four child IDs, their occurrence frames when applicable, the
 level, jump exponent and symmetry decision. The fingerprint selects a
 bucket and never authorizes a match on its own.
 
-To compare against a saved compressed board, run the same command with
-and without the two features, writing distinct output files. Choose an
-absolute generation later than the saved one.
+To isolate the scheduler change, keep packed leaves enabled in both runs.
+Choose an absolute generation later than the saved one and use distinct
+output files. The optional waiting-list optimization stays off in both runs.
 
 ```sh
 cargo run --locked --release --bin a_simple_life \
-  --features spatial-jump,pressure-reuse-edges \
+  --no-default-features --features packed-leaf \
+  -- --headless --load start.hldb --target-generation 512 --export-binary ordinary.hldb
+cargo run --locked --release --bin a_simple_life \
   -- --headless --load start.hldb --target-generation 512 --export-binary projected.hldb
 ```
 

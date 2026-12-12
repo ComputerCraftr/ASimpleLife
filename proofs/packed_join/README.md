@@ -1,11 +1,11 @@
 # Packed join proofs
 
-These proofs check that the ordered Rust separator and the experimental
+These proofs check that the ordered Rust separator and the
 seven-mask scalar separator compute the centered 8×8 Life result after one or
 two steps from four 8×8 input tiles. The centered result is independent of
 cells outside the 16×16 input. They also check the packed one-step parent
 join, crop bounds, unsupported horizons, D4 transport and repeated joins.
-The seven-mask candidate remains an explicit experimental control. Scheduler
+The wide-board four-tick path uses the seven-mask code. Direct one- and two-tick replacement remains experimental. Scheduler
 dispatch, SIMD, arena and GC behavior, and performance qualification have
 separate verification requirements.
 
