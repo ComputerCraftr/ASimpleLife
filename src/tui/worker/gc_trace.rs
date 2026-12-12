@@ -6,6 +6,8 @@ pub(super) struct GcTrace {
     announced: bool,
     release_announced: bool,
     sequence: u64,
+    unthrottle_file: Option<std::path::PathBuf>,
+    unthrottled: bool,
 }
 
 impl GcTrace {
@@ -15,6 +17,8 @@ impl GcTrace {
             announced: false,
             release_announced: false,
             sequence: 0,
+            unthrottle_file: std::env::var_os("ASL_TRACE_GC_UNTHROTTLE_FILE").map(Into::into),
+            unthrottled: false,
         }
     }
 
@@ -53,8 +57,16 @@ impl GcTrace {
         self.release_announced = false;
     }
 
-    pub(super) fn yield_once(&self) {
-        if self.enabled {
+    pub(super) fn yield_once(&mut self) {
+        if self
+            .unthrottle_file
+            .as_ref()
+            .is_some_and(|path| path.exists())
+        {
+            self.unthrottled = true;
+            self.unthrottle_file = None;
+        }
+        if self.enabled && !self.unthrottled {
             thread::sleep(Duration::from_millis(1));
         } else {
             thread::yield_now();
