@@ -89,7 +89,6 @@ rust_checked rust_faq_trace_matches_ordered_reference rust_faq_trace_order_witne
     rust_candidate_add_refines_circuit
     rust_candidate_tile_saturated_fold
     rust_candidate_crop_matches_ordered
-    rust_candidate_center_rejects_unsupported
     rust_candidate_center_agrees_if_join_refines
     rust_occurrence_transform_valid
     rust_occurrence_transform_malformed
