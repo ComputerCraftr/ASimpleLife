@@ -16,6 +16,8 @@ thread_local! {
 }
 
 struct AllocationAudit {
+    // Record calls before delegating, including failed requests and in-place growth.
+    attempts: [AtomicUsize; 3],
     live: AtomicUsize,
     peak: AtomicUsize,
     invalid: AtomicBool,
@@ -73,9 +75,15 @@ pub(super) fn checkpoint(phase: AllocationAuditCheckpoint) -> Option<AllocationA
     }
 }
 
+#[cfg(feature = "resumable-gc")]
+pub(super) fn attempts() -> [usize; 3] {
+    std::array::from_fn(|i| AUDIT.attempts[i].load(SeqCst))
+}
+
 impl AllocationAudit {
     const fn new() -> Self {
         Self {
+            attempts: [const { AtomicUsize::new(0) }; 3],
             live: AtomicUsize::new(0),
             peak: AtomicUsize::new(0),
             invalid: AtomicBool::new(false),
@@ -134,6 +142,7 @@ impl AllocationAudit {
 // Counters perform no allocation and cannot unwind.
 unsafe impl GlobalAlloc for AllocationAudit {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        self.attempts[0].fetch_add(1, SeqCst);
         self.reserve(layout.size());
         // SAFETY: Forward the allocator caller's layout to System unchanged.
         let ptr = unsafe { System.alloc(layout) };
@@ -146,6 +155,7 @@ unsafe impl GlobalAlloc for AllocationAudit {
     }
 
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        self.attempts[1].fetch_add(1, SeqCst);
         self.reserve(layout.size());
         // SAFETY: Forward the allocator caller's layout to System unchanged.
         let ptr = unsafe { System.alloc_zeroed(layout) };
@@ -165,6 +175,7 @@ unsafe impl GlobalAlloc for AllocationAudit {
     }
 
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        self.attempts[2].fetch_add(1, SeqCst);
         // A moving realloc may allocate the new block before freeing the old
         // one. Charge both even when System can extend the block in place.
         self.reserve(new_size);
@@ -206,6 +217,10 @@ mod tests {
                 "moving reallocation upper bound must include both blocks"
             );
             audit.dealloc(replacement, new);
+            let cleared = audit.alloc_zeroed(old);
+            assert!(!cleared.is_null());
+            audit.dealloc(cleared, old);
+            assert_eq!(audit.attempts.each_ref().map(|n| n.load(SeqCst)), [1, 1, 1]);
         }
         assert_eq!(audit.live.load(Relaxed), 0);
         assert_eq!(audit.logical_live.load(SeqCst), 0);

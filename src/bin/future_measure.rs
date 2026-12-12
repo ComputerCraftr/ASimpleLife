@@ -10,11 +10,19 @@ use std::io::{Read, Write};
 #[path = "future_measure/allocation_audit.rs"]
 mod allocation_audit;
 
+#[cfg(all(feature = "future-memory-audit", feature = "resumable-gc"))]
+#[path = "future_measure/gc_pressure.rs"]
+mod gc_pressure;
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
     let first = args
         .next()
         .ok_or("expected execution profile or --request")?;
+    #[cfg(all(feature = "future-memory-audit", feature = "resumable-gc"))]
+    if first == "--gc-pressure-audit" {
+        return gc_pressure::run(args.collect());
+    }
     if first == "--request" {
         let request = args.next().ok_or("expected request file")?;
         if args.next().as_deref() != Some("--report") {

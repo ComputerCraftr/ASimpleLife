@@ -757,7 +757,7 @@ impl HashLifeEngine {
     pub(super) fn packed_root_from_transform_id(&mut self, id: PackedTransformId) -> PackedNodeKey {
         let root = self.transform_state.nodes[id.index()];
         if root.level == 0 {
-            return Self::packed_leaf_key(root.leaf_alive);
+            return Self::packed_leaf_key(root.is_live_leaf());
         }
         if let Some(node) = self.transform_state.packed_roots[id.index()] {
             return self.node_columns.packed_key(node);

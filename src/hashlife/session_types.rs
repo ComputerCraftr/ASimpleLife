@@ -223,6 +223,9 @@ pub(crate) struct HashLifeCheckpointProfile {
 #[cfg(feature = "resumable-gc")]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HashLifeReclamationStats {
+    /// Most recent denied engine reservation (file, line, requested, retained, transient).
+    #[cfg(feature = "future-memory-audit")]
+    pub last_denial: Option<(&'static str, u32, u128, u128, u128)>,
     /// Successful claims from the published canonical-shape free chain.
     pub reclaimed_shape_row_reuses: u64,
     pub canonical_shape_rows: usize,

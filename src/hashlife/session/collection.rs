@@ -73,6 +73,8 @@ impl HashLifeSession {
     #[cfg(feature = "resumable-gc")]
     pub fn reclamation_stats(&self) -> super::super::HashLifeReclamationStats {
         super::super::HashLifeReclamationStats {
+            #[cfg(feature = "future-memory-audit")]
+            last_denial: self.engine.allocation_lifetime.last_denial,
             reclaimed_shape_row_reuses: self.engine.canonical_caches.shape_reuse_revision,
             canonical_shape_rows: self.engine.canonical_caches.shapes.len(),
             canonical_shape_index_entries: self.engine.canonical_caches.shape_intern.len(),

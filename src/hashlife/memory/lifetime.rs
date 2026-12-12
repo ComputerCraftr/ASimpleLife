@@ -8,6 +8,8 @@ const TRACK_ENGINE_LIFETIMES: bool = cfg!(any(test, feature = "experimental-futu
 /// Logical accounting for instrumented engine paths, not allocator/RSS telemetry.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct EngineAllocationLifetime {
+    #[cfg(all(feature = "future-memory-audit", feature = "resumable-gc"))]
+    pub(crate) last_denial: Option<(&'static str, u32, u128, u128, u128)>,
     pub(crate) sampled_owned_bytes: u128,
     pub(crate) sampled_owned_peak_bytes: u128,
     /// Capacity acquired through scratch helpers and held until their enclosing scope ends.

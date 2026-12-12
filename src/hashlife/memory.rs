@@ -667,7 +667,22 @@ impl HashLifeEngine {
         })
     }
 
+    #[cfg_attr(
+        all(feature = "future-memory-audit", feature = "resumable-gc"),
+        track_caller
+    )]
     pub(super) fn reject_allocation(&mut self, requested_bytes: u128) -> bool {
+        #[cfg(all(feature = "future-memory-audit", feature = "resumable-gc"))]
+        {
+            let site = std::panic::Location::caller();
+            self.allocation_lifetime.last_denial = Some((
+                site.file(),
+                site.line(),
+                requested_bytes,
+                wide_allocated_bytes(self.allocated_bytes()),
+                self.allocation_transient_reserved,
+            ));
+        }
         self.allocation_failure = Some(EngineAllocationFailure::Allocation { requested_bytes });
         false
     }
