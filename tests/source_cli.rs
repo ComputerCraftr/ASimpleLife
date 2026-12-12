@@ -188,15 +188,21 @@ fn hashlife_budget_applies_during_macrocell_import_and_both_advances() {
         "{}",
         String::from_utf8_lossy(&baseline.stderr)
     );
-    for limit in ["896", if usize::BITS > 32 { "4096" } else { "2048" }] {
-        let result = run(Some(limit));
+    let large = if usize::BITS > 32 { "4096" } else { "2048" };
+    for limit in [None, Some("896"), Some("2048"), Some(large)] {
+        let explicit = limit.map(|mib| run(Some(mib)));
+        let result = explicit.as_ref().unwrap_or(&baseline);
         let trace = String::from_utf8_lossy(&result.stderr);
         assert!(result.status.success(), "{trace}");
         assert_eq!(baseline.stdout, result.stdout);
         assert!(String::from_utf8_lossy(&result.stdout).contains("generation=25 population=5"));
         #[cfg(feature = "future-memory-audit")]
         {
-            let bytes = limit.parse::<u64>().or_invariant("test limit") * 1024 * 1024;
+            let mib = limit
+                .unwrap_or("2048")
+                .parse::<u64>()
+                .or_invariant("test limit");
+            let bytes = mib * 1024 * 1024;
             for (phase, tick) in [("loaded", 17), ("target", 21), ("advance", 25)] {
                 assert!(
                     trace
@@ -204,15 +210,11 @@ fn hashlife_budget_applies_during_macrocell_import_and_both_advances() {
                         .any(|s| s.contains(&format!("phase={phase} generation={tick} "))
                             && s.contains(&format!(
                                 "hard_bytes={bytes} soft_bytes={} ",
-                                bytes * 11 / 14
+                                bytes * 1600 / 2048
                             ))),
                     "{trace}"
                 );
             }
-            assert!(
-                String::from_utf8_lossy(&baseline.stderr)
-                    .contains("hard_bytes=939524096 soft_bytes=738197504")
-            );
         }
     }
     let soup = a_simple_life::generators::random_soup(512, 512, 37, 41);
