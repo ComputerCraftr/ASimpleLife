@@ -2,10 +2,24 @@
 use super::*;
 
 impl HashLifeEngine {
+    #[cfg(feature = "pressure-root-resident")]
+    pub(super) fn capture_resident_root_probe(
+        &mut self,
+        request: (NodeId, u32),
+        key: CanonicalJumpKey,
+    ) {
+        if self.scheduler_active
+            && self.scheduler_resident_request == Some(request)
+            && !self.allocation_failed()
+        {
+            self.scheduler_resident_root = Some(key);
+        }
+    }
+
     #[inline]
     pub(super) fn should_publish_secondary_node_cache(&self, primary_stored: bool) -> bool {
         #[cfg(feature = "pressure-root-resident")]
-        if self.scheduler_active && self.scheduler_resident_root.is_some() && primary_stored {
+        if self.scheduler_active && self.scheduler_resident_request.is_some() && primary_stored {
             return false;
         }
         let _ = primary_stored;
@@ -29,7 +43,10 @@ impl HashLifeEngine {
             return false;
         }
         #[cfg(feature = "pressure-root-resident")]
-        if self.scheduler_active && self.scheduler_resident_root.is_some_and(|root| root != key) {
+        if self.scheduler_active
+            && self.scheduler_resident_request.is_some()
+            && self.scheduler_resident_root != Some(key)
+        {
             return false;
         }
         let _ = key;
@@ -40,6 +57,35 @@ impl HashLifeEngine {
 #[cfg(all(test, feature = "pressure-root-resident"))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn capture_only_accepts_the_requested_root_after_a_successful_probe() {
+        let mut engine = HashLifeEngine::default();
+        engine.begin_allocation_transaction(u128::MAX);
+        let root = engine.join(
+            engine.live_leaf,
+            engine.dead_leaf,
+            engine.dead_leaf,
+            engine.dead_leaf,
+        );
+        let other = engine.join(
+            engine.dead_leaf,
+            engine.live_leaf,
+            engine.dead_leaf,
+            engine.dead_leaf,
+        );
+        engine.scheduler_active = true;
+        engine.scheduler_resident_request = Some((root, 3));
+        let _ = engine.canonical_jump_probe((other, 3));
+        assert!(engine.scheduler_resident_root.is_none());
+        let probe = engine.canonical_jump_probe((root, 3));
+        assert_eq!(engine.scheduler_resident_root, Some(probe.key));
+        engine.scheduler_resident_root = None;
+        engine.reject_allocation(1);
+        engine.capture_resident_root_probe((root, 3), probe.key);
+        assert!(engine.scheduler_resident_root.is_none());
+        assert!(engine.take_allocation_failure().is_some());
+    }
 
     #[test]
     fn long_jump_keeps_one_exact_node_identity_mapping() {
@@ -57,6 +103,7 @@ mod tests {
             symmetry_admitted: false,
         };
         engine.scheduler_active = true;
+        engine.scheduler_resident_request = Some((NodeId::ZERO, 3));
         engine.scheduler_resident_root = Some(key);
         let first = engine.canonicalize_blocked_jump_node(node);
         assert_eq!(
@@ -91,6 +138,7 @@ mod tests {
             symmetry: Symmetry::Identity,
         };
         engine.scheduler_active = true;
+        engine.scheduler_resident_request = Some((NodeId::ZERO, 3));
         engine.scheduler_resident_root = Some(key);
         engine.record_and_publish_jump_entry(other, other.fingerprint(), entry);
         assert_eq!(

@@ -102,12 +102,8 @@ impl HashLifeEngine {
         }
         self.clear_active_jump_workspace();
         #[cfg(feature = "pressure-root-resident")]
-        if step_exp >= 3 {
-            let root = self.canonical_jump_probe((node, step_exp));
-            if self.allocation_failed() {
-                return self.dead_leaf;
-            }
-            self.scheduler_resident_root = Some(root.key);
+        {
+            self.scheduler_resident_request = (step_exp >= 3).then_some((node, step_exp));
         }
         self.scheduler_active = true;
         let result = if step_exp == 0 {
@@ -119,6 +115,7 @@ impl HashLifeEngine {
         #[cfg(feature = "pressure-root-resident")]
         {
             self.scheduler_resident_root = None;
+            self.scheduler_resident_request = None;
         }
         self.clear_active_jump_workspace();
         result
@@ -317,6 +314,36 @@ mod mandatory_failure_tests {
         assert_eq!(engine.take_allocation_failure(), None);
         assert_eq!(first, second);
         assert!(engine.stats.result_cache.jump_result_cache_hits > hits);
+    }
+
+    #[cfg(feature = "pressure-root-resident")]
+    #[test]
+    fn cancelled_long_jump_clears_root_capture_before_retry() {
+        use std::sync::{Arc, atomic::AtomicBool};
+        let mut engine = HashLifeEngine::default();
+        engine.begin_allocation_transaction(u128::MAX);
+        let mut root = node_from_8x8_bits(&mut engine, 0x1c42_0108_5012_0204);
+        for _ in 0..3 {
+            root = engine.join(root, root, root, root);
+        }
+        engine.advance_cancellation = Some([
+            Arc::new(AtomicBool::new(true)),
+            Arc::new(AtomicBool::new(false)),
+        ]);
+        let _ = engine.advance_pow2(root, 3);
+        assert!(engine.take_allocation_failure().is_some());
+        assert!(!engine.scheduler_active);
+        assert!(engine.scheduler_resident_root.is_none());
+        assert!(engine.scheduler_resident_request.is_none());
+        engine.advance_cancellation = None;
+        engine.begin_allocation_transaction(u128::MAX);
+        let result = engine.advance_pow2(root, 3);
+        assert_eq!(engine.take_allocation_failure(), None);
+        assert!(!engine.scheduler_active);
+        assert!(engine.scheduler_resident_request.is_none());
+        let repeated = engine.advance_pow2(root, 3);
+        assert_eq!(engine.take_allocation_failure(), None);
+        assert_eq!(result, repeated);
     }
 
     #[test]

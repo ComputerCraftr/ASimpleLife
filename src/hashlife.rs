@@ -735,6 +735,8 @@ pub struct HashLifeEngine {
     scheduler_active: bool,
     #[cfg(feature = "pressure-root-resident")]
     scheduler_resident_root: Option<CanonicalJumpKey>,
+    #[cfg(feature = "pressure-root-resident")]
+    scheduler_resident_request: Option<(NodeId, u32)>,
     allocation_transaction_active: bool,
     allocation_hard_limit: u128,
     allocation_transient_reserved: u128,
@@ -833,6 +835,8 @@ impl Default for HashLifeEngine {
             scheduler_active: false,
             #[cfg(feature = "pressure-root-resident")]
             scheduler_resident_root: None,
+            #[cfg(feature = "pressure-root-resident")]
+            scheduler_resident_request: None,
             allocation_transaction_active: false,
             allocation_hard_limit: u128::MAX,
             allocation_transient_reserved: 0,

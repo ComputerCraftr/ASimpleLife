@@ -587,7 +587,7 @@ impl HashLifeEngine {
                 canonical.used_cached_fingerprint,
             )
         };
-        CanonicalJumpProbe {
+        let probe = CanonicalJumpProbe {
             key: CanonicalJumpKey {
                 structural: node.structural,
                 step_exp: key.1,
@@ -601,7 +601,10 @@ impl HashLifeEngine {
             }
             .fingerprint(),
             used_cached_fingerprint,
-        }
+        };
+        #[cfg(feature = "pressure-root-resident")]
+        self.capture_resident_root_probe(key, probe.key);
+        probe
     }
 
     #[inline]
