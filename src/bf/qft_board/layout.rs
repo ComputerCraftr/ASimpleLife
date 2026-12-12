@@ -10,7 +10,6 @@ mod macrocell;
 mod rom;
 
 use macrocell::Cells;
-use sha2::{Digest, Sha256};
 use std::path::Path;
 
 const SOURCE_SHA: &str = "53803eabdf12b71f4cd1b13cf9d7767472c3504e4c364501d0b8c8666124d1ba";
@@ -27,7 +26,7 @@ fn pinned(path: &Path, digest: &str) -> Result<Vec<u8>, String> {
         .take(LIMIT + 1)
         .read_to_end(&mut bytes)
         .map_err(|e| e.to_string())?;
-    if bytes.len() as u64 > LIMIT || format!("{:x}", Sha256::digest(&bytes)) != digest {
+    if bytes.len() as u64 > LIMIT || crate::bf::life_assets::sha256_hex(&bytes) != digest {
         return Err(format!(
             "QFT devkit asset does not match the supported revision: {}",
             path.display()

@@ -1,5 +1,4 @@
 //! Build a compressed Conway Macrocell from the bounded QFT VarLife chart.
-use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap};
 use std::io::Write;
 
@@ -21,7 +20,7 @@ pub(super) fn emit(
     if cells.is_empty() || cells.len() > MAX_SOURCE_CELLS {
         return Err("QFT chart cell count is outside the supported bound".into());
     }
-    if format!("{:x}", Sha256::digest(template)) != TEMPLATE_SHA256 {
+    if crate::bf::life_assets::sha256_hex(template) != TEMPLATE_SHA256 {
         return Err("OTCA template does not match the pinned asset".into());
     }
     let [left, top, width, height] = selection;
