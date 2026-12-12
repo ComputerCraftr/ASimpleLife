@@ -58,6 +58,34 @@ impl DerefMut for HashLifeSlot {
     }
 }
 impl SimulationSession {
+    #[cfg(feature = "gc-between-jumps")]
+    pub(super) fn advance_at_jump_boundaries(
+        &mut self,
+        generations: u64,
+        cancelled: Option<(&Arc<AtomicBool>, &Arc<AtomicBool>)>,
+    ) -> Result<crate::hashlife::SessionAdvanceStats, HashLifeAdvanceError> {
+        let HashLifeSlot::Ready(session) =
+            std::mem::replace(&mut self.hashlife_session, HashLifeSlot::Vacant)
+        else {
+            crate::invariant_failure!("session is not already suspended");
+        };
+        let mut advance = match cancelled {
+            Some((pause, stop)) => session.into_jump_polled_advance_interruptible(
+                generations,
+                Arc::clone(pause),
+                Arc::clone(stop),
+            ),
+            None => session.into_jump_polled_advance(generations),
+        };
+        let result = loop {
+            match advance.poll() {
+                HashLifeAdvancePoll::Pending => continue,
+                HashLifeAdvancePoll::Complete(result) => break result,
+            }
+        };
+        self.hashlife_session = HashLifeSlot::Ready(advance.into_session());
+        result
+    }
     pub(crate) fn has_polled_advance(&self) -> bool {
         matches!(self.hashlife_session, HashLifeSlot::Pending { .. })
     }

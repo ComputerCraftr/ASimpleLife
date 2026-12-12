@@ -31,6 +31,8 @@ enum Owner {
 pub struct HashLifeOwnedAdvance {
     #[cfg(feature = "reserved-gc-step")]
     stream: Option<super::reserved_step::Stream>,
+    #[cfg(feature = "gc-between-jumps")]
+    split_jumps: bool,
     owner: Owner,
     generations: u64,
     phase: Phase,
@@ -73,6 +75,8 @@ pub(super) fn begin(
     HashLifeOwnedAdvance {
         #[cfg(feature = "reserved-gc-step")]
         stream,
+        #[cfg(feature = "gc-between-jumps")]
+        split_jumps: false,
         owner: Owner::Session(session),
         generations,
         #[cfg(feature = "reserved-gc-step")]
@@ -91,6 +95,11 @@ pub(super) fn begin(
 }
 
 impl HashLifeOwnedAdvance {
+    #[cfg(feature = "gc-between-jumps")]
+    pub(super) fn enable_jump_boundaries(&mut self, enabled: bool) {
+        self.split_jumps = enabled;
+    }
+
     #[cfg(any(
         all(test, feature = "reserved-gc-step"),
         feature = "future-memory-audit"
@@ -403,7 +412,7 @@ impl HashLifeOwnedAdvance {
                         }
                         Err(error) => {
                             // A failed tick preserves the latest committed root.
-                            let failed = Err(super::reserved_step::rebase_error(
+                            let failed = Err(super::advance_error::rebase_error(
                                 error,
                                 self.starting_generation,
                                 self.generations,
@@ -419,12 +428,62 @@ impl HashLifeOwnedAdvance {
                     .current_generation
                     .saturating_sub(self.starting_generation);
                 let remaining = self.generations.saturating_sub(already);
+                #[cfg(feature = "gc-between-jumps")]
+                let remaining = if self.split_jumps && remaining != 0 {
+                    1_u64 << remaining.trailing_zeros()
+                } else {
+                    remaining
+                };
                 let result = match &self.cancellation {
                     Some([pause, stop]) => {
                         session.advance_root_interruptible(remaining, pause, stop)
                     }
                     None => session.advance_root(remaining),
                 };
+                #[cfg(feature = "gc-between-jumps")]
+                if self.split_jumps {
+                    let completed = session
+                        .current_generation
+                        .saturating_sub(self.starting_generation);
+                    match result {
+                        Ok(_) if completed < self.generations => {
+                            let at_boundary = session.engine.at_gc_safepoint()
+                                && session.engine.retained_roots.len() <= 1
+                                && session.engine.retained_roots.first().copied()
+                                    == session.current_root;
+                            self.phase = if at_boundary
+                                && session.allocated_bytes() >= session.limits.soft_memory_bytes
+                            {
+                                Phase::Mark
+                            } else {
+                                Phase::Advance
+                            };
+                            return HashLifeAdvancePoll::Pending;
+                        }
+                        Ok(_) => {
+                            let complete = Ok(SessionAdvanceStats {
+                                requested_generations: self.generations,
+                                completed_generations: completed,
+                                starting_generation: self.starting_generation,
+                                reached_generation: session.current_generation,
+                            });
+                            self.result = Some(complete);
+                            self.phase = Phase::Done;
+                            return HashLifeAdvancePoll::Complete(complete);
+                        }
+                        Err(error) => {
+                            let failed = Err(super::advance_error::rebase_error(
+                                error,
+                                self.starting_generation,
+                                self.generations,
+                                session.current_generation,
+                            ));
+                            self.result = Some(failed);
+                            self.phase = Phase::Done;
+                            return HashLifeAdvancePoll::Complete(failed);
+                        }
+                    }
+                }
                 #[cfg(feature = "reserved-gc-step")]
                 let result = if already == 0 {
                     result
@@ -439,7 +498,7 @@ impl HashLifeOwnedAdvance {
                             reached_generation: session.current_generation,
                         })
                         .map_err(|error| {
-                            super::reserved_step::rebase_error(
+                            super::advance_error::rebase_error(
                                 error,
                                 self.starting_generation,
                                 self.generations,
@@ -495,6 +554,55 @@ impl HashLifeOwnedAdvance {
 mod tests {
     use super::*;
     use crate::generators::random_soup;
+
+    #[cfg(feature = "gc-between-jumps")]
+    #[test]
+    fn committed_jump_boundaries_preserve_progress_and_cancellation() {
+        let grid = random_soup(24, 24, 37, 0x7132);
+        let mut expected = HashLifeSession::new();
+        expected.try_load_grid(&grid).or_invariant("reference root");
+        expected.advance_root(3).or_invariant("reference advance");
+        let mut session = HashLifeSession::new();
+        session.try_load_grid(&grid).or_invariant("root");
+        let mut advance = session.into_jump_polled_advance(3);
+        assert_eq!(advance.poll(), HashLifeAdvancePoll::Pending);
+        let mut session = advance.into_session();
+        assert_eq!(session.generation(), 1);
+        let mut resumed = session.into_jump_polled_advance(2);
+        let result = loop {
+            match resumed.poll() {
+                HashLifeAdvancePoll::Pending => {}
+                HashLifeAdvancePoll::Complete(result) => break result,
+            }
+        };
+        assert_eq!(
+            result.or_invariant("remaining advance").reached_generation,
+            3
+        );
+        session = resumed.into_session();
+        assert_eq!(
+            session.sample_grid().or_invariant("result"),
+            expected.sample_grid().or_invariant("reference")
+        );
+    }
+
+    #[cfg(feature = "gc-between-jumps")]
+    #[test]
+    fn committed_jump_boundary_rejects_whole_request_overflow() {
+        let mut session = HashLifeSession::new();
+        session
+            .try_load_grid_at_generation(&BitGrid::from_cells(&[(0, 0)]), u64::MAX - 1)
+            .or_invariant("root");
+        let mut advance = session.into_jump_polled_advance(3);
+        assert!(matches!(
+            advance.poll(),
+            HashLifeAdvancePoll::Complete(Err(HashLifeAdvanceError::GenerationOverflow {
+                completed_generations: 0,
+                ..
+            }))
+        ));
+        assert_eq!(advance.into_session().generation(), u64::MAX - 1);
+    }
 
     #[test]
     fn scattered_shape_reclaim_yields_and_cancels_without_losing_cells() {

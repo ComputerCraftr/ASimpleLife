@@ -301,6 +301,9 @@ impl SimulationSession {
         )>,
     ) -> Result<AdvanceStats, HashLifeAdvanceError> {
         let starting_generation = self.hashlife_session.generation();
+        #[cfg(feature = "gc-between-jumps")]
+        let result = self.advance_at_jump_boundaries(generations, cancelled);
+        #[cfg(not(feature = "gc-between-jumps"))]
         let result = match cancelled {
             Some((token, stop)) => {
                 self.hashlife_session
