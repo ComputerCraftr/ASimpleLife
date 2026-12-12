@@ -580,7 +580,7 @@ mod tests {
             prior: 1,
             physical_seam: [0, 1, 2, 3],
         };
-        let hit = engine
+        let (hit, used_masks) = engine
             .try_through_first_hit(root, demand)
             .or_invariant("source-bound demand");
         assert_eq!(
@@ -598,7 +598,10 @@ mod tests {
         );
         engine.advance_cancellation = None;
         engine.begin_allocation_transaction(u128::MAX);
-        assert_eq!(engine.try_through_first_hit(root, demand), Some(hit));
+        assert_eq!(
+            engine.try_through_first_hit(root, demand),
+            Some((hit, used_masks))
+        );
         let actual = engine.advance_pow2(root, 3);
         drop(reset);
         assert!(DEEP_TARGET_SOLVED.with(|slot| slot.get()));

@@ -69,8 +69,10 @@ pub(super) fn first_hit(
 pub(super) fn first_hit_or_fallback(
     words: [u64; 16],
     demand: through_glider::Demand,
-) -> Option<through_glider::FirstHit> {
-    first_hit(words, demand).or_else(|| through_glider::first_hit(words, demand))
+) -> Option<(through_glider::FirstHit, bool)> {
+    first_hit(words, demand)
+        .map(|hit| (hit, true))
+        .or_else(|| through_glider::first_hit(words, demand).map(|hit| (hit, false)))
 }
 
 #[cfg(test)]
@@ -157,7 +159,7 @@ mod tests {
         assert_eq!(first_hit(words(5), request), None);
         assert_eq!(
             first_hit_or_fallback(words(5), request),
-            through_glider::first_hit(words(5), request)
+            through_glider::first_hit(words(5), request).map(|hit| (hit, false))
         );
         request.physical_seam = [1, 0, 2, 3];
         assert_eq!(first_hit_or_fallback(words(5), request), None);

@@ -299,7 +299,7 @@ impl HashLifeEngine {
         &mut self,
         node: NodeId,
         demand: through_glider::Demand,
-    ) -> Option<through_glider::FirstHit> {
+    ) -> Option<(through_glider::FirstHit, bool)> {
         let options = &self.future_state.experimental.constraint_separator;
         if !options.enabled
             || !options.through_sector
@@ -316,7 +316,7 @@ impl HashLifeEngine {
         #[cfg(feature = "through-first-hit-masks")]
         let result = through_mask::first_hit_or_fallback(words, demand)?;
         #[cfg(not(feature = "through-first-hit-masks"))]
-        let result = through_glider::first_hit(words, demand)?;
+        let result = (through_glider::first_hit(words, demand)?, false);
         if self.arena_epoch != epoch || self.poll_advance_cancellation() {
             return None;
         }

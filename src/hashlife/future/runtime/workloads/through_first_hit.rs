@@ -241,14 +241,14 @@ pub(super) fn measure(
         .experimental
         .constraint_separator
         .through_sector;
-    let hit = if sector_enabled {
+    let (hit, mask_shortcut) = if sector_enabled {
         engine
             .try_through_first_hit(source, demand)
             .ok_or("first-hit source or demand refused")?
     } else {
         let source_mask =
             literal_authenticate(words, demand).ok_or("first-hit source or demand refused")?;
-        literal_reference(source_mask, demand)?
+        (literal_reference(source_mask, demand)?, false)
     };
     let result = engine.advance_pow2(source, 3);
     if engine.allocation_failed() || engine.arena_epoch != epoch {
@@ -312,10 +312,6 @@ pub(super) fn measure(
     work.insert("throughFirstHit".into(), serde_json::json!({"sourceMask":hit.source_mask,"values":hit.values,"noHitMasks":hit.no_hit_masks,"firstHit":hit.first_hit,"firstHitTick":hit.first_hit.map(|i| (u16::from(i) + 1) * 4),"intervals":2,"physicalSeam":"identity","chartFrames":demand.frames,"encodedPowers":hit.encoded_powers,"covector":demand.covector,"modulus":demand.modulus,"prior":demand.prior}));
     let no_hit_continuations = hit.no_hit_masks[0].count_ones();
     let demanded_second = u32::from(hit.values[0] != 0);
-    let mask_shortcut = cfg!(feature = "through-first-hit-masks")
-        && sector_enabled
-        && demand.modulus == 8
-        && demand.covector == [1, -1, 0, 0];
     let mut timed_work = serde_json::json!({
         "chartIntervalEvaluations": if sector_enabled && !mask_shortcut {
             16 + no_hit_continuations + demanded_second

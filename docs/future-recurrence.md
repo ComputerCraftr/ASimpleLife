@@ -372,6 +372,20 @@ mask, both ordered residues, both complete 16-state no-hit masks, and the
 first-hit interval and tick. The separately published eight-tick centered
 crop is checked against scalar Life.
 
+The optional `through-first-hit-masks` feature computes the two no-hit
+masks directly for modulus eight and weights `[1, -1, 0, 0]`. It first
+authenticates the full source and physical seam. The first mask selects
+the inputs that cancel the initial prior. The second keeps only those
+inputs whose two marked bits agree after both frame changes. The receipt
+records whether this shortcut ran. Other supported demands use the original
+interval loop. Neither route changes the spatial node identity.
+
+For this particular observer the 128 possible input and prior combinations
+form 22 classes if observation stops on a hit, 58 for the whole hit stream,
+and 120 for exact residues. The [finite classifier tests](../tests/four_glider_classifier.rs)
+check these distinctions. The runtime keeps both exact residues even
+when two inputs have the same stopping behavior.
+
 The same explicit demand accepts ordered powers of the 12-cycle
 `(0 20 13 17 8 22 3 19 16 15 ∞ 1)` from the checked Golay coordinate
 permutation. A frame lists four consecutive labels from this cycle. The
