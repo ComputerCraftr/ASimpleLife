@@ -43,11 +43,11 @@ lemma rust_encoded_physical_channel_bridge_finite:
     | Some (mid, value) \<Rightarrow>
         (case rust_apply_interval mid value g [1,-1,0,0] 8 of
           None \<Rightarrow> False
-        | Some (last, final_value) \<Rightarrow>
+        | Some (end_channels, final_value) \<Rightarrow>
             list_all (\<lambda>i.
               (bit mid i \<longleftrightarrow> encoded_marker f i 1 \<in>
                 set (encoded_shift_cells 1 (rust_source_cells (of_nat inlet)))) \<and>
-              (bit last i \<longleftrightarrow> encoded_marker (encoded_frame_compose f g) i 2 \<in>
+              (bit end_channels i \<longleftrightarrow> encoded_marker (encoded_frame_compose f g) i 2 \<in>
                 set (encoded_shift_cells 2 (rust_source_cells (of_nat inlet))))) [0..<4]))
     encoded_legal_charts) encoded_legal_charts) [0..<16]) [1..<8]"
   by eval
@@ -61,17 +61,17 @@ theorem rust_encoded_physical_channel_readouts:
     and second: "g \<in> set encoded_legal_charts"
     and index: "i < 4"
     and step1: "rust_apply_interval (of_nat inlet) (of_nat prior) f [1,-1,0,0] 8 = Some (mid, value)"
-    and step2: "rust_apply_interval mid value g [1,-1,0,0] 8 = Some (last, final_value)"
+    and step2: "rust_apply_interval mid value g [1,-1,0,0] 8 = Some (end_channels, final_value)"
   shows "words = rust_source_pack (rust_source_cells (of_nat inlet)) \<and> seam = [0,1,2,3] \<and>
     (bit mid i \<longleftrightarrow> synchronous_ticks 4
       (\<lambda>p. p \<in> set (rust_source_cells (of_nat inlet))) (encoded_marker f i 1)) \<and>
-    (bit last i \<longleftrightarrow> synchronous_ticks 8
+    (bit end_channels i \<longleftrightarrow> synchronous_ticks 8
       (\<lambda>p. p \<in> set (rust_source_cells (of_nat inlet)))
       (encoded_marker (encoded_frame_compose f g) i 2))"
 proof -
   have finite: "(bit mid i \<longleftrightarrow> encoded_marker f i 1 \<in>
       set (encoded_shift_cells 1 (rust_source_cells (of_nat inlet)))) \<and>
-    (bit last i \<longleftrightarrow> encoded_marker (encoded_frame_compose f g) i 2 \<in>
+    (bit end_channels i \<longleftrightarrow> encoded_marker (encoded_frame_compose f g) i 2 \<in>
       set (encoded_shift_cells 2 (rust_source_cells (of_nat inlet))))"
     using rust_encoded_physical_channel_bridge_finite prior inlet first second index step1 step2
     by (auto simp: list_all_iff split: option.splits prod.splits)
@@ -91,7 +91,7 @@ theorem rust_encoded_physical_first_hit:
     and second: "g \<in> set encoded_legal_charts"
     and index: "i < 4"
     and step1: "rust_apply_interval (of_nat inlet) (of_nat prior) f [1,-1,0,0] 8 = Some (mid, value)"
-    and step2: "rust_apply_interval mid value g [1,-1,0,0] 8 = Some (last, final_value)"
+    and step2: "rust_apply_interval mid value g [1,-1,0,0] 8 = Some (end_channels, final_value)"
   shows "\<exists>mask4 mask8.
     rust_caller_values (of_nat inlet) (of_nat prior) f g [1,-1,0,0] 8 = Some (value,final_value) \<and>
     rust_mask_fold (of_nat prior) f g [1,-1,0,0] 8 = Some (mask4,mask8) \<and>
@@ -99,7 +99,7 @@ theorem rust_encoded_physical_first_hit:
     (bit mask8 inlet \<longleftrightarrow> value = 0 \<and> final_value = 0) \<and>
     (bit mid i \<longleftrightarrow> synchronous_ticks 4
       (\<lambda>p. p \<in> set (rust_source_cells (of_nat inlet))) (encoded_marker f i 1)) \<and>
-    (bit last i \<longleftrightarrow> synchronous_ticks 8
+    (bit end_channels i \<longleftrightarrow> synchronous_ticks 8
       (\<lambda>p. p \<in> set (rust_source_cells (of_nat inlet)))
       (encoded_marker (encoded_frame_compose f g) i 2)) \<and>
     (rust_two_value_first_hit value final_value = Some 0 \<longleftrightarrow> value \<noteq> 0) \<and>
