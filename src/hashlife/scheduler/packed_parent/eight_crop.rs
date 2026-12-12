@@ -24,7 +24,7 @@ fn next_row(north: u32, center: u32, south: u32) -> u32 {
 
 fn crop(words: [u64; 16]) -> [u64; 4] {
     let mut rows = [0u32; 34];
-    for (ty, tiles) in words.chunks_exact(4).enumerate() {
+    for (ty, tiles) in words.as_chunks::<4>().0.iter().enumerate() {
         let [a, b, c, d] = std::array::from_fn(|i| tiles[i].to_le_bytes());
         for y in 0..8 {
             rows[1 + 8 * ty + y] = u32::from_le_bytes([a[y], b[y], c[y], d[y]]);

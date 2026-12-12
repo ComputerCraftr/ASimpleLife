@@ -111,6 +111,9 @@ fn spatial_jump_preserves_seams_and_retries_in_all_frames() {
             .or_invariant("projected result");
         assert_eq!(&result, oracle.grid());
     }
+    #[cfg(not(feature = "authoritative-d4"))]
+    assert_eq!(PROJECTED_PHYSICAL.get(), 0);
+    #[cfg(feature = "authoritative-d4")]
     assert!(
         PROJECTED_PHYSICAL.get() > 0,
         "nonidentity projected frame must dispatch"
