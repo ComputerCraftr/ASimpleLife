@@ -85,7 +85,7 @@ pub(super) fn encode(rom: &str) -> Result<Tables, String> {
     if groups.len() > 1024 {
         return Err("too many QFT hashed instructions".into());
     }
-    groups.sort_by(|a, b| b.1.len().cmp(&a.1.len()));
+    groups.sort_by_key(|a| std::cmp::Reverse(a.1.len()));
     if groups.len() > 10 {
         groups[10..].sort_by(|a, b| b.0.cmp(&a.0));
     }

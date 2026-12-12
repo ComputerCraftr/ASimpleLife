@@ -110,20 +110,21 @@ fn draw(cells: &mut Cells, pattern: &Pattern, x: i32, y: i32, and: bool) {
         }
     }
 }
+fn offset(n: usize) -> i32 {
+    use crate::RequiredExt;
+    i32::try_from(n).or_invariant("QFT offset within bounded ROM or RAM")
+}
 fn tile(
     cells: &mut Cells,
     p: &Pattern,
-    x: i32,
-    y: i32,
-    dx: i32,
-    dy: i32,
-    nx: usize,
-    ny: usize,
+    (x, y): (i32, i32),
+    (dx, dy): (i32, i32),
+    (nx, ny): (usize, usize),
     and: bool,
 ) {
     for row in 0..ny {
         for col in 0..nx {
-            draw(cells, p, x + dx * col as i32, y + dy * row as i32, and);
+            draw(cells, p, x + dx * offset(col), y + dy * offset(row), and);
         }
     }
 }
@@ -143,8 +144,8 @@ pub(super) fn build(devkit: &Path, program: &str, input: u8) -> Result<(Cells, [
                     draw(
                         &mut cells,
                         &p[usize::from(b - b'0')],
-                        x + 8 * bit as i32,
-                        40 - 8 * row as i32,
+                        x + 8 * offset(bit),
+                        40 - 8 * offset(row),
                         false,
                     );
                 }
@@ -153,17 +154,17 @@ pub(super) fn build(devkit: &Path, program: &str, input: u8) -> Result<(Cells, [
     }
     let n = tables.words.len();
     let m = tables.addresses.len();
-    tile(&mut cells, &p[7], 103, 32, 8, -8, 1, n - 1, false);
-    tile(&mut cells, &p[8], 15, 40, 8, -8, 1, n, false);
+    tile(&mut cells, &p[7], (103, 32), (8, -8), (1, n - 1), false);
+    tile(&mut cells, &p[8], (15, 40), (8, -8), (1, n), false);
     rom_multiplexer(&mut cells, &p, 23, n, 10);
     rom_multiplexer(&mut cells, &p, 279, m, 12);
-    tile(&mut cells, &p[7], 375, 32, 8, -8, 1, m - 1, false);
-    tile(&mut cells, &p[8], 271, 40, 8, -8, 1, m, false);
+    tile(&mut cells, &p[7], (375, 32), (8, -8), (1, m - 1), false);
+    tile(&mut cells, &p[8], (271, 40), (8, -8), (1, m), false);
     // The fixed 96-address positive RAM plus one negative row.
-    tile(&mut cells, &p[14], 328, 232, 16, 16, 16, 97, false);
-    tile(&mut cells, &p[15], 320, 232, 8, 16, 1, 97, false);
-    tile(&mut cells, &p[16], 232, 232, 8, 16, 1, 97, false);
-    tile(&mut cells, &p[17], 144, 248, 8, 16, 1, 96, false);
+    tile(&mut cells, &p[14], (328, 232), (16, 16), (16, 97), false);
+    tile(&mut cells, &p[15], (320, 232), (8, 16), (1, 97), false);
+    tile(&mut cells, &p[16], (232, 232), (8, 16), (1, 97), false);
+    tile(&mut cells, &p[17], (144, 248), (8, 16), (1, 96), false);
     ram_multiplexer(&mut cells, &p, 152, true);
     ram_multiplexer(&mut cells, &p, 240, false);
     for slot in [3, 4, 5] {
@@ -204,8 +205,8 @@ fn rom_multiplexer(cells: &mut Cells, p: &[Pattern], x: i32, rows: usize, bits: 
             draw(
                 cells,
                 &p[2 + value],
-                x + 8 * bit as i32,
-                40 - 8 * row as i32,
+                x + 8 * offset(bit),
+                40 - 8 * offset(row),
                 false,
             );
         }
@@ -213,12 +214,9 @@ fn rom_multiplexer(cells: &mut Cells, p: &[Pattern], x: i32, rows: usize, bits: 
     tile(
         cells,
         &p[6],
-        x,
-        40 - 8 * (rows - 1) as i32 - 1,
-        8,
-        -1,
-        bits,
-        1,
+        (x, 40 - 8 * offset(rows - 1) - 1),
+        (8, -1),
+        (bits, 1),
         false,
     );
 }
@@ -234,16 +232,17 @@ fn ram_multiplexer(cells: &mut Cells, p: &[Pattern], x: i32, left: bool) {
         for bit in 0..10 {
             let value = (address >> (9 - bit)) & 1;
             let idx = if left { 11 + value } else { 9 + value };
-            draw(
-                cells,
-                &p[idx],
-                x + 8 * bit as i32,
-                233 + 16 * row as i32,
-                false,
-            );
+            draw(cells, &p[idx], x + 8 * bit, 233 + 16 * offset(row), false);
         }
     }
     if left {
-        tile(cells, &p[13], x + 3, 233 + 16 * 97 + 15, 8, -1, 10, 1, true);
+        tile(
+            cells,
+            &p[13],
+            (x + 3, 233 + 16 * 97 + 15),
+            (8, -1),
+            (10, 1),
+            true,
+        );
     }
 }

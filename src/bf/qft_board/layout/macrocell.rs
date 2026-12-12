@@ -57,7 +57,10 @@ pub(super) fn decode(bytes: &[u8]) -> Result<Cells, String> {
             if level == 1 {
                 let x = i32::try_from(px).map_err(|_| "QFT coordinate overflow")?;
                 let y = i32::try_from(py).map_err(|_| "QFT coordinate overflow")?;
-                cells.insert((x, y), entry as u8);
+                cells.insert(
+                    (x, y),
+                    u8::try_from(entry).map_err(|_| "invalid VarLife state")?,
+                );
                 if cells.len() > MAX_CELLS {
                     return Err("QFT source exceeds cell budget".into());
                 }
