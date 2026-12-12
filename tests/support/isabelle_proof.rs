@@ -301,6 +301,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::chart_frame::render(faq_ai, faq)?,
         rust_import::faq_circuit::translate(faq)?,
         rust_import::faq_cone::translate(faq)?,
+        rust_import::faq_initialization::translate(faq)?,
         rust_import::faq_forward::translate(faq)?,
         rust_import::faq_observations::translate(faq)?,
         rust_import::faq_coefficient::translate(faq)?,

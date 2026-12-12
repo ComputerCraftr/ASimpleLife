@@ -59,7 +59,11 @@ next
   have ns: "map ?read (faq_indices k) = map ?g (faq_near (faq_xy k))"
   proof -
     have "map ?read (faq_indices k) = map (?g \<circ> faq_xy) (faq_indices k)"
-      by (rule map_cong; auto intro: prev)
+      proof (rule map_cong[OF refl])
+        fix j assume j: "j \<in> set (faq_indices k)"
+        have mem: "j \<in> set (k # faq_indices k)" using j by simp
+        show "?read j = (?g \<circ> faq_xy) j" unfolding comp_apply by (rule prev[OF mem])
+      qed
     then show ?thesis using facts by (metis map_map)
   qed
   have update: "faq_packed (Suc t) src k = rust_faq_next_cell (faq_packed t src k)

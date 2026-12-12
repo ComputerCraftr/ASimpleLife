@@ -31,15 +31,16 @@ lemma rust_marked_coefficient_width:
   assumes "n < 2 ^ 16"
   shows "n * (n - 1) < 2 ^ 32"
 proof -
-  have "n * (n - 1) \<le> 65535 * (65535::nat)"
-    using assms by (intro mult_le_mono; arith)
-  then show ?thesis by arith
+  have top: "n < 65536" using assms by simp
+  have left: "n \<le> 65535" and right: "n-1 \<le> 65535" using top by arith+
+  have upper: "65535 * (65535::nat) < 2 ^ 32" by simp
+  show ?thesis by (rule le_less_trans[OF mult_le_mono[OF left right] upper])
 qed
 
 lemma rust_marked_coefficient_choose:
   "unat (rust_marked_coefficient n) = (n choose 2) mod 25"
 proof -
-  have small: "(n choose 2) mod 25 < 256" by arith
+  have small: "(n choose 2) mod 25 < 256" by (rule less_trans[of _ 25]; simp)
   show ?thesis using small by (simp add: rust_marked_coefficient_def choose_two unat_of_nat)
 qed
 

@@ -1,6 +1,6 @@
 theory Rust_Separator_Acceptance
   imports Rust_Separator_Proof Rust_Encoded_Cycle Rust_Encoded_Mask_Bits Rust_Encoded_Seam Rust_Monge_Lane Rust_Monge_Certificate
-    Rust_Chart_Frame Rust_Faq_Contraction Rust_Faq_Observations Rust_Faq_Trace Rust_Sat_Packed Rust_GC_Mark
+    Rust_Chart_Frame Rust_Faq_Contraction Rust_Faq_Observations Rust_Faq_Initialization Rust_Faq_Trace Rust_Sat_Packed Rust_GC_Mark
 begin
 
 text \<open>The full build requires the scalar source contracts, including guarded
@@ -18,6 +18,7 @@ rust_checked rust_faq_trace_matches_ordered_reference rust_faq_trace_order_witne
     rust_marked_trace_both_orders
     rust_faq_source_support_refines
     rust_faq_forward_factors_refine
+    rust_faq_initial_port_layout_refines
     rust_faq_contracted_lane
     rust_faq_observation_selection_refines
     rust_sat_scalar_center_refines

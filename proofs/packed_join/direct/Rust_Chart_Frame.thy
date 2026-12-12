@@ -39,7 +39,7 @@ lemma rust_chart_cases:
 lemma rust_chart_point_bounds:
   assumes frame: "frame < 8" and x: "x \<le> 15" and y: "y \<le> 15"
     and result: "rust_chart_point frame (x,y) = Some (u,v)"
-  shows "u \<le> 15" "v \<le> 15"
+  shows "u \<le> 15 \<and> v \<le> 15"
   using rust_chart_cases[OF frame] assms by (elim disjE; auto simp: rust_chart_point_def Let_def upt_conv_Cons)
 
 theorem rust_chart_point_d4_action:

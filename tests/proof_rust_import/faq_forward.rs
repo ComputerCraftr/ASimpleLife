@@ -30,7 +30,7 @@ fn literal(expr: &Expr, suffix: &str) -> Option<u64> {
         _ => None,
     }
 }
-fn initialized_array(stmt: &Stmt, name: &str, size: u64) -> Result<(), String> {
+pub(super) fn initialized_array(stmt: &Stmt, name: &str, size: u64) -> Result<(), String> {
     let Stmt::Local(local) = stmt else {
         return Err("FAQ forward array local".into());
     };

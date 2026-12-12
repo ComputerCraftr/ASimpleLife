@@ -513,3 +513,47 @@ fn faq_observation_import_tracks_source_selection_and_guards() -> Result<(), Str
     }
     Ok(())
 }
+
+#[test]
+fn faq_initialization_import_tracks_port_lookup_and_checked_coordinates() -> Result<(), String> {
+    let source = include_str!("../../src/hashlife/scheduler/packed_parent/faq_four_tick.rs");
+    let original = import::faq_initialization::translate(source)?;
+    let layout = import::faq_initialization::import_layout(source)?;
+    assert_eq!(layout.len(), 99);
+    assert_eq!(
+        layout
+            .iter()
+            .filter(|(_, _, _, port)| port.is_some())
+            .count(),
+        6
+    );
+    for (i, x, y, _) in layout {
+        assert_eq!(
+            (x, y),
+            (
+                u64::try_from(i % 16).unwrap_or_default(),
+                u64::try_from(i / 16).unwrap_or_default()
+            )
+        );
+    }
+    for (before, after) in [
+        ("u8::try_from(i % 16)", "u8::try_from(i % 15)"),
+        ("(5, 4), (9, 4)", "(4, 4), (9, 4)"),
+    ] {
+        let mutant = source.replacen(before, after, 1);
+        assert_ne!(source, mutant);
+        assert_ne!(original, import::faq_initialization::translate(&mutant)?);
+    }
+    for (before, after) in [
+        ("*p == (x, y)", "*p != (x, y)"),
+        (
+            "current[i] = port_masks[port]",
+            "current[i] = port_masks[0]",
+        ),
+    ] {
+        let mutant = source.replacen(before, after, 1);
+        assert_ne!(source, mutant);
+        assert!(import::faq_initialization::translate(&mutant).is_err());
+    }
+    Ok(())
+}
