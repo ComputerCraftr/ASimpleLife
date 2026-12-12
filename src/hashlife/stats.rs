@@ -20,6 +20,14 @@ pub(crate) struct ResultCacheStats {
     pub(crate) canonical_result_insert_bypasses: usize,
 }
 
+#[cfg(feature = "future-memory-audit")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct FrameDispatchStats {
+    pub(crate) projected_physical_lanes: usize,
+    pub(crate) projected_nonidentity_lanes: usize,
+    pub(crate) recursive_nonidentity_lanes: usize,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct SchedulerTraversalStats {
     pub(crate) certified: CertifiedActionStats,
@@ -38,11 +46,7 @@ pub(crate) struct SchedulerTraversalStats {
     pub(crate) builder_max_stack: usize,
     pub(crate) scheduler_tasks: usize,
     #[cfg(feature = "future-memory-audit")]
-    pub(crate) projected_physical_lanes: usize,
-    #[cfg(feature = "future-memory-audit")]
-    pub(crate) projected_nonidentity_lanes: usize,
-    #[cfg(feature = "future-memory-audit")]
-    pub(crate) recursive_nonidentity_lanes: usize,
+    pub(crate) frames: FrameDispatchStats,
     pub(crate) scheduler_ready_max: usize,
     pub(crate) simd_disabled_fast_exits: usize,
     pub(crate) join_shortcut_avoided: usize,

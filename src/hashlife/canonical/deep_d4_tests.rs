@@ -839,7 +839,7 @@ fn physical_recursive_frames_match_two_tick_scalar_life() {
         assert_eq!(grid_from_node(&engine, actual, 16), expected);
         let warm = engine.advance_power_of_two_recursive(node, 1);
         assert_eq!(grid_from_node(&engine, warm, 16), expected);
-        transported += engine.stats.scheduler.recursive_nonidentity_lanes;
+        transported += engine.stats.scheduler.frames.recursive_nonidentity_lanes;
     }
     assert!(
         transported > 0,

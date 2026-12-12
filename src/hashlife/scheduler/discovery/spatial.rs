@@ -20,8 +20,8 @@ impl HashLifeEngine {
             record.physical_to_owner = self.step0_physical_to_owner(*task);
             #[cfg(feature = "future-memory-audit")]
             if task.key.symmetry_admitted {
-                self.stats.scheduler.projected_physical_lanes += 1;
-                self.stats.scheduler.projected_nonidentity_lanes +=
+                self.stats.scheduler.frames.projected_physical_lanes += 1;
+                self.stats.scheduler.frames.projected_nonidentity_lanes +=
                     usize::from(record.physical_to_owner != Symmetry::Identity);
             }
             #[cfg(all(test, feature = "spatial-jump"))]

@@ -143,7 +143,7 @@ impl HashLifeEngine {
         for lane in 0..parent_count {
             #[cfg(feature = "future-memory-audit")]
             if self.step0_physical_to_owner(parent_records[lane].discovered) != Symmetry::Identity {
-                self.stats.scheduler.recursive_nonidentity_lanes += 1;
+                self.stats.scheduler.frames.recursive_nonidentity_lanes += 1;
             }
             let Some(identity) = self.physical_discovered_identity(parent_records[lane].discovered)
             else {
