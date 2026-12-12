@@ -293,6 +293,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::faq_trace::translate(faq)?,
         rust_import::sat_phases::translate(sat)?,
         rust_import::sat_scalar::translate(sat)?,
+        rust_import::sat_packed::translate(sat)?,
         rust_import::sat_crop::translate(sat)?,
         rust_import::gc_mark::render_gc_mark(arena, gc)?,
     ]

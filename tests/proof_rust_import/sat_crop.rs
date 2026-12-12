@@ -1,4 +1,4 @@
-//! Source-directed scalar dispatch, time guard and bounded crop lowering.
+//! Source-directed scalar and packed dispatch, time guard and bounded crop lowering.
 use super::crop::{Value, binding, statement, word};
 use quote::ToTokens;
 use std::collections::BTreeMap;
@@ -208,6 +208,9 @@ pub fn translate(source: &str) -> Result<String, String> {
     Ok(format!(
         r#"definition rust_sat_crop :: "64 word \<Rightarrow> 64 word \<Rightarrow> 64 word \<Rightarrow> 64 word \<Rightarrow> 64 word" where
   "rust_sat_crop c0 c1 c2 c3 = {term}"
+
+definition rust_sat_dispatch_center :: "64 word list \<Rightarrow> 64 word \<Rightarrow> bool \<Rightarrow> 64 word option" where
+  "rust_sat_dispatch_center tiles ticks scalar = (if length tiles \<noteq> 4 \<or> unat ticks < {lo} \<or> unat ticks > {hi} then None else case (if scalar then rust_sat_advance_scalar else rust_sat_advance_packed_model) tiles ((ticks AND 1) \<noteq> 0) of None \<Rightarrow> None | Some next \<Rightarrow> Some (rust_sat_crop (next!0) (next!1) (next!2) (next!3)))"
 
 definition rust_sat_scalar_center :: "64 word list \<Rightarrow> 64 word \<Rightarrow> 64 word option" where
   "rust_sat_scalar_center tiles ticks = (if length tiles \<noteq> 4 \<or> unat ticks < {lo} \<or> unat ticks > {hi} then None else case rust_sat_advance_scalar tiles ((ticks AND 1) \<noteq> 0) of None \<Rightarrow> None | Some next \<Rightarrow> Some (rust_sat_crop (next!0) (next!1) (next!2) (next!3)))"

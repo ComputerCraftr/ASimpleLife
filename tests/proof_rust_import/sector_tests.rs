@@ -299,3 +299,35 @@ fn encoded_first_hit_selection_rejects_mutants() -> Result<(), String> {
     }
     Ok(())
 }
+
+#[test]
+fn sat_packed_import_tracks_masks_and_rejects_altered_primitives() -> Result<(), String> {
+    let source = include_str!("../../src/hashlife/scheduler/packed_parent/closed_action.rs");
+    let original = import::sat_packed::translate(source)?;
+    for (before, after) in [
+        ("admitted |= matches;", "admitted ^= matches;"),
+        (
+            "matches & u64x4::splat(next)",
+            "matches | u64x4::splat(next)",
+        ),
+    ] {
+        let mutant = source.replacen(before, after, 1);
+        assert_ne!(mutant, source);
+        assert_ne!(original, import::sat_packed::translate(&mutant)?);
+    }
+    for (before, after) in [
+        ("lanes.simd_eq(", "lanes.simd_ne("),
+        (".all()\n        .then", ".any()\n        .then"),
+        ("alternate.to_array()", "lanes.to_array()"),
+        (
+            "if odd {\n            alternate |=",
+            "if !odd {\n            alternate |=",
+        ),
+    ] {
+        let mutant = source.replacen(before, after, 1);
+        assert_ne!(mutant, source);
+        assert!(import::sat_packed::translate(&mutant).is_err());
+    }
+    assert!(import::sat_packed::translate(&format!("{source}\nmod wide {{}}\n")).is_err());
+    Ok(())
+}

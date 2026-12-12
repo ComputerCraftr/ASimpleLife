@@ -37,6 +37,7 @@ pub mod monge;
 pub mod monge_schedule;
 pub mod parent;
 pub mod sat_crop;
+pub mod sat_packed;
 pub mod sat_phases;
 pub mod sat_scalar;
 pub mod separator;
