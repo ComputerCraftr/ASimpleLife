@@ -401,6 +401,13 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::gc_mark::render_gc_mark(arena, gc)?,
         rust_import::gc_walk::translate(root_walk, gc, arena)?,
         rust_import::d4_physical::translate(adapters, d4_results, symmetry)?,
+        rust_import::d4_carrier::translate(
+            discovery,
+            spatial,
+            discovery_arena,
+            builders,
+            d4_flush,
+        )?,
         rust_import::d4_task_frame::translate(d4_results, d4_flush)?,
         rust_import::gc_pressure::translate(mandatory, discovery_arena)?,
         rust_import::gc_slot::translate(slot_search)?,

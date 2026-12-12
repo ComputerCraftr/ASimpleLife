@@ -761,3 +761,6 @@ pub mod spatial_overlap;
 
 #[allow(dead_code, reason = "Native proof and focused tests")]
 pub mod faq_reader;
+
+#[allow(dead_code, reason = "Native proof and focused tests")]
+pub mod d4_carrier;
