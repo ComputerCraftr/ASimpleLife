@@ -160,28 +160,18 @@ impl<T: Copy> SegmentedRows<T> {
         self.len = 0;
     }
 
-    /// Release a logically empty segmented workspace in bounded page units.
-    /// The directory remains allocated and charged; each page contains Copy rows.
-    #[cfg(all(
-        feature = "resumable-gc",
-        any(
-            feature = "segmented-transform-storage",
-            feature = "pressure-dense-active"
-        )
-    ))]
-    pub(super) fn release_empty_pages_slice(&mut self, budget: &mut usize) -> bool {
-        debug_assert_eq!(self.len, 0);
-        while *budget != 0 && !self.segments.is_empty() {
-            *budget -= 1;
-            let page = self.segments.pop().or_invariant("empty workspace segment");
-            self.segment_bytes -= page.capacity() * std::mem::size_of::<T>();
-        }
-        self.segments.is_empty()
-    }
-
     /// Release only segments wholly beyond the published logical rows.
     /// Each segment removal consumes one unit; allocator latency is external.
-    #[cfg(feature = "pressure-shape-trim")]
+    #[cfg(any(
+        feature = "pressure-shape-trim",
+        all(
+            feature = "resumable-gc",
+            any(
+                feature = "segmented-transform-storage",
+                feature = "pressure-dense-active"
+            )
+        )
+    ))]
     pub(super) fn release_unused_tail_slice(&mut self, budget: &mut usize) -> bool {
         let required = self.len.div_ceil(ROWS_PER_SEGMENT);
         while *budget != 0 && self.segments.len() > required {
@@ -274,14 +264,14 @@ mod tests {
         rows.try_reserve_exact(4097 * ROWS_PER_SEGMENT)
             .or_invariant("page directory");
         let mut zero = 0;
-        assert!(!rows.release_empty_pages_slice(&mut zero));
+        assert!(!rows.release_unused_tail_slice(&mut zero));
         assert_eq!(rows.segments.len(), 4097);
         let mut full = 4096;
-        assert!(!rows.release_empty_pages_slice(&mut full));
+        assert!(!rows.release_unused_tail_slice(&mut full));
         assert_eq!(full, 0);
         assert_eq!(rows.segments.len(), 1);
         let mut one = 1;
-        assert!(rows.release_empty_pages_slice(&mut one));
+        assert!(rows.release_unused_tail_slice(&mut one));
         assert_eq!(one, 0);
         assert_eq!(rows.segments.len(), 0);
         rows.try_reserve_exact(1)

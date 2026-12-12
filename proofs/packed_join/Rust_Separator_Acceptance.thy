@@ -348,6 +348,10 @@ rust_checked rust_faq_trace_matches_ordered_reference rust_faq_trace_order_witne
     rust_shape_tail_bytes_conserved
     rust_shape_tail_root_epoch_frame
     rust_shape_tail_slice_4096
+    rust_empty_page_count
+    rust_optional_pages_exact
+    rust_optional_pages_composition
+    rust_optional_pages_poll
     rust_bf_ram_coordinates
     rust_bf_ram_paired_marker_step
     rust_bf_input_bits_reassemble

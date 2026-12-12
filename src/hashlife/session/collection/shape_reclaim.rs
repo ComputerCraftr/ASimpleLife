@@ -351,12 +351,12 @@ mod tests {
 
     #[test]
     fn cancellation_in_each_destructive_phase_preserves_live_index() {
-        for stop in 1..=4 {
+        for stop in [7, 1, 2, 3, 4] {
             let (mut session, grid) = fixture();
             let expected = live_index(&session);
             let epoch = session.engine.canonical_caches.shape_epoch;
             let mut guard = begin(&mut session).or_invariant("guard admitted");
-            while guard.state.phase < stop {
+            while guard.state.phase != stop {
                 assert_eq!(guard.poll(), HashLifeShapeReclaimPoll::Pending);
             }
             if stop == 1 || stop == 2 || stop == 3 {
@@ -423,7 +423,7 @@ mod tests {
         let expected = live_index(&session);
         {
             let mut guard = begin(&mut session).or_invariant("second guard");
-            while guard.state.phase < 3 {
+            while guard.state.phase != 3 {
                 assert_eq!(guard.poll(), HashLifeShapeReclaimPoll::Pending);
             }
             assert!(

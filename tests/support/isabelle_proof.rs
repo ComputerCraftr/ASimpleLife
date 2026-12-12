@@ -21,7 +21,7 @@ enum ProofMode {
     Typed,
 }
 
-const DONORS: [(&str, &str); 53] = [
+const DONORS: [(&str, &str); 57] = [
     (
         "eight_crop.rs",
         "src/hashlife/scheduler/packed_parent/eight_crop.rs",
@@ -101,6 +101,13 @@ const DONORS: [(&str, &str); 53] = [
     ("faq_runtime.rs", "src/hashlife/future/runtime.rs"),
     ("layout.rs", "src/bf/qft_board/layout.rs"),
     ("otca.rs", "src/bf/qft_board/otca.rs"),
+    ("bounded_release.rs", "src/hashlife/gc/bounded_release.rs"),
+    ("transform.rs", "src/hashlife/canonical/transform.rs"),
+    ("tail.rs", "src/hashlife/session/collection/tail.rs"),
+    (
+        "shape_reclaim.rs",
+        "src/hashlife/session/collection/shape_reclaim.rs",
+    ),
     ("shape_rows.rs", "src/hashlife/shape_rows.rs"),
     ("shape_trim.rs", "src/hashlife/gc/shape_trim.rs"),
     ("qft_read.rs", "src/bf/qft_read.rs"),
@@ -336,6 +343,10 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         faq_runtime,
         layout,
         otca,
+        bounded_release,
+        transform,
+        tail,
+        shape_reclaim,
         shape_rows,
         shape_trim,
         qft_read,
@@ -411,6 +422,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::bf_read::translate(qft_read)?,
         rust_import::bf_ram::translate(layout, otca, qft_read)?,
         rust_import::gc_shape_tail::translate(shape_rows, shape_trim, gc)?,
+        rust_import::gc_pages::translate(bounded_release, transform, dense, tail, shape_reclaim)?,
         rust_import::bf_cpu::translate(qftasm)?,
         rust_import::faq_fallback::translate(faq_workload)?,
         rust_import::sat_phases::translate(sat)?,

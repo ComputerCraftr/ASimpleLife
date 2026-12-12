@@ -44,11 +44,26 @@ pub fn translate(rows: &str, trim: &str, gc: &str) -> Result<String, String> {
         })
         .flat_map(|i| &i.items)
         .filter_map(|item| match item {
-            ImplItem::Fn(f) if f.sig.ident == "release_unused_tail_slice" => Some(f),
+            ImplItem::Fn(f)
+                if f.sig.ident == "release_unused_tail_slice" || f.sig.ident == "clear" =>
+            {
+                Some(f)
+            }
             _ => None,
         })
         .collect();
-    let cfg: syn::Attribute = parse_quote!(#[cfg(feature = "pressure-shape-trim")]);
+    let clear: syn::Block = parse_quote!({
+        self.len = 0;
+    });
+    if methods.len() != 2
+        || methods[0].sig != parse_quote!(fn clear(&mut self))
+        || !methods[0].attrs.is_empty()
+        || methods[0].block != clear
+    {
+        return Err("changed segmented row invalidation".into());
+    }
+    let methods = &methods[1..];
+    let cfg: syn::Attribute = parse_quote!(#[cfg(any(feature = "pressure-shape-trim",all(feature = "resumable-gc",any(feature = "segmented-transform-storage", feature = "pressure-dense-active"))))]);
     let expected: syn::Block = parse_quote!({
         let required = self.len.div_ceil(ROWS_PER_SEGMENT);
         while *budget != 0 && self.segments.len() > required {

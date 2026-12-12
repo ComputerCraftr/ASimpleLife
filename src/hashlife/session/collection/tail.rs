@@ -418,8 +418,12 @@ mod tests {
                 .begin_gc_dead_tail_reclamation()
                 .or_invariant("eligible");
             assert!(!reclaim.poll());
-            assert!(!reclaim.poll());
+            assert_eq!(reclaim.state.phase, 6);
+            while reclaim.state.phase == 6 {
+                assert!(!reclaim.poll());
+            }
             assert_eq!(reclaim.state.phase, 1);
+            assert!(!reclaim.poll());
             assert!(reclaim.state.cursor.has_progress());
         }
         assert_eq!(session.sample_grid().or_invariant("cancelled cells"), small);
@@ -478,10 +482,30 @@ mod tests {
         session.try_load_grid(&large).or_invariant("large loads");
         session.try_load_grid(&small).or_invariant("small reloads");
         while session.poll_gc_dead_tail_segments().is_none() {}
+        #[cfg(feature = "segmented-transform-storage")]
+        {
+            session.engine.ensure_packed_transform_state();
+            session
+                .engine
+                .transform_state
+                .nodes
+                .try_reserve_exact(8192)
+                .or_invariant("transform test pages");
+        }
         let mut continuation = session.into_gc_dead_tail_reclamation();
         assert_eq!(continuation.poll(), HashLifeTailPoll::Pending);
+        #[cfg(feature = "segmented-transform-storage")]
+        let invalidated = continuation.session.engine.allocated_bytes();
         assert_eq!(continuation.poll(), HashLifeTailPoll::Pending);
         let mut session = continuation.into_session();
+        #[cfg(feature = "segmented-transform-storage")]
+        {
+            assert!(session.engine.allocated_bytes() < invalidated);
+            assert!(session.engine.transform_state.nodes.is_empty());
+            assert!(session.engine.stats.gc.gc_engine_slice_max_units <= GC_SLICE_UNITS);
+            session.engine.ensure_packed_transform_state();
+            assert_eq!(session.engine.transform_state.nodes.len(), 2);
+        }
         assert_eq!(session.sample_grid().or_invariant("cancelled cells"), small);
         session.try_load_grid(&small).or_invariant("root reloads");
         while session.poll_gc_dead_tail_segments().is_none() {}

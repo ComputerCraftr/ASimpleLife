@@ -63,11 +63,12 @@ pub mod faq_trace;
     reason = "Checked by the shared proof driver and a dedicated import test"
 )]
 pub mod gc_mark;
+#[allow(dead_code, reason = "Shared native proof driver and focused tests")]
+pub mod gc_pages;
 #[allow(dead_code, reason = "Native proof and focused tests")]
 pub mod gc_pressure;
 #[allow(dead_code, reason = "Native proof and focused tests")]
 pub mod gc_reserved;
-#[allow(dead_code, reason = "Shared native proof driver and focused tests")]
 pub mod gc_shape_tail;
 #[allow(dead_code, reason = "Native proof and focused tests")]
 pub mod gc_slot;

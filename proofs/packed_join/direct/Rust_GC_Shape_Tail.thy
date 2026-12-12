@@ -58,4 +58,38 @@ lemma rust_shape_tail_slice_4096:
   using rust_shape_tail_slice_budget[OF assms(2)] assms(1)
   by (simp add: rust_gc_slice_units_def)
 
+
+text \<open>After logical invalidation each enabled workspace has zero live rows.
+A disabled workspace has zero pages. The two cursors pass one remaining
+budget through transform nodes, packed roots and dense active rows.\<close>
+
+lemma rust_empty_page_count:
+  assumes "rust_shape_tail_slice 0 b xs = (left, kept, released)"
+  shows "length kept = length xs - b \<and> left = b - length xs"
+  using assms by (auto simp: rust_shape_tail_slice_def rust_shape_tail_required_def
+    Let_def min_def split: if_splits)
+
+lemma rust_optional_pages_exact:
+  "rust_optional_pages n r a b =
+    (n + r + a - b, b - (n + r + a), n + r + a \<le> b)"
+  by (auto simp: rust_optional_pages_def split: if_splits; presburger)
+
+lemma rust_optional_pages_composition:
+  assumes "rust_shape_tail_slice 0 b ns = (b1, ns', x)"
+    "rust_shape_tail_slice 0 b1 rs = (b2, rs', y)"
+    "rust_shape_tail_slice 0 b2 ds = (b3, ds', z)"
+  shows "rust_optional_pages (length ns) (length rs) (length ds) b =
+    (length ns' + length rs' + length ds', b3,
+      length ns' + length rs' + length ds' = 0)"
+  using rust_empty_page_count[OF assms(1)] rust_empty_page_count[OF assms(2)]
+    rust_empty_page_count[OF assms(3)]
+  by (simp only: rust_optional_pages_exact prod.inject; presburger)
+
+lemma rust_optional_pages_poll:
+  assumes "rust_optional_pages n r a rust_gc_slice_units = (pending, left, done)"
+  shows "(n + r + a - pending) + left = 4096"
+    "done \<longleftrightarrow> pending = 0"
+    "\<not>done \<Longrightarrow> pending + 4096 = n + r + a"
+  using assms by (auto simp: rust_optional_pages_exact rust_gc_slice_units_def; presburger)
+
 end

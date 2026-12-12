@@ -176,7 +176,7 @@ impl DenseActive {
 
     #[cfg(feature = "resumable-gc")]
     pub(in crate::hashlife) fn release_pages_slice(&mut self, budget: &mut usize) -> bool {
-        self.rows.release_empty_pages_slice(budget)
+        self.rows.release_unused_tail_slice(budget)
     }
 
     /// At a quiescent pressure compaction, give back at most one slice of

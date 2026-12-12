@@ -76,11 +76,11 @@ impl HashLifeEngine {
     ) -> bool {
         #[cfg(feature = "segmented-transform-storage")]
         {
-            self.transform_state.nodes.release_empty_pages_slice(budget)
+            self.transform_state.nodes.release_unused_tail_slice(budget)
                 && self
                     .transform_state
                     .packed_roots
-                    .release_empty_pages_slice(budget)
+                    .release_unused_tail_slice(budget)
         }
         #[cfg(not(feature = "segmented-transform-storage"))]
         {

@@ -110,3 +110,15 @@ predicate and mathematical substitution and halo arguments.
 
 The donor can also be exported for an independent packed count and SMT
 cross-check of the two-tick discrepancy cones. [Offline guard check](h2/README.md)
+
+### Releasing temporary GC storage
+
+A reclamation poll first invalidates temporary lookup tables. Later polls
+share a single budget across the transform nodes, packed roots and dense
+active rows. Each page removed consumes one unit. The checked Rust projection
+covers both cursor entry paths, their page order, the shared budget and the
+segmented row loop. Isabelle checks that an unfinished page poll removes
+exactly 4,096 pages and that a finished one accounts for its unused budget.
+This assumes exclusive session ownership and correct storage accounting.
+Cancellation and reuse are exercised by Rust tests. The work count gives
+no time bound for the allocator or operating system.
