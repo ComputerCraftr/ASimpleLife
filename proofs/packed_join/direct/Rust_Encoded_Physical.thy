@@ -79,8 +79,19 @@ lemma rust_encoded_physical_glider_endpoints:
   defines "cells \<equiv> rust_source_cells (of_nat inlet)"
   shows "synchronous_ticks 4 (\<lambda>p. p \<in> set cells) q \<longleftrightarrow> q \<in> set (encoded_shift_cells 1 cells)"
     and "synchronous_ticks 8 (\<lambda>p. p \<in> set cells) q \<longleftrightarrow> q \<in> set (encoded_shift_cells 2 cells)"
-  using rust_encoded_physical_glider_endpoints_finite assms
-  by (auto simp: list_all_iff encoded_same_cells_set encoded_list_ticks_exact Let_def)
+proof -
+  have picked: "encoded_same_cells (encoded_list_ticks 4 cells) (encoded_shift_cells 1 cells) \<and>
+      encoded_same_cells (encoded_list_ticks 8 cells) (encoded_shift_cells 2 cells)"
+    using rust_encoded_physical_glider_endpoints_finite assms
+    by (auto simp: list_all_iff Let_def)
+  have four: "set (encoded_list_ticks 4 cells) = set (encoded_shift_cells 1 cells)"
+    and eight: "set (encoded_list_ticks 8 cells) = set (encoded_shift_cells 2 cells)"
+    using picked by (simp_all only: encoded_same_cells_set)
+  show "synchronous_ticks 4 (\<lambda>p. p \<in> set cells) q \<longleftrightarrow> q \<in> set (encoded_shift_cells 1 cells)"
+    using encoded_list_ticks_exact[where n=4 and cells=cells and p=q] four by blast
+  show "synchronous_ticks 8 (\<lambda>p. p \<in> set cells) q \<longleftrightarrow> q \<in> set (encoded_shift_cells 2 cells)"
+    using encoded_list_ticks_exact[where n=8 and cells=cells and p=q] eight by blast
+qed
 
 theorem rust_encoded_source_physical_endpoints:
   assumes source: "rust_source_authenticate words = Some (of_nat inlet)"
