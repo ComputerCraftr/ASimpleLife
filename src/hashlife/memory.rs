@@ -909,6 +909,25 @@ pub(crate) struct HashLifeMemoryAccounting {
 }
 
 #[cfg(test)]
+impl HashLifeEngine {
+    /// Force a real mandatory replacement on the next novel join, even
+    /// when the segmented metadata page still has thousands of free rows.
+    pub(in crate::hashlife) fn fill_physical_index_for_denial(&mut self) {
+        let mut child = self.live_leaf;
+        let capacity = self.intern.capacity();
+        for _ in 0..capacity {
+            if self.intern.len() == capacity {
+                break;
+            }
+            child = self.join(child, child, child, child);
+            assert!(!self.allocation_failed());
+        }
+        assert_eq!(self.intern.len(), capacity);
+        assert!(self.intern.reservation_bytes(1).is_ok_and(|n| n > 0));
+    }
+}
+
+#[cfg(test)]
 #[path = "memory_tests.rs"]
 mod allocation_tests;
 

@@ -61,6 +61,7 @@ fn packed_batch_handles_capacity_failure_and_collection_retry() {
     let mut engine = HashLifeEngine::default();
     let words = [0x0123_4567_89ab_cdef, 0x3141_5926_5358_9793];
     let mut output = [engine.dead_leaf; 2];
+    engine.fill_physical_index_for_denial();
     let retained = engine.allocated_bytes() as u128;
     // The failure must remain unavoidable even after dropping every optional mapping.
     let mandatory = retained - engine.canonical_caches.releasable_mapping_bytes();

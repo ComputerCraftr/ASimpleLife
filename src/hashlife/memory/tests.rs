@@ -449,7 +449,7 @@ fn mandatory_joint_growth_reclaims_only_when_reclamation_makes_it_fit() {
         let identity = engine.node_columns.identity_ref(root);
         let transform = engine.transform_state.allocated_bytes();
         let optional = engine.canonical_caches.releasable_mapping_bytes();
-        let additional = 128;
+        let additional = engine.canonical_caches.shapes.capacity().max(128);
         let shape = engine
             .mandatory_shape_batch_reservation(additional)
             .or_invariant("shape preflight")

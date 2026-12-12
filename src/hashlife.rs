@@ -23,8 +23,6 @@ use wide::u64x8;
 
 mod advance;
 mod arena;
-#[cfg(feature = "compact-shape-index")]
-mod shape_rows;
 mod cache_lifecycle;
 mod canonical;
 mod embed;
@@ -39,6 +37,8 @@ mod population;
 mod scheduler;
 pub(crate) mod session;
 mod session_types;
+#[cfg(feature = "compact-shape-index")]
+mod shape_rows;
 mod signature;
 mod simd;
 mod snapshot;
