@@ -140,6 +140,10 @@ pub fn translate(source: &str) -> Result<String, String> {
     if *ri != *ai + 2 {
         return Err("FAQ workload decision order".into());
     }
+    if !matches!(&loop_.body.stmts[*ai+1],Stmt::Expr(Expr::Binary(b),Some(_)) if b.attrs.is_empty() && matches!(b.op,syn::BinOp::BitOrAssign(_)) && path(&b.left,"optimized") && method(&b.right,"admitted","is_some",0).is_some())
+    {
+        return Err("FAQ optimized marker".into());
+    }
     let Expr::If(choice) = a else {
         return Err("FAQ workload enable branch".into());
     };
