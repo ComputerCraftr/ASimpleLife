@@ -70,7 +70,11 @@ pub(super) fn certify<F: Fn(usize, usize) -> u16>(cost: &F) -> bool {
 /// Visit the four rows in divide-and-conquer order. The leftmost minimizing
 /// columns of a certified chart are nondecreasing, so each result narrows the
 /// column range of its neighboring rows.
-pub(super) fn row_minima<F: Fn(usize, usize) -> u16>(cost: &F, probes: &mut usize) -> [u8; 4] {
+pub(super) fn row_minima<F: Fn(usize, usize) -> u16>(
+    cost: &F,
+    probes: &mut usize,
+    certified: bool,
+) -> [u8; 4] {
     let mut row_minimum = |row, first: u8, last| {
         let mut best = first;
         let mut best_cost = cost(row, usize::from(first));
@@ -85,6 +89,14 @@ pub(super) fn row_minima<F: Fn(usize, usize) -> u16>(cost: &F, probes: &mut usiz
         }
         best
     };
+    if !certified {
+        return [
+            row_minimum(0, 0, 3),
+            row_minimum(1, 0, 3),
+            row_minimum(2, 0, 3),
+            row_minimum(3, 0, 3),
+        ];
+    }
     let third = row_minimum(2, 0, 3);
     let second = row_minimum(1, 0, third);
     let first = row_minimum(0, 0, second);
@@ -104,23 +116,8 @@ pub(in crate::hashlife) fn solve<F: FnMut(u8, u8) -> bool>(
     let factors = source_factors(faq_ai::source_binding(demand, read)?);
     let evaluate = |row, col| cost(factors, demand.weights, row, col);
     let certified = certify(&evaluate);
-    let mut rows = [0_u8; 4];
     let mut probes = 0;
-    if certified {
-        rows = row_minima(&evaluate, &mut probes);
-    } else {
-        for (row, winner) in rows.iter_mut().enumerate() {
-            let mut best = u16::MAX;
-            for column in 0..4 {
-                let value = evaluate(row, column);
-                probes += 1;
-                if value < best {
-                    best = value;
-                    *winner = u8::try_from(column).ok()?;
-                }
-            }
-        }
-    }
+    let rows = row_minima(&evaluate, &mut probes, certified);
     let minimum = rows
         .into_iter()
         .enumerate()

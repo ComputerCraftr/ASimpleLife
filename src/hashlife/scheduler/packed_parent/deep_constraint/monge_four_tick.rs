@@ -168,26 +168,11 @@ fn summarize(
         )
         .0
     };
-    let mut rows = [0_u8; 4];
     let mut probes = 0;
-    if require_monge {
-        if !super::monge::certify(&cell) {
-            return None;
-        }
-        rows = super::monge::row_minima(&cell, &mut probes);
-    } else {
-        for (row, winner) in rows.iter_mut().enumerate() {
-            let mut minimum = u16::MAX;
-            for col in 0..4 {
-                let value = cell(row, col);
-                probes += 1;
-                if value < minimum {
-                    minimum = value;
-                    *winner = u8::try_from(col).ok()?;
-                }
-            }
-        }
+    if require_monge && !super::monge::certify(&cell) {
+        return None;
     }
+    let rows = super::monge::row_minima(&cell, &mut probes, require_monge);
     let minimum = rows
         .into_iter()
         .enumerate()

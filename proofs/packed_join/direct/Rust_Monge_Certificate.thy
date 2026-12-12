@@ -189,4 +189,15 @@ proof -
   qed
 qed
 
+
+lemma rust_monge_guarded_rows:
+  fixes cost :: "nat \<Rightarrow> nat \<Rightarrow> nat"
+  defines "scan \<equiv> \<lambda>r lo hi. fst (rust_monge_scan cost r lo hi)"
+  shows "rust_monge_attempt False
+      (\<lambda>guard. if guard then (if rust_monge_certify cost then Some (rust_monge_schedule scan) else None)
+        else Some (rust_monge_full scan)) =
+      Some [scan 0 0 3, scan 1 0 3, scan 2 0 3, scan 3 0 3]"
+  by (cases "rust_monge_certify cost"; simp add: rust_monge_attempt_def
+      rust_monge_full_def scan_def rust_monge_certified_matches_full_scan)
+
 end

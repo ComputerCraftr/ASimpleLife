@@ -94,6 +94,8 @@ fn witnesses_use_natural_labels_for_both_flags() -> Result<(), String> {
     );
     for (a, b) in [
         ("if left {", "if right {"),
+        ("require_monge && !super", "require_monge && super"),
+        ("&mut probes, require_monge", "&mut probes, true"),
         ("1 << lane(a, b, 0)", "1 << lane(b, a, 0)"),
         ("1 << lane(a, b, 1)", "1 << lane(a, b, 0)"),
         ("for b in 0..4", "for b in 0..3"),

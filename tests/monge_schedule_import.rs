@@ -59,3 +59,24 @@ fn certificate_checks_minor_orientation_and_early_rejection() -> Result<(), Stri
     }
     Ok(())
 }
+
+#[test]
+fn exact_schedule_checks_every_column_and_the_mode() -> Result<(), String> {
+    let def = monge_schedule::schedule_definition(SOURCE)?;
+    assert!(
+        def.contains("rust_monge_full scan = [scan 0 0 3, scan 1 0 3, scan 2 0 3, scan 3 0 3]")
+    );
+    assert_ne!(
+        def,
+        monge_schedule::schedule_definition(&SOURCE.replacen(
+            "row_minimum(0, 0, 3)",
+            "row_minimum(0, 0, 2)",
+            1
+        ))?
+    );
+    assert!(
+        monge_schedule::schedule_definition(&SOURCE.replace("if !certified", "if certified"))
+            .is_err()
+    );
+    Ok(())
+}

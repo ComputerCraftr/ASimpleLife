@@ -475,6 +475,7 @@ pub fn witness_definition(source: &str) -> Result<String, String> {
         _ => None,
     });
     let f = functions.next().ok_or("missing summary")?;
+    guarded_rows(f)?;
     let [
         _,
         Stmt::Local(out),
@@ -569,4 +570,90 @@ pub fn witness_definition(source: &str) -> Result<String, String> {
 "#
         .into(),
     )
+}
+
+fn monge_call<'a>(e: &'a Expr, name: &str, arity: usize) -> Result<&'a syn::ExprCall, String> {
+    let Expr::Call(call) = e else {
+        return Err("missing Monge call".into());
+    };
+    let Expr::Path(path) = call.func.as_ref() else {
+        return Err("indirect call".into());
+    };
+    if !call.attrs.is_empty()
+        || !path.attrs.is_empty()
+        || path.qself.is_some()
+        || path.path.leading_colon.is_some()
+        || path.path.segments.len() != 3
+        || !path
+            .path
+            .segments
+            .iter()
+            .zip(["super", "monge", name])
+            .all(|(s, n)| s.ident == n && matches!(s.arguments, syn::PathArguments::None))
+        || call.args.len() != arity
+    {
+        return Err("wrong Monge call".into());
+    }
+    Ok(call)
+}
+
+fn borrowed(expr: &Expr, mutable: bool, name: &str) -> bool {
+    matches!(expr,Expr::Reference(r) if r.attrs.is_empty() && r.mutability.is_some()==mutable && ident_expr(&r.expr).as_deref()==Some(name))
+}
+
+fn guarded_rows(f: &syn::ItemFn) -> Result<(), String> {
+    let [
+        _,
+        _,
+        _,
+        Stmt::Local(cell),
+        Stmt::Local(probes),
+        Stmt::Expr(Expr::If(guard), None),
+        Stmt::Local(rows),
+        ..,
+    ] = f.block.stmts.as_slice()
+    else {
+        return Err("missing row selection".into());
+    };
+    let Some(syn::FnArg::Typed(mode)) = f.sig.inputs.last() else {
+        return Err("missing solver mode".into());
+    };
+    let mode = parameter(&mode.pat)?;
+    let (cell, _) = binding(cell, false)?;
+    let (probes, zero) = binding(probes, true)?;
+    let (_, expr) = binding(rows, false)?;
+    let Expr::Binary(cond) = guard.cond.as_ref() else {
+        return Err("missing guard".into());
+    };
+    let Expr::Unary(neg) = cond.right.as_ref() else {
+        return Err("missing negated certificate".into());
+    };
+    let [Stmt::Expr(Expr::Return(ret), Some(_))] = guard.then_branch.stmts.as_slice() else {
+        return Err("missing certificate refusal".into());
+    };
+    let cert = monge_call(&neg.expr, "certify", 1)?;
+    let scan = monge_call(expr, "row_minima", 3)?;
+    if !mode.is_empty()
+        && mode != cell
+        && mode != probes
+        && cell != probes
+        && is_number(zero, 0)
+        && guard.attrs.is_empty()
+        && guard.else_branch.is_none()
+        && cond.attrs.is_empty()
+        && matches!(cond.op, BinOp::And(_))
+        && ident_expr(&cond.left).as_ref() == Some(&mode)
+        && neg.attrs.is_empty()
+        && matches!(neg.op, syn::UnOp::Not(_))
+        && borrowed(&cert.args[0], false, &cell)
+        && ret.attrs.is_empty()
+        && ret.expr.as_deref().and_then(ident_expr).as_deref() == Some("None")
+        && borrowed(&scan.args[0], false, &cell)
+        && borrowed(&scan.args[1], true, &probes)
+        && ident_expr(&scan.args[2]).as_ref() == Some(&mode)
+    {
+        Ok(())
+    } else {
+        Err("changed guarded scanner dispatch".into())
+    }
 }

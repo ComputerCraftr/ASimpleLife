@@ -44,7 +44,7 @@ pub fn schedule_definition(source: &str) -> Result<String, String> {
         return Err("ambiguous row_minima".into());
     };
     if f.attrs.iter().any(|a| !a.path().is_ident("doc"))
-        || f.sig.inputs.len() != 2
+        || f.sig.inputs.len() != 3
         || f.sig.asyncness.is_some()
         || f.sig.constness.is_some()
         || !matches!(f.sig.safety, syn::Safety::Default)
@@ -74,6 +74,51 @@ pub fn schedule_definition(source: &str) -> Result<String, String> {
         || !matches!(init.expr.as_ref(), Expr::Closure(c) if c.attrs.is_empty() && c.inputs.len() == 3)
     {
         return Err("unsupported scanner closure".into());
+    }
+    let [Stmt::Expr(Expr::If(branch), None), rest @ ..] = rest else {
+        return Err("missing fallback".into());
+    };
+    let Some(FnArg::Typed(mode)) = f.sig.inputs.last() else {
+        return Err("missing mode".into());
+    };
+    let Expr::Unary(test) = branch.cond.as_ref() else {
+        return Err("missing negation".into());
+    };
+    let [Stmt::Expr(Expr::Return(ret), Some(_))] = branch.then_branch.stmts.as_slice() else {
+        return Err("fallback return".into());
+    };
+    let Some(Expr::Array(array)) = ret.expr.as_deref() else {
+        return Err("fallback rows".into());
+    };
+    if !branch.attrs.is_empty()
+        || branch.else_branch.is_some()
+        || !test.attrs.is_empty()
+        || !matches!(test.op, syn::UnOp::Not(_))
+        || !mode.attrs.is_empty()
+        || ident_expr(&test.expr) != Some(parameter(&mode.pat)?)
+        || !ret.attrs.is_empty()
+        || !array.attrs.is_empty()
+        || array.elems.len() != 4
+    {
+        return Err("changed fallback guard".into());
+    }
+    let mut full = Vec::new();
+    for elem in &array.elems {
+        let Expr::Call(call) = elem else {
+            return Err("invalid full scan".into());
+        };
+        if !call.attrs.is_empty()
+            || call.args.len() != 3
+            || ident_expr(&call.func) != Some(closure.ident.to_string())
+        {
+            return Err("changed fallback scanner".into());
+        }
+        let args = call
+            .args
+            .iter()
+            .map(|e| number_or_binding(e, &BTreeMap::new()))
+            .collect::<Result<Vec<_>, _>>()?;
+        full.push(format!("scan {}", args.join(" ")));
     }
     let (last, calls) = rest.split_last().ok_or("missing result")?;
     let mut env = BTreeMap::new();
@@ -131,6 +176,12 @@ pub fn schedule_definition(source: &str) -> Result<String, String> {
         "definition rust_monge_schedule :: \"(nat \\<Rightarrow> nat \\<Rightarrow> nat \\<Rightarrow> nat) \\<Rightarrow> nat list\" where\n  \"rust_monge_schedule scan = (let {} in [{}])\"\n",
         bindings.join("; "),
         result
+    ) + &format!(
+        r#"
+definition rust_monge_full :: "(nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat) \<Rightarrow> nat list" where
+  "rust_monge_full scan = [{}]"
+"#,
+        full.join(", ")
     ))
 }
 
@@ -230,7 +281,7 @@ pub fn scanner_definition(source: &str) -> Result<String, String> {
     };
     if file.attrs.iter().any(|a| !a.path().is_ident("doc"))
         || f.attrs.iter().any(|a| !a.path().is_ident("doc"))
-        || f.sig.inputs.len() != 2
+        || f.sig.inputs.len() != 3
     {
         return Err("configured scanner owner".into());
     }
