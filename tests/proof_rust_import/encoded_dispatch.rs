@@ -1,29 +1,54 @@
 //! Source-pinned bounded extraction of the encoded observation caller.
-use syn::{ImplItem, Item, parse_quote};
+use super::spatial_method::method;
+use syn::{Item, parse_quote};
 
-fn method<'a>(file: &'a syn::File, name: &str) -> Result<&'a syn::ImplItemFn, String> {
-    let mut found = None;
-    for item in &file.items {
-        let Item::Impl(block) = item else { continue };
-        if block.trait_.is_some()
-            || !matches!(block.self_ty.as_ref(), syn::Type::Path(p) if p.qself.is_none() && p.path.is_ident("HashLifeEngine"))
-        {
-            continue;
-        }
-        for entry in &block.items {
-            if let ImplItem::Fn(f) = entry
-                && f.sig.ident == name
-                && found.replace(f).is_some()
-            {
-                return Err(format!("ambiguous {name}"));
-            }
-        }
-    }
-    found.ok_or_else(|| format!("missing {name}"))
-}
-
-pub fn render(source: &str, deep_source: &str) -> Result<String, String> {
+pub fn render(source: &str, deep_source: &str, leaf_source: &str) -> Result<String, String> {
     let file = syn::parse_file(source).map_err(|e| e.to_string())?;
+    let leaf = syn::parse_file(leaf_source).map_err(|e| e.to_string())?;
+    let unpack: syn::ImplItemFn = parse_quote! {
+    pub(in crate::hashlife) fn packed_level_three_word(&self, node: NodeId) -> u64 {
+        #[cfg(test)]
+        record_packed_acquisition();
+        let prefix = self.canonical_prefix(self.node_columns.identity_ref(node));
+        debug_assert!(prefix.complete && prefix.bit_len == 64);
+        let morton = prefix.words[0].reverse_bits();
+        // Move address bits [x0,y0,x1,y1,x2,y2] to [x0,x1,x2,y0,y1,y2].
+        let swap = |word: u64, shift: u32, mask: u64| {
+            let moved = (word ^ (word >> shift)) & mask;
+            word ^ moved ^ (moved << shift)
+        };
+        let columns = swap(morton, 2, 0x0c0c_0c0c_0c0c_0c0c);
+        let columns = swap(columns, 8, 0x0000_ff00_0000_ff00);
+        swap(columns, 4, 0x00f0_00f0_00f0_00f0)
+    }
+
+    };
+    let parent: syn::ImplItemFn = parse_quote! {
+    fn packed_parent_words(&self, node: NodeId) -> [u64; 4] {
+        #[cfg(test)]
+        assert!(
+            !faq_four_tick::POISON_FAQ_PACKED.with(|poison| poison.get()),
+            "marked seam opened a packed source"
+        );
+        self.node_columns.quadrants(node).map(|child| {
+            #[cfg(feature = "packed-leaf")]
+            let word = self.packed_level_three_word(child);
+            #[cfg(not(feature = "packed-leaf"))]
+            let word = packed_parent_tile(
+                self.node_columns
+                    .quadrants(child)
+                    .map(|grandchild| self.level2_to_4x4_mask(grandchild)),
+            );
+            word
+        })
+    }
+
+    };
+    if method(&leaf, "packed_level_three_word")? != &unpack
+        || method(&file, "packed_parent_words")? != &parent
+    {
+        return Err("encoded packed source reader changed".into());
+    }
     let deep = syn::parse_file(deep_source).map_err(|e| e.to_string())?;
     let expected_bound: syn::ItemConst = parse_quote!(
         pub(super) const VALUE_READ_BOUND: usize = 20_000;
@@ -95,6 +120,12 @@ pub fn render(source: &str, deep_source: &str) -> Result<String, String> {
         }
     }
     Ok(r#"
+definition rust_encoded_swap :: "64 word \<Rightarrow> nat \<Rightarrow> 64 word \<Rightarrow> 64 word" where
+  "rust_encoded_swap w n m = (let moved = (w XOR drop_bit n w) AND m in w XOR moved XOR push_bit n moved)"
+definition rust_encoded_unpack :: "64 word \<Rightarrow> 64 word" where
+  "rust_encoded_unpack reversed_prefix =
+    rust_encoded_swap (rust_encoded_swap (rust_encoded_swap reversed_prefix 2 0x0c0c0c0c0c0c0c0c)
+      8 0x0000ff000000ff00) 4 0x00f000f000f000f0"
 definition rust_encoded_tile_slot :: "nat \<Rightarrow> nat \<Rightarrow> nat" where
   "rust_encoded_tile_slot quadrant local = ((quadrant div 2) * 2 + local div 2) * 4 + (quadrant mod 2) * 2 + local mod 2"
 definition rust_encoded_dispatch :: "bool \<Rightarrow> bool \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> 'a option \<Rightarrow> 'a option" where

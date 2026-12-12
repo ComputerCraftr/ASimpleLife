@@ -1,3 +1,6 @@
+#[path = "proof_rust_import/spatial_method.rs"]
+mod spatial_method;
+const LEAF: &str = include_str!("../src/hashlife/node/packed_leaf.rs");
 #[path = "support/donor_mutation.rs"]
 mod donor_mutation;
 #[path = "proof_rust_import/encoded_dispatch.rs"]
@@ -8,25 +11,30 @@ const DEEP: &str = include_str!("../src/hashlife/scheduler/packed_parent/deep_co
 
 #[test]
 fn importer_checks_exact_encoded_caller_and_physical_tile_order() -> Result<(), String> {
-    let original = check(SOURCE, DEEP)?;
+    let original = check(SOURCE, DEEP, LEAF)?;
     let alternate = check(
         &donor_mutation::alternate_endings(SOURCE),
         &donor_mutation::alternate_endings(DEEP),
+        &donor_mutation::alternate_endings(LEAF),
     )?;
     assert_eq!(original, alternate);
     Ok(())
 }
 
-fn check(source: &str, deep: &str) -> Result<String, String> {
-    let original = encoded_dispatch::render(source, deep)?;
+fn check(source: &str, deep: &str, leaf: &str) -> Result<String, String> {
+    let original = encoded_dispatch::render(source, deep, leaf)?;
     assert!(original.contains("definition rust_encoded_dispatch"));
     let formatted = donor_mutation::mutate_once(
         source,
         "words[y * 4 + x] = word;",
         "words [ y * 4 + x ] = word ;",
     );
-    assert_eq!(original, encoded_dispatch::render(&formatted, deep)?);
+    assert_eq!(original, encoded_dispatch::render(&formatted, deep, leaf)?);
     for (before, after) in [
+        (
+            "self.packed_level_three_word(child);",
+            "self.packed_level_three_word(node);",
+        ),
         ("words[y * 4 + x] = word;", "words[x * 4 + y] = word;"),
         (
             "let x = (quadrant % 2) * 2 + local % 2;",
@@ -55,15 +63,25 @@ fn check(source: &str, deep: &str) -> Result<String, String> {
     ] {
         let mutant = donor_mutation::mutate_once(source, before, after);
         assert!(
-            encoded_dispatch::render(&mutant, deep).is_err(),
+            encoded_dispatch::render(&mutant, deep, leaf).is_err(),
             "accepted mutant: {before}"
         );
+    }
+    for (before, after) in [
+        ("prefix.words[0].reverse_bits()", "prefix.words[0]"),
+        ("swap(columns, 8,", "swap(columns, 4,"),
+        ("0x00f0_00f0_00f0_00f0", "0x00f0_00f0_00f0_0000"),
+        ("word ^ moved ^", "word | moved ^"),
+    ] {
+        let mutant = leaf.replace(before, after);
+        assert_ne!(mutant, leaf);
+        assert!(encoded_dispatch::render(source, deep, &mutant).is_err());
     }
     let bound = donor_mutation::mutate_once(
         deep,
         "VALUE_READ_BOUND: usize = 20_000",
         "VALUE_READ_BOUND: usize = 19_999",
     );
-    assert!(encoded_dispatch::render(source, &bound).is_err());
+    assert!(encoded_dispatch::render(source, &bound, leaf).is_err());
     Ok(original)
 }

@@ -19,9 +19,13 @@ theorem rust_reserved_resume_identity:
   using assms by (simp_all add: rust_reserved_safe_def rust_reserved_resume_def)
 
 theorem rust_reserved_cancel_or_failure:
-  "cancelled \<or> failed \<Longrightarrow> rust_reserved_poll cancelled failed ready root gen ep =
-    (False,root,gen,ep)"
+  "cancelled \<Longrightarrow> rust_reserved_poll cancelled failed ready root gen ep = (False,root,gen,ep)"
+  "\<not> cancelled \<Longrightarrow> failed \<Longrightarrow> rust_reserved_poll cancelled failed ready root gen ep = (True,root,gen,ep)"
   by (auto simp: rust_reserved_poll_def)
+
+theorem rust_reserved_failure_cleanup_safe:
+  "rust_reserved_failure_cleanup root gen ep = (False,root,gen,ep)"
+  by (simp add: rust_reserved_failure_cleanup_def)
 
 theorem rust_reserved_publication:
   "rust_reserved_poll False False (Some result) root gen ep = (False,result,Suc gen,ep+1)"

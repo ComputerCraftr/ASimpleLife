@@ -76,12 +76,13 @@ fn flag(s: &Stmt) -> Result<&'static str, String> {
     }
 }
 
-pub fn translate(stream: &str, memory: &str, owner: &str) -> Result<String, String> {
+pub fn translate(stream: &str, memory: &str, owner: &str, errors: &str) -> Result<String, String> {
     let parse = |s| syn::parse_file(s).map_err(|e| e.to_string());
     let stream = parse(stream)?;
     let memory = parse(memory)?;
     let owner = parse(owner)?;
-    if [&stream, &memory, &owner]
+    let errors = parse(errors)?;
+    if [&stream, &memory, &owner, &errors]
         .into_iter()
         .any(|f| f.attrs.iter().any(|a| !a.path().is_ident("doc")))
     {
@@ -94,6 +95,7 @@ pub fn translate(stream: &str, memory: &str, owner: &str) -> Result<String, Stri
         return Err("changed safepoint".into());
     }
     let [
+        deferred,
         root,
         Stmt::Expr(Expr::If(start), None),
         generation,
@@ -120,6 +122,14 @@ pub fn translate(stream: &str, memory: &str, owner: &str) -> Result<String, Stri
     else {
         return Err("reserved poll flow".into());
     };
+    let expected_deferred: Stmt = parse_quote!(if let Some(error) = self.pending_failure.take() {
+        cleanup_failed_stream(s);
+        self.started = false;
+        return Some(Err(error));
+    });
+    if *deferred != expected_deferred {
+        return Err("deferred failure cleanup".into());
+    }
     if *root != parse_quote!(let root=s.current_root.or_invariant("exclusive step retains a root");)
         || *generation != parse_quote!(let start=s.current_generation;)
         || *start.cond != parse_quote!(!self.started)
@@ -180,7 +190,7 @@ pub fn translate(stream: &str, memory: &str, owner: &str) -> Result<String, Stri
             parse_quote!(self.source_generation),
         ],
     )?;
-    let [abort, reset, ret] = failed.then_branch.stmts.as_slice() else {
+    let [store_failure, ret] = failed.then_branch.stmts.as_slice() else {
         return Err("error exit".into());
     };
     if *saved
@@ -188,14 +198,15 @@ pub fn translate(stream: &str, memory: &str, owner: &str) -> Result<String, Stri
         || *cap != parse_quote!(let cap=s.allocated_bytes().min(s.limits.hard_memory_bytes);)
         || *begin != parse_quote!(s.engine.begin_allocation_transaction(cap);)
         || *build != parse_quote!(let ready=self.build(&mut s.engine,root);)
-        || *check != parse_quote!(let failure=s.take_segment_allocation_error(saved,start,1);)
+        || *check
+            != parse_quote!(let failure=s.take_reserved_segment_allocation_error(saved,start,1);)
         || *restore != parse_quote!(s.engine.allocation_hard_limit=s.limits.hard_memory_bytes;)
         || !matches!(&*failed.cond,Expr::Let(l) if l.attrs.is_empty() && *l.pat==parse_quote!(Some(err)) && *l.expr==parse_quote!(failure))
         || failed.else_branch.is_some()
         || !failed.attrs.is_empty()
-        || *reset != *finish
+        || *store_failure != parse_quote!(self.pending_failure = Some(err);)
         || *finish != parse_quote!(self.started=false;)
-        || *ret != parse_quote!(return Some(Err(err));)
+        || *ret != parse_quote!(return None;)
         || *pending != parse_quote!(let result=ready?;)
         || *publish != parse_quote!(s.current_root=Some(result);)
         || *retain != parse_quote!(s.engine.record_retained_root(result);)
@@ -224,6 +235,7 @@ pub fn translate(stream: &str, memory: &str, owner: &str) -> Result<String, Stri
         || *cancel.cond
             != parse_quote!(
                 self.phase != Phase::Done
+                    && !self.has_reserved_failure()
                     && self.cancellation.as_ref().is_some_and(|tokens| tokens
                         .iter()
                         .any(|token| token.load(Ordering::Relaxed)))
@@ -289,11 +301,114 @@ pub fn translate(stream: &str, memory: &str, owner: &str) -> Result<String, Stri
     {
         return Err("cancellation left GC excluded".into());
     }
+    let cleanup: Vec<_> = stream
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            syn::Item::Fn(function) if function.sig.ident == "cleanup_failed_stream" => {
+                Some(function)
+            }
+            _ => None,
+        })
+        .collect();
+    let expected_cleanup: syn::Block = parse_quote!({
+        session.engine.scheduler_active = false;
+        let started = std::time::Instant::now();
+        session.engine.begin_bounded_optional_release();
+        session
+            .engine
+            .record_gc_engine_slice(crate::hashlife::gc::GC_SLICE_UNITS, 0);
+        session.engine.stats.gc.record_slice_elapsed(started);
+        session.engine.sample_allocation_lifetime();
+        session
+            .memory_budget
+            .sync_retained(session.allocated_bytes());
+    });
+    if cleanup.len() != 1
+        || !cleanup[0].attrs.iter().all(|a| a.path().is_ident("doc"))
+        || *cleanup[0].block != expected_cleanup
+    {
+        return Err("bounded failure cleanup".into());
+    }
+    let inner = method(
+        &errors,
+        "HashLifeSession",
+        "take_segment_allocation_error_inner",
+    )?;
+    if inner.len() != 9
+        || inner[0] != parse_quote!(self.engine.poll_advance_cancellation();)
+        || inner[1] != parse_quote!(let retained = self.allocated_bytes();)
+        || inner[2] != parse_quote!(self.memory_budget.sync_retained(retained);)
+        || inner[3] != parse_quote!(let failure = self.engine.take_allocation_failure()?;)
+        || inner[4] != parse_quote!(let (root, origin_x, origin_y, generation, centered) = saved;)
+        || inner[5]
+            != parse_quote!(self.restore_segment_state(root, origin_x, origin_y, generation, centered);)
+        || inner[6]
+            != parse_quote!(if clear_transient {
+                self.engine.clear_transient_state(false);
+            })
+        || inner[7] != parse_quote!(let completed_generations = generation - starting_generation;)
+        || !matches!(&inner[8], Stmt::Expr(Expr::Call(_), None))
+    {
+        return Err("deferred error cleanup gate".into());
+    }
+    let guard = method(&owner, "HashLifeOwnedAdvance", "has_reserved_failure")?;
+    let expected_guard: syn::Block = parse_quote!({
+        #[cfg(feature = "reserved-gc-step")]
+        {
+            self.stream
+                .as_ref()
+                .is_some_and(|cursor| cursor.has_pending_failure())
+        }
+        #[cfg(not(feature = "reserved-gc-step"))]
+        {
+            false
+        }
+    });
+    if guard != expected_guard.stmts {
+        return Err("pending failure guard".into());
+    }
+    let returned = method(&owner, "HashLifeOwnedAdvance", "into_session")?;
+    let Some(Stmt::Expr(Expr::Match(returned), None)) = returned.last() else {
+        return Err("owned return".into());
+    };
+    let Some(arm) = returned.arms.first() else {
+        return Err("owned session arm".into());
+    };
+    let Expr::Block(block) = arm.body.as_ref() else {
+        return Err("owned session body".into());
+    };
+    let expected_return_cleanup: Stmt = parse_quote!(
+        #[cfg(feature = "reserved-gc-step")]
+        if failed_stream {
+            super::reserved_step::cleanup_failed_stream(&mut session);
+        } else if stream_started {
+            session.engine.scheduler_active = false;
+        }
+    );
+    if block.block.stmts.first() != Some(&expected_return_cleanup) {
+        return Err("owned return failure cleanup".into());
+    }
+    let reserved_wrappers: Vec<_> = errors.items.iter().filter_map(|item| match item {
+        syn::Item::Impl(owner) if matches!(owner.self_ty.as_ref(), syn::Type::Path(path) if path.path.is_ident("HashLifeSession")) => Some(owner),
+        _ => None,
+    }).flat_map(|owner| &owner.items).filter_map(|item| match item {
+        syn::ImplItem::Fn(function) if function.sig.ident == "take_reserved_segment_allocation_error" => Some(function), _ => None,
+    }).collect();
+    let reserved_body: syn::Block = parse_quote!({
+        self.take_segment_allocation_error_inner(saved, starting_generation, requested_delta, false)
+    });
+    if reserved_wrappers.len() != 1
+        || reserved_wrappers[0].attrs != [parse_quote!(#[cfg(feature = "reserved-gc-step")])]
+        || reserved_wrappers[0].block != reserved_body
+    {
+        return Err("reserved error deferral".into());
+    }
     prepared_identity(&stream)?;
     let stages = stage_limit(&stream)?;
     let acquire = flag(acquire)?;
     let release = flag(release)?;
-    let abort = flag(abort)?;
+    let abort = "True";
     Ok(format!(
         r#"definition rust_prepared_identity :: "nat list \<Rightarrow> nat list \<Rightarrow> bool" where
   "rust_prepared_identity saved current = (saved = current)"
@@ -306,6 +421,8 @@ definition rust_reserved_safe :: "bool \<Rightarrow> bool \<Rightarrow> bool" wh
   "rust_reserved_safe active tx = (\<not> active \<and> \<not> tx)"
 definition rust_reserved_resume :: "bool \<Rightarrow> (nat \<times> 64 word \<times> 32 word) \<Rightarrow> (nat \<times> 64 word \<times> 32 word) \<Rightarrow> bool" where
   "rust_reserved_resume active saved current = (active \<and> saved = current)"
+definition rust_reserved_failure_cleanup :: "nat \<Rightarrow> nat \<Rightarrow> 64 word \<Rightarrow> (bool \<times> nat \<times> nat \<times> 64 word)" where
+  "rust_reserved_failure_cleanup root gen epoch = (False,root,gen,epoch)"
 definition rust_reserved_poll :: "bool \<Rightarrow> bool \<Rightarrow> nat option \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> 64 word \<Rightarrow> (bool \<times> nat \<times> nat \<times> 64 word)" where
   "rust_reserved_poll cancelled failed ready root gen epoch =
     (if cancelled then (False,root,gen,epoch) else if failed then ({abort},root,gen,epoch)

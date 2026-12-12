@@ -36,6 +36,11 @@ exercise sufficient capacity, cancellation and completed generations. They
 do not establish a universal pause guarantee or a repeatable throughput win.
 Allocation-free operation depends on sufficient reserved capacity.
 
+A failed reserved build restores the last committed board and remains exclusive.
+The next poll invalidates weak owners in a fixed cleanup phase before returning
+the original error. Returning the owned session early performs that same cleanup.
+Segmented pages may remain reserved and accounted for until later reclamation.
+
 ## Reproduce the pressure audit
 
 Use the two original two-state Macrocell files in load order. To reproduce the

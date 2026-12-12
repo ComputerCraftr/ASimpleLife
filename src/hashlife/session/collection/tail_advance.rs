@@ -162,11 +162,25 @@ impl HashLifeOwnedAdvance {
         )
     }
 
+    fn has_reserved_failure(&self) -> bool {
+        #[cfg(feature = "reserved-gc-step")]
+        {
+            self.stream
+                .as_ref()
+                .is_some_and(|cursor| cursor.has_pending_failure())
+        }
+        #[cfg(not(feature = "reserved-gc-step"))]
+        {
+            false
+        }
+    }
+
     /// Poll at most one GC slice or one prepared packed-tile batch. An
     /// unprepared advance uses the synchronous scheduler. Individual packed
     /// tile joins can still exceed the GC work-unit budget.
     pub fn poll(&mut self) -> HashLifeAdvancePoll {
         if self.phase != Phase::Done
+            && !self.has_reserved_failure()
             && self
                 .cancellation
                 .as_ref()
@@ -455,10 +469,14 @@ impl HashLifeOwnedAdvance {
             .stream
             .as_ref()
             .is_some_and(|cursor| cursor.is_started());
+        #[cfg(feature = "reserved-gc-step")]
+        let failed_stream = self.has_reserved_failure();
         match self.owner {
             Owner::Session(mut session) => {
                 #[cfg(feature = "reserved-gc-step")]
-                if stream_started {
+                if failed_stream {
+                    super::reserved_step::cleanup_failed_stream(&mut session);
+                } else if stream_started {
                     session.engine.scheduler_active = false;
                 }
                 if shape_mark {
