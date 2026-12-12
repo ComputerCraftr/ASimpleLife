@@ -461,6 +461,14 @@ impl HashLifeEngine {
                 return self.reject_allocation(required_bytes.max(1));
             }
         }
+        // Duplicate checks and insertion probes also run on pre-reserved pages.
+        #[cfg(feature = "pressure-dense-active")]
+        if required_bytes == 0 {
+            self.record_probe_table_receipt(crate::probe_table::ProbeWorkReceipt {
+                key_equality_complete: false,
+                ..Default::default()
+            });
+        }
         let result = self
             .active_jump_results
             .try_insert_with_fingerprint(key, fingerprint, value);
