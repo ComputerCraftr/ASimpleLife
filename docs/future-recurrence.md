@@ -82,11 +82,13 @@ Two copies of a shape can have different orientations on the board. The
 and records the orientation separately so seams and returned crops line up.
 The feature is opt-in.
 
-The scheduler can check a discovered child's key before building its
-oriented tree. When it compares two shapes, it stops at the first differing
-quadrant. A result already expressed in the task frame can be published in
-that frame. Some misses still need a physical tree for a join or for SIMD
-input. On the large CPU board, the extra work still outweighs the savings.
+The scheduler checks for a cached answer before building overlaps. On a
+miss, ordinary and projected tasks can read the physical quadrants and
+carry the frame through the child joins. Publication turns the smaller
+answer into the owner's frame. During these jumps the packed identity
+cache can serve repeated queries without recording the same lookup again
+by node number. Eviction can still require reconstruction. Saving and
+other consumers can also request a physical orientation.
 
 Earlier repeated queries benefited from shared shape IDs. Some frozen pressure cases
 fell short of the required memory-pressure floor, so the feature stays
