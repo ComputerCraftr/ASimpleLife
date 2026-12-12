@@ -186,6 +186,11 @@ lemma rust_faq_preflight_counts_certificate:
      6 * 64 + 64 * 32 + 5 * 256 * 2"
   by eval
 
+theorem rust_faq_context_guard_counts:
+  "length (filter id rust_faq_admissible_lanes) = 50 \<and>
+   length (filter Not rust_faq_admissible_lanes) = 14"
+  by eval
+
 theorem rust_faq_required_budget_exact:
   "rust_faq_required_budget = 7161"
   by eval
