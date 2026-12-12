@@ -73,11 +73,7 @@ fn pattern(p: &Pat, variant: &str, variable: Option<&str>) -> bool {
 /// Recognize only the simultaneous 16x16 stencil. The two counts are read
 /// from the source rather than supplied by the independent HOL Life rule.
 fn literal_counts(literal: &syn::ItemFn) -> Result<(u8, u8), String> {
-    fn body(
-        block: &syn::Block,
-        expected: syn::Pat,
-        range: Expr,
-    ) -> Result<&syn::Block, String> {
+    fn body(block: &syn::Block, expected: syn::Pat, range: Expr) -> Result<&syn::Block, String> {
         let mut loops = block.stmts.iter().filter_map(|stmt| match stmt {
             Stmt::Expr(Expr::ForLoop(f), None) if *f.pat == expected => Some(f),
             _ => None,
