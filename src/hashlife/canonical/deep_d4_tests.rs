@@ -796,3 +796,25 @@ fn discovery_key_defers_physical_owner_until_expansion() {
     engine.advance_cancellation = None;
     assert_eq!(engine.realize_discovered_packed(tasks[1]), Some(realized));
 }
+
+#[test]
+#[cfg(feature = "authoritative-d4")]
+fn physical_step0_tasks_publish_correct_owner_frame_in_all_orientations() {
+    let source = random_grid(32, 0x663b_2134_9551_33c7, 91);
+    for frame in Symmetry::ALL {
+        let physical = source.transformed(frame);
+        let mut engine = HashLifeEngine::default();
+        let node = node_from_grid(&mut engine, &physical);
+        let actual = engine.advance_one_generation_centered(node);
+        assert_eq!(
+            grid_from_node(&engine, actual, 16),
+            reference_centered_life(&physical)
+        );
+        assert!(engine.stats.simd.step0_kernel_candidate_lanes > 0);
+        let warm = engine.advance_one_generation_centered(node);
+        assert_eq!(
+            grid_from_node(&engine, warm, 16),
+            reference_centered_life(&physical)
+        );
+    }
+}

@@ -355,6 +355,7 @@ pub(super) struct TaskRecord {
 pub(super) struct Step0TaskRecord {
     pub(super) remaining: u8,
     pub(super) children: [NodeId; 4],
+    pub(super) physical_to_owner: Symmetry,
 }
 
 #[derive(Clone, Copy)]

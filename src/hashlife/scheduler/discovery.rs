@@ -940,7 +940,7 @@ impl HashLifeEngine {
                 return self.dead_leaf;
             }
             let result = self.join(q00, q01, q10, q11);
-            self.insert_canonical_jump_result(task_key, result);
+            self.publish_step0_task(task_key, result, task.physical_to_owner);
             if self.allocation_failed() {
                 return self.dead_leaf;
             }

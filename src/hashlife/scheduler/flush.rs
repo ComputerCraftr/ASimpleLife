@@ -21,17 +21,52 @@ impl HashLifeEngine {
         else {
             return;
         };
-        provisional_candidate_keys.clear();
-
         self.stats.simd.step0_kernel_candidate_batches += 1;
         self.stats.simd.step0_kernel_candidate_lanes += active;
         let packed = Self::pack_simd_batch(&provisional_candidates[..active]);
         let batch_result = self.evaluate_simd_batch(&packed);
         for (lane, &provisional) in provisional_candidates[..active].iter().enumerate() {
-            self.schedule_step0_provisional_task(provisional, batch_result.lanes[lane], state);
+            let frame = self.step0_physical_to_owner(provisional_candidate_keys[lane]);
+            self.schedule_step0_provisional_task(
+                provisional,
+                batch_result.lanes[lane],
+                frame,
+                state,
+            );
             if self.allocation_failed() {
                 return;
             }
+        }
+        provisional_candidate_keys.clear();
+    }
+
+    fn step0_physical_to_owner(&self, task: DiscoveredJumpTask) -> Symmetry {
+        #[cfg(feature = "authoritative-d4")]
+        if task.canonical_packed.is_none() {
+            return self
+                .node_columns
+                .identity_ref(task.source_node)
+                .frame()
+                .inverse();
+        }
+        let _ = task;
+        Symmetry::Identity
+    }
+
+    pub(super) fn publish_step0_task(
+        &mut self,
+        key: CanonicalJumpKey,
+        result: NodeId,
+        frame: Symmetry,
+    ) {
+        let owner = if frame == Symmetry::Identity {
+            result
+        } else {
+            let packed = self.node_columns.packed_key(result);
+            self.materialize_oriented_packed_result(packed, Symmetry::Identity, frame)
+        };
+        if !self.allocation_failed() {
+            self.insert_canonical_jump_result(key, owner);
         }
     }
 
@@ -39,6 +74,7 @@ impl HashLifeEngine {
         &mut self,
         provisional: SimdProvisionalRecord,
         lane_result: SimdLaneResult,
+        physical_to_owner: Symmetry,
         state: &mut Step0SchedulerState<'_>,
     ) {
         debug_assert!(matches!(
@@ -58,6 +94,7 @@ impl HashLifeEngine {
                 Some(Step0TaskRecord {
                     remaining: 0,
                     children,
+                    physical_to_owner,
                 }),
             )
             || !self.try_push_transient(state.task_keys, Some(provisional.cache_key))

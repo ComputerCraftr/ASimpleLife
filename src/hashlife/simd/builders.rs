@@ -26,13 +26,32 @@ impl HashLifeEngine {
         }; SIMD_BATCH_LANES];
         let mut fingerprints = [0_u64; SIMD_BATCH_LANES];
         for (lane, discovered_task) in discovered_tasks.iter().enumerate() {
-            let packed = self.realize_discovered_packed(*discovered_task)?;
-            identities[lane] = CanonicalNodeIdentity {
-                packed,
-                structural: discovered_task.key.structural,
-                symmetry: Symmetry::Identity,
+            #[cfg(feature = "authoritative-d4")]
+            let physical = if discovered_task.canonical_packed.is_none() {
+                let occurrence = self.node_columns.identity_ref(discovered_task.source_node);
+                Some(CanonicalNodeIdentity {
+                    packed: self.node_columns.packed_key(discovered_task.source_node),
+                    structural: self.oriented_shape_key(occurrence),
+                    symmetry: Symmetry::Identity,
+                })
+            } else {
+                None
             };
-            fingerprints[lane] = discovered_task.key.structural.fingerprint();
+            #[cfg(not(feature = "authoritative-d4"))]
+            let physical: Option<CanonicalNodeIdentity> = None;
+            if self.poll_advance_cancellation() {
+                return None;
+            }
+            identities[lane] = if let Some(physical) = physical {
+                physical
+            } else {
+                CanonicalNodeIdentity {
+                    packed: self.realize_discovered_packed(*discovered_task)?,
+                    structural: discovered_task.key.structural,
+                    symmetry: Symmetry::Identity,
+                }
+            };
+            fingerprints[lane] = identities[lane].structural.fingerprint();
         }
         self.stats.scheduler.cache_probe_batches += 1;
         self.stats.scheduler.scheduler_probe_batches += 1;
