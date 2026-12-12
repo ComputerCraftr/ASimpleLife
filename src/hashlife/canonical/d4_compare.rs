@@ -19,6 +19,14 @@ pub(super) enum CompareError {
     InvalidEquality,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum CompareVisit<T> {
+    Leaves(bool, bool),
+    FirstDifference(T, T),
+    EqualChildren,
+    MismatchedLevel,
+}
+
 pub(super) struct MortonCompare<T> {
     left: T,
     right: T,
@@ -32,33 +40,51 @@ impl<T: Copy + Eq> MortonCompare<T> {
     /// An expansion pair costs ten units: two record visits and up to eight
     /// physical child transforms. Leave a smaller budget untouched and retry
     /// with a fresh slice; no expansion crosses a slice boundary.
+    #[cfg(test)]
     pub(super) fn step(
         &mut self,
         budget: &mut usize,
         mut expand: impl FnMut(T) -> Option<Expanded<T>>,
+    ) -> Result<Option<Ordering>, CompareError> {
+        self.step_with(budget, |left, right| {
+            let left = expand(left).ok_or(CompareError::InvalidOccurrence)?;
+            let right = expand(right).ok_or(CompareError::InvalidOccurrence)?;
+            Ok(match (left, right) {
+                (Expanded::Leaf(a), Expanded::Leaf(b)) => CompareVisit::Leaves(a, b),
+                (Expanded::Children(a), Expanded::Children(b)) => {
+                    match a.into_iter().zip(b).find(|(x, y)| x != y) {
+                        Some((a, b)) => CompareVisit::FirstDifference(a, b),
+                        None => CompareVisit::EqualChildren,
+                    }
+                }
+                _ => CompareVisit::MismatchedLevel,
+            })
+        })
+    }
+
+    pub(super) fn step_with(
+        &mut self,
+        budget: &mut usize,
+        mut visit: impl FnMut(T, T) -> Result<CompareVisit<T>, CompareError>,
     ) -> Result<Option<Ordering>, CompareError> {
         if self.left == self.right {
             return Ok(Some(Ordering::Equal));
         }
         while *budget >= 10 {
             *budget -= 10;
-            let left = expand(self.left).ok_or(CompareError::InvalidOccurrence)?;
-            let right = expand(self.right).ok_or(CompareError::InvalidOccurrence)?;
-            match (left, right) {
-                (Expanded::Leaf(a), Expanded::Leaf(b)) => {
+            match visit(self.left, self.right)? {
+                CompareVisit::Leaves(a, b) => {
                     return match a.cmp(&b) {
                         Ordering::Equal => Err(CompareError::InvalidEquality),
                         result => Ok(Some(result)),
                     };
                 }
-                (Expanded::Children(a), Expanded::Children(b)) => {
-                    let Some((left, right)) = a.into_iter().zip(b).find(|(x, y)| x != y) else {
-                        return Err(CompareError::InvalidEquality);
-                    };
+                CompareVisit::FirstDifference(left, right) => {
                     self.left = left;
                     self.right = right;
                 }
-                _ => return Err(CompareError::MismatchedLevel),
+                CompareVisit::EqualChildren => return Err(CompareError::InvalidEquality),
+                CompareVisit::MismatchedLevel => return Err(CompareError::MismatchedLevel),
             }
         }
         Ok(None)

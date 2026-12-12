@@ -4,7 +4,7 @@
 //! owner. No oriented shadow registry is allocated here.
 
 use super::Symmetry;
-use super::d4_compare::{CompareError, Expanded, MortonCompare};
+use super::d4_compare::{CompareError, CompareVisit, Expanded, MortonCompare};
 use super::d4_occurrence::Occurrence;
 use std::cmp::Ordering;
 
@@ -28,6 +28,25 @@ pub(super) trait OrbitStore {
     // reject stale/out-of-range occurrences or inconsistent levels.
     fn expand(&self, occurrence: Occurrence) -> Option<Expanded<Occurrence>>;
     fn transform(&self, occurrence: Occurrence, action: Symmetry) -> Option<Occurrence>;
+    fn compare_visit(
+        &self,
+        left: Occurrence,
+        right: Occurrence,
+    ) -> Result<CompareVisit<Occurrence>, CompareError> {
+        let left = self.expand(left).ok_or(CompareError::InvalidOccurrence)?;
+        let right = self.expand(right).ok_or(CompareError::InvalidOccurrence)?;
+        Ok(match (left, right) {
+            (Expanded::Leaf(a), Expanded::Leaf(b)) => CompareVisit::Leaves(a, b),
+            (Expanded::Children(a), Expanded::Children(b)) => {
+                match a.into_iter().zip(b).find(|(x, y)| x != y) {
+                    Some((a, b)) => CompareVisit::FirstDifference(a, b),
+                    None => CompareVisit::EqualChildren,
+                }
+            }
+            _ => CompareVisit::MismatchedLevel,
+        })
+    }
+
     // The optional comparator is attempted only where the store can use it.
     fn supports_complete_comparison(&self) -> bool {
         false
@@ -136,7 +155,7 @@ impl<P> ParentCursor<P> {
                     .compare
                     .get_or_insert_with(|| MortonCompare::new(left, right));
                 match compare
-                    .step(budget, |x| store.expand(x))
+                    .step_with(budget, |a, b| store.compare_visit(a, b))
                     .map_err(NormalizeError::Compare)?
                 {
                     None => return Ok(None),

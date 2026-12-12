@@ -1,5 +1,5 @@
 //! Engine-backed authoritative D4 orbit insertion.
-use super::d4_compare::Expanded;
+use super::d4_compare::{CompareError, CompareVisit, Expanded};
 use super::d4_intern::{Children, OrbitStore, ParentCursor};
 use super::d4_occurrence::Occurrence;
 use super::*;
@@ -36,6 +36,57 @@ impl OrbitStore for EngineStore<'_> {
                 .children
                 .map(to_occurrence),
         ))
+    }
+
+    fn compare_visit(
+        &self,
+        left: Occurrence,
+        right: Occurrence,
+    ) -> Result<CompareVisit<Occurrence>, CompareError> {
+        let left = from_occurrence(left);
+        let right = from_occurrence(right);
+        let a = self
+            .engine
+            .canonical_caches
+            .shapes
+            .get(left.index())
+            .ok_or(CompareError::InvalidOccurrence)?
+            .key;
+        let b = self
+            .engine
+            .canonical_caches
+            .shapes
+            .get(right.index())
+            .ok_or(CompareError::InvalidOccurrence)?
+            .key;
+        if a.level != b.level {
+            return Ok(CompareVisit::MismatchedLevel);
+        }
+        if a.level == 0 {
+            return Ok(CompareVisit::Leaves(
+                left.raw() != CanonicalNodeRef::DEAD.raw(),
+                right.raw() != CanonicalNodeRef::DEAD.raw(),
+            ));
+        }
+        let left_frame = left.frame();
+        let right_frame = right.frame();
+        let left_perm = left_frame.quadrant_perm();
+        let right_perm = right_frame.quadrant_perm();
+        for slot in 0..4 {
+            let x = self
+                .engine
+                .apply_shape_frame(a.children[left_perm[slot]], left_frame);
+            let y = self
+                .engine
+                .apply_shape_frame(b.children[right_perm[slot]], right_frame);
+            if x != y {
+                return Ok(CompareVisit::FirstDifference(
+                    to_occurrence(x),
+                    to_occurrence(y),
+                ));
+            }
+        }
+        Ok(CompareVisit::EqualChildren)
     }
 
     fn transform(&self, occurrence: Occurrence, action: Symmetry) -> Option<Occurrence> {
@@ -393,6 +444,46 @@ impl HashLifeEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paired_visit_matches_full_physical_expansion_for_all_two_by_two_frames() {
+        let mut engine = HashLifeEngine::default();
+        let mut shapes = Vec::new();
+        for mask in 0_u8..16 {
+            let children = std::array::from_fn(|slot| {
+                if mask & (1 << slot) == 0 {
+                    CanonicalNodeRef::DEAD
+                } else {
+                    CanonicalNodeRef::LIVE
+                }
+            });
+            let key = engine.canonical_parent_key(1, children);
+            let shape = engine.intern_canonical_shape(key);
+            for frame in Symmetry::ALL {
+                shapes.push(to_occurrence(engine.apply_shape_frame(shape, frame)));
+            }
+        }
+        let store = EngineStore {
+            engine: &mut engine,
+            level: 2,
+            reclaim: false,
+            lookup_only: false,
+        };
+        for &left in &shapes {
+            for &right in &shapes {
+                let expected = match (store.expand(left), store.expand(right)) {
+                    (Some(Expanded::Children(a)), Some(Expanded::Children(b))) => {
+                        match a.into_iter().zip(b).find(|(x, y)| x != y) {
+                            Some((x, y)) => CompareVisit::FirstDifference(x, y),
+                            None => CompareVisit::EqualChildren,
+                        }
+                    }
+                    _ => panic!("expected equal-level parents"),
+                };
+                assert_eq!(store.compare_visit(left, right), Ok(expected));
+            }
+        }
+    }
 
     #[cfg(feature = "compact-shape-index")]
     #[test]
