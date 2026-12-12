@@ -773,3 +773,6 @@ pub mod d4_shape_bytes;
 
 #[allow(dead_code, reason = "Native proof and focused tests")]
 pub mod d4_group_probe;
+
+#[allow(dead_code, reason = "Native proof and focused tests")]
+pub mod active_answer;

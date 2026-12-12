@@ -21,7 +21,10 @@ enum ProofMode {
     Typed,
 }
 
-const DONORS: [(&str, &str); 47] = [
+const DONORS: [(&str, &str); 50] = [
+    ("active_index.rs", "src/hashlife/active_index.rs"),
+    ("dense.rs", "src/hashlife/active_index/dense.rs"),
+    ("Cargo.toml", "Cargo.toml"),
     (
         "separator.rs",
         "src/hashlife/scheduler/packed_parent/separator.rs",
@@ -290,6 +293,9 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         contents.push(source);
     }
     let [
+        active,
+        dense,
+        manifest,
         separator,
         h1,
         h2,
@@ -408,6 +414,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::gc_walk::translate(root_walk, gc, arena)?,
         rust_import::d4_shape_bytes::translate(handles)?,
         rust_import::d4_physical::translate(adapters, d4_results, symmetry)?,
+        rust_import::active_answer::translate(active, dense, manifest)?,
         rust_import::d4_group_probe::translate(builders, d4_results)?,
         rust_import::d4_carrier::translate(
             discovery,
