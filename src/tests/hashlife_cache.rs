@@ -332,14 +332,6 @@ fn hashlife_repeated_jump_result_insertion_reuses_canonical_node_cache() {
     let mut oracle = HashLifeEngine::default();
     let (first_delta, second_delta) = oracle.repeated_jump_result_insertion_cache_stats(&grid);
 
-    if cfg!(feature = "authoritative-d4") {
-        assert_eq!(
-            (first_delta, second_delta),
-            ((0, 0), (0, 0)),
-            "publication in the task frame must bypass both packed probes"
-        );
-        return;
-    }
     assert!(
         first_delta.0 + first_delta.1 > 0,
         "first jump-result insertion should touch canonical-node caching"
@@ -600,14 +592,6 @@ fn hashlife_direct_parent_winner_cache_reuses_parent_shape_after_warmup() {
     );
     let mut oracle = HashLifeEngine::default();
     let (first_delta, second_delta) = oracle.repeated_direct_parent_winner_stats(&grid);
-    if cfg!(feature = "authoritative-d4") {
-        assert_eq!(
-            (first_delta, second_delta),
-            ((0, 0), (0, 0)),
-            "publication in the task frame must bypass both packed probes"
-        );
-        return;
-    }
     assert!(
         first_delta.0 + first_delta.1 > 0,
         "first parent canonicalization should either fill direct-winner cache or pay one fallback"
