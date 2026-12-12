@@ -29,6 +29,8 @@ enum Owner {
 
 /// Owns the session while optional bounded reclamation yields between polls.
 pub struct HashLifeOwnedAdvance {
+    #[cfg(feature = "reserved-gc-step")]
+    stream: Option<super::reserved_step::Stream>,
     owner: Owner,
     generations: u64,
     phase: Phase,
@@ -63,6 +65,8 @@ pub(super) fn begin(
         && allocated <= limits.hard_memory_bytes;
     let starting_generation = session.current_generation;
     HashLifeOwnedAdvance {
+        #[cfg(feature = "reserved-gc-step")]
+        stream: None,
         owner: Owner::Session(session),
         generations,
         phase: if mark { Phase::Mark } else { Phase::Advance },
@@ -74,6 +78,16 @@ pub(super) fn begin(
 }
 
 impl HashLifeOwnedAdvance {
+    #[cfg(all(test, feature = "reserved-gc-step"))]
+    pub(super) fn stream_progress(&self) -> u32 {
+        self.stream.as_ref().map_or(0, |s| s.next)
+    }
+    #[cfg(feature = "reserved-gc-step")]
+    pub(super) fn use_reserved_step(&mut self, stream: super::reserved_step::Stream) {
+        self.stream = Some(stream);
+        self.phase = Phase::Mark;
+    }
+
     /// Index for fixed-size pressure audit counters. Reporting happens after the window.
     #[cfg(feature = "future-memory-audit")]
     pub fn audit_phase(&self) -> usize {
@@ -161,11 +175,15 @@ impl HashLifeOwnedAdvance {
                 };
                 #[cfg(not(feature = "compact-node-index"))]
                 let node_forecast = false;
-                let scattered = dead == 0
+                #[cfg(feature = "reserved-gc-step")]
+                let reserved = self.stream.is_some();
+                #[cfg(not(feature = "reserved-gc-step"))]
+                let reserved = false;
+                let scattered = (dead == 0 || reserved)
                     && session.engine.completed_scattered_dead_slots().is_some()
-                    && (near_hard || node_forecast);
+                    && (near_hard || node_forecast || reserved);
                 if session.engine.node_columns.has_free_slots() || (dead == 0 && !scattered) {
-                    self.phase = if near_hard || shape_forecast || node_forecast {
+                    self.phase = if near_hard || shape_forecast || node_forecast || reserved {
                         Phase::ShapeMark
                     } else {
                         Phase::Advance
@@ -256,6 +274,15 @@ impl HashLifeOwnedAdvance {
                 let Owner::Session(session) = &mut self.owner else {
                     crate::invariant_failure!("owned session exists");
                 };
+                #[cfg(feature = "reserved-gc-step")]
+                if let Some(cursor) = &mut self.stream {
+                    let Some(result) = cursor.poll(session) else {
+                        return HashLifeAdvancePoll::Pending;
+                    };
+                    self.result = Some(result);
+                    self.phase = Phase::Done;
+                    return HashLifeAdvancePoll::Complete(result);
+                }
                 let result = match &self.cancellation {
                     Some([pause, stop]) => {
                         session.advance_root_interruptible(self.generations, pause, stop)

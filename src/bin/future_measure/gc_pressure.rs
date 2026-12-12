@@ -74,6 +74,9 @@ fn advance(
 ) -> (HashLifeSession, Window) {
     let before = attempts();
     let start = Instant::now();
+    #[cfg(feature = "reserved-gc-step")]
+    let mut op = session.into_reserved_step(Arc::clone(pause), Arc::clone(stop));
+    #[cfg(not(feature = "reserved-gc-step"))]
     let mut op = session.into_polled_advance_interruptible(1, Arc::clone(pause), Arc::clone(stop));
     let mut by_phase = [[0_usize; 3]; 6];
     let mut polls = 0;
@@ -161,6 +164,14 @@ pub(super) fn run(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
     }
     let pause = Arc::new(AtomicBool::new(true));
     let stop = Arc::new(AtomicBool::new(false));
+    session.set_limits(HashLifeLimits {
+        soft_memory_bytes: CAP * 3 / 5,
+        hard_memory_bytes: CAP,
+    });
+    #[cfg(feature = "reserved-gc-step")]
+    if !session.reserve_step_rows(192512) {
+        return Err(format!("preparation denied: {:?}", session.reclamation_stats()).into());
+    }
     let before = session.allocated_bytes();
     if before > CAP || session.generation() != 0 {
         return Err("invalid initial generation or budget".into());

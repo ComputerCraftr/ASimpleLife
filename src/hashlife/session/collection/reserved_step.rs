@@ -1,0 +1,269 @@
+//! Explicit bounded one-tick admission for a committed, unshared root. The
+//! ordinary multi-generation scheduler never uses this traversal implicitly.
+use super::*;
+use std::sync::{Arc, atomic::AtomicBool};
+
+const MAX_LEVEL: u32 = 12;
+const TILES_PER_POLL: u32 = 64;
+pub(super) struct Stream {
+    pub(super) next: u32,
+    level: u32,
+    origin: (i64, i64),
+    // Completed Morton siblings at each unfinished level. The fourth
+    // child triggers an immediate join and a carry to the next level.
+    siblings: [[NodeId; 3]; 11],
+}
+
+impl HashLifeSession {
+    /// Reserve both authoritative indexes and both row stores before entering
+    /// pressure. Capacity is retained even if the second reservation fails.
+    pub fn reserve_step_rows(&mut self, rows: usize) -> bool {
+        if !self.engine.at_gc_safepoint() || self.current_root.is_none() {
+            return false;
+        }
+        let Some(limit) = self
+            .limits
+            .hard_memory_bytes
+            .checked_sub(size_of::<Stream>() as u128)
+        else {
+            return false;
+        };
+        if self.allocated_bytes() > limit {
+            return false;
+        }
+        let extra = rows.saturating_sub(self.engine.node_count());
+        self.engine.begin_allocation_transaction(limit);
+        let ready = self.engine.prepare_mandatory_node_batch_growth(extra);
+        let failed = self.engine.take_allocation_failure().is_some();
+        self.engine.allocation_hard_limit = self.limits.hard_memory_bytes;
+        self.memory_budget.sync_retained(self.allocated_bytes());
+        ready && !failed && self.allocated_bytes() <= limit
+    }
+
+    /// Limit activation to an explicit one-step request. Invalid geometry or
+    /// an unowned root returns the ordinary exact continuation.
+    pub fn into_reserved_step(
+        self,
+        pause: Arc<AtomicBool>,
+        stop: Arc<AtomicBool>,
+    ) -> HashLifeOwnedAdvance {
+        let stream = Stream::new(&self);
+        let mut op = self.into_polled_advance_interruptible(1, pause, stop);
+        if let Some(cursor) = stream {
+            op.use_reserved_step(cursor);
+        }
+        op
+    }
+}
+
+impl Stream {
+    fn new(s: &HashLifeSession) -> Option<Self> {
+        let root = s.current_root?;
+        let level = s.engine.node_columns.level(root);
+        if !(2..=MAX_LEVEL).contains(&level)
+            || !s.engine.at_gc_safepoint()
+            || s.engine.retained_roots.as_slice() != [root]
+            || s.current_generation == u64::MAX
+            || s.allocated_bytes().checked_add(size_of::<Self>() as u128)?
+                > s.limits.hard_memory_bytes
+        {
+            return None;
+        }
+        // Each pair of adjacent aligned input tiles produces their central
+        // four columns. A leading empty tile gives a two-cell left/top halo.
+        let origin = (
+            s.current_origin_x.checked_sub(2)?,
+            s.current_origin_y.checked_sub(2)?,
+        );
+        RootGeometry::new(level + 1, origin.0, origin.1).ok()?;
+        Some(Self {
+            next: 0,
+            level,
+            origin,
+            siblings: [[root; 3]; 11],
+        })
+    }
+
+    fn tile(&self, engine: &HashLifeEngine, mut node: NodeId, x: u32, y: u32) -> u16 {
+        let width = 1 << (self.level - 2);
+        if x >= width || y >= width {
+            return 0;
+        }
+        for bit in (0..self.level - 2).rev() {
+            let slot = ((x >> bit) & 1) | (((y >> bit) & 1) << 1);
+            node = engine.node_columns.quadrants(node)[slot as usize];
+        }
+        engine.level2_to_4x4_mask(node)
+    }
+
+    fn build(&mut self, engine: &mut HashLifeEngine, root: NodeId) -> Option<NodeId> {
+        for _ in 0..TILES_PER_POLL {
+            let index = self.next;
+            let (mut x, mut y) = (0, 0);
+            for bit in 0..self.level - 1 {
+                x |= ((index >> (2 * bit)) & 1) << bit;
+                y |= ((index >> (2 * bit + 1)) & 1) << bit;
+            }
+            let left = x.wrapping_sub(1);
+            let top = y.wrapping_sub(1);
+            let input = [(left, top), (x, top), (left, y), (x, y)]
+                .map(|(u, v)| self.tile(engine, root, u, v));
+            let mut node = crate::hashlife::scheduler::pressure_crop(engine, input);
+            if engine.allocation_failed() {
+                return None;
+            }
+            self.next += 1;
+            let mut path = index;
+            for depth in 0..self.level - 1 {
+                let i = (path & 3) as usize;
+                let row = &mut self.siblings[depth as usize];
+                if i != 3 {
+                    row[i] = node;
+                    break;
+                }
+                node = engine.join(row[0], row[1], row[2], node);
+                if engine.allocation_failed() {
+                    return None;
+                }
+                if depth == self.level - 2 {
+                    return Some(node);
+                }
+                path >>= 2;
+            }
+        }
+        None
+    }
+
+    pub(super) fn poll(
+        &mut self,
+        s: &mut HashLifeSession,
+    ) -> Option<Result<SessionAdvanceStats, HashLifeAdvanceError>> {
+        let root = s.current_root.or_invariant("exclusive step retains a root");
+        let start = s.current_generation;
+        let saved = (
+            s.current_root,
+            s.current_origin_x,
+            s.current_origin_y,
+            start,
+            s.root_is_centered,
+        );
+        // Each poll ends its transaction. No partial node is exposed through
+        // a root and no collection can run while the cursor owns the session.
+        let cap = s.allocated_bytes().min(s.limits.hard_memory_bytes);
+        s.engine.begin_allocation_transaction(cap);
+        let ready = self.build(&mut s.engine, root);
+        let failure = s.take_segment_allocation_error(saved, start, 1);
+        s.engine.allocation_hard_limit = s.limits.hard_memory_bytes;
+        if let Some(err) = failure {
+            return Some(Err(err));
+        }
+        let result = ready?;
+        s.current_root = Some(result);
+        s.engine.record_retained_root(result);
+        s.current_origin_x = self.origin.0;
+        s.current_origin_y = self.origin.1;
+        s.current_generation = start + 1;
+        s.root_is_centered = false;
+        s.checkpoint_epoch = s.checkpoint_epoch.wrapping_add(1);
+        s.clear_cached_samples();
+        Some(Ok(SessionAdvanceStats {
+            requested_generations: 1,
+            completed_generations: 1,
+            starting_generation: start,
+            reached_generation: start + 1,
+        }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::generators::random_soup;
+    use crate::life::step_grid;
+    use std::sync::atomic::Ordering;
+
+    #[test]
+    fn interrupted_stream_keeps_published_root_and_can_retry() {
+        let mut session = HashLifeSession::new();
+        let grid = random_soup(95, 107, 37, 0x8192);
+        session.try_load_grid(&grid).or_invariant("loaded");
+        session.shift_origin(-401, 257).or_invariant("shift");
+        let initial = session.sample_grid().or_invariant("read source");
+        let expected = step_grid(&initial);
+        assert!(session.reserve_step_rows(16_384));
+        let pause = Arc::new(AtomicBool::new(false));
+        let stop = Arc::new(AtomicBool::new(false));
+        let mut op = session.into_reserved_step(pause.clone(), stop.clone());
+        let mut count = 0;
+        loop {
+            assert_eq!(op.poll(), HashLifeAdvancePoll::Pending);
+            if op.stream_progress() > 0 {
+                break;
+            }
+            count += 1;
+            assert!(count < 100_000);
+        }
+        pause.store(true, Ordering::Relaxed);
+        assert!(matches!(
+            op.poll(),
+            HashLifeAdvancePoll::Complete(Err(HashLifeAdvanceError::Cancelled {
+                completed_generations: 0,
+                ..
+            }))
+        ));
+        let mut session = op.into_session();
+        assert_eq!(session.generation(), 0);
+        assert_eq!(
+            session.sample_grid().or_invariant("after cancellation"),
+            initial
+        );
+        pause.store(false, Ordering::Relaxed);
+        for (generation, board) in [(1, expected.clone()), (2, step_grid(&expected))] {
+            let mut op = session.into_reserved_step(pause.clone(), stop.clone());
+            loop {
+                match op.poll() {
+                    HashLifeAdvancePoll::Complete(result) => {
+                        assert!(result.is_ok(), "{result:?}");
+                        break;
+                    }
+                    HashLifeAdvancePoll::Pending => {
+                        count += 1;
+                        assert!(count < 200_000);
+                    }
+                }
+            }
+            assert!(op.stream_progress() > 0);
+            session = op.into_session();
+            assert_eq!(session.generation(), generation);
+            assert_eq!(session.sample_grid().or_invariant("stream result"), board);
+            let mut bytes = Vec::new();
+            assert!(
+                session
+                    .write_binary_snapshot(&mut bytes)
+                    .or_invariant("write snapshot")
+            );
+            let mut restored = HashLifeSession::new();
+            restored
+                .load_binary_snapshot_reader(bytes.as_slice())
+                .or_invariant("reload");
+            assert_eq!(restored.generation(), generation);
+            assert_eq!(restored.sample_grid().or_invariant("restored"), board);
+        }
+    }
+    #[test]
+    fn reserved_step_refuses_underfunded_rows_without_replacing_cells() {
+        let grid = random_soup(64, 64, 43, 782);
+        let mut session = HashLifeSession::new();
+        session.try_load_grid(&grid).or_invariant("loaded");
+        let before = session.allocated_bytes();
+        session.set_limits(HashLifeLimits {
+            soft_memory_bytes: before,
+            hard_memory_bytes: before,
+        });
+        assert!(!session.reserve_step_rows(16384));
+        assert_eq!(session.allocated_bytes(), before);
+        assert_eq!(session.generation(), 0);
+        session.set_limits(HashLifeLimits::default());
+        assert_eq!(session.sample_grid().or_invariant("still loaded"), grid);
+    }
+}
