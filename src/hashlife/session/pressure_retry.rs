@@ -34,23 +34,6 @@ impl HashLifeSession {
             .maybe_garbage_collect_with_budget("root_changed", self.limits.hard_memory_bytes);
         self.current_root = self.engine.retained_roots.last().copied();
         if self.engine.arena_epoch != epoch {
-            #[cfg(feature = "pressure-shape-trim")]
-            loop {
-                let started = std::time::Instant::now();
-                let mut budget = crate::hashlife::gc::GC_SLICE_UNITS;
-                let done = self
-                    .engine
-                    .canonical_caches
-                    .shapes
-                    .release_unused_tail_slice(&mut budget);
-                self.engine
-                    .record_gc_engine_slice(crate::hashlife::gc::GC_SLICE_UNITS, budget);
-                self.engine.stats.gc.record_slice_elapsed(started);
-                if done {
-                    break;
-                }
-                std::thread::yield_now();
-            }
             self.previous_root = self.current_root;
             self.checkpoint_epoch = self.checkpoint_epoch.wrapping_add(1);
             self.clear_cached_samples();
@@ -191,5 +174,40 @@ mod tests {
             .load_binary_snapshot_reader(snapshot.as_slice())
             .or_invariant("reload");
         assert_eq!(restored.sample_grid().or_invariant("restored board"), small);
+    }
+    #[cfg(feature = "pressure-shape-trim")]
+    #[test]
+    fn ordinary_compaction_releases_shape_tail_and_keeps_published_board() {
+        let large = crate::generators::random_soup(256, 256, 37, 0x72aa_0921);
+        let small = BitGrid::from_cells(&[(0, 0), (1, 0), (0, 1), (1, 1)]);
+        let mut session = HashLifeSession::new();
+        session.try_load_grid(&large).or_invariant("large load");
+        session
+            .try_load_grid(&small)
+            .or_invariant("replacement load");
+        let before = session.engine.canonical_caches.shapes.allocated_bytes();
+        let epoch = session.engine.arena_epoch;
+        session
+            .engine
+            .maybe_garbage_collect_with_budget("root_changed", u128::MAX);
+        assert!(session.engine.arena_epoch > epoch, "fixture must compact");
+        session.current_root = session.engine.retained_roots.last().copied();
+        assert!(session.engine.canonical_caches.shapes.allocated_bytes() < before);
+        assert!(
+            session.engine.stats.gc.gc_engine_slice_max_units
+                <= crate::hashlife::gc::GC_SLICE_UNITS
+        );
+        assert_eq!(session.sample_grid().or_invariant("published cells"), small);
+        let mut snapshot = Vec::new();
+        assert!(
+            session
+                .write_binary_snapshot(&mut snapshot)
+                .or_invariant("snapshot")
+        );
+        let mut restored = HashLifeSession::new();
+        restored
+            .load_binary_snapshot_reader(snapshot.as_slice())
+            .or_invariant("reload");
+        assert_eq!(restored.sample_grid().or_invariant("restored cells"), small);
     }
 }

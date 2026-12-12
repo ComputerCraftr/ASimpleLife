@@ -17,6 +17,8 @@ pub(super) mod quiescent;
 mod root_walk;
 #[cfg(feature = "resumable-gc")]
 pub(super) mod shape_mark;
+#[cfg(feature = "pressure-shape-trim")]
+mod shape_trim;
 pub(super) const GC_SLICE_UNITS: usize = 4096;
 
 #[derive(Debug, Default)]
@@ -858,6 +860,8 @@ impl HashLifeEngine {
         }
 
         self.discard_epoch_bound_state();
+        #[cfg(feature = "pressure-shape-trim")]
+        self.trim_rebuilt_shape_tail();
         self.record_reclamation_work(work);
     }
 

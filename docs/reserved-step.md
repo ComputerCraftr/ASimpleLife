@@ -96,8 +96,8 @@ Cancellation, allocator failures and a refused single tick remain errors.
 This option does not raise the budget or guarantee allocation-free retries.
 
 
-With `pressure-shape-trim`, a pressure retry that successfully compacts the
-arena also releases shape-row segments wholly beyond the rebuilt registry's
+With `pressure-shape-trim`, a successful arena compaction also releases
+shape-row segments wholly beyond the rebuilt registry's
 live length. The release uses the existing 4096-unit GC slice accounting and
 does not allocate or move live rows. It leaves the mandatory shape and node
 indexes in place, and it does not run after a mark-only collection. Allocator
