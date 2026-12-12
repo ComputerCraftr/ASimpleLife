@@ -449,7 +449,7 @@ fn mandatory_joint_growth_reclaims_only_when_reclamation_makes_it_fit() {
         #[cfg(feature = "pressure-result-reclaim")]
         let result_optional = engine.result_caches.allocated_bytes() as u128;
         #[cfg(not(feature = "pressure-result-reclaim"))]
-        let result_optional = 0;
+        let result_optional = engine.result_caches.releasable_secondary_bytes();
         let additional = engine.canonical_caches.shapes.capacity().max(128);
         let shape = engine
             .mandatory_shape_batch_reservation(additional)
@@ -517,7 +517,7 @@ fn mandatory_shape_unrecoverable_reservation_leaves_optional_mappings_intact() {
     #[cfg(feature = "pressure-result-reclaim")]
     let result_optional = engine.result_caches.allocated_bytes() as u128;
     #[cfg(not(feature = "pressure-result-reclaim"))]
-    let result_optional = 0;
+    let result_optional = engine.result_caches.releasable_secondary_bytes();
     assert!(optional > 0 && required > optional + result_optional + 1);
     engine.begin_allocation_transaction(retained + required - optional - result_optional - 1);
     assert!(!engine.prepare_mandatory_shape_batch_growth(4096));
@@ -724,7 +724,8 @@ fn transform_growth_reclaims_only_sufficient_optional_mappings() {
             .reserve_transform_index(1)
             .or_invariant("transform index capacity");
         let retained = wide_allocated_bytes(engine.allocated_bytes());
-        let reclaim = engine.canonical_caches.releasable_mapping_bytes();
+        let reclaim = engine.canonical_caches.releasable_mapping_bytes()
+            + engine.result_caches.releasable_secondary_bytes();
         let required = engine
             .transform_growth(1, GrowthMode::Geometric)
             .or_invariant("growth")
@@ -885,5 +886,7 @@ pub(in crate::hashlife) fn mandatory_floor(engine: &HashLifeEngine) -> u128 {
     let floor = retained - engine.canonical_caches.releasable_mapping_bytes();
     #[cfg(feature = "pressure-result-reclaim")]
     let floor = floor - wide_allocated_bytes(engine.result_caches.allocated_bytes());
+    #[cfg(not(feature = "pressure-result-reclaim"))]
+    let floor = floor - engine.result_caches.releasable_secondary_bytes();
     floor
 }
