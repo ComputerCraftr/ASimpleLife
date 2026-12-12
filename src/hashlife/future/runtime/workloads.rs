@@ -1,7 +1,9 @@
 use super::measurement::tile_node;
 use super::*;
 use crate::bitgrid::BitGrid;
-use crate::hashlife::future::promotion::{CorpusCaseV1, WorkloadV1};
+use crate::hashlife::future::promotion::{
+    CorpusCaseV1, WorkloadV1, corpus_v1_hard_limit, corpus_v1_soft_limit,
+};
 use sha2::{Digest, Sha256};
 use std::hash::{BuildHasher, Hasher};
 
@@ -291,8 +293,7 @@ pub(super) fn digest(bytes: &[u8]) -> String {
 }
 
 fn allocation_limit(case: &CorpusCaseV1) -> u128 {
-    case.allocation_hard_limit_bytes
-        .unwrap_or_else(|| crate::hashlife::HashLifeLimits::default().hard_memory_bytes)
+    corpus_v1_hard_limit(case.allocation_hard_limit_bytes)
 }
 
 fn measure_case(
@@ -542,10 +543,9 @@ fn measure_grid(
     }
     checkpoint(AllocationAuditCheckpoint::BeforeSolver);
     let started = std::time::Instant::now();
-    let defaults = crate::hashlife::HashLifeLimits::default();
     let hard_memory_bytes = allocation_limit(&request.case);
     let mut session = HashLifeSession::with_limits(crate::hashlife::HashLifeLimits {
-        soft_memory_bytes: defaults.soft_memory_bytes.min(hard_memory_bytes),
+        soft_memory_bytes: corpus_v1_soft_limit(hard_memory_bytes, false),
         hard_memory_bytes,
     });
     let mut observed_retained_high_water_bytes = session.allocated_bytes();

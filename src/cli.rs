@@ -442,7 +442,10 @@ pub fn print_help() {
     println!("  --tui              force the interactive TUI");
     println!("  --bf-qft <program> --qft-input <byte> --qft-devkit <dir>");
     println!("                     build a physical CPU with --headless --export-binary");
-    println!("  --hashlife-memory-mib <n>  HashLife allocation budget in MiB (default 896)");
+    let memory_mib = HashLifeLimits::default().hard_memory_bytes / (1024 * 1024);
+    println!(
+        "  --hashlife-memory-mib <n>  HashLife allocation budget in MiB (default {memory_mib})"
+    );
     println!("  --headless         force finite noninteractive rendering");
     println!("  --load <file>      load RLE, XRLE, Golly Macrocell, or a native file");
     println!("  --export-macrocell <file>  export the prepared state as Golly Macrocell");
