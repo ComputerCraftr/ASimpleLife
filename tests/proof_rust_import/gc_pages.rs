@@ -38,16 +38,14 @@ pub fn translate(
         return Err("changed begin_bounded_optional_release".into());
     }
     let expected: syn::Block = parse_quote!({
-        if !self.release_transform_pages_slice(budget) {
-            return false;
-        }
         #[cfg(feature = "pressure-dense-active")]
         {
-            self.active_jump_results.release_pages_slice(budget)
+            self.release_transform_pages_slice(budget)
+                && self.active_jump_results.release_pages_slice(budget)
         }
         #[cfg(not(feature = "pressure-dense-active"))]
         {
-            true
+            self.release_transform_pages_slice(budget)
         }
     });
     if method_with_cfg(

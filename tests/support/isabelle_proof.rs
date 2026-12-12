@@ -142,6 +142,16 @@ const DONORS: [(&str, &str); 60] = [
         "src/hashlife/session/collection/tail_advance.rs",
     ),
     ("cache_lifecycle.rs", "src/hashlife/cache_lifecycle.rs"),
+    ("jump_collection.rs", "src/hashlife/session/collection.rs"),
+    (
+        "jump_error.rs",
+        "src/hashlife/session/collection/advance_error.rs",
+    ),
+    ("jump_session.rs", "src/hashlife/session.rs"),
+    (
+        "jump_cancellation.rs",
+        "src/hashlife/session/cancellation.rs",
+    ),
 ];
 
 pub(super) fn run() -> Result<()> {
@@ -375,6 +385,10 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         memory,
         owner,
         cache_lifecycle,
+        jump_collection,
+        jump_error,
+        jump_session,
+        jump_cancellation,
     ] = contents.as_slice()
     else {
         return Err("missing Rust donor".into());
@@ -463,6 +477,13 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::gc_pressure::translate(mandatory, discovery_arena, cache_lifecycle, memory)?,
         rust_import::gc_slot::translate(slot_search)?,
         rust_import::gc_reserved::translate(stream, memory, owner, errors)?,
+        rust_import::gc_jump::translate(
+            jump_collection,
+            owner,
+            jump_error,
+            jump_session,
+            jump_cancellation,
+        )?,
     ]
     .join("\n");
     let insertion = generated
