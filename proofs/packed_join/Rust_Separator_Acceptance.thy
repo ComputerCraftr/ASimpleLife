@@ -70,6 +70,8 @@ rust_checked rust_faq_trace_matches_ordered_reference rust_faq_trace_order_witne
     rust_interval_modulus_bounds
     rust_interval_remainder_bounds
     rust_apply_interval_admitted
+    rust_caller_values_forward_nohit
+    rust_caller_values_first_hit
     rust_two_value_first_hit_chronological
     rust_encoded_seam_rejects_mismatch
     rust_first_interval_source_prior

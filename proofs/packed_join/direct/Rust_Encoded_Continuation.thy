@@ -117,4 +117,17 @@ lemma rust_two_value_first_hit_chronological:
   "rust_two_value_first_hit first_value second_value = None \<longleftrightarrow> first_value = 0 \<and> second_value = 0"
   by (simp_all add: rust_two_value_first_hit_def)
 
+lemma rust_caller_values_forward_nohit:
+  assumes first: "rust_apply_interval inlet prior left_frame covector modulus = Some (channels, 0)"
+    and next_result: "rust_apply_interval channels 0 right_frame covector modulus = Some (next_channels, next_prior)"
+  shows "rust_caller_values inlet prior left_frame right_frame covector modulus = Some (0, next_prior)"
+  using assms by (simp add: rust_caller_values_def)
+
+lemma rust_caller_values_first_hit:
+  assumes first: "rust_apply_interval inlet prior left_frame covector modulus = Some (channels, first_prior)"
+    and hit: "first_prior \<noteq> 0"
+    and next_result: "rust_apply_interval inlet first_prior (map (\<lambda>i. left_frame ! unat i) right_frame) covector modulus = Some (next_channels, next_prior)"
+  shows "rust_caller_values inlet prior left_frame right_frame covector modulus = Some (first_prior, next_prior)"
+  using assms by (simp add: rust_caller_values_def)
+
 end

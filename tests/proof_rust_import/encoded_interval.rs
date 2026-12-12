@@ -1,4 +1,6 @@
 //! Typed import of the bounded four-channel Rust interval update.
+pub mod caller;
+
 use quote::ToTokens;
 use std::collections::BTreeMap;
 use syn::{BinOp, Expr, FnArg, Item, Pat, Stmt};

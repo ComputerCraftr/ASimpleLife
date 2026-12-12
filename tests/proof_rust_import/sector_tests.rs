@@ -331,3 +331,27 @@ fn sat_packed_import_tracks_masks_and_rejects_altered_primitives() -> Result<(),
     assert!(import::sat_packed::translate(&format!("{source}\nmod wide {{}}\n")).is_err());
     Ok(())
 }
+
+#[test]
+fn encoded_caller_receipt_rejects_composition_and_carry_mutants() -> Result<(), String> {
+    let source = include_str!("../../src/hashlife/scheduler/packed_parent/through_glider.rs");
+    let original = import::encoded_interval::caller::translate(source)?;
+    assert!(original.contains("rust_caller_values"));
+    for (before, after) in [
+        ("if mask == source_mask {", "if mask != source_mask {"),
+        (
+            "frames[0][usize::from(frames[1][i])]",
+            "frames[1][usize::from(frames[0][i])]",
+        ),
+        ("prior: first.prior,", "prior: demand.prior,"),
+        (
+            "source_values = Some([first.prior, last]);",
+            "source_values = Some([last, first.prior]);",
+        ),
+    ] {
+        let mutant = source.replacen(before, after, 1);
+        assert_ne!(source, mutant);
+        assert!(import::encoded_interval::caller::translate(&mutant).is_err());
+    }
+    Ok(())
+}
