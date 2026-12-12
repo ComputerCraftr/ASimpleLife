@@ -1,0 +1,162 @@
+theory Rust_Faq_Schedule
+  imports Rust_Faq_Response
+begin
+
+unbundle bit_operations_syntax
+
+text \<open>The existing typed importers extract the ordered writes in each
+source tick. This array-level model applies those writes to a fresh 256-word
+array while every right-hand side reads the preceding array. The source
+schedule checker rejects extra outer statements and non-pure pre-read guards.
+This refinement concerns a successful observe call with a stable pure reader;
+it does not claim that the source budget guard accepts every input.\<close>
+
+definition faq_schedule_write :: "64 word list \<Rightarrow> 64 word list \<Rightarrow> (nat \<times> nat \<times> nat option list) \<Rightarrow> 64 word list" where
+  "faq_schedule_write current buf entry = (case entry of (dst, center, neighbours) \<Rightarrow>
+    buf[dst := rust_faq_next_cell (current ! center) (map (\<lambda>j. current ! the j) neighbours)])"
+
+fun faq_schedule_arrays :: "nat \<Rightarrow> (nat \<Rightarrow> 64 word) \<Rightarrow> 64 word list" where
+  "faq_schedule_arrays 0 src = map src [0..<256]"
+| "faq_schedule_arrays (Suc t) src =
+    foldl (faq_schedule_write (faq_schedule_arrays t src)) (replicate 256 0)
+      (rust_faq_factors ! Suc t)"
+
+lemma faq_schedule_write_length [simp]:
+  "length (faq_schedule_write current buf entry) = length buf"
+  by (cases entry; simp add: faq_schedule_write_def split: prod.splits)
+
+lemma faq_schedule_fold_length [simp]:
+  "length (foldl (faq_schedule_write current) buf entries) = length buf"
+  by (induction entries arbitrary: buf) simp_all
+
+lemma faq_schedule_arrays_length [simp]: "length (faq_schedule_arrays t src) = 256"
+  by (induction t) simp_all
+
+lemma faq_schedule_fold_untouched:
+  assumes "k < length buf" "k \<notin> set (map fst entries)"
+  shows "foldl (faq_schedule_write current) buf entries ! k = buf ! k"
+  using assms
+  by (induction entries arbitrary: buf) (auto simp: faq_schedule_write_def split: prod.splits)
+
+lemma faq_schedule_fold_lookup:
+  assumes distinct: "distinct (map fst entries)" and bound: "k < length buf"
+  shows "foldl (faq_schedule_write current) buf entries ! k =
+    (case map_of entries k of None \<Rightarrow> buf ! k
+     | Some (center,neighbours) \<Rightarrow>
+        rust_faq_next_cell (current ! center) (map (\<lambda>j. current ! the j) neighbours))"
+  using distinct bound
+proof (induction entries arbitrary: buf)
+  case Nil
+  then show ?case by simp
+buf
+  case (Cons entry entries)
+  obtain dst center neighbours where entry: "entry = (dst,center,neighbours)"
+    by (cases entry) auto
+  show ?case
+  proof (cases "dst = k")
+    case True
+    have absent: "k \<notin> set (map fst entries)" using Cons.prems True by (simp add: entry)
+    have len: "k < length (faq_schedule_write current buf entry)" using Cons.prems by simp
+    have "foldl (faq_schedule_write current) (faq_schedule_write current buf entry) entries ! k =
+      faq_schedule_write current buf entry ! k"
+      by (rule faq_schedule_fold_untouched[OF len absent])
+    then show ?thesis using True Cons.prems by (simp add: entry faq_schedule_write_def)
+  buf
+    case False
+    have tail: "distinct (map fst entries)" using Cons.prems by simp
+    have len: "k < length (faq_schedule_write current buf entry)" using Cons.prems by simp
+    show ?thesis using Cons.IH[OF tail len] False Cons.prems
+      by (simp add: entry faq_schedule_write_def)
+  qed
+qed
+
+lemma faq_schedule_required_bounds:
+  "list_all (\<lambda>t. list_all (\<lambda>k. k < 256) (rust_faq_required ! t)) [0..<5]"
+  by eval
+
+theorem rust_faq_sequential_arrays_match_packed:
+  assumes "t < 5" "k \<in> set (rust_faq_required ! t)"
+  shows "faq_schedule_arrays t src ! k = faq_packed t src k"
+  using assms
+proof (induction t arbitrary: k)
+  case 0
+  have "k < 256" using faq_schedule_required_bounds "0.prems" by (auto simp: list_all_iff)
+  then show ?case by simp
+buf
+  case (Suc t)
+  have bound: "t < 4" using Suc.prems by simp
+  have facts: "distinct (map fst (rust_faq_factors ! Suc t)) \<and>
+      map_of (rust_faq_factors ! Suc t) k = Some (k, map Some (faq_indices k)) \<and>
+      (\<forall>j\<in>set (k # faq_indices k). j \<in> set (rust_faq_required ! t))"
+    using faq_all_addresses bound Suc.prems(2) unfolding list_all_iff by auto
+  have kb: "k < 256" using faq_schedule_required_bounds Suc.prems by (auto simp: list_all_iff)
+  have prev: "faq_schedule_arrays t src ! j = faq_packed t src j"
+    if "j \<in> set (k # faq_indices k)" for j
+    by (rule Suc.IH) (use bound facts that in auto)
+  have centre: "faq_schedule_arrays t src ! k = faq_packed t src k" by (rule prev) simp
+  have ns: "map (\<lambda>j. faq_schedule_arrays t src ! j) (faq_indices k) =
+      map (faq_packed t src) (faq_indices k)"
+    by (rule map_cong[OF refl]) (rule prev, simp)
+  have distinct: "distinct (map fst (rust_faq_factors ! Suc t))" using facts by simp
+  have fold: "faq_schedule_arrays (Suc t) src ! k =
+      rust_faq_next_cell (faq_schedule_arrays t src ! k)
+        (map (\<lambda>j. faq_schedule_arrays t src ! j) (faq_indices k))"
+    using faq_schedule_fold_lookup[OF distinct, where k=k and buf="replicate 256 0" and current="faq_schedule_arrays t src"] facts kb
+    by simp
+  show ?case using fold facts centre ns by simp
+qed
+
+
+definition faq_scheduled_marked_cost :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> ((nat \<times> nat) \<Rightarrow> bool) \<Rightarrow> 8 word \<Rightarrow> 8 word \<Rightarrow> nat" where
+  "faq_scheduled_marked_cost tick frame a reader wa wb =
+    (let src = \<lambda>j. the (rust_faq_init_value frame j rust_faq_assignment_masks None reader);
+         current = faq_schedule_arrays tick src
+     in rust_monge_cost (current ! 118) (current ! 120) wa wb a)"
+
+lemma faq_scheduled_marked_cost_refines:
+  assumes "tick = 2 \<or> tick = 4"
+  shows "faq_scheduled_marked_cost tick frame a reader wa wb =
+    faq_imported_marked_cost tick frame a reader wa wb"
+proof -
+  have bounds: "tick < 5" using assms by auto
+  have m0: "118 \<in> set (rust_faq_required ! tick)"
+    and m1: "120 \<in> set (rust_faq_required ! tick)"
+    using assms faq_marked_source_membership by auto
+  have a0: "faq_schedule_arrays tick src ! 118 = faq_packed tick src 118" for src
+    by (rule rust_faq_sequential_arrays_match_packed[OF bounds m0])
+  have a1: "faq_schedule_arrays tick src ! 120 = faq_packed tick src 120" for src
+    by (rule rust_faq_sequential_arrays_match_packed[OF bounds m1])
+  show ?thesis by (simp add: faq_scheduled_marked_cost_def faq_imported_marked_cost_def Let_def a0 a1)
+qed
+
+theorem rust_faq_scheduled_response_matches_life:
+  fixes reader :: "nat \<times> nat \<Rightarrow> bool" and wa wb :: "8 word"
+  assumes valid: "rust_valid_chart frame seam marks" and lane: "a < 64"
+    and admissible: "rust_faq_admissible_lanes ! a"
+    and world: "\<And>j. j \<in> set (rust_faq_required ! 0) \<Longrightarrow>
+      world (faq_xy j) = (case faq_expected_port (j mod 16) (j div 16) of
+        Some p \<Rightarrow> bit a p
+      | None \<Rightarrow> reader (the (rust_chart_point frame (j mod 16,j div 16))))"
+  shows "rust_faq_response_lane a
+      (rust_marked_coefficient (faq_scheduled_marked_cost 2 frame a reader wa wb))
+      (rust_marked_coefficient (faq_scheduled_marked_cost 4 frame a reader wa wb)) =
+    (faq_ordered_reference (unat (rust_marked_coefficient (faq_life_marked_cost 2 world wa wb)))
+         (unat (rust_marked_coefficient (faq_life_marked_cost 4 world wa wb))),
+     faq_ordered_reference (unat (rust_marked_coefficient (faq_life_marked_cost 4 world wa wb)))
+         (unat (rust_marked_coefficient (faq_life_marked_cost 2 world wa wb))),
+     (rust_marked_coefficient (faq_life_marked_cost 2 world wa wb),
+      rust_marked_coefficient (faq_life_marked_cost 4 world wa wb)))"
+  using rust_faq_response_matches_marked_life[OF valid lane admissible world]
+    faq_scheduled_marked_cost_refines[of 2 frame a reader wa wb]
+    faq_scheduled_marked_cost_refines[of 4 frame a reader wa wb]
+  by simp
+
+theorem rust_faq_schedule_invalid_chart_refuses:
+  "rust_faq_guarded_schedule False completed output = None"
+  by (simp add: rust_faq_guarded_schedule_def)
+
+theorem rust_faq_schedule_incomplete_refuses:
+  "rust_faq_guarded_schedule valid False output = None"
+  by (simp add: rust_faq_guarded_schedule_def)
+
+end
