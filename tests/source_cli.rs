@@ -302,3 +302,21 @@ fn compressed_round_trip_preserves_more_than_the_text_cell_limit() {
     assert!(String::from_utf8_lossy(&check.stdout).contains("generation=17 population=20971520 "));
     fs::remove_dir_all(dir).or_invariant("cleanup");
 }
+
+#[test]
+fn hashlife_default_memory_ceiling_is_two_gib() {
+    let limits = a_simple_life::hashlife::HashLifeLimits::default();
+    assert_eq!(limits.hard_memory_bytes, 2 * 1024 * 1024 * 1024);
+    assert_eq!(limits.soft_memory_bytes, 1600 * 1024 * 1024);
+
+    let help = std::process::Command::new(env!("CARGO_BIN_EXE_a_simple_life"))
+        .arg("--help")
+        .output()
+        .or_invariant("CLI help");
+    assert!(help.status.success());
+    assert!(
+        String::from_utf8_lossy(&help.stdout).lines().any(|line| {
+            line.contains("--hashlife-memory-mib") && line.contains("(default 2048)")
+        })
+    );
+}

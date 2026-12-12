@@ -290,9 +290,14 @@ pub(super) fn digest(bytes: &[u8]) -> String {
         .collect()
 }
 
+// Pin the v1 measurement defaults independently of the public app defaults,
+// so registered comparisons remain valid across revisions.
+const CORPUS_V1_SOFT_MEMORY_BYTES: u128 = 704 * 1024 * 1024;
+const CORPUS_V1_HARD_MEMORY_BYTES: u128 = 896 * 1024 * 1024;
+
 fn allocation_limit(case: &CorpusCaseV1) -> u128 {
     case.allocation_hard_limit_bytes
-        .unwrap_or_else(|| crate::hashlife::HashLifeLimits::default().hard_memory_bytes)
+        .unwrap_or(CORPUS_V1_HARD_MEMORY_BYTES)
 }
 
 fn measure_case(
@@ -542,10 +547,9 @@ fn measure_grid(
     }
     checkpoint(AllocationAuditCheckpoint::BeforeSolver);
     let started = std::time::Instant::now();
-    let defaults = crate::hashlife::HashLifeLimits::default();
     let hard_memory_bytes = allocation_limit(&request.case);
     let mut session = HashLifeSession::with_limits(crate::hashlife::HashLifeLimits {
-        soft_memory_bytes: defaults.soft_memory_bytes.min(hard_memory_bytes),
+        soft_memory_bytes: CORPUS_V1_SOFT_MEMORY_BYTES.min(hard_memory_bytes),
         hard_memory_bytes,
     });
     let mut observed_retained_high_water_bytes = session.allocated_bytes();
