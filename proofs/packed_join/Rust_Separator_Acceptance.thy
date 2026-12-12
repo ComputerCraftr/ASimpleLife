@@ -101,6 +101,8 @@ rust_checked rust_faq_trace_matches_ordered_reference rust_faq_trace_order_witne
     rust_reserved_resume_identity
     rust_reserved_cancel_or_failure
     rust_reserved_failure_cleanup_safe
+    rust_reserved_error_restores_session
+    rust_reserved_failed_rollback_excludes_gc
     rust_reserved_publication
     rust_prepared_admission_identity
     rust_prepared_stale_identity_refused

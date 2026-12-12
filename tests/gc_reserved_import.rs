@@ -199,3 +199,54 @@ fn live_references_and_charges_come_from_the_walk() -> Result<(), String> {
     }
     Ok(())
 }
+
+#[test]
+fn reserved_rollback_binds_the_actual_session_fields() -> Result<(), String> {
+    const SESSION: &str = include_str!("../src/hashlife/session.rs");
+    let expected = gc_reserved::translate_restore(SESSION)?;
+    assert!(expected.contains("rust_gc_restore_segment"));
+    for (before, after) in [
+        ("self.current_root = root;", "self.current_root = None;"),
+        (
+            "self.current_origin_x = origin_x;",
+            "self.current_origin_x = origin_y;",
+        ),
+        (
+            "self.current_origin_y = origin_y;",
+            "self.current_origin_y = origin_x;",
+        ),
+        (
+            "self.current_generation = generation;",
+            "self.current_generation = 0;",
+        ),
+        (
+            "self.root_is_centered = centered;",
+            "self.root_is_centered = false;",
+        ),
+        (
+            "self.sampled_bounds = None;",
+            "self.sampled_bounds = self.sampled_bounds;",
+        ),
+        (
+            "self.sampled_checkpoint = None;",
+            "self.sampled_checkpoint = self.sampled_checkpoint;",
+        ),
+    ] {
+        // Restrict mutations to the actual method: other assignments elsewhere
+        // in the large session file are not part of this source contract.
+        let marker = if before.starts_with("self.sampled_") {
+            "    fn clear_cached_samples("
+        } else {
+            "    fn restore_segment_state("
+        };
+        let start = SESSION.find(marker).ok_or("missing restore method")?;
+        let (prefix, rest) = SESSION.split_at(start);
+        let changed = rest.replacen(before, after, 1);
+        assert_ne!(rest, changed, "mutation did not match: {before}");
+        assert!(
+            gc_reserved::translate_restore(&format!("{prefix}{changed}")).is_err(),
+            "{before}"
+        );
+    }
+    Ok(())
+}

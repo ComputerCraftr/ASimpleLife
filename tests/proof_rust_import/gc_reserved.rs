@@ -581,3 +581,48 @@ fn stage_limit(stream: &syn::File) -> Result<u32, String> {
     }
     value.base10_parse().map_err(|e| e.to_string())
 }
+
+/// Source-bound projection of the rollback callee used by the reserved error
+/// path. It covers session fields and sample invalidation, not arena liveness.
+pub fn translate_restore(source: &str) -> Result<String, String> {
+    let file = syn::parse_file(source).map_err(|error| error.to_string())?;
+    if file.attrs.iter().any(|attr| !attr.path().is_ident("doc")) {
+        return Err("configured rollback source".into());
+    }
+    let signatures: Vec<_> = file.items.iter().filter_map(|item| match item {
+        Item::Impl(implementation)
+            if implementation.trait_.is_none()
+                && matches!(implementation.self_ty.as_ref(), syn::Type::Path(path) if path.qself.is_none() && path.path.is_ident("HashLifeSession")) => Some(&implementation.items),
+        _ => None,
+    }).flatten().filter_map(|item| match item {
+        syn::ImplItem::Fn(function) if function.sig.ident == "restore_segment_state" => Some(&function.sig),
+        _ => None,
+    }).collect();
+    let signature: syn::Signature = parse_quote!(fn restore_segment_state(
+        &mut self, root: Option<NodeId>, origin_x: Coord, origin_y: Coord,
+        generation: u64, centered: bool,
+    ));
+    if signatures.as_slice() != [&signature] {
+        return Err("changed rollback signature".into());
+    }
+    let expected: syn::Block = parse_quote!({
+        self.current_root = root;
+        self.current_origin_x = origin_x;
+        self.current_origin_y = origin_y;
+        self.current_generation = generation;
+        self.root_is_centered = centered;
+        self.clear_cached_samples();
+    });
+    let samples: syn::Block = parse_quote!({
+        self.sampled_bounds = None;
+        self.sampled_checkpoint = None;
+    });
+    if method(&file, "HashLifeSession", "restore_segment_state")? != expected.stmts
+        || method(&file, "HashLifeSession", "clear_cached_samples")? != samples.stmts
+    {
+        return Err("changed reserved rollback or sample invalidation".into());
+    }
+    Ok(r#"definition rust_gc_restore_segment :: "nat option \<Rightarrow> int \<Rightarrow> int \<Rightarrow> 64 word \<Rightarrow> bool \<Rightarrow> (nat option \<times> int \<times> int \<times> 64 word \<times> bool \<times> nat option \<times> nat option)" where
+  "rust_gc_restore_segment root x y generation centered = (root,x,y,generation,centered,None,None)"
+"#.into())
+}

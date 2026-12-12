@@ -27,6 +27,22 @@ theorem rust_reserved_failure_cleanup_safe:
   "rust_reserved_failure_cleanup root gen ep = (False,root,gen,ep)"
   by (simp add: rust_reserved_failure_cleanup_def)
 
+text \<open>The reserved allocation-error branch calls the imported session
+rollback before deferring cleanup. This projection establishes the fields
+written by that callee and the two invalidated samples. It does not assert
+that the restored root remains live or that any arena slots are unchanged.\<close>
+
+theorem rust_reserved_error_restores_session:
+  "rust_gc_restore_segment root x y generation centered =
+    (root,x,y,generation,centered,None,None)"
+  by (simp add: rust_gc_restore_segment_def)
+
+theorem rust_reserved_failed_rollback_excludes_gc:
+  "\<not> rust_reserved_safe (fst (rust_reserved_poll False True ready root generation epoch)) tx"
+  "rust_gc_restore_segment (Some root) x y generation_word centered =
+    (Some root,x,y,generation_word,centered,None,None)"
+  by (simp_all add: rust_reserved_poll_def rust_reserved_safe_def rust_gc_restore_segment_def)
+
 theorem rust_reserved_publication:
   "rust_reserved_poll False False (Some result) root gen ep = (False,result,Suc gen,ep+1)"
   by (simp add: rust_reserved_poll_def)
