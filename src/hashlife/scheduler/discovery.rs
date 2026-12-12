@@ -115,6 +115,7 @@ impl HashLifeEngine {
             return self.dead_leaf;
         };
         let mut phase1_ready = [Phase1ReadyLane {
+            physical_to_owner: Symmetry::Identity,
             task_id: 0,
             key: CanonicalJumpKey::empty(),
             next_exp: 0,
@@ -333,8 +334,6 @@ impl HashLifeEngine {
                         RecursiveParentBatchRecord {
                             discovered,
                             next_exp: discovered_step_exp - 1,
-                            canonical_structural: canonical_task.structural,
-                            canonical_fingerprint: canonical_task.structural.fingerprint(),
                             overlaps: [NodeId::ZERO; 9],
                             child_arena_start: 0,
                             child_arena_len: 0,
@@ -395,6 +394,7 @@ impl HashLifeEngine {
                         let canonical_task = record.discovered.key;
                         let [q00, q01, q02, q10, q11, q12, q20, q21, q22] = record.overlaps;
                         let task_id = tasks.len();
+                        let frame = self.step0_physical_to_owner(record.discovered);
                         self.stats.scheduler.scheduler_tasks += 1;
                         if !self.try_insert_transient_table(
                             &mut task_index,
@@ -403,7 +403,7 @@ impl HashLifeEngine {
                         ) || !self.try_push_transient(
                             &mut tasks,
                             Some(TaskRecord {
-                                physical_to_owner: Symmetry::Identity,
+                                physical_to_owner: frame,
                                 remaining: 0,
                                 task: PendingTask::PhaseOne {
                                     next_exp: record.next_exp,
@@ -532,6 +532,7 @@ impl HashLifeEngine {
                         });
                         task_index.remove(&task_key);
                         phase1_ready[phase1_pending] = Phase1ReadyLane {
+                            physical_to_owner: task.physical_to_owner,
                             task_id,
                             key: task_key,
                             next_exp,

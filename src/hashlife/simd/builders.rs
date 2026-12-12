@@ -27,27 +27,8 @@ impl HashLifeEngine {
         }; SIMD_BATCH_LANES];
         let mut fingerprints = [0_u64; SIMD_BATCH_LANES];
         for (lane, discovered_task) in discovered_tasks.iter().enumerate() {
-            #[cfg(feature = "authoritative-d4")]
-            let physical = if physical_frame && discovered_task.key.symmetry_admitted {
-                let occurrence = self.node_columns.identity_ref(discovered_task.source_node);
-                Some(CanonicalNodeIdentity {
-                    packed: self.node_columns.packed_key(discovered_task.source_node),
-                    structural: self.oriented_shape_key(occurrence),
-                    symmetry: Symmetry::Identity,
-                })
-            } else {
-                None
-            };
-            #[cfg(not(feature = "authoritative-d4"))]
-            let physical: Option<CanonicalNodeIdentity> = {
-                let _ = physical_frame;
-                None
-            };
-            if self.poll_advance_cancellation() {
-                return None;
-            }
-            identities[lane] = if let Some(physical) = physical {
-                physical
+            identities[lane] = if physical_frame {
+                self.physical_discovered_identity(*discovered_task)?
             } else {
                 CanonicalNodeIdentity {
                     packed: self.realize_discovered_packed(*discovered_task)?,
@@ -393,7 +374,7 @@ impl HashLifeEngine {
                 input_nodes.map(|node| u64::from(self.node_columns.population(node) != 0));
             self.stats.simd.phase1_provisional_records += 1;
             out.push(SimdProvisionalRecord {
-                physical_to_owner: Symmetry::Identity,
+                physical_to_owner: ready.physical_to_owner,
                 cache_key: ready.key,
                 level: ready.key.structural.level,
                 inputs: SimdProvisionalInputs::Nine {
@@ -506,6 +487,7 @@ mod failure_tests {
         let mut output = Vec::with_capacity(SIMD_BATCH_LANES);
         engine.build_phase2_provisional_records_batch(&[ready; SIMD_BATCH_LANES], 1, &mut output);
         let phase_one = Phase1ReadyLane {
+            physical_to_owner: Symmetry::Identity,
             task_id: 0,
             key: probe.key,
             next_exp: 1,

@@ -41,6 +41,8 @@ pub(crate) struct SchedulerTraversalStats {
     pub(crate) projected_physical_lanes: usize,
     #[cfg(feature = "future-memory-audit")]
     pub(crate) projected_nonidentity_lanes: usize,
+    #[cfg(feature = "future-memory-audit")]
+    pub(crate) recursive_nonidentity_lanes: usize,
     pub(crate) scheduler_ready_max: usize,
     pub(crate) simd_disabled_fast_exits: usize,
     pub(crate) join_shortcut_avoided: usize,
@@ -367,8 +369,6 @@ pub(super) struct Step0TaskRecord {
 pub(super) struct RecursiveParentBatchRecord {
     pub(super) discovered: DiscoveredJumpTask,
     pub(super) next_exp: u32,
-    pub(super) canonical_structural: CanonicalStructKey,
-    pub(super) canonical_fingerprint: u64,
     pub(super) overlaps: [NodeId; 9],
     pub(super) child_arena_start: u16,
     pub(super) child_arena_len: u8,
@@ -403,6 +403,7 @@ pub(super) struct SimdProvisionalRecord {
 
 #[derive(Clone, Copy)]
 pub(super) struct Phase1ReadyLane {
+    pub(super) physical_to_owner: Symmetry,
     pub(super) task_id: usize,
     pub(super) key: CanonicalJumpKey,
     pub(super) next_exp: u32,

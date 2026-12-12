@@ -818,3 +818,31 @@ fn physical_step0_tasks_publish_correct_owner_frame_in_all_orientations() {
         );
     }
 }
+
+#[test]
+#[cfg(all(feature = "authoritative-d4", feature = "future-memory-audit"))]
+fn physical_recursive_frames_match_two_tick_scalar_life() {
+    let source = random_grid(32, 0x8db2_7114_916a_3491, 97);
+    let mut transported = 0;
+    for frame in Symmetry::ALL {
+        let physical = source.transformed(frame);
+        let after_two = reference_interior_life(&reference_interior_life(&physical));
+        let mut expected = OracleGrid::empty(16);
+        for y in 0..16 {
+            for x in 0..16 {
+                expected.set(x, y, after_two.get(x + 6, y + 6));
+            }
+        }
+        let mut engine = HashLifeEngine::default();
+        let node = node_from_grid(&mut engine, &physical);
+        let actual = engine.advance_power_of_two_recursive(node, 1);
+        assert_eq!(grid_from_node(&engine, actual, 16), expected);
+        let warm = engine.advance_power_of_two_recursive(node, 1);
+        assert_eq!(grid_from_node(&engine, warm, 16), expected);
+        transported += engine.stats.scheduler.recursive_nonidentity_lanes;
+    }
+    assert!(
+        transported > 0,
+        "nonidentity recursive parent must dispatch"
+    );
+}
