@@ -891,3 +891,26 @@ fn recursive_ids_do_not_erase_physical_frame_at_three_cell_seam() {
     assert_eq!(reference_centered_life(&a), vertical);
     assert_eq!(reference_centered_life(&b), OracleGrid::empty(8));
 }
+
+#[test]
+#[cfg(feature = "authoritative-d4")]
+fn scheduler_identity_uses_packed_map_and_rebuilds_after_eviction() {
+    let mut engine = HashLifeEngine::default();
+    let node = node_from_grid(&mut engine, &random_grid(8, 0x719c_0a51_3d17_fae3, 91));
+    engine.scheduler_active = true;
+    let first = engine.canonicalize_packed_node(node).node;
+    assert!(engine.canonical_caches.node.get(&node).is_none());
+    let second = engine.canonicalize_packed_node(node).node;
+    assert_eq!(first.structural, second.structural);
+    assert_eq!(first.packed, second.packed);
+    assert_eq!(first.symmetry, second.symmetry);
+    engine.canonical_caches.packed.release_storage();
+    engine.canonical_caches.hot_packed.release_storage();
+    engine.canonical_caches.direct_parent.release_storage();
+    engine.canonical_caches.hot_direct_parent.release_storage();
+    let rebuilt = engine.canonicalize_packed_node(node).node;
+    assert_eq!(first.structural, rebuilt.structural);
+    assert_eq!(first.packed, rebuilt.packed);
+    assert_eq!(first.symmetry, rebuilt.symmetry);
+    engine.scheduler_active = false;
+}

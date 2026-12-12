@@ -282,13 +282,18 @@ impl HashLifeEngine {
                 canonical[lane] =
                     self.canonicalize_packed_identity(self.node_columns.packed_key(nodes[lane]));
                 let node = nodes[lane];
-                self.publish_optional_cache(
-                    |engine| &engine.canonical_caches.node,
-                    |engine| &mut engine.canonical_caches.node,
-                    node,
-                    ProbeKey::fingerprint(&node),
-                    canonical[lane].node,
-                );
+                // During authoritative scheduler work the packed identity map
+                // already records this exact node's key. Avoid a second optional
+                // mapping for the same query; a miss can always use that map.
+                if !cfg!(feature = "authoritative-d4") || !self.scheduler_active {
+                    self.publish_optional_cache(
+                        |engine| &engine.canonical_caches.node,
+                        |engine| &mut engine.canonical_caches.node,
+                        node,
+                        ProbeKey::fingerprint(&node),
+                        canonical[lane].node,
+                    );
+                }
             }
             for lane in 0..active_lanes {
                 let source_lane = duplicate_source[lane];
