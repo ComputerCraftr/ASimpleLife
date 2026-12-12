@@ -23,6 +23,7 @@ pub mod faq_circuit;
 pub mod faq_coefficient;
 pub mod faq_cone;
 pub mod faq_forward;
+pub mod faq_observations;
 pub mod faq_trace;
 #[allow(
     dead_code,

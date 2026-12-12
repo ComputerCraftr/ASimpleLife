@@ -49,6 +49,8 @@ pub(super) fn natural(expr: &Expr, vars: &BTreeMap<String, Value>) -> Result<u64
                 BinOp::Add(_) => values[0].checked_add(values[1]),
                 BinOp::Sub(_) => values[0].checked_sub(values[1]),
                 BinOp::Mul(_) => values[0].checked_mul(values[1]),
+                BinOp::Div(_) => values[0].checked_div(values[1]),
+                BinOp::Rem(_) => values[0].checked_rem(values[1]),
                 _ => None,
             }
             .ok_or("FAQ cone arithmetic".into()),

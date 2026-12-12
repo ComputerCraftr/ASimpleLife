@@ -9,7 +9,7 @@ pub type Factor = (usize, usize, [Option<usize>; 8]);
 fn path(expr: &Expr, name: &str) -> bool {
     matches!(expr, Expr::Path(p) if p.attrs.is_empty() && p.qself.is_none() && p.path.is_ident(name))
 }
-fn loop_stmt<'a>(stmt: &'a Stmt, name: &str) -> Result<&'a syn::ExprForLoop, String> {
+pub(super) fn loop_stmt<'a>(stmt: &'a Stmt, name: &str) -> Result<&'a syn::ExprForLoop, String> {
     let Stmt::Expr(Expr::ForLoop(loop_), None) = stmt else {
         return Err("FAQ forward loop".into());
     };
@@ -56,7 +56,12 @@ fn initialized_array(stmt: &Stmt, name: &str, size: u64) -> Result<(), String> {
     }
     Ok(())
 }
-fn single_index(expr: &Expr, array: &str, vars: &Vars, limit: usize) -> Result<usize, String> {
+pub(super) fn single_index(
+    expr: &Expr,
+    array: &str,
+    vars: &Vars,
+    limit: usize,
+) -> Result<usize, String> {
     let Expr::Index(index) = expr else {
         return Err("FAQ forward index".into());
     };

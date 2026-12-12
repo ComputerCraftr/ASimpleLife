@@ -482,3 +482,34 @@ fn coefficient_preserves_widening_and_exact_division() -> Result<(), String> {
     }
     Ok(())
 }
+
+#[test]
+fn faq_observation_import_tracks_source_selection_and_guards() -> Result<(), String> {
+    let source = include_str!("../../src/hashlife/scheduler/packed_parent/faq_four_tick.rs");
+    let original = import::faq_observations::translate(source)?;
+    let selections = import::faq_observations::import_selections(source)?;
+    assert_eq!(selections[2], vec![(0, 0, 118), (0, 1, 120)]);
+    assert_eq!(selections[4], vec![(1, 0, 118), (1, 1, 120)]);
+    assert!(selections[0].is_empty() && selections[1].is_empty() && selections[3].is_empty());
+    for (before, after) in [
+        ("if tick == 2 || tick == 4", "if tick == 3 || tick == 4"),
+        ("if tick == 2 || tick == 4", "if tick == 2 && tick == 4"),
+        (
+            "next[usize::from(y) * 16 + usize::from(x)];",
+            "next[usize::from(y) * 16 + usize::from(x) + 1];",
+        ),
+    ] {
+        let mutant = source.replacen(before, after, 1);
+        assert_ne!(source, mutant);
+        assert_ne!(original, import::faq_observations::translate(&mutant)?);
+    }
+    for (before, after) in [
+        ("observations[tick / 2 - 1][i]", "observations[9][i]"),
+        ("current = next;", "current = current;"),
+    ] {
+        let mutant = source.replacen(before, after, 1);
+        assert_ne!(source, mutant);
+        assert!(import::faq_observations::translate(&mutant).is_err());
+    }
+    Ok(())
+}
