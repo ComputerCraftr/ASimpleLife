@@ -101,7 +101,12 @@ pub fn translate(source: &str) -> Result<String, String> {
             return Err("BF operand binding changed".into());
         }
     }
-    if !arms.iter().any(|a| matches!(a.pat, Pat::Wild(_))) {
+    let refusal: Expr =
+        syn::parse_quote!(return Err("QFTASM lowering requires primitive parsed BF IR".into()));
+    if !arms
+        .iter()
+        .any(|a| matches!(&a.pat, Pat::Wild(_)) && *a.body == refusal && a.attrs.is_empty())
+    {
         return Err("missing unsupported-IR refusal".into());
     }
     let pointer = arm_block(&arms, "MovePtr")?;
