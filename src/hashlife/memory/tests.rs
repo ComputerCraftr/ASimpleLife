@@ -764,7 +764,11 @@ fn active_result_growth_reclaims_only_when_complete_reservation_fits() {
         engine
             .result_caches
             .jump
-            .try_reserve(256)
+            .try_reserve(if cfg!(feature = "pressure-dense-active") {
+                4096
+            } else {
+                256
+            })
             .or_invariant("resident capacity");
         engine.result_caches.jump.insert(probe.key, entry);
         engine.active_jump_results.release_storage();
@@ -776,11 +780,9 @@ fn active_result_growth_reclaims_only_when_complete_reservation_fits() {
         let canonical = engine.canonical_caches.releasable_mapping_bytes();
         assert!(requested > 0 && resident + canonical >= requested);
         let retained = wide_allocated_bytes(engine.allocated_bytes());
-        let cap = if enough {
-            retained
-        } else {
-            retained + requested - resident - canonical - 1
-        };
+        // Price the actual reservation after releasing both optional owners.
+        let exact_fit = retained - resident - canonical + requested;
+        let cap = exact_fit - u128::from(!enough);
         engine.begin_allocation_transaction(cap);
         engine.scheduler_active = true;
         assert_eq!(
