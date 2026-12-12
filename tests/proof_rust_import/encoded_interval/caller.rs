@@ -87,7 +87,7 @@ pub fn translate(source: &str) -> Result<String, String> {
         return Err("ordered receipt fallback required".into());
     }
     let Expr::MethodCall(fallback) = fallback else {
-        unreachable!()
+        return Err("ordered receipt fallback required".into());
     };
     let Expr::Closure(closure) = &fallback.args[0] else {
         return Err("fallback closure required".into());
