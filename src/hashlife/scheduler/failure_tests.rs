@@ -76,7 +76,14 @@ fn mandatory_jump_publication_failure_does_not_notify_dependents() {
         .or_invariant("active result insertion should have a bounded reservation");
     assert!(requested_bytes > 0);
     let retained = super::super::memory::wide_allocated_bytes(engine.allocated_bytes());
-    engine.begin_allocation_transaction(retained);
+    #[cfg(feature = "pressure-result-reclaim")]
+    let limit = retained + requested_bytes
+        - engine.canonical_caches.releasable_mapping_bytes()
+        - engine.result_caches.allocated_bytes() as u128
+        - 1;
+    #[cfg(not(feature = "pressure-result-reclaim"))]
+    let limit = retained;
+    engine.begin_allocation_transaction(limit);
 
     let mut candidates = vec![provisional];
     engine.flush_recursive_kernel_candidates(

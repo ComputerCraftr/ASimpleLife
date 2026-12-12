@@ -148,7 +148,20 @@ mod tests {
         );
         engine.advance_cancellation = None;
         engine.active_jump_results.release_storage();
-        engine.begin_allocation_transaction(engine.allocated_bytes() as u128);
+        #[cfg(feature = "pressure-result-reclaim")]
+        let limit = {
+            let requested = engine
+                .active_jump_results
+                .reservation_bytes_for_insert_with_fingerprint(&probe.key, probe.fingerprint)
+                .or_invariant("active result reservation");
+            engine.allocated_bytes() as u128 + requested
+                - engine.canonical_caches.releasable_mapping_bytes()
+                - engine.result_caches.allocated_bytes() as u128
+                - 1
+        };
+        #[cfg(not(feature = "pressure-result-reclaim"))]
+        let limit = engine.allocated_bytes() as u128;
+        engine.begin_allocation_transaction(limit);
         assert!(!engine.complete_h2_empty_wave(&batch, &mut present, &task_index));
         assert_eq!(present, [false]);
         assert_eq!(engine.active_jump_results.len(), 0);

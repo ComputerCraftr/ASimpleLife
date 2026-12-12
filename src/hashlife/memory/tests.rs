@@ -449,6 +449,10 @@ fn mandatory_joint_growth_reclaims_only_when_reclamation_makes_it_fit() {
         let identity = engine.node_columns.identity_ref(root);
         let transform = engine.transform_state.allocated_bytes();
         let optional = engine.canonical_caches.releasable_mapping_bytes();
+        #[cfg(feature = "pressure-result-reclaim")]
+        let result_optional = engine.result_caches.allocated_bytes() as u128;
+        #[cfg(not(feature = "pressure-result-reclaim"))]
+        let result_optional = 0;
         let additional = engine.canonical_caches.shapes.capacity().max(128);
         let shape = engine
             .mandatory_shape_batch_reservation(additional)
@@ -461,12 +465,12 @@ fn mandatory_joint_growth_reclaims_only_when_reclamation_makes_it_fit() {
             .or_invariant("intern preflight");
         let candidate = shape + arena + intern;
         let retained = wide_allocated_bytes(engine.allocated_bytes());
-        assert!(optional > 0 && candidate > optional + 1);
+        assert!(optional > 0 && candidate > optional + result_optional + 1);
         let transient = 128_u128;
         let cap = match mode {
             0 => retained + transient + candidate,
             1 => retained + transient + candidate - 1,
-            _ => retained + transient + candidate - optional - 1,
+            _ => retained + transient + candidate - optional - result_optional - 1,
         };
         engine.begin_allocation_transaction(cap);
         assert!(engine.reserve_transient_bytes(transient));
@@ -513,8 +517,12 @@ fn mandatory_shape_unrecoverable_reservation_leaves_optional_mappings_intact() {
         .or_invariant("shape preflight")
         .bytes;
     let retained = wide_allocated_bytes(engine.allocated_bytes());
-    assert!(optional > 0 && required > 0);
-    engine.begin_allocation_transaction(retained + required - optional - 1);
+    #[cfg(feature = "pressure-result-reclaim")]
+    let result_optional = engine.result_caches.allocated_bytes() as u128;
+    #[cfg(not(feature = "pressure-result-reclaim"))]
+    let result_optional = 0;
+    assert!(optional > 0 && required > optional + result_optional + 1);
+    engine.begin_allocation_transaction(retained + required - optional - result_optional - 1);
     assert!(!engine.prepare_mandatory_shape_batch_growth(4096));
     assert_eq!(engine.canonical_caches.node.get(&root), Some(mapping));
     assert_eq!(engine.canonical_caches.releasable_mapping_bytes(), optional);
