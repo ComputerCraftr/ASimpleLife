@@ -14,6 +14,24 @@ theorem rust_monge_valid_order_invariant:
    length order = 4 \<and> distinct order \<and> set order \<subseteq> {0..<4}"
   by (simp add: rust_monge_valid_order_def rust_monge_order_loop_invariant)
 
+lemma rust_monge_valid_order_coverage:
+  assumes "rust_monge_valid_order order"
+  shows "set order = {0..<4}"
+    and "i < 4 \<Longrightarrow> order ! i < 4"
+    and "i < 4 \<Longrightarrow> \<exists>j<4. order ! j = i"
+proof -
+  have length: "length order = 4" and distinct: "distinct order"
+    and subset: "set order \<subseteq> {0..<4}"
+    using assms by (auto simp: rust_monge_valid_order_invariant)
+  have set: "set order = {0..<4}"
+    by (rule card_subset_eq) (use subset length distinct in auto)
+  show "set order = {0..<4}" by (rule set)
+  show "order ! i < 4" if "i < 4" for i
+    using nth_mem[of i order] that length set by auto
+  show "\<exists>j<4. order ! j = i" if "i < 4" for i
+    using that set length by (auto simp: in_set_conv_nth)
+qed
+
 definition monge_inlet :: "bool \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool" where
   "monge_inlet carry i p =
     (if carry then [True, False, bit i 1, bit i 0, False, True] ! p
@@ -134,6 +152,82 @@ proof -
       that by (simp add: w_def scan_def)
   show "cell r c = min (cost ((rows r * 4 + cols c) * 2)) (cost ((rows r * 4 + cols c) * 2+1))" for r c
     by (simp add: cell_def rust_monge_cell_def rust_monge_eliminate_def Let_def)
+qed
+
+lemma rust_monge_all_lane_coordinates:
+  "{0..<32} = (\<Union>a\<in>{0..<4}. \<Union>b\<in>{0..<4}. \<Union>z\<in>{0..<2}.
+    {(a * 4 + b) * 2 + z})"
+  by eval
+
+theorem rust_monge_selected_rows_global:
+  fixes cost :: "nat \<Rightarrow> nat"
+  assumes rows: "rust_monge_valid_order rows" and cols: "rust_monge_valid_order cols"
+  defines "cell \<equiv> rust_monge_cell cost ((!) rows) ((!) cols)"
+    and "w \<equiv> \<lambda>r. fst (rust_monge_scan cell r 0 3)"
+    and "selected \<equiv> [w 0,w 1,w 2,w 3]"
+    and "m \<equiv> Min (cost ` {0..<32})"
+  shows "rust_monge_row_cost cell selected = m"
+proof -
+  have rb: "rows ! r < 4" if "r < 4" for r
+    using rust_monge_valid_order_coverage(2)[OF rows that] .
+  have cb: "cols ! c < 4" if "c < 4" for c
+    using rust_monge_valid_order_coverage(2)[OF cols that] .
+  have w: "w r < 4 \<and> cell r (w r) \<le> cell r c" if "c < 4" for r c
+    using rust_monge_scan_leftmost[where low_col=0 and high_col=3 and cost=cell and row=r and other=c]
+      that by (simp add: w_def)
+  have lower: "m \<le> cost i" if "i < 32" for i
+    unfolding m_def by (rule Min_le) (use that in auto)
+  have cell_lower: "m \<le> cell r c" if "r < 4" "c < 4" for r c
+  proof -
+    have "(rows ! r * 4 + cols ! c) * 2 < 32"
+      "(rows ! r * 4 + cols ! c) * 2 + 1 < 32"
+      using rb[OF that(1)] cb[OF that(2)] by arith+
+    then show ?thesis using lower unfolding cell_def rust_monge_cell_def rust_monge_eliminate_def
+      by (auto simp: Let_def)
+  qed
+  have selected_nth: "selected ! r = w r" if "r < 4" for r
+    using that unfolding selected_def by (interval_cases r; simp)
+  have left: "m \<le> rust_monge_row_cost cell selected"
+    unfolding rust_monge_row_cost_def
+    using cell_lower w selected_nth by auto
+  have right_bound: "rust_monge_row_cost cell selected \<le> cost ((a*4+b)*2+z)"
+    if "a < 4" "b < 4" "z < 2" for a b z
+  proof -
+    obtain r where r: "r < 4" "rows ! r = a"
+      using rust_monge_valid_order_coverage(3)[OF rows that(1)] by blast
+    obtain c where c: "c < 4" "cols ! c = b"
+      using rust_monge_valid_order_coverage(3)[OF cols that(2)] by blast
+    have best: "rust_monge_row_cost cell selected \<le> cell r (w r)"
+      unfolding rust_monge_row_cost_def by (rule Min_le) (use r selected_nth in auto)
+    have "cell r c \<le> cost ((a*4+b)*2+z)"
+      using that c r unfolding cell_def rust_monge_cell_def rust_monge_eliminate_def
+      by (cases z; auto simp: Let_def min_def; arith)
+    then show ?thesis using best w[OF c(1)] by linarith
+  qed
+  have "rust_monge_row_cost cell selected \<le> m"
+    unfolding m_def using right_bound rust_monge_all_lane_coordinates by auto
+  then show ?thesis using left by linarith
+qed
+
+theorem rust_monge_guarded_global_cost:
+  fixes cost :: "nat \<Rightarrow> nat"
+  assumes rows: "rust_monge_valid_order rows" and cols: "rust_monge_valid_order cols"
+  defines "cell \<equiv> rust_monge_cell cost ((!) rows) ((!) cols)"
+    and "scan \<equiv> \<lambda>r lo hi. fst (rust_monge_scan cell r lo hi)"
+    and "w \<equiv> \<lambda>r. scan r 0 3"
+    and "selected \<equiv> [w 0,w 1,w 2,w 3]"
+  shows "rust_monge_attempt False
+      (\<lambda>g. if g then (if rust_monge_certify cell then Some (rust_monge_schedule scan) else None)
+       else Some (rust_monge_full scan)) = Some selected"
+    and "rust_monge_row_cost cell selected = Min (cost ` {0..<32})"
+proof -
+  show "rust_monge_attempt False
+      (\<lambda>g. if g then (if rust_monge_certify cell then Some (rust_monge_schedule scan) else None)
+       else Some (rust_monge_full scan)) = Some selected"
+    unfolding selected_def w_def scan_def by (rule rust_monge_guarded_rows)
+  show "rust_monge_row_cost cell selected = Min (cost ` {0..<32})"
+    using rust_monge_selected_rows_global[OF rows cols, where cost=cost]
+    by (simp add: cell_def selected_def w_def scan_def)
 qed
 
 (* The implementation records the best completions for every cell.  A global
