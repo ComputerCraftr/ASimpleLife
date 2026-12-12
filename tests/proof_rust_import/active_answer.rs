@@ -188,7 +188,7 @@ fn trait_impl<'a>(
         Item::Impl(i)
             if i.trait_
                 .as_ref()
-                .is_some_and(|(_, p, _)| tokens(p) == trait_path)
+                .is_some_and(|(p, _)| tokens(p) == trait_path)
                 && tokens(&i.self_ty) == owner =>
         {
             Some(i)
