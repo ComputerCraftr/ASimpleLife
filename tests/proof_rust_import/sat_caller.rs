@@ -199,6 +199,8 @@ fn check_entry_path(file: &syn::File) -> Result<(), String> {
         Stmt::Expr(Expr::If(first), None),
         Stmt::Expr(Expr::If(second), None),
         Stmt::Expr(Expr::If(target), None),
+        ordered_fallback,
+        packed_fallback,
         ..,
     ] = owner.block.stmts.as_slice()
     else {
@@ -212,6 +214,16 @@ fn check_entry_path(file: &syn::File) -> Result<(), String> {
         #[cfg(any(test, feature = "experimental-future"))]
         let (ordered, packed) = (self.future_state.experimental.exact_separator_join, self.future_state.experimental.exact_parent_join_h1);
     };
+    // When the level-4/exponent-2 action refuses, these two source
+    // branches skip the ordered shortcut and return None to the scheduler.
+    let expected_ordered_fallback: Stmt = syn::parse_quote! {
+        if ordered && step_exp <= 1 && self.node_columns.level(node) == 4 {
+            return self.try_exact_separator_parent(node, if step_exp == 0 { 1 } else { 2 });
+        }
+    };
+    let expected_packed_fallback: Stmt = syn::parse_quote! {
+        if !packed || self.node_columns.level(node) != 3 || step_exp != 0 { return None; }
+    };
     let expected_first: syn::ExprIf = syn::parse_quote! {
         #[cfg(any(test, feature = "experimental-future"))]
         if self.future_state.experimental.constraint_separator.enabled && step_exp == 1 && self.node_columns.level(node) == 4 && let Some(result) = self.try_constraint_separator_parent(node) { return Some(result); }
@@ -221,6 +233,8 @@ fn check_entry_path(file: &syn::File) -> Result<(), String> {
         if self.future_state.experimental.constraint_separator.enabled && step_exp == 2 && self.node_columns.level(node) == 5 && let Some(result) = self.try_deep_constraint_parent(node) { return Some(result); }
     };
     if *ordered_default != expected_default
+        || *ordered_fallback != expected_ordered_fallback
+        || *packed_fallback != expected_packed_fallback
         || normalize_tuple_statement(ordered_experimental)
             != normalize_tuple_statement(&expected_experimental)
         || first.attrs != expected_first.attrs

@@ -31,6 +31,14 @@ fn sat_caller_import_tracks_guard_and_refuses_changed_flow() -> Result<(), Strin
             "&& step_exp == 2\n            && self.node_columns.level(node) == 4",
         ),
         (
+            "if ordered && step_exp <= 1 && self.node_columns.level(node) == 4",
+            "if ordered && step_exp <= 2 && self.node_columns.level(node) == 4",
+        ),
+        (
+            "if !packed || self.node_columns.level(node) != 3 || step_exp != 0",
+            "if !packed || self.node_columns.level(node) != 3 || step_exp != 2",
+        ),
+        (
             "(1..=16).contains(&self.node_columns.population(node))",
             "(1..16).contains(&self.node_columns.population(node))",
         ),
