@@ -177,6 +177,8 @@ fn zeroed_boxed_len<T: Copy>(
 
 #[derive(Debug, Default)]
 pub(super) struct NodeColumns {
+    #[cfg(feature = "reserved-gc-step")]
+    pub(super) join_workspace: Vec<super::node::join_preflight::JoinWorkspace>,
     segments: Vec<NodeSegment>,
     len: usize,
     #[cfg(feature = "resumable-gc")]
@@ -220,7 +222,13 @@ impl NodeColumns {
     }
 
     pub(super) fn allocated_bytes(&self) -> usize {
-        self.segments.len() * NodeSegment::allocated_bytes()
+        #[cfg(feature = "reserved-gc-step")]
+        let workspace = self.join_workspace.capacity()
+            * size_of::<super::node::join_preflight::JoinWorkspace>();
+        #[cfg(not(feature = "reserved-gc-step"))]
+        let workspace = 0;
+        workspace
+            + self.segments.len() * NodeSegment::allocated_bytes()
             + self.segments.capacity() * size_of::<NodeSegment>()
     }
 

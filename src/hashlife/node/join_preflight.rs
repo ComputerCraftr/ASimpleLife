@@ -4,6 +4,23 @@ use crate::hashlife::arena::{ReusableSlotCursor, SlotSearchPoll};
 use crate::hashlife::{CanonicalNodeRef, CanonicalStructKey};
 use crate::probe_table::{PreparedLookup, PreparedVacancy, ShapeHandleCursor};
 
+/// One per reserved engine, allocated before pressure and reset on every tick.
+/// The slot is empty while the stream is polling, with capacity still charged.
+#[derive(Default)]
+pub(in crate::hashlife) struct JoinWorkspace {
+    pub(in crate::hashlife) nibbles: [Option<NodeId>; 16],
+    pub(in crate::hashlife) empty_levels: [Option<NodeId>; 14],
+    pub(in crate::hashlife) join: Option<ReservedJoin>,
+}
+
+impl std::fmt::Debug for JoinWorkspace {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("JoinWorkspace")
+            .field("pending", &self.join.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
 const VALIDATION_UNITS: usize = 128;
 
 #[derive(Clone, Copy)]
