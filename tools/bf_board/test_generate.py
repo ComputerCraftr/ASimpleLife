@@ -1,0 +1,80 @@
+"""Lightweight, Golly-free tests for the portable board builder."""
+
+import hashlib
+import tempfile
+from pathlib import Path
+import unittest
+from unittest.mock import patch
+
+import generate
+
+
+class FakeGolly:
+    def __init__(self):
+        self.cells = {
+            (337 + 16 * bit + dx, 239 + 16 * slot): 6
+            for bit in range(16)
+            for dx in range(2)
+            for slot in (3, 4, 5)
+        }
+
+    def getcell(self, x, y):
+        return self.cells.get((x, y), 0)
+
+    def setcell(self, x, y, value):
+        self.cells[(x, y)] = value
+
+
+class BoardToolTests(unittest.TestCase):
+    def test_assembler_is_bounded_and_fully_parsed(self):
+        source = b"0. MNZ 128 A3 A1\n1. MNZ 0 0 0\n"
+        self.assertEqual(generate.validate_rom(source), source.decode("ascii"))
+        for invalid in (
+            b"",
+            b"1. MNZ 0 0 0\n",
+            b"0. MNZ 0 0 0\ntrailing garbage\n",
+            b"0. MNZ 256 0 0\n",
+            b"0. MNZ 0 65536 0\n",
+            b"0. MNZ 0 0 256\n",
+            b"0. MNZ -1 0 0\n",
+            b"\xff",
+            b"x" * (generate.ROM_MAX_BYTES + 1),
+        ):
+            with self.subTest(invalid=invalid[:32]), self.assertRaises(ValueError):
+                generate.validate_rom(invalid)
+        distinct = "".join(f"{i}. ADD 0 {i} 0\n" for i in range(1025)).encode()
+        with self.assertRaises(ValueError):
+            generate.validate_rom(distinct)
+
+    def test_input_is_injected_without_prefilling_outputs(self):
+        for byte in (0, 3, 254, 255):
+            g = FakeGolly()
+            generate.set_input(g, byte)
+            self.assertEqual(generate.ram_word(g, 3), byte)
+            self.assertEqual(generate.ram_word(g, 4), 0)
+            self.assertEqual(generate.ram_word(g, 5), 0)
+        g = FakeGolly()
+        g.setcell(337, 239 + 4 * 16, 7)
+        with self.assertRaises(ValueError):
+            generate.set_input(g, 3)
+        with self.assertRaises(ValueError):
+            generate.set_input(FakeGolly(), 256)
+
+    def test_devkit_copy_checks_bytes_before_use(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source, destination = root / "source", root / "destination"
+            source.mkdir()
+            destination.mkdir()
+            (source / "checked.py").write_bytes(b"safe\n")
+            digest = hashlib.sha256(b"safe\n").hexdigest()
+            with patch.dict(generate.PINS, {"checked.py": digest}, clear=True):
+                generate.copy_pinned_devkit(source, destination)
+                self.assertEqual((destination / "checked.py").read_bytes(), b"safe\n")
+                (source / "checked.py").write_bytes(b"changed\n")
+                with self.assertRaises(ValueError):
+                    generate.copy_pinned_devkit(source, destination)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,172 @@
+"""Run from Golly to generate a two-state QFT board; see README.md."""
+
+import hashlib
+import os
+from pathlib import Path
+import re
+import sys
+import tempfile
+
+# These pins identify the inspected QFT-devkit revision. They do not replace
+# trusting Golly, its Python environment, or the devkit's upstream provenance.
+PINS = {
+    "QFT_prep_rom_ram_hashedrom.py": "53803eabdf12b71f4cd1b13cf9d7767472c3504e4c364501d0b8c8666124d1ba",
+    "MetafierV3.py": "7a20fa300b58ed5347635230ffd9df94234b3fb168a6067bbb0814f73a5849af",
+    "QFT_hashedrom_v11.mc": "80fdbb2d5fa974f2eed3261aa68d6e5083df39d25e06a85e093fb86fa07809b4",
+    "Varlife.rule": "c8b06a09a862924dcef42ea31f08994dd403237f618a66b02607f62c1f649650",
+    "metatemplate11.mc": "3acbe63004c7e4114c16278edca9303154732b879d56ca98f3d487b8611eda64",
+}
+ROM_MAX_BYTES = 512 * 1024
+ROM_MAX_INSTRUCTIONS = 4094
+LINE = re.compile(
+    r"\s*(\d+)\.\s+(MNZ|MLZ|ADD|SUB|SRU|SRE|XOR|ANT)\s+"
+    r"([ABC]?)(\d+)\s+([ABC]?)(\d+)\s+([ABC]?)(\d+)\s*(?:;[^\r\n]*)?"
+)
+
+
+def validate_rom(raw):
+    """Reject ambiguous or truncated assembler input before invoking the devkit."""
+    if len(raw) > ROM_MAX_BYTES:
+        raise ValueError("QFTASM exceeds the 512 KiB input limit")
+    try:
+        text = raw.decode("ascii")
+    except UnicodeDecodeError as exc:
+        raise ValueError("QFTASM must be ASCII") from exc
+    lines = text.splitlines()
+    if not lines or len(lines) > ROM_MAX_INSTRUCTIONS:
+        raise ValueError("QFTASM must contain 1 to 4094 instructions")
+    distinct = set()
+    for index, line in enumerate(lines):
+        match = LINE.fullmatch(line)
+        if match is None or int(match[1]) != index:
+            raise ValueError(f"invalid or noncontiguous QFTASM instruction at line {index + 1}")
+        if any(int(match[group]) > limit for group, limit in ((4, 255), (6, 65535), (8, 255))):
+            raise ValueError(f"QFTASM operand out of range at line {index + 1}")
+        distinct.add((match[2], match[3], int(match[4]), match[5], int(match[6]), match[7], int(match[8])))
+    if len(distinct) > 1024:
+        raise ValueError("QFTASM exceeds the devkit's 10-bit distinct-instruction hash")
+    return text
+
+
+def copy_pinned_devkit(devkit, scratch):
+    """Copy bytes after verifying each required devkit file, then execute only copies."""
+    for name, digest in PINS.items():
+        source = devkit / name
+        with source.open("rb") as handle:
+            data = handle.read(2 * 1024 * 1024 + 1)
+        if len(data) > 2 * 1024 * 1024:
+            raise ValueError(f"devkit file exceeds the size limit: {name}")
+        if hashlib.sha256(data).hexdigest() != digest:
+            raise ValueError(f"devkit file does not match supported revision: {name}")
+        (scratch / name).write_bytes(data)
+
+
+def ram_word(g, slot):
+    bits = []
+    for index in range(16):
+        x, y = 337 + 16 * index, 239 + 16 * slot
+        pair = (g.getcell(x, y), g.getcell(x + 1, y))
+        if pair not in ((6, 6), (7, 7)):
+            raise ValueError(f"unexpected QFT register layout at slot {slot}, bit {index}")
+        bits.append("1" if pair[0] == 7 else "0")
+    return int("".join(bits), 2)
+
+
+def set_input(g, byte):
+    if not 0 <= byte <= 255:
+        raise ValueError("input must be one byte, from 0 to 255")
+    if any(ram_word(g, slot) != 0 for slot in (3, 4, 5)):
+        raise ValueError("expected initially zero input, output, and READY registers")
+    for index, bit in enumerate(f"{byte:016b}"):
+        for dx in range(2):
+            g.setcell(337 + 16 * index + dx, 239 + 3 * 16, 7 if bit == "1" else 6)
+    if ram_word(g, 3) != byte or ram_word(g, 4) != 0 or ram_word(g, 5) != 0:
+        raise ValueError("QFT register initialization did not round-trip")
+
+
+def generate(g, devkit, rom, output, byte):
+    """Generate into a private temp directory, publishing only a completed board."""
+    devkit, rom, output = map(lambda value: Path(value).expanduser().resolve(), (devkit, rom, output))
+    if output.exists():
+        raise FileExistsError("output already exists; choose a new path")
+    if not output.parent.is_dir():
+        raise ValueError("output directory does not exist")
+    with rom.open("rb") as handle:
+        data = handle.read(ROM_MAX_BYTES + 1)
+    validate_rom(data)
+    # Confirm trusted Python dependencies before changing the user's Golly state.
+    import numpy  # noqa: F401
+    import pyparsing  # noqa: F401
+
+    old_layer, old_count = g.getlayer(), g.numlayers()
+    old_rules, old_cwd, old_path = g.getdir("rules"), os.getcwd(), sys.path[:]
+    original_dialog, original_string = g.opendialog, g.getstring
+    published = False
+    try:
+        # The scratch directory is on the output filesystem so link() can
+        # publish without overwriting an existing board, even after a race.
+        with tempfile.TemporaryDirectory(prefix=".asl-qft-", dir=output.parent) as temp:
+            scratch = Path(temp)
+            copy_pinned_devkit(devkit, scratch)
+            program = scratch / "program.qftasm"
+            program.write_bytes(data)
+            os.chdir(scratch)
+            g.setdir("rules", str(scratch) + os.sep)
+            g.addlayer()
+            g.open(str(scratch / "QFT_hashedrom_v11.mc"))
+            g.opendialog = lambda *args: str(program)
+            sizes = iter(("95", "1"))
+            g.getstring = lambda *args: next(sizes)
+            builder = scratch / "QFT_prep_rom_ram_hashedrom.py"
+            exec(compile(builder.read_bytes(), str(builder), "exec"), {"__name__": "__main__"})
+            g.opendialog, g.getstring = original_dialog, original_string
+            set_input(g, byte)
+            rect = g.getrect()
+            if rect != [-376, -529, 968, 2314]:
+                raise ValueError("board bounds do not match the verified QFT readback layout")
+            g.select(rect)
+            metafier = scratch / "MetafierV3.py"
+            exec(compile(metafier.read_bytes(), str(metafier), "exec"), {"__name__": "__main__"})
+            candidate = scratch / "output.mc"
+            if not candidate.is_file() or candidate.stat().st_size == 0:
+                raise ValueError("metafier did not produce a board")
+            os.link(candidate, output)
+            published = True
+    finally:
+        g.opendialog, g.getstring = original_dialog, original_string
+        g.setdir("rules", old_rules)
+        os.chdir(old_cwd)
+        sys.path[:] = old_path
+        while g.numlayers() > old_count:
+            g.setlayer(g.numlayers() - 1)
+            g.dellayer()
+        g.setlayer(old_layer)
+    if published:
+        g.note(f"Created {output}. The input is initialized; no Life generations were run.")
+
+
+def main():
+    import golly as g
+
+    devkit = g.getstring("Trusted QFT-devkit directory (supported revision only):", "")
+    if not devkit:
+        return
+    rom = g.opendialog("Open compiled QFTASM ROM", "QFTASM files (*.qftasm)|*.qftasm")
+    if not rom:
+        return
+    value = g.getstring("Initial input byte (0 to 255):", "0")
+    if not value:
+        return
+    if not value.isascii() or not value.isdecimal() or len(value) > 3:
+        raise ValueError("input must be a decimal byte from 0 to 255")
+    byte = int(value)
+    if byte > 255:
+        raise ValueError("input must be a decimal byte from 0 to 255")
+    output = g.getstring("New output Macrocell path (.mc):", "")
+    if not output:
+        return
+    generate(g, devkit, rom, output, byte)
+
+
+if __name__ == "__main__":
+    main()
