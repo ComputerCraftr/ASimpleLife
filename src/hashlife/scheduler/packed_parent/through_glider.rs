@@ -333,6 +333,68 @@ mod tests {
     }
 
     #[test]
+    fn composed_receipt_carries_prior_and_rejects_reflected_placement() {
+        let mut source = [0_u64; 16];
+        let mut reflected = [0_u64; 16];
+        for (x, y) in GLIDER {
+            put(&mut source, 4, 8 + x, 8 + y);
+            put(&mut reflected, 4, 8 + 2 - x, 8 + y);
+        }
+        let demand = Demand {
+            frames: [[1, 2, 3, 0], [0, 3, 2, 1]],
+            covector: [1, -1, 0, 0],
+            modulus: 8,
+            prior: 1,
+            physical_seam: [0, 1, 2, 3],
+        };
+        let receipt = first_hit(source, demand).or_invariant("source-bound demand");
+        assert_eq!((receipt.values, receipt.first_hit), ([1, 0], Some(0)));
+        let first = apply_interval(
+            Continuation {
+                channels: 1,
+                prior: 1,
+            },
+            demand.frames[0],
+            demand,
+        );
+        assert_eq!((first.channels, first.prior), (8, 1));
+        let correct = apply_interval(first, demand.frames[1], demand);
+        assert_eq!((correct.channels, correct.prior), (2, 0));
+        let wrong_order = apply_interval(
+            Continuation {
+                channels: 1,
+                prior: first.prior,
+            },
+            [3, 2, 1, 0],
+            demand,
+        );
+        assert_eq!((wrong_order.channels, wrong_order.prior), (8, 1));
+        let wrong_prior = apply_interval(
+            Continuation {
+                channels: first.channels,
+                prior: 0,
+            },
+            demand.frames[1],
+            demand,
+        );
+        assert_ne!(wrong_prior.prior, correct.prior);
+        let mut reversed = demand;
+        reversed.frames.swap(0, 1);
+        let reverse_receipt = first_hit(source, reversed).or_invariant("reverse-order demand");
+        assert_eq!(
+            (reverse_receipt.values, reverse_receipt.first_hit),
+            ([2, 2], Some(0))
+        );
+        assert!(first_hit(reflected, demand).is_none());
+        let mut wrong_frame = demand;
+        wrong_frame.frames[1] = [0, 1, 3, 2];
+        assert!(first_hit(source, wrong_frame).is_none());
+        let mut wrong_seam = demand;
+        wrong_seam.physical_seam.swap(0, 1);
+        assert!(first_hit(source, wrong_seam).is_none());
+    }
+
+    #[test]
     fn all_chart_pairs_match_independent_ordered_no_hit_reference() {
         let charts: [[u8; 4]; 8] = std::array::from_fn(|i| {
             std::array::from_fn(|j| {
