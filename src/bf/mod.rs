@@ -14,6 +14,7 @@ mod life_slots;
 mod lowered_ir;
 mod optimizer;
 mod polynomial_emit;
+mod qftasm;
 mod summary;
 mod symbolic;
 mod tape;
@@ -57,6 +58,7 @@ pub use lowered_ir::{PhysicalBfInstr, expand_distribute_to_primitive, lower_bf_c
 pub use optimizer::{
     CellSign, CodegenOpts, CodegenOptsError, IoMode, MAX_CELL_BITS, optimize_with_opts,
 };
+pub use qftasm::emit_qftasm;
 pub use summary::{
     DynamicLoopMetadata, LoopId, LoopSummary, SummaryEffect, SummaryGuard, SummaryProvenance,
 };

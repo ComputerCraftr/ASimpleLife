@@ -14,6 +14,7 @@ use super::optimizer::{CellSign, CodegenOpts, IoMode, optimize_with_opts};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum OutputMode {
+    EmitQftasm,
     EmitIr,
     EmitC,
     EmitCSuper,
@@ -27,8 +28,9 @@ pub(super) enum OutputMode {
 
 fn print_help() {
     println!(
-        "usage: bf_life [--emit-ir|--emit-c|--emit-c-super|--emit-life|--emit-life-hashlife|--emit-life-register|--read-life-register|--emit-life-slots|--read-life-slots] [opts] [-- <src>|<file>]"
+        "usage: bf_life [--emit-qftasm|--emit-ir|--emit-c|--emit-c-super|--emit-life|--emit-life-hashlife|--emit-life-register|--read-life-register|--emit-life-slots|--read-life-slots] [opts] [-- <src>|<file>]"
     );
+    println!("  --emit-qftasm experimental bounded QFTASM (not a Life board)");
     println!("  --emit-ir      print parsed and optimized IR (default)");
     println!("  --emit-c       emit a C translation");
     println!("  --emit-c-super emit the symbolic-memo C backend");
@@ -130,6 +132,26 @@ pub fn run() {
         return;
     }
 
+    if matches!(mode, OutputMode::EmitQftasm) {
+        if opts.cell_bits != 8
+            || opts.cell_sign != CellSign::Unsigned
+            || opts.io_mode != IoMode::Char
+            || opts.input_bits.is_some()
+            || opts.output_bits.is_some()
+        {
+            eprintln!("error: QFTASM supports unsigned 8-bit character I/O only");
+            std::process::exit(1);
+        }
+        match super::emit_qftasm(&parsed) {
+            Ok(code) => print!("{code}"),
+            Err(error) => {
+                eprintln!("error: {error}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
+
     if matches!(mode, OutputMode::EmitIr) {
         let optimized = optimize_with_opts(parsed.clone(), opts);
         let report = build_ir_report(&src, &parsed, &optimized, opts, ir_opts);
@@ -142,7 +164,8 @@ pub fn run() {
 
     let optimized = optimize_with_opts(parsed, opts);
     match mode {
-        OutputMode::EmitIr
+        OutputMode::EmitQftasm
+        | OutputMode::EmitIr
         | OutputMode::EmitLifeRegister
         | OutputMode::ReadLifeRegister
         | OutputMode::EmitLifeSlots
@@ -183,6 +206,10 @@ pub(super) fn read_input(
 
     if let Some(first) = rest.first() {
         match first.as_str() {
+            "--emit-qftasm" => {
+                mode = OutputMode::EmitQftasm;
+                rest = &rest[1..];
+            }
             "--emit-c" => {
                 mode = OutputMode::EmitC;
                 rest = &rest[1..];

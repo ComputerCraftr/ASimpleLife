@@ -324,3 +324,22 @@ fn public_two_slot_programs_compute_on_the_emitted_life_board() {
     }
     std::fs::remove_dir_all(directory).or_invariant("remove slot fixtures");
 }
+
+#[test]
+fn public_qftasm_emission_is_bounded_and_rejects_unsupported_options() {
+    let directory = std::env::temp_dir().join(format!("bf-qftasm-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).or_invariant("temporary fixture directory");
+    let emitted = run_project_cli(&directory, env!("CARGO_BIN_EXE_bf_life"), |command| {
+        command.args(["--emit-qftasm", "--", ",>++++[<+>-]<."]);
+    });
+    assert!(emitted.status.success());
+    let text = String::from_utf8(emitted.stdout).or_invariant("QFTASM UTF-8");
+    assert!(text.contains("MNZ 128 1 5"));
+    assert!(text.contains("MNZ 128 65534 0"));
+    let rejected = run_project_cli(&directory, env!("CARGO_BIN_EXE_bf_life"), |command| {
+        command.args(["--emit-qftasm", "--cell-bits", "16", "--", ",."]);
+    });
+    assert!(!rejected.status.success());
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("unsigned 8-bit"));
+    std::fs::remove_dir_all(directory).or_invariant("temporary fixture cleanup");
+}
