@@ -50,7 +50,13 @@ fn walk_cost(walk: &syn::File) -> Result<u32, String> {
         "first visit",
     )?;
     let body = method(walk, "HashLifeEngine", "root_walk_slice")?;
-    let [entry @ .., Stmt::Expr(Expr::While(w), None), account, done] = body else {
+    let [
+        entry @ ..,
+        Stmt::Expr(Expr::While(w), None),
+        account,
+        Stmt::Expr(done, None),
+    ] = body
+    else {
         return Err("missing walk loop".into());
     };
     block(
@@ -183,12 +189,24 @@ pub fn translate(walk: &str, gc: &str, arena: &str) -> Result<String, String> {
     if flags.next() != Some(&flag) || flags.next().is_some() {
         return Err("slot bit".into());
     }
-    let [_, Stmt::Expr(Expr::While(publish), None), result] =
-        method_cfg(&arena, "publish_free_slots_slice")?
+    let [
+        epoch,
+        Stmt::Expr(Expr::While(publish), None),
+        Stmt::Expr(result, None),
+    ] = method_cfg(&arena, "publish_free_slots_slice")?
     else {
         return Err("slot loop".into());
     };
-    if !publish.attrs.is_empty()
+    if *epoch
+        != parse_quote!(if *cursor == 0 {
+            self.free_index_enabled = if let Some(next) = self.free_epoch.checked_add(1) {
+                self.free_epoch = next;
+                true
+            } else {
+                false
+            };
+        })
+        || !publish.attrs.is_empty()
         || publish.label.is_some()
         || *publish.cond != parse_quote!(*cursor < self.len && *budget >= 4)
         || *result != parse_quote!(*cursor == self.len)

@@ -81,12 +81,10 @@ pub fn translate(stream: &str, memory: &str, owner: &str) -> Result<String, Stri
     let stream = parse(stream)?;
     let memory = parse(memory)?;
     let owner = parse(owner)?;
-    if [&stream, &memory, &owner].into_iter().any(|f| {
-        f.attrs
-            .iter()
-            .filter(|a| !a.path().is_ident("doc"))
-            .ne(expected.iter())
-    }) {
+    if [&stream, &memory, &owner]
+        .into_iter()
+        .any(|f| f.attrs.iter().any(|a| !a.path().is_ident("doc")))
+    {
         return Err("configured GC source".into());
     }
     let [Stmt::Expr(safe, None)] = method(&memory, "HashLifeEngine", "at_gc_safepoint")? else {
@@ -117,7 +115,7 @@ pub fn translate(stream: &str, memory: &str, owner: &str) -> Result<String, Stri
         centered,
         epoch,
         clear_samples,
-        success,
+        Stmt::Expr(success, None),
     ] = method(&stream, "Stream", "poll")?
     else {
         return Err("reserved poll flow".into());
@@ -230,13 +228,14 @@ pub fn translate(stream: &str, memory: &str, owner: &str) -> Result<String, Stri
                         .iter()
                         .any(|token| token.load(Ordering::Relaxed)))
             )
-        || method(&stream, "Stream", "is_started")? != [parse_quote!(self.started)]
+        || method(&stream, "Stream", "is_started")?
+            != [Stmt::Expr(parse_quote!(self.started), None)]
     {
         return Err("stream cancellation guard".into());
     }
     let [
-        _,
-        _,
+        reclaim,
+        shape,
         Stmt::Expr(Expr::If(clear), None),
         reached,
         result,
@@ -248,7 +247,24 @@ pub fn translate(stream: &str, memory: &str, owner: &str) -> Result<String, Stri
         return Err("cancel release".into());
     };
     let clear_stmt: Stmt = parse_quote!(session.engine.scheduler_active=false;);
-    if clear.attrs != [parse_quote!(#[cfg(feature = "reserved-gc-step")])]
+    if *reclaim
+        != parse_quote!(if matches!(self.owner, Owner::Reclaim(_)) {
+            let Owner::Reclaim(reclaim) = std::mem::replace(&mut self.owner, Owner::Vacant) else {
+                crate::invariant_failure!("owned reclamation exists");
+            };
+            self.released_bytes = reclaim.released_bytes();
+            self.owner = Owner::Session(reclaim.into_session());
+        })
+        || *shape
+            != parse_quote!(
+                if matches!(self.phase, Phase::ShapeMark | Phase::ShapeReclaim)
+                    && let Owner::Session(session) = &mut self.owner
+                {
+                    super::shape_reclaim::clear_mark(session);
+                    session.pending_shape_reclaim = None;
+                }
+            )
+        || clear.attrs != [parse_quote!(#[cfg(feature = "reserved-gc-step")])]
         || *reached
             != parse_quote!(let reached_generation = match &self.owner {
             Owner::Session(session) => session.current_generation,

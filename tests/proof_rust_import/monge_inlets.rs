@@ -169,7 +169,7 @@ pub fn translate(source: &str) -> Result<String, String> {
         || *reads != parse_quote!(result.source_reads = observation.source_reads;)
         || *factors != parse_quote!(result.life_factors = observation.factors;)
         || *work != parse_quote!(result.work_bound = observation.work_bound;)
-        || *returned != parse_quote!(Some(result))
+        || *returned != syn::Stmt::Expr(parse_quote!(Some(result)), None)
         || *carry_reads != *reads
         || *carry_factors != *factors
         || *carry_work != *work
