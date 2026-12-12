@@ -24,7 +24,16 @@ lemma rust_flat_flags_decode:
   shows "rust_flat_flags (of_nat frames) admitted (of_nat symmetry) AND 4095 = (of_nat frames :: 16 word)"
     "(rust_flat_flags (of_nat frames) admitted (of_nat symmetry) AND 4096 \<noteq> 0) = admitted"
     "unat (drop_bit 13 (rust_flat_flags (of_nat frames) admitted (of_nat symmetry))) = symmetry"
-  using rust_flat_flag_certificate assms by (auto simp: list_all_iff)
+proof -
+  note cert = rust_flat_flag_certificate[unfolded list_all_iff]
+  have mframes: "frames \<in> set [0..<4096]" using assms by simp
+  have msymmetry: "symmetry \<in> set [0..<8]" using assms by simp
+  have madmitted: "admitted \<in> set [False,True]" by (cases admitted) simp_all
+  show "rust_flat_flags (of_nat frames) admitted (of_nat symmetry) AND 4095 = (of_nat frames :: 16 word)"
+    "(rust_flat_flags (of_nat frames) admitted (of_nat symmetry) AND 4096 \<noteq> 0) = admitted"
+    "unat (drop_bit 13 (rust_flat_flags (of_nat frames) admitted (of_nat symmetry))) = symmetry"
+    using bspec[OF bspec[OF bspec[OF cert mframes] msymmetry] madmitted] by (simp_all add: Let_def)
+qed
 
 lemma rust_flat_new_roundtrip:
   fixes children result_children :: "32 word list" and level exponent result_level :: "32 word"
@@ -51,7 +60,17 @@ lemma rust_flat_packed_frames_decode:
   shows "unat (frames AND 7) = a" "unat (drop_bit 3 frames AND 7) = b"
     "unat (drop_bit 6 frames AND 7) = c" "unat (drop_bit 9 frames AND 7) = d"
     "unat frames < 4096"
-  using rust_flat_frame_certificate assms by (auto simp: frames_def list_all_iff)
+proof -
+  note cert = rust_flat_frame_certificate[unfolded list_all_iff]
+  have ma: "a \<in> set [0..<8]" using assms by simp
+  have mb: "b \<in> set [0..<8]" using assms by simp
+  have mc: "c \<in> set [0..<8]" using assms by simp
+  have md: "d \<in> set [0..<8]" using assms by simp
+  show "unat (frames AND 7) = a" "unat (drop_bit 3 frames AND 7) = b"
+    "unat (drop_bit 6 frames AND 7) = c" "unat (drop_bit 9 frames AND 7) = d"
+    "unat frames < 4096"
+    using bspec[OF bspec[OF bspec[OF bspec[OF cert ma] mb] mc] md] by (simp_all add: Let_def frames_def)
+qed
 
 lemma rust_flat_replace_preserves_fingerprint:
   "flat_fingerprint (rust_flat_replace row children level symmetry) = flat_fingerprint row"

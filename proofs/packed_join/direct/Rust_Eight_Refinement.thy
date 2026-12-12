@@ -39,7 +39,8 @@ proof (cases p)
   proof (cases "0 \<le> x \<and> x < 32 \<and> 0 \<le> y \<and> y < 32")
     case True
     have bounds: "nat x < 32" "nat y < 32" using True by auto
-    show ?thesis using eight_row_input_bit[OF bounds, where words=words] True
+    have size: "Suc (nat y) < 34" "Suc (nat y) \<noteq> 33" using bounds by arith+
+    show ?thesis using size eight_row_input_bit[OF bounds, where words=words] True
       by (simp add: Pair eight_rows_grid_def eight_words_grid_def rust_eight_rows_init_def)
   next
     case False
@@ -84,7 +85,9 @@ lemma eight_step_grid_inside:
 proof -
   have row: "0 < y+1" "y+1 < 33" "x < 32" using assms by arith+
   note eq = rust_eight_rows_step_cell[OF row, where rows=rows]
-  show ?thesis using eq assms
+  have shift: "\<And>w::32 word. bit (push_bit 1 w) x = bit w (x-1)"
+    using assms by (simp only: bit_push_bit_iff possible_bit_word; simp)
+  show ?thesis using eq[unfolded shift] assms
     by (simp add: eight_rows_grid_def synchronous_step_def nat_diff_distrib' nat_add_distrib
         bit_push_bit_iff bit_drop_bit_eq)
 qed
@@ -113,7 +116,7 @@ next
     fix q assume neighbour: "q \<in> neighbourhood (x,y)"
     have tie: "chebyshev_tie (x,y) q" by (rule neighbourhood_ties[OF neighbour])
     have bounds: "int n \<le> fst q" "fst q + int n < 32" "int n \<le> snd q" "snd q + int n < 32"
-      using tie Suc.prems by (cases q; auto simp: chebyshev_tie_def abs_le_iff; arith)
+      using tie Suc.prems by (auto simp: chebyshev_tie_def abs_le_iff; arith)
     have nbound: "n \<le> 8" using Suc.prems by arith
     show "eight_rows_grid (rust_eight_rows_ticks n rows) q = synchronous_ticks n (eight_rows_grid rows) q"
       using Suc.IH[OF nbound bounds] by (cases q) simp
@@ -127,9 +130,12 @@ lemma eight_result_bit:
     eight_rows_grid (rust_eight_rows_ticks 8 (rust_eight_rows_init words))
       (int (8 + 8 * (q mod 2) + x), int (8 + 8 * (q div 2) + y))"
 proof -
-  have cases: "q=0 \<or> q=1 \<or> q=2 \<or> q=3" using assms by arith
-  show ?thesis using eight_pack_bit[OF assms(2-4), where rows="rust_eight_rows_ticks 8 (rust_eight_rows_init words)"] cases assms
-    by (elim disjE; hypsubst; simp add: rust_eight_crop_def eight_rows_grid_def; arith)
+  have inside: "8 + 8 * (q mod 2) + x < 32" "8 + 8 * (q div 2) + y < 32"
+    using assms by arith+
+  have col: "8 * (1 + q mod 2) + x = 8 + 8 * (q mod 2) + x" by arith
+  have row: "9 + 8 * (q div 2) + y = Suc (8 + 8 * (q div 2) + y)" by arith
+  show ?thesis using eight_pack_bit[OF assms(2-4), where rows="rust_eight_rows_ticks 8 (rust_eight_rows_init words)", unfolded col row] inside assms
+    by (simp add: rust_eight_crop_def eight_rows_grid_def)
 qed
 
 theorem rust_eight_crop_refines:
@@ -144,8 +150,7 @@ proof -
   proof -
     let ?x = "int (8 + 8 * (q mod 2) + x)"
     let ?y = "int (8 + 8 * (q div 2) + y)"
-    have qcases: "q=0 \<or> q=1 \<or> q=2 \<or> q=3" using bounds by arith
-    have safe: "8 \<le> ?x" "?x < 24" "8 \<le> ?y" "?y < 24" using qcases bounds by (auto; arith)
+    have safe: "8 \<le> ?x" "?x < 24" "8 \<le> ?y" "?y < 24" using bounds by arith+
     have packed: "bit (rust_eight_crop words ! q) (8*y+x) =
       eight_rows_grid (rust_eight_rows_ticks 8 (rust_eight_rows_init words)) (?x,?y)"
       by (rule eight_result_bit[OF len bounds])

@@ -70,7 +70,7 @@ pub fn translate(source: &str) -> Result<String, String> {
     verify(&file, "next_row", NEXT_ROW, true)?;
     verify(&file, "crop", CROP, false)?;
     Ok(r#"definition rust_eight_triple :: "32 word \<Rightarrow> 32 word \<Rightarrow> 32 word \<Rightarrow> (32 word \<times> 32 word)" where
-  "rust_eight_triple a b c = (a XOR b XOR c, (a AND b) OR ((a XOR b) AND c))"
+  "rust_eight_triple a b c = ((a XOR b) XOR c, (a AND b) OR ((a XOR b) AND c))"
 definition rust_eight_row :: "32 word \<Rightarrow> 32 word \<Rightarrow> 32 word \<Rightarrow> 32 word" where
   "rust_eight_row north center south =
     (let n = rust_eight_triple (push_bit 1 north) north (drop_bit 1 north);
@@ -78,7 +78,7 @@ definition rust_eight_row :: "32 word \<Rightarrow> 32 word \<Rightarrow> 32 wor
          west = push_bit 1 center; east = drop_bit 1 center;
          pair = rust_eight_triple (fst n) (fst s) (west XOR east);
          horizontal = west AND east;
-         twos = (snd n XOR snd s XOR horizontal XOR snd pair) AND NOT (snd n AND snd s) AND NOT (horizontal AND snd pair)
+         twos = (((snd n XOR snd s) XOR horizontal) XOR snd pair) AND NOT (snd n AND snd s) AND NOT (horizontal AND snd pair)
      in twos AND (fst pair OR center))"
 definition rust_eight_row_input :: "64 word list \<Rightarrow> nat \<Rightarrow> 32 word" where
   "rust_eight_row_input words y =
