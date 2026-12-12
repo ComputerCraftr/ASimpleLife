@@ -26,6 +26,14 @@ fn retry_control_rejects_mutated_guards_and_restoration() -> Result<(), String> 
         ("step_exp > 0", "step_exp >= 0"),
         ("if !stop_after_segment", "if stop_after_segment"),
         (
+            "let step = 1_u64 << step_exp;",
+            "let step_exp = 1; let step = 1_u64 << step_exp;",
+        ),
+        (
+            "let step = 1_u64 << step_exp;",
+            "debug_assert_eq!(retry_step_cap, 0); let step = 1_u64 << step_exp;",
+        ),
+        (
             "retry_step_cap = self.pressure_retry_next_cap(step_exp);",
             "retry_step_cap = step_exp;",
         ),
@@ -38,5 +46,12 @@ fn retry_control_rejects_mutated_guards_and_restoration() -> Result<(), String> 
         assert_ne!(changed, session);
         assert!(gc_backoff::translate(retry, &changed).is_err());
     }
+    let base = "let desired_step_exp = remaining.trailing_zeros().min(MAX_COORD_STEP_EXP);";
+    let cap = "#[cfg(feature = \"pressure-jump-backoff\")]\n            let desired_step_exp = desired_step_exp.min(retry_step_cap);";
+    let ordered = format!("{base}\n            {cap}");
+    let reversed = format!("{cap}\n            {base}");
+    let changed = session.replacen(&ordered, &reversed, 1);
+    assert_ne!(changed, session);
+    assert!(gc_backoff::translate(retry, &changed).is_err());
     Ok(())
 }

@@ -1,6 +1,89 @@
 //! Exact retry control projection; garbage collection and the scheduler are opaque.
 use super::gc_reserved::method;
-use syn::{Expr, Stmt, parse_quote};
+use quote::ToTokens;
+use syn::{
+    Expr, Stmt, parse_quote,
+    visit::{self, Visit},
+};
+
+#[derive(Default)]
+struct BindingAudit {
+    bindings: [usize; 3],
+    writes: usize,
+    bad: bool,
+}
+
+fn tracked(name: &str) -> Option<usize> {
+    ["step_exp", "desired_step_exp", "retry_step_cap"]
+        .iter()
+        .position(|item| *item == name)
+}
+
+impl<'ast> Visit<'ast> for BindingAudit {
+    fn visit_pat_ident(&mut self, pat: &'ast syn::PatIdent) {
+        if let Some(index) = tracked(&pat.ident.to_string()) {
+            self.bindings[index] += 1;
+        }
+        visit::visit_pat_ident(self, pat);
+    }
+    fn visit_expr_assign(&mut self, expr: &'ast syn::ExprAssign) {
+        if matches!(expr.left.as_ref(), Expr::Path(path) if path.path.is_ident("retry_step_cap")) {
+            self.writes += 1;
+            let expected: syn::ExprAssign =
+                parse_quote!(retry_step_cap = self.pressure_retry_next_cap(step_exp));
+            self.bad |= *expr != expected;
+        } else if matches!(expr.left.as_ref(), Expr::Path(path) if path.path.get_ident().is_some_and(|name| tracked(&name.to_string()).is_some()))
+        {
+            self.bad = true;
+        }
+        visit::visit_expr_assign(self, expr);
+    }
+    fn visit_expr_binary(&mut self, expr: &'ast syn::ExprBinary) {
+        if matches!(
+            expr.op,
+            syn::BinOp::AddAssign(_)
+                | syn::BinOp::SubAssign(_)
+                | syn::BinOp::MulAssign(_)
+                | syn::BinOp::DivAssign(_)
+                | syn::BinOp::RemAssign(_)
+                | syn::BinOp::BitXorAssign(_)
+                | syn::BinOp::BitAndAssign(_)
+                | syn::BinOp::BitOrAssign(_)
+                | syn::BinOp::ShlAssign(_)
+                | syn::BinOp::ShrAssign(_)
+        ) && matches!(expr.left.as_ref(), Expr::Path(path) if path.path.get_ident().is_some_and(|name| tracked(&name.to_string()).is_some()))
+        {
+            self.bad = true;
+        }
+        visit::visit_expr_binary(self, expr);
+    }
+    fn visit_macro(&mut self, mac: &'ast syn::Macro) {
+        if !mac.path.is_ident("debug_assert") && !mac.path.is_ident("matches") {
+            self.bad = true;
+        }
+        let text = mac.tokens.to_string();
+        if text
+            .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+            .any(|name| tracked(name).is_some())
+        {
+            self.bad = true;
+        }
+        visit::visit_macro(self, mac);
+    }
+}
+
+fn one_position(stmts: &[Stmt], expected: &Stmt) -> Result<usize, String> {
+    let positions: Vec<_> = stmts
+        .iter()
+        .enumerate()
+        .filter_map(|(i, item)| (item == expected).then_some(i))
+        .collect();
+    if let [position] = positions.as_slice() {
+        Ok(*position)
+    } else {
+        Err("missing or duplicate retry statement".into())
+    }
+}
 
 pub fn translate(retry: &str, session: &str) -> Result<String, String> {
     let retry = syn::parse_file(retry).map_err(|e| e.to_string())?;
@@ -75,6 +158,24 @@ pub fn translate(retry: &str, session: &str) -> Result<String, String> {
         return Err("retry reclamation".into());
     }
     let inner = method(&session, "HashLifeSession", "advance_root_impl")?;
+    let mut audit = BindingAudit::default();
+    for stmt in inner {
+        audit.visit_stmt(stmt);
+    }
+    let tokens = inner
+        .iter()
+        .map(|s| s.to_token_stream().to_string())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let mut occurrences = [0usize; 3];
+    for name in tokens.split(|c: char| !c.is_ascii_alphanumeric() && c != '_') {
+        if let Some(index) = tracked(name) {
+            occurrences[index] += 1;
+        }
+    }
+    if audit.bad || audit.bindings != [1, 2, 1] || audit.writes != 1 || occurrences != [9, 5, 3] {
+        return Err("retry bindings or writes changed".into());
+    }
     let initial: Stmt = parse_quote!(#[cfg(feature = "pressure-jump-backoff")] let mut retry_step_cap = MAX_COORD_STEP_EXP;);
     if !inner.contains(&initial) {
         return Err("retry initial cap".into());
@@ -126,9 +227,31 @@ pub fn translate(retry: &str, session: &str) -> Result<String, String> {
     if !loop_body.body.stmts.contains(&branch) {
         return Err("retry transition".into());
     }
+    let base: Stmt =
+        parse_quote!(let desired_step_exp = remaining.trailing_zeros().min(MAX_COORD_STEP_EXP););
+    let loop_stmts = &loop_body.body.stmts;
+    let indices = [
+        one_position(loop_stmts, &base)?,
+        one_position(loop_stmts, &cap)?,
+        one_position(loop_stmts, &actual_step)?,
+        one_position(loop_stmts, &branch)?,
+    ];
+    if !indices.windows(2).all(|pair| pair[0] < pair[1]) {
+        return Err("retry statement order".into());
+    }
+    let initial_pos = one_position(inner, &initial)?;
+    let loop_pos = inner
+        .iter()
+        .position(|s| matches!(s, Stmt::Expr(Expr::While(_), None)))
+        .ok_or("missing retry loop")?;
+    if initial_pos >= loop_pos {
+        return Err("retry initial order".into());
+    }
     Ok(r#"definition rust_backoff_admit :: "bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool" where
   "rust_backoff_admit stop positive denied safe root unique = (\<not> stop \<and> positive \<and> denied \<and> safe \<and> root \<and> unique)"
 definition rust_backoff_next :: "nat \<Rightarrow> nat" where "rust_backoff_next previous = previous - 1"
+definition rust_backoff_step :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat" where
+  "rust_backoff_step desired cap level = min (min desired cap) (level - 2)"
 definition rust_backoff_continue :: "bool \<Rightarrow> bool \<Rightarrow> bool" where
   "rust_backoff_continue cancelled_before cancelled_after = (\<not> cancelled_before \<and> \<not> cancelled_after)"
 "#.to_owned())
