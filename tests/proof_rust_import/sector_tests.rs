@@ -239,7 +239,7 @@ fn encoded_nohit_import_rejects_changed_branch_semantics() -> Result<(), String>
 #[test]
 fn encoded_seam_import_rejects_incompatible_mutations() -> Result<(), String> {
     let source = include_str!("../../src/hashlife/scheduler/packed_parent/through_glider.rs");
-    let original = import::encoded_interval::translate_seam(source)?;
+    let original = import::encoded_interval::admission::translate_seam(source)?;
     assert!(original.contains("rust_encoded_seam_refuses"));
     let formatted = source.replacen(
         "demand.physical_seam !=",
@@ -248,7 +248,7 @@ fn encoded_seam_import_rejects_incompatible_mutations() -> Result<(), String> {
     );
     assert_eq!(
         original,
-        import::encoded_interval::translate_seam(&formatted)?
+        import::encoded_interval::admission::translate_seam(&formatted)?
     );
     for (before, after) in [
         (
@@ -277,7 +277,7 @@ fn encoded_seam_import_rejects_incompatible_mutations() -> Result<(), String> {
     ] {
         let mutant = source.replacen(before, after, 1);
         assert_ne!(source, mutant);
-        assert!(import::encoded_interval::translate_seam(&mutant).is_err());
+        assert!(import::encoded_interval::admission::translate_seam(&mutant).is_err());
     }
     Ok(())
 }
@@ -285,7 +285,7 @@ fn encoded_seam_import_rejects_incompatible_mutations() -> Result<(), String> {
 #[test]
 fn encoded_first_hit_selection_rejects_mutants() -> Result<(), String> {
     let source = include_str!("../../src/hashlife/scheduler/packed_parent/through_glider.rs");
-    let original = import::encoded_interval::translate_first_hit(source)?;
+    let original = import::encoded_interval::admission::translate_first_hit(source)?;
     assert!(original.contains("rust_two_value_first_hit"));
     let formatted = source.replacen(
         ".position(|&v| v != 0)",
@@ -294,7 +294,7 @@ fn encoded_first_hit_selection_rejects_mutants() -> Result<(), String> {
     );
     assert_eq!(
         original,
-        import::encoded_interval::translate_first_hit(&formatted)?
+        import::encoded_interval::admission::translate_first_hit(&formatted)?
     );
     for (before, after) in [
         (".position(|&v| v != 0)", ".position(|&v| v == 0)"),
@@ -306,7 +306,7 @@ fn encoded_first_hit_selection_rejects_mutants() -> Result<(), String> {
     ] {
         let mutant = source.replacen(before, after, 1);
         assert_ne!(source, mutant);
-        assert!(import::encoded_interval::translate_first_hit(&mutant).is_err());
+        assert!(import::encoded_interval::admission::translate_first_hit(&mutant).is_err());
     }
     Ok(())
 }

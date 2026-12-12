@@ -1,7 +1,6 @@
 //! Typed import of the bounded four-channel Rust interval update.
-mod admission;
+pub mod admission;
 pub mod caller;
-pub use admission::{translate_first_hit, translate_seam};
 
 use quote::ToTokens;
 use std::collections::BTreeMap;

@@ -1,5 +1,5 @@
 //! Source-linked extraction of the selected inlet's ordered two-residue receipt.
-use super::{is_path, local, name, translate_first_hit};
+use super::{admission::translate_first_hit, is_path, local, name};
 use syn::{BinOp, Expr, FnArg, Item, Stmt};
 
 fn field(expr: &Expr, base: &str, member: &str) -> bool {
