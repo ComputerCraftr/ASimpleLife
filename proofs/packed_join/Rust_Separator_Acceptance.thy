@@ -112,6 +112,7 @@ rust_checked rust_faq_trace_matches_ordered_reference rust_faq_trace_order_witne
     rust_monge_session_debit_refusal rust_monge_session_epoch_refusal
     rust_monge_session_solver_refusal rust_monge_session_success
     rust_monge_session_required_budget rust_monge_session_success_has_space
+    rust_monge_tree_session_carry rust_monge_tree_session_latent
     rust_monge_tree_required rust_monge_carry_tree_cost rust_monge_latent_tree_witness
     rust_faq_memo_reachable_valid
     rust_faq_memo_hit_correct
