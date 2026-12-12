@@ -20,18 +20,34 @@ pub fn translate(
         "into_jump_polled_advance_interruptible",
     ] {
         let f = session.items.iter().filter_map(|item| match item { Item::Impl(i) if matches!(i.self_ty.as_ref(), syn::Type::Path(p) if p.path.is_ident("HashLifeSession")) => Some(i), _ => None }).flat_map(|i| &i.items).filter_map(|item| match item { syn::ImplItem::Fn(f) if f.sig.ident == name => Some(f), _ => None }).collect::<Vec<_>>();
-        if f.len() != 1
-            || f[0].block.stmts.first()
-                != Some(
-                    &parse_quote!(let valid = self.current_root.is_some() && self.current_generation.checked_add(generations).is_some();),
-                )
-            || !f[0]
-                .block
-                .stmts
-                .contains(&parse_quote!(advance.enable_jump_boundaries(valid);))
-        {
+        let constructor: Stmt = if name == "into_jump_polled_advance" {
+            parse_quote!(let mut advance = tail_advance::begin(self, generations, None);)
+        } else {
+            parse_quote!(let mut advance = tail_advance::begin(self, generations, Some([pause, stop]));)
+        };
+        let expected: [Stmt; 4] = [
+            parse_quote!(let valid = self.current_root.is_some() && self.current_generation.checked_add(generations).is_some();),
+            constructor,
+            parse_quote!(advance.enable_jump_boundaries(valid);),
+            Stmt::Expr(parse_quote!(advance), None),
+        ];
+        if f.len() != 1 || f[0].block.stmts != expected {
             return Err(format!("changed {name} admission"));
         }
+    }
+    let setters: Vec<_> = owner.items.iter().filter_map(|item| match item {
+        Item::Impl(i) if matches!(i.self_ty.as_ref(), syn::Type::Path(p) if p.path.is_ident("HashLifeOwnedAdvance")) => Some(i), _ => None,
+    }).flat_map(|i| &i.items).filter_map(|item| match item {
+        syn::ImplItem::Fn(f) if f.sig.ident == "enable_jump_boundaries" => Some(f), _ => None,
+    }).collect();
+    let setter: syn::Block = parse_quote!({
+        self.split_jumps = enabled;
+    });
+    if setters.len() != 1
+        || setters[0].attrs != [parse_quote!(#[cfg(feature = "gc-between-jumps")])]
+        || setters[0].block != setter
+    {
+        return Err("changed jump admission setter".into());
     }
     let poll = super::gc_reserved::method(&owner, "HashLifeOwnedAdvance", "poll")?;
     let Some(Stmt::Expr(Expr::Match(m), None)) = poll.last() else {

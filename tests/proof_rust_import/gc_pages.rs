@@ -201,7 +201,10 @@ mod tests {
         translate(driver, transform, dense, tail, shape)?;
         assert!(
             translate(
-                &driver.replace("if !self.release_transform", "if self.release_transform"),
+                &driver.replace(
+                    "&& self.active_jump_results.release_pages_slice(budget)",
+                    "|| self.active_jump_results.release_pages_slice(budget)"
+                ),
                 transform,
                 dense,
                 tail,
