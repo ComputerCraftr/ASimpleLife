@@ -11,7 +11,6 @@ mod owners;
 pub(super) mod packed;
 mod schedule;
 mod spatial;
-
 #[cfg(test)]
 std::thread_local! {
     pub(in crate::hashlife) static POISON_DEPENDENCY_EXPANSION: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -396,33 +395,35 @@ impl HashLifeEngine {
                     for record in &parent_records {
                         let canonical_task = record.discovered.key;
                         let [q00, q01, q02, q10, q11, q12, q20, q21, q22] = record.overlaps;
-                        let task_id = tasks.len();
+                        let Some(task_id) =
+                            self.claim_recursive_task_slot(&mut tasks, &mut task_keys)
+                        else {
+                            return self.dead_leaf;
+                        };
                         self.stats.scheduler.scheduler_tasks += 1;
                         if !self.try_insert_transient_table(
                             &mut task_index,
                             canonical_task,
                             task_id,
-                        ) || !self.try_push_transient(
-                            &mut tasks,
-                            Some(TaskRecord {
-                                remaining: 0,
-                                task: PendingTask::PhaseOne {
-                                    next_exp: record.next_exp,
-                                    a: q00,
-                                    b: q01,
-                                    c: q02,
-                                    d: q10,
-                                    e: q11,
-                                    f: q12,
-                                    g: q20,
-                                    h: q21,
-                                    i: q22,
-                                },
-                            }),
-                        ) || !self.try_push_transient(&mut task_keys, Some(canonical_task))
-                        {
+                        ) {
                             return self.dead_leaf;
                         }
+                        task_keys[task_id] = Some(canonical_task);
+                        tasks[task_id] = Some(TaskRecord {
+                            remaining: 0,
+                            task: PendingTask::PhaseOne {
+                                next_exp: record.next_exp,
+                                a: q00,
+                                b: q01,
+                                c: q02,
+                                d: q10,
+                                e: q11,
+                                f: q12,
+                                g: q20,
+                                h: q21,
+                                i: q22,
+                            },
+                        });
                         let task = tasks[task_id].as_mut().or_invariant("required value");
                         let child_range_start = usize::from(record.child_arena_start);
                         let child_range_end =
@@ -579,6 +580,8 @@ impl HashLifeEngine {
                             inputs: [nw, ne, sw, se],
                         };
                         phase2_pending += 1;
+                        #[cfg(feature = "pressure-reuse-tasks")]
+                        self.release_recursive_task_slot(&mut tasks, task_id);
                         if phase2_pending == SIMD_BATCH_LANES {
                             self.build_phase2_provisional_records_batch(
                                 &phase2_ready,

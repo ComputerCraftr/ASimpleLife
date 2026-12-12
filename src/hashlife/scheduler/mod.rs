@@ -8,6 +8,7 @@ pub(in crate::hashlife) use discovery::POISON_DEPENDENCY_EXPANSION;
 mod failure_tests;
 mod flush;
 pub(in crate::hashlife) mod packed_parent;
+mod task_slots;
 
 // (ordered separator, packed H1)
 pub(in crate::hashlife) const DEFAULT_EXACT_JOINS: (bool, bool) = (true, true);
