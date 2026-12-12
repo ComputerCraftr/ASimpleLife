@@ -9,7 +9,7 @@ impl HashLifeEngine {
         all(feature = "future-memory-audit", feature = "resumable-gc"),
         track_caller
     )]
-    pub(super) fn ensure_mandatory_reservation(&mut self, bytes: u128) -> bool {
+    pub(in crate::hashlife) fn ensure_mandatory_reservation(&mut self, bytes: u128) -> bool {
         let retained = wide_allocated_bytes(self.allocated_bytes());
         let transient = self.allocation_transient_reserved;
         let limit = self.allocation_hard_limit;
