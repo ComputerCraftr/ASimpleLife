@@ -97,8 +97,16 @@ fn hashlife_phase2_canonicalization_dedupes_duplicate_packed_results() {
         SEED_JUMP_BATCH_DEDUPE,
     );
     let mut oracle = HashLifeEngine::default();
+    if cfg!(feature = "authoritative-d4") {
+        assert_eq!(
+            oracle.duplicate_phase2_canonicalization_stats(&grid, false),
+            (0, 0, 0),
+            "already aligned task results must bypass all canonicalization work"
+        );
+    }
+    // Nonidentity frames must still exercise duplicate elimination with either owner.
     let (unique_inputs, unique_parent_shapes, local_reuses) =
-        oracle.duplicate_phase2_canonicalization_stats(&grid);
+        oracle.duplicate_phase2_canonicalization_stats(&grid, cfg!(feature = "authoritative-d4"));
 
     assert_eq!(
         unique_inputs, 1,

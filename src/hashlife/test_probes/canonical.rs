@@ -469,13 +469,18 @@ impl HashLifeEngine {
     pub(crate) fn duplicate_phase2_canonicalization_stats(
         &mut self,
         grid: &BitGrid,
+        rotated: bool,
     ) -> (usize, usize, usize) {
         let embedded = self.embed_for_jump(grid, 1);
         let root = embedded.root;
         let result = self.advance_pow2(root, 1);
         let packed_input = PackedSymmetryKey {
             packed: self.node_columns.packed_key(result),
-            symmetry: Symmetry::Identity,
+            symmetry: if rotated {
+                Symmetry::Rotate90
+            } else {
+                Symmetry::Identity
+            },
         };
         let canonical_key = self.canonical_jump_probe((root, 1)).key;
         let mut lanes = [Phase2CommitLane {
@@ -500,6 +505,14 @@ impl HashLifeEngine {
                 .canonical_result_batch_local_reuses,
         );
         self.canonicalize_phase2_commit_lanes(&mut lanes);
+        if cfg!(feature = "authoritative-d4") && !rotated {
+            assert!(
+                lanes
+                    .iter()
+                    .all(|lane| lane.unique_input_index == usize::MAX
+                        && lane.canonical_entry == packed_input)
+            );
+        }
         assert!(
             lanes
                 .windows(2)
