@@ -1,0 +1,75 @@
+#[path = "proof_rust_import/d4_carrier.rs"]
+mod d4_carrier;
+
+#[test]
+fn carrier_frame_and_owner_publication_reject_mutants() -> Result<(), String> {
+    let discovery = include_str!("../src/hashlife/scheduler/discovery.rs");
+    let spatial = include_str!("../src/hashlife/scheduler/discovery/spatial.rs");
+    let arena = include_str!("../src/hashlife/scheduler/discovery/arena.rs");
+    let builders = include_str!("../src/hashlife/simd/builders.rs");
+    let flush = include_str!("../src/hashlife/scheduler/flush.rs");
+    let expected = d4_carrier::translate(discovery, spatial, arena, builders, flush)?;
+    assert!(expected.contains("rust_d4_carrier_publish"));
+    for (before, after) in [
+        (
+            "physical_to_owner: frame,",
+            "physical_to_owner: Symmetry::Identity,",
+        ),
+        (
+            "physical_to_owner: task.physical_to_owner,",
+            "physical_to_owner: Symmetry::Identity,",
+        ),
+        (
+            "let frame = self.step0_physical_to_owner(record.discovered);",
+            "let frame = Symmetry::Identity;",
+        ),
+    ] {
+        let changed = discovery.replacen(before, after, 1);
+        assert_ne!(changed, discovery, "{before}");
+        assert!(
+            d4_carrier::translate(&changed, spatial, arena, builders, flush).is_err(),
+            "{before}"
+        );
+    }
+    let changed = spatial.replacen(
+        "record.physical_to_owner = self.step0_physical_to_owner(*task)",
+        "record.physical_to_owner = Symmetry::Identity",
+        1,
+    );
+    assert_ne!(changed, spatial);
+    assert!(d4_carrier::translate(discovery, &changed, arena, builders, flush).is_err());
+    let changed = arena.replacen(
+        "structural: self.oriented_shape_key(occurrence)",
+        "structural: task.key.structural",
+        1,
+    );
+    assert_ne!(changed, arena);
+    assert!(d4_carrier::translate(discovery, spatial, &changed, builders, flush).is_err());
+    let changed = builders.replacen(
+        "physical_to_owner: ready.physical_to_owner",
+        "physical_to_owner: Symmetry::Identity",
+        1,
+    );
+    assert_ne!(changed, builders);
+    assert!(d4_carrier::translate(discovery, spatial, arena, &changed, flush).is_err());
+    for (before, after) in [
+        (".frame()\n                .inverse()", ".frame()"),
+        (
+            "if provisional.physical_to_owner == Symmetry::Identity",
+            "if provisional.physical_to_owner != Symmetry::Identity",
+        ),
+        ("packed: owner,", "packed: physical,"),
+        (
+            "physical_to_owner: provisional.physical_to_owner,",
+            "physical_to_owner: Symmetry::Identity,",
+        ),
+    ] {
+        let changed = flush.replacen(before, after, 1);
+        assert_ne!(changed, flush, "{before}");
+        assert!(
+            d4_carrier::translate(discovery, spatial, arena, builders, &changed).is_err(),
+            "{before}"
+        );
+    }
+    Ok(())
+}
