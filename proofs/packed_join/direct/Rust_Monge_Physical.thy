@@ -369,4 +369,43 @@ proof -
     by (unfold src_def, rule rust_monge_physical_cost[OF valid lane world time])
 qed
 
+text \<open>The imported FAQ preflight currently covers the no-latent schedule.
+The carry sector uses that schedule; the 32-lane sector has a separate latent
+cell and is not covered by this caller theorem.\<close>
+
+theorem rust_monge_carry_scheduled_caller:
+  fixes reader :: "nat \<times> nat \<Rightarrow> bool" and u v :: "8 word"
+    and src :: "nat \<Rightarrow> 64 word" and cost :: "nat \<Rightarrow> nat" and m :: nat
+  assumes valid: "rust_valid_chart frame seam marks"
+    and budget: "rust_faq_required_budget \<le> budget"
+    and world: "\<And>i j. i < 4 \<Longrightarrow> j \<in> set (rust_faq_required ! 0) \<Longrightarrow>
+      worlds i (faq_xy j) = monge_world True frame reader i j"
+  defines "src \<equiv> monge_input True frame reader"
+    and "cost \<equiv> \<lambda>i. rust_monge_cost (faq_scheduled_observation 4 0 src)
+      (faq_scheduled_observation 4 1 src) u v i"
+    and "m \<equiv> Min (cost ` {0..<4})"
+  shows "rust_monge_caller True [0,1,2,3] [0,1,2,3]
+      (rust_faq_guarded_schedule (rust_valid_chart frame seam marks) budget cost)
+      rust_monge_carry_summary = Some (m, {i. i < 4 \<and> cost i = m})"
+    and "\<And>i. i < 4 \<Longrightarrow> cost i =
+      (if synchronous_ticks 4 (worlds i) (faq_xy 118) then unat u else 0) +
+      (if synchronous_ticks 4 (worlds i) (faq_xy 120) then unat v else 0)"
+proof -
+  have observed: "rust_faq_guarded_schedule (rust_valid_chart frame seam marks) budget cost = Some cost"
+    using rust_faq_schedule_sufficient_budget_reads[OF budget] valid by simp
+  have order: "rust_monge_valid_order [0,1,2,3]"
+    by (simp add: rust_monge_valid_order_invariant)
+  show "rust_monge_caller True [0,1,2,3] [0,1,2,3]
+      (rust_faq_guarded_schedule (rust_valid_chart frame seam marks) budget cost)
+      rust_monge_carry_summary = Some (m, {i. i < 4 \<and> cost i = m})"
+    using rust_monge_carry_fallback_complete(1)[where cost=cost] observed order
+    by (simp add: rust_monge_caller_def m_def)
+  show "cost i =
+      (if synchronous_ticks 4 (worlds i) (faq_xy 118) then unat u else 0) +
+      (if synchronous_ticks 4 (worlds i) (faq_xy 120) then unat v else 0)" if "i < 4" for i
+    using rust_monge_scheduled_physical_cost[OF valid, where carry=True and i=i and world="worlds i"
+        and tick=4 and u=u and v=v] that world
+    by (simp add: src_def cost_def)
+qed
+
 end
