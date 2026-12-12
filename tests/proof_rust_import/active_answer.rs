@@ -257,9 +257,8 @@ fn check_item(file: &syn::File, expected: Item) -> Result<(), String> {
 pub fn translate(active: &str, dense: &str, manifest: &str) -> Result<String, String> {
     let active = syn::parse_file(active).map_err(|e| e.to_string())?;
     let dense = syn::parse_file(dense).map_err(|e| e.to_string())?;
-    let cargo: toml::Value = manifest
-        .parse()
-        .map_err(|e: toml::de::Error| e.to_string())?;
+    let cargo: toml::Value =
+        toml::from_str(manifest).map_err(|e: toml::de::Error| e.to_string())?;
     for (feature, dep) in [
         ("pressure-flat-answer", "pressure-compact-answer"),
         ("pressure-compact-answer", "pressure-dense-active"),
