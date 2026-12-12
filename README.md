@@ -276,6 +276,12 @@ boundary; those diagnostics are separate from BF payload output.
 
 ### BF-to-Life Status
 
+For the [bounded CPU workflow](docs/bf-qftasm.md), use
+`a_simple_life --headless --bf-qft ',+.' --qft-input 254 --qft-devkit "$QFT_DEVKIT" --export-binary start.hldb`.
+The native compiler builds the shared Conway board and can advance it to an
+absolute target generation before saving. Use
+`bf_life --read-qft-ram start.hldb` to inspect the initial registers.
+
 The experimental `--emit-life-slots` and `--read-life-slots` commands
 use persistent physical two-slot registers with a sticky ready cell. The
 admitted byte-BF programs use one increment and an optional later

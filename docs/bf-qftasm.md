@@ -1,9 +1,49 @@
-# Experimental Brainfuck to QFTASM
+# Run Brainfuck on a physical Life CPU
 
 The compiler supplies instructions for a small computer built from Life
 cells. The computer reads one input byte, runs the program and writes one
 output byte. With input 254 the example adds four and wraps to 2. That is
 the expected answer to compare with the register after the machine halts.
+
+## Build and advance a native snapshot
+
+Supply [QFT-devkit](https://github.com/woodrush/QFT-devkit/tree/8a2789c89e526a593fb56edab508ed56a6321c20)
+at revision `8a2789c89e526a593fb56edab508ed56a6321c20`. Set `QFT_DEVKIT` to
+its directory. The Rust compiler verifies the blank CPU, ROM pattern source
+and metapixel template by SHA-256. It reads the patterns as data. Python and
+Golly are unnecessary for this workflow. See the
+[devkit notices](../tools/bf_board/QFT-devkit-LICENSE).
+
+```sh
+cargo build --release --locked --bin a_simple_life --bin bf_life
+target/release/a_simple_life --headless --bf-qft ',>++++[<+>-]<.' \
+  --qft-devkit "$QFT_DEVKIT" --qft-input 254 --export-binary start.hldb
+target/release/bf_life --read-qft-ram start.hldb
+```
+
+This saves generation zero. Add `--target-generation 1` to the build command
+to advance before saving. You can reach the same state by reloading the board.
+
+```sh
+target/release/a_simple_life --headless --load start.hldb \
+  --target-generation 1 --export-binary next.hldb
+```
+
+The board builder supports up to 72 instructions including delay slots.
+It pads short ROMs after HALT to preserve the known RAM positions. It builds
+a sparse eight-state layout and converts it into shared two-state Conway
+nodes. Only the two-state board is loaded into the simulator. The optional
+`--hashlife-memory-mib` limit covers the engine during import and advancement.
+The compiler's temporary maps and the process's other memory are separate.
+Use a different destination for each checkpoint. On failure the previous
+file stays intact.
+
+Read registers only at generation zero or complete 35,328-generation cycles.
+A single Life tick is useful for verifying snapshot advancement, but cannot
+demonstrate a CPU instruction. The full terminal examples below ran in
+Golly. Their generation counts can exceed the native engine's capacity.
+
+## Independent Golly workflow
 
 ```sh
 cargo build --release --locked --bin bf_life
@@ -50,6 +90,7 @@ These checks exercise the compiler and readout.
 ```sh
 cargo test --locked --test bf_qftasm
 cargo test --locked --test bf_register_cli public_qftasm
+ASL_QFT_DEVKIT="$QFT_DEVKIT" cargo test --release --locked --test bf_headless native_qft -- --ignored --test-threads=1
 ```
 
 The instruction-level tests exercise the loop example across all byte inputs,
@@ -88,4 +129,13 @@ done
 
 At 131,072 complete cycles the expected PC is 65535 and READY is 1.
 Input 254 should produce 255 and input 0 should produce 1. A circuit with
-a fixed output cannot pass both checks. The loop example above runs longer.
+a fixed output cannot pass both checks. The loop with input 254 reached PC 65535, READY 1 and output 2 at
+55,566,139,392 Conway generations in Golly. The corresponding boards start
+with output and READY clear.
+
+To check the independent initial boards against native compilation, put
+the increment boards in `small-254.mc` and `small-0.mc`, and the loop
+board in `reference.mc`, all in one directory. Set `ASL_QFT_REFERENCE_DIR`
+to it and `ASL_QFT_DEVKIT` to the pinned devkit. Run
+`cargo test --release --locked --test bf_headless -- --include-ignored --test-threads=1`.
+The comparison uses native snapshot bytes without expanding the board.
