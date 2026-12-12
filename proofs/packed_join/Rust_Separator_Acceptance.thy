@@ -1,5 +1,5 @@
 theory Rust_Separator_Acceptance
-  imports Rust_Separator_Proof Rust_Encoded_Cycle Rust_Encoded_Mask_Bits Rust_Encoded_Seam Rust_Monge_Lane Rust_Monge_Certificate
+  imports Rust_Monge_Physical Rust_Encoded_Chronology_Exact Rust_Separator_Proof Rust_Encoded_Cycle Rust_Encoded_Mask_Bits Rust_Encoded_Seam Rust_Monge_Lane Rust_Monge_Certificate
     Rust_Encoded_Masks Rust_Faq_Masks Rust_Chart_Frame Rust_Faq_Contraction Rust_Faq_Observations Rust_Faq_Initialization Rust_Faq_Trace Rust_Sat_Packed Rust_GC_Mark
 begin
 
@@ -7,6 +7,16 @@ text \<open>The full build requires the scalar source contracts, including guard
 composition and the action on the resulting center.\<close>
 
 rust_checked rust_faq_trace_matches_ordered_reference rust_faq_trace_order_witness
+    rust_encoded_sequential_values_finite
+    rust_encoded_selected_values_exact
+    rust_encoded_guarded_selected_chronology
+    rust_encoded_wrong_frame_order_witness
+    rust_encoded_prior_reset_witness
+    rust_faq_marked_lanes_from_physical_reader
+    rust_faq_marked_cost_from_physical_reader
+    rust_monge_inlet_certificate
+    rust_monge_physical_input
+    rust_monge_physical_cost
     rust_chart_rejects_out_of_range_frame
     rust_valid_chart_seam
     rust_valid_chart_marks
