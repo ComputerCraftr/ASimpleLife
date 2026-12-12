@@ -186,6 +186,10 @@ lemma rust_faq_preflight_counts_certificate:
      6 * 64 + 64 * 32 + 5 * 256 * 2"
   by eval
 
+theorem rust_faq_required_budget_exact:
+  "rust_faq_required_budget = 7161"
+  by eval
+
 theorem rust_faq_schedule_invalid_chart_refuses:
   "rust_faq_guarded_schedule False budget output = None \<and>
    rust_faq_reader_calls False budget = 0"
