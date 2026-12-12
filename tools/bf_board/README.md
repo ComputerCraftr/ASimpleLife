@@ -32,6 +32,11 @@ other than the currently verified `[-376, -529, 968, 2314]` rectangle. A
 refusal does not mean that another layout is intrinsically invalid; it means
 its register alignment has not been qualified for this path.
 
+The reader expects a particular board height. For shorter programs the builder
+appends inactive instructions after the compiler's HALT and its delay slot
+until the ROM has 72 entries. It leaves live instruction addresses unchanged.
+The same rectangle check applies after padding.
+
 The builder uses the devkit's 96-word nonnegative RAM and one-word negative
 buffer. It writes the supplied byte to physical input slot 3 only after
 checking that the input, output (slot 4), and READY (slot 5) cells are initially

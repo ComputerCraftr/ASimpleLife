@@ -45,6 +45,19 @@ class FakeLayers:
         self.current = min(self.current, len(self.layers) - 1)
 
 
+class LayoutTests(unittest.TestCase):
+    def test_only_pad_after_halt(self):
+        source = b"0. MNZ 128 65534 0\n1. MNZ 0 0 0\n"
+        padded = generate.layout_rom(source)
+        self.assertTrue(padded.startswith(source))
+        self.assertEqual(len(padded.splitlines()), 72)
+        self.assertEqual(padded.splitlines()[-1], b"71. MNZ 0 0 0")
+        self.assertEqual(generate.layout_rom(padded), padded)
+        for broken in (source.replace(b"65534", b"32"), source.replace(b"0 0 0", b"1 0 0")):
+            with self.assertRaises(ValueError):
+                generate.layout_rom(broken)
+
+
 class BoardToolTests(unittest.TestCase):
     def test_metafier_opens_only_the_temporary_board(self):
         opened = []

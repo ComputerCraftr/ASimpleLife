@@ -48,6 +48,25 @@ def validate_rom(raw):
     return text
 
 
+def layout_rom(data):
+    """Keep the ROM height used to calibrate the fixed RAM reader."""
+    lines = validate_rom(data).splitlines()
+    size = len(lines)
+    if size >= 72:
+        return data
+    # Pad only after the compiler's HALT and its delay slot. All existing
+    # program addresses stay fixed, including the loop branch targets.
+    if size < 2 or lines[-2:] != [
+        f"{size - 2}. MNZ 128 65534 0",
+        f"{size - 1}. MNZ 0 0 0",
+    ]:
+        raise ValueError("short ROM requires the compiler HALT and delay slot")
+    lines.extend(f"{i}. MNZ 0 0 0" for i in range(size, 72))
+    padded = ("\n".join(lines) + "\n").encode("ascii")
+    validate_rom(padded)
+    return padded
+
+
 def copy_pinned_devkit(devkit, scratch):
     """Copy bytes after verifying each required devkit file, then execute only copies."""
     for name, digest in PINS.items():
@@ -115,7 +134,7 @@ def generate(g, devkit, rom, output, byte):
         raise ValueError("output directory does not exist")
     with rom.open("rb") as handle:
         data = handle.read(ROM_MAX_BYTES + 1)
-    validate_rom(data)
+    data = layout_rom(data)
     # Confirm trusted Python dependencies before changing the user's Golly state.
     import numpy  # noqa: F401
     import pyparsing  # noqa: F401
