@@ -15,6 +15,22 @@ fn sat_caller_import_tracks_guard_and_refuses_changed_flow() -> Result<(), Strin
     assert_ne!(original, import::sat_caller::translate(&changed)?);
     for (before, after) in [
         (
+            "self.try_packed_parent_h1(node, step_exp)\n    }",
+            "None\n    }",
+        ),
+        (
+            "        if step_exp == 2\n            && self.node_columns.level(node) == 4\n            && (1..=16)",
+            "        return None;\n        if step_exp == 2\n            && self.node_columns.level(node) == 4\n            && (1..=16)",
+        ),
+        (
+            "&& step_exp == 1\n            && self.node_columns.level(node) == 4",
+            "&& step_exp == 2\n            && self.node_columns.level(node) == 4",
+        ),
+        (
+            "&& step_exp == 2\n            && self.node_columns.level(node) == 5",
+            "&& step_exp == 2\n            && self.node_columns.level(node) == 4",
+        ),
+        (
             "(1..=16).contains(&self.node_columns.population(node))",
             "(1..16).contains(&self.node_columns.population(node))",
         ),

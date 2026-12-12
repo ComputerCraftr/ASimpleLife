@@ -155,8 +155,92 @@ fn method_item<'a>(f: &'a syn::File, n: &str) -> Result<&'a syn::ImplItemFn, Str
     Ok(item)
 }
 
+// Connect the root scheduler's public wrapper to the checked parent branch.
+// The two preceding experimental guards are source-checked as disjoint from
+// the SAT exponent/level. The imported continuation begins at that branch.
+fn normalize_tuple_statement(stmt: &Stmt) -> Stmt {
+    let mut result = stmt.clone();
+    if let Stmt::Local(local) = &mut result
+        && let Some(init) = &mut local.init
+        && let Expr::Tuple(tuple) = init.expr.as_mut()
+        && tuple.elems.trailing_punct()
+    {
+        tuple.elems.pop_punct();
+    }
+    result
+}
+fn check_entry_path(file: &syn::File) -> Result<(), String> {
+    let wrapper = method_item(file, "dispatch_packed_parent_h1")?;
+    let signature: syn::Signature = syn::parse_quote!(fn dispatch_packed_parent_h1(&mut self, node: NodeId, step_exp: u32) -> Option<NodeId>);
+    let mut actual = wrapper.sig.clone();
+    if actual.inputs.trailing_punct() {
+        actual.inputs.pop_punct();
+    }
+    if actual != signature {
+        return Err("SAT dispatch wrapper signature".into());
+    }
+    let [instrumentation, Stmt::Expr(tail, None)] = wrapper.block.stmts.as_slice() else {
+        return Err("SAT dispatch wrapper body".into());
+    };
+    let expected_instrumentation: Stmt = syn::parse_quote! {
+        #[cfg(test)]
+        super::discovery::packed::PACKED_PARENT_ATTEMPTS.with(|count| count.set(count.get() + 1));
+    };
+    if *instrumentation != expected_instrumentation
+        || !method(tail, "self", "try_packed_parent_h1", 2)
+            .is_some_and(|m| path(&m.args[0], "node") && path(&m.args[1], "step_exp"))
+    {
+        return Err("SAT dispatch wrapper delegation".into());
+    }
+    let owner = method_item(file, "try_packed_parent_h1")?;
+    let [
+        ordered_default,
+        ordered_experimental,
+        Stmt::Expr(Expr::If(first), None),
+        Stmt::Expr(Expr::If(second), None),
+        Stmt::Expr(Expr::If(target), None),
+        ..,
+    ] = owner.block.stmts.as_slice()
+    else {
+        return Err("SAT preceding branch shape".into());
+    };
+    let expected_default: Stmt = syn::parse_quote! {
+        #[cfg(not(any(test, feature = "experimental-future")))]
+        let (ordered, packed) = super::DEFAULT_EXACT_JOINS;
+    };
+    let expected_experimental: Stmt = syn::parse_quote! {
+        #[cfg(any(test, feature = "experimental-future"))]
+        let (ordered, packed) = (self.future_state.experimental.exact_separator_join, self.future_state.experimental.exact_parent_join_h1);
+    };
+    let expected_first: syn::ExprIf = syn::parse_quote! {
+        #[cfg(any(test, feature = "experimental-future"))]
+        if self.future_state.experimental.constraint_separator.enabled && step_exp == 1 && self.node_columns.level(node) == 4 && let Some(result) = self.try_constraint_separator_parent(node) { return Some(result); }
+    };
+    let expected_second: syn::ExprIf = syn::parse_quote! {
+        #[cfg(any(test, feature = "experimental-future"))]
+        if self.future_state.experimental.constraint_separator.enabled && step_exp == 2 && self.node_columns.level(node) == 5 && let Some(result) = self.try_deep_constraint_parent(node) { return Some(result); }
+    };
+    if *ordered_default != expected_default
+        || normalize_tuple_statement(ordered_experimental)
+            != normalize_tuple_statement(&expected_experimental)
+        || first.attrs != expected_first.attrs
+        || *first.cond != *expected_first.cond
+        || first.else_branch.is_some()
+        || second.attrs != expected_second.attrs
+        || *second.cond != *expected_second.cond
+        || second.else_branch.is_some()
+        || !matches!(first.then_branch.stmts.as_slice(),[Stmt::Expr(Expr::Return(r),Some(_))] if r.attrs.is_empty() && matches!(r.expr.as_deref(),Some(Expr::Call(c)) if c.attrs.is_empty() && path(&c.func,"Some") && c.args.len()==1 && path(&c.args[0],"result")))
+        || !matches!(second.then_branch.stmts.as_slice(),[Stmt::Expr(Expr::Return(r),Some(_))] if r.attrs.is_empty() && matches!(r.expr.as_deref(),Some(Expr::Call(c)) if c.attrs.is_empty() && path(&c.func,"Some") && c.args.len()==1 && path(&c.args[0],"result")))
+        || !closed_condition(&target.cond)
+    {
+        return Err("SAT preceding branch may intercept guarded action".into());
+    }
+    Ok(())
+}
+
 pub fn translate(source: &str) -> Result<String, String> {
     let file = syn::parse_file(source).map_err(|e| e.to_string())?;
+    check_entry_path(&file)?;
     let f = method_item(&file, "try_closed_parent_action")?;
     let expected: syn::Signature =
         syn::parse_quote!(fn try_closed_parent_action(&mut self,node: NodeId)->Option<NodeId>);
