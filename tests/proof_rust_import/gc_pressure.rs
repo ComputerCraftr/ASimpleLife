@@ -11,10 +11,9 @@ fn method<'a>(file: &'a syn::File, owner: &str, name: &str) -> Result<&'a syn::I
             for member in &item.items {
                 if let ImplItem::Fn(function) = member
                     && function.sig.ident == name
+                    && (!item.attrs.is_empty() || found.replace(function).is_some())
                 {
-                    if !item.attrs.is_empty() || found.replace(function).is_some() {
-                        return Err(format!("ambiguous or configured {name}"));
-                    }
+                    return Err(format!("ambiguous or configured {name}"));
                 }
             }
         }
@@ -139,10 +138,12 @@ pub fn translate(
         || growth.then_branch.stmts[1]
             != parse_quote!(let permitted = retained.checked_add(self.allocation_transient_reserved).and_then(|used| used.checked_add(required_bytes)).is_some_and(|projected| projected <= self.allocation_hard_limit);)
         || growth.then_branch.stmts[2]
-            != parse_quote!(if !permitted && !self.ensure_mandatory_reservation(required_bytes) {
-                self.note_budget_denial();
-                return false;
-            })
+            != parse_quote!(
+                if !permitted && !self.ensure_mandatory_reservation(required_bytes) {
+                    self.note_budget_denial();
+                    return false;
+                }
+            )
         || growth.then_branch.stmts[3]
             != parse_quote!(self.record_reservation_bound(required_bytes);)
         || growth.then_branch.stmts[4]
@@ -376,13 +377,13 @@ mod tests {
                 "reservation_bytes_for_insert_with_fingerprint(&key, 0)",
             ),
             (
-                ".active_jump_results\n            .try_insert_with_fingerprint(key, fingerprint, value)",
-                ".active_jump_results\n            .try_insert_with_fingerprint(key, 0, value)",
+                ".try_insert_with_fingerprint(key, fingerprint, value)",
+                ".try_insert_with_fingerprint(key, 0, value)",
             ),
         ] {
-            let start = memory
-                .find("fn record_active_jump_result")
-                .expect("active method");
+            let Some(start) = memory.find("fn record_active_jump_result") else {
+                panic!("missing active method");
+            };
             let changed_tail = memory[start..].replacen(before, after, 1);
             let changed = format!("{}{}", &memory[..start], changed_tail);
             assert_ne!(changed, memory);
