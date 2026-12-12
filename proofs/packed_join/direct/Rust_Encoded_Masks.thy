@@ -25,9 +25,9 @@ lemma rust_shortcut_first_mask_scalar:
   shows "bit (fst (rust_shortcut_masks prior p n p2 n2)) inlet \<longleftrightarrow>
     (int prior + (if bit p inlet then 1 else 0) - (if bit n inlet then 1 else 0)) mod 8 = 0"
 proof -
-  have options: "prior = 1 \<or> prior = 2 \<or> prior = 3 \<or> prior = 4 \<or> prior = 5 \<or> prior = 6 \<or> prior = 7"
+  have prior_cases: "prior = 1 \<or> prior = 2 \<or> prior = 3 \<or> prior = 4 \<or> prior = 5 \<or> prior = 6 \<or> prior = 7"
     using assms by presburger
-  show ?thesis using options assms(3)
+  show ?thesis using prior_cases assms(3)
     by (cases "bit p inlet"; cases "bit n inlet";
         auto simp: rust_shortcut_masks_def Let_def bit_and_iff bit_not_iff)
 qed
