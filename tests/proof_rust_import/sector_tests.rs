@@ -239,6 +239,17 @@ fn encoded_nohit_import_rejects_changed_branch_semantics() -> Result<(), String>
 #[test]
 fn encoded_seam_import_rejects_incompatible_mutations() -> Result<(), String> {
     let source = include_str!("../../src/hashlife/scheduler/packed_parent/through_glider.rs");
+    // Exercise the actual checked-out bytes and the opposite checkout convention.
+    let other = if source.contains("\r\n") {
+        source.replace("\r\n", "\n")
+    } else {
+        source.replace('\n', "\r\n")
+    };
+    assert_eq!(check_encoded_seam(source)?, check_encoded_seam(&other)?);
+    Ok(())
+}
+
+fn check_encoded_seam(source: &str) -> Result<String, String> {
     let original = import::encoded_interval::admission::translate_seam(source)?;
     assert!(original.contains("rust_encoded_seam_refuses"));
     let formatted = source.replacen(
@@ -275,11 +286,10 @@ fn encoded_seam_import_rejects_incompatible_mutations() -> Result<(), String> {
             "physical_seam != [0, 1, 2, 3] && false",
         ),
     ] {
-        let mutant = source.replacen(before, after, 1);
-        assert_ne!(source, mutant);
+        let mutant = mutate_once(source, before, after);
         assert!(import::encoded_interval::admission::translate_seam(&mutant).is_err());
     }
-    Ok(())
+    Ok(original)
 }
 
 #[test]
