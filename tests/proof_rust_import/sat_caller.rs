@@ -1,0 +1,278 @@
+//! Source-directed SAT caller guard and cancellation/refusal model.
+use quote::ToTokens;
+use syn::{BinOp, Expr, ImplItem, Item, Pat, Stmt};
+
+fn path(e: &Expr, s: &str) -> bool {
+    matches!(e,Expr::Path(p) if p.attrs.is_empty() && p.qself.is_none() && p.path.is_ident(s))
+}
+fn number(e: &Expr) -> Option<u64> {
+    match e {
+        Expr::Lit(l) if l.attrs.is_empty() => match &l.lit {
+            syn::Lit::Int(i) if i.suffix().is_empty() => i.base10_parse().ok(),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+fn method<'a>(
+    e: &'a Expr,
+    receiver: &str,
+    name: &str,
+    count: usize,
+) -> Option<&'a syn::ExprMethodCall> {
+    match e {
+        Expr::MethodCall(m)
+            if m.attrs.is_empty()
+                && path(&m.receiver, receiver)
+                && m.method == name
+                && m.turbofish.is_none()
+                && m.args.len() == count =>
+        {
+            Some(m)
+        }
+        _ => None,
+    }
+}
+fn qualified(e: &Expr, name: &str) -> bool {
+    matches!(e,Expr::Path(p) if p.attrs.is_empty() && p.qself.is_none() && p.path.leading_colon.is_none() && p.path.to_token_stream().to_string()==name)
+}
+fn member<'a>(e: &'a Expr, id: &str) -> Option<&'a Expr> {
+    match e {
+        Expr::Field(f)
+            if f.attrs.is_empty() && matches!(&f.member,syn::Member::Named(n) if n==id) =>
+        {
+            Some(&f.base)
+        }
+        _ => None,
+    }
+}
+fn dead(e: &Expr) -> bool {
+    member(e, "dead_leaf").is_some_and(|v| path(v, "self"))
+}
+fn some_dead(block: &syn::Block) -> bool {
+    matches!(block.stmts.as_slice(),[Stmt::Expr(Expr::Return(r),Some(_))] if r.attrs.is_empty() && matches!(r.expr.as_deref(),Some(Expr::Call(c)) if c.attrs.is_empty() && path(&c.func,"Some") && c.args.len()==1 && dead(&c.args[0])))
+}
+fn cancel(s: &Stmt) -> bool {
+    matches!(s,Stmt::Expr(Expr::If(i),None) if i.attrs.is_empty() && i.else_branch.is_none() && method(&i.cond,"self","poll_advance_cancellation",0).is_some() && some_dead(&i.then_branch))
+}
+fn local<'a>(s: &'a Stmt, name: &str) -> Option<&'a Expr> {
+    match s {
+        Stmt::Local(l)
+            if l.attrs.is_empty()
+                && matches!(&l.pat,Pat::Ident(p) if p.attrs.is_empty() && p.ident==name && p.by_ref.is_none() && p.mutability.is_none() && p.subpat.is_none()) =>
+        {
+            l.init
+                .as_ref()
+                .filter(|i| i.diverge.is_none())
+                .map(|i| i.expr.as_ref())
+        }
+        _ => None,
+    }
+}
+fn columns<'a>(e: &'a Expr, name: &str) -> Option<&'a syn::ExprMethodCall> {
+    let Expr::MethodCall(m) = e else { return None };
+    if !m.attrs.is_empty()
+        || m.method != name
+        || m.turbofish.is_some()
+        || m.args.len() != 1
+        || !path(&m.args[0], "node")
+        || !member(&m.receiver, "node_columns").is_some_and(|x| path(x, "self"))
+    {
+        return None;
+    };
+    Some(m)
+}
+fn eq_num(e: &Expr, variable: &str) -> Option<u64> {
+    let Expr::Binary(b) = e else { return None };
+    if !b.attrs.is_empty() || !matches!(b.op, BinOp::Eq(_)) {
+        return None;
+    };
+    let ok = if variable == "step_exp" {
+        path(&b.left, variable)
+    } else {
+        columns(&b.left, "level").is_some()
+    };
+    if ok { number(&b.right) } else { None }
+}
+fn population(e: &Expr) -> Option<(u64, u64)> {
+    let Expr::MethodCall(m) = e else { return None };
+    let Expr::Paren(p) = m.receiver.as_ref() else {
+        return None;
+    };
+    let Expr::Range(r) = p.expr.as_ref() else {
+        return None;
+    };
+    if !m.attrs.is_empty()
+        || m.method != "contains"
+        || m.turbofish.is_some()
+        || m.args.len() != 1
+        || !matches!(&m.args[0],Expr::Reference(x) if x.attrs.is_empty() && x.mutability.is_none() && columns(&x.expr,"population").is_some())
+        || !p.attrs.is_empty()
+        || !r.attrs.is_empty()
+        || !matches!(r.limits, syn::RangeLimits::Closed(_))
+    {
+        return None;
+    };
+    Some((number(r.start.as_deref()?)?, number(r.end.as_deref()?)?))
+}
+fn stat_increment(s: &Stmt, field: &str) -> bool {
+    matches!(s,Stmt::Expr(Expr::Binary(b),Some(_)) if b.attrs.is_empty() && matches!(b.op,BinOp::AddAssign(_)) && number(&b.right)==Some(1) && member(&b.left,field).and_then(|e|member(e,"scheduler")).and_then(|e|member(e,"stats")).is_some_and(|e|path(e,"self")))
+}
+fn closed_condition(root: &Expr) -> bool {
+    let mut work = vec![root];
+    while let Some(e) = work.pop() {
+        match e {
+            Expr::Binary(b) if b.attrs.is_empty() && matches!(b.op, BinOp::And(_)) => {
+                work.push(&b.left);
+                work.push(&b.right);
+            }
+            Expr::Let(l) if method(&l.expr, "self", "try_closed_parent_action", 1).is_some() => {
+                return true;
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+fn method_item<'a>(f: &'a syn::File, n: &str) -> Result<&'a syn::ImplItemFn, String> {
+    let mut items = f
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            Item::Impl(v) if v.trait_.is_none() && matches!(v.self_ty.as_ref(),syn::Type::Path(p) if p.qself.is_none() && p.path.is_ident("HashLifeEngine")) => Some(&v.items),
+            _ => None,
+        })
+        .flatten()
+        .filter_map(|i| match i {
+            ImplItem::Fn(m) if m.sig.ident == n => Some(m),
+            _ => None,
+        });
+    let item = items.next().ok_or("SAT caller missing")?;
+    if items.next().is_some() || item.attrs.iter().any(|a| !a.path().is_ident("doc")) {
+        return Err("SAT caller ambiguity".into());
+    };
+    Ok(item)
+}
+
+pub fn translate(source: &str) -> Result<String, String> {
+    let file = syn::parse_file(source).map_err(|e| e.to_string())?;
+    let f = method_item(&file, "try_closed_parent_action")?;
+    let expected: syn::Signature =
+        syn::parse_quote!(fn try_closed_parent_action(&mut self,node: NodeId)->Option<NodeId>);
+    if f.sig.to_token_stream().to_string() != expected.to_token_stream().to_string() {
+        return Err("SAT caller signature".into());
+    }
+    let [
+        first,
+        guards,
+        scalar,
+        crop,
+        hits,
+        result,
+        second,
+        Stmt::Expr(tail, None),
+    ] = f.block.stmts.as_slice()
+    else {
+        return Err("SAT caller body".into());
+    };
+    if !stat_increment(guards, "closed_action_guards")
+        || !stat_increment(hits, "closed_action_hits")
+    {
+        return Err("SAT caller statistics".into());
+    }
+    if !cancel(first) || !cancel(second) {
+        return Err("SAT caller cancellation".into());
+    }
+    let scalar = local(scalar, "scalar").ok_or("SAT kernel selector")?;
+    if !matches!(scalar,Expr::MethodCall(m) if m.attrs.is_empty() && m.method=="is_scalar" && m.turbofish.is_none() && m.args.is_empty() && matches!(m.receiver.as_ref(),Expr::Call(c) if c.attrs.is_empty() && c.args.is_empty() && qualified(&c.func,"crate :: hashlife :: kernels :: KernelSet :: selected")))
+    {
+        return Err("SAT kernel selection".into());
+    }
+    let Expr::Try(t) = local(crop, "crop").ok_or("SAT caller crop")? else {
+        return Err("SAT crop propagation".into());
+    };
+    let Expr::Call(c) = t.expr.as_ref() else {
+        return Err("SAT crop call".into());
+    };
+    if !t.attrs.is_empty()
+        || !c.attrs.is_empty()
+        || !qualified(&c.func, "closed_action :: centered_crop")
+        || c.args.len() != 3
+        || !method(&c.args[0], "self", "packed_parent_words", 1)
+            .is_some_and(|m| path(&m.args[0], "node"))
+        || !path(&c.args[2], "scalar")
+    {
+        return Err("SAT caller crop arguments".into());
+    }
+    let ticks = number(&c.args[1]).ok_or("SAT caller ticks")?;
+    let Expr::Call(tile) = local(result, "result").ok_or("SAT caller materialization")? else {
+        return Err("SAT caller materialize call".into());
+    };
+    if !tile.attrs.is_empty()
+        || !path(&tile.func, "tile_node")
+        || tile.args.len() != 3
+        || !path(&tile.args[0], "self")
+        || !path(&tile.args[1], "crop")
+        || number(&tile.args[2]) != Some(8)
+        || !matches!(tail,Expr::Call(c) if c.attrs.is_empty() && path(&c.func,"Some") && c.args.len()==1 && path(&c.args[0],"result"))
+    {
+        return Err("SAT caller materialization flow".into());
+    }
+    let owner = method_item(&file, "try_packed_parent_h1")?;
+    let guards: Vec<_> = owner
+        .block
+        .stmts
+        .iter()
+        .filter_map(|s| match s {
+            Stmt::Expr(Expr::If(i), None) if closed_condition(&i.cond) => Some(i),
+            _ => None,
+        })
+        .collect();
+    let [guard] = guards.as_slice() else {
+        return Err("SAT dispatch guard ambiguity".into());
+    };
+    if !guard.attrs.is_empty()
+        || guard.else_branch.is_some()
+        || !matches!(guard.then_branch.stmts.as_slice(),[Stmt::Expr(Expr::Return(r),Some(_))] if matches!(r.expr.as_deref(),Some(Expr::Call(c)) if c.attrs.is_empty() && path(&c.func,"Some") && c.args.len()==1 && path(&c.args[0],"result")))
+    {
+        return Err("SAT dispatch guard return".into());
+    }
+    let mut work = vec![guard.cond.as_ref()];
+    let mut terms = Vec::new();
+    while let Some(e) = work.pop() {
+        match e {
+            Expr::Binary(b) if b.attrs.is_empty() && matches!(b.op, BinOp::And(_)) => {
+                work.push(&b.right);
+                work.push(&b.left)
+            }
+            _ => terms.push(e),
+        }
+    }
+    if terms.len() != 4 {
+        return Err("SAT dispatch conjunction".into());
+    }
+    let exponent = eq_num(terms[0], "step_exp").ok_or("SAT dispatch exponent")?;
+    let level = eq_num(terms[1], "level").ok_or("SAT dispatch level")?;
+    let (lo, hi) = population(terms[2]).ok_or("SAT dispatch population")?;
+    if lo > hi {
+        return Err("SAT dispatch population range".into());
+    }
+    if !matches!(terms[3],Expr::Let(l) if l.attrs.is_empty() && matches!(l.pat.as_ref(),Pat::TupleStruct(p) if p.attrs.is_empty() && p.path.is_ident("Some") && p.elems.len()==1 && matches!(&p.elems[0],Pat::Ident(i) if i.attrs.is_empty() && i.ident=="result" && i.by_ref.is_none() && i.mutability.is_none() && i.subpat.is_none())) && method(&l.expr,"self","try_closed_parent_action",1).is_some_and(|m|path(&m.args[0],"node")))
+    {
+        return Err("SAT dispatch call".into());
+    }
+    Ok(format!(
+        r#"definition rust_sat_caller :: "64 word list \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> 'a \<Rightarrow> (64 word \<Rightarrow> 'a) \<Rightarrow> 'a option" where
+  "rust_sat_caller words scalar cancel_before cancel_after dead materialize =
+    (if cancel_before then Some dead else case rust_sat_dispatch_center words {ticks} scalar of None \<Rightarrow> None | Some crop \<Rightarrow> Some (if cancel_after then dead else materialize crop))"
+
+definition rust_sat_dispatch_guard :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool" where
+  "rust_sat_dispatch_guard exponent level population \<longleftrightarrow> exponent = {exponent} \<and> level = {level} \<and> {lo} \<le> population \<and> population \<le> {hi}"
+
+definition rust_sat_caller_or_continue :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> 'a option \<Rightarrow> 'a \<Rightarrow> 'a" where
+  "rust_sat_caller_or_continue exponent level population action continuation =
+    (if rust_sat_dispatch_guard exponent level population then (case action of Some r \<Rightarrow> r | None \<Rightarrow> continuation) else continuation)"
+"#
+    ))
+}
