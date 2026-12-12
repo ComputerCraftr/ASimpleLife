@@ -124,6 +124,8 @@ impl CanonicalCaches {
                 free_shape_head: _,
             #[cfg(feature = "resumable-gc")]
                 free_shape_count: _,
+            #[cfg(feature = "resumable-gc")]
+                shape_reuse_revision: _,
             shape_intern,
             shapes,
             node,
@@ -163,6 +165,8 @@ impl CanonicalCaches {
                 free_shape_head: _,
             #[cfg(feature = "resumable-gc")]
                 free_shape_count: _,
+            #[cfg(feature = "resumable-gc")]
+                shape_reuse_revision: _,
             shape_intern: _,
             shapes: _,
             node,

@@ -64,8 +64,7 @@ pub use session::HashLifeSession;
 #[cfg(feature = "resumable-gc")]
 pub use session::{
     HashLifeAdvancePoll, HashLifeOwnedAdvance, HashLifeOwnedTailReclamation, HashLifeShapeMarkPoll,
-    HashLifeShapeReclamation, HashLifeShapeReclaimPoll,
-    HashLifeTailPoll, HashLifeTailReclamation,
+    HashLifeShapeReclaimPoll, HashLifeShapeReclamation, HashLifeTailPoll, HashLifeTailReclamation,
 };
 pub(crate) use session_types::HashLifeMaterializationError;
 pub use session_types::{
@@ -642,6 +641,8 @@ struct CanonicalCaches {
     free_shape_head: Option<CanonicalNodeRef>,
     #[cfg(feature = "resumable-gc")]
     free_shape_count: usize,
+    #[cfg(feature = "resumable-gc")]
+    shape_reuse_revision: u64,
     shape_intern: ProbeTable<CanonicalStructKey, CanonicalNodeRef>,
     shapes: Vec<CanonicalShapeMeta>,
     node: ProbeTable<NodeId, CanonicalNodeIdentity>,
@@ -730,6 +731,8 @@ impl Default for HashLifeEngine {
                 free_shape_head: None,
                 #[cfg(feature = "resumable-gc")]
                 free_shape_count: 0,
+                #[cfg(feature = "resumable-gc")]
+                shape_reuse_revision: 0,
                 shape_intern: ProbeTable::new(ProbeMode::AppendOnly),
                 shapes: Vec::new(),
                 node: ProbeTable::new(ProbeMode::RebuildOnGc),

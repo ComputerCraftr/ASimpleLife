@@ -14,6 +14,11 @@ pub enum HashLifeShapeReclaimPoll {
 /// Owns exclusive access until the filtered index and free chain are safe.
 pub struct HashLifeShapeReclamation<'a> {
     session: &'a mut HashLifeSession,
+    state: ShapeReclaimCursor,
+}
+
+#[derive(Debug)]
+pub(in crate::hashlife::session) struct ShapeReclaimCursor {
     cursor: ProbeRetainCursor,
     row: usize,
     head: Option<super::super::super::CanonicalNodeRef>,
@@ -24,6 +29,11 @@ pub struct HashLifeShapeReclamation<'a> {
 }
 
 pub(super) fn begin(session: &mut HashLifeSession) -> Option<HashLifeShapeReclamation<'_>> {
+    let state = begin_state(session)?;
+    Some(HashLifeShapeReclamation { session, state })
+}
+
+pub(super) fn begin_state(session: &HashLifeSession) -> Option<ShapeReclaimCursor> {
     if !session.engine.at_gc_safepoint()
         || session.engine.retained_roots.len() > 1
         || session.engine.retained_roots.first().copied() != session.current_root
@@ -32,8 +42,7 @@ pub(super) fn begin(session: &mut HashLifeSession) -> Option<HashLifeShapeReclam
         return None;
     }
     let next_epoch = session.engine.canonical_caches.shape_epoch.checked_add(1)?;
-    Some(HashLifeShapeReclamation {
-        session,
+    Some(ShapeReclaimCursor {
         cursor: ProbeRetainCursor::default(),
         row: 0,
         head: None,
@@ -47,7 +56,13 @@ pub(super) fn begin(session: &mut HashLifeSession) -> Option<HashLifeShapeReclam
 impl HashLifeShapeReclamation<'_> {
     /// Perform one bounded slice. Allocator and OS latency are not work units.
     pub fn poll(&mut self) -> HashLifeShapeReclaimPoll {
-        let engine = &mut self.session.engine;
+        self.state.poll(self.session)
+    }
+}
+
+impl ShapeReclaimCursor {
+    pub(super) fn poll(&mut self, session: &mut HashLifeSession) -> HashLifeShapeReclaimPoll {
+        let engine = &mut session.engine;
         let started = std::time::Instant::now();
         let changes_allocation = self.phase == 0 || self.phase == 4;
         let mut budget = GC_SLICE_UNITS;
@@ -151,7 +166,9 @@ impl HashLifeShapeReclamation<'_> {
                 engine.canonical_caches.free_shape_head = self.head;
                 engine.canonical_caches.free_shape_count = self.count;
                 engine.release_future_state();
-                budget -= 1;
+                // Rebinding the empty future registry clears its fixed ticket
+                // arrays, so reserve the same bound as the initial release.
+                budget = 0;
                 self.phase = 6;
             }
             5 => return HashLifeShapeReclaimPoll::Unavailable,
@@ -165,9 +182,9 @@ impl HashLifeShapeReclamation<'_> {
         engine.stats.gc.record_slice_elapsed(started);
         if changes_allocation {
             engine.sample_allocation_lifetime();
-            self.session
+            session
                 .memory_budget
-                .sync_retained(self.session.allocated_bytes());
+                .sync_retained(session.allocated_bytes());
         }
         if self.phase == 5 {
             HashLifeShapeReclaimPoll::Unavailable
@@ -183,12 +200,16 @@ impl HashLifeShapeReclamation<'_> {
 
 impl Drop for HashLifeShapeReclamation<'_> {
     fn drop(&mut self) {
-        self.session.engine.last_collection.pending_shape_mark = None;
-        self.session.engine.sample_allocation_lifetime();
-        self.session
-            .memory_budget
-            .sync_retained(self.session.allocated_bytes());
+        clear_mark(self.session);
     }
+}
+
+pub(super) fn clear_mark(session: &mut HashLifeSession) {
+    session.engine.last_collection.pending_shape_mark = None;
+    session.engine.sample_allocation_lifetime();
+    session
+        .memory_budget
+        .sync_retained(session.allocated_bytes());
 }
 
 #[cfg(test)]
@@ -245,6 +266,14 @@ mod tests {
 
     #[test]
     fn shape_filter_publishes_only_dead_rows_and_preserves_live_index() {
+        println!(
+            "shape_cursor_inline_bytes={}",
+            std::mem::size_of::<Option<ShapeReclaimCursor>>()
+        );
+        println!(
+            "session_inline_bytes={}",
+            std::mem::size_of::<HashLifeSession>()
+        );
         let (mut session, grid) = fixture();
         let expected = live_index(&session);
         let total = session.engine.canonical_caches.shapes.len();
@@ -292,7 +321,7 @@ mod tests {
             let expected = live_index(&session);
             let epoch = session.engine.canonical_caches.shape_epoch;
             let mut guard = begin(&mut session).or_invariant("guard admitted");
-            while guard.phase < stop {
+            while guard.state.phase < stop {
                 assert_eq!(guard.poll(), HashLifeShapeReclaimPoll::Pending);
             }
             if stop == 1 || stop == 2 || stop == 3 {
@@ -362,7 +391,7 @@ mod tests {
         let expected = live_index(&session);
         {
             let mut guard = begin(&mut session).or_invariant("second guard");
-            while guard.phase < 3 {
+            while guard.state.phase < 3 {
                 assert_eq!(guard.poll(), HashLifeShapeReclaimPoll::Pending);
             }
             assert!(
@@ -412,6 +441,7 @@ mod tests {
         let engine = &mut session.engine;
         let old_len = engine.canonical_caches.shapes.len();
         let old_free = engine.canonical_caches.free_shape_count;
+        let old_reuses = engine.canonical_caches.shape_reuse_revision;
         let bytes = engine.allocated_bytes();
         engine.id_capacity.canonical_count = old_len;
         engine.allocation_hard_limit = bytes as u128;
@@ -442,6 +472,7 @@ mod tests {
         assert!(reused.is_some());
         assert_eq!(engine.canonical_caches.shapes.len(), old_len);
         assert_eq!(engine.canonical_caches.free_shape_count, old_free - 1);
+        assert_eq!(engine.canonical_caches.shape_reuse_revision, old_reuses + 1);
         assert!(engine.allocated_bytes() <= bytes);
         let head = engine.canonical_caches.free_shape_head;
         let remaining = engine.canonical_caches.free_shape_count;

@@ -20,6 +20,9 @@ pub struct HashLifeExecutionStats {
     /// Successful reuse of a previously reclaimed arena slot in this session.
     #[cfg(feature = "resumable-gc")]
     pub reclaimed_slot_reuses: u64,
+    /// Successful claims from the published canonical-shape free chain.
+    #[cfg(feature = "resumable-gc")]
+    pub reclaimed_shape_row_reuses: u64,
     /// Most recent collection decision; useful for opt-in GC diagnostics.
     #[cfg(feature = "resumable-gc")]
     pub last_gc_reason: &'static str,

@@ -288,6 +288,8 @@ impl HashLifeEngine {
             self.canonical_caches.free_shape_head =
                 (next != CanonicalNodeRef::DEAD).then_some(next);
             self.canonical_caches.free_shape_count -= 1;
+            self.canonical_caches.shape_reuse_revision =
+                self.canonical_caches.shape_reuse_revision.saturating_add(1);
             return Some(id);
         }
         let Ok(id) = CanonicalNodeRef::try_from(self.canonical_caches.shapes.len()) else {

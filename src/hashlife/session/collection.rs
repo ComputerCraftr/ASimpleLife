@@ -2,6 +2,8 @@ use super::*;
 
 #[cfg(feature = "resumable-gc")]
 mod shape_reclaim;
+#[cfg(feature = "resumable-gc")]
+pub(super) use shape_reclaim::ShapeReclaimCursor;
 #[cfg(all(test, feature = "resumable-gc"))]
 mod shape_tests;
 #[cfg(feature = "resumable-gc")]
@@ -27,6 +29,8 @@ impl HashLifeSession {
             gc_runs: self.engine.stats.gc.gc_runs,
             #[cfg(feature = "resumable-gc")]
             reclaimed_slot_reuses: self.engine.node_columns.slot_revision(),
+            #[cfg(feature = "resumable-gc")]
+            reclaimed_shape_row_reuses: self.engine.canonical_caches.shape_reuse_revision,
             #[cfg(feature = "resumable-gc")]
             last_gc_reason: self.engine.stats.gc.gc_reason,
             #[cfg(feature = "resumable-gc")]
