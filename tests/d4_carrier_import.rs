@@ -31,6 +31,20 @@ fn carrier_frame_and_owner_publication_reject_mutants() -> Result<(), String> {
             "{before}"
         );
     }
+    let changed = discovery.replacen(
+        "let task_record = TaskRecord",
+        "let other_record = TaskRecord",
+        1,
+    );
+    assert_ne!(changed, discovery);
+    assert!(d4_carrier::translate(&changed, spatial, arena, builders, flush).is_err());
+    let changed = spatial.replacen(
+        "self.claim_recursive_task_slot(state.tasks, state.task_keys)",
+        "self.claim_recursive_task_slot(state.tasks, other_keys)",
+        1,
+    );
+    assert_ne!(changed, spatial);
+    assert!(d4_carrier::translate(discovery, &changed, arena, builders, flush).is_err());
     let changed = spatial.replacen(
         "record.physical_to_owner = self.step0_physical_to_owner(*task)",
         "record.physical_to_owner = Symmetry::Identity",

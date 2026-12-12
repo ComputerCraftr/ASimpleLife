@@ -164,6 +164,34 @@ pub fn translate(
     ) {
         return Err("ordinary parent frame binding".into());
     }
+    let frame_stmt: Stmt =
+        parse_quote!(let frame = self.step0_physical_to_owner(record.discovered););
+    let task_stmt: Stmt = parse_quote!(let task_record = TaskRecord {
+        physical_to_owner: frame,
+        remaining: 0,
+        task: PendingTask::PhaseOne {
+            next_exp: record.next_exp,
+            a: q00, b: q01, c: q02, d: q10, e: q11, f: q12, g: q20, h: q21, i: q22,
+        },
+    };);
+    let install_stmt: Stmt = parse_quote!(let Some(task_id) = self.install_recursive_task(
+        &mut tasks, // Preserve source punctuation.
+        &mut task_keys,
+        &mut task_index,
+        canonical_task,
+        task_record,
+    ) else { return self.dead_leaf; };);
+    let pos = ordinary
+        .body
+        .stmts
+        .iter()
+        .position(|s| *s == frame_stmt)
+        .ok_or("ordinary frame")?;
+    if ordinary.body.stmts.get(pos + 1) != Some(&task_stmt)
+        || ordinary.body.stmts.get(pos + 2) != Some(&install_stmt)
+    {
+        return Err("ordinary task installation".into());
+    }
     if !contains_stmt(
         &dn,
         parse_quote!(let frame = self.step0_physical_to_owner(record.discovered);),
@@ -211,6 +239,25 @@ pub fn translate(
         parse_quote!(self.step0_physical_to_owner(*task)),
     ) {
         return Err("projected frame binding".into());
+    }
+    let slot_stmt: Stmt = parse_quote!(let Some(task_id) = self.claim_recursive_task_slot(state.tasks, state.task_keys) else { return false; };);
+    let payload_stmt: Stmt = parse_quote!(record.payload = SimdProvisionalPayload::PhaseOne {
+        source_task_id: task_id, // Preserve source punctuation.
+        next_exp: record.cache_key.step_exp,
+    };);
+    let push_stmt: Stmt = parse_quote!(if !self.try_push_transient(candidates, record) {
+        return false;
+    });
+    let slot = projected
+        .body
+        .stmts
+        .iter()
+        .position(|s| *s == slot_stmt)
+        .ok_or("projected slot claim")?;
+    if projected.body.stmts.get(slot + 1) != Some(&payload_stmt)
+        || projected.body.stmts.get(slot + 2) != Some(&push_stmt)
+    {
+        return Err("projected task publication".into());
     }
     for name in [
         "build_phase1_provisional_records_batch",
