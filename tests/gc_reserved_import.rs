@@ -89,6 +89,10 @@ fn live_references_and_charges_come_from_the_walk() -> Result<(), String> {
     let lower = gc_walk::translate;
     let expected = lower(walk, gc, arena)?;
     for (a, b) in [
+        (
+            "pending.snapshot == snapshot",
+            "pending.snapshot != snapshot",
+        ),
         ("budget -= 6;", "budget -= 5;"),
         ("next_child == 4", "next_child == 3"),
         ("cursor.root - empty_count", "0"),
@@ -98,6 +102,15 @@ fn live_references_and_charges_come_from_the_walk() -> Result<(), String> {
         let m = walk.replace(a, b);
         assert_ne!(walk, m);
         assert!(lower(&m, gc, arena).is_err(), "{a}");
+    }
+    for field in [
+        "self.node_columns.slot_revision()",
+        "self.node_columns.slot_generation(root)",
+        "self.arena_epoch",
+    ] {
+        let m = gc.replace(field, "0");
+        assert_ne!(m, gc);
+        assert!(lower(walk, &m, arena).is_err(), "{field}");
     }
     let changed = walk
         .replace("budget >= 6", "budget >= 5")

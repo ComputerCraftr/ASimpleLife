@@ -59,6 +59,8 @@ rust_checked rust_faq_trace_matches_ordered_reference rust_faq_trace_order_witne
     rust_reserved_cancel_or_failure
     rust_reserved_publication
     rust_reserved_pending_sequence
+    rust_walk_resume_requires_current_identity
+    rust_walk_excluded_during_reserved_poll
     rust_walk_exact_on_completion
     rust_walk_slice_charges
     rust_walk_live_not_claimable

@@ -10,6 +10,21 @@ top first, and the unissued roots. A pop or a terminal check is a stutter.
 A stack overflow goes to the separate dense walk and cannot publish a
 completed root walk. A pause does not change the projected state.\<close>
 
+theorem rust_walk_resume_requires_current_identity:
+  assumes "rust_walk_reuse (rust_reserved_safe active tx) root_total
+    (Some (epoch,sz,e,shape,n,rev,Some (root,g)))
+    (epoch',sz',e',shape',n',rev',Some (root',g'))"
+  shows "\<not> active \<and> \<not> tx \<and> root_total \<le> 1"
+    "epoch = epoch' \<and> sz = sz' \<and> e = e' \<and> shape = shape' \<and> n = n'"
+    "rev = rev' \<and> root = root' \<and> g = g'"
+  using assms by (simp_all add: rust_walk_reuse_def rust_reserved_safe_def)
+
+theorem rust_walk_excluded_during_reserved_poll:
+  assumes "rust_reserved_poll False False None root gen epoch = (active,r,g,e)"
+  shows "\<not> rust_walk_reuse (rust_reserved_safe active tx) root_total saved current"
+  using rust_reserved_pending_excludes_collection(1)[OF assms, where tx=tx]
+  by (simp add: rust_walk_reuse_def)
+
 type_synonym gc_graph = "nat \<Rightarrow> nat list"
 
 definition gc_closed :: "gc_graph \<Rightarrow> nat set \<Rightarrow> bool" where
@@ -32,7 +47,7 @@ proof (cases "n \<in> M")
   case True
   then have "N = M" "rest = todo" using v by (simp_all add: rust_walk_visit_def)
   then show ?thesis using True f unfolding gc_frontier_def by auto
-next
+new_gen
   case False
   then have step: "N = insert n M" "rest = ch n @ todo"
     using v by (simp_all add: rust_walk_visit_def)
@@ -62,11 +77,11 @@ lemma gc_steps_frontier:
   using run start by (induction rule: gc_steps.induct) (auto intro: gc_frontier_visit)
 
 theorem rust_walk_exact_on_completion:
-  assumes run: "gc_steps ch {} (rust_walk_roots empty retained dead live) M [] k"
-  shows "M = gc_reachable ch (set empty \<union> set retained \<union> {dead, live})"
+  assumes run: "gc_steps ch {} (rust_walk_roots empty_nodes retained dead live) M [] k"
+  shows "M = gc_reachable ch (set empty_nodes \<union> set retained \<union> {dead, live})"
 proof -
-  let ?R = "set empty \<union> set retained \<union> {dead, live}"
-  have start: "gc_frontier ch ?R {} (rust_walk_roots empty retained dead live)"
+  let ?R = "set empty_nodes \<union> set retained \<union> {dead, live}"
+  have start: "gc_frontier ch ?R {} (rust_walk_roots empty_nodes retained dead live)"
     by (auto simp: gc_frontier_def rust_walk_roots_def)
   have finish: "gc_frontier ch ?R M []" by (rule gc_steps_frontier[OF run start])
   have "?R \<subseteq> M" "gc_closed ch M" using finish by (auto simp: gc_frontier_def gc_closed_def)
@@ -98,8 +113,8 @@ free flag. Exhausted rows are retired instead of wrapping. This concerns
 nonmoving reuse within one arena epoch.\<close>
 
 theorem rust_walk_live_not_claimable:
-  assumes run: "gc_steps ch {} (rust_walk_roots empty retained dead live) M [] k"
-    and reachable: "i \<in> gc_reachable ch (set empty \<union> set retained \<union> {dead,live})"
+  assumes run: "gc_steps ch {} (rust_walk_roots empty_nodes retained dead live) M [] k"
+    and reachable: "i \<in> gc_reachable ch (set empty_nodes \<union> set retained \<union> {dead,live})"
     and valid: "g < 2147483648"
   shows "rust_publish_slot (i \<in> M) g = g"
     "rust_claim_slot (rust_publish_slot (i \<in> M) g) = None"
@@ -108,8 +123,8 @@ theorem rust_walk_live_not_claimable:
 
 theorem rust_gc_claim_fresh_generation:
   assumes valid: "g < 2147483648"
-    and claim: "rust_claim_slot (rust_publish_slot marked g) = Some next"
-  shows "\<not> marked" "next = g + 1" "next < 2147483648" "next \<noteq> g"
+    and claim: "rust_claim_slot (rust_publish_slot marked g) = Some new_gen"
+  shows "\<not> marked" "new_gen = g + 1" "new_gen < 2147483648" "new_gen \<noteq> g"
   using valid claim by (cases marked; auto simp: rust_publish_slot_def rust_claim_slot_def
     mod_less split: if_splits; arith)+
 

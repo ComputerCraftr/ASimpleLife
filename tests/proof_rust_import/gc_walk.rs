@@ -148,6 +148,7 @@ pub fn translate(walk: &str, gc: &str, arena: &str) -> Result<String, String> {
         }),
         "walk dispatch",
     )?;
+    bind_resume(&walk, &gc)?;
     let cost = walk_cost(&walk)?;
     let claim = method_cfg(&arena, "commit_reusable_node")?;
     let [revision, location, generation, guard, write, tail @ ..] = claim else {
@@ -252,9 +253,12 @@ pub fn translate(walk: &str, gc: &str, arena: &str) -> Result<String, String> {
         "slot publication",
     )?;
     Ok(format!(
-        r#"definition rust_walk_charge :: nat where "rust_walk_charge = {cost}"
+        r#"type_synonym rust_walk_identity = "64 word \<times> nat \<times> nat \<times> 64 word \<times> nat \<times> 64 word \<times> (nat \<times> 32 word) option"
+definition rust_walk_reuse :: "bool \<Rightarrow> nat \<Rightarrow> rust_walk_identity option \<Rightarrow> rust_walk_identity \<Rightarrow> bool" where
+  "rust_walk_reuse safe root_total saved current = (safe \<and> root_total \<le> 1 \<and> saved = Some current)"
+definition rust_walk_charge :: nat where "rust_walk_charge = {cost}"
 definition rust_walk_roots :: "nat list \<Rightarrow> nat list \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat list" where
-  "rust_walk_roots empty retained dead live = empty @ retained @ [dead,live]"
+  "rust_walk_roots empty_nodes retained dead live = empty_nodes @ retained @ [dead,live]"
 definition rust_walk_visit :: "(nat \<Rightarrow> nat list) \<Rightarrow> nat set \<Rightarrow> nat \<Rightarrow> nat list \<Rightarrow> nat set \<times> nat list" where
   "rust_walk_visit children marks n todo =
     (if n \<in> marks then (marks,todo) else (insert n marks,children n @ todo))"
@@ -265,6 +269,70 @@ definition rust_claim_slot :: "nat \<Rightarrow> nat option" where
      then Some (g mod 2147483648 + 1) else None)"
 "#
     ))
+}
+
+// A continuation can be consumed only under the saved snapshot. Reject
+// additions to the snapshot unless the HOL identity is extended as well.
+fn bind_resume(walk: &syn::File, gc: &syn::File) -> Result<(), String> {
+    let [Stmt::Expr(snapshot, None)] =
+        super::gc_reserved::method_with_cfg(gc, "HashLifeEngine", "mark_snapshot", true)?
+    else {
+        return Err("GC snapshot".into());
+    };
+    if *snapshot
+        != parse_quote!(MarkSnapshot {
+            epoch: self.arena_epoch,
+            nodes: self.node_count(),
+            empty_levels: self.empty_by_level.len(),
+            shape_epoch: self.canonical_caches.shape_epoch,
+            shape_count: self.canonical_caches.shapes.len(),
+            slot_revision: self.node_columns.slot_revision(),
+            retained_root: self
+                .retained_roots
+                .first()
+                .copied()
+                .map(|root| (root, self.node_columns.slot_generation(root))),
+        })
+    {
+        return Err("GC identity fields".into());
+    }
+    let poll =
+        super::gc_reserved::method_with_cfg(walk, "HashLifeEngine", "poll_incremental_mark", true)?;
+    block(
+        poll,
+        parse_quote!({
+            if !self.at_gc_safepoint() || self.retained_roots.len() > 1 {
+                if let Some(pending) = self.last_collection.pending_mark.take() {
+                    self.record_reclamation_work(pending.cursor.work);
+                }
+                return None;
+            }
+            let snapshot = self.mark_snapshot();
+            let mut pending = match self.last_collection.pending_mark.take() {
+                Some(pending) if pending.snapshot == snapshot => pending,
+                stale => {
+                    if let Some(stale) = stale {
+                        self.record_reclamation_work(stale.cursor.work);
+                    }
+                    PendingMark {
+                        snapshot,
+                        cursor: self.new_mark_cursor(),
+                        complete: false,
+                    }
+                }
+            };
+            if !pending.complete {
+                let started = std::time::Instant::now();
+                pending.complete = self.mark_live_nodes_slice(&mut pending.cursor, GC_SLICE_UNITS);
+                self.stats.gc.record_slice_elapsed(started);
+                self.record_reclamation_work(std::mem::take(&mut pending.cursor.work));
+            }
+            let result = pending.complete.then_some(pending.cursor.live);
+            self.last_collection.pending_mark = Some(pending);
+            result
+        }),
+        "mark resumption",
+    )
 }
 
 fn method_cfg<'a>(file: &'a syn::File, name: &str) -> Result<&'a [Stmt], String> {
