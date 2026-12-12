@@ -524,7 +524,7 @@ fn emit_checked_out_theory_when_requested() -> Result<(), String> {
             }
             directory
         }
-        None => root.join("target/typed-rust-import"),
+        None => root.join("evidence/typed-rust-import"),
     };
     std::fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
     let output = directory.join("Rust_Import.thy");
