@@ -5,14 +5,17 @@ begin
 unbundle bit_operations_syntax
 
 text \<open>These results describe the bit-level effect of the imported mask
-update. They do not assert physical seam transport or totality of interval
-calls.\<close>
+update. The final corollary derives totality for bounded frame shifts and a
+positive modulus. Physical seam admission is a separate check.\<close>
 
 lemma rust_mask_single_bit:
   fixes inlet :: "8 word"
   assumes "unat inlet < 16" "position < 16"
   shows "bit (push_bit (unat inlet) (1 :: 16 word)) position \<longleftrightarrow> position = unat inlet"
-  using assms by (simp only: bit_push_bit_iff bit_1_iff possible_bit_word; simp add: le_antisym_conv)
+  proof -
+  have possible: "possible_bit TYPE(16 word) position" using assms by simp
+  show ?thesis by (simp only: bit_push_bit_iff bit_1_iff possible diff_is_0_eq; auto intro: antisym)
+qed
 
 lemma rust_mask_step_nohit_bits:
   fixes inlet :: "8 word" and prior modulus mask_a mask_b next_prior :: "16 word"
@@ -24,7 +27,7 @@ lemma rust_mask_step_nohit_bits:
     (bit next_b position \<longleftrightarrow> bit mask_b position \<or> (position = unat inlet \<and> next_prior = 0))"
   using rust_mask_step_nohit[OF inlet first next_result]
     rust_mask_single_bit[OF inlet position]
-  by (auto simp: bit_or_iff)
+  by (cases "next_prior = 0"; auto simp: bit_or_iff bit_exp_iff)
 
 lemma rust_mask_step_hit_bits:
   fixes inlet :: "8 word" and prior modulus mask_a mask_b first_prior :: "16 word"
