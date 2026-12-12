@@ -7,7 +7,15 @@ const MAX_LEVEL: u32 = 12;
 const BUILD_STEPS_PER_POLL: u32 = 64;
 
 enum BuildPhase {
-    Tile,
+    Tile {
+        checked: bool,
+    },
+    ZeroBlock {
+        index: u32,
+        x: u32,
+        y: u32,
+        skip: u32,
+    },
     Empty {
         index: u32,
         skip: u32,
@@ -263,7 +271,7 @@ impl Stream {
             source_generation: 0,
             started: false,
             siblings: [[root; 3]; 11],
-            phase: BuildPhase::Tile,
+            phase: BuildPhase::Tile { checked: false },
             nibbles: [None; 16],
             empty_levels: {
                 let mut levels = [None; 14];
@@ -290,10 +298,46 @@ impl Stream {
         engine.level2_to_4x4_mask(node)
     }
 
+    // An aligned output square needs only the corresponding source square
+    // and its left, top and top-left neighbours. Checking whole neighbouring
+    // squares is conservative and includes the one-tile halo.
+    fn zero_block(
+        engine: &HashLifeEngine,
+        root: NodeId,
+        level: u32,
+        x: u32,
+        y: u32,
+        skip: u32,
+    ) -> bool {
+        let width = 1 << (level - 2);
+        let side = 1 << skip;
+        let xs = [Some(x), x.checked_sub(side)];
+        let ys = [Some(y), y.checked_sub(side)];
+        for sy in ys.into_iter().flatten() {
+            for sx in xs.into_iter().flatten() {
+                if sx >= width || sy >= width {
+                    continue;
+                }
+                let mut node = root;
+                for bit in (skip..level - 2).rev() {
+                    let slot = ((sx >> bit) & 1) | (((sy >> bit) & 1) << 1);
+                    node = engine.node_columns.quadrants(node)[slot as usize];
+                }
+                if engine.node_columns.population(node) != 0 {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
     fn build(&mut self, engine: &mut HashLifeEngine, root: NodeId) -> Option<NodeId> {
         let mut budget = crate::hashlife::gc::GC_SLICE_UNITS;
         for _ in 0..BUILD_STEPS_PER_POLL {
-            let stage_units = if matches!(self.phase, BuildPhase::Tile) {
+            let stage_units = if matches!(
+                self.phase,
+                BuildPhase::Tile { .. } | BuildPhase::ZeroBlock { .. }
+            ) {
                 1024
             } else {
                 32
@@ -303,7 +347,7 @@ impl Stream {
             }
             budget -= stage_units;
             match &mut self.phase {
-                BuildPhase::Tile => {
+                BuildPhase::Tile { checked } => {
                     let index = self.next;
                     let (mut x, mut y) = (0, 0);
                     for bit in 0..self.level - 1 {
@@ -318,6 +362,13 @@ impl Stream {
                             skip,
                             remaining: skip + 2,
                             node: engine.dead_leaf,
+                        };
+                    } else if !*checked && self.level >= 5 && index & 63 == 0 {
+                        self.phase = BuildPhase::ZeroBlock {
+                            index,
+                            x,
+                            y,
+                            skip: 3,
                         };
                     } else {
                         let left = x.wrapping_sub(1);
@@ -342,6 +393,27 @@ impl Stream {
                             next: 0,
                             children: [engine.dead_leaf; 4],
                         };
+                    }
+                }
+                BuildPhase::ZeroBlock { index, x, y, skip } => {
+                    if Self::zero_block(engine, root, self.level, *x, *y, *skip) {
+                        if let Some(node) = self.empty_levels[(*skip + 2) as usize] {
+                            self.next += 1 << (2 * *skip);
+                            self.phase = BuildPhase::Carry {
+                                node,
+                                depth: *skip,
+                                path: *index >> (2 * *skip),
+                            };
+                        } else {
+                            self.phase = BuildPhase::Empty {
+                                index: *index,
+                                skip: *skip,
+                                remaining: *skip + 2,
+                                node: engine.dead_leaf,
+                            };
+                        }
+                    } else {
+                        self.phase = BuildPhase::Tile { checked: true };
                     }
                 }
                 BuildPhase::Empty {
@@ -455,7 +527,7 @@ impl Stream {
                     let row = &mut self.siblings[*depth as usize];
                     if i != 3 {
                         row[i] = *node;
-                        self.phase = BuildPhase::Tile;
+                        self.phase = BuildPhase::Tile { checked: false };
                         continue;
                     }
                     if *depth == self.level - 2
@@ -570,6 +642,26 @@ mod tests {
     use crate::generators::random_soup;
     use crate::life::step_grid;
     use std::sync::atomic::Ordering;
+
+    #[test]
+    fn zero_block_checks_diagonal_halo_and_skips_empty_region() {
+        let mut engine = HashLifeEngine::default();
+        let live = engine.live_leaf;
+        let dead = engine.dead_leaf;
+        let single = engine.join(live, dead, dead, dead);
+        let empty1 = engine.empty(1);
+        let tile = engine.join(single, empty1, empty1, empty1);
+        let empty2 = engine.empty(2);
+        let quadrant = engine.join(empty2, empty2, empty2, tile);
+        let empty3 = engine.empty(3);
+        let half = engine.join(quadrant, empty3, empty3, empty3);
+        let empty4 = engine.empty(4);
+        let root = engine.join(half, empty4, empty4, empty4);
+        assert_eq!(engine.node_columns.level(root), 5);
+        assert!(!Stream::zero_block(&engine, root, 5, 2, 2, 1));
+        assert!(Stream::zero_block(&engine, root, 5, 4, 4, 1));
+        assert!(!Stream::zero_block(&engine, root, 5, 0, 0, 3));
+    }
 
     #[test]
     fn interrupted_stream_keeps_published_root_and_can_retry() {
