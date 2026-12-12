@@ -639,6 +639,29 @@ fn reference_centered_life(input: &OracleGrid) -> OracleGrid {
     result
 }
 
+#[cfg(feature = "authoritative-d4")]
+fn reference_interior_life(input: &OracleGrid) -> OracleGrid {
+    let mut result = OracleGrid::empty(input.side - 2);
+    for y in 0..result.side {
+        for x in 0..result.side {
+            let mut neighbours = 0;
+            for dy in 0..3 {
+                for dx in 0..3 {
+                    if (dx, dy) != (1, 1) && input.get(x + dx, y + dy) {
+                        neighbours += 1;
+                    }
+                }
+            }
+            result.set(
+                x,
+                y,
+                neighbours == 3 || (neighbours == 2 && input.get(x + 1, y + 1)),
+            );
+        }
+    }
+    result
+}
+
 #[test]
 #[cfg(feature = "authoritative-d4")]
 fn recursive_occurrence_replay_matches_coordinate_life_control() {
@@ -675,6 +698,11 @@ fn recursive_occurrence_replay_matches_coordinate_life_control() {
             assert_eq!(grid_from_occurrence(&engine, reference, side), grid);
             for action in Symmetry::ALL {
                 let expected = grid.transformed(action);
+                assert_eq!(
+                    reference_interior_life(&expected),
+                    reference_interior_life(&grid).transformed(action),
+                    "full interior Life: side={side} case={case} action={action:?}"
+                );
                 let transformed_node = node_from_grid(&mut engine, &expected);
                 let transformed = engine.node_columns.identity_ref(transformed_node);
                 assert_eq!(
