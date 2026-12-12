@@ -33,3 +33,29 @@ fn scanner_tracks_bounds_comparison_and_probe_updates() -> Result<(), String> {
     }
     Ok(())
 }
+
+#[test]
+fn certificate_checks_minor_orientation_and_early_rejection() -> Result<(), String> {
+    let definition = monge_schedule::certificate_definition(SOURCE)?;
+    assert!(definition.contains(r"\<lambda>r."));
+    let renamed = SOURCE.replacen("let diagonal", "let leading", 1).replacen(
+        "if diagonal >",
+        "if leading >",
+        1,
+    );
+    assert_eq!(
+        definition,
+        monge_schedule::certificate_definition(&renamed)?
+    );
+    for (old, new) in [
+        ("for row in 0..3", "for row in 0..2"),
+        ("cost(row + 1, col + 1)", "cost(row + 1, col)"),
+        ("if diagonal > crossed", "if diagonal >= crossed"),
+        ("return false;", "return true;"),
+    ] {
+        let mutant = SOURCE.replacen(old, new, 1);
+        assert_ne!(SOURCE, mutant);
+        assert!(monge_schedule::certificate_definition(&mutant).is_err());
+    }
+    Ok(())
+}

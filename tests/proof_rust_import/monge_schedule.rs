@@ -335,3 +335,139 @@ pub fn scanner_definition(source: &str) -> Result<String, String> {
     }
     Ok("definition rust_monge_scan :: \"(nat \\<Rightarrow> nat \\<Rightarrow> nat) \\<Rightarrow> nat \\<Rightarrow> nat \\<Rightarrow> nat \\<Rightarrow> (nat \\<times> nat)\" where\n  \"rust_monge_scan cost row low_col high_col = (let best = foldl (\\<lambda>best col. if cost row col < cost row best then col else best) low_col [Suc low_col..<Suc high_col] in (best, Suc (length [Suc low_col..<Suc high_col])))\"\n".into())
 }
+fn is_number(expr: &Expr, expected: u8) -> bool {
+    matches!(expr, Expr::Lit(lit) if lit.attrs.is_empty() &&
+        matches!(&lit.lit, syn::Lit::Int(n)
+            if n.suffix().is_empty() && n.base10_parse::<u8>().ok() == Some(expected)))
+}
+
+fn minor_loop(stmt: &Stmt) -> Result<(String, &[Stmt]), String> {
+    let Stmt::Expr(Expr::ForLoop(loop_), _) = stmt else {
+        return Err("Monge certificate loop".into());
+    };
+    let Expr::Range(range) = loop_.expr.as_ref() else {
+        return Err("Monge certificate range".into());
+    };
+    if !loop_.attrs.is_empty()
+        || loop_.label.is_some()
+        || !range.attrs.is_empty()
+        || !matches!(range.limits, syn::RangeLimits::HalfOpen(_))
+        || !range
+            .start
+            .as_deref()
+            .is_some_and(|expr| is_number(expr, 0))
+        || !range.end.as_deref().is_some_and(|expr| is_number(expr, 3))
+    {
+        return Err("Monge certificate loop bounds".into());
+    }
+    Ok((parameter(&loop_.pat)?, &loop_.body.stmts))
+}
+
+fn corner_index(expr: &Expr, name: &str, next: bool) -> bool {
+    if next {
+        matches!(expr, Expr::Binary(add)
+            if add.attrs.is_empty() && matches!(add.op, syn::BinOp::Add(_))
+                && ident_expr(&add.left).as_deref() == Some(name) && is_number(&add.right, 1))
+    } else {
+        ident_expr(expr).as_deref() == Some(name)
+    }
+}
+
+fn minor_sum(expr: &Expr, cost: &str, row: &str, col: &str, crossed: bool) -> bool {
+    let Expr::Binary(sum) = expr else {
+        return false;
+    };
+    let corner = |expr: &Expr, next_row, next_col| {
+        matches!(expr, Expr::Call(call)
+            if call.attrs.is_empty() && ident_expr(&call.func).as_deref() == Some(cost)
+                && call.args.len() == 2 && corner_index(&call.args[0], row, next_row)
+                && corner_index(&call.args[1], col, next_col))
+    };
+    sum.attrs.is_empty()
+        && matches!(sum.op, syn::BinOp::Add(_))
+        && corner(&sum.left, false, crossed)
+        && corner(&sum.right, true, !crossed)
+}
+
+fn boolean(expr: &Expr, value: bool) -> bool {
+    matches!(expr, Expr::Lit(lit) if lit.attrs.is_empty() &&
+        matches!(&lit.lit, syn::Lit::Bool(b) if b.value == value))
+}
+
+/// Covers the pure certificate under the two-cost u16 addition bound.
+pub fn certificate_definition(source: &str) -> Result<String, String> {
+    use quote::ToTokens as _;
+
+    let file = syn::parse_file(source).map_err(|error| error.to_string())?;
+    let mut functions = file.items.iter().filter_map(|item| match item {
+        Item::Fn(f) if f.sig.ident == "certify" => Some(f),
+        _ => None,
+    });
+    let f = functions.next().ok_or("missing Monge certificate")?;
+    let mut signature = f.sig.clone();
+    let Some(FnArg::Typed(argument)) = signature.inputs.first_mut() else {
+        return Err("Monge certificate argument".into());
+    };
+    let cost = parameter(&argument.pat)?;
+    *argument.pat = syn::parse_quote!(cost);
+    let expected: syn::Signature =
+        syn::parse_quote!(fn certify<F: Fn(usize, usize) -> u16>(cost: &F) -> bool);
+    if functions.next().is_some()
+        || file
+            .attrs
+            .iter()
+            .chain(&f.attrs)
+            .any(|a| !a.path().is_ident("doc"))
+        || signature.to_token_stream().to_string() != expected.to_token_stream().to_string()
+    {
+        return Err("unsupported Monge certificate declaration".into());
+    }
+    let [outer, Stmt::Expr(success, None)] = f.block.stmts.as_slice() else {
+        return Err("Monge certificate body".into());
+    };
+    let (row, [inner]) = minor_loop(outer)? else {
+        return Err("Monge certificate outer body".into());
+    };
+    let (
+        col,
+        [
+            Stmt::Local(diagonal),
+            Stmt::Local(crossed),
+            Stmt::Expr(Expr::If(reject), _),
+        ],
+    ) = minor_loop(inner)?
+    else {
+        return Err("Monge certificate inner body".into());
+    };
+    let (diagonal, first) = binding(diagonal, false)?;
+    let (crossed, second) = binding(crossed, false)?;
+    let names = [&cost, &row, &col, &diagonal, &crossed];
+    let Expr::Binary(test) = reject.cond.as_ref() else {
+        return Err("Monge certificate comparison".into());
+    };
+    let [Stmt::Expr(Expr::Return(ret), Some(_))] = reject.then_branch.stmts.as_slice() else {
+        return Err("Monge certificate refusal".into());
+    };
+    if names
+        .iter()
+        .enumerate()
+        .any(|(i, name)| names[..i].contains(name))
+        || !minor_sum(first, &cost, &row, &col, false)
+        || !minor_sum(second, &cost, &row, &col, true)
+        || !reject.attrs.is_empty()
+        || reject.else_branch.is_some()
+        || !test.attrs.is_empty()
+        || !matches!(test.op, syn::BinOp::Gt(_))
+        || ident_expr(&test.left).as_deref() != Some(diagonal.as_str())
+        || ident_expr(&test.right).as_deref() != Some(crossed.as_str())
+        || !ret.attrs.is_empty()
+        || !ret.expr.as_deref().is_some_and(|expr| boolean(expr, false))
+        || !boolean(success, true)
+    {
+        return Err("unsupported Monge adjacent-minor test".into());
+    }
+    Ok(r#"definition rust_monge_certify :: "(nat \<Rightarrow> nat \<Rightarrow> nat) \<Rightarrow> bool" where
+  "rust_monge_certify cost = list_all (\<lambda>r. list_all (\<lambda>c.
+     cost r c + cost (Suc r) (Suc c) \<le> cost r (Suc c) + cost (Suc r) c) [0..<3]) [0..<3]"
+"#.into())
+}
