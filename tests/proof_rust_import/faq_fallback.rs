@@ -49,6 +49,13 @@ fn error(e: &Expr, receiver: &str, msg: &str) -> bool {
 }
 fn pattern(p: &Pat, variant: &str, variable: Option<&str>) -> bool {
     match (p, variable) {
+        (Pat::Ident(i), None) => {
+            i.attrs.is_empty()
+                && i.ident == variant
+                && i.by_ref.is_none()
+                && i.mutability.is_none()
+                && i.subpat.is_none()
+        }
         (Pat::Path(p), None) => p.attrs.is_empty() && p.qself.is_none() && p.path.is_ident(variant),
         (Pat::TupleStruct(p), Some(v)) => {
             p.attrs.is_empty()
