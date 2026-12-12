@@ -1,5 +1,7 @@
+#[cfg(not(feature = "segmented-transform-storage"))]
+use super::PackedTransformNode;
 use super::gc::GC_SLICE_UNITS;
-use super::{CanonicalCaches, PackedTransformNode, ResultCaches, TransformState};
+use super::{CanonicalCaches, ResultCaches, TransformState};
 use crate::probe_table::{ProbeTable, SliceReport};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -210,10 +212,12 @@ impl TransformState {
         } = self;
         // Test-only transform cache storage is intentionally outside the engine memory model.
 
-        canonical_cache.allocated_bytes()
-            + intern.allocated_bytes()
-            + nodes.capacity() * std::mem::size_of::<PackedTransformNode>()
-            + packed_roots.capacity() * std::mem::size_of::<super::TransformRootSlot>()
+        #[cfg(not(feature = "segmented-transform-storage"))]
+        let columns = nodes.capacity() * std::mem::size_of::<PackedTransformNode>()
+            + packed_roots.capacity() * std::mem::size_of::<super::TransformRootSlot>();
+        #[cfg(feature = "segmented-transform-storage")]
+        let columns = nodes.allocated_bytes() + packed_roots.allocated_bytes();
+        canonical_cache.allocated_bytes() + intern.allocated_bytes() + columns
     }
 }
 
@@ -389,8 +393,16 @@ mod tests {
         );
         assert_eq!(engine.allocated_bytes(), engine_bytes_without_test_cache);
 
-        engine.transform_state.nodes.reserve(128);
-        engine.transform_state.packed_roots.reserve(128);
+        engine
+            .transform_state
+            .nodes
+            .try_reserve_exact(128)
+            .or_invariant("reserve transform storage");
+        engine
+            .transform_state
+            .packed_roots
+            .try_reserve_exact(128)
+            .or_invariant("reserve transform storage");
 
         let owner_bytes_before = engine.result_caches.allocated_bytes()
             + engine.canonical_caches.allocated_bytes()

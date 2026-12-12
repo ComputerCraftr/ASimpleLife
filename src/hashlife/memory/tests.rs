@@ -534,8 +534,30 @@ fn full_transform_columns() -> HashLifeEngine {
         children: [super::super::PackedTransformId::ZERO; 4],
         canonical_ref: super::super::CanonicalNodeRef::DEAD,
     };
-    engine.transform_state.nodes = vec![leaf; 32];
-    engine.transform_state.packed_roots = vec![None; 32];
+    #[cfg(not(feature = "segmented-transform-storage"))]
+    {
+        engine.transform_state.nodes = vec![leaf; 32];
+        engine.transform_state.packed_roots = vec![None; 32];
+    }
+    #[cfg(feature = "segmented-transform-storage")]
+    {
+        engine.transform_state.nodes.clear();
+        engine.transform_state.packed_roots.clear();
+        engine
+            .transform_state
+            .nodes
+            .try_reserve_exact(32)
+            .or_invariant("reserve transform storage");
+        engine
+            .transform_state
+            .packed_roots
+            .try_reserve_exact(32)
+            .or_invariant("reserve transform storage");
+        for _ in 0..engine.transform_state.nodes.capacity() {
+            engine.transform_state.nodes.push(leaf);
+            engine.transform_state.packed_roots.push(None);
+        }
+    }
     engine
         .reserve_transform_index(1)
         .or_invariant("intern storage");
@@ -552,14 +574,25 @@ fn transform_pressure_reservation_batches_without_exceeding_cap() {
     let fractional = engine
         .transform_growth(1, GrowthMode::Fractional)
         .or_invariant("fractional growth");
+    #[cfg(not(feature = "segmented-transform-storage"))]
     assert!(fractional.bytes < normal.bytes);
-    let before_nodes = engine.transform_state.nodes.clone();
+    #[cfg(feature = "segmented-transform-storage")]
+    assert_eq!(fractional.bytes, normal.bytes);
+    let before_nodes: Vec<_> = engine.transform_state.nodes.iter().copied().collect();
     let cap = wide_allocated_bytes(engine.allocated_bytes()) + fractional.bytes;
     engine.allocation_lifetime = Default::default();
     engine.begin_allocation_transaction(cap);
     assert!(engine.prepare_mandatory_transform_growth(1));
     assert_eq!(engine.take_allocation_failure(), None);
-    assert_eq!(engine.transform_state.nodes, before_nodes);
+    assert_eq!(
+        engine
+            .transform_state
+            .nodes
+            .iter()
+            .copied()
+            .collect::<Vec<_>>(),
+        before_nodes
+    );
     assert!(engine.transform_state.nodes.capacity() > engine.transform_state.nodes.len());
     assert!(engine.allocation_lifetime.reservation_bound_peak_bytes <= cap);
     assert!(wide_allocated_bytes(engine.allocated_bytes()) <= cap);
@@ -616,14 +649,22 @@ fn transform_sequential_peak_reclaims_only_when_full_plan_fits() {
             .transform_growth(1, GrowthMode::Exact)
             .or_invariant("minimum plan");
         let cap = retained - mapping + minimum.bytes + u128::from(enough) - 1;
-        let old_nodes = engine.transform_state.nodes.clone();
+        let old_nodes: Vec<_> = engine.transform_state.nodes.iter().copied().collect();
         engine.allocation_lifetime = Default::default();
         engine.begin_allocation_transaction(cap);
         engine.scheduler_active = true;
         let success = engine.prepare_mandatory_transform_growth(1);
         engine.scheduler_active = false;
         assert_eq!(success, enough);
-        assert_eq!(engine.transform_state.nodes, old_nodes);
+        assert_eq!(
+            engine
+                .transform_state
+                .nodes
+                .iter()
+                .copied()
+                .collect::<Vec<_>>(),
+            old_nodes
+        );
         assert_eq!(engine.active_jump_results.allocated_bytes(), active);
         if enough {
             assert_eq!(engine.take_allocation_failure(), None);

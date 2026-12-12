@@ -1,5 +1,9 @@
-use super::{HashLifeEngine, PackedTransformId, vector_growth, wide_allocated_bytes};
+#[cfg(not(feature = "segmented-transform-storage"))]
+use super::vector_growth;
+use super::{HashLifeEngine, PackedTransformId, wide_allocated_bytes};
+#[cfg(not(feature = "segmented-transform-storage"))]
 use crate::hashlife::{PackedTransformNode, TransformRootSlot};
+#[cfg(not(feature = "segmented-transform-storage"))]
 use std::mem::size_of;
 
 #[derive(Clone, Copy)]
@@ -18,7 +22,10 @@ pub(super) enum GrowthMode {
     Exact,
 }
 
-#[cfg(not(feature = "resumable-gc"))]
+#[cfg(all(
+    not(feature = "resumable-gc"),
+    not(feature = "segmented-transform-storage")
+))]
 fn growth<T>(
     len: usize,
     capacity: usize,
@@ -28,7 +35,7 @@ fn growth<T>(
     vector_growth::<T>(len, capacity, additional)
 }
 
-#[cfg(feature = "resumable-gc")]
+#[cfg(all(feature = "resumable-gc", not(feature = "segmented-transform-storage")))]
 fn growth<T>(
     len: usize,
     capacity: usize,
@@ -60,18 +67,34 @@ impl HashLifeEngine {
         mode: GrowthMode,
     ) -> Option<TransformGrowth> {
         let state = &self.transform_state;
+        #[cfg(not(feature = "segmented-transform-storage"))]
         let nodes = growth::<PackedTransformNode>(
             state.nodes.len(),
             state.nodes.capacity(),
             additional,
             mode,
         )?;
+        #[cfg(not(feature = "segmented-transform-storage"))]
         let packed_roots = growth::<TransformRootSlot>(
             state.packed_roots.len(),
             state.packed_roots.capacity(),
             additional,
             mode,
         )?;
+        #[cfg(feature = "segmented-transform-storage")]
+        let (nodes, packed_roots) = {
+            let _ = mode;
+            (
+                (
+                    additional,
+                    state.nodes.growth_reservation_bytes(additional)?,
+                ),
+                (
+                    additional,
+                    state.packed_roots.growth_reservation_bytes(additional)?,
+                ),
+            )
+        };
         let intern = state.intern.reservation_bytes(additional).ok()?;
         #[cfg(not(feature = "resumable-gc"))]
         let bytes = nodes.1.checked_add(packed_roots.1)?.checked_add(intern)?;
@@ -80,20 +103,26 @@ impl HashLifeEngine {
             // Each old column is released before the next replacement begins.
             // Keep the old allocation charged in the starting retained total,
             // then add each completed column's actual target delta to later peaks.
+            #[cfg(not(feature = "segmented-transform-storage"))]
             let node_old = (state.nodes.capacity() as u128)
                 .checked_mul(size_of::<PackedTransformNode>() as u128)?;
+            #[cfg(not(feature = "segmented-transform-storage"))]
             let packed_old = (state.packed_roots.capacity() as u128)
                 .checked_mul(size_of::<TransformRootSlot>() as u128)?;
+            #[cfg(not(feature = "segmented-transform-storage"))]
             let node_delta = if nodes.1 == 0 {
                 0
             } else {
                 nodes.1.checked_sub(node_old)?
             };
+            #[cfg(not(feature = "segmented-transform-storage"))]
             let packed_delta = if packed_roots.1 == 0 {
                 0
             } else {
                 packed_roots.1.checked_sub(packed_old)?
             };
+            #[cfg(feature = "segmented-transform-storage")]
+            let (node_delta, packed_delta) = (nodes.1, packed_roots.1);
             let after_packed = node_delta.checked_add(packed_delta)?;
             nodes
                 .1
@@ -174,25 +203,49 @@ impl HashLifeEngine {
         let packed_roots = growth.packed_roots;
         self.record_reservation_bound(candidate);
         let before = wide_allocated_bytes(self.allocated_bytes());
+        #[cfg(not(feature = "segmented-transform-storage"))]
         let old = (self.transform_state.nodes.capacity() as u128)
             * size_of::<PackedTransformNode>() as u128;
+        #[cfg(feature = "segmented-transform-storage")]
+        let old = self.transform_state.nodes.allocated_bytes() as u128;
         let nodes_result = self.transform_state.nodes.try_reserve_exact(nodes.0);
+        #[cfg(not(feature = "segmented-transform-storage"))]
         let new = (self.transform_state.nodes.capacity() as u128)
             * size_of::<PackedTransformNode>() as u128;
+        #[cfg(feature = "segmented-transform-storage")]
+        let new = self.transform_state.nodes.allocated_bytes() as u128;
+        #[cfg(not(feature = "segmented-transform-storage"))]
         self.record_retained_replacement(before, old, new);
+        #[cfg(feature = "segmented-transform-storage")]
+        {
+            let _ = (before, old, new);
+            self.sample_allocation_lifetime();
+        }
         if nodes_result.is_err() {
             return self.reject_allocation(candidate);
         }
         let before = wide_allocated_bytes(self.allocated_bytes());
+        #[cfg(not(feature = "segmented-transform-storage"))]
         let old = (self.transform_state.packed_roots.capacity() as u128)
             * size_of::<TransformRootSlot>() as u128;
+        #[cfg(feature = "segmented-transform-storage")]
+        let old = self.transform_state.packed_roots.allocated_bytes() as u128;
         let roots_result = self
             .transform_state
             .packed_roots
             .try_reserve_exact(packed_roots.0);
+        #[cfg(not(feature = "segmented-transform-storage"))]
         let new = (self.transform_state.packed_roots.capacity() as u128)
             * size_of::<TransformRootSlot>() as u128;
+        #[cfg(feature = "segmented-transform-storage")]
+        let new = self.transform_state.packed_roots.allocated_bytes() as u128;
+        #[cfg(not(feature = "segmented-transform-storage"))]
         self.record_retained_replacement(before, old, new);
+        #[cfg(feature = "segmented-transform-storage")]
+        {
+            let _ = (before, old, new);
+            self.sample_allocation_lifetime();
+        }
         if roots_result.is_err() {
             return self.reject_allocation(candidate);
         }
