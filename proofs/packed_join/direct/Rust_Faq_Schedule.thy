@@ -58,16 +58,16 @@ next
     case True
     have absent: "k \<notin> set (map fst entries)" using Cons.prems True by (simp add: entry)
     have len: "k < length (faq_schedule_write current buf entry)" using Cons.prems by simp
-    have "foldl (faq_schedule_write current) (faq_schedule_write current buf entry) entries ! k =
+    have keep: "foldl (faq_schedule_write current) (faq_schedule_write current buf entry) entries ! k =
       faq_schedule_write current buf entry ! k"
       by (rule faq_schedule_fold_untouched[OF len absent])
-    then show ?thesis using True Cons.prems by (simp add: entry faq_schedule_write_def)
+    show ?thesis using True Cons.prems by (simp only: foldl_Cons keep, simp add: entry faq_schedule_write_def)
   next
     case False
     have tail: "distinct (map fst entries)" using Cons.prems by simp
     have len: "k < length (faq_schedule_write current buf entry)" using Cons.prems by simp
-    show ?thesis using Cons.IH[OF tail len] False Cons.prems
-      by (simp add: entry faq_schedule_write_def)
+    show ?thesis using False Cons.prems
+      by (simp only: foldl_Cons Cons.IH[OF tail len], simp add: entry)
   qed
 qed
 
@@ -103,8 +103,8 @@ next
       rust_faq_next_cell (faq_schedule_arrays t src ! k)
         (map (\<lambda>j. faq_schedule_arrays t src ! j) (faq_indices k))"
     using faq_schedule_fold_lookup[OF distinct, where k=k and buf="replicate 256 0" and current="faq_schedule_arrays t src"] facts kb
-    by simp
-  show ?case using fold facts centre ns by simp
+    by (simp add: comp_def)
+  show ?case using fold facts centre ns by (simp add: comp_def)
 qed
 
 

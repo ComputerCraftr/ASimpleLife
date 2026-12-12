@@ -12,11 +12,11 @@ completed root walk. A pause does not change the projected state.\<close>
 
 theorem rust_walk_resume_requires_current_identity:
   assumes "rust_walk_reuse (rust_reserved_safe active tx) root_total
-    (Some (epoch,sz,e,shape,n,rev,Some (root,g)))
-    (epoch',sz',e',shape',n',rev',Some (root',g'))"
+    (Some (epoch,sz,e,shape,n,revision,Some (root,g)))
+    (epoch',sz',e',shape',n',revision',Some (root',g'))"
   shows "\<not> active \<and> \<not> tx \<and> root_total \<le> 1"
     "epoch = epoch' \<and> sz = sz' \<and> e = e' \<and> shape = shape' \<and> n = n'"
-    "rev = rev' \<and> root = root' \<and> g = g'"
+    "revision = revision' \<and> root = root' \<and> g = g'"
   using assms by (simp_all add: rust_walk_reuse_def rust_reserved_safe_def)
 
 theorem rust_walk_excluded_during_reserved_poll:

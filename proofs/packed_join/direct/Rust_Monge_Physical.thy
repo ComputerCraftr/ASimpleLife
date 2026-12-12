@@ -268,16 +268,15 @@ theorem rust_monge_caller_guarded_global:
     and w :: "nat \<Rightarrow> nat" and selected :: "nat list"
   assumes rows: "rust_monge_valid_order rows" and cols: "rust_monge_valid_order cols"
     and observed: "observation = Some values"
-    and summary: "summarize values =
-      (\<lambda>g. if g then (if rust_monge_certify cell then Some (rust_monge_schedule scan) else None)
-       else Some (rust_monge_full scan))"
   defines "cell \<equiv> rust_monge_cell cost ((!) rows) ((!) cols)"
     and "scan \<equiv> \<lambda>r lo hi. fst (rust_monge_scan cell r lo hi)"
     and "w \<equiv> \<lambda>r. scan r 0 3"
     and "selected \<equiv> [w 0,w 1,w 2,w 3]"
-  shows "rust_monge_caller False rows cols observation summarize = Some selected"
+  shows "rust_monge_caller False rows cols observation
+     (\<lambda>_. \<lambda>g. if g then (if rust_monge_certify cell then Some (rust_monge_schedule scan) else None)
+       else Some (rust_monge_full scan)) = Some selected"
     and "rust_monge_row_cost cell selected = Min (cost ` {0..<32})"
-  using rust_monge_guarded_global_cost[OF rows cols, where cost=cost] rows cols observed summary
+  using rust_monge_guarded_global_cost[OF rows cols, where cost=cost] rows cols observed
   by (simp_all add: rust_monge_caller_def cell_def scan_def w_def selected_def)
 
 (* The implementation records the best completions for every cell.  A global
