@@ -6,6 +6,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Output},
     sync::atomic::{AtomicU64, Ordering},
+    time::Instant,
 };
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -104,7 +105,7 @@ fn malformed_qft_requests_keep_existing_output() {
 }
 
 #[test]
-#[ignore = "requires the external QFT devkit"]
+#[ignore = "non-release benchmark: native CPU construction, one tick and reload with external devkit"]
 fn native_qft_snapshot_reload_and_one_tick_match() {
     let devkit = devkit().or_invariant("set ASL_QFT_DEVKIT for physical workflow tests");
     let f = Fixture::new();
@@ -112,12 +113,17 @@ fn native_qft_snapshot_reload_and_one_tick_match() {
     let roundtrip = f.path("roundtrip.hldb");
     let direct = f.path("direct-one.hldb");
     let replay = f.path("replay-one.hldb");
+    let start = Instant::now();
     ok(&build(
         &devkit,
         &initial,
         "254",
         &["--hashlife-memory-mib", "896"],
     ));
+    let build_time = start.elapsed();
+    let bytes = fs::metadata(&initial)
+        .or_invariant("size of CPU snapshot")
+        .len();
     let read = Command::new(env!("CARGO_BIN_EXE_bf_life"))
         .arg("--read-qft-ram")
         .arg(&initial)
@@ -138,29 +144,38 @@ fn native_qft_snapshot_reload_and_one_tick_match() {
         fs::read(&initial).or_invariant("initial")
             == fs::read(&roundtrip).or_invariant("roundtrip")
     );
+    let start = Instant::now();
     ok(&build(
         &devkit,
         &direct,
         "254",
         &["--target-generation", "1", "--hashlife-memory-mib", "896"],
     ));
+    let direct_time = start.elapsed();
+    let start = Instant::now();
     ok(&load_export(
         &initial,
         &replay,
         &["--target-generation", "1", "--hashlife-memory-mib", "896"],
     ));
+    let replay_time = start.elapsed();
+    eprintln!(
+        "snapshot_bytes={bytes} build={build_time:?} build_and_step={direct_time:?} reload_and_step={replay_time:?}"
+    );
     assert!(fs::read(&direct).or_invariant("direct") == fs::read(&replay).or_invariant("replay"));
 }
 
 #[test]
-#[ignore = "requires the external QFT devkit"]
+#[ignore = "non-release benchmark: measure failed import latency under a one MiB cap with external devkit"]
 fn native_qft_memory_denial_preserves_existing_output() {
     let devkit = devkit().or_invariant("set ASL_QFT_DEVKIT for physical workflow tests");
     let f = Fixture::new();
     let output = f.path("limited.hldb");
     let old = b"previous output";
     fs::write(&output, old).or_invariant("sentinel");
+    let start = Instant::now();
     let result = build(&devkit, &output, "254", &["--hashlife-memory-mib", "1"]);
+    eprintln!("one_mib_denial={:?}", start.elapsed());
     assert!(
         !result.status.success(),
         "one MiB must not build the device"
@@ -169,7 +184,7 @@ fn native_qft_memory_denial_preserves_existing_output() {
 }
 
 #[test]
-#[ignore = "requires independent Golly Macrocell boards and the external QFT devkit"]
+#[ignore = "non-release benchmark: compare native CPU build and independent Golly import with external assets"]
 fn optional_reference_snapshots_normalize_without_dense_export() {
     let dir = std::env::var_os("ASL_QFT_REFERENCE_DIR")
         .filter(|v| v != OsStr::new(""))
@@ -184,14 +199,22 @@ fn optional_reference_snapshots_normalize_without_dense_export() {
         let source = Path::new(&dir).join(name);
         let first = f.path(&format!("{name}.hldb"));
         let second = f.path(&format!("{name}.again.hldb"));
+        let start = Instant::now();
         ok(&load_export(
             &source,
             &first,
             &["--hashlife-memory-mib", "896"],
         ));
+        let import = start.elapsed();
+        let start = Instant::now();
         ok(&compile(&devkit, &second, program, input, &[]));
+        let native = start.elapsed();
         let expected = fs::read(first).or_invariant("reference DAG");
         let actual = fs::read(second).or_invariant("compiled DAG");
+        eprintln!(
+            "{name} import={import:?} native={native:?} snapshot_bytes={}",
+            actual.len()
+        );
         assert!(
             expected == actual,
             "{name}: independent and native snapshots differ, {} vs {} bytes",

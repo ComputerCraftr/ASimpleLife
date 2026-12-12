@@ -90,7 +90,7 @@ These checks exercise the compiler and readout.
 ```sh
 cargo test --locked --test bf_qftasm
 cargo test --locked --test bf_register_cli public_qftasm
-ASL_QFT_DEVKIT="$QFT_DEVKIT" cargo test --release --locked --test bf_headless native_qft -- --ignored --test-threads=1
+ASL_QFT_DEVKIT="$QFT_DEVKIT" cargo test --release --locked --test bf_headless native_qft -- --ignored --nocapture --test-threads=1
 ```
 
 The instruction-level tests exercise the loop example across all byte inputs,

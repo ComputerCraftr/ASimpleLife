@@ -28,7 +28,7 @@ pub(crate) fn compile(request: &QftRequest) -> Result<Vec<u8>, String> {
     otca::emit(&cells, rect, &template)
 }
 
-const LIMIT: u64 = 2 * 1024 * 1024;
+const LIMIT: usize = 2 * 1024 * 1024;
 fn pinned(path: &Path, digest: &str) -> Result<Vec<u8>, String> {
     if !path.is_file() {
         return Err(format!("missing regular QFT asset: {}", path.display()));
@@ -36,10 +36,10 @@ fn pinned(path: &Path, digest: &str) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::new();
     std::fs::File::open(path)
         .map_err(|e| format!("{}: {e}", path.display()))?
-        .take(LIMIT + 1)
+        .take(u64::try_from(LIMIT + 1).map_err(|_| "asset bound exceeds the reader limit")?)
         .read_to_end(&mut bytes)
         .map_err(|e| e.to_string())?;
-    if bytes.len() as u64 > LIMIT || crate::bf::life_assets::sha256_hex(&bytes) != digest {
+    if bytes.len() > LIMIT || crate::bf::life_assets::sha256_hex(&bytes) != digest {
         return Err(format!(
             "QFT devkit asset does not match the supported revision: {}",
             path.display()
