@@ -192,6 +192,10 @@ impl HashLifeEngine {
         };
         #[cfg(feature = "resumable-gc")]
         if !self.ensure_mandatory_reservation(growth.bytes) {
+            #[cfg(feature = "pressure-jump-backoff")]
+            {
+                self.allocation_lifetime.pressure_denied = true;
+            }
             return false;
         }
         #[cfg(not(feature = "resumable-gc"))]

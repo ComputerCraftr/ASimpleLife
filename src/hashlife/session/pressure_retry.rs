@@ -65,10 +65,14 @@ mod tests {
         let mut engine = HashLifeEngine::default();
         let retained = engine.allocated_bytes() as u128;
         engine.begin_allocation_transaction(retained);
-        assert!(!engine.reject_allocation(1));
+        assert!(!engine.reserve_transient_bytes(1));
         assert!(engine.allocation_lifetime.pressure_denied);
         assert!(engine.take_allocation_failure().is_some());
         engine.begin_allocation_transaction(u128::MAX);
+        assert!(!engine.reject_allocation(1));
+        assert!(!engine.allocation_lifetime.pressure_denied);
+        assert!(engine.take_allocation_failure().is_some());
+        engine.begin_allocation_transaction(retained);
         assert!(!engine.reject_allocation(1));
         assert!(!engine.allocation_lifetime.pressure_denied);
         assert!(engine.take_allocation_failure().is_some());

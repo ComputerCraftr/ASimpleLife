@@ -164,14 +164,28 @@ impl HashLifeEngine {
                 // An active wave owns pinned answers. Only its mandatory
                 // scratch may trigger eviction, never an optional probe.
                 if !self.scheduler_active {
+                    #[cfg(feature = "pressure-jump-backoff")]
+                    {
+                        self.allocation_lifetime.pressure_denied = true;
+                    }
                     return self.reject_allocation(bytes);
                 }
                 if !self.ensure_mandatory_reservation(bytes) {
+                    #[cfg(feature = "pressure-jump-backoff")]
+                    {
+                        self.allocation_lifetime.pressure_denied = true;
+                    }
                     return false;
                 }
             }
             #[cfg(not(feature = "pressure-result-reclaim"))]
-            return self.reject_allocation(bytes);
+            {
+                #[cfg(feature = "pressure-jump-backoff")]
+                {
+                    self.allocation_lifetime.pressure_denied = true;
+                }
+                return self.reject_allocation(bytes);
+            }
         }
         self.record_reservation_bound(bytes);
         self.allocation_transient_reserved += bytes;
@@ -423,10 +437,20 @@ impl HashLifeEngine {
             if !permitted {
                 #[cfg(feature = "pressure-result-reclaim")]
                 if !self.ensure_mandatory_reservation(required_bytes) {
+                    #[cfg(feature = "pressure-jump-backoff")]
+                    {
+                        self.allocation_lifetime.pressure_denied = true;
+                    }
                     return false;
                 }
                 #[cfg(not(feature = "pressure-result-reclaim"))]
-                return self.reject_allocation(required_bytes);
+                {
+                    #[cfg(feature = "pressure-jump-backoff")]
+                    {
+                        self.allocation_lifetime.pressure_denied = true;
+                    }
+                    return self.reject_allocation(required_bytes);
+                }
             }
             self.record_reservation_bound(required_bytes);
             let before = wide_allocated_bytes(self.allocated_bytes());
@@ -522,6 +546,10 @@ impl HashLifeEngine {
             return true;
         }
         if !self.ensure_mandatory_reservation(candidate) {
+            #[cfg(feature = "pressure-jump-backoff")]
+            {
+                self.allocation_lifetime.pressure_denied = true;
+            }
             return false;
         }
         self.record_reservation_bound(candidate);
@@ -602,6 +630,10 @@ impl HashLifeEngine {
             return true;
         }
         if !self.ensure_mandatory_reservation(reservation.bytes) {
+            #[cfg(feature = "pressure-jump-backoff")]
+            {
+                self.allocation_lifetime.pressure_denied = true;
+            }
             return false;
         }
         self.record_reservation_bound(reservation.bytes);
@@ -707,13 +739,6 @@ impl HashLifeEngine {
 
     #[cfg_attr(feature = "future-memory-audit", track_caller)]
     pub(super) fn reject_allocation(&mut self, requested_bytes: u128) -> bool {
-        #[cfg(feature = "pressure-jump-backoff")]
-        if self.allocation_failure.is_none() && requested_bytes != u128::MAX {
-            self.allocation_lifetime.pressure_denied = wide_allocated_bytes(self.allocated_bytes())
-                .checked_add(self.allocation_transient_reserved)
-                .and_then(|used| used.checked_add(requested_bytes))
-                .is_none_or(|projected| projected > self.allocation_hard_limit);
-        }
         #[cfg(feature = "future-memory-audit")]
         {
             let site = std::panic::Location::caller();
