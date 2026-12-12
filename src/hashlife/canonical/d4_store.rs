@@ -478,7 +478,7 @@ mod tests {
                             None => CompareVisit::EqualChildren,
                         }
                     }
-                    _ => panic!("expected equal-level parents"),
+                    _ => crate::invariant_failure!("expected equal-level parents"),
                 };
                 assert_eq!(store.compare_visit(left, right), Ok(expected));
             }
