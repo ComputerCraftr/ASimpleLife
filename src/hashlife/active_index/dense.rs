@@ -32,11 +32,103 @@ fn load_fingerprint(value: StoredFingerprint) -> u64 {
     value
 }
 
+#[cfg(not(feature = "pressure-flat-answer"))]
 #[derive(Debug, Copy, Clone)]
 struct Answer {
     key: ActiveKey,
     fingerprint: StoredFingerprint,
     value: PackedSymmetryKey,
+}
+
+#[cfg(feature = "pressure-flat-answer")]
+#[derive(Debug, Copy, Clone)]
+struct Answer {
+    fingerprint: StoredFingerprint,
+    children: [u32; 4],
+    level: u32,
+    step_exp: u32,
+    result_children: [super::super::NodeId; 4],
+    result_level: u32,
+    // Four 3-bit frames, the admission bit and a 3-bit result symmetry.
+    flags: u16,
+}
+
+impl Answer {
+    fn new(key: ActiveKey, fingerprint: u64, value: PackedSymmetryKey) -> Self {
+        #[cfg(not(feature = "pressure-flat-answer"))]
+        {
+            Self {
+                key,
+                fingerprint: store_fingerprint(fingerprint),
+                value,
+            }
+        }
+        #[cfg(feature = "pressure-flat-answer")]
+        {
+            #[cfg(feature = "authoritative-d4")]
+            let frames = key.frames;
+            #[cfg(not(feature = "authoritative-d4"))]
+            let frames = 0;
+            Self {
+                fingerprint: store_fingerprint(fingerprint),
+                children: key.children,
+                level: key.level,
+                step_exp: key.step_exp,
+                result_children: value.packed.children,
+                result_level: value.packed.level,
+                flags: frames
+                    | (u16::from(key.symmetry_admitted) << 12)
+                    | ((value.symmetry as u16) << 13),
+            }
+        }
+    }
+
+    fn key(self) -> ActiveKey {
+        #[cfg(not(feature = "pressure-flat-answer"))]
+        {
+            self.key
+        }
+        #[cfg(feature = "pressure-flat-answer")]
+        {
+            ActiveKey {
+                children: self.children,
+                level: self.level,
+                step_exp: self.step_exp,
+                #[cfg(feature = "authoritative-d4")]
+                frames: self.flags & 0x0fff,
+                symmetry_admitted: self.flags & 0x1000 != 0,
+            }
+        }
+    }
+
+    fn value(self) -> PackedSymmetryKey {
+        #[cfg(not(feature = "pressure-flat-answer"))]
+        {
+            self.value
+        }
+        #[cfg(feature = "pressure-flat-answer")]
+        {
+            PackedSymmetryKey {
+                packed: super::super::PackedNodeKey::new(self.result_level, self.result_children),
+                symmetry: super::super::Symmetry::ALL[usize::from(self.flags >> 13)],
+            }
+        }
+    }
+
+    fn replace_value(&mut self, value: PackedSymmetryKey) -> PackedSymmetryKey {
+        let previous = self.value();
+        #[cfg(not(feature = "pressure-flat-answer"))]
+        {
+            self.value = value;
+        }
+        #[cfg(feature = "pressure-flat-answer")]
+        {
+            self.result_children = value.packed.children;
+            self.result_level = value.packed.level;
+            self.flags = (self.flags & 0x1fff) | ((value.symmetry as u16) << 13);
+        }
+        previous
+    }
 }
 
 #[derive(Debug)]
@@ -120,7 +212,7 @@ impl DenseActive {
     fn lookup(&self, key: &ActiveKey, fingerprint: u64) -> Option<u32> {
         self.tables[Self::shard(fingerprint)].get_matching_fingerprint(fingerprint, |id| {
             let row = &self.rows[id as usize];
-            load_fingerprint(row.fingerprint) == fingerprint && row.key == *key
+            load_fingerprint(row.fingerprint) == fingerprint && row.key() == *key
         })
     }
     pub(in crate::hashlife) fn get_with_fingerprint(
@@ -129,7 +221,7 @@ impl DenseActive {
         fingerprint: u64,
     ) -> Option<PackedSymmetryKey> {
         self.lookup(&active_key(key), fingerprint)
-            .map(|id| self.rows[id as usize].value)
+            .map(|id| self.rows[id as usize].value())
     }
     pub(in crate::hashlife) fn get_with_fingerprint_metered(
         &self,
@@ -140,13 +232,13 @@ impl DenseActive {
         let (found, receipt) = self.tables[Self::shard(fingerprint)]
             .get_matching_fingerprint_metered(fingerprint, |id| {
                 let row = &self.rows[id as usize];
-                let mut receipt = row.key.equality_receipt(&key);
+                let mut receipt = row.key().equality_receipt(&key);
                 receipt.equal &= load_fingerprint(row.fingerprint) == fingerprint;
                 receipt.primitives.logical_compare += 1;
                 receipt.primitives.word_load_64 += 3;
                 receipt
             });
-        (found.map(|id| self.rows[id as usize].value), receipt)
+        (found.map(|id| self.rows[id as usize].value()), receipt)
     }
     pub(in crate::hashlife) fn reservation_bytes_for_insert_with_fingerprint(
         &self,
@@ -203,21 +295,14 @@ impl DenseActive {
     ) -> Result<Option<PackedSymmetryKey>, ProbeReserveError> {
         let key = active_key(&key);
         if let Some(id) = self.lookup(&key, fingerprint) {
-            return Ok(Some(std::mem::replace(
-                &mut self.rows[id as usize].value,
-                value,
-            )));
+            return Ok(Some(self.rows[id as usize].replace_value(value)));
         }
         let table = &self.tables[Self::shard(fingerprint)];
         if self.rows.len() == self.rows.capacity() || table.len() >= table.capacity() {
             return Err(ProbeReserveError::Full);
         }
         let id = u32::try_from(self.rows.len()).map_err(|_| ProbeReserveError::CapacityOverflow)?;
-        self.rows.push(Answer {
-            key,
-            fingerprint: store_fingerprint(fingerprint),
-            value,
-        });
+        self.rows.push(Answer::new(key, fingerprint, value));
         if let Err(err) = self.tables[Self::shard(fingerprint)].insert_reserved(id, fingerprint) {
             self.rows.pop();
             return Err(err);

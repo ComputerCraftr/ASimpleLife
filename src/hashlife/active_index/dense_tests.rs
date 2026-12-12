@@ -159,3 +159,45 @@ fn pressure_trim_retains_live_answers_and_releases_only_drained_storage() {
         assert_eq!(index.get_with_fingerprint(&key, hash), None);
     }
 }
+
+#[cfg(feature = "pressure-flat-answer")]
+#[test]
+fn flat_answer_round_trips_all_symmetries_and_full_width_fields() {
+    #[allow(dead_code)]
+    struct PriorAnswer {
+        key: ActiveKey,
+        fingerprint: StoredFingerprint,
+        value: PackedSymmetryKey,
+    }
+    assert!(size_of::<Answer>() < size_of::<PriorAnswer>());
+    let mut key = entry(11);
+    key.structural.level = u32::MAX;
+    key.step_exp = u32::MAX;
+    for admitted in [false, true] {
+        key.symmetry_admitted = admitted;
+        for frame in Symmetry::ALL {
+            #[cfg(feature = "authoritative-d4")]
+            {
+                key.structural.children =
+                    key.structural.children.map(|child| child.with_frame(frame));
+            }
+            #[cfg(not(feature = "authoritative-d4"))]
+            let _ = frame;
+            for symmetry in Symmetry::ALL {
+                let output = PackedSymmetryKey {
+                    packed: PackedNodeKey::new(u32::MAX, [NodeId::ZERO; 4]),
+                    symmetry,
+                };
+                let source = active_key(&key);
+                let mut row = Answer::new(source, u64::MAX, output);
+                assert_eq!(row.key(), source);
+                assert_eq!(load_fingerprint(row.fingerprint), u64::MAX);
+                assert_eq!(row.value(), output);
+                let replacement = value(7);
+                assert_eq!(row.replace_value(replacement), output);
+                assert_eq!(row.key(), source);
+                assert_eq!(row.value(), replacement);
+            }
+        }
+    }
+}
