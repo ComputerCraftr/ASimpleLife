@@ -140,17 +140,17 @@ pub fn translate(mandatory: &str, discovery: &str) -> Result<String, String> {
     if last.body != expected_lane || *last.pat != parse_quote!(lane) {
         return Err("resident presence/pinning changed".into());
     }
-    Ok(r#"definition rust_pressure_fits :: "nat ⇒ nat ⇒ nat ⇒ nat ⇒ nat ⇒ bool" where
-  "rust_pressure_fits retained transient bytes limit max = (retained + transient + bytes ≤ max ∧ retained + transient + bytes ≤ limit)"
-definition rust_pressure_preflight :: "nat ⇒ nat ⇒ nat ⇒ nat ⇒ nat ⇒ nat ⇒ nat ⇒ bool ⇒ nat ⇒ bool" where
-  "rust_pressure_preflight retained transient bytes limit max releasable result_bytes enabled after =
-   (if rust_pressure_fits retained transient bytes limit max then True
-    else if ¬ ((releasable ≠ 0 ∧ releasable ≤ retained ∧ rust_pressure_fits (retained - releasable) transient bytes limit max) ∨
-        (enabled ∧ result_bytes ≠ 0 ∧ releasable + result_bytes ≤ retained ∧ rust_pressure_fits (retained - releasable - result_bytes) transient bytes limit max)) then False
-    else rust_pressure_fits after transient bytes limit max)"
-definition rust_pressure_release :: "'a ⇒ 'b option ⇒ ('a × 'b option)" where
+    Ok(r#"definition rust_pressure_fits :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool" where
+  "rust_pressure_fits retained transient bytes limit word_limit = (retained + transient + bytes \<le> word_limit \<and> retained + transient + bytes \<le> limit)"
+definition rust_pressure_preflight :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> nat \<Rightarrow> bool" where
+  "rust_pressure_preflight retained transient bytes limit word_limit releasable result_bytes enabled after =
+   (if rust_pressure_fits retained transient bytes limit word_limit then True
+    else if \<not> ((releasable \<noteq> 0 \<and> releasable \<le> retained \<and> rust_pressure_fits (retained - releasable) transient bytes limit word_limit) \<or>
+        (enabled \<and> result_bytes \<noteq> 0 \<and> releasable + result_bytes \<le> retained \<and> rust_pressure_fits (retained - releasable - result_bytes) transient bytes limit word_limit)) then False
+    else rust_pressure_fits after transient bytes limit word_limit)"
+definition rust_pressure_release :: "'a \<Rightarrow> 'b option \<Rightarrow> ('a \<times> 'b option)" where
   "rust_pressure_release active resident = (active,None)"
-definition rust_pressure_present :: "bool ⇒ bool ⇒ bool ⇒ bool ⇒ bool" where
-  "rust_pressure_present active resident pin_ok future_pin_ok = (active ∨ (resident ∧ pin_ok) ∨ future_pin_ok)"
+definition rust_pressure_present :: "bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool" where
+  "rust_pressure_present active resident pin_ok future_pin_ok = (active \<or> (resident \<and> pin_ok) \<or> future_pin_ok)"
 "#.into())
 }

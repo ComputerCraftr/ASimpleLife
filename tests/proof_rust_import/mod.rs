@@ -52,6 +52,8 @@ pub mod faq_trace;
 )]
 pub mod gc_mark;
 #[allow(dead_code, reason = "Native proof and focused tests")]
+pub mod gc_pressure;
+#[allow(dead_code, reason = "Native proof and focused tests")]
 pub mod gc_reserved;
 #[allow(dead_code, reason = "Native proof and focused tests")]
 pub mod gc_slot;

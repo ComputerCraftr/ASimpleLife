@@ -21,7 +21,7 @@ enum ProofMode {
     Typed,
 }
 
-const DONORS: [(&str, &str); 31] = [
+const DONORS: [(&str, &str); 33] = [
     (
         "separator.rs",
         "src/hashlife/scheduler/packed_parent/separator.rs",
@@ -92,6 +92,11 @@ const DONORS: [(&str, &str); 31] = [
     (
         "reserved_step.rs",
         "src/hashlife/session/collection/reserved_step.rs",
+    ),
+    ("mandatory.rs", "src/hashlife/memory/mandatory.rs"),
+    (
+        "discovery_arena.rs",
+        "src/hashlife/scheduler/discovery/arena.rs",
     ),
     ("memory.rs", "src/hashlife/memory.rs"),
     (
@@ -300,6 +305,8 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         gc,
         root_walk,
         stream,
+        mandatory,
+        discovery_arena,
         memory,
         owner,
     ] = contents.as_slice()
@@ -365,6 +372,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::sat_scheduler::translate(discovery)?,
         rust_import::gc_mark::render_gc_mark(arena, gc)?,
         rust_import::gc_walk::translate(root_walk, gc, arena)?,
+        rust_import::gc_pressure::translate(mandatory, discovery_arena)?,
         rust_import::gc_slot::translate(slot_search)?,
         rust_import::gc_reserved::translate(stream, memory, owner)?,
     ]

@@ -1,5 +1,5 @@
 theory Rust_Separator_Acceptance
-  imports Rust_Faq_Memo Rust_Bf_Rom Rust_GC_Slot Rust_Bf_Read Rust_Bf_Cpu Rust_Faq_Session Rust_Faq_Schedule Rust_Encoded_Readout Rust_Encoded_Physical Rust_GC_Walk Rust_Sat_Scheduler Rust_Sat_Caller Rust_Encoded_Terminal Rust_Faq_Fallback Rust_Faq_Response Rust_Encoded_Source Rust_Monge_Physical Rust_Encoded_Chronology_Exact Rust_Separator_Proof Rust_Encoded_Cycle Rust_Encoded_Mask_Bits Rust_Encoded_Seam Rust_Monge_Lane Rust_Monge_Certificate
+  imports Rust_GC_Pressure Rust_Faq_Memo Rust_Bf_Rom Rust_GC_Slot Rust_Bf_Read Rust_Bf_Cpu Rust_Faq_Session Rust_Faq_Schedule Rust_Encoded_Readout Rust_Encoded_Physical Rust_GC_Walk Rust_Sat_Scheduler Rust_Sat_Caller Rust_Encoded_Terminal Rust_Faq_Fallback Rust_Faq_Response Rust_Encoded_Source Rust_Monge_Physical Rust_Encoded_Chronology_Exact Rust_Separator_Proof Rust_Encoded_Cycle Rust_Encoded_Mask_Bits Rust_Encoded_Seam Rust_Monge_Lane Rust_Monge_Certificate
     Rust_Encoded_Masks Rust_Faq_Masks Rust_Chart_Frame Rust_Faq_Contraction Rust_Faq_Observations Rust_Faq_Initialization Rust_Faq_Trace Rust_Sat_Packed Rust_GC_Mark
 begin
 
@@ -99,6 +99,12 @@ rust_checked rust_faq_trace_matches_ordered_reference rust_faq_trace_order_witne
     rust_faq_memo_cancelled_or_epoch_changed
     rust_bf_rom_row_width
     rust_bf_rom_decoder_inverse
+    rust_pressure_success_fits
+    rust_pressure_release_success_fits
+    rust_pressure_insufficient_refusal
+    rust_pressure_release_preserves_active
+    rust_pressure_presence_requires_active_or_pin
+    rust_pressure_resident_hit_requires_pin
     rust_slot_least_eligible
     rust_slot_miss_exact
     rust_slot_after_child
