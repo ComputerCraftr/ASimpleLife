@@ -450,7 +450,9 @@ fn mandatory_joint_growth_reclaims_only_when_reclamation_makes_it_fit() {
         let result_optional = engine.result_caches.allocated_bytes() as u128;
         #[cfg(not(feature = "pressure-result-reclaim"))]
         let result_optional = engine.result_caches.releasable_secondary_bytes();
-        let additional = engine.canonical_caches.shapes.capacity().max(128);
+        // Size the synthetic reservation above both reclaimable owners, so
+        // the one-byte-short arm cannot succeed by freeing a secondary table.
+        let additional = engine.canonical_caches.shapes.capacity().max(8192);
         let shape = engine
             .mandatory_shape_batch_reservation(additional)
             .or_invariant("shape preflight")
