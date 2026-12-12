@@ -1,0 +1,261 @@
+//! Source-pinned uniform-parent D4 orbit shortcut and generic child action.
+use syn::{ImplItem, Item, Stmt, parse_quote};
+
+fn method<'a>(file: &'a syn::File, ty: &str, name: &str) -> Result<&'a syn::ImplItemFn, String> {
+    let methods: Vec<_> = file
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Impl(block)
+                if matches!(block.self_ty.as_ref(), syn::Type::Path(p)
+            if p.qself.is_none() && p.path.segments.last().is_some_and(|s| s.ident == ty)) =>
+            {
+                Some(&block.items)
+            }
+            _ => None,
+        })
+        .flatten()
+        .filter_map(|item| match item {
+            ImplItem::Fn(f) if f.sig.ident == name => Some(f),
+            _ => None,
+        })
+        .collect();
+    match methods.as_slice() {
+        [method] => Ok(method),
+        _ => Err(format!("missing or ambiguous {ty}::{name}")),
+    }
+}
+
+pub fn render(
+    store_source: &str,
+    cursor_source: &str,
+    symmetry_source: &str,
+    adapters_source: &str,
+) -> Result<String, String> {
+    let store = syn::parse_file(store_source).map_err(|e| e.to_string())?;
+    let cursor = syn::parse_file(cursor_source).map_err(|e| e.to_string())?;
+    let symmetry = syn::parse_file(symmetry_source).map_err(|e| e.to_string())?;
+    let adapters = syn::parse_file(adapters_source).map_err(|e| e.to_string())?;
+    let apply_frame: syn::ImplItemFn = parse_quote!(
+        #[cfg(feature = "authoritative-d4")]
+        pub(in crate::hashlife) fn apply_shape_frame(
+            &self,
+            shape: CanonicalNodeRef,
+            engine_action: Symmetry,
+        ) -> CanonicalNodeRef {
+            if engine_action == Symmetry::Identity {
+                return shape;
+            }
+            let stabilizer = self.canonical_caches.shapes[shape.index()].stabilizer;
+            let composed = shape.frame().then(engine_action);
+            if stabilizer == 1 {
+                return shape.with_frame(composed);
+            }
+            if stabilizer == u8::MAX {
+                return shape.with_frame(Symmetry::Identity);
+            }
+            let forward = Occurrence::new(shape.raw(), composed.inverse())
+                .or_invariant("validated orbit reference");
+            let result = forward
+                .normalized(stabilizer)
+                .or_invariant("representative stabilizer contains identity");
+            CanonicalNodeRef::from_raw(result.orbit()).with_frame(result.frame().inverse())
+        }
+    );
+    let source_frame = method(&adapters, "HashLifeEngine", "apply_shape_frame")?;
+    if source_frame
+        .attrs
+        .iter()
+        .filter(|a| !a.path().is_ident("doc"))
+        .collect::<Vec<_>>()
+        != apply_frame.attrs.iter().collect::<Vec<_>>()
+        || source_frame.sig != apply_frame.sig
+        || source_frame.vis != apply_frame.vis
+        || source_frame.block != apply_frame.block
+    {
+        return Err("uniform child frame action changed".into());
+    }
+    let quadrants: syn::ImplItemFn = parse_quote!(
+        pub(crate) const fn quadrant_perm(self) -> [usize; 4] {
+            match self {
+                Self::Identity => [0, 1, 2, 3],
+                Self::Rotate90 => [1, 3, 0, 2],
+                Self::Rotate180 => [3, 2, 1, 0],
+                Self::Rotate270 => [2, 0, 3, 1],
+                Self::MirrorX => [1, 0, 3, 2],
+                Self::MirrorXRotate90 => [3, 1, 2, 0],
+                Self::MirrorXRotate180 => [2, 3, 0, 1],
+                Self::MirrorXRotate270 => [0, 2, 1, 3],
+            }
+        }
+    );
+    let source_quadrants = method(&symmetry, "D4Symmetry", "quadrant_perm")?;
+    if !source_quadrants.attrs.is_empty()
+        || source_quadrants.sig != quadrants.sig
+        || source_quadrants.vis != quadrants.vis
+        || source_quadrants.block != quadrants.block
+    {
+        return Err("uniform quadrant permutation changed".into());
+    }
+    let fast: Stmt = parse_quote!(if !reclaim
+        && *budget > 0
+        && key.children.iter().all(|child| *child == key.children[0])
+    {
+        let child = key.children[0];
+        let stabilizer = self.canonical_caches.shapes[child.index()].stabilizer;
+        let representative = child.with_frame(Symmetry::Identity);
+        let children = [to_occurrence(representative); 4];
+        let mut store = EngineStore {
+            engine: self,
+            level: key.level,
+            reclaim: false,
+            lookup_only: false,
+        };
+        let mut probe = None;
+        let result = store.intern_step(children, stabilizer, 0, &mut probe, budget);
+        if let Ok(Some(orbit)) = result {
+            #[cfg(any(test, feature = "future-memory-audit"))]
+            {
+                store.engine.stats.scheduler.frames.uniform_parent_owners += 1;
+            }
+            return Occurrence::new(orbit, to_occurrence(child).frame())
+                .and_then(|value| value.normalized(stabilizer))
+                .map(from_occurrence)
+                .or_invariant("valid uniform parent orbit");
+        }
+        if !store.engine.allocation_failed() {
+            store.engine.reject_allocation(u128::MAX);
+        }
+        return CanonicalNodeRef::DEAD;
+    });
+    let intern = method(&store, "HashLifeEngine", "intern_d4_shape")?;
+    if intern.block.stmts.first() != Some(&fast)
+        || intern.block.stmts.get(1)
+            != Some(
+                &parse_quote!(let mut cursor = ParentCursor::new(key.children.map(to_occurrence));),
+            )
+    {
+        return Err("uniform owner guard or generic fallback changed".into());
+    }
+    for (name, expected) in [
+        (
+            "to_occurrence",
+            parse_quote!(
+                fn to_occurrence(shape: CanonicalNodeRef) -> Occurrence {
+                    Occurrence::new(shape.raw(), shape.frame().inverse())
+                        .or_invariant("valid shape")
+                }
+            ),
+        ),
+        (
+            "from_occurrence",
+            parse_quote!(
+                fn from_occurrence(shape: Occurrence) -> CanonicalNodeRef {
+                    CanonicalNodeRef::from_raw(shape.orbit()).with_frame(shape.frame().inverse())
+                }
+            ),
+        ),
+    ] {
+        let expected: syn::ItemFn = expected;
+        let found: Vec<_> = store
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Fn(f) if f.sig.ident == name => Some(f),
+                _ => None,
+            })
+            .collect();
+        if !matches!(found.as_slice(), [f] if f.attrs.is_empty() && f.sig == expected.sig && f.vis == expected.vis && f.block == expected.block)
+        {
+            return Err(format!("uniform occurrence conversion changed: {name}"));
+        }
+    }
+    let generated: Stmt = parse_quote!(while *budget > 0 && self.generated < 8 {
+        let action = Symmetry::ALL[self.generated];
+        let source = action.inverse().quadrant_perm()[self.generated_child];
+        self.candidates[self.generated][self.generated_child] = store
+            .transform(self.input[source], action)
+            .ok_or(NormalizeError::InvalidOccurrence)?;
+        self.generated_child += 1;
+        *budget -= 1;
+        if self.generated_child == 4 {
+            self.generated += 1;
+            self.generated_child = 0;
+        }
+    });
+    if method(&cursor, "ParentCursor", "step")?.block.stmts.first() != Some(&generated) {
+        return Err("generic parent child transport changed".into());
+    }
+    let insertion = method(&store, "EngineStore", "intern_step")?;
+    let key_stmt: Stmt = parse_quote!(let key = self.engine.canonical_parent_key(self.level, children.map(from_occurrence)););
+    if insertion.block.stmts.first() != Some(&key_stmt) {
+        return Err("uniform physical child key changed".into());
+    }
+    let ordinary: Stmt = parse_quote!(if !self.reclaim {
+        *budget -= 1;
+        if let Some(existing) = self.engine.find_canonical_shape(&key) {
+            return Ok(Some(existing.raw()));
+        }
+        #[cfg(feature = "resumable-gc")]
+        let has_free = self.engine.canonical_caches.free_shape_head.is_some();
+        #[cfg(not(feature = "resumable-gc"))]
+        let has_free = false;
+        if !has_free
+            && self.engine.canonical_caches.shapes.len() >= self.engine.id_capacity.canonical_count
+        {
+            self.engine.reject_canonical_reference_exhaustion();
+            return Err(());
+        }
+        if !self.engine.prepare_mandatory_shape_growth() {
+            return Err(());
+        }
+        let meta = self.engine.d4_metadata(key, stabilizer);
+        let id = self.engine.insert_owned_shape(meta).ok_or(())?;
+        return Ok(Some(id.raw()));
+    });
+    if insertion.block.stmts.get(2) != Some(&ordinary) {
+        return Err("uniform owner insertion changed".into());
+    }
+    let metadata: syn::Block = parse_quote!({
+        let prefix = if cfg!(feature = "pressure-short-prefix") && key.level > 3 {
+            SemanticPrefix::default()
+        } else {
+            self.canonical_key_prefix(key)
+        };
+        CanonicalShapeMeta {
+            key,
+            prefix: prefix.stored(),
+            stabilizer,
+            h2_empty: self.h2_shape_fact(key, prefix),
+        }
+    });
+    if method(&store, "HashLifeEngine", "d4_metadata")?.block != metadata {
+        return Err("uniform stabilizer metadata changed".into());
+    }
+    let transform: syn::Block = parse_quote!({
+        let shape = from_occurrence(occurrence);
+        self.engine.canonical_caches.shapes.get(shape.index())?;
+        Some(to_occurrence(
+            self.engine.apply_shape_frame(shape, action.inverse()),
+        ))
+    });
+    if method(&store, "EngineStore", "transform")?.block != transform {
+        return Err("uniform generic child action changed".into());
+    }
+    Ok(r#"
+definition rust_uniform_parent_guard :: "bool \<Rightarrow> nat \<Rightarrow> 'a list \<Rightarrow> bool" where
+  "rust_uniform_parent_guard reclaim budget children \<longleftrightarrow>
+    \<not> reclaim \<and> budget > 0 \<and> length children = 4 \<and> list_all (\<lambda>child. child = hd children) children"
+definition rust_uniform_quad_perms :: "nat list list" where
+  "rust_uniform_quad_perms = [[0,1,2,3],[1,3,0,2],[3,2,1,0],[2,0,3,1],
+    [1,0,3,2],[3,1,2,0],[2,3,0,1],[0,2,1,3]]"
+definition rust_uniform_parent_action :: "(nat \<Rightarrow> 'a \<Rightarrow> 'a) \<Rightarrow> nat \<Rightarrow> 'a list \<Rightarrow> 'a list" where
+  "rust_uniform_parent_action transform action children = map (\<lambda>i. transform action (children ! i)) (rust_uniform_quad_perms ! rust_d4_inverse_code action)"
+definition rust_uniform_parent_frame :: "nat \<Rightarrow> nat \<Rightarrow> nat" where
+  "rust_uniform_parent_frame mask child_frame = rust_d4_inverse_code (rust_d4_normalized_table ! mask ! (rust_d4_inverse_code child_frame))"
+definition rust_uniform_return_frame :: "32 word \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat option" where
+  "rust_uniform_return_frame orbit child_frame mask = (case rust_occurrence_new orbit (rust_d4_inverse_code child_frame) of
+    None \<Rightarrow> None | Some raw \<Rightarrow> (case rust_occurrence_normalized raw mask of
+      None \<Rightarrow> None | Some result \<Rightarrow> map_option rust_d4_inverse_code (rust_occurrence_frame result)))"
+"#.to_string())
+}
