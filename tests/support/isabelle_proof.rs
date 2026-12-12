@@ -157,6 +157,10 @@ const DONORS: &[(&str, &str)] = &[
         "jump_cancellation.rs",
         "src/hashlife/session/cancellation.rs",
     ),
+    (
+        "pressure_retry.rs",
+        "src/hashlife/session/pressure_retry.rs",
+    ),
 ];
 
 pub(super) fn run() -> Result<()> {
@@ -396,6 +400,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         jump_collection,
         jump_error,
         jump_cancellation,
+        pressure_retry,
     ] = contents.as_slice()
     else {
         return Err("missing Rust donor".into());
@@ -487,6 +492,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::gc_slot::translate(slot_search)?,
         rust_import::gc_reserved::translate(stream, memory, owner, errors)?,
         rust_import::gc_reserved::translate_restore(session_source)?,
+        rust_import::gc_backoff::translate(pressure_retry, session_source)?,
         rust_import::gc_jump::translate(
             jump_collection,
             owner,

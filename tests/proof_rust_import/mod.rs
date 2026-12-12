@@ -61,6 +61,8 @@ pub mod faq_schedule;
 pub mod faq_session;
 pub mod faq_trace;
 #[allow(dead_code, reason = "Native proof and focused tests")]
+pub mod gc_backoff;
+#[allow(dead_code, reason = "Native proof and focused tests")]
 pub mod gc_jump;
 #[allow(
     dead_code,
