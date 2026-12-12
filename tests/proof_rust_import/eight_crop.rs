@@ -92,7 +92,7 @@ fun rust_eight_rows_ticks :: "nat \<Rightarrow> 32 word list \<Rightarrow> 32 wo
   "rust_eight_rows_ticks 0 rows = rows"
 | "rust_eight_rows_ticks (Suc n) rows = rust_eight_rows_ticks n (rust_eight_rows_step rows)"
 definition rust_eight_pack :: "32 word list \<Rightarrow> nat \<Rightarrow> 64 word" where
-  "rust_eight_pack rows q = foldl (\<lambda>acc y. acc OR push_bit (8*y) (ucast (ucast (drop_bit (8*(1+q mod 2)) (rows ! (9+8*(q div 2)+y)) :: 8 word) :: 64 word)) 0 [0..<8]"
+  "rust_eight_pack rows q = foldl (\<lambda>acc y. acc OR push_bit (8*y) (ucast (ucast (drop_bit (8*(1+q mod 2)) (rows ! (9+8*(q div 2)+y))) :: 8 word) :: 64 word)) 0 [0..<8]"
 definition rust_eight_crop :: "64 word list \<Rightarrow> 64 word list" where
   "rust_eight_crop words = map (rust_eight_pack (rust_eight_rows_ticks 8 (rust_eight_rows_init words))) [0..<4]"
 "#.into())
