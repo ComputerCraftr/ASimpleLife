@@ -1,0 +1,246 @@
+//! Import the per-iteration FAQ optimized-or-literal fallback decision.
+use quote::ToTokens;
+use syn::{Expr, Item, Pat, Stmt};
+
+fn path(e: &Expr, s: &str) -> bool {
+    matches!(e,Expr::Path(p) if p.attrs.is_empty() && p.qself.is_none() && p.path.is_ident(s))
+}
+fn local<'a>(s: &'a Stmt, expected: &str) -> Option<&'a Expr> {
+    let Stmt::Local(l) = s else { return None };
+    if !l.attrs.is_empty()
+        || !matches!(&l.pat,Pat::Ident(i) if i.attrs.is_empty() && i.ident==expected && i.by_ref.is_none() && i.mutability.is_none() && i.subpat.is_none())
+    {
+        return None;
+    }
+    l.init
+        .as_ref()
+        .filter(|i| i.diverge.is_none())
+        .map(|i| i.expr.as_ref())
+}
+fn method<'a>(
+    e: &'a Expr,
+    receiver: &str,
+    name: &str,
+    args: usize,
+) -> Option<&'a syn::ExprMethodCall> {
+    let Expr::MethodCall(m) = e else { return None };
+    (m.attrs.is_empty()
+        && m.method == name
+        && m.turbofish.is_none()
+        && m.args.len() == args
+        && path(&m.receiver, receiver))
+    .then_some(m)
+}
+fn call<'a>(e: &'a Expr, function: &str, count: usize) -> Option<&'a syn::ExprCall> {
+    let Expr::Call(c) = e else { return None };
+    (c.attrs.is_empty() && path(&c.func, function) && c.args.len() == count).then_some(c)
+}
+fn question(e: &Expr) -> Option<&Expr> {
+    match e {
+        Expr::Try(t) if t.attrs.is_empty() => Some(&t.expr),
+        _ => None,
+    }
+}
+fn reference(e: &Expr, expected: &str) -> bool {
+    matches!(e,Expr::Reference(r) if r.attrs.is_empty() && r.mutability.is_none() && path(&r.expr,expected))
+}
+fn error(e: &Expr, receiver: &str, msg: &str) -> bool {
+    method(e,receiver,"ok_or",1).is_some_and(|m|matches!(&m.args[0],Expr::Lit(l) if l.attrs.is_empty() && matches!(&l.lit,syn::Lit::Str(s) if s.value()==msg)))
+}
+fn pattern(p: &Pat, variant: &str, variable: Option<&str>) -> bool {
+    match (p, variable) {
+        (Pat::Path(p), None) => p.attrs.is_empty() && p.qself.is_none() && p.path.is_ident(variant),
+        (Pat::TupleStruct(p), Some(v)) => {
+            p.attrs.is_empty()
+                && p.qself.is_none()
+                && p.path.is_ident(variant)
+                && p.elems.len() == 1
+                && matches!(&p.elems[0],Pat::Ident(i) if i.attrs.is_empty() && i.ident==v && i.by_ref.is_none() && i.mutability.is_none() && i.subpat.is_none())
+        }
+        _ => false,
+    }
+}
+
+/// Emit the exact choice and optional chart-cache dataflow, with solver,
+/// sampling, and literal evaluation abstracted as fallible inputs.
+pub fn translate(source: &str) -> Result<String, String> {
+    let file = syn::parse_file(source).map_err(|e| e.to_string())?;
+    let mut functions = file.items.iter().filter_map(|i| match i {
+        Item::Fn(f) if f.sig.ident == "measure" => Some(f),
+        _ => None,
+    });
+    let f = functions.next().ok_or("FAQ workload measure")?;
+    if functions.next().is_some() || f.attrs.iter().any(|a| !a.path().is_ident("doc")) {
+        return Err("FAQ workload namespace".into());
+    }
+    let expected_literal: syn::Signature =
+        syn::parse_quote!(fn literal(words: [u64; 4], demand: Demand) -> Option<Response>);
+    let literals: Vec<_> = file
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            Item::Fn(f) if f.sig.ident == "literal" => Some(f),
+            _ => None,
+        })
+        .collect();
+    if !matches!(literals.as_slice(), [lit] if lit.sig.to_token_stream().to_string()==expected_literal.to_token_stream().to_string() && lit.attrs.is_empty())
+    {
+        return Err("FAQ literal value type".into());
+    }
+    let position = f.block.stmts.iter().position(|s| matches!(s,Stmt::Expr(Expr::ForLoop(l),None) if matches!(l.pat.as_ref(),Pat::Ident(i) if i.ident=="iteration"))).ok_or("FAQ loop location")?;
+    let Some(Stmt::Local(chart)) = position.checked_sub(1).and_then(|i| f.block.stmts.get(i))
+    else {
+        return Err("FAQ cache initialization".into());
+    };
+    if !chart.attrs.is_empty()
+        || !matches!(&chart.pat,Pat::Ident(i) if i.attrs.is_empty() && i.ident=="chart" && i.mutability.is_some() && i.by_ref.is_none() && i.subpat.is_none())
+        || !matches!(&chart.init,Some(i) if i.diverge.is_none() && path(&i.expr,"None"))
+    {
+        return Err("FAQ initial cache".into());
+    }
+    let loops:Vec<_>=f.block.stmts.iter().filter_map(|s|match s {Stmt::Expr(Expr::ForLoop(l),None) if matches!(l.pat.as_ref(),Pat::Ident(i) if i.ident=="iteration")=>Some(l),_=>None}).collect();
+    let [loop_] = loops.as_slice() else {
+        return Err("FAQ workload repetition loop".into());
+    };
+    if !loop_.attrs.is_empty() || loop_.label.is_some() {
+        return Err("FAQ workload loop attrs".into());
+    }
+    let admitted: Vec<_> = loop_
+        .body
+        .stmts
+        .iter()
+        .enumerate()
+        .filter_map(|(i, s)| local(s, "admitted").map(|e| (i, e)))
+        .collect();
+    let response: Vec<_> = loop_
+        .body
+        .stmts
+        .iter()
+        .enumerate()
+        .filter_map(|(i, s)| local(s, "response").map(|e| (i, e)))
+        .collect();
+    let ([(ai, a)], [(ri, r)]) = (admitted.as_slice(), response.as_slice()) else {
+        return Err("FAQ workload decision locals".into());
+    };
+    struct ChartUse(bool);
+    impl<'ast> syn::visit::Visit<'ast> for ChartUse {
+        fn visit_expr_path(&mut self, p: &'ast syn::ExprPath) {
+            if p.qself.is_none() && p.path.is_ident("chart") {
+                self.0 = true;
+            }
+        }
+    }
+    let mut outside = ChartUse(false);
+    for statement in loop_.body.stmts.iter().skip(*ri + 1) {
+        syn::visit::Visit::visit_stmt(&mut outside, statement);
+    }
+    if outside.0 {
+        return Err("FAQ cache used after fallback decision".into());
+    }
+    if *ri != *ai + 2 {
+        return Err("FAQ workload decision order".into());
+    }
+    let Expr::If(choice) = a else {
+        return Err("FAQ workload enable branch".into());
+    };
+    let Some((_, otherwise)) = &choice.else_branch else {
+        return Err("FAQ workload disabled branch".into());
+    };
+    let Expr::Block(other) = otherwise.as_ref() else {
+        return Err("FAQ workload disabled block".into());
+    };
+    if !choice.attrs.is_empty()
+        || !path(&choice.cond, "enabled")
+        || other.label.is_some()
+        || !other.attrs.is_empty()
+        || !matches!(other.block.stmts.as_slice(),[Stmt::Expr(e,None)] if path(e,"None"))
+    {
+        return Err("FAQ workload enabled guard".into());
+    }
+    let [Stmt::Expr(candidate, None)] = choice.then_branch.stmts.as_slice() else {
+        return Err("FAQ workload candidate block".into());
+    };
+    if !method(candidate, "session", "try_faq_four_tick", 3).is_some_and(|m| {
+        path(&m.args[0], "origin") && path(&m.args[1], "demand") && path(&m.args[2], "budget")
+    }) {
+        return Err("FAQ workload candidate call".into());
+    }
+    let Expr::Match(decision) = r else {
+        return Err("FAQ workload match".into());
+    };
+    if !decision.attrs.is_empty() || !path(&decision.expr, "admitted") || decision.arms.len() != 2 {
+        return Err("FAQ workload match shape".into());
+    }
+    let yes = &decision.arms[0];
+    let no = &decision.arms[1];
+    if !yes.attrs.is_empty()
+        || yes.guard.is_some()
+        || !pattern(&yes.pat, "Some", Some("response"))
+        || !path(&yes.body, "response")
+        || !no.attrs.is_empty()
+        || no.guard.is_some()
+        || !pattern(&no.pat, "None", None)
+    {
+        return Err("FAQ workload match alternatives".into());
+    }
+    let Expr::Block(fallback) = no.body.as_ref() else {
+        return Err("FAQ workload fallback block".into());
+    };
+    let [Stmt::Expr(Expr::If(empty), None), Stmt::Expr(literal, None)] =
+        fallback.block.stmts.as_slice()
+    else {
+        return Err("FAQ workload fallback flow".into());
+    };
+    if !fallback.attrs.is_empty()
+        || fallback.label.is_some()
+        || !empty.attrs.is_empty()
+        || empty.else_branch.is_some()
+        || method(&empty.cond, "chart", "is_none", 0).is_none()
+    {
+        return Err("FAQ workload cache guard".into());
+    }
+    let [Stmt::Expr(Expr::Assign(assign), Some(_))] = empty.then_branch.stmts.as_slice() else {
+        return Err("FAQ workload cache update".into());
+    };
+    let Some(some) = call(&assign.right, "Some", 1) else {
+        return Err("FAQ workload sample option".into());
+    };
+    let Some(sample) = question(&some.args[0]).and_then(|e| call(e, "sample_chart", 2)) else {
+        return Err("FAQ workload sampling".into());
+    };
+    if !assign.attrs.is_empty()
+        || !path(&assign.left, "chart")
+        || !reference(&sample.args[0], "session")
+        || !path(&sample.args[1], "origin")
+    {
+        return Err("FAQ workload sample inputs".into());
+    }
+    let Some(Expr::MethodCall(ok)) = question(literal) else {
+        return Err("FAQ workload literal result".into());
+    };
+    if !ok.attrs.is_empty()
+        || ok.method != "ok_or"
+        || ok.turbofish.is_some()
+        || ok.args.len() != 1
+        || !matches!(&ok.args[0],Expr::Lit(l) if l.attrs.is_empty() && matches!(&l.lit,syn::Lit::Str(s) if s.value()=="four-tick demand refused"))
+    {
+        return Err("FAQ workload literal rejection".into());
+    }
+    let Some(lit) = call(&ok.receiver, "literal", 2) else {
+        return Err("FAQ workload literal call".into());
+    };
+    if !question(&lit.args[0]).is_some_and(|e| error(e, "chart", "chart unavailable"))
+        || !path(&lit.args[1], "demand")
+    {
+        return Err("FAQ workload literal inputs".into());
+    }
+    // The source's chart field is an Option<[u64; 4]>, hence copying it into
+    // literal leaves the cached value available for the next iteration.
+    Ok(r#"definition rust_faq_fallback :: "bool \<Rightarrow> 'r option \<Rightarrow> 'c option \<Rightarrow> 'c option \<Rightarrow> ('c \<Rightarrow> 'r option) \<Rightarrow> ('r \<times> 'c option) option" where
+  "rust_faq_fallback enabled candidate cached sample literal =
+    (case (if enabled then candidate else None) of
+       Some r \<Rightarrow> Some (r,cached)
+     | None \<Rightarrow> (case (case cached of Some c \<Rightarrow> Some c | None \<Rightarrow> sample) of
+          None \<Rightarrow> None | Some c \<Rightarrow> map_option (\<lambda>r. (r,Some c)) (literal c)))"
+"#.into())
+}
