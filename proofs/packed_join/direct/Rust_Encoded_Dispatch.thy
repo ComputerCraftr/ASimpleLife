@@ -1,5 +1,5 @@
 theory Rust_Encoded_Dispatch
-  imports Rust_Encoded_Readout
+  imports Rust_Encoded_Shortcut_Receipt
 begin
 
 text \<open>The imported caller reads sixteen physical tile words before the
@@ -96,5 +96,57 @@ theorem rust_encoded_dispatch_physical_ordered_source:
     rust_encoded_source_physical_endpoints[OF source inlet seam, where q=q]
     rust_encoded_selected_values_exact[OF prior inlet first second]
   by blast
+
+lemma rust_encoded_direct_charts_are_admitted:
+  "list_all (\<lambda>f. rust_encoded_direct_chart f \<and> rust_encoded_chart f = None)
+    encoded_legal_charts"
+  by eval
+
+text \<open>This bounded composition covers the optimized feature on direct
+dihedral charts. The source gate checks the shortcut and fallback bodies,
+the complete demand guard and the two chart callees. The physical parent
+words remain an input to this theorem; the packed-prefix extraction has its
+own separate obligation. Encoded twelve-sector frames and the scalar
+fallback are not covered by this direct-chart result.\<close>
+
+theorem rust_encoded_dispatch_direct_source_receipt:
+  fixes words :: "64 word list" and seam :: "8 word list"
+  assumes enabled: "enabled" and sector: "sector" and limit: "20000 \<le> limit"
+    and level: "level = 5" and before: "\<not> before" and epoch: "epoch' = epoch" and after: "\<not> after"
+    and source: "rust_source_authenticate words = Some (of_nat inlet)"
+    and inlet: "inlet < 16" and seam: "\<not> rust_encoded_seam_refuses seam"
+    and prior: "1 \<le> prior" "prior < 8"
+    and first: "f \<in> set encoded_legal_charts" and second: "g \<in> set encoded_legal_charts"
+  defines "values \<equiv> rust_shortcut_selected_frames prior inlet f g"
+    and "masks \<equiv> rust_shortcut_masks_frames prior f g"
+  shows "rust_encoded_dispatch enabled sector limit level before epoch epoch' after
+      (case rust_encoded_bounded_admission words seam prior f g of None \<Rightarrow> None
+       | Some _ \<Rightarrow> rust_shortcut_fallback (rust_shortcut_source_receipt True words prior f g) None) =
+    Some ((of_nat inlet, values, masks, rust_two_value_first_hit (fst values) (snd values), None), True)"
+    and "rust_caller_values (of_nat inlet) (of_nat prior) f g [1,-1,0,0] 8 = Some values"
+    and "bit (fst masks) inlet \<longleftrightarrow> fst values = 0"
+    and "bit (snd masks) inlet \<longleftrightarrow> fst values = 0 \<and> snd values = 0"
+proof -
+  have charts: "rust_encoded_direct_chart f" "rust_encoded_direct_chart g"
+    "rust_encoded_chart f = None" "rust_encoded_chart g = None"
+    using rust_encoded_direct_charts_are_admitted first second by (auto simp: list_all_iff)
+  have seam_eq: "seam = [0,1,2,3]" using seam by (simp add: rust_encoded_seam_refuses_def)
+  have bound: "unat (of_nat inlet :: 8 word) = inlet" using inlet by simp
+  show "rust_encoded_dispatch enabled sector limit level before epoch epoch' after
+      (case rust_encoded_bounded_admission words seam prior f g of None \<Rightarrow> None
+       | Some _ \<Rightarrow> rust_shortcut_fallback (rust_shortcut_source_receipt True words prior f g) None) =
+    Some ((of_nat inlet, values, masks, rust_two_value_first_hit (fst values) (snd values), None), True)"
+    using enabled sector limit level before epoch after source prior charts seam_eq bound
+    by (simp add: rust_encoded_dispatch_def rust_encoded_bounded_admission_def
+        rust_shortcut_fallback_def rust_shortcut_source_receipt_def rust_shortcut_powers_def
+        rust_two_value_first_hit_def values_def masks_def Let_def)
+  show "rust_caller_values (of_nat inlet) (of_nat prior) f g [1,-1,0,0] 8 = Some values"
+    using rust_shortcut_selected_matches_ordered_caller(1)[OF prior inlet first second]
+    by (simp add: values_def)
+  show "bit (fst masks) inlet \<longleftrightarrow> fst values = 0"
+    using rust_shortcut_selected_mask_bits(1)[OF prior inlet first second] by (simp add: values_def masks_def)
+  show "bit (snd masks) inlet \<longleftrightarrow> fst values = 0 \<and> snd values = 0"
+    using rust_shortcut_selected_mask_bits(2)[OF prior inlet first second] by (simp add: values_def masks_def)
+qed
 
 end

@@ -130,5 +130,16 @@ definition rust_shortcut_powers :: "8 word option \<Rightarrow> 8 word option \<
   "rust_shortcut_powers a b = (case (a,b) of (Some x, Some y) \<Rightarrow> Some [x,y,(x+y) mod 12] | _ \<Rightarrow> None)"
 definition rust_shortcut_fallback :: "'a option \<Rightarrow> 'a option \<Rightarrow> ('a \<times> bool) option" where
   "rust_shortcut_fallback shortcut fallback = (case shortcut of Some hit \<Rightarrow> Some (hit,True) | None \<Rightarrow> map_option (\<lambda>hit. (hit,False)) fallback)"
+definition rust_shortcut_source_receipt :: "bool \<Rightarrow> 64 word list \<Rightarrow> nat \<Rightarrow> 8 word list \<Rightarrow> 8 word list \<Rightarrow> (8 word \<times> (16 word \<times> 16 word) \<times> (16 word \<times> 16 word) \<times> 8 word option \<times> 8 word list option) option" where
+  "rust_shortcut_source_receipt admitted words prior first second =
+    (if \<not> admitted then None else case rust_source_authenticate words of None \<Rightarrow> None
+     | Some inlet \<Rightarrow>
+       (let f = (case rust_encoded_chart first of None \<Rightarrow> first | Some (_,chart) \<Rightarrow> chart);
+            g = (case rust_encoded_chart second of None \<Rightarrow> second | Some (_,chart) \<Rightarrow> chart);
+            values = rust_shortcut_selected_frames prior (unat inlet) f g;
+            masks = rust_shortcut_masks_frames prior f g;
+            hit = (if fst values \<noteq> 0 then Some 0 else if snd values \<noteq> 0 then Some 1 else None);
+            powers = rust_shortcut_powers (map_option fst (rust_encoded_chart first)) (map_option fst (rust_encoded_chart second))
+        in Some (inlet,values,masks,hit,powers)))"
 "#.to_string())
 }
