@@ -31,6 +31,11 @@ recover every admitted orbit and frame. For constructor-reachable values,
 requested action before normalization. The acceptance theory checks enum
 ordering and fingerprint codes as well. Arena ownership, reclamation epochs,
 and scheduler behavior have separate proof obligations.
+The task-frame publication bridge also checks the single-result and phase-two
+identity bypass, legacy fallback and D4 adapter, conditional on the producer
+having computed the result in the canonical task frame. It does not establish
+scheduler production, alias provenance or actual cache transactions.
+[Task-frame theorem](direct/Rust_D4_Task_Frame.thy) ·
 [Composition theorem](direct/Rust_D4_Composition.thy) ·
 [Normalization theorem](direct/Rust_D4_Normalization.thy) ·
 [Importer boundary](TYPED_IMPORT_README.md)

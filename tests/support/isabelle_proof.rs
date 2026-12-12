@@ -21,7 +21,7 @@ enum ProofMode {
     Typed,
 }
 
-const DONORS: [(&str, &str); 35] = [
+const DONORS: [(&str, &str); 36] = [
     (
         "separator.rs",
         "src/hashlife/scheduler/packed_parent/separator.rs",
@@ -36,6 +36,7 @@ const DONORS: [(&str, &str); 35] = [
     ),
     ("d4_adapters.rs", "src/hashlife/canonical/d4_adapters.rs"),
     ("d4_results.rs", "src/hashlife/canonical/results.rs"),
+    ("d4_flush.rs", "src/hashlife/scheduler/flush.rs"),
     ("canonical_mod.rs", "src/hashlife/canonical/mod.rs"),
     (
         "separator_candidate.rs",
@@ -286,6 +287,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         occurrence,
         adapters,
         d4_results,
+        d4_flush,
         canonical,
         candidate,
         parent,
@@ -377,6 +379,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::gc_mark::render_gc_mark(arena, gc)?,
         rust_import::gc_walk::translate(root_walk, gc, arena)?,
         rust_import::d4_physical::translate(adapters, d4_results, symmetry)?,
+        rust_import::d4_task_frame::translate(d4_results, d4_flush)?,
         rust_import::gc_pressure::translate(mandatory, discovery_arena)?,
         rust_import::gc_slot::translate(slot_search)?,
         rust_import::gc_reserved::translate(stream, memory, owner)?,

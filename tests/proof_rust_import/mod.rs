@@ -25,6 +25,8 @@ pub mod d4_occurrence_methods;
 pub mod d4_occurrence_new;
 #[allow(dead_code, reason = "Native proof and focused tests")]
 pub mod d4_physical;
+#[allow(dead_code, reason = "Native proof and focused tests")]
+pub mod d4_task_frame;
 pub mod encoded_interval;
 pub mod encoded_masks;
 pub mod encoded_port;
