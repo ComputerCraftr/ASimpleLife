@@ -343,3 +343,76 @@ fn public_qftasm_emission_is_bounded_and_rejects_unsupported_options() {
     assert!(String::from_utf8_lossy(&rejected.stderr).contains("unsigned 8-bit"));
     std::fs::remove_dir_all(directory).or_invariant("temporary fixture cleanup");
 }
+
+#[test]
+fn qft_probe_uses_centered_sparse_macrocell_coordinates() {
+    // A synthetic marker-only readback test, not an evolved CPU.
+    fn node(points: &[(u32, u32)], level: u32, wire: &mut Vec<String>) -> usize {
+        if points.is_empty() {
+            return 0;
+        }
+        if level == 3 {
+            let mut leaf = String::new();
+            for y in 0..8 {
+                for x in 0..8 {
+                    leaf.push(if points.contains(&(x, y)) { '*' } else { '.' });
+                }
+                leaf.push('$');
+            }
+            wire.push(leaf);
+        } else {
+            let side = 1 << (level - 1);
+            let mut row = level.to_string();
+            for q in 0..4 {
+                let child = points
+                    .iter()
+                    .filter(|&&(x, y)| x / side + 2 * (y / side) == q)
+                    .map(|&(x, y)| (x % side, y % side))
+                    .collect::<Vec<_>>();
+                row.push_str(&format!(" {}", node(&child, level - 1, wire)));
+            }
+            wire.push(row);
+        }
+        wire.len()
+    }
+    let directory = std::env::temp_dir().join(format!("qft-read-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).or_invariant("marker directory");
+    let file = directory.join("fixture.mc");
+    let mut points = Vec::new();
+    for (address, word) in [(0, 65535), (3, 254), (4, 2), (5, 1)] {
+        for i in 0..16 {
+            if word & (0x8000 >> i) == 0 {
+                for dx in 0..2 {
+                    points.push((
+                        (713 + 16 * i + dx) * 2048 + 530,
+                        (775 + 16 * address) * 2048 + 104,
+                    ));
+                }
+            }
+        }
+    }
+    let mut wire = Vec::new();
+    node(&points, 23, &mut wire);
+    let probe = |generation: u64| {
+        std::fs::write(
+            &file,
+            format!("[M2]\n#R B3/S23\n#G {generation}\n{}\n", wire.join("\n")),
+        )
+        .or_invariant("write marker DAG");
+        run_project_cli(&directory, env!("CARGO_BIN_EXE_bf_life"), |cmd| {
+            cmd.arg("--read-qft-ram").arg(&file);
+        })
+    };
+    let read = probe(35328);
+    assert!(
+        read.status.success(),
+        "{}",
+        String::from_utf8_lossy(&read.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&read.stdout).trim(),
+        "generation=35328 cycles=1 pc=65535 input=254 output=2 ready=1 halted=true"
+    );
+    assert!(!probe(35329).status.success());
+    std::fs::remove_dir_all(directory).or_invariant("remove marker DAG");
+}
