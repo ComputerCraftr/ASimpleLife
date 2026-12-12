@@ -77,3 +77,11 @@ return an allocation error. Use `future-memory-audit` with
 `ASL_TRACE_HASHLIFE_MEMORY=1` to inspect retained components, sampled peak
 attribution, the last denied reservation and D4 reconstruction counts.
 These figures measure engine storage. Measure process RSS separately.
+
+With `pressure-sharded-active`, one active result index is split into 64
+parts using the high bits of the fingerprint. A lookup still compares the
+complete key. Only the affected part grows, reducing the need to hold an
+entire old and new table at once. Empty parts allocate no backing storage.
+The budget includes the extra inline headers. Skewed fingerprints can still
+concentrate requests in one part, and partitioning does not reduce the size
+of an individual result.

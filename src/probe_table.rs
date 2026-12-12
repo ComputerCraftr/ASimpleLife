@@ -167,7 +167,11 @@ impl<K: Copy + Eq, V: Copy> Clone for ProbeTable<K, V> {
 }
 
 impl<K: Copy + Eq, V: Copy> ProbeTable<K, V> {
-    #[cfg(any(test, feature = "experimental-future"))]
+    #[cfg(any(
+        test,
+        feature = "experimental-future",
+        feature = "pressure-sharded-active"
+    ))]
     pub(crate) const fn empty(mode: ProbeMode) -> Self {
         Self {
             mode,
