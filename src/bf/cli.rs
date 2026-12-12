@@ -30,7 +30,7 @@ fn print_help() {
     println!(
         "usage: bf_life [--read-qft-ram|--emit-qftasm|--emit-ir|--emit-c|--emit-c-super|--emit-life|--emit-life-hashlife|--emit-life-register|--read-life-register|--emit-life-slots|--read-life-slots] [opts] [-- <src>|<file>]"
     );
-    println!("  --read-qft-ram <file.mc>  probe the fixed QFT metapixel register layout");
+    println!("  --read-qft-ram <file.mc|file.hldb>  probe the fixed QFT metapixel register layout");
     println!("  --emit-qftasm experimental bounded QFTASM (not a Life board)");
     println!("  --emit-ir      print parsed and optimized IR (default)");
     println!("  --emit-c       emit a C translation");
@@ -55,7 +55,7 @@ pub fn run() {
 
     if args.first().is_some_and(|flag| flag == "--read-qft-ram") {
         let [_, path] = args.as_slice() else {
-            eprintln!("error: --read-qft-ram requires one Conway Macrocell file");
+            eprintln!("error: --read-qft-ram requires one Macrocell or native binary file");
             std::process::exit(2);
         };
         match super::qft_read::read(path) {

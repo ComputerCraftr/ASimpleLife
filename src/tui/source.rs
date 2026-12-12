@@ -35,6 +35,11 @@ pub(super) fn encode_session_rle(
 pub fn prepare_config_source(config: &Config) -> Result<PreparedSource, String> {
     let mut prepared = if let Some(path) = config.load.as_deref() {
         prepare_file_with_limits(path, config.hashlife_limits)?
+    } else if let Some(request) = &config.qft {
+        let board = crate::bf::qft_board::compile(request)?;
+        prepare_hashlife_file("QFT CPU", config.hashlife_limits, |session| {
+            session.load_hashlife_macrocell_reader(board.as_slice())
+        })?
     } else if let Some(source) = config.bf.as_deref() {
         prepare_bf_with_limits(source, config.hashlife_limits)?
     } else {

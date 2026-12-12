@@ -29,6 +29,7 @@ fn assert_normalized_grids_eq(
 #[test]
 fn initial_grid_uses_named_pattern() {
     let config = Config {
+        qft: None,
         hashlife_limits: crate::hashlife::HashLifeLimits::default(),
         width: 80,
         height: 24,
@@ -63,6 +64,7 @@ fn initial_grid_uses_named_pattern() {
 #[test]
 fn initial_grid_random_soup_respects_config_dimensions() {
     let config = Config {
+        qft: None,
         hashlife_limits: crate::hashlife::HashLifeLimits::default(),
         width: 90,
         height: 30,

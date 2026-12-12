@@ -1,4 +1,5 @@
 //! Public QFT board workflow. Device-backed tests require ASL_QFT_DEVKIT.
+use a_simple_life::RequiredExt;
 use std::{
     ffi::OsStr,
     fs,
@@ -16,7 +17,7 @@ impl Fixture {
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
-        fs::create_dir(&path).expect("create isolated fixture directory");
+        fs::create_dir(&path).or_invariant("create isolated fixture directory");
         Self(path)
     }
     fn path(&self, name: &str) -> PathBuf {
@@ -40,14 +41,17 @@ fn ok(result: &Output) {
     );
 }
 fn build(devkit: &Path, output: &Path, input: &str, extra: &[&str]) -> Output {
+    compile(devkit, output, ",+.", input, extra)
+}
+fn compile(devkit: &Path, output: &Path, program: &str, input: &str, extra: &[&str]) -> Output {
     app()
-        .args(["--headless", "--bf-qft", ",+.", "--qft-devkit"])
+        .args(["--headless", "--bf-qft", program, "--qft-devkit"])
         .arg(devkit)
         .args(["--qft-input", input, "--export-binary"])
         .arg(output)
         .args(extra)
         .output()
-        .expect("run QFT CLI")
+        .or_invariant("run QFT CLI")
 }
 fn load_export(input: &Path, output: &Path, extra: &[&str]) -> Output {
     app()
@@ -57,7 +61,7 @@ fn load_export(input: &Path, output: &Path, extra: &[&str]) -> Output {
         .arg(output)
         .args(extra)
         .output()
-        .expect("run snapshot CLI")
+        .or_invariant("run snapshot CLI")
 }
 fn devkit() -> Option<PathBuf> {
     let value = std::env::var_os("ASL_QFT_DEVKIT").filter(|s| !s.is_empty());
@@ -74,31 +78,31 @@ fn malformed_qft_requests_keep_existing_output() {
     let output = f.path("old.hldb");
     let missing = f.path("missing-devkit");
     let invalid_assets = f.path("invalid-devkit");
-    fs::create_dir(&invalid_assets).expect("invalid device directory");
+    fs::create_dir(&invalid_assets).or_invariant("invalid device directory");
     for (device, input) in [
         (&missing, "254"),
         (&invalid_assets, "254"),
         (&invalid_assets, "256"),
         (&invalid_assets, "not-a-byte"),
     ] {
-        fs::write(&output, old).expect("sentinel");
+        fs::write(&output, old).or_invariant("sentinel");
         let result = build(device, &output, input, &[]);
         assert!(
             !result.status.success(),
             "invalid request unexpectedly succeeded"
         );
-        assert_eq!(fs::read(&output).expect("retained output"), old);
+        assert_eq!(fs::read(&output).or_invariant("retained output"), old);
     }
     for flag in ["--bf-qft", "--qft-devkit", "--qft-input"] {
-        fs::write(&output, old).expect("sentinel");
+        fs::write(&output, old).or_invariant("sentinel");
         let result = app()
             .args(["--headless", "--export-binary"])
             .arg(&output)
             .arg(flag)
             .output()
-            .expect("missing argument");
+            .or_invariant("missing argument");
         assert!(!result.status.success(), "{flag} unexpectedly succeeded");
-        assert_eq!(fs::read(&output).expect("retained output"), old);
+        assert_eq!(fs::read(&output).or_invariant("retained output"), old);
     }
 }
 
@@ -120,7 +124,7 @@ fn native_qft_snapshot_reload_and_one_tick_match() {
         .arg("--read-qft-ram")
         .arg(&initial)
         .output()
-        .expect("native RAM read");
+        .or_invariant("native RAM read");
     ok(&read);
     let text = String::from_utf8_lossy(&read.stdout);
     assert!(
@@ -132,9 +136,9 @@ fn native_qft_snapshot_reload_and_one_tick_match() {
         &roundtrip,
         &["--hashlife-memory-mib", "896"],
     ));
-    assert_eq!(
-        fs::read(&initial).expect("initial"),
-        fs::read(&roundtrip).expect("roundtrip")
+    assert!(
+        fs::read(&initial).or_invariant("initial")
+            == fs::read(&roundtrip).or_invariant("roundtrip")
     );
     ok(&build(
         &devkit,
@@ -147,10 +151,7 @@ fn native_qft_snapshot_reload_and_one_tick_match() {
         &replay,
         &["--target-generation", "1", "--hashlife-memory-mib", "896"],
     ));
-    assert_eq!(
-        fs::read(&direct).expect("direct"),
-        fs::read(&replay).expect("replay")
-    );
+    assert!(fs::read(&direct).or_invariant("direct") == fs::read(&replay).or_invariant("replay"));
 }
 
 #[test]
@@ -159,13 +160,13 @@ fn native_qft_memory_denial_preserves_existing_output() {
     let f = Fixture::new();
     let output = f.path("limited.hldb");
     let old = b"previous output";
-    fs::write(&output, old).expect("sentinel");
+    fs::write(&output, old).or_invariant("sentinel");
     let result = build(&devkit, &output, "254", &["--hashlife-memory-mib", "1"]);
     assert!(
         !result.status.success(),
         "one MiB must not build the device"
     );
-    assert_eq!(fs::read(output).expect("old output"), old);
+    assert_eq!(fs::read(output).or_invariant("old output"), old);
 }
 
 #[test]
@@ -175,7 +176,12 @@ fn optional_reference_snapshots_normalize_without_dense_export() {
         return;
     };
     let f = Fixture::new();
-    for name in ["small-254.mc", "small-0.mc", "reference.mc"] {
+    let devkit = devkit().or_invariant("ASL_QFT_REFERENCE_DIR needs ASL_QFT_DEVKIT");
+    for (name, program, input) in [
+        ("small-254.mc", ",+.", "254"),
+        ("small-0.mc", ",+.", "0"),
+        ("reference.mc", ",>++++[<+>-]<.", "254"),
+    ] {
         let source = Path::new(&dir).join(name);
         let first = f.path(&format!("{name}.hldb"));
         let second = f.path(&format!("{name}.again.hldb"));
@@ -184,15 +190,14 @@ fn optional_reference_snapshots_normalize_without_dense_export() {
             &first,
             &["--hashlife-memory-mib", "896"],
         ));
-        ok(&load_export(
-            &first,
-            &second,
-            &["--hashlife-memory-mib", "896"],
-        ));
-        assert_eq!(
-            fs::read(first).expect("first"),
-            fs::read(second).expect("second"),
-            "{name}"
+        ok(&compile(&devkit, &second, program, input, &[]));
+        let expected = fs::read(first).or_invariant("reference DAG");
+        let actual = fs::read(second).or_invariant("compiled DAG");
+        assert!(
+            expected == actual,
+            "{name}: independent and native snapshots differ, {} vs {} bytes",
+            expected.len(),
+            actual.len()
         );
     }
 }

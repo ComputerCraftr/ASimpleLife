@@ -14,6 +14,7 @@ mod life_slots;
 mod lowered_ir;
 mod optimizer;
 mod polynomial_emit;
+pub(crate) mod qft_board;
 mod qft_read;
 mod qftasm;
 mod summary;

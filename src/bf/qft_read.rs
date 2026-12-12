@@ -1,7 +1,8 @@
 //! Read the aligned, two-state QFT-devkit metapixel board directly from the DAG.
 //! This probes a known layout. It cannot authenticate an arbitrary circuit.
 use crate::hashlife::HashLifeSession;
-use std::io::BufReader;
+use crate::persistence::{PersistenceFormat, read_format_header};
+use std::io::{BufReader, Cursor, Read};
 const PERIOD: u64 = 35_328;
 const PITCH: i64 = 2048;
 const X: i64 = -(1 << 22) + (337 + 376) * PITCH + 530;
@@ -40,9 +41,15 @@ fn decode(generation: u64, cell: impl Fn(i64, i64) -> Option<bool>) -> Result<St
 pub(super) fn read(path: &str) -> Result<String, String> {
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
     let mut session = HashLifeSession::new();
-    session
-        .load_macrocell_reader(BufReader::new(file))
-        .map_err(|e| format!("cannot open Conway Macrocell: {e:?}"))?;
+    let mut reader = BufReader::new(file);
+    let (format, header) = read_format_header(&mut reader).map_err(|err| err.to_string())?;
+    let stream = Cursor::new(header).chain(reader);
+    match format {
+        PersistenceFormat::Macrocell => session.load_macrocell_reader(stream),
+        PersistenceFormat::HashLifeBinary => session.load_binary_snapshot_reader(stream),
+        _ => return Err("QFT RAM readback requires a Macrocell or native binary board".into()),
+    }
+    .map_err(|e| format!("cannot open QFT snapshot: {e:?}"))?;
     decode(session.generation(), |x, y| session.sample_cell(x, y))
 }
 

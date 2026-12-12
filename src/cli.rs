@@ -8,6 +8,13 @@ const APP_PATTERN_HELP: &str = "glider | blinker | block | pulsar | diehard | ac
 const BENCHMARK_FAMILY_HELP: &str = "iid,structured,clustered,smallbox,smallbox_5x5,methuselah,mover,gun,delayed,ash,gadget,emitter";
 
 #[derive(Debug, Clone)]
+pub struct QftRequest {
+    pub program: String,
+    pub input: u8,
+    pub devkit: std::path::PathBuf,
+}
+
+#[derive(Debug, Clone)]
 pub struct Config {
     pub pattern: String,
     pub steps: usize,
@@ -24,6 +31,7 @@ pub struct Config {
     pub hashlife_limits: HashLifeLimits,
     pub load: Option<String>,
     pub bf: Option<String>,
+    pub qft: Option<QftRequest>,
     pub export_rle: Option<String>,
     pub export_binary: Option<String>,
     pub export_macrocell: Option<String>,
@@ -56,6 +64,7 @@ impl Default for Config {
             hashlife_limits: HashLifeLimits::default(),
             load: None,
             bf: None,
+            qft: None,
             export_rle: None,
             export_binary: None,
             export_macrocell: None,
@@ -102,6 +111,7 @@ where
 {
     let mut config = Config::default();
     let mut args = args.into_iter();
+    let (mut qft_source, mut qft_input, mut devkit) = (None, None, None);
     let mut source_flag: Option<&'static str> = None;
 
     while let Some(arg) = args.next() {
@@ -114,6 +124,19 @@ where
                 }
                 source_flag = Some("--pattern");
                 config.pattern = next_string(&mut args, "--pattern")?;
+            }
+            "--bf-qft" => {
+                if source_flag.is_some() {
+                    return Err(CliAction::Error("choose only one Life source".into()));
+                }
+                source_flag = Some("--bf-qft");
+                qft_source = Some(next_string(&mut args, "--bf-qft")?);
+            }
+            "--qft-input" if qft_input.is_none() => {
+                qft_input = Some(next_parsed::<u8, _>(&mut args, "--qft-input")?)
+            }
+            "--qft-devkit" if devkit.is_none() => {
+                devkit = Some(next_string(&mut args, "--qft-devkit")?)
             }
             "--hashlife-memory-mib" => {
                 let mib: u64 = next_parsed(&mut args, "--hashlife-memory-mib")?;
@@ -203,6 +226,19 @@ where
         }
     }
 
+    config.qft = match (qft_source, qft_input, devkit) {
+        (None, None, None) => None,
+        (Some(program), Some(input), Some(dir)) if !dir.is_empty() => Some(QftRequest {
+            program,
+            input,
+            devkit: dir.into(),
+        }),
+        _ => {
+            return Err(CliAction::Error(
+                "supply --bf-qft, --qft-input (0..255) and --qft-devkit together".into(),
+            ));
+        }
+    };
     validate(config)
 }
 
@@ -274,6 +310,15 @@ where
 }
 
 fn validate(config: Config) -> Result<Config, CliAction> {
+    if config.qft.is_some()
+        && (config.run_mode != RunMode::Headless
+            || config.export_binary.is_none()
+            || config.steps_explicit
+            || config.step_generations != 1
+            || config.max_generations.is_some())
+    {
+        return Err(CliAction::Error("--bf-qft requires --headless --export-binary <board.hldb> and accepts --target-generation for advancement".into()));
+    }
     if usize::from(config.export_rle.is_some())
         + usize::from(config.export_binary.is_some())
         + usize::from(config.export_macrocell.is_some())
@@ -395,6 +440,8 @@ pub fn print_help() {
     println!("  --pattern <name>   {APP_PATTERN_HELP}");
     println!("  --steps <n>        number of generations to run");
     println!("  --tui              force the interactive TUI");
+    println!("  --bf-qft <program> --qft-input <byte> --qft-devkit <dir>");
+    println!("                     build a physical CPU with --headless --export-binary");
     println!("  --hashlife-memory-mib <n>  HashLife allocation budget in MiB (default 896)");
     println!("  --headless         force finite noninteractive rendering");
     println!("  --load <file>      load RLE, XRLE, Golly Macrocell, or a native file");
