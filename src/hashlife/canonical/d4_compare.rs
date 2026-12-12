@@ -40,28 +40,6 @@ impl<T: Copy + Eq> MortonCompare<T> {
     /// An expansion pair costs ten units: two record visits and up to eight
     /// physical child transforms. Leave a smaller budget untouched and retry
     /// with a fresh slice; no expansion crosses a slice boundary.
-    #[cfg(test)]
-    pub(super) fn step(
-        &mut self,
-        budget: &mut usize,
-        mut expand: impl FnMut(T) -> Option<Expanded<T>>,
-    ) -> Result<Option<Ordering>, CompareError> {
-        self.step_with(budget, |left, right| {
-            let left = expand(left).ok_or(CompareError::InvalidOccurrence)?;
-            let right = expand(right).ok_or(CompareError::InvalidOccurrence)?;
-            Ok(match (left, right) {
-                (Expanded::Leaf(a), Expanded::Leaf(b)) => CompareVisit::Leaves(a, b),
-                (Expanded::Children(a), Expanded::Children(b)) => {
-                    match a.into_iter().zip(b).find(|(x, y)| x != y) {
-                        Some((a, b)) => CompareVisit::FirstDifference(a, b),
-                        None => CompareVisit::EqualChildren,
-                    }
-                }
-                _ => CompareVisit::MismatchedLevel,
-            })
-        })
-    }
-
     pub(super) fn step_with(
         &mut self,
         budget: &mut usize,
@@ -100,29 +78,29 @@ mod tests {
         // A pair cannot start without all ten units in the current slice.
         let mut cursor = MortonCompare::new(10_u32, 20);
         let mut budget = 9;
-        let expand = |id| match id {
-            10 => Some(Expanded::Children([1, 11, 1, 1])),
-            20 => Some(Expanded::Children([1, 21, 1, 1])),
-            11 => Some(Expanded::Children([1, 1, 0, 1])),
-            21 => Some(Expanded::Children([1, 1, 1, 1])),
-            0 => Some(Expanded::Leaf(false)),
-            1 => Some(Expanded::Leaf(true)),
-            _ => None,
+        let visit = |left, right| match (left, right) {
+            (10, 20) => Ok(CompareVisit::FirstDifference(11, 21)),
+            (11, 21) => Ok(CompareVisit::FirstDifference(0, 1)),
+            (0, 1) => Ok(CompareVisit::Leaves(false, true)),
+            _ => Err(CompareError::InvalidOccurrence),
         };
-        assert_eq!(cursor.step(&mut budget, expand), Ok(None));
+        assert_eq!(cursor.step_with(&mut budget, visit), Ok(None));
         assert_eq!(budget, 9);
         budget = 10;
-        assert_eq!(cursor.step(&mut budget, expand), Ok(None));
+        assert_eq!(cursor.step_with(&mut budget, visit), Ok(None));
         assert_eq!(budget, 0);
         budget = 10;
-        assert_eq!(cursor.step(&mut budget, expand), Ok(None));
+        assert_eq!(cursor.step_with(&mut budget, visit), Ok(None));
         budget = 10;
-        assert_eq!(cursor.step(&mut budget, expand), Ok(Some(Ordering::Less)));
+        assert_eq!(
+            cursor.step_with(&mut budget, visit),
+            Ok(Some(Ordering::Less))
+        );
         assert_eq!(budget, 0);
         let mut invalid = MortonCompare::new(1, 2);
         let mut budget = 10;
         assert_eq!(
-            invalid.step(&mut budget, |_| Some(Expanded::Leaf(true))),
+            invalid.step_with(&mut budget, |_, _| Ok(CompareVisit::Leaves(true, true))),
             Err(CompareError::InvalidEquality)
         );
     }
