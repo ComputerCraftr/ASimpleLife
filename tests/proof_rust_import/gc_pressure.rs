@@ -339,7 +339,7 @@ mod tests {
     use super::translate;
 
     #[test]
-    fn rejects_secondary_accounting_release_and_guard_mutations() {
+    fn rejects_secondary_accounting_release_and_guard_mutations() -> Result<(), String> {
         let mandatory = include_str!("../../src/hashlife/memory/mandatory.rs");
         let discovery = include_str!("../../src/hashlife/scheduler/discovery/arena.rs");
         let lifecycle = include_str!("../../src/hashlife/cache_lifecycle.rs");
@@ -381,9 +381,9 @@ mod tests {
                 ".try_insert_with_fingerprint(key, 0, value)",
             ),
         ] {
-            let Some(start) = memory.find("fn record_active_jump_result") else {
-                panic!("missing active method");
-            };
+            let start = memory
+                .find("fn record_active_jump_result")
+                .ok_or("missing active method")?;
             let changed_tail = memory[start..].replacen(before, after, 1);
             let changed = format!("{}{}", &memory[..start], changed_tail);
             assert_ne!(changed, memory);
@@ -410,5 +410,6 @@ mod tests {
                 "{before}"
             );
         }
+        Ok(())
     }
 }
