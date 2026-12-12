@@ -61,10 +61,10 @@ lemma monge_session_publish:
   by (rule rust_monge_session_success; use space solved in \<open>simp_all; arith\<close>)
 
 definition monge_tree_cost where
-  "monge_tree_cost carry frame pop child level root ox oy cx cy u v =
+  "monge_tree_cost carry frame pop child level root ox oy cx cy u v i =
     (let src = monge_input carry frame
        (\<lambda>q. rust_faq_node_sample pop child level root ox oy (cx + int (fst q)) (cy + int (snd q)))
-     in \<lambda>i. rust_monge_cost (faq_scheduled_observation 4 0 src)
+     in rust_monge_cost (faq_scheduled_observation 4 0 src)
       (faq_scheduled_observation 4 1 src) u v i)"
 
 theorem rust_monge_tree_session_carry:
