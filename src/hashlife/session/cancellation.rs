@@ -33,6 +33,10 @@ impl HashLifeSession {
         ]);
         let result = self.advance_root(delta);
         self.engine.advance_cancellation = None;
+        #[cfg(feature = "parent-miss-kernel")]
+        if result.is_err() {
+            self.parent_miss_witness = None;
+        }
         result
     }
 }

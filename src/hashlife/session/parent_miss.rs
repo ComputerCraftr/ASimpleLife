@@ -101,7 +101,14 @@ mod tests {
             .advance_root(1)
             .or_invariant("witness source advance");
         session.try_load_grid(&grid).or_invariant("witness reload");
+        let before_bytes = session.allocated_bytes();
+        let before_lookups = session.engine.stats.result_cache.jump_result_cache_lookups;
         assert!(session.parent_miss_cached());
+        assert_eq!(session.allocated_bytes(), before_bytes);
+        assert_eq!(
+            session.engine.stats.result_cache.jump_result_cache_lookups,
+            before_lookups
+        );
         let witness = session.parent_miss_witness.or_invariant("captured witness");
         let mut changed = witness;
         changed.arena_epoch = changed.arena_epoch.wrapping_add(1);

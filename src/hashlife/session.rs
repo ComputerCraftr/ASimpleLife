@@ -514,6 +514,10 @@ impl HashLifeSession {
                 allocated_bytes = wide_allocated_bytes(self.engine.allocated_bytes());
             }
             if allocated_bytes > self.limits.hard_memory_bytes {
+                #[cfg(feature = "parent-miss-kernel")]
+                {
+                    self.parent_miss_witness = None;
+                }
                 return Err(HashLifeAdvanceError::MemoryBudgetExceeded {
                     starting_generation,
                     requested_delta: generations,
@@ -537,6 +541,10 @@ impl HashLifeSession {
         }
         let allocated_bytes = wide_allocated_bytes(self.engine.allocated_bytes());
         if allocated_bytes > self.limits.hard_memory_bytes {
+            #[cfg(feature = "parent-miss-kernel")]
+            {
+                self.parent_miss_witness = None;
+            }
             return Err(HashLifeAdvanceError::MemoryBudgetExceeded {
                 starting_generation,
                 requested_delta: generations,
