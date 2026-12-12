@@ -58,6 +58,33 @@ class RepeatableSpeedupTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.evaluate()
 
+    def test_d4_owner_is_the_only_dispatch_change_and_uses_new_inputs(self):
+        campaign = json.loads(Path(__file__).with_name("hashlife_d4_unified_v2.json").read_text())
+        gate.validate_campaign(campaign)
+        wrong = copy.deepcopy(campaign)
+        wrong["candidatePath"]["packedLeafEnabled"] = False
+        with self.assertRaises(ValueError):
+            gate.validate_campaign(wrong)
+        old = json.loads(Path(__file__).with_name("hashlife_d4_native_v1.json").read_text())
+        campaign["cases"][0]["case"] = old["holdout"][0]
+        with self.assertRaises(ValueError):
+            gate.validate_campaign(campaign)
+
+    def test_d4_requires_actual_shared_frames_and_bounded_collection(self):
+        path = {"authoritativeD4OrbitRecords": 4, "authoritativeD4Transforms": 8,
+                "authoritativeD4SharedNonidentityRoots": 2, "gcEngineSliceCount": 1,
+                "gcEngineSliceMaxUnits": 4096}
+        sample = {"allocationAuditScope": "d4-joint-v1",
+                  "measurement": {"profile": "interface8", "pathReceipt": path}}
+        gate.check_d4_execution(sample, "d4-repeat", True)
+        gate.check_d4_execution(sample, "near-pressure", False)
+        path["authoritativeD4SharedNonidentityRoots"] = 0
+        with self.assertRaises(ValueError):
+            gate.check_d4_execution(sample, "d4-repeat", True)
+        path["gcEngineSliceMaxUnits"] = 4097
+        with self.assertRaises(ValueError):
+            gate.check_d4_execution(sample, "near-pressure", False)
+
     def test_version_two_campaign_keeps_absolute_pressure_cap(self):
         campaign = json.loads(Path(__file__).with_name("hashlife_packed_tile_v2.json").read_text())
         gate.validate_campaign(campaign)

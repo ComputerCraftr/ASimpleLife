@@ -96,6 +96,18 @@ def validate_campaign(campaign):
             or any(not path or not all(type(value) is bool for value in path.values())
                    for path in (campaign["baselinePath"], campaign["candidatePath"]))):
         raise ValueError("registered dispatch path flags must be boolean")
+    if campaign["candidatePath"].get("authoritativeD4Enabled") or campaign["targetFamily"] == "d4-repeat":
+        baseline = campaign["baselinePath"]
+        if (campaign["targetFamily"] != "d4-repeat" or campaign["auditScope"] != "d4-joint-v1"
+                or baseline.get("authoritativeD4Enabled") is not False
+                or any(baseline.get(key) is not True for key in (
+                    "packedLeafEnabled", "packedParentEnabled", "separatorEnabled", "h2EmptyGuardEnabled"))
+                or campaign["candidatePath"] != dict(baseline, authoritativeD4Enabled=True)):
+            raise ValueError("D4 comparison must change only the orbit owner")
+        earlier = json.loads(Path(__file__).with_name("hashlife_d4_native_v1.json").read_text())
+        cases = [item["case"] for item in campaign["cases"]]
+        for previous in ("selection", "holdout"):
+            cutover.validate_d4_corpus({"selection": earlier[previous], "holdout": cases}, "native-32mib-v1")
     names = set()
     pressure = 0
     native_targets = 0
@@ -186,6 +198,23 @@ def audit_bounds(sample):
     return logical + inline, max(solver, retained)
 
 
+def check_d4_execution(sample, family, candidate):
+    measurement = sample["measurement"]
+    path = measurement["pathReceipt"]
+    if sample.get("allocationAuditScope") != "d4-joint-v1" or measurement.get("profile") != "interface8":
+        raise ValueError("D4 measurement lacks the registered acquisition scope")
+    if family == "near-pressure":
+        count = path.get("gcEngineSliceCount")
+        maximum = path.get("gcEngineSliceMaxUnits")
+        if type(count) is not int or count <= 0 or type(maximum) is not int or not 0 < maximum <= 4096:
+            raise ValueError("D4 pressure run lacks bounded GC slices")
+    if candidate and family == "d4-repeat":
+        for key in ("authoritativeD4OrbitRecords", "authoritativeD4Transforms",
+                    "authoritativeD4SharedNonidentityRoots"):
+            if type(path.get(key)) is not int or path[key] <= 0:
+                raise ValueError(f"missing D4 execution witness {key}")
+
+
 def validate_pair(samples, item, campaign, previous_digest):
     case = item["case"]
     cap = case.get("allocationHardLimitBytes", 896 * 1024 * 1024)
@@ -211,6 +240,8 @@ def validate_pair(samples, item, campaign, previous_digest):
         expected_path = campaign["candidatePath"] if role.startswith("candidate") else campaign["baselinePath"]
         if any(path.get(key) is not value for key, value in expected_path.items()):
             raise ValueError("compiled path did not match registration")
+        if campaign["targetFamily"] == "d4-repeat":
+            check_d4_execution(sample, case["family"], role.startswith("candidate"))
         peak = measurement["memoryEvidence"]["sampledOwnedPeakBytes"]
         retained = sample["observedRetainedHighWaterBytes"]
         if (type(peak) is not int or type(retained) is not int or not 0 < peak <= cap

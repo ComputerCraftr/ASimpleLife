@@ -276,6 +276,17 @@ timing and memory-audit binaries, and shared Rust supervisor. The
 [packed-tile campaign](../benchmarks/hashlife_packed_tile_v2.json) is the
 first version 2 registration.
 
+The [D4 comparison](../benchmarks/hashlife_d4_unified_v2.json) measures the
+cost of sharing a shape across rotations and reflections. Both sides use
+packed leaves, the packed parent, the separator and the certified empty
+guard. Only the candidate uses the recursive D4 owner. Repeated queries must
+show distinct physical roots sharing an owner with a nonidentity frame.
+Cold acquisition, native snapshot open and reload, and four pressure cases
+remain separate regression checks. Pressure runs must report bounded GC
+slices. This campaign has its own seeds and orbits, disjoint from both
+splits of the earlier native comparison. A registration alone says nothing
+about whether the candidate is faster.
+
 Run three trials. Each trial takes one excluded warmup and seven alternating
 fresh-process pairs per case, with both candidate-vs-baseline and
 baseline-vs-baseline pairs. Alternate which comparison comes first and rotate
