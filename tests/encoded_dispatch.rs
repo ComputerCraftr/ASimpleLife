@@ -1,3 +1,5 @@
+#[path = "support/donor_mutation.rs"]
+mod donor_mutation;
 #[path = "proof_rust_import/encoded_dispatch.rs"]
 mod encoded_dispatch;
 
@@ -6,14 +8,24 @@ const DEEP: &str = include_str!("../src/hashlife/scheduler/packed_parent/deep_co
 
 #[test]
 fn importer_checks_exact_encoded_caller_and_physical_tile_order() -> Result<(), String> {
-    let original = encoded_dispatch::render(SOURCE, DEEP)?;
+    let original = check(SOURCE, DEEP)?;
+    let alternate = check(
+        &donor_mutation::alternate_endings(SOURCE),
+        &donor_mutation::alternate_endings(DEEP),
+    )?;
+    assert_eq!(original, alternate);
+    Ok(())
+}
+
+fn check(source: &str, deep: &str) -> Result<String, String> {
+    let original = encoded_dispatch::render(source, deep)?;
     assert!(original.contains("definition rust_encoded_dispatch"));
-    let formatted = SOURCE.replacen(
+    let formatted = donor_mutation::mutate_once(
+        source,
         "words[y * 4 + x] = word;",
         "words [ y * 4 + x ] = word ;",
-        1,
     );
-    assert_eq!(original, encoded_dispatch::render(&formatted, DEEP)?);
+    assert_eq!(original, encoded_dispatch::render(&formatted, deep)?);
     for (before, after) in [
         ("words[y * 4 + x] = word;", "words[x * 4 + y] = word;"),
         (
@@ -41,19 +53,17 @@ fn importer_checks_exact_encoded_caller_and_physical_tile_order() -> Result<(), 
             "let words = [0_u64; 16];",
         ),
     ] {
-        let mutant = SOURCE.replacen(before, after, 1);
-        assert_ne!(mutant, SOURCE, "fixture missing: {before}");
+        let mutant = donor_mutation::mutate_once(source, before, after);
         assert!(
-            encoded_dispatch::render(&mutant, DEEP).is_err(),
+            encoded_dispatch::render(&mutant, deep).is_err(),
             "accepted mutant: {before}"
         );
     }
-    let bound = DEEP.replacen(
+    let bound = donor_mutation::mutate_once(
+        deep,
         "VALUE_READ_BOUND: usize = 20_000",
         "VALUE_READ_BOUND: usize = 19_999",
-        1,
     );
-    assert_ne!(bound, DEEP);
-    assert!(encoded_dispatch::render(SOURCE, &bound).is_err());
-    Ok(())
+    assert!(encoded_dispatch::render(source, &bound).is_err());
+    Ok(original)
 }

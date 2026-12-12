@@ -1,5 +1,7 @@
 #[path = "proof_rust_import/d4_carrier.rs"]
 mod d4_carrier;
+#[path = "support/donor_mutation.rs"]
+mod donor_mutation;
 
 #[test]
 fn carrier_frame_and_owner_publication_reject_mutants() -> Result<(), String> {
@@ -8,6 +10,25 @@ fn carrier_frame_and_owner_publication_reject_mutants() -> Result<(), String> {
     let arena = include_str!("../src/hashlife/scheduler/discovery/arena.rs");
     let builders = include_str!("../src/hashlife/simd/builders.rs");
     let flush = include_str!("../src/hashlife/scheduler/flush.rs");
+    let original = check(discovery, spatial, arena, builders, flush)?;
+    let alternate = check(
+        &donor_mutation::alternate_endings(discovery),
+        &donor_mutation::alternate_endings(spatial),
+        &donor_mutation::alternate_endings(arena),
+        &donor_mutation::alternate_endings(builders),
+        &donor_mutation::alternate_endings(flush),
+    )?;
+    assert_eq!(original, alternate);
+    Ok(())
+}
+
+fn check(
+    discovery: &str,
+    spatial: &str,
+    arena: &str,
+    builders: &str,
+    flush: &str,
+) -> Result<String, String> {
     let expected = d4_carrier::translate(discovery, spatial, arena, builders, flush)?;
     assert!(expected.contains("rust_d4_carrier_publish"));
     let changed = flush.replacen("symmetry: frame.inverse(),", "symmetry: frame,", 1);
@@ -102,12 +123,11 @@ fn carrier_frame_and_owner_publication_reject_mutants() -> Result<(), String> {
             "physical_to_owner: Symmetry::Identity,",
         ),
     ] {
-        let changed = flush.replacen(before, after, 1);
-        assert_ne!(changed, flush, "{before}");
+        let changed = donor_mutation::mutate_once(flush, before, after);
         assert!(
             d4_carrier::translate(discovery, spatial, arena, builders, &changed).is_err(),
             "{before}"
         );
     }
-    Ok(())
+    Ok(expected)
 }
