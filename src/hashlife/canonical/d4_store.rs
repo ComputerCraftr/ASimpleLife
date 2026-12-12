@@ -406,9 +406,10 @@ mod tests {
         );
         let original = engine.node_columns.identity_ref(node);
         let key = engine.canonical_caches.shapes[original.index()].key;
-        engine.canonical_caches.shapes = std::mem::take(&mut engine.canonical_caches.shapes)
-            .into_boxed_slice()
-            .into_vec();
+        let filler = engine.canonical_caches.shapes[original.index()];
+        while engine.canonical_caches.shapes.len() < engine.canonical_caches.shapes.capacity() {
+            engine.canonical_caches.shapes.push(filler);
+        }
         assert_eq!(
             engine.canonical_caches.shapes.len(),
             engine.canonical_caches.shapes.capacity()

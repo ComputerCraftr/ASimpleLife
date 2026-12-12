@@ -23,6 +23,8 @@ use wide::u64x8;
 
 mod advance;
 mod arena;
+#[cfg(feature = "compact-shape-index")]
+mod shape_rows;
 mod cache_lifecycle;
 mod canonical;
 mod embed;
@@ -654,7 +656,10 @@ struct CanonicalCaches {
     shape_intern: ProbeTable<CanonicalStructKey, CanonicalNodeRef>,
     #[cfg(feature = "compact-shape-index")]
     shape_intern: crate::probe_table::ShapeHandleTable,
+    #[cfg(not(feature = "compact-shape-index"))]
     shapes: Vec<CanonicalShapeMeta>,
+    #[cfg(feature = "compact-shape-index")]
+    shapes: shape_rows::ShapeRows,
     node: ProbeTable<NodeId, CanonicalNodeIdentity>,
     packed: ProbeTable<PackedNodeKey, CanonicalNodeIdentity>,
     hot_packed: ProbeTable<PackedNodeKey, CanonicalNodeIdentity>,
@@ -747,7 +752,10 @@ impl Default for HashLifeEngine {
                 shape_intern: ProbeTable::new(ProbeMode::AppendOnly),
                 #[cfg(feature = "compact-shape-index")]
                 shape_intern: crate::probe_table::ShapeHandleTable::new(),
+                #[cfg(not(feature = "compact-shape-index"))]
                 shapes: Vec::new(),
+                #[cfg(feature = "compact-shape-index")]
+                shapes: shape_rows::ShapeRows::new(),
                 node: ProbeTable::new(ProbeMode::RebuildOnGc),
                 packed: ProbeTable::new(ProbeMode::RebuildOnGc),
                 hot_packed: ProbeTable::new(ProbeMode::Mutable),

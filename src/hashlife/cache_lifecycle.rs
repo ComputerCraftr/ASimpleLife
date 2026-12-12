@@ -1,8 +1,5 @@
 use super::gc::GC_SLICE_UNITS;
-use super::{
-    CanonicalCaches, CanonicalShapeMeta, PackedNodeKey, PackedTransformNode, ResultCaches,
-    TransformState,
-};
+use super::{CanonicalCaches, PackedNodeKey, PackedTransformNode, ResultCaches, TransformState};
 use crate::probe_table::{ProbeTable, SliceReport};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -141,8 +138,12 @@ impl CanonicalCaches {
             symmetry_refs,
         } = self;
 
+        #[cfg(not(feature = "compact-shape-index"))]
+        let shape_bytes = shapes.capacity() * std::mem::size_of::<super::CanonicalShapeMeta>();
+        #[cfg(feature = "compact-shape-index")]
+        let shape_bytes = shapes.allocated_bytes();
         shape_intern.allocated_bytes()
-            + shapes.capacity() * std::mem::size_of::<CanonicalShapeMeta>()
+            + shape_bytes
             + node.allocated_bytes()
             + packed.allocated_bytes()
             + hot_packed.allocated_bytes()
@@ -433,8 +434,7 @@ mod tests {
         assert_eq!(
             engine.canonical_caches.allocated_bytes(),
             engine.canonical_caches.shape_intern.allocated_bytes()
-                + engine.canonical_caches.shapes.capacity()
-                    * std::mem::size_of::<CanonicalShapeMeta>()
+                + engine.canonical_shape_rows_allocated_bytes()
         );
     }
 }
