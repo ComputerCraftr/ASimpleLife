@@ -1,5 +1,6 @@
 //! Typed source checks for task-frame result publication; scheduler semantics
 //! and correctness of the producer result remain independent assumptions.
+use quote::ToTokens;
 use syn::{Expr, ImplItem, Item, Stmt, parse_quote};
 fn method<'a>(file: &'a syn::File, name: &str) -> Result<&'a [Stmt], String> {
     let mut methods = file.items.iter().filter_map(|i| match i { Item::Impl(x) if x.trait_.is_none() && matches!(x.self_ty.as_ref(),syn::Type::Path(p) if p.qself.is_none() && p.path.is_ident("HashLifeEngine")) => Some(&x.items), _ => None }).flatten().filter_map(|i| match i { ImplItem::Fn(f) if f.sig.ident == name => Some(f), _ => None });
@@ -95,7 +96,11 @@ pub fn translate(results: &str, flush: &str) -> Result<String, String> {
         return Err("phase lane body".into());
     }
     if first.body.stmts[3] != expected_canonical {
-        return Err("phase canonical fallback".into());
+        return Err(format!(
+            "phase canonical fallback: actual={} expected={}",
+            first.body.stmts[3].to_token_stream(),
+            expected_canonical.to_token_stream()
+        ));
     }
     if *input != parse_quote!(let packed_input = lane.packed_input;) {
         return Err("phase input".into());
