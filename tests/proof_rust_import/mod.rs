@@ -770,3 +770,6 @@ pub mod gc_task_slots;
 
 #[allow(dead_code, reason = "Native proof and focused tests")]
 pub mod d4_shape_bytes;
+
+#[allow(dead_code, reason = "Native proof and focused tests")]
+pub mod d4_group_probe;
