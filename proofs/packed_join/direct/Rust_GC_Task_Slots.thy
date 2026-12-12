@@ -33,7 +33,7 @@ inductive rust_task_transition :: "rust_task_ghost \<Rightarrow> rust_task_ghost
 lemma rust_task_transition_preserves_valid:
   assumes "rust_task_ghost_valid s" "rust_task_transition s t"
   shows "rust_task_ghost_valid t"
-  using assms by (cases rule: rust_task_transition.cases) (auto simp: rust_task_ghost_valid_def)
+  using assms by (auto elim!: rust_task_transition.cases simp: rust_task_ghost_valid_def)
 
 lemma rust_task_free_has_no_waiters:
   assumes "rust_task_ghost_valid s" "task_phase s = TaskFree"
@@ -43,16 +43,16 @@ lemma rust_task_free_has_no_waiters:
 lemma rust_task_release_no_premature_waiters:
   assumes "rust_task_transition s t" "task_phase t = TaskFree" "task_phase s \<noteq> TaskFree"
   shows "task_phase s = TaskPhaseTwo" "task_edges s = []"
-  using assms by (cases rule: rust_task_transition.cases) auto
+  using assms by (auto elim!: rust_task_transition.cases)
 
 lemma rust_task_reuse_has_no_stale_edge:
   assumes "rust_task_ghost_valid s" "task_phase s = TaskFree" "rust_task_transition s t"
   shows "task_edges t = []" "task_generation t = Suc (task_generation s)"
-  using assms by (cases rule: rust_task_transition.cases) (auto simp: rust_task_ghost_valid_def)
+  using assms by (auto elim!: rust_task_transition.cases simp: rust_task_ghost_valid_def)
 
 lemma rust_task_reachable_preserves_valid:
   assumes "rust_task_ghost_valid s" "rtranclp rust_task_transition s t"
   shows "rust_task_ghost_valid t"
-  using assms by (induction rule: rtranclp_induct) (auto intro: rust_task_transition_preserves_valid)
+  using assms(2) by (induction rule: rtranclp_induct) (auto intro: assms(1) rust_task_transition_preserves_valid)
 
 end

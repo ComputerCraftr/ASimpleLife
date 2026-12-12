@@ -2,6 +2,8 @@ theory Rust_D4_Shape_Bytes
   imports Rust_D4_Composition
 begin
 
+unbundle bit_operations_syntax
+
 text \<open>The byte layout is checked for the authoritative feature and the
 u32 fallback separately. The exact Rust derived Hash implementation and the
 mapping between byte-identical values and any particular hasher's output are
@@ -9,7 +11,13 @@ trusted library semantics; collision freedom is not asserted.\<close>
 
 lemma rust_shape_raw_full_roundtrip:
   "rust_shape_raw_bytes (rust_shape_new_bytes orbit) = orbit"
-  by (rule bit_eqI) (auto simp: rust_shape_raw_bytes_def rust_shape_new_bytes_def bit_or_iff bit_push_bit_iff bit_ucast_iff bit_drop_bit_eq dest: bit_imp_le_length; arith)
+proof (rule bit_eqI)
+  fix n assume pos: "possible_bit TYPE(32 word) n"
+  have guard: "bit (orbit :: 32 word) n \<Longrightarrow> n < 32" by (drule bit_imp_le_length) simp
+  from pos guard show "bit (rust_shape_raw_bytes (rust_shape_new_bytes orbit)) n = bit orbit n"
+    by (simp add: rust_shape_raw_bytes_def rust_shape_new_bytes_def bit_or_iff bit_push_bit_iff
+         bit_ucast_iff bit_drop_bit_eq le_add_diff_inverse cong: conj_cong; presburger)
+qed
 
 lemma rust_shape_frame_replacement_preserves_raw:
   "rust_shape_raw_bytes (rust_shape_replace_frame (rust_shape_new_bytes orbit) frame) = orbit"
@@ -46,7 +54,13 @@ qed
 lemma rust_shape_widen_full_layout:
   "rust_shape_widen (rust_shape_replace_frame (rust_shape_new_bytes orbit) frame) =
     ((ucast orbit :: 64 word) OR push_bit 32 (ucast frame))"
-  by (rule bit_eqI) (auto simp: rust_shape_widen_def rust_shape_replace_frame_def rust_shape_new_bytes_def bit_or_iff bit_push_bit_iff bit_ucast_iff bit_drop_bit_eq dest: bit_imp_le_length; arith)
+proof (rule bit_eqI)
+  fix n assume pos: "possible_bit TYPE(64 word) n"
+  have guard: "bit (orbit :: 32 word) n \<Longrightarrow> n < 32" by (drule bit_imp_le_length) simp
+  from pos guard show "bit (rust_shape_widen (rust_shape_replace_frame (rust_shape_new_bytes orbit) frame)) n = bit ((ucast orbit :: 64 word) OR push_bit 32 (ucast frame)) n"
+    by (simp add: rust_shape_widen_def rust_shape_replace_frame_def rust_shape_new_bytes_def bit_or_iff bit_push_bit_iff
+         bit_ucast_iff bit_drop_bit_eq le_add_diff_inverse cong: conj_cong; presburger)
+qed
 
 lemma rust_shape_bytes_injective:
   assumes "rust_shape_replace_frame (rust_shape_new_bytes a) fa = rust_shape_replace_frame (rust_shape_new_bytes b) fb"
