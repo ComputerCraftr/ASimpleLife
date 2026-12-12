@@ -160,7 +160,7 @@ mod tests {
     #[cfg(feature = "pressure-shape-trim")]
     #[test]
     fn compacted_retry_releases_dead_shape_segments_and_keeps_snapshot() {
-        let large = crate::generators::random_soup(256, 256, 37, 0x8a4d_41c2);
+        let large = crate::generators::random_soup(512, 512, 37, 0x8a4d_41c2);
         let small = BitGrid::from_cells(&[(0, 0), (1, 0), (0, 1), (1, 1)]);
         let mut session = HashLifeSession::new();
         session.try_load_grid(&large).or_invariant("large load");
@@ -169,7 +169,9 @@ mod tests {
             .or_invariant("replacement load");
         let before = session.engine.canonical_caches.shapes.allocated_bytes();
         let epoch = session.engine.arena_epoch;
-        assert!(session.engine.node_count() >= 4096);
+        // Several physical nodes can share one D4 record. Require a second
+        // canonical segment before exercising physical tail release.
+        assert!(session.engine.canonical_caches.shapes.len() > 4096);
         session.reclaim_failed_jump();
         assert!(session.engine.arena_epoch > epoch, "fixture must compact");
         assert!(session.engine.canonical_caches.shapes.allocated_bytes() < before);
