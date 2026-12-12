@@ -157,9 +157,15 @@ qed
 lemma rust_monge_all_lane_coordinates:
   fixes n :: nat
   assumes "n < 32"
-  shows "n div 8 < 4" "n div 2 mod 4 < 4" "n mod 2 < 2"
-    "((n div 8 * 4 + n div 2 mod 4) * 2 + n mod 2) = n"
-  using assms by presburger+
+  shows "n div 2 div 4 < 4" "n div 2 mod 4 < 4" "n mod 2 < 2"
+    "((n div 2 div 4 * 4 + n div 2 mod 4) * 2 + n mod 2) = n"
+proof -
+  show "n div 2 div 4 < 4" using assms by (simp add: div_less_iff_less_mult)
+  show "n div 2 mod 4 < 4" by simp
+  show "n mod 2 < 2" by simp
+  show "(n div 2 div 4 * 4 + n div 2 mod 4) * 2 + n mod 2 = n"
+    by (simp only: div_mult_mod_eq)
+qed
 
 theorem rust_monge_selected_rows_global:
   fixes cost :: "nat \<Rightarrow> nat"
