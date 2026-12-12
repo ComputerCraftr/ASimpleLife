@@ -48,10 +48,11 @@ lemma faq_schedule_fold_lookup:
 proof (induction entries arbitrary: buf)
   case Nil
   then show ?case by simp
-buf
+next
   case (Cons entry entries)
-  obtain dst center neighbours where entry: "entry = (dst,center,neighbours)"
-    by (cases entry) auto
+  obtain dst rest where e: "entry = (dst,rest)" by (cases entry) auto
+  obtain center neighbours where r: "rest = (center,neighbours)" by (cases rest) auto
+  have entry: "entry = (dst,center,neighbours)" using e r by simp
   show ?case
   proof (cases "dst = k")
     case True
@@ -61,7 +62,7 @@ buf
       faq_schedule_write current buf entry ! k"
       by (rule faq_schedule_fold_untouched[OF len absent])
     then show ?thesis using True Cons.prems by (simp add: entry faq_schedule_write_def)
-  buf
+  next
     case False
     have tail: "distinct (map fst entries)" using Cons.prems by simp
     have len: "k < length (faq_schedule_write current buf entry)" using Cons.prems by simp
@@ -82,7 +83,7 @@ proof (induction t arbitrary: k)
   case 0
   have "k < 256" using faq_schedule_required_bounds "0.prems" by (auto simp: list_all_iff)
   then show ?case by simp
-buf
+next
   case (Suc t)
   have bound: "t < 4" using Suc.prems by simp
   have facts: "distinct (map fst (rust_faq_factors ! Suc t)) \<and>
@@ -147,8 +148,8 @@ theorem rust_faq_scheduled_response_matches_life:
      (rust_marked_coefficient (faq_life_marked_cost 2 world wa wb),
       rust_marked_coefficient (faq_life_marked_cost 4 world wa wb)))"
   using rust_faq_response_matches_marked_life[OF valid lane admissible world]
-    faq_scheduled_marked_cost_refines[of 2 frame a reader wa wb]
-    faq_scheduled_marked_cost_refines[of 4 frame a reader wa wb]
+    faq_scheduled_marked_cost_refines[where tick=2 and frame=frame and a=a and reader=reader and wa=wa and wb=wb]
+    faq_scheduled_marked_cost_refines[where tick=4 and frame=frame and a=a and reader=reader and wa=wa and wb=wb]
   by simp
 
 theorem rust_faq_schedule_invalid_chart_refuses:
