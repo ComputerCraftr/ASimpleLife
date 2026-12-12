@@ -208,8 +208,14 @@ impl TransformState {
             canonical_cache,
             intern,
             nodes,
+            #[cfg(not(feature = "resumable-gc"))]
+            materialized,
             packed_roots,
         } = self;
+        #[cfg(not(feature = "resumable-gc"))]
+        let ids = materialized.capacity() * std::mem::size_of::<Option<super::NodeId>>();
+        #[cfg(feature = "resumable-gc")]
+        let ids = 0;
         // Test-only transform cache storage is intentionally outside the engine memory model.
 
         #[cfg(not(feature = "segmented-transform-storage"))]
@@ -217,7 +223,7 @@ impl TransformState {
             + packed_roots.capacity() * std::mem::size_of::<super::TransformRootSlot>();
         #[cfg(feature = "segmented-transform-storage")]
         let columns = nodes.allocated_bytes() + packed_roots.allocated_bytes();
-        canonical_cache.allocated_bytes() + intern.allocated_bytes() + columns
+        canonical_cache.allocated_bytes() + intern.allocated_bytes() + columns + ids
     }
 }
 

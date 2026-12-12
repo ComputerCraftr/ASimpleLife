@@ -9,6 +9,8 @@ use std::mem::size_of;
 #[derive(Clone, Copy)]
 pub(super) struct TransformGrowth {
     pub(super) nodes: (usize, u128),
+    #[cfg(not(feature = "resumable-gc"))]
+    materialized: (usize, u128),
     pub(super) packed_roots: (usize, u128),
     pub(super) bytes: u128,
 }
@@ -97,7 +99,17 @@ impl HashLifeEngine {
         };
         let intern = state.intern.reservation_bytes(additional).ok()?;
         #[cfg(not(feature = "resumable-gc"))]
-        let bytes = nodes.1.checked_add(packed_roots.1)?.checked_add(intern)?;
+        let materialized = vector_growth::<Option<crate::hashlife::NodeId>>(
+            state.materialized.len(),
+            state.materialized.capacity(),
+            additional,
+        )?;
+        #[cfg(not(feature = "resumable-gc"))]
+        let bytes = nodes
+            .1
+            .checked_add(materialized.1)?
+            .checked_add(packed_roots.1)?
+            .checked_add(intern)?;
         #[cfg(feature = "resumable-gc")]
         let bytes = {
             // Each old column is released before the next replacement begins.
@@ -131,6 +143,8 @@ impl HashLifeEngine {
         };
         Some(TransformGrowth {
             nodes,
+            #[cfg(not(feature = "resumable-gc"))]
+            materialized,
             packed_roots,
             bytes,
         })
@@ -227,6 +241,21 @@ impl HashLifeEngine {
         }
         if nodes_result.is_err() {
             return self.reject_allocation(candidate);
+        }
+        #[cfg(not(feature = "resumable-gc"))]
+        {
+            let before = wide_allocated_bytes(self.allocated_bytes());
+            let width = size_of::<Option<crate::hashlife::NodeId>>() as u128;
+            let old = self.transform_state.materialized.capacity() as u128 * width;
+            let result = self
+                .transform_state
+                .materialized
+                .try_reserve_exact(growth.materialized.0);
+            let new = self.transform_state.materialized.capacity() as u128 * width;
+            self.record_retained_replacement(before, old, new);
+            if result.is_err() {
+                return self.reject_allocation(candidate);
+            }
         }
         let before = wide_allocated_bytes(self.allocated_bytes());
         #[cfg(not(feature = "segmented-transform-storage"))]
