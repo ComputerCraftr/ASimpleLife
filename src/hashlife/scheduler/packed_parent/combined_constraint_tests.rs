@@ -9,8 +9,7 @@ use crate::RequiredExt;
 use crate::hashlife::future::runtime::ExecutionProfile;
 
 #[cfg(feature = "authoritative-d4")]
-#[test]
-fn constraint_crop_resident_frames_reuse_without_reopening_children() {
+fn block_reacquisition() -> impl Drop {
     use super::super::discovery::POISON_DEPENDENCY_EXPANSION;
     use super::faq_four_tick::POISON_FAQ_PACKED;
     use crate::hashlife::future::POISON_FUTURE_ACQUISITION;
@@ -22,6 +21,14 @@ fn constraint_crop_resident_frames_reuse_without_reopening_children() {
             POISON_FAQ_PACKED.with(|f| f.set(false));
         }
     }
+    POISON_DEPENDENCY_EXPANSION.with(|f| f.set(true));
+    POISON_FUTURE_ACQUISITION.with(|f| f.set(true));
+    POISON_FAQ_PACKED.with(|f| f.set(true));
+    Guard
+}
+
+#[cfg(feature = "authoritative-d4")]
+fn constraint_engine() -> HashLifeEngine {
     let mut engine = HashLifeEngine::default();
     engine.future_state.experimental.profile = ExecutionProfile::StructuralOnly;
     engine.future_state.experimental.h2_empty_guard = false;
@@ -30,6 +37,13 @@ fn constraint_crop_resident_frames_reuse_without_reopening_children() {
         .experimental
         .constraint_separator
         .enabled = true;
+    engine
+}
+
+#[cfg(feature = "authoritative-d4")]
+#[test]
+fn constraint_crop_resident_frames_reuse_without_reopening_children() {
+    let mut engine = constraint_engine();
     let source = build_parent(&mut engine, CHILDREN);
     let frames = Symmetry::ALL.map(|frame| engine.transform_node(source, frame));
     let reference = engine.advance_pow2(source, 1);
@@ -42,10 +56,7 @@ fn constraint_crop_resident_frames_reuse_without_reopening_children() {
     let outputs = Symmetry::ALL.map(|frame| engine.transform_node(reference, frame));
     let canonical = engine.node_columns.identity_ref(reference).raw();
     let before = engine.stats;
-    let guard = Guard;
-    POISON_DEPENDENCY_EXPANSION.with(|f| f.set(true));
-    POISON_FUTURE_ACQUISITION.with(|f| f.set(true));
-    POISON_FAQ_PACKED.with(|f| f.set(true));
+    let guard = block_reacquisition();
     // The first query in each frame may materialize the transported result.
     // The second pass checks the resident, already adapted entry.
     for pass in 0..2 {
@@ -206,25 +217,7 @@ fn pointed_and_marked_responses_do_not_merge_equal_observations_with_distinct_cr
 #[cfg(all(feature = "authoritative-d4", feature = "future-memory-audit"))]
 #[test]
 fn stable_block_crop_reuses_first_framed_hits_without_child_reads() {
-    use super::super::discovery::POISON_DEPENDENCY_EXPANSION;
-    use super::faq_four_tick::POISON_FAQ_PACKED;
-    use crate::hashlife::future::POISON_FUTURE_ACQUISITION;
-    struct Guard;
-    impl Drop for Guard {
-        fn drop(&mut self) {
-            POISON_DEPENDENCY_EXPANSION.with(|f| f.set(false));
-            POISON_FUTURE_ACQUISITION.with(|f| f.set(false));
-            POISON_FAQ_PACKED.with(|f| f.set(false));
-        }
-    }
-    let mut engine = HashLifeEngine::default();
-    engine.future_state.experimental.profile = ExecutionProfile::StructuralOnly;
-    engine.future_state.experimental.h2_empty_guard = false;
-    engine
-        .future_state
-        .experimental
-        .constraint_separator
-        .enabled = true;
+    let mut engine = constraint_engine();
     let mut words = [0_u64; 4];
     for (x, y) in [
         (7_usize, 7_usize),
@@ -252,10 +245,7 @@ fn stable_block_crop_reuses_first_framed_hits_without_child_reads() {
     assert_eq!(exact_centre(&engine, result), 0x0000_0018_1800_0000);
     let baseline = engine.stats;
     let opens = engine.node_columns.quadrant_reads();
-    let guard = Guard;
-    POISON_DEPENDENCY_EXPANSION.with(|f| f.set(true));
-    POISON_FUTURE_ACQUISITION.with(|f| f.set(true));
-    POISON_FAQ_PACKED.with(|f| f.set(true));
+    let guard = block_reacquisition();
     for root in frames {
         assert_eq!(engine.advance_pow2(root, 1), result);
     }
