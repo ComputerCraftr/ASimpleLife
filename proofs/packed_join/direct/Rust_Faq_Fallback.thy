@@ -189,7 +189,7 @@ proof -
   have cert: "distinct (map fst (zip (rust_literal_ports frame) [0..<6])) \<and>
     list_all (\<lambda>k. (rust_literal_ports frame ! k,k) \<in> set (zip (rust_literal_ports frame) [0..<6]) \<and>
       fst (rust_literal_ports frame ! k) < 16 \<and> snd (rust_literal_ports frame ! k) < 16) [0..<6]"
-    using rust_literal_ports_finite[unfolded list_all_iff, THEN bspec, OF frame_mem] by (simp only: list_all_iff)
+    unfolding list_all_iff by (rule rust_literal_ports_finite[unfolded list_all_iff, THEN bspec, OF frame_mem])
   have distinct: "distinct (map fst (zip (rust_literal_ports frame) [0..<6]))" using cert by simp
   have port_data: "(rust_literal_ports frame ! k,k) \<in> set (zip (rust_literal_ports frame) [0..<6]) \<and>
       fst (rust_literal_ports frame ! k) < 16 \<and> snd (rust_literal_ports frame ! k) < 16"

@@ -61,7 +61,12 @@ proof -
     using assms by (cases format; auto simp: rust_bf_public_read_def)
   show "loaded" using assms by (auto simp: rust_bf_public_read_def split: if_splits)
   show "generation mod rust_bf_read_period = 0"
-    using assms rust_bf_public_rejects_wrong_phase by blast
+  proof (rule ccontr)
+    assume bad: "generation mod rust_bf_read_period \<noteq> 0"
+    have "rust_bf_public_read format loaded generation cell = None"
+      by (rule rust_bf_public_rejects_wrong_phase[OF bad])
+    with assms show False by simp
+  qed
   have read: "rust_bf_readout generation cell = Some [pc,input,output,ready]"
     using assms by (auto simp: rust_bf_public_read_def split: if_splits)
   show "input \<le> 255" "output \<le> 255" "ready \<le> 1" "pc = 65535 \<Longrightarrow> ready = 1"
