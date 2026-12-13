@@ -167,7 +167,8 @@ next
   proof (cases "q = p")
     case True
     have absent: "p \<notin> set (map fst xs)" using Cons.prems True by (simp add: pair)
-    have same: "j = k" using Cons.prems absent True by (auto simp: pair)
+    have missing: "(p,k) \<notin> set xs" using absent by (metis fst_conv image_eqI set_map)
+    have same: "j = k" using Cons.prems missing True by (auto simp: pair)
     show ?thesis unfolding pair foldl_Cons
       using literal_override_untouched[OF absent, where board="board(p := bit a j)" and a=a] True same by simp
   next
@@ -188,7 +189,7 @@ proof -
   have cert: "distinct (map fst (zip (rust_literal_ports frame) [0..<6])) \<and>
     list_all (\<lambda>k. (rust_literal_ports frame ! k,k) \<in> set (zip (rust_literal_ports frame) [0..<6]) \<and>
       fst (rust_literal_ports frame ! k) < 16 \<and> snd (rust_literal_ports frame ! k) < 16) [0..<6]"
-    by (rule rust_literal_ports_finite[unfolded list_all_iff, THEN bspec, OF frame_mem])
+    using rust_literal_ports_finite[unfolded list_all_iff, THEN bspec, OF frame_mem] by (simp only: list_all_iff)
   have distinct: "distinct (map fst (zip (rust_literal_ports frame) [0..<6]))" using cert by simp
   have port_data: "(rust_literal_ports frame ! k,k) \<in> set (zip (rust_literal_ports frame) [0..<6]) \<and>
       fst (rust_literal_ports frame ! k) < 16 \<and> snd (rust_literal_ports frame ! k) < 16"
@@ -201,9 +202,10 @@ proof -
 qed
 
 theorem rust_literal_packed_source_index_bounds:
+  fixes x y :: nat
   assumes "x < 16" "y < 16"
   shows "(y div 8) * 2 + x div 8 < 4" "(y mod 8) * 8 + x mod 8 < 64"
-  using assms by (simp_all; presburger)
+  using assms by presburger+
 
 theorem rust_literal_non_inlet_read:
   assumes "x < 16" "y < 16" "(x,y) \<notin> set (rust_literal_ports frame)"
