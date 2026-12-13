@@ -177,6 +177,8 @@ fn zeroed_boxed_len<T: Copy>(
 
 #[derive(Debug, Default)]
 pub(super) struct NodeColumns {
+    #[cfg(feature = "future-memory-audit")]
+    quadrant_reads: std::sync::atomic::AtomicU64,
     #[cfg(feature = "reserved-gc-step")]
     pub(super) join_workspace: Vec<super::node::join_preflight::JoinWorkspace>,
     segments: Vec<NodeSegment>,
@@ -520,6 +522,8 @@ impl NodeColumns {
     }
 
     pub(super) fn quadrants(&self, node: NodeId) -> [NodeId; 4] {
+        #[cfg(feature = "future-memory-audit")]
+        self.note_quadrant_read();
         let (segment, row) = self.location(node.index());
         [
             segment.nws[row],
@@ -527,6 +531,27 @@ impl NodeColumns {
             segment.sws[row],
             segment.ses[row],
         ]
+    }
+
+    #[cfg(feature = "future-memory-audit")]
+    fn note_quadrant_read(&self) {
+        use std::sync::atomic::Ordering::Relaxed;
+        let mut count = self.quadrant_reads.load(Relaxed);
+        while count < u64::MAX {
+            match self
+                .quadrant_reads
+                .compare_exchange_weak(count, count + 1, Relaxed, Relaxed)
+            {
+                Ok(_) => break,
+                Err(actual) => count = actual,
+            }
+        }
+    }
+
+    #[cfg(feature = "future-memory-audit")]
+    pub(super) fn quadrant_reads(&self) -> u64 {
+        self.quadrant_reads
+            .load(std::sync::atomic::Ordering::Relaxed)
     }
 
     pub(super) fn set_quadrants(&mut self, node: NodeId, children: [NodeId; 4]) {

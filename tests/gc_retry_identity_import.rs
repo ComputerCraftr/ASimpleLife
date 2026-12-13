@@ -21,6 +21,12 @@ fn retry_identity_rejects_classification_and_root_mutations() -> Result<(), Stri
     assert!(
         gc_retry_identity::translate(&extra_writer, lifetime, growth, session, gc, arena).is_err()
     );
+    let changed_arena = arena.replacen("self.note_quadrant_read()", "self.quadrant_reads()", 1);
+    assert_ne!(changed_arena, arena);
+    assert!(
+        gc_retry_identity::translate(memory, lifetime, growth, session, gc, &changed_arena)
+            .is_err()
+    );
     for (from, to) in [
         (
             "self.allocation_lifetime.pressure_denied = false;",

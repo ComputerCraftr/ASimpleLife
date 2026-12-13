@@ -284,3 +284,10 @@ fn reclamation_cursors_honor_small_budgets() {
     assert!(columns.release_tail_segments_slice(&mut budget));
     assert_eq!(columns.segment_count(), 1);
 }
+
+#[cfg(feature = "future-memory-audit")]
+#[test]
+fn child_read_audit_keeps_node_columns_sync() {
+    fn requires_sync<T: Sync>() {}
+    requires_sync::<NodeColumns>();
+}

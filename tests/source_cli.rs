@@ -322,3 +322,59 @@ fn hashlife_default_memory_ceiling_is_two_gib() {
         })
     );
 }
+
+#[cfg(feature = "future-memory-audit")]
+#[test]
+fn audited_constraint_switch_is_public_and_preserves_the_full_board() {
+    let dir = std::env::temp_dir().join(format!("asl-constraint-audit-{}", std::process::id()));
+    fs::create_dir_all(&dir).or_invariant("fixture directory");
+    let input = dir.join("source.mc");
+    let grid = a_simple_life::generators::random_soup(32, 32, 37, 0x5341_5421);
+    gc_macrocell_fixture::write_macrocell(&grid, 32, input.to_str().or_invariant("fixture path"))
+        .or_invariant("fixture macrocell");
+    let execute = |enabled: bool| {
+        let out = dir.join(if enabled { "on.rle" } else { "off.rle" });
+        let result = Command::new(env!("CARGO_BIN_EXE_a_simple_life"))
+            .args(["--headless", "--load"])
+            .arg(&input)
+            .args(["--target-generation", "16", "--export-rle"])
+            .arg(&out)
+            .env("ASL_TRACE_HASHLIFE_MEMORY", "1")
+            .env(
+                "ASL_AUDIT_CONSTRAINT_SEPARATOR",
+                if enabled { "1" } else { "0" },
+            )
+            .output()
+            .or_invariant("run audited headless session");
+        let trace = String::from_utf8_lossy(&result.stderr).into_owned();
+        assert!(result.status.success(), "{trace}");
+        let line = trace
+            .lines()
+            .find(|line| line.starts_with("hashlife_constraint phase=target "))
+            .or_invariant("target constraint trace")
+            .to_string();
+        (fs::read(out).or_invariant("exported board"), line)
+    };
+    let (baseline, off) = execute(false);
+    let (enabled, on) = execute(true);
+    assert_eq!(baseline, enabled);
+    assert!(off.contains(" enabled=false "), "{off}");
+    assert!(on.contains(" enabled=true "), "{on}");
+    let attempts = on
+        .split_whitespace()
+        .find_map(|part| part.strip_prefix("attempts="))
+        .or_invariant("attempt counter")
+        .parse::<usize>()
+        .or_invariant("valid counter");
+    let deep = on
+        .split_whitespace()
+        .find_map(|part| part.strip_prefix("deep_attempts="))
+        .or_invariant("deep attempt counter")
+        .parse::<usize>()
+        .or_invariant("valid deep counter");
+    assert!(
+        attempts + deep > 0,
+        "constraint path must actually run: {on}"
+    );
+    fs::remove_dir_all(dir).or_invariant("cleanup");
+}
