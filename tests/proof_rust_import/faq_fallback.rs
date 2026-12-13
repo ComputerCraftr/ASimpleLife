@@ -485,6 +485,23 @@ definition rust_literal_guard :: "nat \<Rightarrow> nat list \<Rightarrow> (nat 
     frame < 8 \<and> seam = [0,1,2,3,4,5] \<and>
     marks = [rust_literal_transform frame (6,7), rust_literal_transform frame (8,7)]"
 
+definition rust_faq_sample_points :: "(nat \<times> nat) list" where
+  "rust_faq_sample_points = concat (map (\<lambda>y. map (\<lambda>x. (x,y)) [0..<16]) [0..<16])"
+
+definition rust_faq_sample_slot :: "nat \<times> nat \<Rightarrow> nat" where
+  "rust_faq_sample_slot p = (snd p div 8) * 2 + fst p div 8"
+
+definition rust_faq_sample_bit :: "nat \<times> nat \<Rightarrow> nat" where
+  "rust_faq_sample_bit p = (snd p mod 8) * 8 + fst p mod 8"
+
+definition rust_faq_sample_write :: "(nat \<times> nat \<Rightarrow> bool) \<Rightarrow> 64 word list \<Rightarrow> nat \<times> nat \<Rightarrow> 64 word list" where
+  "rust_faq_sample_write reader words p =
+    (if reader p then words[rust_faq_sample_slot p :=
+      words ! rust_faq_sample_slot p OR push_bit (rust_faq_sample_bit p) 1] else words)"
+
+definition rust_faq_sample_words :: "(nat \<times> nat \<Rightarrow> bool) \<Rightarrow> 64 word list" where
+  "rust_faq_sample_words reader = foldl (rust_faq_sample_write reader) (replicate 4 0) rust_faq_sample_points"
+
 definition rust_literal_initial :: "64 word list \<Rightarrow> nat \<times> nat \<Rightarrow> bool" where
   "rust_literal_initial words p =
     bit (words ! ((snd p div 8) * 2 + fst p div 8)) ((snd p mod 8) * 8 + fst p mod 8)"

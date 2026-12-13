@@ -618,4 +618,112 @@ proof -
     by (simp add: rust_faq_fallback_def)
 qed
 
+
+text \<open>The sampler is modeled as the checked row-major Rust writes.  The
+snapshot argument denotes one immutable root and origin during the sampled
+operation.  It does not assert that unrelated mutable operations preserve an
+arena root or epoch.\<close>
+
+lemma faq_sample_point_bounds:
+  "p \<in> set rust_faq_sample_points \<Longrightarrow> fst p < 16 \<and> snd p < 16"
+  by (auto simp: rust_faq_sample_points_def)
+
+lemma faq_sample_slot_bound:
+  assumes "p \<in> set rust_faq_sample_points"
+  shows "rust_faq_sample_slot p < 4 \<and> rust_faq_sample_bit p < 64"
+  using faq_sample_point_bounds[OF assms]
+  by (cases p; auto simp: rust_faq_sample_slot_def rust_faq_sample_bit_def; presburger)
+
+lemma faq_sample_address_injective:
+  assumes "p \<in> set rust_faq_sample_points" "q \<in> set rust_faq_sample_points"
+    "rust_faq_sample_slot p = rust_faq_sample_slot q"
+    "rust_faq_sample_bit p = rust_faq_sample_bit q"
+  shows "p = q"
+  using faq_sample_point_bounds[OF assms(1)] faq_sample_point_bounds[OF assms(2)] assms(3,4)
+  by (cases p; cases q; auto simp: rust_faq_sample_slot_def rust_faq_sample_bit_def; presburger)
+
+lemma faq_sample_fold_length:
+  "length (foldl (rust_faq_sample_write reader) words points) = length words"
+  by (induction points arbitrary: words) (auto simp: rust_faq_sample_write_def)
+
+lemma faq_sample_fold_bit:
+  fixes words :: "64 word list"
+  assumes length: "length words = 4" and slot: "slot < 4" and bit: "b < 64"
+    and inside: "set points \<subseteq> set rust_faq_sample_points"
+  shows "bit ((foldl (rust_faq_sample_write reader) words points) ! slot) b =
+    (bit (words ! slot) b \<or> (\<exists>p \<in> set points. reader p \<and>
+      rust_faq_sample_slot p = slot \<and> rust_faq_sample_bit p = b))"
+  using length inside
+proof (induction points arbitrary: words)
+  case Nil
+  then show ?case by simp
+next
+  case (Cons p ps)
+  have member: "p \<in> set rust_faq_sample_points" and subset: "set ps \<subseteq> set rust_faq_sample_points"
+    using Cons.prems by auto
+  have len: "length (rust_faq_sample_write reader words p) = 4"
+    using Cons.prems by (simp add: rust_faq_sample_write_def)
+  have next: "bit ((foldl (rust_faq_sample_write reader)
+      (rust_faq_sample_write reader words p) ps) ! slot) b =
+    (bit ((rust_faq_sample_write reader words p) ! slot) b \<or>
+      (\<exists>q \<in> set ps. reader q \<and> rust_faq_sample_slot q = slot \<and> rust_faq_sample_bit q = b))"
+    by (rule Cons.IH[OF len subset])
+  show ?case using next faq_sample_slot_bound[OF member] slot bit Cons.prems
+    by (auto simp: rust_faq_sample_write_def nth_list_update bit_or_iff bit_push_bit_iff bit_1_iff)
+qed
+
+theorem rust_faq_sample_words_exact:
+  assumes "x < 16" "y < 16"
+  shows "rust_literal_initial (rust_faq_sample_words reader) (x,y) = reader (x,y)"
+proof -
+  let ?p = "(x,y)"
+  have member: "?p \<in> set rust_faq_sample_points"
+    using assms by (auto simp: rust_faq_sample_points_def)
+  have bounds: "rust_faq_sample_slot ?p < 4" "rust_faq_sample_bit ?p < 64"
+    using faq_sample_slot_bound[OF member] by auto
+  note folded = faq_sample_fold_bit[where words="replicate 4 0" and slot="rust_faq_sample_slot ?p"
+    and b="rust_faq_sample_bit ?p" and points=rust_faq_sample_points and reader=reader]
+  have unique: "(\<exists>q \<in> set rust_faq_sample_points. reader q \<and>
+      rust_faq_sample_slot q = rust_faq_sample_slot ?p \<and>
+      rust_faq_sample_bit q = rust_faq_sample_bit ?p) = reader ?p"
+    using member faq_sample_address_injective by blast
+  show ?thesis using folded bounds unique
+    by (simp add: rust_faq_sample_words_def rust_literal_initial_def
+      rust_faq_sample_slot_def rust_faq_sample_bit_def)
+qed
+
+theorem rust_faq_public_sample_same_snapshot:
+  "rust_faq_public_sample (Some root) node (ox + int x) (oy + int y) =
+    Some (node root (ox + int x) (oy + int y))"
+  by (simp add: rust_faq_public_sample_def)
+
+theorem rust_faq_literal_optimized_sampled_snapshot:
+  fixes wa wb :: "8 word"
+  assumes valid: "rust_valid_chart frame seam marks"
+  defines "reader \<equiv> (\<lambda>(x,y). node root (ox + int x) (oy + int y))"
+  defines "words \<equiv> rust_faq_sample_words reader"
+  shows "rust_literal_checked_result frame seam marks
+      (\<lambda>a. literal_marked_readout frame (rust_literal_board frame words a) wa wb) =
+    Some (faq_physical_table frame reader wa wb)"
+proof -
+  have len: "length words = 4"
+    by (simp add: words_def rust_faq_sample_words_def faq_sample_fold_length)
+  have input: "reader (x,y) = rust_literal_initial words (x,y)" if "x < 16" "y < 16" for x y
+    using rust_faq_sample_words_exact[OF that, where reader=reader] by (simp add: words_def)
+  show ?thesis by (rule rust_faq_literal_optimized_same_sample[OF valid len input])
+qed
+
+
+theorem rust_faq_joined_session_reader:
+  fixes wa wb :: "8 word"
+  assumes valid: "rust_valid_chart frame seam marks"
+  defines "reader \<equiv> (\<lambda>(x,y). node root (ox + int x) (oy + int y))"
+  defines "words \<equiv> rust_faq_sample_words reader"
+  shows "rust_literal_checked_result frame seam marks
+      (\<lambda>a. literal_marked_readout frame (rust_literal_board frame words a) wa wb) =
+    Some (faq_physical_table frame reader wa wb)"
+    and "rust_faq_public_sample (Some root) node (ox + int x) (oy + int y) = Some (reader (x,y))"
+  using rust_faq_literal_optimized_sampled_snapshot[OF valid, where node=node and root=root and ox=ox and oy=oy and wa=wa and wb=wb]
+  by (simp_all add: reader_def words_def rust_faq_public_sample_def)
+
 end

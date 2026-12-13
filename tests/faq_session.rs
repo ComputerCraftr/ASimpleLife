@@ -41,3 +41,31 @@ fn public_session_caller_rejects_budget_epoch_and_reader_mutations() -> Result<(
     }
     Ok(())
 }
+
+#[test]
+fn public_sampler_rejects_changed_root_origin_and_reader() -> Result<(), String> {
+    let source = include_str!("../src/hashlife/session/conversion.rs");
+    let original = faq_session::translate_sample_cell(source)?;
+    let formatted = source.replacen(
+        "let root = self.current_root?;",
+        "let root = /* snapshot */ self.current_root?;",
+        1,
+    );
+    assert_eq!(original, faq_session::translate_sample_cell(&formatted)?);
+    for (before, after) in [
+        (
+            "let root = self.current_root?;",
+            "let root = self.other_root?;",
+        ),
+        (
+            "self.current_origin_x, self.current_origin_y, x, y",
+            "self.current_origin_y, self.current_origin_x, x, y",
+        ),
+        ("node_cell_alive(root,", "other_reader(root,"),
+    ] {
+        let mutant = source.replacen(before, after, 1);
+        assert_ne!(mutant, source);
+        assert!(faq_session::translate_sample_cell(&mutant).is_err());
+    }
+    Ok(())
+}

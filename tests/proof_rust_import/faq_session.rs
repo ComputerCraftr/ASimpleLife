@@ -247,3 +247,35 @@ pub fn translate(source: &str) -> Result<String, String> {
        None \<Rightarrow> None | Some r \<Rightarrow> if post_cancel \<or> \<not> epoch_ok then None else Some r)"
 "#.into())
 }
+
+/// Check the public sampler against the same arena reader used by the FAQ
+/// closure.  Its immutable receiver excludes mutation by the sampler itself.
+pub fn translate_sample_cell(source: &str) -> Result<String, String> {
+    let file = syn::parse_file(source).map_err(|e| e.to_string())?;
+    let methods: Vec<_> = file.items.iter().filter_map(|item| match item {
+        Item::Impl(i) if i.trait_.is_none() && matches!(i.self_ty.as_ref(), syn::Type::Path(p) if p.qself.is_none() && p.path.is_ident("HashLifeSession")) => Some(&i.items),
+        _ => None,
+    }).flatten().filter_map(|item| match item {
+        ImplItem::Fn(m) if m.sig.ident == "sample_cell" => Some(m),
+        _ => None,
+    }).collect();
+    let expected: syn::ImplItemFn = syn::parse_quote! {
+        pub fn sample_cell(&self, x: Coord, y: Coord) -> Option<bool> {
+            let root = self.current_root?;
+            Some(self.engine.node_cell_alive(root, self.current_origin_x, self.current_origin_y, x, y))
+        }
+    };
+    let [method] = methods.as_slice() else {
+        return Err("FAQ public sample method namespace".into());
+    };
+    if method.attrs.iter().any(|a| !a.path().is_ident("doc"))
+        || method.sig != expected.sig
+        || method.vis != expected.vis
+        || method.block != expected.block
+    {
+        return Err("FAQ public sample method changed".into());
+    }
+    Ok(r#"definition rust_faq_public_sample :: "'r option \<Rightarrow> ('r \<Rightarrow> int \<Rightarrow> int \<Rightarrow> bool) \<Rightarrow> int \<Rightarrow> int \<Rightarrow> bool option" where
+  "rust_faq_public_sample root node x y = map_option (\<lambda>r. node r x y) root"
+"#.into())
+}
