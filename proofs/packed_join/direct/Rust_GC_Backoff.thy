@@ -63,16 +63,33 @@ inductive gc_backoff_trace :: "nat \<Rightarrow> (bool \<times> nat \<times> nat
     gc_backoff_trace (rust_backoff_next (rust_backoff_step desired cap level)) events final \<Longrightarrow>
     gc_backoff_trace cap ((True, desired, level) # events) final"
 
+primrec gc_retry_count :: "(bool \<times> nat \<times> nat) list \<Rightarrow> nat" where
+  "gc_retry_count [] = 0"
+| "gc_retry_count (event # events) =
+    (if fst event then Suc (gc_retry_count events) else gc_retry_count events)"
+
 theorem rust_backoff_request_retry_bound:
   assumes "gc_backoff_trace initial events final"
-  shows "length (filter (\<lambda>event. fst event) events) + final \<le> initial"
+  shows "gc_retry_count events + final \<le> initial"
   using assms
-  by (induction rule: gc_backoff_trace.induct)
-     (auto simp: filter.simps dest: rust_backoff_actual_step_decreases_cap; arith)
+proof (induction rule: gc_backoff_trace.induct)
+  case (empty_trace cap)
+  show ?case by simp
+next
+  case (other cap events final desired level)
+  show ?case using other.IH by simp
+next
+  case (retry desired cap level events final)
+  have less: "rust_backoff_next (rust_backoff_step desired cap level) < cap"
+    by (rule rust_backoff_actual_step_decreases_cap[OF retry.hyps(1)])
+  have bound: "Suc (gc_retry_count events + final) \<le> cap"
+    using retry.IH less by arith
+  show ?case using bound by simp
+qed
 
 theorem rust_backoff_request_retries_bounded:
   assumes "gc_backoff_trace initial events final"
-  shows "length (filter (\<lambda>event. fst event) events) \<le> initial"
+  shows "gc_retry_count events \<le> initial"
   using rust_backoff_request_retry_bound[OF assms] by arith
 
 end
