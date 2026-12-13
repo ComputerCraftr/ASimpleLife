@@ -240,7 +240,7 @@ proof (rule rust_gc_dense_path_observation[OF closed _ _ marked])
   proof -
     have "j \<in> M" using m closed child by (auto simp: gc_closed_def)
     then show ?thesis using topo[OF m child]
-      by (simp add: gc_dense_scan_mapping gc_dense_remap_def)
+      by (subst gc_dense_scan_mapping) (simp add: gc_dense_remap_def)
   qed
   show "edges (gc_dense_rank M i) = map (gc_dense_rank M) (ch i)"
     unfolding edges_def
