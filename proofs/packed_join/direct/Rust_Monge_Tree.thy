@@ -184,7 +184,8 @@ refinement exposes the exact four-tick Life comparison, including both flags
 on a tie, for one immutable tree and the guarded chart.\<close>
 
 theorem rust_monge_tree_pair_witness_life:
-  fixes root :: nat and ox oy cx cy :: int and u v :: "8 word"
+  fixes outside :: "nat \<Rightarrow> int \<times> int \<Rightarrow> bool"
+    and root :: nat and ox oy cx cy :: int and u v :: "8 word"
     and cost :: "nat \<Rightarrow> nat" and physical :: "nat \<Rightarrow> nat" and k :: nat
   assumes level: "level < 127"
     and children: "\<And>node i. pop node = 0 \<Longrightarrow> i < 4 \<Longrightarrow> pop (child node i) = 0"

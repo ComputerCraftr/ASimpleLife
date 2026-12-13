@@ -262,7 +262,7 @@ lemma encoded_selected_input:
     (auto simp: rust_shortcut_fallback_def rust_shortcut_source_receipt_def Let_def)
 
 theorem rust_encoded_tree_sector_receipt_iff:
-  fixes prefix :: "nat \<Rightarrow> 64 word" and f g :: "8 word list"
+  fixes prefix :: "nat \<Rightarrow> 64 word" and f g seam :: "8 word list" and prior :: nat
   assumes local_prefix: "\<And>q k u v. q < 4 \<Longrightarrow> k < 4 \<Longrightarrow> u < 8 \<Longrightarrow> v < 8 \<Longrightarrow>
     bit (prefix (child (child root q) k)) (encoded_morton u v) =
     faq_tree_cell pop child 3 (child (child root q) k) (int u) (int v)"

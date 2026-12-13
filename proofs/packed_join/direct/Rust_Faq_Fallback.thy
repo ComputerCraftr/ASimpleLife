@@ -398,7 +398,7 @@ proof -
     have k: "k < 6" and selected: "(px,py) = rust_literal_ports frame ! k"
       using port_kind Some pair by (auto simp: faq_literal_port_class_def)
     have input: "rust_literal_board frame words lane (int px,int py) = bit lane k"
-      using rust_literal_inlet_write[OF frame k, where words=words and a=lane] selected by simp
+      using rust_literal_inlet_write[OF frame k, where words=words and a=lane] by (simp only: selected[symmetric] map_prod_simp)
     show ?thesis using input Some point pair x y by (simp add: faq_chart_world_def)
   qed
 qed
@@ -427,7 +427,7 @@ proof -
         action True by (simp add: p faq_literal_logical_world_def)
   next
     case False
-    show ?thesis using False by (simp add: p faq_literal_logical_world_def faq_chart_world_def)
+    show ?thesis using False by (auto simp: p faq_literal_logical_world_def faq_chart_world_def)
   qed
 qed
 
@@ -496,7 +496,7 @@ proof -
   have bounds: "j mod 16 \<le> 15" "j div 16 \<le> 15"
     using faq_init_bounds needed by (auto simp: list_all_iff)
   obtain x y where point: "rust_chart_point frame (j mod 16,j div 16) = Some (x,y)"
-    using frame bounds by (auto simp: rust_chart_point_def split: prod.splits)
+    using rust_literal_transform_matches_chart[OF frame bounds] by (metis prod.exhaust)
   have xy: "x < 16" "y < 16"
     using rust_chart_point_bounds[OF frame bounds point] by auto
   show ?thesis using rust_faq_chart_world_required[OF needed, where frame=frame and lane=lane
