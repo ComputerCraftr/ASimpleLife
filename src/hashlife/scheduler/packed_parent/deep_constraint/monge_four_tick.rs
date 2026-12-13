@@ -40,11 +40,25 @@ fn lane(row: usize, column: usize, latent: usize) -> usize {
     (row * 4 + column) * 2 + latent
 }
 
+#[cfg(test)]
+mod completion_audit {
+    use std::cell::Cell;
+    std::thread_local! { static CALLS: Cell<usize> = const { Cell::new(0) }; }
+    pub(super) fn count() {
+        CALLS.with(|n| n.set(n.get() + 1));
+    }
+    pub(super) fn take() -> usize {
+        CALLS.with(|n| n.replace(0))
+    }
+}
+
 pub(in crate::hashlife::scheduler::packed_parent) fn completion_cost(
     factors: [u64; 2],
     weights: [u8; 2],
     index: usize,
 ) -> u16 {
+    #[cfg(test)]
+    completion_audit::count();
     u16::from((factors[0] >> index) & 1 != 0) * u16::from(weights[0])
         + u16::from((factors[1] >> index) & 1 != 0) * u16::from(weights[1])
 }
@@ -203,6 +217,104 @@ fn summarize(
 mod tests {
     use super::*;
     use crate::RequiredExt;
+
+    #[test]
+    fn four_tick_attribution_covers_guard_scan_and_pair_witnesses() {
+        let live = [0, 8, 13, 21, 22, 23, 27, 31, 35, 37, 43, 56, 60, 76];
+        let mut source = [[false; 16]; 16];
+        for index in live {
+            source[3 + index / 9][3 + index % 9] = true;
+        }
+        let chart = Demand {
+            frame: 0,
+            seam: [0, 1, 2, 3, 4, 5],
+            marks: [(6, 7), (8, 7)],
+            weights: [3, 5],
+        };
+        for (
+            rows,
+            columns,
+            certified,
+            guard_expected,
+            scan_expected,
+            probes_expected,
+            total_expected,
+        ) in [
+            ([1, 0, 2, 3], [1, 3, 2, 0], true, 72, 20, 10, 132),
+            ([0, 1, 2, 3], [0, 1, 2, 3], false, 32, 32, 16, 104),
+        ] {
+            let demand = CostDemand {
+                chart,
+                rows,
+                columns,
+                carry_sector: false,
+            };
+            let mut reads = 0;
+            completion_audit::take();
+            let result = solve(demand, 10_000, |x, y| {
+                reads += 1;
+                source[usize::from(y)][usize::from(x)]
+            })
+            .or_invariant("four-tick audit fixture");
+            let total = completion_audit::take();
+            assert_eq!(
+                (reads, result.source_reads, result.life_factors),
+                (92, 92, 115)
+            );
+            assert_eq!(result.factors[1], [0xcc12_0345, 0x6112_4105]);
+            assert_eq!(result.witnesses, 0x9eed_beba);
+            assert_eq!(result.certified, certified);
+            assert_eq!(result.probes, probes_expected);
+            assert_eq!(total, total_expected);
+            let cell = |row: usize, col: usize| {
+                let a = usize::from(rows[row]);
+                let b = usize::from(columns[col]);
+                eliminate(
+                    completion_cost(result.factors[1], chart.weights, lane(a, b, 0)),
+                    completion_cost(result.factors[1], chart.weights, lane(a, b, 1)),
+                )
+                .0
+            };
+            assert_eq!(super::super::monge::certify(&cell), certified);
+            let guard = completion_audit::take();
+            let mut probes = 0;
+            let minima = super::super::monge::row_minima(&cell, &mut probes, certified);
+            let scan = completion_audit::take();
+            let selected = minima
+                .into_iter()
+                .enumerate()
+                .map(|(row, col)| cell(row, usize::from(col)))
+                .min();
+            let rereads = completion_audit::take();
+            assert_eq!(selected, Some(result.min_cost));
+            assert_eq!(
+                (guard, scan, rereads, probes),
+                (guard_expected, scan_expected, 8, probes_expected)
+            );
+            assert_eq!(total - guard - scan - rereads, 32, "all-pair witnesses");
+            eprintln!(
+                "certified={certified} source_reads={reads} life_factors={} guard={guard} scan={scan} rereads={rereads} witnesses={} total={total}",
+                result.life_factors,
+                total - guard - scan - rereads
+            );
+        }
+        let invalid = CostDemand {
+            chart,
+            rows: [0, 0, 2, 3],
+            columns: [0, 1, 2, 3],
+            carry_sector: false,
+        };
+        let mut reads = 0;
+        completion_audit::take();
+        assert!(
+            solve(invalid, 10_000, |_, _| {
+                reads += 1;
+                false
+            })
+            .is_none()
+        );
+        assert_eq!((reads, completion_audit::take()), (0, 0));
+    }
 
     #[test]
     fn recorded_carry_fixture_matches_both_latent_completions() {
