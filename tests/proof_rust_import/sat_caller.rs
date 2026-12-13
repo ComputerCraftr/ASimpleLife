@@ -136,6 +136,14 @@ fn closed_condition(root: &Expr) -> bool {
 }
 
 fn method_item<'a>(f: &'a syn::File, n: &str) -> Result<&'a syn::ImplItemFn, String> {
+    method_item_with_attrs(f, n, &[])
+}
+
+fn method_item_with_attrs<'a>(
+    f: &'a syn::File,
+    n: &str,
+    attrs: &[syn::Attribute],
+) -> Result<&'a syn::ImplItemFn, String> {
     let mut items = f
         .items
         .iter()
@@ -149,7 +157,13 @@ fn method_item<'a>(f: &'a syn::File, n: &str) -> Result<&'a syn::ImplItemFn, Str
             _ => None,
         });
     let item = items.next().ok_or("SAT caller missing")?;
-    if items.next().is_some() || item.attrs.iter().any(|a| !a.path().is_ident("doc")) {
+    if items.next().is_some()
+        || item
+            .attrs
+            .iter()
+            .filter(|a| !a.path().is_ident("doc"))
+            .ne(attrs.iter())
+    {
         return Err("SAT caller ambiguity".into());
     };
     Ok(item)
@@ -255,6 +269,7 @@ fn check_entry_path(file: &syn::File) -> Result<(), String> {
 pub fn translate(source: &str) -> Result<String, String> {
     let file = syn::parse_file(source).map_err(|e| e.to_string())?;
     check_entry_path(&file)?;
+    check_symmetric_publication(&file)?;
     let f = method_item(&file, "try_closed_parent_action")?;
     let expected: syn::Signature =
         syn::parse_quote!(fn try_closed_parent_action(&mut self,node: NodeId)->Option<NodeId>);
@@ -371,6 +386,56 @@ definition rust_sat_dispatch_guard :: "nat \<Rightarrow> nat \<Rightarrow> nat \
 definition rust_sat_caller_or_continue :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> 'a option \<Rightarrow> 'a \<Rightarrow> 'a" where
   "rust_sat_caller_or_continue exponent level population action continuation =
     (if rust_sat_dispatch_guard exponent level population then (case action of Some r \<Rightarrow> r | None \<Rightarrow> continuation) else continuation)"
+
+definition rust_symmetric_publication :: "bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> 'a \<Rightarrow> 'a \<Rightarrow> ('a \<Rightarrow> 'b) \<Rightarrow> ('b \<times> 'a) option \<times> 'a" where
+  "rust_symmetric_publication enabled symmetric failed cancelled after result dead pack =
+    (if failed \<or> cancelled then (None, dead)
+     else (if enabled \<and> symmetric then Some (pack result, result) else None, if enabled \<and> symmetric \<and> after then dead else result))"
 "#
     ))
+}
+
+// This checks the local publication suffix, not the solver or weak-cache GC.
+fn check_symmetric_publication(file: &syn::File) -> Result<(), String> {
+    let expected_item: syn::ImplItemFn = syn::parse_quote! {
+        #[cfg(any(test, feature = "experimental-future"))]
+        pub(in crate::hashlife) fn try_constraint_separator_parent(&mut self, node: NodeId,) -> Option<NodeId> { }
+    };
+    let f = method_item_with_attrs(
+        file,
+        "try_constraint_separator_parent",
+        &expected_item.attrs,
+    )?;
+    if f.vis != expected_item.vis || f.sig != expected_item.sig {
+        return Err("pointed caller configuration or signature".into());
+    }
+    let expected: syn::Block = syn::parse_quote!({
+        if self.poll_advance_cancellation() {
+            return Some(self.dead_leaf);
+        }
+        let result = tile_node(self, crop, 8);
+        if self.allocation_failed() || self.poll_advance_cancellation() {
+            return Some(self.dead_leaf);
+        }
+        #[cfg(all(feature = "authoritative-d4", feature = "compact-node-index"))]
+        if self.shape_stabilizer(self.node_columns.identity_ref(result)) != 1 {
+            let packed = self.node_columns.packed_key(result);
+            self.publish_optional_cache(
+                |engine| &engine.result_caches.materialized_packed,
+                |engine| &mut engine.result_caches.materialized_packed,
+                packed,
+                packed.fingerprint(),
+                result,
+            );
+            if self.poll_advance_cancellation() {
+                return Some(self.dead_leaf);
+            }
+        }
+        self.stats.scheduler.constraint_separator.hits += 1;
+        Some(result)
+    });
+    if !f.block.stmts.ends_with(&expected.stmts) {
+        return Err("pointed symmetric publication flow".into());
+    }
+    Ok(())
 }

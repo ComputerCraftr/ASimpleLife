@@ -93,6 +93,8 @@ rust_checked rust_retry_injected_gate_exits_before_transaction rust_retry_reset_
     rust_sat_caller_cancel_after
     rust_sat_caller_center_refines
     rust_sat_caller_guard_refusal
+    rust_symmetric_publication_guard
+    rust_symmetric_publication_cancellation
     rust_monge_carry_scheduled_caller
     rust_faq_latent_refusals
     rust_faq_monge_latent_schedule

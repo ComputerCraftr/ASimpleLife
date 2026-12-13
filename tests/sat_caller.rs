@@ -58,6 +58,22 @@ fn check_sat_caller(source: &str) -> Result<String, String> {
             "closed_action::centered_crop(self.packed_parent_words(node), 4, scalar)?",
             "closed_action::centered_crop(self.packed_parent_words(node), 4, scalar).unwrap()",
         ),
+        (
+            "self.shape_stabilizer(self.node_columns.identity_ref(result)) != 1",
+            "self.shape_stabilizer(self.node_columns.identity_ref(result)) == 1",
+        ),
+        (
+            "#[cfg(all(feature = \"authoritative-d4\", feature = \"compact-node-index\"))]\n        if self.shape_stabilizer",
+            "#[cfg(feature = \"authoritative-d4\")]\n        if self.shape_stabilizer",
+        ),
+        (
+            "let packed = self.node_columns.packed_key(result);\n            self.publish_optional_cache(",
+            "let packed = self.node_columns.packed_key(node);\n            self.publish_optional_cache(",
+        ),
+        (
+            "if self.allocation_failed() || self.poll_advance_cancellation() {\n            return Some(self.dead_leaf);\n        }\n        // Publish the physical result",
+            "if self.allocation_failed() {\n            return Some(self.dead_leaf);\n        }\n        // Publish the physical result",
+        ),
     ] {
         let changed = donor_mutation::mutate_once(source, before, after);
         assert!(import::sat_caller::translate(&changed).is_err());

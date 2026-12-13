@@ -44,4 +44,19 @@ theorem rust_sat_caller_guard_refusal:
   "rust_sat_caller_or_continue exponent level population None continuation = continuation"
   by (simp add: rust_sat_caller_or_continue_def split: if_splits)
 
+text \<open>The pointed caller's checked publication suffix models an optional
+attempt with the physical result as both packed-key owner and value. This does
+not establish weak-cache liveness, admission success, or solver correctness.\<close>
+theorem rust_symmetric_publication_guard:
+  "fst (rust_symmetric_publication enabled symmetric failed cancelled after result dead pack) =
+    (if \<not> failed \<and> \<not> cancelled \<and> enabled \<and> symmetric
+     then Some (pack result, result) else None)"
+  by (simp add: rust_symmetric_publication_def)
+
+theorem rust_symmetric_publication_cancellation:
+  "snd (rust_symmetric_publication enabled symmetric failed cancelled after result dead pack) =
+    (if failed \<or> cancelled \<or> (enabled \<and> symmetric \<and> after)
+     then dead else result)"
+  by (simp add: rust_symmetric_publication_def)
+
 end
