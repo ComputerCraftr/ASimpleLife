@@ -141,8 +141,9 @@ of extracting the whole universe. Manual mode does not recenter each generation.
 
 HashLife saves work by storing repeated parts of the board once and reusing
 completed advances. The default Interface8 future cache can reuse a result in a
-different orientation. The opt-in `authoritative-d4` feature adds shared spatial IDs
-for rotations and reflections and carries an orientation for each occurrence.
+different orientation. The default `authoritative-d4` feature shares exact spatial IDs
+for rotations and reflections and records each copy’s placement separately. This made repeated queries and
+snapshot loads faster while preserving the physical layout at tile boundaries.
 Native and scalar paths have separate work counters.
 [HashLife defaults and qualification](docs/future-recurrence.md)
 
@@ -154,8 +155,8 @@ became much faster in paired tests, including the cost of loading the board.
 
 The base kernel takes a whole 4×4 tile directly from the quadtree's packed
 shape. Suitable batches use SIMD to produce the centered 2×2 result.
-Existing result-cache hits still skip the kernel. Use
-`--no-default-features --features spatial-jump` to change only tile acquisition.
+Existing result-cache hits still skip the kernel. To test without packed leaves, use
+`--no-default-features --features spatial-jump,authoritative-d4,pressure-reuse-tasks,pressure-flat-answer,compact-node-index`.
 [Packed tile scope](docs/future-recurrence.md#packed-tile-simd)
 
 The engine includes allocation accounting, pressure-driven GC, and fallible
@@ -165,12 +166,12 @@ delta. Population APIs distinguish `Exact(u128)` from a saturated lower bound.
 Tracked allocation budgets are not process-RSS guarantees, and compressible
 patterns do not imply a universal completion-time guarantee for arbitrary seeds.
 
-The opt-in `resumable-gc` feature polls marking in bounded slices at committed
+The default build enables bounded marking. The `resumable-gc` feature polls marking in bounded slices at committed
 session boundaries. It can reuse filtered dead slots after checking their
-position and generation. An opt-in continuation can also release unused
+position and generation. The TUI can also release unused
 trailing segments one slice at a time. The synchronous collector handles
 moving compaction and hard-limit fallback.
-[Collector scope and measurements](docs/future-recurrence.md#optional-arena-reclamation)
+[Collector scope and measurements](docs/future-recurrence.md#arena-reclamation)
 
 The application accepts Conway RLE, XRLE, Life 1.06, plaintext, Golly Macrocell,
 and three versioned native formats:

@@ -80,7 +80,7 @@ the comparison.
 Two copies of a shape can have different orientations on the board. The
 `authoritative-d4` build feature gives those copies a shared exact shape ID
 and records the orientation separately so seams and returned crops line up.
-The feature is opt-in. A child reference uses four bytes for the orbit
+The default build enables this feature. A child reference uses four bytes for the orbit
 number and one for the frame. The snapshot format is unchanged.
 
 For eligible grouped queries, the scheduler looks up the exact owner
@@ -98,18 +98,22 @@ cache can serve repeated queries without recording the same lookup again
 by node number. Eviction can still require reconstruction. Saving and
 other consumers can also request a physical orientation.
 
-Shared shape IDs helped repeated queries. Cold acquisition slowed on asymmetric
-boards, and some frozen cases did not exercise the required pressure. The
-feature stays opt-in. [Portable workload corpus](../benchmarks/hashlife_d4_native_v1.json) ·
+The packed reader groups Morton bits into 2×2 pieces and reuses an exact
+physical word within a batch. It never treats matching orbit minima as
+proof of identical placement. The revised default improved repeated queries
+and snapshot open and reload in paired trials. Both cold acquisition cases
+passed their regression checks. The compact build used less memory on the
+same inputs. A separate capped CLI run forced collection, advanced and
+matched the reference after reload. [Portable workload corpus](../benchmarks/hashlife_d4_native_v1.json) ·
 [Pressure policy](../benchmarks/hashlife_d4_native_registration_v2.json)
 
-## Optional arena reclamation
+## Arena reclamation
 
 The `resumable-gc` feature polls one bounded marking slice at a committed
 session boundary. A completed mark can filter weak cache references before
 dead slots become reusable. Reused slots keep children earlier than parents
 and change their generation so an old checkpoint identity cannot match a
-different state. The opt-in dead-tail API can release complete trailing arena
+different state. The dead-tail API can release complete trailing arena
 segments while keeping live nodes at their original addresses. Its owned
 continuation holds the session exclusively between polls and returns it on
 completion or cancellation. With the feature enabled, the TUI polls this
@@ -154,7 +158,7 @@ on a 16×16 parent in this path uses the checked seven-mask calculation.
 The wide-board improvement repeated across independent paired trials with
 matching results. The warm, ordinary and pressure controls passed the timing
 and memory limits. This evidence covers the guarded spatial path. See the [separate D4 qualification](#shared-shape-ids-for-rotations-and-reflections)
-for why shared orbit IDs remain optional.
+for the independent orbit and memory checks.
 [Compare the schedulers](reserved-step.md#large-compressed-boards) or use
 the [portable confirmation cases](../benchmarks/hashlife_spatial_confirmation_v2.json).
 For the paired runner, build both binaries with `--no-default-features` and
@@ -339,8 +343,12 @@ the case order between trials. Memory-audit processes use the same requests.
   regression.
 - Require exact outputs, the registered native dispatch and warm bypass, no
   full-grid solver materialization, the absolute memory cap, and a
-  conservative owned-memory ratio at most 1.05. Near-pressure cases must
-  reach 24 MiB under a 32 MiB cap and exercise collection. Correctness,
+  conservative owned-memory ratio at most 1.05. The original pressure gate
+  requires both builds to reach 24 MiB under a 32 MiB cap and collect.
+  The [split D4 gate](../benchmarks/hashlife_d4_split_qualify.py) keeps
+  equal-work timing separate when the candidate avoids that pressure.
+  A distinct registered CLI case must reach the floor, reclaim memory,
+  finish within the cap and match the reference after reload. Correctness,
   cancellation, and applicable source-linked proof checks are separate
   prerequisites for changing the production default.
 

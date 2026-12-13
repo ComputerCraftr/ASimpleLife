@@ -30,7 +30,7 @@ from a packed crop and consumes consecutive cached children in one stage.
 A missing child still goes through the resumable join. An aligned input
 uses the grid’s occupied 8×8 chunks when those records take no more scratch
 space than individual cells. This avoids a temporary entry per live cell
-even without the experimental D4 owner. The stream skips an aligned block of 64 output
+even without the D4 owner. The stream skips an aligned block of 64 output
 tiles only after checking that the source block and its three neighbours
 covering the top, left and diagonal boundary are all empty.
 
@@ -106,7 +106,7 @@ version-one promotion. The 32 MiB session audits above remain independent.
 
 ## Reclaiming cached results during a jump
 
-The opt-in `pressure-result-reclaim` feature lets an active jump free
+The default `pressure-result-reclaim` feature lets an active jump free
 recomputable result caches when a mandatory allocation would otherwise fail.
 Discovery pins resident dependencies in the active result table before
 reporting hits. This keeps their answers available if the resident copy goes
@@ -168,7 +168,7 @@ list lives inside the current jump's edge buffer. Live waiters and retained
 DAG nodes never enter that list. The allocation limit still applies when
 a new entry is needed. A failed jump drops this scratch state.
 
-The optional `pressure-compact-active` feature removes a duplicate
+The default `pressure-compact-active` feature removes a duplicate
 fingerprint from the sharded active-result index. Each probe still checks
 the exact four child IDs, their occurrence frames when applicable, the
 level, jump exponent and symmetry decision. The fingerprint selects a
@@ -193,7 +193,7 @@ request will fit.
 
 ### Reusing storage during a jump
 
-Two opt-in features reduce the space needed while one jump is in progress.
+Two default features reduce the space needed while one jump is in progress.
 `pressure-reuse-tasks` lets a later recursive task use a slot after the
 older task has finished notifying its dependents. Slots still referenced
 by a buffered first phase stay reserved. `pressure-dense-active` stores
@@ -208,7 +208,7 @@ so a jump can still exceed the budget. Probe counts do not cover all
 insertion and rehash work. Neither feature guarantees a bound on elapsed
 time or process memory.
 
-The optional `pressure-compact-answer` layout stores the fingerprint
+The default `pressure-compact-answer` layout stores the fingerprint
 as two 32-bit words to avoid padding each answer. Both halves participate
 in lookup. With both `pressure-dense-active` and `pressure-shape-trim`, the engine
 can release idle answer pages even when pressure collection only clears
@@ -218,14 +218,14 @@ pages per poll. That limits page counts, not allocator latency.
 
 ### Smaller rows for long jumps
 
-Two opt-in layouts reduce the space needed before a jump can commit.
+Two layouts reduce the space needed before a jump can commit.
 
-* `pressure-short-prefix` enables `authoritative-d4` and keeps a complete
+* The optional `pressure-short-prefix` enables `authoritative-d4` and keeps a complete
   Morton word for shapes through 8×8. Larger shapes keep their exact labelled
   children. A request for the first 128 bits follows the leading child to
   level four and reads two oriented 8×8 words. H2 eligibility above level
   three still uses all four child facts.
-* `pressure-flat-answer` enables `pressure-compact-answer`. It packs the
+* The default `pressure-flat-answer` enables `pressure-compact-answer`. It packs the
   four input frames, symmetry admission flag and output frame into 16 bits.
   Levels, jump exponents, child IDs and fingerprints keep their full widths.
 
