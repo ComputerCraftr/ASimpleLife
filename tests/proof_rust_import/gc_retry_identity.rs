@@ -52,6 +52,9 @@ pub fn translate(
     ] {
         let stmts = method(&arena, "NodeColumns", name)?;
         reviewed.update(quote::quote!(#(#stmts)*).to_string());
+        // Token display escapes embedded NULs. Separate method boundaries
+        // so moving a statement between methods cannot preserve the pin.
+        reviewed.update([0]);
     }
     let begin = method(&memory, "HashLifeEngine", "begin_allocation_transaction")?;
     let reset: Stmt = parse_quote!(
@@ -217,11 +220,14 @@ pub fn translate(
     let repack = method(&gc, "HashLifeEngine", "repack_nodes_slice")?;
     reviewed.update(quote::quote!(#(#repack)*).to_string());
     let expected: [u8; 32] = [
-        175, 247, 2, 164, 130, 69, 4, 190, 162, 252, 88, 206, 19, 154, 217, 108, 226, 123, 187,
-        145, 41, 187, 169, 60, 139, 33, 138, 230, 205, 253, 93, 58,
+        18, 173, 174, 88, 112, 51, 13, 55, 64, 97, 63, 138, 101, 77, 63, 16, 184, 97, 7, 134, 130,
+        140, 91, 74, 213, 110, 194, 99, 170, 131, 162, 251,
     ];
-    if reviewed.finalize().as_slice() != expected {
-        return Err("dense repack or column source differs from checked projection".into());
+    let actual = reviewed.finalize();
+    if actual.as_slice() != expected {
+        return Err(format!(
+            "dense repack or column source differs from checked projection: {actual:?}"
+        ));
     }
 
     let Some(Stmt::Expr(Expr::While(scan), None)) = repack
