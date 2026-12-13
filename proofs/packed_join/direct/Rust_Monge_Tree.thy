@@ -178,6 +178,59 @@ proof -
 qed
 
 
+text \<open>Unlike a global-minimum filter, the stored witness set records the
+minimum latent completion for every physical inlet pair. The following
+refinement exposes the exact four-tick Life comparison, including both flags
+on a tie, for one immutable tree and the guarded chart.\<close>
+
+theorem rust_monge_tree_pair_witness_life:
+  fixes root :: nat and ox oy cx cy :: int and u v :: "8 word"
+    and cost :: "nat \<Rightarrow> nat" and physical :: "nat \<Rightarrow> nat" and k :: nat
+  assumes level: "level < 127"
+    and children: "\<And>node i. pop node = 0 \<Longrightarrow> i < 4 \<Longrightarrow> pop (child node i) = 0"
+    and valid: "rust_valid_chart frame seam marks"
+    and r: "r < 4" and c: "c < 4" and z: "z < 2"
+  defines "cost \<equiv> monge_tree_cost False frame pop child level root ox oy cx cy u v"
+    and "physical \<equiv> \<lambda>i.
+      (if synchronous_ticks 4 (monge_chart_from_tree False frame pop child level root ox oy cx cy outside i)
+        (faq_xy 118) then unat u else 0) +
+      (if synchronous_ticks 4 (monge_chart_from_tree False frame pop child level root ox oy cx cy outside i)
+        (faq_xy 120) then unat v else 0)"
+    and "k \<equiv> (r * 4 + c) * 2"
+  shows "k + z \<in> rust_monge_witnesses cost \<longleftrightarrow>
+    physical (k + z) = min (physical k) (physical (k + 1))"
+    and "(k \<in> rust_monge_witnesses cost \<and> k + 1 \<in> rust_monge_witnesses cost) \<longleftrightarrow>
+      physical k = physical (k + 1)"
+proof -
+  have empty: "\<And>l n a b. pop n = 0 \<Longrightarrow> \<not> faq_tree_cell pop child l n a b"
+    apply (rule faq_tree_empty_from_child_populations)
+     apply (rule children)
+      apply assumption
+     apply assumption
+    apply assumption
+    done
+  have physical: "cost i = physical i" if "i < 32" for i
+    unfolding cost_def physical_def monge_tree_cost_def Let_def
+    by (rule rust_monge_scheduled_physical_cost[OF valid, where carry=False];
+        use that rust_monge_tree_required[OF level empty] in auto)
+  have bounds: "k < 32" "k + 1 < 32" "k + z < 32"
+    using r c z unfolding k_def by arith+
+  have witness: "k + z \<in> rust_monge_witnesses cost \<longleftrightarrow>
+      cost (k + z) = min (cost k) (cost (k + 1))"
+    using rust_monge_all_witness_bits[OF r c z, where cost=cost]
+    by (simp add: k_def)
+  show "k + z \<in> rust_monge_witnesses cost \<longleftrightarrow>
+      physical (k + z) = min (physical k) (physical (k + 1))"
+    using witness physical[OF bounds(1)] physical[OF bounds(2)] physical[OF bounds(3)] by simp
+  have left: "k \<in> rust_monge_witnesses cost \<longleftrightarrow> cost k = min (cost k) (cost (k + 1))"
+    using rust_monge_all_witness_bits[OF r c, where z=0 and cost=cost] by (simp add: k_def)
+  have right: "k + 1 \<in> rust_monge_witnesses cost \<longleftrightarrow> cost (k + 1) = min (cost k) (cost (k + 1))"
+    using rust_monge_all_witness_bits[OF r c, where z=1 and cost=cost] by (simp add: k_def)
+  show "(k \<in> rust_monge_witnesses cost \<and> k + 1 \<in> rust_monge_witnesses cost) \<longleftrightarrow>
+      physical k = physical (k + 1)"
+    using left right physical[OF bounds(1)] physical[OF bounds(2)] by (auto simp: min_def)
+qed
+
 text \<open>The one-tick chart uses four independent inlet bits and two dead
 inlets. Apply them to the same tree in physical coordinates. Compare this
 placement with the imported Rust tables independently of the tree contents.\<close>
