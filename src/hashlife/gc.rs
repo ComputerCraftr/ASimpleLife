@@ -381,15 +381,7 @@ impl HashLifeEngine {
                 self.trim_idle_active_storage();
             }
             self.stats.gc.nodes_after_compact = self.node_count();
-            #[cfg(feature = "resumable-gc")]
-            self.retire_shape_mark();
-            #[cfg(feature = "resumable-gc")]
-            let spare_shape_mark = self.last_collection.spare_shape_mark.take();
-            self.last_collection = LastCollection::completed(self.node_count(), false);
-            #[cfg(feature = "resumable-gc")]
-            {
-                self.last_collection.spare_shape_mark = spare_shape_mark;
-            }
+            self.finish_collection_record(false);
         } else {
             self.stats.gc.gc_reason = if reason == "root_changed" {
                 "root_changed_mark_only"
@@ -398,16 +390,7 @@ impl HashLifeEngine {
             };
             self.stats.gc.nodes_before_compact = self.node_count();
             self.stats.gc.nodes_after_compact = self.node_count();
-            #[cfg(feature = "resumable-gc")]
-            self.retire_shape_mark();
-            #[cfg(feature = "resumable-gc")]
-            let spare_shape_mark = self.last_collection.spare_shape_mark.take();
-            self.last_collection =
-                LastCollection::completed(self.node_count(), reclaimable != 0 || stale_shapes);
-            #[cfg(feature = "resumable-gc")]
-            {
-                self.last_collection.spare_shape_mark = spare_shape_mark;
-            }
+            self.finish_collection_record(reclaimable != 0 || stale_shapes);
             self.filter_caches_to_live_nodes();
             self.clear_packed_transform_state_sliced();
             #[cfg(all(feature = "pressure-dense-active", feature = "pressure-shape-trim"))]
@@ -421,6 +404,18 @@ impl HashLifeEngine {
             self.release_optional_cache_storage();
         }
         self.stats.gc.gc_elapsed_ns += started.elapsed().as_nanos();
+    }
+
+    fn finish_collection_record(&mut self, pending: bool) {
+        #[cfg(feature = "resumable-gc")]
+        self.retire_shape_mark();
+        #[cfg(feature = "resumable-gc")]
+        let spare_shape_mark = self.last_collection.spare_shape_mark.take();
+        self.last_collection = LastCollection::completed(self.node_count(), pending);
+        #[cfg(feature = "resumable-gc")]
+        {
+            self.last_collection.spare_shape_mark = spare_shape_mark;
+        }
     }
 
     pub(in crate::hashlife) fn filter_caches_to_live_nodes(&mut self) {
