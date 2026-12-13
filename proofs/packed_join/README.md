@@ -5,9 +5,9 @@ seven-mask scalar separator compute the centered 8×8 Life result after one or
 two steps from four 8×8 input tiles. The centered result is independent of
 cells outside the 16×16 input. They also check the packed one-step parent
 join, crop bounds, unsupported horizons, D4 transport and repeated joins.
-The wide-board four-tick path uses the seven-mask code. Direct one- and two-tick replacement remains experimental. Scheduler
-dispatch, SIMD, arena and GC behavior, and performance qualification have
-separate verification requirements.
+The wide-board four-tick path uses the seven-mask code. Replacing the
+ordinary one- and two-tick dispatch with that candidate remains experimental.
+[Production and experimental status](../../docs/future-recurrence.md)
 
 `Packed_Join`, `Boundary_Context`, `Separator_Circuit`, and
 `Separator_Geometry` specify the B3/S23 rule, bit-plane arithmetic,
@@ -15,11 +15,10 @@ synchronous evolution, and separator geometry. The direct proof session
 links these specifications to typed HOL definitions generated from the scalar
 Rust donors.
 
-The acceptance build also proves the scalar crop's D4 transport and the H2
-empty guard. Rust tests separately exercise the dispatcher and SIMD kernels.
-The authoritative spatial IDs, guarded deep memo, and scheduler reclamation
-and cancellation epochs have separate runtime verification obligations.
-[Production and experimental status](../../docs/future-recurrence.md)
+The [scope table](TYPED_IMPORT_README.md) separates the checked results
+from their assumptions. It covers the marked Life response, bounded SAT
+tiles, cost minima and ties, encoded first hits, GC and CPU register reads.
+Native SIMD execution and performance need separate tests.
 
 The acceptance theory checks the Rust D4 composition table and coordinate
 transform against independent integer-coordinate actions. It also checks all
@@ -53,8 +52,6 @@ guard. The [acceptance theory](Rust_Separator_Acceptance.thy) lists the required
 checked results. See the [Rust test driver](../../tests/isabelle_watchdog.rs) and
 the [importer and its trusted boundary](TYPED_IMPORT_README.md).
 
-The acceptance build checks both scalar separators against the independent
-Life specification and verifies the packed parent and source-linked guards.
 Keep fresh build output and process-cleanup receipts in local ignored
 storage.
 
