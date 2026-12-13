@@ -1,5 +1,5 @@
 theory Rust_Monge_Physical
-  imports Rust_Faq_Schedule
+  imports Rust_Faq_Schedule Rust_D4_Math
 begin
 
 unbundle bit_operations_syntax
@@ -681,6 +681,105 @@ proof -
   have bounds: "unat u < 2 ^ LENGTH(8)" "unat v < 2 ^ LENGTH(8)" by (rule unsigned_less)+
   have "unat u < 256" "unat v < 256" using bounds by simp_all
   then show "f i < 65536" by (auto simp: f_def rust_monge_packed_lane_def split: if_splits; arith)
+qed
+
+
+text \<open>The bounded one-tick donor uses a six-bit vector of the physical
+fixed reads and four row/column inlet bits. The two remaining inlets are dead.
+This independent world is specified directly by positions, not by the packed
+adder. Only cells in the two receiver neighbourhoods affect the theorem.\<close>
+definition monge_one_tick_world :: "6 word \<Rightarrow> nat \<Rightarrow> (int \<times> int) \<Rightarrow> bool" where
+  "monge_one_tick_world fixed lane p =
+    (if p = (9,6) then bit fixed 0 else if p = (6,7) then bit fixed 1
+     else if p = (7,7) then bit fixed 2 else if p = (8,7) then bit fixed 3
+     else if p = (6,8) then bit fixed 4 else if p = (9,8) then bit fixed 5
+     else if p = (6,6) then bit lane 2 else if p = (7,6) then bit lane 0
+     else if p = (7,8) then bit lane 1 else if p = (9,7) then bit lane 3
+     else False)"
+
+definition monge_one_tick_mark :: "nat \<Rightarrow> int \<times> int" where
+  "monge_one_tick_mark mark = (if mark = 0 then (7,7) else (8,7))"
+
+lemma rust_monge_one_tick_source_geometry:
+  "rust_one_tick_marks = [(7,7),(8,7)] \<and>
+   rust_one_tick_inlets = [(6,6),(7,6),(7,8),(8,6),(8,8),(9,7)] \<and>
+   rust_one_tick_fixed = [(9,6),(6,7),(7,7),(8,7),(6,8),(9,8)]"
+  by (simp add: rust_one_tick_marks_def rust_one_tick_inlets_def rust_one_tick_fixed_def)
+
+text \<open>This guard is the intersection of the checked source binding and
+the one-tick solver's live-range guard. It is not the separate four-tick guard.\<close>
+lemma rust_monge_one_tick_guard_requirements:
+  "rust_one_tick_guard frame seam marks lo hi \<Longrightarrow>
+    frame < 8 \<and> seam = [0,1,2,3,4,5] \<and> lo = 0 \<and> hi = 6 \<and>
+    marks = [the (rust_chart_point frame (7,7)), the (rust_chart_point frame (8,7))]"
+  by (simp add: rust_one_tick_guard_def)
+
+lemma monge_one_tick_exhaustive:
+  "list_all (\<lambda>f. list_all (\<lambda>i. list_all (\<lambda>mark.
+    bit (rust_one_tick_factor (of_nat f) mark) i =
+      synchronous_step (monge_one_tick_world (of_nat f) i) (monge_one_tick_mark mark))
+      [0..<2]) [0..<16]) [0..<64]"
+  by eval
+
+theorem rust_monge_one_tick_factor_life:
+  fixes fixed :: "6 word"
+  assumes "i < 16" "mark < 2"
+  shows "bit (rust_one_tick_factor fixed mark) i =
+    synchronous_step (monge_one_tick_world fixed i) (monge_one_tick_mark mark)"
+proof -
+  have bound: "unat fixed < 64" using unsigned_less[of fixed] by simp
+  have "bit (rust_one_tick_factor (of_nat (unat fixed)) mark) i =
+    synchronous_step (monge_one_tick_world (of_nat (unat fixed)) i) (monge_one_tick_mark mark)"
+    using monge_one_tick_exhaustive bound assms by (auto simp: list_all_iff)
+  then show ?thesis by simp
+qed
+
+theorem rust_monge_one_tick_factor_local:
+  fixes fixed :: "6 word"
+  assumes lane: "i < 16" and mark: "mark < 2"
+    and local: "\<And>p. p \<in> neighbourhood (monge_one_tick_mark mark) \<Longrightarrow>
+      world p = monge_one_tick_world fixed i p"
+  shows "bit (rust_one_tick_factor fixed mark) i = synchronous_step world (monge_one_tick_mark mark)"
+  using rust_monge_one_tick_factor_life[OF lane mark, where fixed=fixed]
+    synchronous_locality[OF local] by simp
+
+theorem rust_monge_one_tick_factor_transport:
+  fixes fixed :: "6 word"
+  assumes lane: "i < 16" and mark: "mark < 2"
+    and physical: "\<And>q. q = monge_one_tick_mark mark \<or>
+      q \<in> set (separator_neighbours (monge_one_tick_mark mark)) \<Longrightarrow>
+      moved (integer_square_map s 15 q) = monge_one_tick_world fixed i q"
+  shows "bit (rust_one_tick_factor fixed mark) i =
+    synchronous_step moved (integer_square_map s 15 (monge_one_tick_mark mark))"
+  using rust_monge_one_tick_factor_life[OF lane mark, where fixed=fixed]
+    separator_synchronous_step_d4[OF physical] by simp
+
+
+definition monge_one_tick_life_cost :: "6 word \<Rightarrow> 8 word \<Rightarrow> 8 word \<Rightarrow> nat \<Rightarrow> nat" where
+  "monge_one_tick_life_cost fixed u v i =
+    (if synchronous_step (monge_one_tick_world fixed i) (7,7) then unat u else 0) +
+    (if synchronous_step (monge_one_tick_world fixed i) (8,7) then unat v else 0)"
+
+theorem rust_monge_one_tick_all_life_minimizers:
+  fixes fixed :: "6 word" and u v :: "8 word"
+  assumes lane: "i < 16"
+  defines "f \<equiv> rust_monge_packed_lane (rust_one_tick_factor fixed 0)
+    (rust_one_tick_factor fixed 1) (unat u) (unat v)"
+  shows "bit (rust_monge_packed_winners (rust_one_tick_factor fixed 0)
+      (rust_one_tick_factor fixed 1) (unat u) (unat v) (rust_monge_packed_minimum f)) i
+    \<longleftrightarrow> monge_one_tick_life_cost fixed u v i =
+      Min (monge_one_tick_life_cost fixed u v ` {0..<16})"
+proof -
+  have eq: "f j = monge_one_tick_life_cost fixed u v j" if "j < 16" for j
+    using rust_monge_one_tick_factor_life[OF that, where mark=0 and fixed=fixed]
+      rust_monge_one_tick_factor_life[OF that, where mark=1 and fixed=fixed]
+    by (simp add: f_def rust_monge_packed_lane_def monge_one_tick_life_cost_def monge_one_tick_mark_def)
+  have image: "f ` {0..<16} = monge_one_tick_life_cost fixed u v ` {0..<16}"
+    using eq by (auto simp: image_iff)
+  show ?thesis using rust_monge_packed_all_minimizers(1)[where
+      a="rust_one_tick_factor fixed 0" and b="rust_one_tick_factor fixed 1"
+      and u=u and v=v and i=i, OF lane] eq[OF lane] image
+    by (simp add: f_def)
 qed
 
 end

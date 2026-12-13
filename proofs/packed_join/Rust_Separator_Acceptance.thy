@@ -79,6 +79,12 @@ rust_checked rust_retry_injected_gate_exits_before_transaction rust_retry_reset_
     rust_encoded_prior_reset_witness
     rust_faq_marked_lanes_from_physical_reader
     rust_faq_marked_cost_from_physical_reader
+    rust_monge_one_tick_source_geometry
+    rust_monge_one_tick_guard_requirements
+    rust_monge_one_tick_factor_life
+    rust_monge_one_tick_factor_local
+    rust_monge_one_tick_factor_transport
+    rust_monge_one_tick_all_life_minimizers
     rust_monge_packed_all_minimizers
     rust_monge_inlet_certificate
     rust_monge_physical_input
