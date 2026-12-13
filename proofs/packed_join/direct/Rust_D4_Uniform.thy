@@ -133,6 +133,7 @@ lemma d4_direct_prior_frames_exhaustive:
   by eval
 
 theorem rust_engine_store_direct_frame_matches_prior:
+  fixes frame action mask :: nat
   assumes "mask < 256" "frame < 8" "action < 8" "d4_mask_is_subgroup mask"
   shows "rust_engine_store_direct_frame frame action mask = rust_engine_store_prior_frame frame action mask"
 proof -
@@ -161,13 +162,14 @@ proof -
   have result: "rust_engine_store_direct True raw action mask =
       (case rust_engine_store_prior_frame frame action mask of
         None \<Rightarrow> None | Some f \<Rightarrow> rust_occurrence_new orbit f)"
-    using source moved same by (cases "action = 0")
-      (auto simp: rust_engine_store_direct_def rust_engine_store_direct_frame_def)
+    by (cases "action = 0")
+      (simp_all add: same[symmetric] source moved rust_engine_store_direct_def rust_engine_store_direct_frame_def)
   show thesis by (rule that[OF source result])
 qed
 
 theorem rust_engine_store_missing_owner_refuses:
-  "rust_engine_store_direct False occurrence action mask = None"
+  fixes mask :: nat
+  shows "rust_engine_store_direct False occurrence action mask = None"
   by (simp add: rust_engine_store_direct_def)
 
 end
