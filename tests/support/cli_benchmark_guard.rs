@@ -59,13 +59,24 @@ fn versioned_split_path(program: &std::path::Path, target: &std::path::Path) -> 
         .and_then(|relative| {
             let parts: Vec<_> = relative.components().collect();
             match parts.as_slice() {
-                [revision, role, file] => Some(
+                [revision, role, file] | [revision, role, _, file] => Some(
                     revision.as_os_str().to_str().is_some_and(|s| {
                         s.len() == 40
                             && s.bytes()
                                 .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
                     }) && matches!(role.as_os_str().to_str(), Some("candidate" | "reference"))
-                        && file.as_os_str() == "a_simple_life",
+                        && file.as_os_str() == "a_simple_life"
+                        && match parts.as_slice() {
+                            [_, _, _] => true,
+                            [_, candidate, variant, _] => {
+                                candidate.as_os_str() == "candidate"
+                                    && matches!(
+                                        variant.as_os_str().to_str(),
+                                        Some("d4-only-v1" | "d4-task-reuse-v1")
+                                    )
+                            }
+                            _ => false,
+                        },
                 ),
                 _ => None,
             }
@@ -169,6 +180,20 @@ fn darwin_cli_benchmark_grammar_is_fail_closed() {
         std::path::Path::new(&format!("{prefix}/candidate/a_simple_life")),
         target
     ));
+    for variant in ["d4-only-v1", "d4-task-reuse-v1"] {
+        assert!(versioned_split_path(
+            std::path::Path::new(&format!("{prefix}/candidate/{variant}/a_simple_life")),
+            target
+        ));
+    }
+    for path in [
+        format!("{prefix}/candidate/other/a_simple_life"),
+        format!("{prefix}/reference/d4-only-v1/a_simple_life"),
+        format!("{prefix}/candidate/d4-only-v1/not-a-simple-life"),
+        format!("{prefix}/candidate/d4-only-v1/extra/a_simple_life"),
+    ] {
+        assert!(!versioned_split_path(std::path::Path::new(&path), target));
+    }
     assert!(!versioned_split_path(
         std::path::Path::new(&format!("{prefix}/other/a_simple_life")),
         target
