@@ -95,6 +95,15 @@ the independent Life calculation happen outside that window. The budget covers
 owned memory and the inline continuation. Process RSS and end-to-end speed
 require separate measurements.
 
+## Checking pressure with compact indexes
+
+The future-profile selection test still runs the original tile pair at its
+declared limit. With `reserved-gc-step`, compact indexes can keep the same
+work below the pressure floor. This build also runs the pair at a separate
+3 MiB limit and requires the same digest, successful requests and at least
+75% retained usage there. Only the original registered limit counts for
+version-one promotion. The 32 MiB session audits above remain independent.
+
 ## Reclaiming cached results during a jump
 
 The opt-in `pressure-result-reclaim` feature lets an active jump free

@@ -11,42 +11,62 @@ fn frozen_selection_pressure_applies_and_reaches_its_declared_limit() -> Result<
             "/benchmarks/future_promotion_v1.json"
         )))
         .map_err(|error| error.to_string())?;
+    let mut checked = 0;
     for case in manifest
         .expected_corpus
         .selection
         .iter()
         .filter(|case| case.family == "near-pressure")
     {
-        let request = serde_json::json!({
-            "schemaVersion": 1,
-            "profile": "interface8",
-            "case": case,
-            "warmPrefix": true,
-        });
-        let reply: serde_json::Value =
-            serde_json::from_str(&measure_request_json(&request.to_string())?)
-                .map_err(|error| error.to_string())?;
-        let limit = reply["trackedMemoryLimitBytes"]
-            .as_u64()
-            .ok_or("pressure limit missing")?;
-        let high_water = reply["observedRetainedHighWaterBytes"]
-            .as_u64()
-            .ok_or("pressure retained high-water missing")?;
-        assert_eq!(
-            u128::from(limit),
-            case.allocation_hard_limit_bytes.unwrap_or_default()
-        );
+        let measure = |case: &CorpusCaseV1| -> Result<_, String> {
+            let request = serde_json::json!({
+                "schemaVersion": 1,
+                "profile": "interface8",
+                "case": case,
+                "warmPrefix": true,
+            });
+            let reply: serde_json::Value =
+                serde_json::from_str(&measure_request_json(&request.to_string())?)
+                    .map_err(|error| error.to_string())?;
+            let limit = reply["trackedMemoryLimitBytes"]
+                .as_u64()
+                .ok_or("pressure limit missing")?;
+            let high_water = reply["observedRetainedHighWaterBytes"]
+                .as_u64()
+                .ok_or("pressure retained high-water missing")?;
+            assert_eq!(Some(u128::from(limit)), case.allocation_hard_limit_bytes);
+            assert!((1..=limit).contains(&high_water));
+            assert_eq!(
+                reply["measurement"]["candidateUnavailable"].as_u64(),
+                Some(0)
+            );
+            let digest = reply["measurement"]["exactDigest"].clone();
+            assert!(!digest.is_null());
+            Ok((high_water, limit, digest))
+        };
+        let original = measure(case)?;
+        // The reserved build uses compact indexes. Always replay the v1 case,
+        // then exercise the same work with a smaller, independently named
+        // budget. This test cannot publish a v1 pressure receipt.
+        let (high_water, limit, _) = if cfg!(feature = "reserved-gc-step") {
+            let mut supplement = case.clone();
+            supplement.name.push_str("-reserved-3mib");
+            supplement.allocation_hard_limit_bytes = Some(3 * 1024 * 1024);
+            let compact = measure(&supplement)?;
+            assert!(compact.1 < original.1);
+            assert_eq!(compact.2, original.2);
+            compact
+        } else {
+            original
+        };
         assert!(
             u128::from(high_water) * 4 >= u128::from(limit) * 3,
             "{} retained_high_water={high_water} limit={limit}",
             case.name
         );
-        assert!(
-            reply["measurement"]["candidateUnavailable"]
-                .as_u64()
-                .is_some_and(|unavailable| unavailable == 0)
-        );
+        checked += 1;
     }
+    assert_ne!(checked, 0, "missing selection pressure workload");
     Ok(())
 }
 
