@@ -1,5 +1,6 @@
 """Small fail-closed controls for the shared CI plan."""
 import subprocess
+import sys
 import unittest
 from unittest.mock import patch
 
@@ -27,10 +28,24 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(ci.commands('native')[:len(ci.KERNELS)], ci.KERNELS)
         self.assertEqual(ci.commands('scalar')[:len(ci.KERNELS)], ci.KERNELS)
         self.assertIn(ci.cargo_test('hashlife::node::packed_leaf::tests::', '--nocapture'), ci.KERNELS)
-        self.assertEqual(len(ci.commands('native')), 12)
+        self.assertEqual(len(ci.commands('native')), 11)
         self.assertEqual(len(ci.commands('miri')), 14)
         with self.assertRaises(ValueError):
             ci.commands('not-a-profile')
+
+    def test_focused_library_tests_require_actual_passes_and_zero_exit(self):
+        def fixture(summary, status=0):
+            script = f"print({summary!r}); raise SystemExit({status})"
+            return ci.run([sys.executable, '-c', script, 'test', '--lib'])
+
+        success = 'test result: ok. 1 passed; 0 failed; 0 ignored'
+        with patch('builtins.print'):
+            fixture(success)
+            for output in ('', 'running 1 test', 'test result: ok. 0 passed; 0 failed; 1 ignored'):
+                with self.assertRaisesRegex(RuntimeError, 'No passing'):
+                    fixture(output)
+            with self.assertRaises(subprocess.CalledProcessError):
+                fixture(success, 1)
 
     def test_musl_fails_closed_when_static_cfg_is_absent(self):
         with patch.object(ci, 'run', return_value=subprocess.CompletedProcess([], 0, stdout='')) as run:
