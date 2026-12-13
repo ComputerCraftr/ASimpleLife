@@ -82,6 +82,11 @@ qed
 theorem rust_faq_physical_session_roundtrip:
   fixes wa wb :: "8 word" and root :: nat and ox oy cx cy :: int
     and outside :: "int \<times> int \<Rightarrow> bool"
+    and reader :: "nat \<times> nat \<Rightarrow> bool"
+    and world :: "nat \<Rightarrow> int \<times> int \<Rightarrow> bool"
+    and fresh :: "faq_lane_payload list"
+    and epoch generation :: nat
+    and key :: "(nat, int \<times> int, nat \<times> nat list \<times> (nat \<times> nat) list \<times> 8 word \<times> 8 word) rust_faq_memo_key"
   assumes valid: "rust_valid_chart frame seam marks"
     and level: "level < 127"
     and children: "\<And>node i. pop node = 0 \<Longrightarrow> i < 4 \<Longrightarrow> pop (child node i) = 0"

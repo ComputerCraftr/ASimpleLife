@@ -162,6 +162,7 @@ lemma encoded_sector_decoded_charts_legal:
 
 theorem rust_encoded_dispatch_sector_source_receipt:
   fixes words :: "64 word list" and seam :: "8 word list"
+    and f g :: "8 word list"
   assumes enabled: "enabled" and sector: "sector" and limit: "20000 \<le> limit"
     and level: "level = 5" and before: "\<not> before" and epoch: "epoch' = epoch" and after: "\<not> after"
     and source: "rust_source_authenticate words = Some (of_nat inlet)"
