@@ -567,8 +567,19 @@ lemma rust_monge_signed_intermediates:
   shows "0 \<le> sum03 \<and> sum03 \<le> 1020"
     and "-510 \<le> sum03 - int (cost 1) \<and> sum03 - int (cost 1) \<le> 1020"
     and "-1020 \<le> rust_monge_minor cost \<and> rust_monge_minor cost \<le> 1020"
-  using bounds[of 0] bounds[of 1] bounds[of 2] bounds[of 3]
-  unfolding sum03_def rust_monge_minor_def by (simp_all; arith)
+proof -
+  have upper: "int (cost 0) \<le> 510" "int (cost 1) \<le> 510"
+      "int (cost 2) \<le> 510" "int (cost 3) \<le> 510"
+    using bounds[of 0] bounds[of 1] bounds[of 2] bounds[of 3] by simp_all
+  have lower: "0 \<le> int (cost 0)" "0 \<le> int (cost 1)"
+      "0 \<le> int (cost 2)" "0 \<le> int (cost 3)" by simp_all
+  show "0 \<le> sum03 \<and> sum03 \<le> 1020"
+    unfolding sum03_def using upper lower by linarith
+  show "-510 \<le> sum03 - int (cost 1) \<and> sum03 - int (cost 1) \<le> 1020"
+    unfolding sum03_def using upper lower by linarith
+  show "-1020 \<le> rust_monge_minor cost \<and> rust_monge_minor cost \<le> 1020"
+    unfolding rust_monge_minor_def using upper lower by linarith
+qed
 
 theorem rust_monge_carry_physical_minors:
   fixes u v :: "8 word" and reader :: "nat \<times> nat \<Rightarrow> bool"

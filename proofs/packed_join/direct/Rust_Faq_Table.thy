@@ -127,7 +127,7 @@ proof -
   show "rust_faq_session_caller True 1 limit False True True True False
       level usize_max valid_on_hit post_cancel epoch_ok (the (rust_faq_memo_lookup stored key False))
       arbitrary_fresh = Some answer"
-    by (simp add: hit rust_faq_session_caller_def one)
+    using one by (simp add: hit rust_faq_session_caller_def)
   show "other \<noteq> key \<Longrightarrow> rust_faq_memo_lookup stored other False = None"
     by (auto simp: stored_def rust_faq_memo_publish_def rust_faq_memo_lookup_def)
   show "rust_faq_memo_lookup stored key True = None" by (simp add: rust_faq_memo_lookup_def)
