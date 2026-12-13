@@ -185,3 +185,81 @@ definition rust_slot_pick :: "(nat \<Rightarrow> nat \<Rightarrow> bool) \<Right
 "#
     ))
 }
+
+/// The outer search is restricted to 4096 physical segments starting at the
+/// segment containing minimum + 1. Bitmap faithfulness remains an assumption.
+pub fn translate_window(source: &str, arena: &str) -> Result<String, String> {
+    translate(source)?;
+    let file = syn::parse_file(arena).map_err(|e| e.to_string())?;
+    let mut shift = file.items.iter().filter_map(|item| match item {
+        Item::Const(c) if c.ident == "NODE_SEGMENT_SHIFT" => Some(c),
+        _ => None,
+    });
+    let mut len = file.items.iter().filter_map(|item| match item {
+        Item::Const(c) if c.ident == "NODE_SEGMENT_LEN" => Some(c),
+        _ => None,
+    });
+    let (Some(shift), None, Some(len), None) = (shift.next(), shift.next(), len.next(), len.next())
+    else {
+        return Err("missing or ambiguous arena segment geometry".into());
+    };
+    let expected_shift: syn::ItemConst = parse_quote!(
+        pub(super) const NODE_SEGMENT_SHIFT: usize = 12;
+    );
+    let expected_len: syn::ItemConst = parse_quote!(
+        pub(super) const NODE_SEGMENT_LEN: usize = 1 << NODE_SEGMENT_SHIFT;
+    );
+    if *shift != expected_shift || *len != expected_len {
+        return Err("changed arena segment geometry".into());
+    }
+    Ok(r#"definition rust_slot_first_segment :: "nat \<Rightarrow> nat" where
+  "rust_slot_first_segment minimum = (minimum + 1) div 4096"
+definition rust_slot_window_end :: "nat \<Rightarrow> nat \<Rightarrow> nat" where
+  "rust_slot_window_end first segments = min segments (first + 4096)"
+fun rust_slot_scan :: "(nat \<Rightarrow> bool) \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat option" where
+  "rust_slot_scan hit first 0 = None" |
+  "rust_slot_scan hit first (Suc n) = (if hit first then Some first else rust_slot_scan hit (Suc first) n)"
+definition rust_slot_progress :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat" where
+  "rust_slot_progress next stop polls = min stop (next + 63 * polls)"
+"#.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::translate_window;
+
+    #[test]
+    fn bounded_window_rejects_source_and_geometry_mutations() -> Result<(), String> {
+        let slot = include_str!("../../src/hashlife/arena/slot_search.rs");
+        let arena = include_str!("../../src/hashlife/arena.rs");
+        let term = translate_window(slot, arena)?;
+        assert!(term.contains("definition rust_slot_window_end"));
+        for (before, after) in [
+            (
+                ".minimum\n                .checked_add(1)",
+                ".minimum\n                .checked_add(0)",
+            ),
+            ("self.next_segment += 1;", "self.next_segment += 2;"),
+            ("segment.free_epoch != columns.free_epoch", "false"),
+            (
+                "self.first_segment.saturating_add(MAX_SEGMENTS)",
+                "self.first_segment.saturating_add(1)",
+            ),
+            ("*budget -= SEGMENT_UNITS;", "*budget -= 1;"),
+        ] {
+            let before = before.replace('\n', if slot.contains("\r\n") { "\r\n" } else { "\n" });
+            let after = after.replace('\n', if slot.contains("\r\n") { "\r\n" } else { "\n" });
+            let changed = slot.replacen(&before, &after, 1);
+            assert_ne!(changed, slot);
+            assert!(translate_window(&changed, arena).is_err());
+        }
+        let changed = arena.replacen(
+            "NODE_SEGMENT_SHIFT: usize = 12",
+            "NODE_SEGMENT_SHIFT: usize = 11",
+            1,
+        );
+        assert_ne!(changed, arena);
+        assert!(translate_window(slot, &changed).is_err());
+        Ok(())
+    }
+}

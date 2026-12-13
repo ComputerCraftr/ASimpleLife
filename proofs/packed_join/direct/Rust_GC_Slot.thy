@@ -60,4 +60,57 @@ theorem rust_slot_probe_bound:
   using assms unfolding rust_slot_probe_budget_def rust_gc_slice_units_def
   by (auto simp: min_def split: if_splits)
 
+text \<open>The outer cursor scans at most 4096 segments starting at the
+  segment containing the first index strictly after the children. Here hit
+  abstracts the source-checked bitmap scan in one segment. Completeness
+  assumes current epochs, a faithful free bitmap and summary, valid indices,
+  stable snapshots, and nonoverflowing Rust arithmetic; it does not prove
+  that an eligible slot exists outside this window or that allocation succeeds.\<close>
+
+lemma rust_slot_scan_none:
+  "rust_slot_scan hit first n = None \<longleftrightarrow>
+    (\<forall>i. first \<le> i \<and> i < first + n \<longrightarrow> \<not> hit i)"
+  by (induction n arbitrary: first) (auto split: if_splits; arith)
+
+lemma rust_slot_scan_first:
+  assumes "rust_slot_scan hit first n = Some found"
+  shows "first \<le> found \<and> found < first + n \<and> hit found \<and>
+    (\<forall>i. first \<le> i \<and> i < found \<longrightarrow> \<not> hit i)"
+  using assms by (induction n arbitrary: first) (auto split: if_splits; arith)
+
+theorem rust_slot_bounded_window_miss:
+  assumes faithful: "\<And>s. first \<le> s \<Longrightarrow> s < stop \<Longrightarrow>
+    hit s = (\<exists>i. minimum < i \<and> i < len \<and> i div 4096 = s \<and> free i \<and> current s)"
+    and ordered: "first \<le> stop"
+  shows "rust_slot_scan hit first (stop - first) = None \<longleftrightarrow>
+    (\<nexists>i. minimum < i \<and> i < len \<and> first \<le> i div 4096 \<and>
+      i div 4096 < stop \<and> free i \<and> current (i div 4096))"
+  using faithful ordered by (auto simp: rust_slot_scan_none; arith)
+
+theorem rust_slot_bounded_window_first:
+  assumes faithful: "\<And>s. first \<le> s \<Longrightarrow> s < stop \<Longrightarrow>
+    hit s = (\<exists>i. minimum < i \<and> i < len \<and> i div 4096 = s \<and> free i \<and> current s)"
+    and ordered: "first \<le> stop"
+    and pick: "rust_slot_scan hit first (stop - first) = Some found"
+  shows "\<exists>i. minimum < i \<and> i < len \<and> i div 4096 = found \<and>
+    free i \<and> current found \<and>
+    (\<forall>j. minimum < j \<and> j < len \<and> first \<le> j div 4096 \<and>
+      j div 4096 < found \<and> free j \<and> current (j div 4096) \<longrightarrow> False)"
+  using rust_slot_scan_first[OF pick] faithful ordered by (auto; arith)
+
+theorem rust_slot_window_progress:
+  assumes "first \<le> stop" "stop \<le> first + 4096"
+  shows "rust_slot_probe_budget 4096 4096 = 63"
+    "rust_slot_progress first stop 66 = stop"
+    "first < stop \<Longrightarrow> first < rust_slot_progress first stop 1"
+  using assms by (auto simp: rust_slot_probe_budget_def rust_slot_progress_def min_def split: if_splits; arith)
+
+theorem rust_slot_real_window_bound:
+  assumes "rust_slot_first_segment minimum \<le> segments"
+  shows "rust_slot_first_segment minimum \<le>
+      rust_slot_window_end (rust_slot_first_segment minimum) segments"
+    "rust_slot_window_end (rust_slot_first_segment minimum) segments \<le>
+      rust_slot_first_segment minimum + 4096"
+  using assms by (auto simp: rust_slot_window_end_def)
+
 end
