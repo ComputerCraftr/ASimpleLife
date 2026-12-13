@@ -40,6 +40,8 @@ mod runner;
 #[cfg(any(test, feature = "experimental-future"))]
 pub(crate) mod runtime;
 mod ticket_key;
+mod tickets;
+use tickets::Tickets;
 #[cfg(test)]
 std::thread_local! {
     pub(in crate::hashlife) static POISON_FUTURE_ACQUISITION: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -196,7 +198,7 @@ pub(super) struct FutureState {
     records: Vec<FutureRecord>,
     orientations: ProbeTable<CanonicalShapeId, FutureOrbit>,
     pub(in crate::hashlife) admission: Admission,
-    tickets: [Option<AnalysisTicket>; 256],
+    tickets: Tickets<AnalysisTicket, 256>,
     #[cfg(any(test, feature = "experimental-future"))]
     pub(in crate::hashlife) experimental: runtime::ExperimentalState,
 }
@@ -207,7 +209,7 @@ impl FutureState {
     #[cfg(feature = "future-memory-audit")]
     pub(in crate::hashlife) const fn accounted_inline_lower_bound() -> usize {
         std::mem::size_of::<Admission>()
-            + std::mem::size_of::<[Option<AnalysisTicket>; 256]>()
+            + std::mem::size_of::<Tickets<AnalysisTicket, 256>>()
             + std::mem::size_of::<runtime::ExperimentalState>()
     }
 
@@ -239,7 +241,7 @@ impl FutureState {
             records: Vec::new(),
             orientations: ProbeTable::new(ProbeMode::RebuildOnGc),
             admission: Admission::default(),
-            tickets: [None; 256],
+            tickets: Tickets::new(),
             #[cfg(any(test, feature = "experimental-future"))]
             experimental: runtime::ExperimentalState::default(),
         }
@@ -336,7 +338,7 @@ impl HashLifeEngine {
         self.future_state.experimental.invalidate();
         self.stats.future.registry_resets += 1;
         self.stats.future.economics.useful_entries_lost += self.future_state.results.len();
-        self.future_state.tickets.fill(None);
+        self.future_state.tickets.clear();
         self.future_state.analyzed_misses = 0;
         self.future_state.analysis_cooldown = 0;
         if release_storage {
@@ -380,7 +382,7 @@ impl HashLifeEngine {
     }
 
     pub(super) fn clear_future_tickets(&mut self) {
-        self.future_state.tickets.fill(None);
+        self.future_state.tickets.clear();
         #[cfg(any(test, feature = "experimental-future"))]
         self.future_state.experimental.clear_tickets();
     }

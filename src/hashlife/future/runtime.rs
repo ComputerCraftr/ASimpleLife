@@ -142,7 +142,7 @@ pub(in crate::hashlife) struct ExperimentalState {
     pub(in crate::hashlife) direct_canonical_probe: bool,
     pub(in crate::hashlife) exhaustive_orientations: bool,
     registry: Registry,
-    tickets: [Option<CandidateTicket>; RESULT_SLOTS],
+    tickets: Tickets<CandidateTicket, RESULT_SLOTS>,
     inputs: [Option<(TicketShapeKey, Frame)>; RESULT_SLOTS],
     last_leaf: Option<[CanonicalShapeId; 4]>,
     pub(super) hits: usize,
@@ -170,7 +170,7 @@ impl Default for ExperimentalState {
             direct_canonical_probe: false,
             exhaustive_orientations: false,
             registry: Registry::default(),
-            tickets: [None; RESULT_SLOTS],
+            tickets: Tickets::new(),
             inputs: [None; RESULT_SLOTS],
             last_leaf: None,
             hits: 0,
@@ -219,7 +219,7 @@ impl ExperimentalState {
     }
 
     pub(super) fn clear_tickets(&mut self) {
-        self.tickets.fill(None);
+        self.tickets.clear();
     }
 
     pub(super) fn filter_results(
