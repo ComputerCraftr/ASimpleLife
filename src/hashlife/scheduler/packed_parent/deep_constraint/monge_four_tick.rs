@@ -351,3 +351,80 @@ mod carry_projection {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod packed_witness_controls {
+    use super::*;
+
+    // Diagnostic only: rank equal weighted costs equally, then compare both
+    // latent lanes in each physical row/column pair in parallel.
+    fn packed_pair_witnesses(factors: [u64; 2], weights: [u8; 2]) -> u32 {
+        let costs = [
+            0,
+            u16::from(weights[0]),
+            u16::from(weights[1]),
+            u16::from(weights[0]) + u16::from(weights[1]),
+        ];
+        let ranks = costs.map(|cost| {
+            let mut count = 0_u8;
+            for (i, other) in costs.iter().enumerate() {
+                if *other < cost && !costs[..i].contains(other) {
+                    count += 1;
+                }
+            }
+            count
+        });
+        let a = factors[0] as u32;
+        let b = factors[1] as u32;
+        let classes = [!a & !b, a & !b, !a & b, a & b];
+        let mut low = 0_u32;
+        let mut high = 0_u32;
+        for i in 0..4 {
+            if ranks[i] & 1 != 0 {
+                low |= classes[i];
+            }
+            if ranks[i] & 2 != 0 {
+                high |= classes[i];
+            }
+        }
+        let even = 0x5555_5555_u32;
+        let (lh, rh) = (high & even, (high >> 1) & even);
+        let (ll, rl) = (low & even, (low >> 1) & even);
+        let equal_high = !(lh ^ rh);
+        let less = (!lh & rh) | (equal_high & !ll & rl);
+        let greater = (lh & !rh) | (equal_high & ll & !rl);
+        (even & !greater) | ((even & !less) << 1)
+    }
+
+    #[test]
+    fn packed_ranks_keep_every_pair_winner_and_tie() {
+        for weights in [[0, 0], [0, 5], [5, 0], [3, 5], [5, 3], [5, 5], [255, 255]] {
+            for mut state in 0..2048_u32 {
+                state = state.wrapping_mul(0x9e37_79b9).wrapping_add(0x85eb_ca6b);
+                let factors = [
+                    u64::from(state),
+                    u64::from(state.rotate_left(13) ^ 0xa5a5_5a5a),
+                ];
+                let mut expected = 0_u32;
+                for pair in 0..16 {
+                    let a = completion_cost(factors, weights, pair * 2);
+                    let b = completion_cost(factors, weights, pair * 2 + 1);
+                    expected |= u32::from(a <= b) << (pair * 2);
+                    expected |= u32::from(b <= a) << (pair * 2 + 1);
+                }
+                assert_eq!(packed_pair_witnesses(factors, weights), expected);
+            }
+        }
+        let fixture = [0xcc12_0345, 0x6112_4105];
+        assert_eq!(packed_pair_witnesses(fixture, [3, 5]), 0x9eed_beba);
+        let minimum = (0..32)
+            .map(|i| completion_cost(fixture, [3, 5], i))
+            .min()
+            .unwrap_or(u16::MAX);
+        let global = (0..32).fold(0_u32, |mask, i| {
+            mask | (u32::from(completion_cost(fixture, [3, 5], i) == minimum) << i)
+        });
+        assert_eq!(global, 0x12ed_bcba);
+        assert_ne!(global, packed_pair_witnesses(fixture, [3, 5]));
+    }
+}
