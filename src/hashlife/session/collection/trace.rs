@@ -44,7 +44,7 @@ impl HashLifeSession {
         );
         let constraint = e.stats.scheduler.constraint_separator;
         eprintln!(
-            "hashlife_constraint phase={phase} child_opens={} enabled={} attempts={} hits={} refusals={} deep_attempts={} deep_hits={} variables={} factors={} seam_factors={} variable_reads={} tasks={} jump_hits={} symmetric_jump_hits={}",
+            "hashlife_constraint phase={phase} child_opens={} enabled={} attempts={} hits={} refusals={} deep_attempts={} deep_hits={} variables={} factors={} seam_factors={} variable_reads={} tasks={} jump_hits={} symmetric_jump_hits={} symmetric_publications={}",
             e.node_columns.quadrant_reads(),
             e.future_state.experimental.constraint_separator.enabled,
             constraint.attempts,
@@ -59,6 +59,7 @@ impl HashLifeSession {
             e.stats.scheduler.scheduler_tasks,
             e.stats.result_cache.jump_result_cache_hits,
             e.stats.result_cache.symmetric_jump_result_cache_hits,
+            constraint.symmetric_publications,
         );
         eprintln!(
             "hashlife_constraint_deep phase={phase} demand_reads={} demand_factors={} max_width={} successor_reads={} successor_factors={} transports={} derivative={} memo_hits={} transposed_hits={}",

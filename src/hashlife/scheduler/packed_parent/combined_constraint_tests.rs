@@ -240,6 +240,14 @@ fn stable_block_crop_reuses_first_framed_hits_without_child_reads() {
     let result = engine.advance_pow2(source, 1);
     assert_eq!(exact_centre(&engine, result), reference_centre(words, 2));
     assert_eq!(engine.stats.scheduler.constraint_separator.hits, 1);
+    assert_eq!(
+        engine
+            .stats
+            .scheduler
+            .constraint_separator
+            .symmetric_publications,
+        usize::from(cfg!(feature = "compact-node-index"))
+    );
     // The result is a centered block, so every D4 action fixes it. Do not
     // prepare any oriented result entries before querying the input frames.
     assert_eq!(exact_centre(&engine, result), 0x0000_0018_1800_0000);

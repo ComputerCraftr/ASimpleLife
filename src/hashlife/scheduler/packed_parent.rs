@@ -599,13 +599,20 @@ impl HashLifeEngine {
         #[cfg(all(feature = "authoritative-d4", feature = "compact-node-index"))]
         if self.shape_stabilizer(self.node_columns.identity_ref(result)) != 1 {
             let packed = self.node_columns.packed_key(result);
-            self.publish_optional_cache(
+            let _published = self.publish_optional_cache(
                 |engine| &engine.result_caches.materialized_packed,
                 |engine| &mut engine.result_caches.materialized_packed,
                 packed,
                 packed.fingerprint(),
                 result,
             );
+            #[cfg(feature = "future-memory-audit")]
+            if _published {
+                self.stats
+                    .scheduler
+                    .constraint_separator
+                    .symmetric_publications += 1;
+            }
             if self.poll_advance_cancellation() {
                 return Some(self.dead_leaf);
             }

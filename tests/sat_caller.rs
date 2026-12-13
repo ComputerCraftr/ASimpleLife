@@ -67,8 +67,8 @@ fn check_sat_caller(source: &str) -> Result<String, String> {
             "#[cfg(feature = \"authoritative-d4\")]\n        if self.shape_stabilizer",
         ),
         (
-            "let packed = self.node_columns.packed_key(result);\n            self.publish_optional_cache(",
-            "let packed = self.node_columns.packed_key(node);\n            self.publish_optional_cache(",
+            "let packed = self.node_columns.packed_key(result);\n            let _published = self.publish_optional_cache(",
+            "let packed = self.node_columns.packed_key(node);\n            let _published = self.publish_optional_cache(",
         ),
         (
             "if self.allocation_failed() || self.poll_advance_cancellation() {\n            return Some(self.dead_leaf);\n        }\n        // Publish the physical result",

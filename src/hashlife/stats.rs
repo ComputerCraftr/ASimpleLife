@@ -72,6 +72,8 @@ pub(crate) struct SchedulerTraversalStats {
 #[cfg(any(test, feature = "experimental-future"))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ConstraintSeparatorStats {
+    #[cfg(feature = "future-memory-audit")]
+    pub(crate) symmetric_publications: usize,
     pub(crate) attempts: usize,
     pub(crate) hits: usize,
     pub(crate) refusals: usize,
