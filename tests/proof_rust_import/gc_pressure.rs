@@ -1,7 +1,11 @@
 //! Guarded mandatory-space and resident-presence source projection.
 use syn::{Expr, ImplItem, Item, Stmt, parse_quote};
 
-fn method<'a>(file: &'a syn::File, owner: &str, name: &str) -> Result<&'a syn::ImplItemFn, String> {
+pub(super) fn method<'a>(
+    file: &'a syn::File,
+    owner: &str,
+    name: &str,
+) -> Result<&'a syn::ImplItemFn, String> {
     let mut found = None;
     for item in &file.items {
         if let Item::Impl(item) = item

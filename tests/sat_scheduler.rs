@@ -43,6 +43,13 @@ fn sat_publication_import_rejects_failed_result_and_cancellation_mutations() -> 
     let memory = include_str!("../src/hashlife/memory.rs");
     let original = import::sat_scheduler::translate_publication(results, memory)?;
     assert!(original.contains("rust_sat_fast_publication_gate"));
+    let configured = results.replacen(
+        "impl HashLifeEngine {",
+        "#[cfg(test)] impl HashLifeEngine {",
+        1,
+    );
+    assert_ne!(configured, results);
+    assert!(import::sat_scheduler::translate_publication(&configured, memory).is_err());
     let start = results
         .find("fn insert_jump_result(")
         .ok_or("missing insertion")?;

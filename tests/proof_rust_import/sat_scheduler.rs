@@ -1,5 +1,5 @@
 //! Source-directed root discovery fast-exit/fall-through boundary.
-use syn::{Expr, ImplItem, Item, Pat, Stmt};
+use syn::{Expr, Pat, Stmt};
 fn path(e: &Expr, n: &str) -> bool {
     matches!(e,Expr::Path(p) if p.attrs.is_empty() && p.qself.is_none() && p.path.is_ident(n))
 }
@@ -35,23 +35,13 @@ fn test_only_poison(s: &Stmt) -> bool {
     matches!(s,Stmt::Expr(Expr::MethodCall(m),Some(_)) if m.attrs.len()==1 && m.attrs[0].path().is_ident("cfg") && m.attrs[0].parse_args::<syn::Path>().is_ok_and(|p|p.is_ident("test")) && m.method=="with" && m.turbofish.is_none() && m.args.len()==1 && path(&m.receiver,"POISON_DEPENDENCY_EXPANSION"))
 }
 
-fn engine_method<'a>(file: &'a syn::File, name: &str) -> Result<&'a syn::ImplItemFn, String> {
-    let mut found = file.items.iter().filter_map(|item| match item {
-        Item::Impl(owner) if owner.trait_.is_none() && matches!(owner.self_ty.as_ref(), syn::Type::Path(p) if p.qself.is_none() && p.path.is_ident("HashLifeEngine")) => Some(&owner.items),
-        _ => None,
-    }).flatten().filter_map(|item| match item {
-        ImplItem::Fn(f) if f.sig.ident == name => Some(f), _ => None,
-    });
-    let f = found.next().ok_or_else(|| format!("missing {name}"))?;
-    if found.next().is_some() || f.attrs.iter().any(|a| !a.path().is_ident("doc")) {
-        return Err(format!("ambiguous or configured {name}"));
-    }
-    Ok(f)
-}
-
 pub fn translate(source: &str) -> Result<String, String> {
     let file = syn::parse_file(source).map_err(|e| e.to_string())?;
-    let f = engine_method(&file, "advance_power_of_two_recursive_in_scope")?;
+    let f = super::gc_pressure::method(
+        &file,
+        "HashLifeEngine",
+        "advance_power_of_two_recursive_in_scope",
+    )?;
     let guards:Vec<_>=f.block.stmts.iter().enumerate().filter_map(|(i,s)|match s {Stmt::Expr(Expr::If(g),None) if matches!(g.cond.as_ref(),Expr::Let(l) if method(&l.expr,"dispatch_packed_parent_h1",2).is_some())=>Some((i,g)),_=>None}).collect();
     let [(i, guard)] = guards.as_slice() else {
         return Err("SAT scheduler dispatch ambiguity".into());
@@ -157,7 +147,7 @@ pub fn translate_publication(results: &str, memory: &str) -> Result<String, Stri
     use syn::parse_quote;
     let results = syn::parse_file(results).map_err(|e| e.to_string())?;
     let memory = syn::parse_file(memory).map_err(|e| e.to_string())?;
-    let insertion = engine_method(&results, "insert_jump_result")?;
+    let insertion = super::gc_pressure::method(&results, "HashLifeEngine", "insert_jump_result")?;
     let expected: syn::ImplItemFn = parse_quote! {
         pub(in crate::hashlife) fn insert_jump_result(&mut self, key: (NodeId, u32), result: NodeId) {
             if self.allocation_failed() { return; }
@@ -179,7 +169,7 @@ pub fn translate_publication(results: &str, memory: &str) -> Result<String, Stri
     {
         return Err("SAT root insertion guard or publication changed".into());
     }
-    let poll = engine_method(&memory, "poll_advance_cancellation")?;
+    let poll = super::gc_pressure::method(&memory, "HashLifeEngine", "poll_advance_cancellation")?;
     let expected_poll: syn::ImplItemFn = parse_quote! {
         pub(super) fn poll_advance_cancellation(&mut self) -> bool {
             if self.advance_cancellation.as_ref().is_some_and(|tokens| {
