@@ -177,4 +177,109 @@ proof -
         use that rust_monge_tree_required[OF level empty] in auto)
 qed
 
+
+text \<open>The one-tick chart uses four independent inlet bits and two dead
+inlets. Apply them to the same tree in physical coordinates. Compare this
+placement with the imported Rust tables independently of the tree contents.\<close>
+definition monge_one_tick_override :: "nat \<Rightarrow> nat \<Rightarrow> int \<times> int \<Rightarrow> bool option" where
+  "monge_one_tick_override frame j p =
+    (let move = integer_square_map (rust_chart_action frame) 15 in
+       if p = move (6,6) then Some (bit j 2)
+       else if p = move (7,6) then Some (bit j 0)
+       else if p = move (7,8) then Some (bit j 1)
+       else if p = move (8,6) \<or> p = move (8,8) then Some False
+       else if p = move (9,7) then Some (bit j 3)
+       else None)"
+
+lemma monge_one_tick_override_sites:
+  "list_all (\<lambda>frame. list_all (\<lambda>j. list_all (\<lambda>k.
+    monge_one_tick_override frame j (map_prod int int
+      (the (rust_chart_point frame (rust_one_tick_fixed ! k)))) = None \<and>
+    monge_one_tick_override frame j (map_prod int int
+      (the (rust_chart_point frame (rust_one_tick_inlets ! k)))) =
+        Some (bit (rust_one_tick_port_masks ! k) j)) [0..<6]) [0..<16]) [0..<8]"
+  by eval
+
+definition monge_one_tick_tree_world where
+  "monge_one_tick_tree_world frame pop child level root ox oy cx cy j p =
+    (case monge_one_tick_override frame j p of
+       Some b \<Rightarrow> b
+     | None \<Rightarrow> faq_tree_world pop child level root ox oy (cx + fst p) (cy + snd p))"
+
+definition monge_one_tick_tree_reads where
+  "monge_one_tick_tree_reads frame pop child level root ox oy cx cy =
+    (horner_sum of_bool 2 (map (\<lambda>q.
+       let p = the (rust_chart_point frame q)
+       in rust_faq_node_sample pop child level root ox oy (cx + int (fst p)) (cy + int (snd p)))
+      rust_one_tick_fixed) :: 6 word)"
+
+theorem rust_monge_one_tick_tree_cost:
+  fixes u v :: "8 word" and ox oy cx cy :: int
+  assumes guard: "rust_one_tick_guard frame seam marks lo hi" and lane: "j < 16"
+    and level: "level < 127"
+    and children: "\<And>node i. pop node = 0 \<Longrightarrow> i < 4 \<Longrightarrow> pop (child node i) = 0"
+  defines "fixed \<equiv> monge_one_tick_tree_reads frame pop child level root ox oy cx cy"
+    and "world \<equiv> monge_one_tick_tree_world frame pop child level root ox oy cx cy"
+  shows "rust_monge_packed_lane (rust_one_tick_factor fixed 0) (rust_one_tick_factor fixed 1)
+    (unat u) (unat v) j = monge_one_tick_physical_cost frame world u v j"
+proof -
+  let ?read = "\<lambda>p. rust_faq_node_sample pop child level root ox oy (cx + int (fst p)) (cy + int (snd p))"
+  have frame: "frame < 8" using rust_monge_one_tick_guard_requirements[OF guard] by simp
+  have sites: "monge_one_tick_override frame j (map_prod int int
+      (the (rust_chart_point frame (rust_one_tick_fixed ! k)))) = None \<and>
+    monge_one_tick_override frame j (map_prod int int
+      (the (rust_chart_point frame (rust_one_tick_inlets ! k)))) =
+        Some (bit (rust_one_tick_port_masks ! k) j)" if k: "k < 6" for k
+  proof -
+    have a: "frame \<in> set [0..<8]" and b: "j \<in> set [0..<16]" and c: "k \<in> set [0..<6]"
+      using frame lane k by simp_all
+    show ?thesis by (rule monge_one_tick_override_sites[unfolded list_all_iff,
+      THEN bspec, OF a, THEN bspec, OF b, THEN bspec, OF c])
+  qed
+  have len: "length rust_one_tick_fixed = 6" by (simp add: rust_one_tick_fixed_def)
+  have bits: "bit fixed k = ?read (the (rust_chart_point frame (rust_one_tick_fixed ! k)))"
+    if "k < 6" for k using that
+    by (simp add: fixed_def monge_one_tick_tree_reads_def bit_horner_sum_bit_word_iff len Let_def)
+  have reads: "world j (map_prod int int (the (rust_chart_point frame (rust_one_tick_fixed ! k)))) =
+    ?read (the (rust_chart_point frame (rust_one_tick_fixed ! k)))" if "k < 6" for k
+    using sites[OF that] by (simp add: world_def monge_one_tick_tree_world_def
+      rust_faq_physical_reader_local_population[OF level children])
+  have ports: "world j (map_prod int int (the (rust_chart_point frame (rust_one_tick_inlets ! k)))) =
+    bit (rust_one_tick_port_masks ! k) j" if "k < 6" for k
+    using sites[OF that] by (simp add: world_def monge_one_tick_tree_world_def)
+  have mark: "bit (rust_one_tick_factor fixed m) j =
+    synchronous_step (world j) (integer_square_map (rust_chart_action frame) 15 (monge_one_tick_mark m))"
+    if "m < 2" for m
+    by (rule rust_monge_one_tick_reader_transport[OF guard lane that bits reads ports])
+  show ?thesis using mark[of 0] mark[of 1]
+    by (simp add: rust_monge_packed_lane_def monge_one_tick_physical_cost_def monge_one_tick_mark_def)
+qed
+
+theorem rust_monge_one_tick_tree_minimizers:
+  fixes u v :: "8 word" and ox oy cx cy :: int
+  assumes guard: "rust_one_tick_guard frame seam marks lo hi" and lane: "i < 16"
+    and level: "level < 127"
+    and children: "\<And>node k. pop node = 0 \<Longrightarrow> k < 4 \<Longrightarrow> pop (child node k) = 0"
+  defines "fixed \<equiv> monge_one_tick_tree_reads frame pop child level root ox oy cx cy"
+    and "world \<equiv> monge_one_tick_tree_world frame pop child level root ox oy cx cy"
+  defines "f \<equiv> rust_monge_packed_lane (rust_one_tick_factor fixed 0)
+    (rust_one_tick_factor fixed 1) (unat u) (unat v)"
+  shows "rust_monge_packed_minimum f = Min (monge_one_tick_physical_cost frame world u v ` {0..<16})"
+    and "bit (rust_monge_packed_winners (rust_one_tick_factor fixed 0)
+      (rust_one_tick_factor fixed 1) (unat u) (unat v) (rust_monge_packed_minimum f)) i
+      \<longleftrightarrow> monge_one_tick_physical_cost frame world u v i = rust_monge_packed_minimum f"
+proof -
+  have eq: "f j = monge_one_tick_physical_cost frame world u v j" if "j < 16" for j
+    unfolding f_def fixed_def world_def
+    by (rule rust_monge_one_tick_tree_cost[OF guard that level children])
+  have image: "f ` {0..<16} = monge_one_tick_physical_cost frame world u v ` {0..<16}"
+    by (rule image_cong) (simp_all add: eq)
+  show "rust_monge_packed_minimum f = Min (monge_one_tick_physical_cost frame world u v ` {0..<16})"
+    by (simp only: monge_packed_min image)
+  show "bit (rust_monge_packed_winners (rust_one_tick_factor fixed 0)
+      (rust_one_tick_factor fixed 1) (unat u) (unat v) (rust_monge_packed_minimum f)) i
+      \<longleftrightarrow> monge_one_tick_physical_cost frame world u v i = rust_monge_packed_minimum f"
+    by (simp only: monge_packed_membership[OF lane] eq[OF lane, symmetric] f_def)
+qed
+
 end
