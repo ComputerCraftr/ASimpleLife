@@ -698,7 +698,8 @@ theorem rust_faq_public_sample_same_snapshot:
   by (simp add: rust_faq_public_sample_def)
 
 theorem rust_faq_literal_optimized_sampled_snapshot:
-  fixes wa wb :: "8 word"
+  fixes wa wb :: "8 word" and root :: "'r" and ox oy :: int
+    and node :: "'r \<Rightarrow> int \<Rightarrow> int \<Rightarrow> bool"
   assumes valid: "rust_valid_chart frame seam marks"
   defines "reader \<equiv> (\<lambda>(x,y). node root (ox + int x) (oy + int y))"
   defines "words \<equiv> rust_faq_sample_words reader"
@@ -715,7 +716,8 @@ qed
 
 
 theorem rust_faq_joined_session_reader:
-  fixes wa wb :: "8 word"
+  fixes wa wb :: "8 word" and root :: "'r" and ox oy :: int
+    and node :: "'r \<Rightarrow> int \<Rightarrow> int \<Rightarrow> bool"
   assumes valid: "rust_valid_chart frame seam marks"
   defines "reader \<equiv> (\<lambda>(x,y). node root (ox + int x) (oy + int y))"
   defines "words \<equiv> rust_faq_sample_words reader"

@@ -489,6 +489,7 @@ rust_checked rust_retry_injected_gate_exits_before_transaction rust_retry_reset_
     rust_slot_bounded_window_first
     rust_slot_window_progress
     rust_slot_real_window_bound
+    rust_slot_polls_preserve_first_hit
     rust_slot_selected_claim_is_dead_and_after_child
     rust_d4_morton_coordinate
     rust_encoded_framed_tree_read

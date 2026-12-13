@@ -97,13 +97,19 @@ text \<open>The outer cursor scans at most 4096 segments starting at the
 lemma rust_slot_scan_none:
   "rust_slot_scan hit first n = None \<longleftrightarrow>
     (\<forall>i. first \<le> i \<and> i < first + n \<longrightarrow> \<not> hit i)"
-  by (induction n arbitrary: first) (auto split: if_splits; arith)
+  apply (induction n arbitrary: first)
+   apply simp
+  apply (auto split: if_splits; presburger)
+  done
 
 lemma rust_slot_scan_first:
   assumes "rust_slot_scan hit first n = Some found"
   shows "first \<le> found \<and> found < first + n \<and> hit found \<and>
     (\<forall>i. first \<le> i \<and> i < found \<longrightarrow> \<not> hit i)"
-  using assms by (induction n arbitrary: first) (auto split: if_splits; arith)
+  using assms apply (induction n arbitrary: first)
+   apply simp
+  apply (auto split: if_splits; presburger)
+  done
 
 theorem rust_slot_bounded_window_miss:
   assumes faithful: "\<And>s. first \<le> s \<Longrightarrow> s < stop \<Longrightarrow>
@@ -130,7 +136,8 @@ theorem rust_slot_window_progress:
   shows "rust_slot_probe_budget 4096 4096 = 63"
     "rust_slot_progress first stop 66 = stop"
     "first < stop \<Longrightarrow> first < rust_slot_progress first stop 1"
-  using assms by (auto simp: rust_slot_probe_budget_def rust_slot_progress_def min_def split: if_splits; arith)
+  using assms unfolding rust_slot_probe_budget_def rust_slot_progress_def
+  by (auto simp: min_def split: if_splits)
 
 theorem rust_slot_real_window_bound:
   assumes "rust_slot_first_segment minimum \<le> segments"
@@ -139,5 +146,55 @@ theorem rust_slot_real_window_bound:
     "rust_slot_window_end (rust_slot_first_segment minimum) segments \<le>
       rust_slot_first_segment minimum + 4096"
   using assms by (auto simp: rust_slot_window_end_def)
+
+text \<open>Each outer option distinguishes a pending search from a completed
+miss. A successful poll is terminal. A miss advances by exactly the number
+of charged segments, without restarting at the first candidate. The theorem
+concerns full-budget calls on one valid, unchanged snapshot.\<close>
+
+fun slot_polls :: "(nat \<Rightarrow> bool) \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat option option" where
+  "slot_polls hit first n 0 = (if n = 0 then Some None else None)" |
+  "slot_polls hit first n (Suc polls) =
+     (let amount = rust_slot_probe_budget rust_gc_slice_units n in
+        case rust_slot_scan hit first amount of
+          Some i \<Rightarrow> Some (Some i)
+        | None \<Rightarrow> slot_polls hit (first + amount) (n - amount) polls)"
+
+lemma slot_scan_append:
+  "rust_slot_scan hit first (a+b) =
+     (case rust_slot_scan hit first a of
+        Some i \<Rightarrow> Some i
+      | None \<Rightarrow> rust_slot_scan hit (first+a) b)"
+  by (induction a arbitrary: first) auto
+
+lemma slot_polls_complete:
+  assumes "n \<le> 63 * polls"
+  shows "slot_polls hit first n polls = Some (rust_slot_scan hit first n)"
+  using assms
+proof (induction polls arbitrary: first n)
+  case 0
+  then show ?case by simp
+next
+  case (Suc polls)
+  let ?a = "rust_slot_probe_budget rust_gc_slice_units n"
+  have amount: "?a = min n 63"
+    by (simp add: rust_slot_probe_budget_def rust_gc_slice_units_def min.assoc)
+  have remaining: "n - ?a \<le> 63 * polls"
+    using Suc.prems by (simp add: amount min_def split: if_splits; arith)
+  have split: "rust_slot_scan hit first n =
+     (case rust_slot_scan hit first ?a of
+        Some i \<Rightarrow> Some i
+      | None \<Rightarrow> rust_slot_scan hit (first+?a) (n-?a))"
+    using slot_scan_append[where hit=hit and first=first and a="?a" and b="n-?a"] by (simp add: amount min_def)
+  show ?case
+    unfolding slot_polls.simps(2) Let_def
+    by (subst split, simp only: Suc.IH[OF remaining] split: option.splits)
+qed
+
+theorem rust_slot_polls_preserve_first_hit:
+  fixes first stop :: nat
+  assumes "stop \<le> first + 4096"
+  shows "slot_polls hit first (stop-first) 66 = Some (rust_slot_scan hit first (stop-first))"
+  by (rule slot_polls_complete) (use assms in arith)
 
 end

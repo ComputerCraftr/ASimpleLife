@@ -21,9 +21,12 @@ proof (induction qs)
   then show ?case by simp
 next
   case (Cons q qs)
+  have lane: "bit (push_bit (a q) (drop_bit (b q) w AND m)) i =
+       ((i < 64 \<and> a q \<le> i \<and> bit m (i - a q)) \<and> bit w (b q + (i - a q)))"
+    by (simp add: bit_push_bit_iff bit_and_iff bit_drop_bit_eq conj_ac)
   show ?case
-    by (cases "i < 64 \<and> a q \<le> i \<and> bit m (i - a q)";
-        simp add: Cons.IH bit_or_iff bit_push_bit_iff bit_and_iff bit_drop_bit_eq; blast)
+    apply (simp only: foldr_Cons comp_apply bit_or_iff lane Cons.IH filter.simps)
+    by (cases "i < 64 \<and> a q \<le> i \<and> bit m (i - a q)"; simp)
 qed
 
 lemma digit_origins_bit:

@@ -230,10 +230,19 @@ lemma rust_bf_read_zero_marker_word:
       (rust_bf_read_x + int i * 16 * 2048 + 2048) (rust_bf_read_y + address * 16 * 2048) = Some True"
   shows "rust_bf_read_word cell address = Some 0"
 proof -
+  have step: "rust_bf_marker_step cell address i (Some 0) = Some 0" if "i < 16" for i
+    using first[OF that] second[OF that] by (simp add: rust_bf_marker_step_def Let_def)
   have fold: "foldl (\<lambda>acc i. rust_bf_marker_step cell address i acc) (Some 0) indices = Some 0"
     if "\<And>i. i \<in> set indices \<Longrightarrow> i < 16" for indices
     using that
-    by (induction indices) (auto simp: rust_bf_marker_step_def Let_def first second)
+  proof (induction indices)
+    case Nil
+    then show ?case by simp
+  next
+    case (Cons i rest)
+    have small: "i < 16" using Cons.prems by simp
+    then show ?case using Cons.IH Cons.prems by (simp add: step)
+  qed
   show ?thesis unfolding rust_bf_read_word_def by (rule fold) auto
 qed
 
