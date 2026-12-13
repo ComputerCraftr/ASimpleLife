@@ -16,7 +16,7 @@ fn periodic_dense_extinction(bits: u64) -> bool {
 impl HashLifeEngine {
     pub(super) fn try_h2_empty_crop(&mut self, node: NodeId, step_exp: u32) -> Option<NodeId> {
         let result_level = self.h2_empty_result_level(node, step_exp)?;
-        Some(self.materialize_h2_empty_crop(result_level))
+        Some(self.materialize_empty_crop(result_level, false))
     }
 
     /// The centered jump has a halo of at least the requested time. Check
@@ -50,18 +50,7 @@ impl HashLifeEngine {
         if !periodic_dense_extinction(self.packed_level_three_word(tile)) {
             return None;
         }
-        if self.poll_advance_cancellation() {
-            return Some(self.dead_leaf);
-        }
-        let empty = self.empty(level - 1);
-        if self.poll_advance_cancellation() {
-            return Some(self.dead_leaf);
-        }
-        #[cfg(any(test, feature = "experimental-future"))]
-        {
-            self.stats.scheduler.frames.periodic_dense_empty_hits += 1;
-        }
-        Some(empty)
+        Some(self.materialize_empty_crop(level - 1, true))
     }
 
     fn h2_empty_result_level(&mut self, node: NodeId, step_exp: u32) -> Option<u32> {
@@ -73,7 +62,7 @@ impl HashLifeEngine {
         self.h2_empty_certified(node).then_some(level - 1)
     }
 
-    fn materialize_h2_empty_crop(&mut self, level: u32) -> NodeId {
+    fn materialize_empty_crop(&mut self, level: u32, dense: bool) -> NodeId {
         if self.poll_advance_cancellation() {
             return self.dead_leaf;
         }
@@ -81,7 +70,18 @@ impl HashLifeEngine {
         if self.poll_advance_cancellation() {
             return self.dead_leaf;
         }
-        self.stats.scheduler.h2_guard.hits += 1;
+        if dense {
+            #[cfg(all(
+                any(test, feature = "experimental-future"),
+                feature = "authoritative-d4",
+                feature = "packed-leaf"
+            ))]
+            {
+                self.stats.scheduler.frames.periodic_dense_empty_hits += 1;
+            }
+        } else {
+            self.stats.scheduler.h2_guard.hits += 1;
+        }
         empty
     }
 
@@ -102,7 +102,7 @@ impl HashLifeEngine {
             if task_index.contains_key(&task.key) {
                 continue;
             }
-            let empty = self.materialize_h2_empty_crop(level);
+            let empty = self.materialize_empty_crop(level, false);
             if self.allocation_failed() {
                 return false;
             }
