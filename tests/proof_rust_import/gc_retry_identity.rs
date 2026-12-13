@@ -54,7 +54,19 @@ pub fn translate(
         ("NodeSegment", "set_identity_ref"),
         ("NodeColumns", "clear_node_remap"),
     ] {
-        let stmts = method(&arena, owner, name)?;
+        let all_stmts = method(&arena, owner, name)?;
+        let stmts = if name == "quadrants" {
+            let audit: Stmt = parse_quote!(
+                #[cfg(feature = "future-memory-audit")]
+                self.note_quadrant_read();
+            );
+            if all_stmts.first() != Some(&audit) {
+                return Err("child read audit placement".into());
+            }
+            &all_stmts[1..]
+        } else {
+            all_stmts
+        };
         reviewed.update(quote::quote!(#(#stmts)*).to_string());
         // Token display escapes embedded NULs. Separate method boundaries
         // so moving a statement between methods cannot preserve the pin.

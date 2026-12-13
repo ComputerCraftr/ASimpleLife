@@ -2,6 +2,8 @@
 use super::*;
 
 mod closed_action;
+#[cfg(test)]
+mod combined_constraint_tests;
 #[cfg(any(test, feature = "experimental-future"))]
 mod constraint_separator;
 #[cfg(any(test, feature = "experimental-future"))]

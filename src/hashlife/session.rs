@@ -94,6 +94,20 @@ impl Default for HashLifeSession {
             allocation_hard_limit: DEFAULT_HARD_MEMORY_BYTES,
             ..HashLifeEngine::default()
         };
+        // Diagnostic opt-in used by the public headless comparison. The
+        // bounded constraint solver remains unavailable in ordinary builds.
+        #[cfg(feature = "future-memory-audit")]
+        let mut engine = engine;
+        #[cfg(feature = "future-memory-audit")]
+        if std::env::var_os("ASL_AUDIT_CONSTRAINT_SEPARATOR").as_deref()
+            == Some(std::ffi::OsStr::new("1"))
+        {
+            engine
+                .future_state
+                .experimental
+                .constraint_separator
+                .enabled = true;
+        }
         let retained = wide_allocated_bytes(engine.allocated_bytes());
         let mut memory_budget = HashLifeMemoryBudget::new(DEFAULT_HARD_MEMORY_BYTES);
         memory_budget.sync_retained(retained);

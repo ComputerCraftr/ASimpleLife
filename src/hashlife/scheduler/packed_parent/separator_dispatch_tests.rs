@@ -3,14 +3,14 @@ use crate::RequiredExt;
 use crate::hashlife::future::runtime::{ExecutionProfile, tile_node};
 use std::time::Instant;
 
-const CHILDREN: [u64; 4] = [
+pub(super) const CHILDREN: [u64; 4] = [
     0xa51b_738e_49c2_3f80,
     0x41f1_609f_d003_a583,
     0x5ca2_e7f9_a15b_9073,
     0x8902_b58a_b308_c051,
 ];
 
-fn reference_centre(children: [u64; 4], ticks: usize) -> u64 {
+pub(super) fn reference_centre(children: [u64; 4], ticks: usize) -> u64 {
     let mut board: [[bool; 16]; 16] = std::array::from_fn(|y| {
         std::array::from_fn(|x| {
             let child = children[(y / 8) * 2 + x / 8];
@@ -51,7 +51,7 @@ fn reference_centre(children: [u64; 4], ticks: usize) -> u64 {
     result
 }
 
-fn exact_centre(engine: &HashLifeEngine, node: NodeId) -> u64 {
+pub(super) fn exact_centre(engine: &HashLifeEngine, node: NodeId) -> u64 {
     let mut bits = 0_u64;
     for y in 0..8 {
         for x in 0..8 {
@@ -63,7 +63,7 @@ fn exact_centre(engine: &HashLifeEngine, node: NodeId) -> u64 {
     bits
 }
 
-fn build_parent(engine: &mut HashLifeEngine, bits: [u64; 4]) -> NodeId {
+pub(super) fn build_parent(engine: &mut HashLifeEngine, bits: [u64; 4]) -> NodeId {
     let [nw, ne, sw, se] = bits.map(|tile| tile_node(engine, tile, 8));
     engine.join(nw, ne, sw, se)
 }

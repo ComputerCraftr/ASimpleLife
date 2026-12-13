@@ -116,6 +116,36 @@ impl HashLifeSession {
             e.node_columns.slot_revision(),
             e.stats.gc.gc_cache_bytes_released,
         );
+        let constraint = e.stats.scheduler.constraint_separator;
+        eprintln!(
+            "hashlife_constraint phase={phase} child_opens={} enabled={} attempts={} hits={} refusals={} deep_attempts={} deep_hits={} variables={} factors={} seam_factors={} variable_reads={} tasks={} jump_hits={} symmetric_jump_hits={}",
+            e.node_columns.quadrant_reads(),
+            e.future_state.experimental.constraint_separator.enabled,
+            constraint.attempts,
+            constraint.hits,
+            constraint.refusals,
+            constraint.deep_attempts,
+            constraint.deep_hits,
+            constraint.variables,
+            constraint.life_factors,
+            constraint.seam_factors,
+            constraint.variable_reads,
+            e.stats.scheduler.scheduler_tasks,
+            e.stats.result_cache.jump_result_cache_hits,
+            e.stats.result_cache.symmetric_jump_result_cache_hits,
+        );
+        eprintln!(
+            "hashlife_constraint_deep phase={phase} demand_reads={} demand_factors={} max_width={} successor_reads={} successor_factors={} transports={} derivative={} memo_hits={} transposed_hits={}",
+            constraint.demand_reads,
+            constraint.demand_factors,
+            constraint.demand_max_width,
+            constraint.successor_reads,
+            constraint.successor_factors,
+            constraint.transports,
+            constraint.last_derivative,
+            constraint.deep_memo_hits,
+            constraint.deep_transposed_hits,
+        );
         let t = &e.stats.transform;
         eprintln!(
             "hashlife_d4 phase={phase} authoritative={} pressure_jump_backoff={} shape_rows={} transform_rows={} requests={} resolved_signatures={} orientation_hits={} recursive_hits={} recursive_misses={} materializations={} candidate_requests={} exact_comparisons={} canonical_reconstructions={} oriented_reconstructions={}",
