@@ -25,7 +25,12 @@ A stage can stop partway through finding a free slot, probing a table, building
 a packed tile or combining siblings. The ordinary shape index and physical
 index keep their probe positions across polls. A prepared vacancy is usable
 only while its index revision is current. A small table of exact 2×2 results
-lives for one exclusive tick. The stream skips an aligned block of 64 output
+lives for one exclusive tick. The producer extracts all four 2×2 masks
+from a packed crop and consumes consecutive cached children in one stage.
+A missing child still goes through the resumable join. An aligned input
+uses the grid’s occupied 8×8 chunks when those records take no more scratch
+space than individual cells. This avoids a temporary entry per live cell
+even without the experimental D4 owner. The stream skips an aligned block of 64 output
 tiles only after checking that the source block and its three neighbours
 covering the top, left and diagonal boundary are all empty.
 

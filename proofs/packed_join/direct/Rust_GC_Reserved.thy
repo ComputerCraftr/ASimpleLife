@@ -8,6 +8,19 @@ assumes the transaction and producer preserve the retained root and the
 engine flag until the imported publication point. Allocation, table probes
 and tile semantics are outside this control-flow refinement.\<close>
 
+theorem rust_reserved_nibble_physical:
+  assumes "q < 4" "i < 4"
+  shows "bit (rust_reserved_nibble bits q) i =
+    bit bits (4 * (2 * (q div 2) + i div 2) + 2 * (q mod 2) + i mod 2)"
+proof -
+  have four: "n < 4 \<Longrightarrow> n = 0 \<or> n = 1 \<or> n = 2 \<or> n = 3" for n :: nat
+    by arith
+  have pair: "Suc (Suc 0) = 2" and triple: "Suc (Suc (Suc 0)) = 3" by arith+
+  show ?thesis using four[OF assms(1)] four[OF assms(2)]
+    by (elim disjE; simp add: rust_reserved_nibble_def Let_def bit_or_iff
+        bit_and_iff bit_push_bit_iff bit_drop_bit_eq possible_bit_word pair triple Suc_numeral)
+qed
+
 theorem rust_reserved_pending_excludes_collection:
   assumes "rust_reserved_poll False False None root gen ep = (active,r,g,e)"
   shows "\<not> rust_reserved_safe active tx" "r = root" "g = gen" "e = ep"

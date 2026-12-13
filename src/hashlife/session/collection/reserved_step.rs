@@ -7,15 +7,16 @@ use std::sync::{Arc, atomic::AtomicBool};
 const MAX_LEVEL: u32 = 12;
 const BUILD_STEPS_PER_POLL: u32 = 64;
 
+// Swap the middle two bit pairs in each byte to put each 2×2 child
+// in its own nibble, in NW, NE, SW, SE order.
+fn crop_nibbles(bits: u16) -> [usize; 4] {
+    let packed = (bits & 0xc3c3) | ((bits & 0x0c0c) << 2) | ((bits & 0x3030) >> 2);
+    [0, 4, 8, 12].map(|shift| usize::from((packed >> shift) & 15))
+}
+
 enum BuildPhase {
     Tile {
         checked: bool,
-    },
-    ZeroBlock {
-        index: u32,
-        x: u32,
-        y: u32,
-        skip: u32,
     },
     Empty {
         index: u32,
@@ -299,10 +300,7 @@ impl Stream {
     ) -> Option<NodeId> {
         let mut budget = crate::hashlife::gc::GC_SLICE_UNITS;
         for _ in 0..BUILD_STEPS_PER_POLL {
-            let stage_units = if matches!(
-                self.phase,
-                BuildPhase::Tile { .. } | BuildPhase::ZeroBlock { .. }
-            ) {
+            let stage_units = if matches!(self.phase, BuildPhase::Tile { .. }) {
                 1024
             } else {
                 32
@@ -329,18 +327,33 @@ impl Stream {
                             node: engine.dead_leaf,
                         };
                     } else if !*checked && self.level >= 5 && index & 63 == 0 {
-                        self.phase = BuildPhase::ZeroBlock {
-                            index,
-                            x,
-                            y,
-                            skip: 3,
-                        };
+                        // This tile stage visits at most four level-five
+                        // ancestors (at most seven edges each). On a miss
+                        // the actual tile still has its own full debit.
+                        if !Self::zero_block(engine, root, self.level, x, y, 3) {
+                            self.phase = BuildPhase::Tile { checked: true };
+                        } else if let Some(node) = scratch.empty_levels[5] {
+                            self.next += 64;
+                            self.phase = BuildPhase::Carry {
+                                node,
+                                depth: 3,
+                                path: index >> 6,
+                            };
+                        } else {
+                            self.phase = BuildPhase::Empty {
+                                index,
+                                skip: 3,
+                                remaining: 5,
+                                node: engine.dead_leaf,
+                            };
+                        }
                     } else {
                         let left = x.wrapping_sub(1);
                         let top = y.wrapping_sub(1);
                         let input = [(left, top), (x, top), (left, y), (x, y)]
                             .map(|(u, v)| Self::tile(self.level, engine, root, u, v));
-                        if input == [0; 4]
+                        let bits = crate::hashlife::scheduler::pressure_crop(input);
+                        if bits == 0
                             && let Some(node) = scratch.empty_levels[2]
                         {
                             self.next += 1;
@@ -351,34 +364,12 @@ impl Stream {
                             };
                             continue;
                         }
-                        let bits = crate::hashlife::scheduler::pressure_crop(input);
                         self.phase = BuildPhase::Crop {
                             index,
                             bits,
                             next: 0,
                             children: [engine.dead_leaf; 4],
                         };
-                    }
-                }
-                BuildPhase::ZeroBlock { index, x, y, skip } => {
-                    if Self::zero_block(engine, root, self.level, *x, *y, *skip) {
-                        if let Some(node) = scratch.empty_levels[(*skip + 2) as usize] {
-                            self.next += 1 << (2 * *skip);
-                            self.phase = BuildPhase::Carry {
-                                node,
-                                depth: *skip,
-                                path: *index >> (2 * *skip),
-                            };
-                        } else {
-                            self.phase = BuildPhase::Empty {
-                                index: *index,
-                                skip: *skip,
-                                remaining: *skip + 2,
-                                node: engine.dead_leaf,
-                            };
-                        }
-                    } else {
-                        self.phase = BuildPhase::Tile { checked: true };
                     }
                 }
                 BuildPhase::Empty {
@@ -429,32 +420,22 @@ impl Stream {
                     children,
                 } => {
                     if *next < 4 {
-                        let x = (*next % 2) * 2;
-                        let y = (*next / 2) * 2;
-                        let leaves = [
-                            y * 4 + x,
-                            y * 4 + x + 1,
-                            (y + 1) * 4 + x,
-                            (y + 1) * 4 + x + 1,
-                        ]
-                        .map(|bit| {
-                            if *bits & (1 << bit) != 0 {
-                                engine.live_leaf
-                            } else {
-                                engine.dead_leaf
-                            }
-                        });
-                        let nibble = leaves
-                            .into_iter()
-                            .enumerate()
-                            .fold(0_usize, |value, (i, leaf)| {
-                                value | (usize::from(leaf == engine.live_leaf) << i)
-                            });
-                        if let Some(cached) = scratch.nibbles[nibble] {
-                            children[*next] = cached;
+                        // One packed permutation, four nibble lookups. On a miss
+                        // preserve the cursor and poll only the outstanding join.
+                        let masks = crop_nibbles(*bits);
+                        while *next < 4 {
+                            let Some(node) = scratch.nibbles[masks[*next]] else {
+                                break;
+                            };
+                            children[*next] = node;
                             *next += 1;
+                        }
+                        if *next == 4 {
                             continue;
                         }
+                        let nibble = masks[*next];
+                        let choices = [engine.dead_leaf, engine.live_leaf];
+                        let leaves = [0, 1, 2, 3].map(|shift| choices[(nibble >> shift) & 1]);
                         let join = scratch.join.get_or_insert_with(|| {
                             crate::hashlife::node::join_preflight::ReservedJoin::new(engine, leaves)
                         });
@@ -627,6 +608,20 @@ mod tests {
     use crate::generators::random_soup;
     use crate::life::step_grid;
     use std::sync::atomic::Ordering;
+
+    #[test]
+    fn every_crop_preserves_each_physical_quadrant() {
+        for bits in 0..=u16::MAX {
+            let mut expected = [0_usize; 4];
+            for y in 0..4 {
+                for x in 0..4 {
+                    let cell = usize::from((bits >> (4 * y + x)) & 1);
+                    expected[(y / 2) * 2 + x / 2] |= cell << (2 * (y % 2) + x % 2);
+                }
+            }
+            assert_eq!(crop_nibbles(bits), expected, "crop {bits:#06x}");
+        }
+    }
 
     #[test]
     fn zero_block_checks_diagonal_halo_and_skips_empty_region() {

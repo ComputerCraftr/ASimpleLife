@@ -107,6 +107,7 @@ rust_checked rust_retry_injected_gate_exits_before_transaction rust_retry_reset_
     rust_faq_fallback_cached
     rust_faq_fallback_sampled
     rust_faq_fallback_refusal
+    rust_reserved_nibble_physical
     rust_reserved_pending_excludes_collection
     rust_reserved_resume_identity
     rust_reserved_cancel_or_failure

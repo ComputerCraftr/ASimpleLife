@@ -28,14 +28,14 @@ impl EmbeddedItem for EmbeddedCell {
     }
 }
 
-#[cfg(feature = "authoritative-d4")]
+#[cfg(any(feature = "authoritative-d4", feature = "reserved-gc-step"))]
 #[derive(Clone, Copy)]
 struct EmbeddedTile {
     key: u128,
     node: NodeId,
 }
 
-#[cfg(feature = "authoritative-d4")]
+#[cfg(any(feature = "authoritative-d4", feature = "reserved-gc-step"))]
 impl EmbeddedItem for EmbeddedTile {
     const LEVEL: u32 = 3;
 
@@ -148,7 +148,7 @@ impl HashLifeEngine {
         let origin_x = geometry.origin_x;
         let origin_y = geometry.origin_y;
 
-        #[cfg(feature = "authoritative-d4")]
+        #[cfg(any(feature = "authoritative-d4", feature = "reserved-gc-step"))]
         if level >= EmbeddedTile::LEVEL
             && origin_x.rem_euclid(8) == 0
             && origin_y.rem_euclid(8) == 0
@@ -167,13 +167,13 @@ impl HashLifeEngine {
         Ok((root, origin_x, origin_y))
     }
 
-    #[cfg(feature = "authoritative-d4")]
+    #[cfg(any(feature = "authoritative-d4", feature = "reserved-gc-step"))]
     fn embed_aligned_tiles(
         &mut self,
         grid: &BitGrid,
         geometry: RootGeometry,
     ) -> Result<NodeId, HashLifeEmbedError> {
-        use super::scheduler::packed_parent::tile_nodes_8x8;
+        use super::scheduler::packed_parent;
         use crate::bitgrid::CHUNK_SIZE;
 
         let Some(mut tiles) = self.try_transient_vec(grid.chunk_count()) else {
@@ -200,7 +200,15 @@ impl HashLifeEngine {
                 break;
             }
             let mut nodes = [self.dead_leaf; SIMD_BATCH_LANES];
-            tile_nodes_8x8(self, &words[..count], &mut nodes[..count]);
+            #[cfg(feature = "authoritative-d4")]
+            packed_parent::tile_nodes_8x8(self, &words[..count], &mut nodes[..count]);
+            #[cfg(not(feature = "authoritative-d4"))]
+            for lane in 0..count {
+                nodes[lane] = packed_parent::tile_node(self, words[lane], 8);
+                if self.allocation_failed() {
+                    break;
+                }
+            }
             if self.allocation_failed() {
                 return Ok(self.dead_leaf);
             }
@@ -515,7 +523,7 @@ fn split_quadrants<T: EmbeddedItem>(
     (q0_end, q1_end, q2_end)
 }
 
-#[cfg(all(test, feature = "authoritative-d4"))]
+#[cfg(all(test, any(feature = "authoritative-d4", feature = "reserved-gc-step")))]
 mod packed_tests {
     use super::*;
 

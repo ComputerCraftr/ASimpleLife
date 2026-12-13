@@ -406,6 +406,19 @@ pub fn translate(stream: &str, memory: &str, owner: &str, errors: &str) -> Resul
     }
     prepared_identity(&stream)?;
     let stages = stage_limit(&stream)?;
+    let mut helpers = stream.items.iter().filter_map(|item| match item {
+        Item::Fn(f) if f.sig.ident == "crop_nibbles" => Some(f),
+        _ => None,
+    });
+    let crop: syn::ItemFn = parse_quote! {
+        fn crop_nibbles(bits: u16) -> [usize; 4] {
+            let packed = (bits & 0xc3c3) | ((bits & 0x0c0c) << 2) | ((bits & 0x3030) >> 2);
+            [0, 4, 8, 12].map(|shift| usize::from((packed >> shift) & 15))
+        }
+    };
+    if helpers.next() != Some(&crop) || helpers.next().is_some() {
+        return Err("changed packed crop permutation".into());
+    }
     let acquire = flag(acquire)?;
     let release = flag(release)?;
     let abort = "True";
@@ -414,6 +427,10 @@ pub fn translate(stream: &str, memory: &str, owner: &str, errors: &str) -> Resul
   "rust_prepared_identity saved current = (saved = current)"
 definition rust_prepared_admit :: "nat list \<Rightarrow> nat list \<Rightarrow> bool \<Rightarrow> bool" where
   "rust_prepared_admit saved current extra = (rust_prepared_identity saved current \<and> extra)"
+definition rust_reserved_nibble :: "16 word \<Rightarrow> nat \<Rightarrow> 16 word" where
+  "rust_reserved_nibble bits q = (let packed = (bits AND 0xc3c3) OR
+      push_bit 2 (bits AND 0x0c0c) OR drop_bit 2 (bits AND 0x3030)
+    in drop_bit ([0,4,8,12] ! q) packed AND 15)"
 definition rust_reserved_stages :: nat where "rust_reserved_stages = {stages}"
 definition rust_reserved_cost :: "bool \<Rightarrow> nat" where
   "rust_reserved_cost tile = (if tile then 1024 else 32)"
@@ -546,7 +563,7 @@ fn stage_limit(stream: &syn::File) -> Result<u32, String> {
         || !stages.attrs.is_empty()
         || *stages.expr != parse_quote!(0..BUILD_STEPS_PER_POLL)
         || *charge
-            != parse_quote!(let stage_units = if matches!(self.phase, BuildPhase::Tile { .. } | BuildPhase::ZeroBlock { .. }) {1024} else {32};)
+            != parse_quote!(let stage_units = if matches!(self.phase, BuildPhase::Tile { .. }) {1024} else {32};)
         || *guard
             != parse_quote!(if budget < stage_units {
                 return None;

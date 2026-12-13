@@ -11,6 +11,8 @@ fn refusal_and_publication_are_bound_to_the_stream() -> Result<(), String> {
     let lower = gc_reserved::translate;
     let expected = lower(STREAM, MEMORY, OWNER, ERRORS)?;
     for (a, b) in [
+        ("bits & 0x0c0c", "bits & 0x0c00"),
+        ("[0, 4, 8, 12]", "[0, 8, 4, 12]"),
         (
             "prepared.slot_revision != s.engine.node_columns.slot_revision()",
             "prepared.slot_revision == s.engine.node_columns.slot_revision()",
