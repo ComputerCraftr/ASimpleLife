@@ -659,6 +659,14 @@ proof -
     by (rule antisym; use upper lower in \<open>auto simp: rust_monge_row_cost_def\<close>)
 qed
 
+lemma monge_packed_membership:
+  assumes "i < 16"
+  shows "bit (rust_monge_packed_winners a b u v m) i =
+    (rust_monge_packed_lane a b u v i = m)"
+  using assms by (cases "bit a i"; cases "bit b i";
+    auto simp: rust_monge_packed_winners_def rust_monge_packed_lane_def
+      bit_or_iff bit_and_iff bit_not_iff split: if_splits)
+
 theorem rust_monge_packed_all_minimizers:
   fixes a b :: "16 word" and u v :: "8 word" and i :: nat
   defines "f \<equiv> rust_monge_packed_lane a b (unat u) (unat v)"
@@ -669,9 +677,7 @@ theorem rust_monge_packed_all_minimizers:
 proof -
   show "bit (rust_monge_packed_winners a b (unat u) (unat v)
           (rust_monge_packed_minimum f)) i \<longleftrightarrow> f i = Min (f ` {0..<16})"
-    using index by (cases "bit a i"; cases "bit b i";
-      simp add: monge_packed_min rust_monge_packed_winners_def f_def
-        rust_monge_packed_lane_def bit_or_iff bit_not_iff bit_and_iff split: if_splits)
+    by (simp only: monge_packed_membership[OF index] monge_packed_min f_def)
   have bounds: "unat u < 2 ^ LENGTH(8)" "unat v < 2 ^ LENGTH(8)" by (rule unsigned_less)+
   have "unat u < 256" "unat v < 256" using bounds by simp_all
   then show "f i < 65536" by (auto simp: f_def rust_monge_packed_lane_def split: if_splits; arith)
