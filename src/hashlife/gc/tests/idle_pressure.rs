@@ -32,6 +32,17 @@ fn fixture(live_answer: bool) -> (HashLifeEngine, NodeId, CanonicalJumpKey, Pack
         .bounds
         .try_reserve(16_384)
         .or_invariant("optional storage");
+    for bits in 0..16 {
+        let children = std::array::from_fn::<_, 4, _>(|i| {
+            if bits & (1 << i) == 0 {
+                engine.dead_leaf
+            } else {
+                engine.live_leaf
+            }
+        });
+        engine.join(children[0], children[1], children[2], children[3]);
+    }
+    assert!(engine.canonical_caches.shapes.len() <= engine.node_count());
     engine.last_collection.nodes = engine.node_count();
     (engine, root, probe.key, value)
 }
