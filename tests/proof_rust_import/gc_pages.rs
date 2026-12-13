@@ -388,6 +388,8 @@ definition rust_owned_cancel :: "nat \<times> nat \<times> nat \<Rightarrow> nat
   "rust_owned_cancel s = (fst s, fst (snd s))"
 definition rust_owned_scatter_step :: "bool \<Rightarrow> nat \<Rightarrow> nat" where
   "rust_owned_scatter_step done phase = (if phase = 5 \<and> done then 4 else phase)"
+definition rust_owned_scatter_poll :: "bool \<Rightarrow> nat \<times> nat \<times> nat \<Rightarrow> nat \<times> nat \<times> nat" where
+  "rust_owned_scatter_poll done s = (fst s, fst (snd s), rust_owned_scatter_step done (snd (snd s)))"
 "#.into())
 }
 

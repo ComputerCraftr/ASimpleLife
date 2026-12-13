@@ -464,6 +464,11 @@ theorem rust_owned_scatter_cancel_after_publication:
   "rust_owned_scatter_step done 5 = (if done then 4 else 5)"
   by (simp_all add: rust_owned_cancel_def rust_owned_publish_def rust_owned_scatter_step_def)
 
+theorem rust_owned_scatter_cancel_after_poll:
+  "rust_owned_cancel (rust_owned_scatter_poll done (rust_owned_publish root epoch 2)) = (root, epoch + 1)"
+  "snd (snd (rust_owned_scatter_poll done (rust_owned_publish root epoch 2))) = (if done then 4 else 5)"
+  by (simp_all add: rust_owned_cancel_def rust_owned_publish_def rust_owned_scatter_poll_def rust_owned_scatter_step_def)
+
 theorem rust_owned_scatter_live_root_not_claimable:
   assumes run: "gc_steps ch {} (rust_walk_roots empty_nodes [root] dead live) M [] k"
     and valid: "g < 2147483648"
