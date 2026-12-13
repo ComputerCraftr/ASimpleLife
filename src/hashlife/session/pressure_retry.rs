@@ -69,6 +69,64 @@ mod tests {
     use crate::hashlife::{HashLifeAllocationClass, HashLifeAllocationFailure};
     use std::sync::{Arc, atomic::AtomicBool};
 
+    #[cfg(all(feature = "pressure-dense-active", feature = "pressure-shape-trim"))]
+    #[test]
+    fn mark_only_pressure_trims_idle_answers_and_advances_at_the_same_cap() {
+        let old = crate::generators::random_soup(64, 64, 37, 0x7192);
+        let current = crate::generators::random_soup(64, 64, 37, 0x7193);
+        let expected = crate::life::step_grid(&current);
+        let mut session = HashLifeSession::new();
+        session.try_load_grid(&old).or_invariant("old board");
+        session
+            .try_load_grid(&current)
+            .or_invariant("current board");
+        session
+            .engine
+            .active_jump_results
+            .try_reserve_for_metered(0, 131_072)
+            .0
+            .or_invariant("idle answer pages");
+        let active_before = session.engine.active_jump_results.allocated_bytes();
+        let cap = session.allocated_bytes();
+        let root = session.current_root.or_invariant("root");
+        let epoch = session.engine.arena_epoch;
+        // Temporarily remove the exact mandatory table to force its existing
+        // allocation-free repack guard to fail, then restore it unchanged.
+        let shape_index = std::mem::take(&mut session.engine.canonical_caches.shape_intern);
+        assert!(!session.engine.can_repack_mandatory_indexes(2));
+        assert!(session.allocated_bytes() >= cap - cap / 5);
+        session
+            .engine
+            .maybe_garbage_collect_with_budget("budget_pressure", cap);
+        assert_eq!(session.engine.stats.gc.gc_reason, "budget_pressure");
+        assert_eq!(session.engine.arena_epoch, epoch);
+        assert_eq!(session.current_root, Some(root));
+        let active_after = session.engine.active_jump_results.allocated_bytes();
+        assert!(active_after < active_before);
+        assert_eq!(
+            session.engine.stats.gc.gc_cache_bytes_released,
+            active_before - active_after
+        );
+        session.engine.canonical_caches.shape_intern = shape_index;
+        session.set_limits(HashLifeLimits {
+            soft_memory_bytes: cap,
+            hard_memory_bytes: cap,
+        });
+        let before_advance = session.allocated_bytes();
+        let retries = session.engine.allocation_lifetime.pressure_retries;
+        session.advance_root(1).or_invariant("same-cap advance");
+        assert_eq!(session.engine.allocation_lifetime.pressure_retries, retries);
+        assert_eq!(
+            session.sample_grid().or_invariant("advanced cells"),
+            expected
+        );
+        eprintln!(
+            "cap={cap} active_before={active_before} active_after={active_after} before_advance={before_advance} retained_after_advance={} active_after_advance={}",
+            session.allocated_bytes(),
+            session.engine.active_jump_results.allocated_bytes()
+        );
+    }
+
     #[test]
     fn denial_classification_requires_real_budget_pressure() {
         let mut engine = HashLifeEngine::default();
