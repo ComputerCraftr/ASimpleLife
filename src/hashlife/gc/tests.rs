@@ -3,6 +3,12 @@ use crate::hashlife::PopulationStat;
 
 #[cfg(feature = "compact-node-index")]
 mod compact_node;
+#[cfg(all(
+    feature = "authoritative-d4",
+    feature = "compact-node-index",
+    feature = "future-memory-audit"
+))]
+mod compact_result_pressure;
 #[cfg(feature = "resumable-gc")]
 mod mark_authority;
 
