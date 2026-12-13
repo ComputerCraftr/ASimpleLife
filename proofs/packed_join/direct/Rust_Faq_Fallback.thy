@@ -677,7 +677,7 @@ next
     using bit by (simp add: bit_exp_iff eq_commute)
   have head: "bit ((rust_faq_sample_write reader words p) ! slot) b =
       (bit (words ! slot) b \<or> (reader p \<and> rust_faq_sample_slot p = slot \<and> rust_faq_sample_bit p = b))"
-    using slot Cons.prems(1)
+    using slot bit Cons.prems(1) faq_sample_slot_bound[OF member]
     by (auto simp: rust_faq_sample_write_def nth_list_update bit_or_iff one bit_exp_iff bit split: if_splits)
   show ?case by (simp only: foldl_Cons tail_result head; auto)
 qed

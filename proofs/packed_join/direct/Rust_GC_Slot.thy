@@ -117,7 +117,7 @@ next
       show "\<not> hit i" using a b by (cases "i = first"; auto simp: Suc_le_eq less_le)
     qed
   qed
-  show ?case by (simp only: step rust_slot_scan.simps Suc.IH; simp)
+  show ?case using Suc.IH[of "Suc first"] by (simp only: step rust_slot_scan.simps; auto)
 qed
 
 lemma rust_slot_scan_first:
