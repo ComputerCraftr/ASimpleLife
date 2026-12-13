@@ -243,14 +243,14 @@ proof -
   have reads: "world j (map_prod int int (the (rust_chart_point frame (rust_one_tick_fixed ! k)))) =
     ?read (the (rust_chart_point frame (rust_one_tick_fixed ! k)))" if "k < 6" for k
     using sites[OF that] by (simp add: world_def monge_one_tick_tree_world_def
-      rust_faq_physical_reader_local_population[OF level children])
+      rust_faq_physical_reader_local_population[where pop=pop and child=child, OF level children])
   have ports: "world j (map_prod int int (the (rust_chart_point frame (rust_one_tick_inlets ! k)))) =
     bit (rust_one_tick_port_masks ! k) j" if "k < 6" for k
     using sites[OF that] by (simp add: world_def monge_one_tick_tree_world_def)
   have mark: "bit (rust_one_tick_factor fixed m) j =
     synchronous_step (world j) (integer_square_map (rust_chart_action frame) 15 (monge_one_tick_mark m))"
     if "m < 2" for m
-    by (rule rust_monge_one_tick_reader_transport[OF guard lane that bits reads ports])
+    by (rule rust_monge_one_tick_reader_transport[where reader="?read" and moved="world j" and fixed=fixed, OF guard lane that bits reads ports])
   show ?thesis using mark[of 0] mark[of 1]
     by (simp add: rust_monge_packed_lane_def monge_one_tick_physical_cost_def monge_one_tick_mark_def)
 qed
@@ -271,7 +271,7 @@ theorem rust_monge_one_tick_tree_minimizers:
 proof -
   have eq: "f j = monge_one_tick_physical_cost frame world u v j" if "j < 16" for j
     unfolding f_def fixed_def world_def
-    by (rule rust_monge_one_tick_tree_cost[OF guard that level children])
+    by (rule rust_monge_one_tick_tree_cost[where pop=pop and child=child, OF guard that level children])
   have image: "f ` {0..<16} = monge_one_tick_physical_cost frame world u v ` {0..<16}"
     by (rule image_cong) (simp_all add: eq)
   show "rust_monge_packed_minimum f = Min (monge_one_tick_physical_cost frame world u v ` {0..<16})"
