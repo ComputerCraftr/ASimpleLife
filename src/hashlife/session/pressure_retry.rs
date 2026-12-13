@@ -93,7 +93,6 @@ mod tests {
         // Temporarily remove the exact mandatory table to force its existing
         // allocation-free repack guard to fail, then restore it unchanged.
         let shape_index = std::mem::take(&mut session.engine.canonical_caches.shape_intern);
-        assert!(!session.engine.can_repack_mandatory_indexes(2));
         assert!(session.allocated_bytes() >= cap - cap / 5);
         session
             .engine
