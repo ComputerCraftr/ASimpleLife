@@ -161,7 +161,7 @@ impl DenseActive {
     pub(in crate::hashlife) fn reset(&mut self) {
         let _ = self.clear_sliced();
     }
-    #[cfg(any(test, feature = "pressure-shape-trim"))]
+    #[cfg(any(test, feature = "pressure-jump-backoff"))]
     pub(in crate::hashlife) fn release_storage(&mut self) {
         *self = Self::new(ProbeMode::Mutable);
     }
