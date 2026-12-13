@@ -655,6 +655,7 @@ fn one_tick_receiver_rejects_guard_geometry_and_factor_mutations() -> Result<(),
     let factors =
         include_str!("../../src/hashlife/scheduler/packed_parent/deep_constraint/monge.rs");
     let original = import::monge_receiver::translate(binding, factors)?;
+    assert!(original.contains("rust_one_tick_port_masks = [61680,43690,52428,0,0,65280]"));
     assert_eq!(
         original,
         import::monge_receiver::translate(&binding.replace("\r\n", "\n"), factors)?

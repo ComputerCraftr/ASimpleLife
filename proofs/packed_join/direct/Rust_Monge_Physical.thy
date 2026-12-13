@@ -788,4 +788,133 @@ proof -
     by (simp add: f_def)
 qed
 
+
+text \<open>The six-bit word below is a logical projection of the six reads,
+not a new runtime representation. The inlet premise describes the hypothetical
+assignment applied to the source before the tick. The reader must be stable and
+the supplied physical chart must agree with those reads and inlet overrides.\<close>
+lemma rust_monge_one_tick_mask_lanes:
+  "list_all (\<lambda>i. bit (rust_one_tick_port_masks ! 0) i = bit i 2 \<and>
+    bit (rust_one_tick_port_masks ! 1) i = bit i 0 \<and>
+    bit (rust_one_tick_port_masks ! 2) i = bit i 1 \<and>
+    \<not> bit (rust_one_tick_port_masks ! 3) i \<and>
+    \<not> bit (rust_one_tick_port_masks ! 4) i \<and>
+    bit (rust_one_tick_port_masks ! 5) i = bit i 3) [0..<16]"
+  by eval
+
+theorem rust_monge_one_tick_reader_transport:
+  fixes fixed :: "6 word" and moved :: "int \<times> int \<Rightarrow> bool"
+  assumes guard: "rust_one_tick_guard frame seam marks lo hi"
+    and lane: "i < 16" and mark: "mark < 2"
+    and fixed: "\<And>k. k < 6 \<Longrightarrow> bit fixed k =
+      reader (the (rust_chart_point frame (rust_one_tick_fixed ! k)))"
+    and reads: "\<And>k. k < 6 \<Longrightarrow>
+      moved (map_prod int int (the (rust_chart_point frame (rust_one_tick_fixed ! k)))) =
+      reader (the (rust_chart_point frame (rust_one_tick_fixed ! k)))"
+    and inlets: "\<And>k. k < 6 \<Longrightarrow>
+      moved (map_prod int int (the (rust_chart_point frame (rust_one_tick_inlets ! k)))) =
+      bit (rust_one_tick_port_masks ! k) i"
+  shows "bit (rust_one_tick_factor fixed mark) i = synchronous_step moved
+    (integer_square_map (rust_chart_action frame) 15 (monge_one_tick_mark mark))"
+proof -
+  have frame: "frame < 8" using rust_monge_one_tick_guard_requirements[OF guard] by simp
+  have masks: "bit (rust_one_tick_port_masks ! 0) i = bit i 2"
+    "bit (rust_one_tick_port_masks ! 1) i = bit i 0"
+    "bit (rust_one_tick_port_masks ! 2) i = bit i 1"
+    "\<not> bit (rust_one_tick_port_masks ! 3) i"
+    "\<not> bit (rust_one_tick_port_masks ! 4) i"
+    "bit (rust_one_tick_port_masks ! 5) i = bit i 3"
+    using rust_monge_one_tick_mask_lanes lane by (auto simp: list_all_iff)
+  have f0: "moved (integer_square_map (rust_chart_action frame) 15 (9,6)) = bit fixed 0"
+    using fixed[of 0] reads[of 0] rust_chart_point_d4_action[OF frame, where x=9 and y=6]
+    by (simp add: rust_one_tick_fixed_def)
+  have f1: "moved (integer_square_map (rust_chart_action frame) 15 (6,7)) = bit fixed 1"
+    using fixed[of 1] reads[of 1] rust_chart_point_d4_action[OF frame, where x=6 and y=7]
+    by (simp add: rust_one_tick_fixed_def)
+  have f2: "moved (integer_square_map (rust_chart_action frame) 15 (7,7)) = bit fixed 2"
+    using fixed[of 2] reads[of 2] rust_chart_point_d4_action[OF frame, where x=7 and y=7]
+    by (simp add: rust_one_tick_fixed_def)
+  have f3: "moved (integer_square_map (rust_chart_action frame) 15 (8,7)) = bit fixed 3"
+    using fixed[of 3] reads[of 3] rust_chart_point_d4_action[OF frame, where x=8 and y=7]
+    by (simp add: rust_one_tick_fixed_def)
+  have f4: "moved (integer_square_map (rust_chart_action frame) 15 (6,8)) = bit fixed 4"
+    using fixed[of 4] reads[of 4] rust_chart_point_d4_action[OF frame, where x=6 and y=8]
+    by (simp add: rust_one_tick_fixed_def)
+  have f5: "moved (integer_square_map (rust_chart_action frame) 15 (9,8)) = bit fixed 5"
+    using fixed[of 5] reads[of 5] rust_chart_point_d4_action[OF frame, where x=9 and y=8]
+    by (simp add: rust_one_tick_fixed_def)
+  have p0: "moved (integer_square_map (rust_chart_action frame) 15 (6,6)) = bit i 2"
+    using inlets[of 0] masks rust_chart_point_d4_action[OF frame, where x=6 and y=6]
+    by (simp add: rust_one_tick_inlets_def)
+  have p1: "moved (integer_square_map (rust_chart_action frame) 15 (7,6)) = bit i 0"
+    using inlets[of 1] masks rust_chart_point_d4_action[OF frame, where x=7 and y=6]
+    by (simp add: rust_one_tick_inlets_def)
+  have p2: "moved (integer_square_map (rust_chart_action frame) 15 (7,8)) = bit i 1"
+    using inlets[of 2] masks rust_chart_point_d4_action[OF frame, where x=7 and y=8]
+    by (simp add: rust_one_tick_inlets_def)
+  have p3: "moved (integer_square_map (rust_chart_action frame) 15 (8,6)) = False"
+    using inlets[of 3] masks rust_chart_point_d4_action[OF frame, where x=8 and y=6]
+    by (simp add: rust_one_tick_inlets_def)
+  have p4: "moved (integer_square_map (rust_chart_action frame) 15 (8,8)) = False"
+    using inlets[of 4] masks rust_chart_point_d4_action[OF frame, where x=8 and y=8]
+    by (simp add: rust_one_tick_inlets_def)
+  have p5: "moved (integer_square_map (rust_chart_action frame) 15 (9,7)) = bit i 3"
+    using inlets[of 5] masks rust_chart_point_d4_action[OF frame, where x=9 and y=7]
+    by (simp add: rust_one_tick_inlets_def)
+  have physical: "moved (integer_square_map (rust_chart_action frame) 15 q) = monge_one_tick_world fixed i q"
+    if "q = monge_one_tick_mark mark \<or> q \<in> set (separator_neighbours (monge_one_tick_mark mark))" for q
+  proof -
+    have cases: "mark = 0 \<or> mark = 1" using mark by arith
+    show ?thesis using cases that f0 f1 f2 f3 f4 f5 p0 p1 p2 p3 p4 p5
+      by (auto simp: separator_neighbours_def monge_one_tick_mark_def monge_one_tick_world_def)
+  qed
+  show ?thesis by (rule rust_monge_one_tick_factor_transport[OF lane mark physical])
+qed
+
+
+definition monge_one_tick_physical_cost where
+  "monge_one_tick_physical_cost frame moved u v i =
+    (if synchronous_step (moved i) (integer_square_map (rust_chart_action frame) 15 (7,7)) then unat u else 0) +
+    (if synchronous_step (moved i) (integer_square_map (rust_chart_action frame) 15 (8,7)) then unat v else 0)"
+
+theorem rust_monge_one_tick_reader_all_minimizers:
+  fixes fixed :: "6 word" and u v :: "8 word"
+  assumes guard: "rust_one_tick_guard frame seam marks lo hi" and lane: "i < 16"
+    and fixed: "\<And>k. k < 6 \<Longrightarrow> bit fixed k = reader (the (rust_chart_point frame (rust_one_tick_fixed ! k)))"
+    and reads: "\<And>j k. j < 16 \<Longrightarrow> k < 6 \<Longrightarrow>
+      moved j (map_prod int int (the (rust_chart_point frame (rust_one_tick_fixed ! k)))) =
+      reader (the (rust_chart_point frame (rust_one_tick_fixed ! k)))"
+    and inlets: "\<And>j k. j < 16 \<Longrightarrow> k < 6 \<Longrightarrow>
+      moved j (map_prod int int (the (rust_chart_point frame (rust_one_tick_inlets ! k)))) =
+      bit (rust_one_tick_port_masks ! k) j"
+  defines "f \<equiv> rust_monge_packed_lane (rust_one_tick_factor fixed 0)
+    (rust_one_tick_factor fixed 1) (unat u) (unat v)"
+  shows "bit (rust_monge_packed_winners (rust_one_tick_factor fixed 0)
+      (rust_one_tick_factor fixed 1) (unat u) (unat v) (rust_monge_packed_minimum f)) i
+    \<longleftrightarrow> monge_one_tick_physical_cost frame moved u v i =
+      Min (monge_one_tick_physical_cost frame moved u v ` {0..<16})"
+proof -
+  have eq: "monge_one_tick_life_cost fixed u v j = monge_one_tick_physical_cost frame moved u v j"
+    if j: "j < 16" for j
+  proof -
+    have a: "bit (rust_one_tick_factor fixed 0) j =
+      synchronous_step (moved j) (integer_square_map (rust_chart_action frame) 15 (7,7))"
+      using rust_monge_one_tick_reader_transport[OF guard j, where mark=0 and fixed=fixed and
+          reader=reader and moved="moved j"] fixed reads[OF j] inlets[OF j]
+      by (simp add: monge_one_tick_mark_def)
+    have b: "bit (rust_one_tick_factor fixed 1) j =
+      synchronous_step (moved j) (integer_square_map (rust_chart_action frame) 15 (8,7))"
+      using rust_monge_one_tick_reader_transport[OF guard j, where mark=1 and fixed=fixed and
+          reader=reader and moved="moved j"] fixed reads[OF j] inlets[OF j]
+      by (simp add: monge_one_tick_mark_def)
+    show ?thesis using a b rust_monge_one_tick_factor_life[OF j, where mark=0 and fixed=fixed]
+        rust_monge_one_tick_factor_life[OF j, where mark=1 and fixed=fixed]
+      by (simp add: monge_one_tick_life_cost_def monge_one_tick_physical_cost_def monge_one_tick_mark_def)
+  qed
+  have image: "monge_one_tick_life_cost fixed u v ` {0..<16} = monge_one_tick_physical_cost frame moved u v ` {0..<16}"
+    using eq by (auto simp: image_iff)
+  show ?thesis using rust_monge_one_tick_all_life_minimizers[OF lane, where fixed=fixed and u=u and v=v]
+    eq[OF lane] image by (simp add: f_def)
+qed
+
 end
