@@ -21,6 +21,8 @@ pub mod counts_full;
 pub mod crop;
 pub mod d4_composition;
 pub mod d4_coordinates;
+#[allow(dead_code, reason = "Native proof and focused tests")]
+pub mod d4_morton;
 pub mod d4_normalization;
 pub mod d4_occurrence_access;
 pub mod d4_occurrence_methods;
