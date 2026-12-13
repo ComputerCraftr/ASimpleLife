@@ -269,6 +269,8 @@ definition rust_publish_epoch :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Righ
      else (epoch, enabled))"
 definition rust_publish_slot :: "bool \<Rightarrow> nat \<Rightarrow> nat" where
   "rust_publish_slot marked g = g mod 2147483648 + (if marked then 0 else 2147483648)"
+definition rust_publish_prefix :: "nat set \<Rightarrow> nat \<Rightarrow> (nat \<Rightarrow> nat) \<Rightarrow> nat \<Rightarrow> nat" where
+  "rust_publish_prefix marked cursor gen i = (if i < cursor then rust_publish_slot (i \<in> marked) (gen i) else gen i)"
 definition rust_claim_slot :: "nat \<Rightarrow> nat option" where
   "rust_claim_slot g = (if 2147483648 \<le> g \<and> g mod 2147483648 < 2147483647
      then Some (g mod 2147483648 + 1) else None)"

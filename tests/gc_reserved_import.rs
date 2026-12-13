@@ -194,6 +194,7 @@ fn live_references_and_charges_come_from_the_walk() -> Result<(), String> {
     let arena = include_str!("../src/hashlife/arena.rs");
     let lower = gc_walk::translate;
     let expected = lower(walk, gc, arena)?;
+    assert!(expected.contains("definition rust_publish_prefix"));
     for (a, b) in [
         (
             "pending.snapshot == snapshot",
@@ -225,6 +226,8 @@ fn live_references_and_charges_come_from_the_walk() -> Result<(), String> {
     for (a, b) in [
         ("(generation & !SLOT_FREE) + 1", "generation & !SLOT_FREE"),
         ("let marked = self.is_marked(index);", "let marked = false;"),
+        ("let index = *cursor;", "let index = 0;"),
+        ("*cursor += 1;", "*cursor += 2;"),
         (
             "*cursor == 0 && *cursor < self.len && *budget >= 4",
             "*cursor == 0",
