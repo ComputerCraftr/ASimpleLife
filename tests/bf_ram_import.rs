@@ -36,6 +36,15 @@ fn ram_writer_and_physical_chart_reject_mutations() -> Result<(), String> {
         ("[-376, -529, 968, 2314]", "[-375, -529, 968, 2314]"),
         ("let adjusted_top = top - 7;", "let adjusted_top = top - 6;"),
         ("for level in 12..=23", "for level in 12..=22"),
+        ("(y % 2) * 2 + x % 2", "(x % 2) * 2 + y % 2"),
+        ("(x / 2, y / 2)", "(x / 2, y / 3)"),
+        ("children[0], children[1]", "children[1], children[0]"),
+        ("u32::from(state) * 16", "u32::from(state) * 15"),
+        ("(-1, 1, 4)", "(-1, 1, 2)"),
+        (
+            "const TEMPLATE_NODES: u32 = 5725",
+            "const TEMPLATE_NODES: u32 = 5724",
+        ),
         ("x - left", "x + left"),
         ("y - adjusted_top", "y + adjusted_top"),
     ] {

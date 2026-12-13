@@ -77,4 +77,117 @@ proof -
     by (simp add: rust_bf_read_word_def)
 qed
 
+text \<open>A chart cell is a level-11 tile. The emitter consumes the low
+bits first, but a reader walks the resulting tree from its root. The
+independent decoder below interprets the four M2 child positions in
+northwest, northeast, southwest, southeast order.\<close>
+
+definition bf_m2_offset :: "nat list \<Rightarrow> nat \<times> nat" where
+  "bf_m2_offset p = foldl (\<lambda>(x,y) q.
+    (2*x + (if q = 1 \<or> q = 3 then 1 else 0),
+     2*y + (if q = 2 \<or> q = 3 then 1 else 0))) (0,0) p"
+
+lemma bf_m2_append:
+  assumes "q < 4"
+  shows "bf_m2_offset (p @ [q]) =
+    (2 * fst (bf_m2_offset p) + q mod 2, 2 * snd (bf_m2_offset p) + q div 2)"
+proof -
+  have "q = 0 \<or> q = 1 \<or> q = 2 \<or> q = 3" using assms by arith
+  then show ?thesis by (auto simp: bf_m2_offset_def foldl_append split: prod.splits)
+qed
+
+lemma bf_m2_quadrant:
+  "rust_otca_slot x y < 4"
+  "rust_otca_slot x y mod 2 = x mod 2"
+  "rust_otca_slot x y div 2 = y mod 2"
+proof -
+  have parity: "a mod 2 = 0 \<or> a mod 2 = 1" for a :: nat
+    by presburger
+  show "rust_otca_slot x y < 4"
+    "rust_otca_slot x y mod 2 = x mod 2"
+    "rust_otca_slot x y div 2 = y mod 2"
+    using parity[of x] parity[of y] by (auto simp: rust_otca_slot_def)
+qed
+
+lemma bf_m2_route:
+  assumes "x < 2 ^ n" "y < 2 ^ n"
+  shows "bf_m2_offset (rust_otca_path n x y) = (x,y)"
+  using assms
+proof (induction n arbitrary: x y)
+  case 0
+  then show ?case by (simp add: bf_m2_offset_def)
+next
+  case (Suc n)
+  have less: "x div 2 < 2 ^ n" "y div 2 < 2 ^ n"
+    using Suc.prems by (simp_all add: power_Suc)
+  show ?case
+    by (simp only: rust_otca_path.simps bf_m2_append[OF bf_m2_quadrant(1)]
+        Suc.IH[OF less] fst_conv snd_conv bf_m2_quadrant(2,3)) presburger
+qed
+
+theorem rust_bf_otca_placement:
+  assumes "-376 \<le> x" "x < 592" "-529 \<le> y" "y < 1785"
+  defines "p \<equiv> rust_otca_path 12 (nat (x + 376)) (nat (y + 536))"
+  shows "length p = 12"
+    and "bf_m2_offset p = (nat (x + 376), nat (y + 536))"
+    and "-(2^22) + int (fst (bf_m2_offset p)) * 2048 + 530 = rust_bf_chart_world_x x"
+    and "1 - (2^22) + int (snd (bf_m2_offset p)) * 2048 + 104 = rust_bf_chart_world_y y"
+proof -
+  have len: "length (rust_otca_path n a b) = n" for n a b
+    by (induction n arbitrary: a b) auto
+  show "length p = 12" by (simp only: p_def len)
+  show route: "bf_m2_offset p = (nat (x + 376), nat (y + 536))"
+    unfolding p_def by (rule bf_m2_route; use assms(1-4) in simp; arith)
+  show "-(2^22) + int (fst (bf_m2_offset p)) * 2048 + 530 = rust_bf_chart_world_x x"
+    using assms(1) by (simp add: route rust_bf_chart_world_x_def)
+  show "1 - (2^22) + int (snd (bf_m2_offset p)) * 2048 + 104 = rust_bf_chart_world_y y"
+    using assms(3) by (simp add: route rust_bf_chart_world_y_def)
+qed
+
+theorem rust_bf_otca_input_select:
+  fixes input :: nat
+  assumes "d < 16" and "i < 16"
+  defines "tile \<equiv> rust_otca_node (rust_bf_writer_state input i) d"
+  shows "5694 \<le> tile" "tile \<le> 5725"
+    "(tile < 5710) = (rust_bf_writer_state input i = 6)"
+  using assms(1,2) by (auto simp: tile_def rust_otca_node_def rust_bf_writer_state_def split: if_splits)
+
+
+text \<open>The only template-specific premise concerns one pixel in the
+32 possible level-11 marker nodes. The external-template test exercises
+each one via the real emitter and M2 importer. The other premise is the
+semantics of faithful serialization, interning and lookup at an emitted
+leaf, including the centered root offset.\<close>
+
+theorem rust_bf_otca_input_roundtrip:
+  fixes input :: nat and diagonal :: "nat \<Rightarrow> int \<Rightarrow> nat"
+    and pixel :: "nat \<Rightarrow> bool"
+  assumes byte: "input < 256"
+    and template: "\<And>t. 5694 \<le> t \<Longrightarrow> t \<le> 5725 \<Longrightarrow> pixel t = (t < 5710)"
+    and mask: "\<And>i dx. i < 16 \<Longrightarrow> dx \<in> {0,1} \<Longrightarrow> diagonal i dx < 16"
+    and emitted: "\<And>i dx x y p. i < 16 \<Longrightarrow> dx \<in> {0,1} \<Longrightarrow>
+      x = rust_bf_writer_chart_x (int i) dx \<Longrightarrow> y = rust_bf_writer_chart_y 3 \<Longrightarrow>
+      p = rust_otca_path 12 (nat (x + 376)) (nat (y + 536)) \<Longrightarrow>
+      cell (-(2^22) + int (fst (bf_m2_offset p)) * 2048 + 530)
+        (1 - (2^22) + int (snd (bf_m2_offset p)) * 2048 + 104) =
+        Some (pixel (rust_otca_node (rust_bf_writer_state input i) (diagonal i dx)))"
+  shows "rust_bf_read_word cell 3 = Some input"
+proof -
+  have agree: "cell (rust_bf_chart_world_x (rust_bf_writer_chart_x (int i) dx))
+      (rust_bf_chart_world_y (rust_bf_writer_chart_y 3)) = Some (rust_bf_writer_state input i = 6)"
+    if bit: "i < 16" and side: "dx \<in> {0,1}" for i dx
+  proof -
+    let ?x = "rust_bf_writer_chart_x (int i) dx"
+    let ?y = "rust_bf_writer_chart_y 3"
+    have valid: "-376 \<le> ?x" "?x < 592" "-529 \<le> ?y" "?y < 1785"
+      using bit side by (auto simp: rust_bf_writer_chart_x_def rust_bf_writer_chart_y_def)
+    have chosen: "pixel (rust_otca_node (rust_bf_writer_state input i) (diagonal i dx)) =
+        (rust_bf_writer_state input i = 6)"
+      using rust_bf_otca_input_select[OF mask[OF bit side] bit, where input=input] template by metis
+    show ?thesis using emitted[OF bit side refl refl refl]
+      by (simp only: rust_bf_otca_placement(3,4)[OF valid] chosen)
+  qed
+  show ?thesis by (rule rust_bf_ram_input_writer_reader_agreement[OF byte]) (use agree in auto)
+qed
+
 end

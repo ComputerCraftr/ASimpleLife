@@ -97,3 +97,53 @@ pub(super) fn emit(
     }
     Ok(output)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{RequiredExt, hashlife::HashLifeSession};
+
+    #[test]
+    #[ignore = "requires the pinned external ASL_QFT_DEVKIT template"]
+    fn physical_ram_template_all_diagonals() {
+        let devkit = std::env::var_os("ASL_QFT_DEVKIT").or_invariant("set ASL_QFT_DEVKIT");
+        let template = super::super::pinned(
+            &std::path::PathBuf::from(devkit).join("metatemplate11.mc"),
+            TEMPLATE_SHA256,
+        )
+        .or_invariant("pinned two-state template");
+        // State one participates in diagonal selection but emits no tile.
+        // Space the markers far enough apart that collars cannot interfere.
+        let mut cells = BTreeMap::new();
+        for state in [6u8, 7] {
+            for mask in 0..16 {
+                let x = 337 + 16 * mask;
+                let y = 239 + 16 * (i32::from(state) - 3);
+                cells.insert((x, y), state);
+                for bit in 0..4 {
+                    if mask & (1 << bit) != 0 {
+                        cells.insert((x + 2 * (bit % 2) - 1, y + 2 * (bit / 2) - 1), 1);
+                    }
+                }
+            }
+        }
+        let board = emit(&cells, VERIFIED_SELECTION, &template).or_invariant("OTCA emission");
+        let mut session = HashLifeSession::new();
+        session
+            .load_macrocell_reader(board.as_slice())
+            .or_invariant("native M2 import");
+        assert_eq!(session.generation(), 0);
+        // Independent world coordinates from the QFT RAM calibration.
+        for i in 0..16 {
+            let x = -4_194_304 + 713 * 2048 + 530 + i * 32768;
+            for (slot, expected) in [(3, true), (4, false)] {
+                let y = -4_194_304 + 775 * 2048 + 105 + slot * 32768;
+                assert_eq!(
+                    session.sample_cell(x, y),
+                    Some(expected),
+                    "mask {i}, slot {slot}"
+                );
+            }
+        }
+    }
+}

@@ -170,8 +170,13 @@ These checks exercise the compiler and readout.
 ```sh
 cargo test --locked --test bf_qftasm
 cargo test --locked --test bf_register_cli public_qftasm
+ASL_QFT_DEVKIT="$QFT_DEVKIT" cargo test --locked --lib physical_ram_template_all_diagonals -- --ignored
 ASL_QFT_DEVKIT="$QFT_DEVKIT" cargo test --release --locked --test bf_headless native_qft -- --ignored --nocapture --test-threads=1
 ```
+
+The template test checks all 32 marker variants through the board writer and
+Macrocell reader. The [Isabelle proof](../proofs/packed_join/TYPED_IMPORT_README.md)
+uses the sampled pixel values as a premise for reading back the initial byte.
 
 The instruction-level tests exercise the loop example across all byte inputs,
 including wraparound, and check unsupported cases. They are not a proof of the

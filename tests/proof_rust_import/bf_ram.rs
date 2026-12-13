@@ -62,7 +62,41 @@ pub fn translate(layout: &str, otca: &str, read: &str) -> Result<String, String>
     {
         return Err("OTCA selection".into());
     }
+    for constant in [
+        parse_quote!(
+            const TEMPLATE_NODES: u32 = 5725;
+        ),
+        parse_quote!(
+            pub(super) const TEMPLATE_SHA256: &str =
+                "3acbe63004c7e4114c16278edca9303154732b879d56ca98f3d487b8611eda64";
+        ),
+    ] {
+        if !otca
+            .items
+            .iter()
+            .any(|item| matches!(item, Item::Const(c) if *c == constant))
+        {
+            return Err("changed OTCA template".into());
+        }
+    }
     let emit = function(&otca, "emit")?;
+    use quote::ToTokens;
+    use sha2::{Digest, Sha256};
+    // Include the entire traversals so a write after a checked statement,
+    // a changed serializer order or a shadowing binding cannot go unnoticed.
+    let mut digest = Sha256::new();
+    for f in [build, emit] {
+        digest.update(f.to_token_stream().to_string());
+        digest.update([0]);
+    }
+    let pin = digest.finalize();
+    let expected = [
+        62, 90, 220, 180, 71, 157, 186, 175, 20, 182, 13, 123, 238, 113, 88, 94, 120, 164, 115, 7,
+        180, 7, 74, 150, 108, 1, 85, 22, 161, 42, 130, 51,
+    ];
+    if pin.as_slice() != expected {
+        return Err(format!("unreviewed QFT chart or emitter syntax {pin:?}"));
+    }
     for expected in [
         parse_quote!(if selection != VERIFIED_SELECTION {
             return Err("QFT chart bounds do not match the verified OTCA layout".into());
@@ -75,13 +109,16 @@ pub fn translate(layout: &str, otca: &str, read: &str) -> Result<String, String>
             return Err("OTCA coordinate guard".into());
         }
     }
-    if !emit
-        .block
-        .stmts
-        .iter()
-        .any(|s| matches!(s, Stmt::Expr(Expr::ForLoop(f),None) if *f.expr == parse_quote!(12..=23)))
-    {
-        return Err("OTCA root level".into());
+    let parent: Stmt = parse_quote!(for ((x, y), child) in layer {
+        let quadrant = usize::try_from((y % 2) * 2 + x % 2).map_err(|_| "invalid quadrant")?;
+        parents.entry((x / 2, y / 2)).or_default()[quadrant] = child;
+    });
+    if !emit.block.stmts.iter().any(|s| {
+        matches!(s,
+        Stmt::Expr(Expr::ForLoop(f),None) if *f.expr == parse_quote!(12..=23)
+        && f.body.stmts.contains(&parent))
+    }) {
+        return Err("OTCA parent quadrant routing".into());
     }
     let layer: Vec<_> = emit
         .block
@@ -96,6 +133,7 @@ pub fn translate(layout: &str, otca: &str, read: &str) -> Result<String, String>
         return Err("OTCA input traversal".into());
     }
     for expected in [
+        parse_quote!(let node = 5598 + u32::from(state) * 16 + diagonal;),
         parse_quote!(let px = u32::try_from(x - left).map_err(|_| "invalid chart x")?;),
         parse_quote!(let py = u32::try_from(y - adjusted_top).map_err(|_| "invalid chart y")?;),
         parse_quote!(layer.insert((px, py), node);),
@@ -105,7 +143,14 @@ pub fn translate(layout: &str, otca: &str, read: &str) -> Result<String, String>
         }
     }
     Ok(
-        r#"definition rust_bf_writer_state :: "nat \<Rightarrow> nat \<Rightarrow> nat" where
+        r#"definition rust_otca_slot :: "nat \<Rightarrow> nat \<Rightarrow> nat" where
+  "rust_otca_slot x y = (y mod 2)*2 + (x mod 2)"
+fun rust_otca_path :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat list" where
+  "rust_otca_path 0 x y = []"
+| "rust_otca_path (Suc n) x y = rust_otca_path n (x div 2) (y div 2) @ [rust_otca_slot x y]"
+definition rust_otca_node :: "nat \<Rightarrow> nat \<Rightarrow> nat" where
+  "rust_otca_node s d = 5598 + s * 16 + d"
+definition rust_bf_writer_state :: "nat \<Rightarrow> nat \<Rightarrow> nat" where
   "rust_bf_writer_state input i = (if (input div 2^(15-i)) mod 2 = 1 then 7 else 6)"
 definition rust_bf_writer_chart_x :: "int \<Rightarrow> int \<Rightarrow> int" where
   "rust_bf_writer_chart_x column_index dx = 337 + 16 * column_index + dx"

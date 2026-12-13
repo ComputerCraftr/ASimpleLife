@@ -387,6 +387,9 @@ rust_checked rust_retry_injected_gate_exits_before_transaction rust_retry_reset_
     rust_optional_pages_exact
     rust_optional_pages_composition
     rust_optional_pages_poll
+    rust_bf_otca_placement
+    rust_bf_otca_input_select
+    rust_bf_otca_input_roundtrip
     rust_bf_ram_coordinates
     rust_bf_ram_paired_marker_step
     rust_bf_input_bits_reassemble
