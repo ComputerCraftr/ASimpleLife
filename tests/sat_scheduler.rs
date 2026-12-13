@@ -36,3 +36,33 @@ fn sat_scheduler_import_checks_fast_exit_and_fallthrough() -> Result<(), String>
     }
     Ok(())
 }
+
+#[test]
+fn sat_publication_import_rejects_failed_result_and_cancellation_mutations() -> Result<(), String> {
+    let results = include_str!("../src/hashlife/canonical/results.rs");
+    let memory = include_str!("../src/hashlife/memory.rs");
+    let original = import::sat_scheduler::translate_publication(results, memory)?;
+    assert!(original.contains("rust_sat_fast_publication_gate"));
+    let start = results
+        .find("fn insert_jump_result(")
+        .ok_or("missing insertion")?;
+    for (before, after) in [
+        (
+            "if self.allocation_failed() {",
+            "if !self.allocation_failed() {",
+        ),
+        (
+            "self.record_and_publish_jump_entry(",
+            "self.publish_future_jump_entry(",
+        ),
+    ] {
+        let suffix = results[start..].replacen(before, after, 1);
+        let mutant = format!("{}{}", &results[..start], suffix);
+        assert_ne!(mutant, results);
+        assert!(import::sat_scheduler::translate_publication(&mutant, memory).is_err());
+    }
+    let mutant = memory.replacen("Some(EngineAllocationFailure::Cancelled)", "None", 1);
+    assert_ne!(mutant, memory);
+    assert!(import::sat_scheduler::translate_publication(results, &mutant).is_err());
+    Ok(())
+}

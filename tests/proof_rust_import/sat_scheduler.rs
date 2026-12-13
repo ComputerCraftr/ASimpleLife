@@ -35,13 +35,23 @@ fn test_only_poison(s: &Stmt) -> bool {
     matches!(s,Stmt::Expr(Expr::MethodCall(m),Some(_)) if m.attrs.len()==1 && m.attrs[0].path().is_ident("cfg") && m.attrs[0].parse_args::<syn::Path>().is_ok_and(|p|p.is_ident("test")) && m.method=="with" && m.turbofish.is_none() && m.args.len()==1 && path(&m.receiver,"POISON_DEPENDENCY_EXPANSION"))
 }
 
+fn engine_method<'a>(file: &'a syn::File, name: &str) -> Result<&'a syn::ImplItemFn, String> {
+    let mut found = file.items.iter().filter_map(|item| match item {
+        Item::Impl(owner) if owner.trait_.is_none() && matches!(owner.self_ty.as_ref(), syn::Type::Path(p) if p.qself.is_none() && p.path.is_ident("HashLifeEngine")) => Some(&owner.items),
+        _ => None,
+    }).flatten().filter_map(|item| match item {
+        ImplItem::Fn(f) if f.sig.ident == name => Some(f), _ => None,
+    });
+    let f = found.next().ok_or_else(|| format!("missing {name}"))?;
+    if found.next().is_some() || f.attrs.iter().any(|a| !a.path().is_ident("doc")) {
+        return Err(format!("ambiguous or configured {name}"));
+    }
+    Ok(f)
+}
+
 pub fn translate(source: &str) -> Result<String, String> {
     let file = syn::parse_file(source).map_err(|e| e.to_string())?;
-    let mut fs=file.items.iter().filter_map(|i|match i {Item::Impl(b) if b.trait_.is_none() && matches!(b.self_ty.as_ref(),syn::Type::Path(p) if p.qself.is_none() && p.path.is_ident("HashLifeEngine"))=>Some(&b.items),_=>None}).flatten().filter_map(|i|match i {ImplItem::Fn(m) if m.sig.ident=="advance_power_of_two_recursive_in_scope"=>Some(m),_=>None});
-    let f = fs.next().ok_or("SAT scheduler root missing")?;
-    if fs.next().is_some() || f.attrs.iter().any(|a| !a.path().is_ident("doc")) {
-        return Err("SAT scheduler root ambiguity".into());
-    }
+    let f = engine_method(&file, "advance_power_of_two_recursive_in_scope")?;
     let guards:Vec<_>=f.block.stmts.iter().enumerate().filter_map(|(i,s)|match s {Stmt::Expr(Expr::If(g),None) if matches!(g.cond.as_ref(),Expr::Let(l) if method(&l.expr,"dispatch_packed_parent_h1",2).is_some())=>Some((i,g)),_=>None}).collect();
     let [(i, guard)] = guards.as_slice() else {
         return Err("SAT scheduler dispatch ambiguity".into());
@@ -138,5 +148,58 @@ pub fn translate(source: &str) -> Result<String, String> {
     }
     Ok(r#"definition rust_sat_scheduler_root :: "'a option \<Rightarrow> 'a \<Rightarrow> 'a" where
   "rust_sat_scheduler_root dispatch continuation = (case dispatch of Some result \<Rightarrow> result | None \<Rightarrow> continuation)"
+"#.into())
+}
+
+/// Check the root fast path's failure barrier before projecting publication.
+/// The separately imported pressure model checks record_and_publish_jump_entry.
+pub fn translate_publication(results: &str, memory: &str) -> Result<String, String> {
+    use syn::parse_quote;
+    let results = syn::parse_file(results).map_err(|e| e.to_string())?;
+    let memory = syn::parse_file(memory).map_err(|e| e.to_string())?;
+    let insertion = engine_method(&results, "insert_jump_result")?;
+    let expected: syn::ImplItemFn = parse_quote! {
+        pub(in crate::hashlife) fn insert_jump_result(&mut self, key: (NodeId, u32), result: NodeId) {
+            if self.allocation_failed() { return; }
+            let jump_probe = self.canonical_jump_probe(key);
+            if self.allocation_failed() { return; }
+            self.record_fingerprint_probe(jump_probe.used_cached_fingerprint, 1);
+            let canonical_result = self.canonicalize_result_under_input_symmetry(
+                result, jump_probe.node.symmetry, jump_probe.key.symmetry_admitted,
+            );
+            self.record_and_publish_jump_entry(jump_probe.key, jump_probe.fingerprint, PackedSymmetryKey {
+                packed: canonical_result.node.packed,
+                symmetry: canonical_result.node.symmetry,
+            },);
+        }
+    };
+    if insertion.sig != expected.sig
+        || insertion.vis != expected.vis
+        || insertion.block != expected.block
+    {
+        return Err("SAT root insertion guard or publication changed".into());
+    }
+    let poll = engine_method(&memory, "poll_advance_cancellation")?;
+    let expected_poll: syn::ImplItemFn = parse_quote! {
+        pub(super) fn poll_advance_cancellation(&mut self) -> bool {
+            if self.advance_cancellation.as_ref().is_some_and(|tokens| {
+                tokens.iter().any(|token| token.load(std::sync::atomic::Ordering::Relaxed))
+            }) {
+                self.allocation_failure = Some(EngineAllocationFailure::Cancelled);
+            }
+            self.allocation_failed()
+        }
+    };
+    if poll.sig != expected_poll.sig
+        || poll.vis != expected_poll.vis
+        || poll.block != expected_poll.block
+    {
+        return Err("SAT cancellation failure flag changed".into());
+    }
+    Ok(r#"definition rust_sat_poll_failed :: "bool \<Rightarrow> bool \<Rightarrow> bool" where
+  "rust_sat_poll_failed cancelled failed = (cancelled \<or> failed)"
+definition rust_sat_fast_publication_gate :: "bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool" where
+  "rust_sat_fast_publication_gate failed_at_result failed_at_probe failed_at_canonical =
+    (\<not> failed_at_result \<and> \<not> failed_at_probe \<and> \<not> failed_at_canonical)"
 "#.into())
 }
