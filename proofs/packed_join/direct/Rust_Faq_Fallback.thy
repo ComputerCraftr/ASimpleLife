@@ -97,7 +97,7 @@ lemma rust_literal_trace_u16_product_bound:
 proof -
   have left: "a \<le> 24" and right: "b \<le> 24" using assms by arith+
   have product: "a * b \<le> 576" using mult_le_mono[OF left right] by simp
-  show ?thesis using product by arith
+  show ?thesis by (rule le_less_trans[OF add_le_mono[OF product order_refl]]; simp)
 qed
 
 definition literal_marked_readout where
