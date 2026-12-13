@@ -31,6 +31,7 @@ pub mod d4_physical;
 pub mod d4_task_frame;
 #[allow(dead_code, reason = "Native proof and focused tests")]
 pub mod d4_uniform;
+pub mod dense_extinction;
 #[allow(dead_code, reason = "Native proof and focused tests")]
 pub mod encoded_dispatch;
 pub mod encoded_interval;

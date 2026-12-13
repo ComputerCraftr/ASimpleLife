@@ -166,6 +166,10 @@ const DONORS: &[(&str, &str)] = &[
         "transform_growth.rs",
         "src/hashlife/memory/transform_growth.rs",
     ),
+    (
+        "dense_extinction.rs",
+        "src/hashlife/scheduler/discovery/h2_empty.rs",
+    ),
 ];
 
 pub(super) fn run() -> Result<()> {
@@ -408,12 +412,14 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         pressure_retry,
         memory_lifetime,
         transform_growth,
+        dense_extinction,
     ] = contents.as_slice()
     else {
         return Err("missing Rust donor".into());
     };
     let mut generated = rust_import::render_theory(separator, h1, parent)?;
-    let h2_definition = rust_import::h2_guard::translate(h2)?;
+    let mut h2_definition = rust_import::h2_guard::translate(h2)?;
+    h2_definition.push_str(&rust_import::dense_extinction::translate(dense_extinction)?);
     let d4_definition = rust_import::d4_composition::render_composition(symmetry)?;
     let d4_codes = rust_import::d4_composition::render_codes(symmetry, hashlife)?;
     let d4_coordinates = rust_import::d4_coordinates::render_coordinates(symmetry)?;

@@ -254,6 +254,9 @@ rust_checked rust_retry_injected_gate_exits_before_transaction rust_retry_reset_
     authoritative_owner_unique
     certified_action_result_transport
     authoritative_producer_sound_transport
+    dense_extinct
+    dense_tile_repeat
+    rust_dense_result_crop
     rust_h2_guard_certificate
     h2_certified_power_crop
     rust_encoded_cycle_refines_projective
