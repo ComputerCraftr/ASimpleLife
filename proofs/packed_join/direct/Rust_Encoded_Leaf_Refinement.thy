@@ -162,7 +162,7 @@ proof -
     using bounds by (simp add: encoded_tree_prefixes_def)
   have p: "bit (prefix (child (child root (?s div 4)) (?s mod 4))) (encoded_morton (?i mod 8) (?i div 8)) =
       faq_tree_cell pop child 3 (child (child root (?s div 4)) (?s mod 4)) (int (?i mod 8)) (int (?i div 8))"
-    by (rule local_prefix; use bounds in simp_all)
+    by (rule local_prefix; use bounds in presburger)
   have step16: "int 16 = (2::int)^4" and step8: "int 8 = (2::int)^3" by simp_all
   have five: "Suc 4 = 5" and four: "Suc 3 = 4" by simp_all
   show ?thesis

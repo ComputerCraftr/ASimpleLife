@@ -103,6 +103,7 @@ definition literal_marked_readout where
      in (rust_literal_ordered_trace c2 c4, rust_literal_ordered_trace c4 c2, (c2,c4)))"
 
 theorem rust_literal_readout_matches_life:
+  fixes board :: "(int \<times> int) \<Rightarrow> bool" and wa wb :: "8 word"
   assumes frame: "frame < 8"
   defines "c2 \<equiv> rust_marked_coefficient (literal_life_weight 2 frame board wa wb)"
     and "c4 \<equiv> rust_marked_coefficient (literal_life_weight 4 frame board wa wb)"
@@ -115,6 +116,7 @@ theorem rust_literal_readout_matches_life:
       rust_marked_coefficient_def rust_literal_ordered_trace_def faq_ordered_reference_def c2_def c4_def Let_def)
 
 theorem rust_faq_fallback_literal_matches_life:
+  fixes wa wb :: "8 word"
   assumes valid: "rust_valid_chart frame seam marks"
   shows "rust_faq_fallback enabled None (Some board) sample
       (\<lambda>b. Some (literal_marked_readout frame b wa wb)) =
