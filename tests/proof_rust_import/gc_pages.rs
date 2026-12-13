@@ -469,13 +469,23 @@ mod tests {
                 "self.phase = 4;",
             ),
             ("self.slot_cursor, &mut budget", "0, &mut budget"),
-            (
-                "pub fn into_session(self) -> HashLifeSession {\n        self.session",
-                "pub fn into_session(self) -> HashLifeSession {\n        todo!()",
-            ),
         ] {
             let changed = tail.replacen(from, to, 1);
             assert_ne!(changed, tail);
+            assert!(super::translate_owned(&changed, walk).is_err());
+        }
+        let lf = tail.replace("\r\n", "\n");
+        for newline in ["\n", "\r\n"] {
+            let source = lf.replace('\n', newline);
+            super::translate_owned(&source, walk)?;
+            let signature =
+                format!("pub fn into_session(self) -> HashLifeSession {{{newline}        ");
+            let changed = source.replacen(
+                &format!("{signature}self.session"),
+                &format!("{signature}todo!()"),
+                1,
+            );
+            assert_ne!(changed, source);
             assert!(super::translate_owned(&changed, walk).is_err());
         }
         let changed = walk.replace("pending.snapshot != self.mark_snapshot()", "false");
