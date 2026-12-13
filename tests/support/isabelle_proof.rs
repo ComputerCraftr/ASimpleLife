@@ -506,6 +506,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
             transform_growth,
             session_source,
             gc,
+            arena,
         )?,
         rust_import::gc_jump::translate(
             jump_collection,

@@ -11,13 +11,16 @@ fn retry_identity_rejects_classification_and_root_mutations() -> Result<(), Stri
     let growth = include_str!("../src/hashlife/memory/transform_growth.rs");
     let session = include_str!("../src/hashlife/session.rs");
     let gc = include_str!("../src/hashlife/gc.rs");
-    gc_retry_identity::translate(memory, lifetime, growth, session, gc)?;
+    let arena = include_str!("../src/hashlife/arena.rs");
+    gc_retry_identity::translate(memory, lifetime, growth, session, gc, arena)?;
     let comment = format!("{memory}\n// note_budget_denial pressure_denied\n");
-    gc_retry_identity::translate(&comment, lifetime, growth, session, gc)?;
+    gc_retry_identity::translate(&comment, lifetime, growth, session, gc, arena)?;
     let extra_writer = format!(
         "{memory}\nimpl HashLifeEngine {{ fn reset_unchecked(&mut self) {{ self.allocation_lifetime.pressure_denied = true; }} }}"
     );
-    assert!(gc_retry_identity::translate(&extra_writer, lifetime, growth, session, gc).is_err());
+    assert!(
+        gc_retry_identity::translate(&extra_writer, lifetime, growth, session, gc, arena).is_err()
+    );
     for (from, to) in [
         (
             "self.allocation_lifetime.pressure_denied = false;",
@@ -38,14 +41,19 @@ fn retry_identity_rejects_classification_and_root_mutations() -> Result<(), Stri
     ] {
         let changed = memory.replacen(from, to, 1);
         assert_ne!(changed, memory);
-        assert!(gc_retry_identity::translate(&changed, lifetime, growth, session, gc).is_err());
+        assert!(
+            gc_retry_identity::translate(&changed, lifetime, growth, session, gc, arena).is_err()
+        );
     }
     let changed_growth = growth.replace(
         "if !self.ensure_mandatory_reservation(growth.bytes) {",
         "if self.ensure_mandatory_reservation(growth.bytes) {",
     );
     assert_ne!(changed_growth, growth);
-    assert!(gc_retry_identity::translate(memory, lifetime, &changed_growth, session, gc).is_err());
+    assert!(
+        gc_retry_identity::translate(memory, lifetime, &changed_growth, session, gc, arena)
+            .is_err()
+    );
     for (from, to) in [
         ("*retained = root;", "*retained = self.dead_leaf;"),
         (
@@ -64,14 +72,23 @@ fn retry_identity_rejects_classification_and_root_mutations() -> Result<(), Stri
     ] {
         let changed = gc.replacen(from, to, 1);
         assert_ne!(changed, gc);
-        assert!(gc_retry_identity::translate(memory, lifetime, growth, session, &changed).is_err());
+        assert!(
+            gc_retry_identity::translate(memory, lifetime, growth, session, &changed, arena)
+                .is_err()
+        );
     }
+    let changed_arena = arena.replacen("segment.nws[row] = nw;", "segment.nws[row] = ne;", 1);
+    assert_ne!(changed_arena, arena);
+    assert!(
+        gc_retry_identity::translate(memory, lifetime, growth, session, gc, &changed_arena)
+            .is_err()
+    );
     let changed = session.replacen(
         ".check(HashLifeAllocationClass::ArenaGrowth, 1)",
         ".check(HashLifeAllocationClass::ArenaGrowth, 2)",
         1,
     );
     assert_ne!(changed, session);
-    assert!(gc_retry_identity::translate(memory, lifetime, growth, &changed, gc).is_err());
+    assert!(gc_retry_identity::translate(memory, lifetime, growth, &changed, gc, arena).is_err());
     Ok(())
 }

@@ -1,0 +1,59 @@
+impl NodeColumns {
+    pub(super) fn quadrants(&self, node: NodeId) -> [NodeId; 4] {
+        let (segment, row) = self.location(node.index());
+        [
+            segment.nws[row],
+            segment.nes[row],
+            segment.sws[row],
+            segment.ses[row],
+        ]
+    }
+    pub(super) fn set_quadrants(&mut self, node: NodeId, children: [NodeId; 4]) {
+        let (segment, row) = self.location_mut(node.index());
+        let [nw, ne, sw, se] = children;
+        segment.nws[row] = nw;
+        segment.nes[row] = ne;
+        segment.sws[row] = sw;
+        segment.ses[row] = se;
+    }
+    pub(super) fn copy_node(&mut self, source: usize, target: usize) {
+        if source == target {
+            return;
+        }
+        let source_id = node_id(source);
+        let level = self.level(source_id);
+        let population = self.population_stat(source_id);
+        let children = self.quadrants(source_id);
+        let fingerprint = self.fingerprint(source_id);
+        let identity = self.identity_ref(source_id);
+        let (segment, row) = self.location_mut(target);
+        segment.levels[row] = u8::try_from(level).or_invariant("node level exceeds u8");
+        segment.population_los[row] = population.lo;
+        segment.population_his[row] = population.hi;
+        segment.flags[row] = u8::from(population.saturated);
+        let [nw, ne, sw, se] = children;
+        segment.nws[row] = nw;
+        segment.nes[row] = ne;
+        segment.sws[row] = sw;
+        segment.ses[row] = se;
+        segment.fingerprints[row] = fingerprint;
+        segment.set_identity_ref(row, identity);
+        #[cfg(feature = "resumable-gc")]
+        {
+            segment.generations[row] &= !SLOT_FREE;
+        }
+    }
+    pub(super) fn set_remap(&mut self, old_index: usize, new_node: NodeId) {
+        let segment = &mut self.segments[old_index >> NODE_SEGMENT_SHIFT];
+        segment.remap[old_index & NODE_SEGMENT_MASK] = new_node;
+    }
+    pub(super) fn remap(&self, old_node: NodeId) -> Option<NodeId> {
+        let index = old_node.index();
+        if index >= self.capacity() {
+            return None;
+        }
+        let segment = &self.segments[index >> NODE_SEGMENT_SHIFT];
+        let remapped = segment.remap[index & NODE_SEGMENT_MASK];
+        (remapped != NodeId::MAX).then_some(remapped)
+    }
+}

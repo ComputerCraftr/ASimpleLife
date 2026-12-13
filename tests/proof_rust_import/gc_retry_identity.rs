@@ -29,6 +29,7 @@ pub fn translate(
     growth: &str,
     session: &str,
     gc: &str,
+    arena: &str,
 ) -> Result<String, String> {
     let parse = |s| syn::parse_file(s).map_err(|e| e.to_string());
     let memory = parse(memory)?;
@@ -36,6 +37,19 @@ pub fn translate(
     let growth = parse(growth)?;
     let session = parse(session)?;
     let gc = parse(gc)?;
+    let arena = parse(arena)?;
+    let pinned_columns = parse(include_str!("fixtures/gc_dense_columns.syntax"))?;
+    for name in [
+        "quadrants",
+        "set_quadrants",
+        "copy_node",
+        "set_remap",
+        "remap",
+    ] {
+        if method(&arena, "NodeColumns", name)? != method(&pinned_columns, "NodeColumns", name)? {
+            return Err(format!("dense column source changed: {name}"));
+        }
+    }
     let begin = method(&memory, "HashLifeEngine", "begin_allocation_transaction")?;
     let reset: Stmt = parse_quote!(
         #[cfg(feature = "pressure-jump-backoff")]
