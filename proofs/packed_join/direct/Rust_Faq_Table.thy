@@ -63,7 +63,7 @@ proof (unfold faq_physical_table_def, rule map_cong[OF refl])
   proof (cases "rust_faq_admissible_lanes ! a")
     case False
     then show ?thesis using rust_faq_admissible_context[OF lane]
-      by (simp add: rust_faq_response_rejected[OF lane False] faq_life_lane_def Let_def)
+      by (auto simp: rust_faq_response_rejected[OF lane False] faq_life_lane_def Let_def)
   next
     case True
     note admitted = rust_faq_admissible_context[OF lane, THEN iffD1, OF True]
@@ -114,7 +114,7 @@ theorem rust_faq_physical_session_roundtrip:
 proof -
   have payload: "fresh = answer"
     unfolding fresh_def answer_def reader_def world_def
-    by (rule rust_faq_complete_physical_table[OF valid level children])
+    by (rule rust_faq_complete_physical_table[OF valid level, where pop=pop and child=child]; rule children; assumption)
   have positive: "0 < budget" using space(4) rust_faq_required_budget_exact by arith
   show "rust_faq_session_caller True budget limit False True True False False
       level usize_max (rust_valid_chart frame seam marks) False True unused fresh = Some answer"

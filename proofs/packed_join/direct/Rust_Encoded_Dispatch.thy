@@ -199,7 +199,7 @@ proof -
     using enabled sector limit level before epoch after source prior decode seam_eq bound
       rust_shortcut_encoded_powers_exact[OF ab]
     by (simp add: rust_encoded_dispatch_def rust_encoded_sector_admission_def
-        rust_shortcut_fallback_def rust_shortcut_source_receipt_def values_def masks_def Let_def)
+        rust_shortcut_fallback_def rust_shortcut_source_receipt_def rust_two_value_first_hit_def values_def masks_def Let_def)
   show "rust_caller_values (of_nat inlet) (of_nat prior) f g [1,-1,0,0] 8 = Some values"
     using rust_shortcut_selected_matches_ordered_caller(1)[OF prior inlet charts] by (simp add: values_def)
   show "rust_caller_values (of_nat inlet) (of_nat prior) g f [1,-1,0,0] 8 =
@@ -248,7 +248,7 @@ proof -
     "bit a' inlet \<longleftrightarrow> fst values = 0"
     "bit b' inlet \<longleftrightarrow> fst values = 0 \<and> snd values = 0"
     using rust_encoded_selected_mask_bits[OF inlet first second, of "of_nat prior"] caller
-    by (cases values) auto
+    by (cases "values") auto
   show ?thesis using source decode caller folded
     by (intro exI[where x="(a',b')"]) (simp add: rust_scalar_source_receipt_def Let_def)
 qed
