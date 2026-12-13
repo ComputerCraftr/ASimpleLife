@@ -7,6 +7,33 @@ import hashlife_promotion as gate
 
 
 class RepeatableSpeedupTests(unittest.TestCase):
+    def test_orbit_lower_bound_only_uses_live_engine_phase(self):
+        sample = {
+            "allocationAuditScope": "d4-joint-v2",
+            "processRustAllocationPeakUpperBoundBytes": 110,
+            "processRustLogicalPeakUpperBoundBytes": 100,
+            "engineAccountedInlineUpperBoundBytes": 30,
+            "engineAccountedInlineLowerBoundBytes": 20,
+            "solverLogicalAllocationPeakLowerBoundBytes": 90,
+            "observedRetainedHighWaterBytes": 95,
+            "trackedMemoryLimitBytes": 140,
+            "allocationPhaseRequestedPeakBytes": [10, 100, 88] + [0] * 6,
+            "allocationPhaseRequestedLiveBytes": [10, 40, 55] + [0] * 6,
+        }
+        # 88 live-engine peak minus the preexisting 10, plus 20 inline.
+        self.assertEqual(gate.audit_bounds(sample, True), (130, 98))
+        self.assertEqual(gate.audit_bounds(sample), (130, 95))
+        old = dict(sample, allocationAuditScope="d4-joint-v1")
+        self.assertEqual(gate.audit_bounds(old, True), (130, 95))
+        for key, value in (
+            ("allocationPhaseRequestedPeakBytes", [10, 100, 39] + [0] * 6),
+            ("allocationPhaseRequestedLiveBytes", [10, 40, 0] + [0] * 6),
+            ("engineAccountedInlineLowerBoundBytes", 31),
+            ("solverLogicalAllocationPeakLowerBoundBytes", 91),
+        ):
+            with self.assertRaises(ValueError):
+                gate.audit_bounds(dict(sample, **{key: value}), True)
+
     def test_joint_requires_separate_attested_backoff_control(self):
         campaign = json.loads(Path("benchmarks/hashlife_d4_split_equal_v3.json").read_text())
         campaign["comparisonKind"] = "d4-backoff-v1"

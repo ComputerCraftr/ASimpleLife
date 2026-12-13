@@ -200,7 +200,7 @@ fn measure_request(
     if parsed
         .allocation_audit_scope
         .as_deref()
-        .is_some_and(|scope| !matches!(scope, "d4-joint-v1" | "faq-four-v1"))
+        .is_some_and(|scope| !matches!(scope, "d4-joint-v1" | "d4-joint-v2" | "faq-four-v1"))
     {
         return Err("unsupported allocation audit scope".into());
     }
@@ -208,8 +208,10 @@ fn measure_request(
         if parsed.profile != ExecutionProfile::Interface8 {
             return Err("unsupported D4 profile for allocation scope".into());
         }
-        if parsed.allocation_audit_scope.as_deref() == Some("d4-joint-v1")
-            && matches!(&parsed.case.workload, WorkloadV1::FaqFourTick { .. })
+        if matches!(
+            parsed.allocation_audit_scope.as_deref(),
+            Some("d4-joint-v1" | "d4-joint-v2")
+        ) && matches!(&parsed.case.workload, WorkloadV1::FaqFourTick { .. })
         {
             return Err("unsupported D4 workload for allocation scope".into());
         }
@@ -258,13 +260,17 @@ fn measure_request(
         engine_accounted_inline_lower_bound_bytes: {
             #[cfg(feature = "future-memory-audit")]
             {
-                if parsed.allocation_audit_scope.as_deref() == Some("faq-four-v1")
-                    && peaks.is_some()
-                    && matches!(
-                        &parsed.case.workload,
+                let scoped = matches!(
+                    (
+                        parsed.allocation_audit_scope.as_deref(),
+                        &parsed.case.workload
+                    ),
+                    (
+                        Some("faq-four-v1"),
                         WorkloadV1::FaqFourTick { .. } | WorkloadV1::D4Session { .. }
-                    )
-                {
+                    ) | (Some("d4-joint-v2"), WorkloadV1::D4Orbit { .. })
+                );
+                if scoped && peaks.is_some() {
                     Some(FutureState::accounted_inline_lower_bound())
                 } else {
                     None
@@ -306,7 +312,10 @@ fn measure_case(
             measure_grid(request, grid, *generations, checkpoint)
         }
         WorkloadV1::SeededSoup { side, generations } => {
-            if request.allocation_audit_scope.as_deref() == Some("d4-joint-v1") {
+            if matches!(
+                request.allocation_audit_scope.as_deref(),
+                Some("d4-joint-v1" | "d4-joint-v2")
+            ) {
                 return d4_joint::measure_session(request, "soup", *side, *generations, checkpoint);
             }
             if !(1..=64).contains(side) {
@@ -638,6 +647,15 @@ fn measure_tiles(
         return Err("tile workload exceeds bounded validation domain".into());
     }
     checkpoint(AllocationAuditCheckpoint::BeforeSolver);
+    // V2 orbit phases delimit the synchronous engine lifetime. Record the
+    // preexisting heap before constructing it, never at its later peak.
+    #[cfg(feature = "future-memory-audit")]
+    let audit_orbit = request.allocation_audit_scope.as_deref() == Some("d4-joint-v2")
+        && matches!(request.case.workload, WorkloadV1::D4Orbit { .. });
+    #[cfg(feature = "future-memory-audit")]
+    if audit_orbit {
+        checkpoint(AllocationAuditCheckpoint::Phase(0));
+    }
     let started = std::time::Instant::now();
     let mut engine = HashLifeEngine {
         allocation_hard_limit: allocation_limit(&request.case),
@@ -650,6 +668,10 @@ fn measure_tiles(
     engine.future_state.experimental.profile = request.profile;
     if let Some(controls) = request.controls {
         controls.apply(&mut engine);
+    }
+    #[cfg(feature = "future-memory-audit")]
+    if audit_orbit {
+        checkpoint(AllocationAuditCheckpoint::Phase(1));
     }
     let mut roots = [engine.dead_leaf; 16];
     let mut results = [engine.dead_leaf; 16];
@@ -704,6 +726,12 @@ fn measure_tiles(
         }
     }
     let elapsed = started.elapsed().as_nanos();
+    #[cfg(feature = "future-memory-audit")]
+    if audit_orbit {
+        // The report borrows this same engine after the endpoint, so the
+        // charged inline fields coexist with every allocation in phase 2.
+        checkpoint(AllocationAuditCheckpoint::Phase(2));
+    }
     checkpoint(AllocationAuditCheckpoint::AfterSolver);
     let mut measurement = report(
         &engine,

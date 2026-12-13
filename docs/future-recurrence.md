@@ -344,6 +344,16 @@ the case order between trials. Memory-audit processes use the same requests.
   cancellation, and applicable source-linked proof checks are separate
   prerequisites for changing the production default.
 
+For new D4 orbit measurements, `d4-joint-v2` records which allocations
+overlap the engine itself. The first three audit samples mark solver entry,
+the end of engine setup, and the end of the queries. Only the heap peak
+between the last two samples can be combined with the inline fields charged
+throughout that interval. Subtract the bytes already live at entry first.
+Take the largest of this lower bound, the solver heap lower bound and the
+sampled retained bytes. The upper bound still counts the whole engine and
+the full process heap peak. Session workloads and `d4-joint-v1` receipts
+retain the earlier bounds.
+
 Use the [version 2 controller](../benchmarks/hashlife_promotion.py) to
 register the recorded executable paths before measurement. Keep registration,
 raw pairs and reports under `evidence/`. The original controller remains

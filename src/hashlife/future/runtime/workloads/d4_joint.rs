@@ -306,6 +306,37 @@ mod tests {
         Ok(())
     }
 
+    #[cfg(feature = "future-memory-audit")]
+    #[test]
+    fn orbit_lifetime_brackets_acquisition_and_queries() -> Result<(), String> {
+        use super::super::{AllocationAuditCheckpoint, Request, measure_case};
+        for scope in ["d4-joint-v1", "d4-joint-v2"] {
+            let request: Request = serde_json::from_value(serde_json::json!({
+                "schemaVersion": 1, "profile": "interface8", "warmPrefix": false,
+                "allocationAuditScope": scope, "case": {
+                    "name":"lifetime", "family":"d4-repeat", "seed":9,
+                    "workload":{"kind":"d4-orbit","bits":12816651773576916420_u64,
+                        "shape_class":"asymmetric","level":4,"exponent":1,"repetitions":2}
+                }
+            }))
+            .map_err(|e| e.to_string())?;
+            let mut seen = Vec::new();
+            measure_case(&request, &mut |checkpoint| {
+                seen.push(match checkpoint {
+                    AllocationAuditCheckpoint::BeforeSolver => 10,
+                    AllocationAuditCheckpoint::Phase(i) => i,
+                    AllocationAuditCheckpoint::AfterSolver => 11,
+                })
+            })?;
+            if scope == "d4-joint-v2" {
+                assert_eq!(seen, [10, 0, 1, 2, 11]);
+            } else {
+                assert_eq!(seen, [10, 11]);
+            }
+        }
+        Ok(())
+    }
+
     #[test]
     fn d4_fixture_codecs_validate_orbits_and_snapshot_operations() -> Result<(), String> {
         let cases = [

@@ -121,7 +121,7 @@ def validate_campaign(campaign):
             if baseline.get("pressureJumpBackoffEnabled") is not False or campaign.get("backoffPath") != dict(baseline, pressureJumpBackoffEnabled=True):
                 raise ValueError("joint comparison requires a separate backoff-only control")
             expected["pressureJumpBackoffEnabled"] = True
-        if (campaign["targetFamily"] != "d4-repeat" or campaign["auditScope"] != "d4-joint-v1"
+        if (campaign["targetFamily"] != "d4-repeat" or campaign["auditScope"] not in ("d4-joint-v1", "d4-joint-v2")
                 or baseline.get("authoritativeD4Enabled") is not False
                 or any(baseline.get(key) is not True for key in (
                     "packedLeafEnabled", "packedParentEnabled", "separatorEnabled", "h2EmptyGuardEnabled"))
@@ -212,7 +212,22 @@ def measured_ratio(left, right):
     return b / a
 
 
-def audit_bounds(sample):
+def orbit_overlap_lower(sample, logical, inline, solver):
+    """Use only heap observed while the same engine lives through the report."""
+    peaks = sample.get("allocationPhaseRequestedPeakBytes")
+    live = sample.get("allocationPhaseRequestedLiveBytes")
+    charged = sample.get("engineAccountedInlineLowerBoundBytes")
+    if (type(charged) is not int or not 0 < charged <= inline
+            or any(type(series) is not list or len(series) != 9
+                   or any(type(x) is not int or not 0 < x <= logical for x in series[:3])
+                   or any(series[3:]) for series in (peaks, live))
+            or any(peaks[i] < max(live[max(0, i - 1)], live[i]) for i in range(3))
+            or logical - live[0] != solver):
+        raise ValueError("invalid D4 engine lifetime evidence")
+    return max(0, peaks[2] - live[0]) + charged
+
+
+def audit_bounds(sample, orbit=False):
     upper = sample["processRustAllocationPeakUpperBoundBytes"]
     logical = sample["processRustLogicalPeakUpperBoundBytes"]
     inline = sample["engineAccountedInlineUpperBoundBytes"]
@@ -223,13 +238,16 @@ def audit_bounds(sample):
             or not 0 < retained <= logical + inline
             or upper + inline > sample["trackedMemoryLimitBytes"]):
         raise ValueError("invalid allocation audit bounds")
-    return logical + inline, max(solver, retained)
+    lower = max(solver, retained)
+    if orbit and sample.get("allocationAuditScope") == "d4-joint-v2":
+        lower = max(lower, orbit_overlap_lower(sample, logical, inline, solver))
+    return logical + inline, lower
 
 
-def check_d4_execution(sample, family, candidate):
+def check_d4_execution(sample, family, candidate, scope="d4-joint-v1"):
     measurement = sample["measurement"]
     path = measurement["pathReceipt"]
-    if sample.get("allocationAuditScope") != "d4-joint-v1" or measurement.get("profile") != "interface8":
+    if sample.get("allocationAuditScope") != scope or measurement.get("profile") != "interface8":
         raise ValueError("D4 measurement lacks the registered acquisition scope")
     if family == "near-pressure":
         count = path.get("gcEngineSliceCount")
@@ -285,7 +303,7 @@ def validate_pair(samples, item, campaign, previous_digest):
         if any(path.get(key) is not value for key, value in expected_path.items()):
             raise ValueError("compiled path did not match registration")
         if campaign["targetFamily"] in ("d4-repeat", "spatial-wide"):
-            check_d4_execution(sample, case["family"], role.startswith("candidate"))
+            check_d4_execution(sample, case["family"], role.startswith("candidate"), campaign["auditScope"])
         if campaign["targetFamily"] == "spatial-wide":
             dispatch_passes &= check_spatial_execution(sample, case, role.startswith("candidate"))
         peak = measurement["memoryEvidence"]["sampledOwnedPeakBytes"]
@@ -297,11 +315,12 @@ def validate_pair(samples, item, campaign, previous_digest):
             raise ValueError("advancement materialized a full grid")
         if case["family"] == "near-pressure" and (peak < PRESSURE_FLOOR or path["gcRuns"] <= 0):
             pressure_passes = False
-    candidate_upper, _ = audit_bounds(samples["candidate_audit"])
-    _, baseline_lower = audit_bounds(samples["baseline_audit"])
+    orbit = case["workload"]["kind"] == "d4-orbit"
+    candidate_upper, _ = audit_bounds(samples["candidate_audit"], orbit)
+    _, baseline_lower = audit_bounds(samples["baseline_audit"], orbit)
     owned_ratio = candidate_upper / baseline_lower
     if campaign.get("comparisonKind") == "d4-backoff-v1":
-        backoff_upper, _ = audit_bounds(samples["backoff_audit"])
+        backoff_upper, _ = audit_bounds(samples["backoff_audit"], orbit)
         owned_ratio = max(owned_ratio, backoff_upper / baseline_lower)
     return digests.pop(), owned_ratio, pressure_passes, dispatch_passes
 
