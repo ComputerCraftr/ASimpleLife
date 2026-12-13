@@ -53,6 +53,8 @@ impl HashLifeEngine {
             // Cache-only pressure needs no repeated graph traversal or epoch change.
             let started = std::time::Instant::now();
             self.release_optional_cache_storage();
+            #[cfg(all(feature = "pressure-dense-active", feature = "pressure-shape-trim"))]
+            self.trim_idle_active_storage();
             if super::memory::wide_allocated_bytes(self.allocated_bytes()) < allocated {
                 self.stats.gc.gc_runs += 1;
                 self.stats.gc.gc_reason = "pressure_cache_release";

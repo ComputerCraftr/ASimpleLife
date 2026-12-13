@@ -1,0 +1,96 @@
+use super::*;
+use crate::hashlife::{CanonicalJumpKey, PackedSymmetryKey};
+
+fn fixture(live_answer: bool) -> (HashLifeEngine, NodeId, CanonicalJumpKey, PackedSymmetryKey) {
+    let mut engine = HashLifeEngine::default();
+    let root = engine.join(
+        engine.live_leaf,
+        engine.dead_leaf,
+        engine.live_leaf,
+        engine.dead_leaf,
+    );
+    engine.record_retained_root(root);
+    let probe = engine.canonical_jump_probe((root, 1));
+    let value = PackedSymmetryKey {
+        packed: probe.node.packed,
+        symmetry: probe.node.symmetry,
+    };
+    engine
+        .active_jump_results
+        .try_reserve_for_metered(probe.fingerprint, 1)
+        .0
+        .or_invariant("active reservation");
+    engine
+        .active_jump_results
+        .try_insert_with_fingerprint(probe.key, probe.fingerprint, value)
+        .or_invariant("active answer");
+    if !live_answer {
+        engine.active_jump_results.reset();
+    }
+    engine
+        .result_caches
+        .bounds
+        .try_reserve(16_384)
+        .or_invariant("optional storage");
+    engine.last_collection.nodes = engine.node_count();
+    (engine, root, probe.key, value)
+}
+
+#[test]
+fn pressure_cache_exits_trim_idle_storage_without_changing_live_answers() {
+    for active_run in [false, true] {
+        for live in [false, true] {
+            let (mut engine, root, key, value) = fixture(live);
+            let active_before = engine.active_jump_results.allocated_bytes();
+            let hard = engine.allocated_bytes() as u128;
+            let epoch = engine.arena_epoch;
+            let mark = engine.stats.gc.gc_mark_batches;
+            if active_run {
+                assert_eq!(
+                    engine.maybe_collect_active_run(Some(root), 0, hard),
+                    Some(root)
+                );
+            } else {
+                engine.maybe_garbage_collect_with_budget("budget_pressure", hard);
+            }
+            assert_eq!(engine.stats.gc.gc_reason, "pressure_cache_release");
+            assert_eq!(engine.stats.gc.gc_mark_batches, mark);
+            assert_eq!(engine.arena_epoch, epoch);
+            assert_eq!(engine.retained_roots, [root]);
+            let active_after = engine.active_jump_results.allocated_bytes();
+            if live {
+                assert_eq!(active_after, active_before);
+                assert_eq!(engine.active_jump_results.get(&key), Some(value));
+                assert_eq!(engine.stats.gc.gc_cache_bytes_released, 0);
+            } else {
+                assert!(active_after < active_before);
+                assert_eq!(
+                    engine.stats.gc.gc_cache_bytes_released,
+                    active_before - active_after
+                );
+                assert!(engine.stats.gc.gc_cache_slice_count > 0);
+                assert!(engine.stats.gc.gc_cache_slice_max_units <= GC_SLICE_UNITS);
+                let accounted = engine.stats.gc.gc_cache_bytes_released;
+                engine.trim_idle_active_storage();
+                assert_eq!(engine.stats.gc.gc_cache_bytes_released, accounted);
+            }
+        }
+    }
+}
+
+#[test]
+fn pressure_cache_paths_do_not_trim_while_scheduler_or_transaction_active() {
+    for scheduler in [false, true] {
+        let (mut engine, root, _, _) = fixture(false);
+        let bytes = engine.active_jump_results.allocated_bytes();
+        if scheduler {
+            engine.scheduler_active = true;
+        } else {
+            engine.begin_allocation_transaction(u128::MAX);
+        }
+        engine.maybe_garbage_collect_with_budget("budget_pressure", 0);
+        assert_eq!(engine.active_jump_results.allocated_bytes(), bytes);
+        assert_eq!(engine.stats.gc.gc_cache_bytes_released, 0);
+        assert_eq!(engine.retained_roots, [root]);
+    }
+}

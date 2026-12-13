@@ -318,6 +318,19 @@ impl HashLifeEngine {
         self.release_future_state();
     }
 
+    /// Release at most one bounded slice of drained active-answer storage.
+    /// Call only after a pressure decision at a GC safepoint.
+    #[cfg(all(feature = "pressure-dense-active", feature = "pressure-shape-trim"))]
+    pub(super) fn trim_idle_active_storage(&mut self) {
+        debug_assert!(self.at_gc_safepoint());
+        let before = self.active_jump_results.allocated_bytes();
+        let report = self.active_jump_results.trim_idle_storage();
+        self.stats.gc.record_cache_slices(report);
+        let freed = before.saturating_sub(self.active_jump_results.allocated_bytes());
+        self.stats.gc.gc_cache_bytes_released =
+            self.stats.gc.gc_cache_bytes_released.saturating_add(freed);
+    }
+
     pub(super) fn maybe_garbage_collect_with_budget(
         &mut self,
         reason: &'static str,
@@ -350,6 +363,8 @@ impl HashLifeEngine {
         if reason == "budget_pressure" {
             self.release_optional_cache_storage();
             if super::memory::wide_allocated_bytes(self.allocated_bytes()) < release_threshold {
+                #[cfg(all(feature = "pressure-dense-active", feature = "pressure-shape-trim"))]
+                self.trim_idle_active_storage();
                 self.stats.gc.gc_reason = "pressure_cache_release";
                 self.stats.gc.nodes_before_mark = self.node_count();
                 self.stats.gc.nodes_after_mark = 0;
@@ -376,12 +391,7 @@ impl HashLifeEngine {
             self.compact_marked_nodes();
             #[cfg(all(feature = "pressure-dense-active", feature = "pressure-shape-trim"))]
             if reason == "budget_pressure" {
-                let before = self.active_jump_results.allocated_bytes();
-                let report = self.active_jump_results.trim_idle_storage();
-                self.stats.gc.record_cache_slices(report);
-                let freed = before - self.active_jump_results.allocated_bytes();
-                self.stats.gc.gc_cache_bytes_released =
-                    self.stats.gc.gc_cache_bytes_released.saturating_add(freed);
+                self.trim_idle_active_storage();
             }
             self.stats.gc.nodes_after_compact = self.node_count();
             #[cfg(feature = "resumable-gc")]
