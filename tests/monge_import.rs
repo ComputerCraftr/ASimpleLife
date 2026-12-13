@@ -188,6 +188,7 @@ fn cost_publication_and_guard_are_checked() -> Result<(), String> {
         ("minors[1] > 0", "minors[0] > 0"),
         ("cost == minimum", "cost < minimum"),
         ("min_cost: minimum", "min_cost: 0"),
+        ("demand.rows[row]", "demand.columns[row]"),
         ("demand.columns[col]", "demand.rows[col]"),
         ("demand.columns[usize::from(index)]", "index"),
         (
