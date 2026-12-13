@@ -708,6 +708,8 @@ mod tests {
                 .or_invariant("snapshot")
         );
         assert!(session.reserve_step_rows(16_384));
+        #[cfg(feature = "resumable-gc")]
+        assert!(!session.engine.node_columns.has_free_slots());
         let pause = Arc::new(AtomicBool::new(false));
         let stop = Arc::new(AtomicBool::new(false));
         let mut op = session.into_reserved_step(pause.clone(), stop.clone());
@@ -740,7 +742,11 @@ mod tests {
         // mark and reclaim those nodes before retrying from the published root.
         #[cfg(feature = "resumable-gc")]
         {
-            while session.poll_gc_dead_tail_segments().is_none() {}
+            let mut mark_polls = 0;
+            while session.poll_gc_dead_tail_segments().is_none() {
+                mark_polls += 1;
+                assert!(mark_polls < 100_000);
+            }
             let mut reclaim = super::super::tail::begin_scattered_owned(session);
             let mut slices = 0;
             loop {
