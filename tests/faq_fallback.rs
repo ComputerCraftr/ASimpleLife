@@ -40,6 +40,11 @@ fn faq_fallback_import_rejects_changed_selection_and_cache() -> Result<(), Strin
             "sample_chart(&session, origin)?",
             "sample_chart(&session, (0, 0))?",
         ),
+        (".sample_cell(px, py)", ".sample_cell(py, px)"),
+        (
+            "words[(y / 8) * 2 + x / 8] |=",
+            "words[(y / 8) * 2 + y / 8] |=",
+        ),
         (
             "literal(chart.ok_or(\"chart unavailable\")?, demand)",
             "literal(chart.ok_or(\"chart unavailable\")?, other)",

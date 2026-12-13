@@ -1,5 +1,5 @@
 theory Rust_Faq_Fallback
-  imports Rust_Faq_Response
+  imports Rust_Faq_Table Rust_D4_Math
 begin
 
 text \<open>This source-directed per-iteration decision treats the optimized
@@ -349,5 +349,273 @@ theorem rust_faq_fallback_refusal:
   assumes "\<not> enabled \<or> candidate = None" "cached = None" "sample = None"
   shows "rust_faq_fallback enabled candidate cached sample literal = None"
   using assms by (auto simp: rust_faq_fallback_def)
+
+
+text \<open>The scalar input is a physical board, while the optimized cone uses a
+logical chart. This finite geometry check links each logical port to the same
+source-transformed physical location. The exterior of the logical chart is
+chosen from the physical board so Life covariance can be applied without a
+claim about cells that the caller never samples.\<close>
+definition faq_literal_port_class where
+  "faq_literal_port_class frame x y \<longleftrightarrow>
+    (case faq_expected_port x y of
+      Some k \<Rightarrow> k < 6 \<and> rust_literal_transform frame (x,y) = rust_literal_ports frame ! k
+    | None \<Rightarrow> rust_literal_transform frame (x,y) \<notin> set (rust_literal_ports frame))"
+
+lemma faq_literal_port_class_finite:
+  "list_all (\<lambda>f. list_all (\<lambda>y. list_all (\<lambda>x. faq_literal_port_class f x y)
+    [0..<16]) [0..<16]) [0..<8]"
+  by eval
+
+lemma rust_faq_literal_port_class:
+  assumes "frame < 8" "x < 16" "y < 16"
+  shows "faq_literal_port_class frame x y"
+  using faq_literal_port_class_finite assms by (auto simp: list_all_iff)
+
+lemma rust_faq_literal_chart_cell:
+  assumes frame: "frame < 8" and x: "x < 16" and y: "y < 16"
+  shows "rust_literal_board frame words lane (map_prod int int (rust_literal_transform frame (x,y))) =
+    faq_chart_world frame lane (rust_literal_initial words) outside (int x,int y)"
+proof -
+  let ?p = "rust_literal_transform frame (x,y)"
+  obtain px py where pair: "?p = (px,py)" by (cases ?p) auto
+  have point: "rust_chart_point frame (x,y) = Some (px,py)"
+    using rust_literal_transform_matches_chart[OF frame, where x=x and y=y] x y pair by simp
+  have bounds: "px < 16" "py < 16"
+    using rust_chart_point_bounds[OF frame _ _ point] x y by auto
+  have class: "faq_literal_port_class frame x y" by (rule rust_faq_literal_port_class[OF frame x y])
+  show ?thesis
+  proof (cases "faq_expected_port x y")
+    case None
+    have absent: "(px,py) \<notin> set (rust_literal_ports frame)"
+      using class None pair by (simp add: faq_literal_port_class_def)
+    have input: "rust_literal_board frame words lane (int px,int py) = rust_literal_initial words (px,py)"
+      using rust_literal_non_inlet_read[OF bounds absent, where words=words and a=lane]
+      by (simp add: rust_literal_initial_def)
+    show ?thesis using input None point pair x y by (simp add: faq_chart_world_def)
+  next
+    case (Some k)
+    have k: "k < 6" and selected: "(px,py) = rust_literal_ports frame ! k"
+      using class Some pair by (auto simp: faq_literal_port_class_def)
+    have input: "rust_literal_board frame words lane (int px,int py) = bit lane k"
+      using rust_literal_inlet_write[OF frame k, where words=words and a=lane] selected by simp
+    show ?thesis using input Some point pair x y by (simp add: faq_chart_world_def)
+  qed
+qed
+
+definition faq_literal_logical_world where
+  "faq_literal_logical_world frame words lane =
+    faq_chart_world frame lane (rust_literal_initial words)
+      (\<lambda>q. rust_literal_board frame words lane (integer_square_map (rust_chart_action frame) 15 q))"
+
+theorem rust_faq_literal_chart_transport:
+  assumes frame: "frame < 8"
+  shows "rust_literal_board frame words lane (integer_square_map (rust_chart_action frame) 15 p) =
+    faq_literal_logical_world frame words lane p"
+proof -
+  obtain x y where p: "p = (x,y)" by (cases p) auto
+  show ?thesis
+  proof (cases "0 \<le> x \<and> x < 16 \<and> 0 \<le> y \<and> y < 16")
+    case True
+    have bounds: "nat x < 16" "nat y < 16" using True by auto
+    have action: "map_prod int int (rust_literal_transform frame (nat x,nat y)) =
+      integer_square_map (rust_chart_action frame) 15 (x,y)"
+      using rust_chart_point_d4_action[OF frame, where x="nat x" and y="nat y"]
+        rust_literal_transform_matches_chart[OF frame, where x="nat x" and y="nat y"] True bounds by simp
+    show ?thesis using rust_faq_literal_chart_cell[OF frame bounds, where words=words and lane=lane
+        and outside="\<lambda>q. rust_literal_board frame words lane (integer_square_map (rust_chart_action frame) 15 q)"]
+        action True by (simp add: p faq_literal_logical_world_def)
+  next
+    case False
+    show ?thesis using False by (simp add: p faq_literal_logical_world_def faq_chart_world_def)
+  qed
+qed
+
+
+lemma faq_two_element_reconstruct:
+  assumes "length xs = 2"
+  shows "xs = [xs ! 0,xs ! 1]"
+proof (rule nth_equalityI)
+  show "length xs = length [xs ! 0,xs ! 1]" using assms by simp
+  fix i assume "i < length xs"
+  then have "i = 0 \<or> i = 1" using assms by arith
+  then show "xs ! i = [xs ! 0,xs ! 1] ! i" by auto
+qed
+
+theorem rust_faq_literal_guard_matches_optimized:
+  "rust_literal_guard frame seam marks \<longleftrightarrow> rust_valid_chart frame seam marks"
+proof (cases "frame < 8")
+  case False
+  then show ?thesis by (simp add: rust_literal_guard_def rust_valid_chart_def rust_chart_point_def)
+next
+  case True
+  have p0: "rust_chart_point frame (6,7) = Some (rust_literal_transform frame (6,7))"
+    by (rule rust_literal_transform_matches_chart[OF True]) simp_all
+  have p1: "rust_chart_point frame (8,7) = Some (rust_literal_transform frame (8,7))"
+    by (rule rust_literal_transform_matches_chart[OF True]) simp_all
+  show ?thesis using True p0 p1 faq_two_element_reconstruct[of marks]
+    by (auto simp: rust_literal_guard_def rust_valid_chart_def)
+qed
+
+
+theorem rust_faq_literal_cost_transport:
+  fixes wa wb :: "8 word"
+  assumes frame: "frame < 8"
+  shows "faq_life_marked_cost tick (faq_literal_logical_world frame words lane) wa wb =
+    literal_life_weight tick frame (rust_literal_board frame words lane) wa wb"
+proof -
+  have h0: "synchronous_ticks tick (rust_literal_board frame words lane)
+      (integer_square_map (rust_chart_action frame) 15 (6,7)) =
+    synchronous_ticks tick (faq_literal_logical_world frame words lane) (6,7)"
+    by (rule separator_synchronous_ticks_d4, rule rust_faq_literal_chart_transport[OF frame])
+  have h1: "synchronous_ticks tick (rust_literal_board frame words lane)
+      (integer_square_map (rust_chart_action frame) 15 (8,7)) =
+    synchronous_ticks tick (faq_literal_logical_world frame words lane) (8,7)"
+    by (rule separator_synchronous_ticks_d4, rule rust_faq_literal_chart_transport[OF frame])
+  have p0: "map_prod int int (the (rust_chart_point frame (6,7))) =
+      integer_square_map (rust_chart_action frame) 15 (6,7)"
+    using rust_chart_point_d4_action[OF frame, where x=6 and y=7] by simp
+  have p1: "map_prod int int (the (rust_chart_point frame (8,7))) =
+      integer_square_map (rust_chart_action frame) 15 (8,7)"
+    using rust_chart_point_d4_action[OF frame, where x=8 and y=7] by simp
+  show ?thesis using h0 h1 p0 p1
+    by (simp add: faq_life_marked_cost_def literal_life_weight_def faq_xy_def)
+qed
+
+
+lemma rust_faq_literal_logical_input:
+  assumes frame: "frame < 8"
+    and input: "\<And>x y. x < 16 \<Longrightarrow> y < 16 \<Longrightarrow>
+      reader (x,y) = rust_literal_initial words (x,y)"
+    and needed: "j \<in> set (rust_faq_required ! 0)"
+  shows "faq_literal_logical_world frame words lane (faq_xy j) =
+    (case faq_expected_port (j mod 16) (j div 16) of
+       Some p \<Rightarrow> bit lane p
+     | None \<Rightarrow> reader (the (rust_chart_point frame (j mod 16,j div 16))))"
+proof -
+  have bounds: "j mod 16 \<le> 15" "j div 16 \<le> 15"
+    using faq_init_bounds needed by (auto simp: list_all_iff)
+  obtain x y where point: "rust_chart_point frame (j mod 16,j div 16) = Some (x,y)"
+    using frame bounds by (auto simp: rust_chart_point_def split: prod.splits)
+  have xy: "x < 16" "y < 16"
+    using rust_chart_point_bounds[OF frame bounds point] by auto
+  show ?thesis using rust_faq_chart_world_required[OF needed, where frame=frame and lane=lane
+      and reader="rust_literal_initial words"
+      and outside="\<lambda>q. rust_literal_board frame words lane (integer_square_map (rust_chart_action frame) 15 q)"]
+      input[OF xy] point by (auto simp: faq_literal_logical_world_def split: option.splits)
+qed
+
+lemma rust_faq_literal_admitted_lane_equal:
+  fixes wa wb :: "8 word"
+  assumes valid: "rust_valid_chart frame seam marks" and lane: "a < 64"
+    and admitted: "rust_faq_admissible_lanes ! a"
+    and input: "\<And>x y. x < 16 \<Longrightarrow> y < 16 \<Longrightarrow>
+      reader (x,y) = rust_literal_initial words (x,y)"
+  shows "rust_faq_response_lane a
+      (rust_marked_coefficient (faq_selected_marked_cost 2 frame a reader wa wb))
+      (rust_marked_coefficient (faq_selected_marked_cost 4 frame a reader wa wb)) =
+    literal_marked_readout frame (rust_literal_board frame words a) wa wb"
+proof -
+  have frame: "frame < 8" by (rule rust_valid_chart_frame_bound[OF valid])
+  have world: "faq_literal_logical_world frame words a (faq_xy j) =
+    (case faq_expected_port (j mod 16) (j div 16) of
+      Some p \<Rightarrow> bit a p | None \<Rightarrow> reader (the (rust_chart_point frame (j mod 16,j div 16))))"
+    if "j \<in> set (rust_faq_required ! 0)" for j
+    by (rule rust_faq_literal_logical_input[OF frame input that])
+  have opt = rust_faq_selected_caller_matches_life[OF valid lane admitted order_refl world,
+    where wa=wa and wb=wb]
+  have literal = rust_literal_readout_matches_life[OF frame,
+    where board="rust_literal_board frame words a" and wa=wa and wb=wb]
+  have t2 = rust_faq_literal_cost_transport[OF frame, where tick=2 and words=words and lane=a and wa=wa and wb=wb]
+  have t4 = rust_faq_literal_cost_transport[OF frame, where tick=4 and words=words and lane=a and wa=wa and wb=wb]
+  show ?thesis using opt literal t2 t4 valid
+    by (simp add: rust_faq_guarded_schedule_def rust_faq_preflight_def)
+qed
+
+theorem rust_faq_literal_optimized_same_sample:
+  fixes wa wb :: "8 word"
+  assumes valid: "rust_valid_chart frame seam marks" and words: "length words = 4"
+    and input: "\<And>x y. x < 16 \<Longrightarrow> y < 16 \<Longrightarrow>
+      reader (x,y) = rust_literal_initial words (x,y)"
+  shows "rust_literal_checked_result frame seam marks
+      (\<lambda>a. literal_marked_readout frame (rust_literal_board frame words a) wa wb) =
+    Some (faq_physical_table frame reader wa wb)"
+proof -
+  have guard: "rust_literal_guard frame seam marks" using valid rust_faq_literal_guard_matches_optimized by blast
+  have frame: "frame < 8" by (rule rust_valid_chart_frame_bound[OF valid])
+  have same: "(if rust_literal_admitted a then literal_marked_readout frame (rust_literal_board frame words a) wa wb
+        else (255,255,(0,0))) =
+      rust_faq_response_lane a
+        (rust_marked_coefficient (faq_selected_marked_cost 2 frame a reader wa wb))
+        (rust_marked_coefficient (faq_selected_marked_cost 4 frame a reader wa wb))"
+    if "a \<in> set [0..<64]" for a
+  proof -
+    have lane: "a < 64" using that by simp
+    have admission: "rust_literal_admitted a = (rust_faq_admissible_lanes ! a)"
+      by (rule rust_literal_admission_matches_optimized[OF lane])
+    show ?thesis
+    proof (cases "rust_literal_admitted a")
+      case True
+      then have admitted: "rust_faq_admissible_lanes ! a" using admission by simp
+      show ?thesis using rust_faq_literal_admitted_lane_equal[OF valid lane admitted input, where wa=wa and wb=wb] True by simp
+    next
+      case False
+      then have rejected: "\<not> rust_faq_admissible_lanes ! a" using admission by simp
+      show ?thesis using rust_faq_response_rejected[OF lane rejected] False by simp
+    qed
+  qed
+  show ?thesis using same guard
+    by (simp add: rust_literal_checked_result_def rust_literal_arrays_refine_lanes faq_physical_table_def; rule map_cong; auto)
+qed
+
+
+text \<open>The joined contract assumes that the sampled four words and the
+optimized reader describe the same physical chart. The checked sample loop
+uses the same coordinates and bit layout, but this theorem does not establish
+snapshot stability or the session's sample-cell implementation. The optimized
+and literal paths retain their separate guards and failure behavior.\<close>
+theorem rust_faq_literal_matches_cold_caller:
+  fixes wa wb :: "8 word"
+  assumes valid: "rust_valid_chart frame seam marks" and words: "length words = 4"
+    and input: "\<And>x y. x < 16 \<Longrightarrow> y < 16 \<Longrightarrow>
+      reader (x,y) = rust_literal_initial words (x,y)"
+    and space: "budget \<le> limit" "budget \<le> usize_max" "level \<le> usize_max"
+      "rust_faq_required_budget + rust_faq_fixed_reads * level \<le> budget"
+  shows "rust_literal_checked_result frame seam marks
+      (\<lambda>a. literal_marked_readout frame (rust_literal_board frame words a) wa wb) =
+    rust_faq_session_caller True budget limit False True True False False level usize_max
+      (rust_valid_chart frame seam marks) False True unused (faq_physical_table frame reader wa wb)"
+proof -
+  have positive: "0 < budget" using space(4) rust_faq_required_budget_exact by arith
+  have cold: "rust_faq_session_caller True budget limit False True True False False level usize_max
+      (rust_valid_chart frame seam marks) False True unused (faq_physical_table frame reader wa wb) =
+    Some (faq_physical_table frame reader wa wb)"
+    by (rule rust_faq_session_cold_accepts; use space valid positive in simp_all)
+  show ?thesis using rust_faq_literal_optimized_same_sample[OF valid words input, where wa=wa and wb=wb]
+    cold by simp
+qed
+
+theorem rust_faq_joined_fallback_same_sample:
+  fixes wa wb :: "8 word"
+  assumes valid: "rust_valid_chart frame seam marks" and words: "length words = 4"
+    and input: "\<And>x y. x < 16 \<Longrightarrow> y < 16 \<Longrightarrow>
+      reader (x,y) = rust_literal_initial words (x,y)"
+  defines "table \<equiv> faq_physical_table frame reader wa wb"
+  shows "rust_faq_fallback enabled None (Some words) sample
+      (\<lambda>w. rust_literal_checked_result frame seam marks
+        (\<lambda>a. literal_marked_readout frame (rust_literal_board frame w a) wa wb)) = Some (table,Some words)"
+    and "rust_faq_fallback True (Some table) (Some words) sample literal = Some (table,Some words)"
+proof -
+  have exact: "rust_literal_checked_result frame seam marks
+      (\<lambda>a. literal_marked_readout frame (rust_literal_board frame words a) wa wb) = Some table"
+    using rust_faq_literal_optimized_same_sample[OF valid words input, where wa=wa and wb=wb]
+    by (simp add: table_def)
+  show "rust_faq_fallback enabled None (Some words) sample
+      (\<lambda>w. rust_literal_checked_result frame seam marks
+        (\<lambda>a. literal_marked_readout frame (rust_literal_board frame w a) wa wb)) = Some (table,Some words)"
+    by (simp add: rust_faq_fallback_def exact)
+  show "rust_faq_fallback True (Some table) (Some words) sample literal = Some (table,Some words)"
+    by (simp add: rust_faq_fallback_def)
+qed
 
 end

@@ -251,6 +251,32 @@ fn literal_counts(literal: &syn::ItemFn) -> Result<(u8, u8), String> {
 
 pub fn translate(source: &str) -> Result<String, String> {
     let file = syn::parse_file(source).map_err(|e| e.to_string())?;
+    let samples: Vec<_> = file
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            Item::Fn(f) if f.sig.ident == "sample_chart" => Some(f),
+            _ => None,
+        })
+        .collect();
+    let expected_sample: syn::ItemFn = syn::parse_quote! {
+        pub(super) fn sample_chart(session: &HashLifeSession, origin: (i64,i64),) -> Result<[u64;4],String> {
+            let mut words = [0_u64;4];
+            for y in 0..16_usize {
+                for x in 0..16_usize {
+                    let px = origin.0 + i64::try_from(x).map_err(|_| "chart x")?;
+                    let py = origin.1 + i64::try_from(y).map_err(|_| "chart y")?;
+                    if session.sample_cell(px,py).ok_or("chart source unavailable")? {
+                        words[(y / 8) * 2 + x / 8] |= 1_u64 << ((y % 8) * 8 + x % 8);
+                    }
+                }
+            }
+            Ok(words)
+        }
+    };
+    if !matches!(samples.as_slice(), [sample] if **sample == expected_sample) {
+        return Err("literal physical chart sampling changed".into());
+    }
     let mut functions = file.items.iter().filter_map(|i| match i {
         Item::Fn(f) if f.sig.ident == "measure" => Some(f),
         _ => None,
