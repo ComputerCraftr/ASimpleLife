@@ -49,6 +49,96 @@ theorem rust_literal_both_marks:
   shows "literal_ticks tick board (faq_xy j) = synchronous_ticks tick board (faq_xy j)"
   by (rule rust_literal_cone_exact, use assms in \<open>auto simp: literal_interior_def faq_xy_def\<close>)
 
+text \<open>The literal measurement caller transforms its two marks before
+reading the stencil. The two finite checks below cover every accepted frame;
+the board parameter is the already assembled 16 by 16 chart with the inlet
+assignment applied. Relating that chart to a mutable session sample remains
+a separate obligation.\<close>
+lemma rust_literal_frame_marks_interior:
+  assumes frame: "frame < 8" and tick: "tick = 2 \<or> tick = 4"
+  shows "literal_interior tick (map_prod int int (the (rust_chart_point frame (6,7))))"
+    and "literal_interior tick (map_prod int int (the (rust_chart_point frame (8,7))))"
+  using rust_chart_cases[OF frame] tick
+  by (elim disjE; auto simp: literal_interior_def rust_chart_point_def Let_def upt_conv_Cons)+
+
+definition literal_marked_weight where
+  "literal_marked_weight tick frame board wa wb =
+    (if literal_ticks tick board (map_prod int int (the (rust_chart_point frame (6,7)))) then unat wa else 0) +
+    (if literal_ticks tick board (map_prod int int (the (rust_chart_point frame (8,7)))) then unat wb else 0)"
+
+definition literal_life_weight where
+  "literal_life_weight tick frame board wa wb =
+    (if synchronous_ticks tick board (map_prod int int (the (rust_chart_point frame (6,7)))) then unat wa else 0) +
+    (if synchronous_ticks tick board (map_prod int int (the (rust_chart_point frame (8,7)))) then unat wb else 0)"
+
+theorem rust_literal_frame_weight_matches_life:
+  assumes frame: "frame < 8" and tick: "tick = 2 \<or> tick = 4"
+  shows "literal_marked_weight tick frame board wa wb = literal_life_weight tick frame board wa wb"
+  using rust_literal_cone_exact[OF rust_literal_frame_marks_interior(1)[OF frame tick], where board=board]
+    rust_literal_cone_exact[OF rust_literal_frame_marks_interior(2)[OF frame tick], where board=board]
+  by (simp add: literal_marked_weight_def literal_life_weight_def)
+
+lemma rust_literal_weight_fits_u32:
+  fixes wa wb :: "8 word"
+  shows "literal_marked_weight tick frame board wa wb < 2 ^ 16 \<and>
+    literal_marked_weight tick frame board wa wb * (literal_marked_weight tick frame board wa wb - 1) < 2 ^ 32"
+proof -
+  have a: "unat wa < 256" using unsigned_less[of wa] by simp
+  have b: "unat wb < 256" using unsigned_less[of wb] by simp
+  have bound: "literal_marked_weight tick frame board wa wb < 2 ^ 16"
+    using a b by (auto simp: literal_marked_weight_def split: if_splits; arith)
+  show ?thesis using bound rust_marked_coefficient_width[OF bound] by simp
+qed
+
+lemma rust_literal_trace_u16_product_bound:
+  fixes a b :: nat
+  assumes "a < 25" "b < 25"
+  shows "a * b + 24 < 2 ^ 16"
+  using assms by nlinarith
+
+definition literal_marked_readout where
+  "literal_marked_readout frame board wa wb =
+    (let c2 = rust_literal_marked_coefficient (literal_marked_weight 2 frame board wa wb);
+         c4 = rust_literal_marked_coefficient (literal_marked_weight 4 frame board wa wb)
+     in (rust_literal_ordered_trace c2 c4, rust_literal_ordered_trace c4 c2, (c2,c4)))"
+
+theorem rust_literal_readout_matches_life:
+  assumes frame: "frame < 8"
+  defines "c2 \<equiv> rust_marked_coefficient (literal_life_weight 2 frame board wa wb)"
+    and "c4 \<equiv> rust_marked_coefficient (literal_life_weight 4 frame board wa wb)"
+  shows "literal_marked_readout frame board wa wb =
+    (faq_ordered_reference (unat c2) (unat c4),
+     faq_ordered_reference (unat c4) (unat c2), (c2,c4))"
+  using rust_literal_frame_weight_matches_life[OF frame, where tick=2 and board=board and wa=wa and wb=wb]
+    rust_literal_frame_weight_matches_life[OF frame, where tick=4 and board=board and wa=wa and wb=wb]
+  by (simp add: literal_marked_readout_def rust_literal_marked_coefficient_def
+      rust_marked_coefficient_def rust_literal_ordered_trace_def faq_ordered_reference_def c2_def c4_def Let_def)
+
+theorem rust_faq_fallback_literal_matches_life:
+  assumes valid: "rust_valid_chart frame seam marks"
+  shows "rust_faq_fallback enabled None (Some board) sample
+      (\<lambda>b. Some (literal_marked_readout frame b wa wb)) =
+    Some (literal_marked_readout frame board wa wb,Some board)"
+    and "literal_marked_readout frame board wa wb =
+      (let c2 = rust_marked_coefficient (literal_life_weight 2 frame board wa wb);
+           c4 = rust_marked_coefficient (literal_life_weight 4 frame board wa wb)
+       in (faq_ordered_reference (unat c2) (unat c4),
+           faq_ordered_reference (unat c4) (unat c2),(c2,c4)))"
+proof -
+  have frame: "frame < 8" by (rule rust_valid_chart_frame_bound[OF valid])
+  show "rust_faq_fallback enabled None (Some board) sample
+      (\<lambda>b. Some (literal_marked_readout frame b wa wb)) =
+    Some (literal_marked_readout frame board wa wb,Some board)"
+    by (simp add: rust_faq_fallback_def)
+  show "literal_marked_readout frame board wa wb =
+      (let c2 = rust_marked_coefficient (literal_life_weight 2 frame board wa wb);
+           c4 = rust_marked_coefficient (literal_life_weight 4 frame board wa wb)
+       in (faq_ordered_reference (unat c2) (unat c4),
+           faq_ordered_reference (unat c4) (unat c2),(c2,c4)))"
+    using rust_literal_readout_matches_life[OF frame, where board=board and wa=wa and wb=wb]
+    by (simp add: Let_def)
+qed
+
 theorem rust_faq_fallback_optimized:
   "enabled \<Longrightarrow> candidate = Some r \<Longrightarrow>
     rust_faq_fallback enabled candidate cached sample literal = Some (r,cached)"

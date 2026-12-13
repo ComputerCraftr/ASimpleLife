@@ -90,6 +90,60 @@ fn literal_counts(literal: &syn::ItemFn) -> Result<(u8, u8), String> {
         parse_quote!(assignment),
         parse_quote!(0_u8..64),
     )?;
+    let [
+        guard,
+        board,
+        populate,
+        ports_write,
+        pair,
+        _,
+        run,
+        coefficients,
+        forward,
+        reverse,
+    ] = assignment.stmts.as_slice()
+    else {
+        return Err("literal assignment publication shape".into());
+    };
+    let expected_guard: Stmt = parse_quote! {
+        if !(2..=4).contains(&assignment.count_ones()) { continue; }
+    };
+    let expected_board: Stmt = parse_quote!(let mut board = [[false;16];16];);
+    let expected_populate: Stmt = parse_quote! {
+        for (y,row) in board.iter_mut().enumerate() {
+            for (x,cell) in row.iter_mut().enumerate() {
+                *cell = words[(y / 8) * 2 + x / 8] & (1_u64 << ((y % 8) * 8 + x % 8)) != 0;
+            }
+        }
+    };
+    let expected_ports: Stmt = parse_quote! {
+        for (i,(x,y)) in ports.into_iter().enumerate() {
+            board[y][x] = assignment & (1 << i) != 0;
+        }
+    };
+    let expected_run: Stmt = parse_quote! {
+        let run = |cs: [u8;2]| {
+            let mut row = [1_u16,2_u16];
+            for (i,c) in cs.into_iter().enumerate() {
+                row = [(row[0] * u16::from(c) + row[1]) % 25,row[0]];
+                if row[0] == 3 { return u8::try_from(i+1).unwrap_or(0); }
+            }
+            0
+        };
+    };
+    if *guard != expected_guard
+        || *board != expected_board
+        || *populate != expected_populate
+        || *ports_write != expected_ports
+        || *pair != parse_quote!(let mut pair = [0_u8;2];)
+        || *run != expected_run
+        || *coefficients != parse_quote!(output.coefficients[usize::from(assignment)] = pair;)
+        || *forward != parse_quote!(output.forward[usize::from(assignment)] = run(pair);)
+        || *reverse
+            != parse_quote!(output.reverse[usize::from(assignment)] = run([pair[1],pair[0]]);)
+    {
+        return Err("literal assignment dataflow".into());
+    }
     let ticks = body(assignment, parse_quote!(tick), parse_quote!(1..=4))?;
     let [init, rows, publish, readout] = ticks.stmts.as_slice() else {
         return Err("scalar tick schedule".into());
@@ -134,9 +188,53 @@ fn literal_counts(literal: &syn::ItemFn) -> Result<(u8, u8), String> {
     if *rows != expected
         || *init != parse_quote!(let mut next = [[false; 16]; 16];)
         || *publish != parse_quote!(board = next;)
-        || !matches!(readout,Stmt::Expr(Expr::If(f),None) if *f.cond==parse_quote!(tick == 2 || tick == 4) && f.else_branch.is_none())
+        || *readout
+            != parse_quote! {
+                if tick == 2 || tick == 4 {
+                    let weight: u32 = marks.into_iter().zip(demand.weights)
+                        .map(|((x,y),w)| u32::from(board[y][x]) * u32::from(w)).sum();
+                    pair[tick / 2 - 1] = u8::try_from((weight * weight.saturating_sub(1) / 2) % 25).ok()?;
+                }
+            }
     {
         return Err("scalar stencil or publication".into());
+    }
+    let [
+        initial_guard,
+        transform,
+        marks,
+        marks_guard,
+        ports,
+        output,
+        _,
+        returned,
+    ] = literal.block.stmts.as_slice()
+    else {
+        return Err("literal outer schedule".into());
+    };
+    if *initial_guard
+        != parse_quote! { if demand.frame >= 8 || demand.seam != [0,1,2,3,4,5] { return None; } }
+        || *transform
+            != parse_quote! { let transform = |(mut x,mut y): (usize,usize)| {
+                if demand.frame & 1 != 0 { x = 15 - x; }
+                for _ in 0..demand.frame / 2 { (x,y) = (15-y,x); }
+                (x,y)
+            }; }
+        || *marks != parse_quote!(let marks = [(6,7),(8,7)].map(transform);)
+        || *marks_guard
+            != parse_quote! { if demand.marks != marks.map(|(x,y)| {
+                (u8::try_from(x).unwrap_or(255),u8::try_from(y).unwrap_or(255),)
+            }) { return None; } }
+        || *ports
+            != parse_quote!(let ports = [(5,4),(9,4),(5,7),(9,7),(5,10),(9,10)].map(transform);)
+        || *output
+            != parse_quote! { let mut output = Response {
+                forward: [255;64], reverse: [255;64], coefficients: [[0;2];64],
+                source_reads: 0, factors: 0, work_bound: 0, cache_hit: false,
+            }; }
+        || *returned != Stmt::Expr(parse_quote!(Some(output)), None)
+    {
+        return Err("literal chart guard or result fields".into());
     }
     let count = |value: &Expr| match value {
         Expr::Lit(syn::ExprLit {
@@ -339,6 +437,14 @@ definition rust_faq_fallback :: "bool \<Rightarrow> 'r option \<Rightarrow> 'c o
        Some r \<Rightarrow> Some (r,cached)
      | None \<Rightarrow> (case (case cached of Some c \<Rightarrow> Some c | None \<Rightarrow> sample) of
           None \<Rightarrow> None | Some c \<Rightarrow> map_option (\<lambda>r. (r,Some c)) (literal c)))"
+
+definition rust_literal_marked_coefficient :: "nat \<Rightarrow> 8 word" where
+  "rust_literal_marked_coefficient weight = of_nat ((weight * (weight - 1) div 2) mod 25)"
+
+definition rust_literal_ordered_trace :: "8 word \<Rightarrow> 8 word \<Rightarrow> nat" where
+  "rust_literal_ordered_trace c0 c1 =
+    (let first = (unat c0 + 2) mod 25; second = (first * unat c1 + 1) mod 25
+     in if first = 3 then 1 else if second = 3 then 2 else 0)"
 "#
     ))
 }
