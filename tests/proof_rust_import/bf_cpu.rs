@@ -351,10 +351,10 @@ pub fn translate(source: &str) -> Result<String, String> {
     let header = stride * placeholders;
     let loop_ops = format!(
         r#"definition rust_bf_loop_rom :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> (nat \<times> nat \<times> nat) list" where
-  "rust_bf_loop_rom top size cell =
-     [(top, cell, top + {header} - 1), (top + 1, 0, 0),
-      (top + {stride}, 128, top + {header} + size + {stride} - 1), (top + {stride} + 1, 0, 0),
-      (top + {header} + size, 128, top - 1), (top + {header} + size + 1, 0, 0)]"
+  "rust_bf_loop_rom loop_pc body_words cell =
+     [(loop_pc, cell, loop_pc + {header} - 1), (loop_pc + 1, 0, 0),
+      (loop_pc + {stride}, 128, loop_pc + {header} + body_words + {stride} - 1), (loop_pc + {stride} + 1, 0, 0),
+      (loop_pc + {header} + body_words, 128, loop_pc - 1), (loop_pc + {header} + body_words + 1, 0, 0)]"
 "#
     );
     Ok(format!(

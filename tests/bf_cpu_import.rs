@@ -8,7 +8,7 @@ fn source_opcodes_and_guards_are_authenticated() -> Result<(), String> {
     assert!(original.contains("MNZ 128 B1 4"));
     assert!(original.contains("MNZ 128 1 5"));
     assert!(original.contains("MNZ 128 65534 0"));
-    assert!(original.contains("(top + 2, 128, top + 4 + size + 2 - 1)"));
+    assert!(original.contains("(loop_pc + 2, 128, loop_pc + 4 + body_words + 2 - 1)"));
     let fallback = r#"_ => return Err("QFTASM lowering requires primitive parsed BF IR".into()),"#;
     let shadowed = source
         .replace(fallback, "")
