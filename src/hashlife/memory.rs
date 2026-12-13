@@ -147,6 +147,7 @@ impl HashLifeEngine {
         true
     }
 
+    #[cfg_attr(feature = "future-memory-audit", track_caller)]
     pub(super) fn reserve_transient_bytes(&mut self, bytes: u128) -> bool {
         if self.allocation_failed() {
             return false;
