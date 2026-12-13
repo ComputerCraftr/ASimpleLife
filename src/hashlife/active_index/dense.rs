@@ -180,7 +180,7 @@ impl DenseActive {
         self.rows.release_unused_tail_slice(budget)
     }
 
-    /// At a quiescent pressure compaction, give back at most one slice of
+    /// At a pressure safepoint, give back at most one slice of
     /// unused pages. Keep the directory and empty shards if they do not fit
     /// in this slice. Their capacity remains charged and reusable.
     #[cfg(feature = "pressure-shape-trim")]

@@ -147,9 +147,9 @@ theorem rust_idle_trim_live:
 
 theorem rust_idle_trim_budget:
   assumes "rust_idle_trim live pages storage = (units,kept,finish)"
-  shows "units \<le> rust_gc_slice_units"
-    and "units = length pages - length kept + (if finish then rust_idle_final_units else 0)"
-    and "finish \<Longrightarrow> live = 0 \<and> kept = [] \<and> storage"
+  shows "units \<le> rust_gc_slice_units \<and>
+    units = length pages - length kept + (if finish then rust_idle_final_units else 0) \<and>
+    (finish \<longrightarrow> live = 0 \<and> kept = [] \<and> storage)"
   using assms unfolding rust_idle_trim_def rust_shape_tail_slice_def
     rust_shape_tail_required_def Let_def
   by (auto simp: min_def split: if_splits; presburger)

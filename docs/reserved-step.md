@@ -149,6 +149,13 @@ and OS latency are included in measured slice time but are not work units.
 This is an independent opt-in candidate; its effect depends on the amount of
 dead shape storage and should be measured with exact snapshot comparisons.
 
+When `pressure-dense-active` and `pressure-shape-trim` are both enabled,
+the engine can also return memory held by an empty jump-answer table.
+It does this at a pressure safepoint after compaction or when dropping
+optional caches is enough. Live answers stay in place. One 4,096-unit
+slice covers the unused pages and, if there is room, the directory and
+shard buffers. Any remaining capacity stays charged and reusable.
+
 ## Large compressed boards
 
 For the default overlap rules and the packed four-tick fallback, see
