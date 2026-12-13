@@ -120,4 +120,54 @@ proof -
     by (simp add: rust_uniform_pullback_lookup_def rust_uniform_parent_frame_def Let_def)
 qed
 
+text \<open>The current EngineStore checks that the owner exists, preserves an
+identity action without normalizing, and otherwise applies the occurrence
+action. The prior adapter inverted the occurrence frame, applied the inverse
+engine action and converted the result back. The finite comparison is limited
+to lawful representative subgroups. It does not establish that a live owner's
+stored stabilizer or occurrence frame is correct for its cells.\<close>
+lemma d4_direct_prior_frames_exhaustive:
+  "list_all (\<lambda>mask. list_all (\<lambda>frame. list_all (\<lambda>action.
+    rust_engine_store_direct_frame frame action mask = rust_engine_store_prior_frame frame action mask)
+      [0..<8]) [0..<8]) (filter d4_mask_is_subgroup [0..<256])"
+  by eval
+
+theorem rust_engine_store_direct_frame_matches_prior:
+  assumes "mask < 256" "frame < 8" "action < 8" "d4_mask_is_subgroup mask"
+  shows "rust_engine_store_direct_frame frame action mask = rust_engine_store_prior_frame frame action mask"
+proof -
+  have m: "mask \<in> set (filter d4_mask_is_subgroup [0..<256])" using assms by simp
+  have f: "frame \<in> set [0..<8]" using assms by simp
+  have a: "action \<in> set [0..<8]" using assms by simp
+  show ?thesis by (rule d4_direct_prior_frames_exhaustive[unfolded list_all_iff,
+    THEN bspec, OF m, THEN bspec, OF f, THEN bspec, OF a])
+qed
+
+theorem rust_engine_store_direct_matches_prior:
+  fixes orbit :: "32 word" and frame action mask :: nat
+  assumes orbit: "orbit \<noteq> 4294967295" and frame: "frame < 8"
+    and action: "action < 8" and mask: "mask < 256" and subgroup: "d4_mask_is_subgroup mask"
+  obtains raw where "rust_occurrence_new orbit frame = Some raw"
+    "rust_engine_store_direct True raw action mask =
+      (case rust_engine_store_prior_frame frame action mask of
+        None \<Rightarrow> None | Some f \<Rightarrow> rust_occurrence_new orbit f)"
+proof -
+  obtain raw where source: "rust_occurrence_new orbit frame = Some raw"
+    and moved: "rust_occurrence_transform raw action mask =
+      rust_occurrence_new orbit (rust_d4_normalized_table ! mask ! (rust_d4_composition_table ! action ! frame))"
+    using rust_occurrence_transform_valid[OF orbit frame action mask subgroup] by blast
+  have same: "rust_engine_store_direct_frame frame action mask = rust_engine_store_prior_frame frame action mask"
+    by (rule rust_engine_store_direct_frame_matches_prior[OF mask frame action subgroup])
+  have result: "rust_engine_store_direct True raw action mask =
+      (case rust_engine_store_prior_frame frame action mask of
+        None \<Rightarrow> None | Some f \<Rightarrow> rust_occurrence_new orbit f)"
+    using source moved same by (cases "action = 0")
+      (auto simp: rust_engine_store_direct_def rust_engine_store_direct_frame_def)
+  show thesis by (rule that[OF source result])
+qed
+
+theorem rust_engine_store_missing_owner_refuses:
+  "rust_engine_store_direct False occurrence action mask = None"
+  by (simp add: rust_engine_store_direct_def)
+
 end

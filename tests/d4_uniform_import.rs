@@ -68,6 +68,15 @@ fn check(
             "let meta = self.engine.d4_metadata(key, stabilizer);",
             "let meta = self.engine.d4_metadata(key, 1);",
         ),
+        (
+            "occurrence.transform(action, meta.stabilizer)",
+            "occurrence.transform(action.inverse(), meta.stabilizer)",
+        ),
+        (".get(occurrence.orbit() as usize)?", ".get(0)?"),
+        (
+            "if action == Symmetry::Identity",
+            "if action != Symmetry::Identity",
+        ),
         ("shape.frame().inverse()", "shape.frame()"),
         (
             "with_frame(shape.frame().inverse())",
