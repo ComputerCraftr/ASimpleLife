@@ -260,6 +260,7 @@ pub(super) fn run(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
     } else {
         1
     };
+    let before_first_reuses = session.execution_stats().reclaimed_slot_reuses;
     let (session, first) = advance(session, &pause, &stop, mode, ticks);
     // The wider board can still be traversing empty space at poll 16.
     // Exercise both early cancellation and rollback after actual slot reuse.
@@ -281,6 +282,7 @@ pub(super) fn run(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
             .is_some_and(|r| r.cancelled() && r.advance_polls >= 4096)
             && session.execution_stats().reclaimed_slot_reuses > 0);
     let first_generation = session.generation();
+    let first_reuses = session.execution_stats().reclaimed_slot_reuses;
     let (mut session, second) = if (matches!(mode.as_str(), "interrupt" | "recover")
         && first.cancelled())
         || (mode == "repeat" && first.finished(1))
@@ -332,6 +334,13 @@ pub(super) fn run(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
     let oracle = expected(generation, side, seed);
     let exact = written && restored.generation() == generation && read(&mut restored)? == oracle;
     println!("generation={generation} snapshot_exact={exact}");
+    if mode == "repeat" {
+        println!(
+            "repeat_slot_reuses first={} second={}",
+            first_reuses.saturating_sub(before_first_reuses),
+            stats.reclaimed_slot_reuses.saturating_sub(first_reuses)
+        );
+    }
     // Measure the entire process, including the independent oracle and
     // snapshot readback, outside the allocation-audited pressure window.
     #[cfg(target_os = "linux")]
@@ -357,10 +366,13 @@ pub(super) fn run(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
                 && second.is_some_and(|r| r.finished(1))
         }
         "repeat" => {
-            first.finished(1)
+            first_reuses > before_first_reuses
+                && stats.reclaimed_slot_reuses > first_reuses
+                && first.reserved_stream
+                && first.finished(1)
                 && first_generation == 1
                 && generation == 2
-                && second.is_some_and(|r| r.finished(1))
+                && second.is_some_and(|r| r.reserved_stream && r.finished(1))
         }
         _ => first.finished(1) && generation == 1,
     };
