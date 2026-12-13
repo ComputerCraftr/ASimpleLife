@@ -94,7 +94,11 @@ lemma rust_literal_trace_u16_product_bound:
   fixes a b :: nat
   assumes "a < 25" "b < 25"
   shows "a * b + 24 < 2 ^ 16"
-  using assms by nlinarith
+proof -
+  have left: "a \<le> 24" and right: "b \<le> 24" using assms by arith+
+  have product: "a * b \<le> 576" using mult_le_mono[OF left right] by simp
+  show ?thesis using product by arith
+qed
 
 definition literal_marked_readout where
   "literal_marked_readout frame board wa wb =
