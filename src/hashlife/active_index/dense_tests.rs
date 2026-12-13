@@ -234,3 +234,100 @@ fn reset_visits_only_shards_with_published_answers() {
         assert_eq!(index.allocated_bytes(), bytes);
     }
 }
+
+#[cfg(feature = "resumable-gc")]
+#[test]
+fn owned_shard_release_preserves_surviving_answers_until_completion() {
+    let mut index = DenseActive::new(ProbeMode::Mutable);
+    let first = entry(101);
+    let second = entry(102);
+    let h0 = 0_u64;
+    let h1 = 1_u64 << 58;
+    for (key, hash, result) in [(first, h0, value(1)), (second, h1, value(2))] {
+        index
+            .try_reserve_for_metered(hash, 1)
+            .0
+            .or_invariant("reserve");
+        index
+            .try_insert_with_fingerprint(key, hash, result)
+            .or_invariant("insert");
+    }
+    let mut cursor = 0;
+    let before = index.allocated_bytes();
+    let first_shard_bytes = index.tables[0].allocated_bytes();
+    let mut zero = 0;
+    assert!(!index.release_owned_shard(&mut cursor, &mut zero));
+    assert_eq!(cursor, 0);
+    assert_eq!(index.allocated_bytes(), before);
+    let mut budget = 1;
+    assert!(!index.release_owned_shard(&mut cursor, &mut budget));
+    assert_eq!((cursor, budget), (1, 0));
+    assert_eq!(before - index.allocated_bytes(), first_shard_bytes);
+    assert_eq!(index.get_with_fingerprint(&first, h0), None);
+    assert_eq!(index.get_with_fingerprint(&second, h1), Some(value(2)));
+    assert_eq!(index.rows.len(), 2);
+    assert_eq!(
+        index.table_bytes,
+        index
+            .tables
+            .iter()
+            .map(ShapeHandleTable::allocated_bytes)
+            .sum::<usize>()
+    );
+    // A normal insertion after cancellation must not disturb surviving rows.
+    let fresh = entry(103);
+    assert_eq!(
+        index.try_insert_with_fingerprint(fresh, h0, value(3)),
+        Err(ProbeReserveError::Full)
+    );
+    assert_eq!(index.rows.len(), 2);
+    assert_eq!(index.get_with_fingerprint(&second, h1), Some(value(2)));
+    index
+        .try_reserve_for_metered(h0, 1)
+        .0
+        .or_invariant("reuse shard");
+    index
+        .try_insert_with_fingerprint(fresh, h0, value(3))
+        .or_invariant("new answer");
+    assert_eq!(index.get_with_fingerprint(&fresh, h0), Some(value(3)));
+    assert_eq!(index.get_with_fingerprint(&second, h1), Some(value(2)));
+    assert_eq!(
+        index.table_bytes,
+        index
+            .tables
+            .iter()
+            .map(ShapeHandleTable::allocated_bytes)
+            .sum::<usize>()
+    );
+    // Abandon and restart the owner cursor; every owned shard is released once.
+    cursor = 0;
+    let mut polls = 0;
+    loop {
+        let mut budget = 64;
+        let done = index.release_owned_shard(&mut cursor, &mut budget);
+        polls += 1;
+        assert!(polls <= 3);
+        assert_eq!(
+            index.table_bytes,
+            index
+                .tables
+                .iter()
+                .map(ShapeHandleTable::allocated_bytes)
+                .sum::<usize>()
+        );
+        if done {
+            break;
+        }
+    }
+    assert_eq!(cursor, SHARDS);
+    assert_eq!(index.rows.len(), 0);
+    assert_eq!(index.get_with_fingerprint(&second, h1), None);
+    assert_eq!(index.get_with_fingerprint(&fresh, h0), None);
+    assert!(index.release_owned_shard(&mut cursor, &mut 0));
+    // A completely empty directory completes in one poll, not 64 polls.
+    let mut empty = DenseActive::new(ProbeMode::Mutable);
+    let mut empty_cursor = 0;
+    let mut full = 64;
+    assert!(empty.release_owned_shard(&mut empty_cursor, &mut full));
+    assert_eq!((empty_cursor, full), (SHARDS, 0));
+}

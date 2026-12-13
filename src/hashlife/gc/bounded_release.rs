@@ -18,6 +18,14 @@ impl HashLifeEngine {
     /// The caller owns the session and has not started mandatory filtering.
     /// Emptying every weak owner first makes an interrupted page release safe.
     pub(in crate::hashlife) fn begin_bounded_optional_release(&mut self) {
+        self.begin_owned_optional_release();
+        #[cfg(feature = "pressure-dense-active")]
+        self.active_jump_results.begin_bounded_release();
+    }
+
+    /// Owned cursor only: active shards are released by later polls before
+    /// mandatory indexes can be filtered. Cancellation leaves their rows live.
+    pub(in crate::hashlife) fn begin_owned_optional_release(&mut self) {
         self.result_caches
             .apply_lifecycle(CacheStorageLifecycle::ReleaseStorage);
         self.canonical_caches
@@ -25,20 +33,25 @@ impl HashLifeEngine {
         self.embed_layout_cache = std::collections::HashMap::new();
         self.begin_bounded_transform_release();
         self.release_future_state();
-        #[cfg(feature = "pressure-dense-active")]
-        self.active_jump_results.begin_bounded_release();
         #[cfg(not(feature = "pressure-dense-active"))]
         self.active_jump_results.release_storage();
     }
 
-    pub(in crate::hashlife) fn release_optional_pages_slice(&mut self, budget: &mut usize) -> bool {
+    pub(in crate::hashlife) fn release_optional_pages_slice(
+        &mut self,
+        budget: &mut usize,
+        shard_cursor: &mut usize,
+    ) -> bool {
         #[cfg(feature = "pressure-dense-active")]
         {
-            self.release_transform_pages_slice(budget)
+            self.active_jump_results
+                .release_owned_shard(shard_cursor, budget)
+                && self.release_transform_pages_slice(budget)
                 && self.active_jump_results.release_pages_slice(budget)
         }
         #[cfg(not(feature = "pressure-dense-active"))]
         {
+            let _ = shard_cursor;
             self.release_transform_pages_slice(budget)
         }
     }
@@ -76,7 +89,8 @@ mod tests {
         engine.begin_bounded_optional_release();
         assert_eq!(engine.transform_state.nodes.len(), 0);
         let mut one = 1;
-        assert!(!engine.release_optional_pages_slice(&mut one));
+        let mut shard_cursor = usize::MAX;
+        assert!(!engine.release_optional_pages_slice(&mut one, &mut shard_cursor));
         assert_eq!(one, 0);
         assert!(engine.allocated_bytes() < before);
         // Dropping the cursor here models cancellation before publication.

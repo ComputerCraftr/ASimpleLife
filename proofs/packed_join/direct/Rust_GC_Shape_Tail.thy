@@ -109,9 +109,23 @@ lemma rust_optional_pages_poll:
   by (auto; presburger)
 
 
-text \<open>Both owned cursors use the smaller page quota. For
-a nonterminal poll every charged unit corresponds to one discarded page,
-and the count of remaining pages decreases strictly.\<close>
+text \<open>The owned cursor skips empty shards within its charged budget
+  and releases at most one allocated shard per poll. The source retains rows
+  until all shards are gone. The empty-prefix argument assumes accurate byte
+  accounting and describes the actual consecutive empty shards; the model
+  does not establish allocator latency or the table-to-row lookup invariant.\<close>
+
+lemma rust_owned_shard_release_progress:
+  "cursor < shards \<Longrightarrow> 0 < budget \<Longrightarrow>
+    rust_owned_shard_release shards cursor budget 0 = (cursor + 1, budget - 1, False)"
+  "budget = 0 \<Longrightarrow> cursor < shards \<Longrightarrow>
+    rust_owned_shard_release shards cursor budget empty = (cursor, budget, False)"
+  "shards = cursor \<Longrightarrow> rust_owned_shard_release shards cursor budget empty = (cursor,budget,True)"
+  by (simp_all add: rust_owned_shard_release_def Let_def)
+
+text \<open>After all active shards are invalidated, both owned cursors use the
+smaller page quota. For a nonterminal page poll every charged unit
+corresponds to one discarded page, and the count decreases strictly.\<close>
 
 lemma rust_owned_tail_page_progress:
   assumes "rust_optional_pages n r a rust_tail_page_quota = (pending, left, done)"

@@ -47,18 +47,69 @@ pub fn translate(
     let tail = parse(tail)?;
     let quota = page_constant(&tail, "OPTIONAL_PAGE_RELEASE_UNITS")?;
     let shape = parse(shape)?;
+    // A resumed cursor must never skip a shard, including the borrowed tail
+    // and owned/borrowed shape entry paths.
+    let free_body = |file: &syn::File, name: &str| -> Result<Vec<Stmt>, String> {
+        let mut found = file.items.iter().filter_map(|item| match item {
+            syn::Item::Fn(f) if f.sig.ident == name => Some(f),
+            _ => None,
+        });
+        let (Some(f), None) = (found.next(), found.next()) else {
+            return Err(format!("missing or ambiguous {name}"));
+        };
+        if f.attrs.iter().any(|a| !a.path().is_ident("doc")) {
+            return Err(format!("configured {name}"));
+        }
+        Ok(f.block.stmts.clone())
+    };
+    let tail_start: syn::Block = parse_quote!({
+        if session.engine.retained_roots.first().copied() != session.current_root
+            || session.engine.arena_epoch.checked_add(1).is_none()
+        {
+            return None;
+        }
+        let cutoff = session.engine.completed_dead_tail_cutoff()?;
+        Some(HashLifeTailReclamation {
+            session,
+            state: TailCursor {
+                cutoff: Some(cutoff),
+                cursor: ProbeRetainCursor::default(),
+                slot_cursor: 0,
+                shard_cursor: 0,
+                phase: 0,
+                released_bytes: 0,
+            },
+        })
+    });
+    let shape_start: syn::Block = parse_quote!({
+        if !session.engine.at_gc_safepoint()
+            || session.engine.retained_roots.len() > 1
+            || session.engine.retained_roots.first().copied() != session.current_root
+            || !session.engine.completed_shape_mark()
+        {
+            return None;
+        }
+        let next_epoch = session.engine.canonical_caches.shape_epoch.checked_add(1)?;
+        Some(ShapeReclaimCursor {
+            cursor: ProbeRetainCursor::default(),
+            row: 0,
+            shard_cursor: 0,
+            head: None,
+            count: 0,
+            next_epoch,
+            phase: 0,
+            invalid: false,
+        })
+    });
+    if free_body(&tail, "begin")? != tail_start.stmts
+        || free_body(&shape, "begin_state")? != shape_start.stmts
+    {
+        return Err("changed owned shard cursor initialization".into());
+    }
     let expected: syn::Block = parse_quote!({
-        self.result_caches
-            .apply_lifecycle(CacheStorageLifecycle::ReleaseStorage);
-        self.canonical_caches
-            .apply_lifecycle(CacheStorageLifecycle::ReleaseStorage, false);
-        self.embed_layout_cache = std::collections::HashMap::new();
-        self.begin_bounded_transform_release();
-        self.release_future_state();
+        self.begin_owned_optional_release();
         #[cfg(feature = "pressure-dense-active")]
         self.active_jump_results.begin_bounded_release();
-        #[cfg(not(feature = "pressure-dense-active"))]
-        self.active_jump_results.release_storage();
     });
     if method_with_cfg(
         &driver,
@@ -69,14 +120,37 @@ pub fn translate(
     {
         return Err("changed begin_bounded_optional_release".into());
     }
+    let expected_owned: syn::Block = parse_quote!({
+        self.result_caches
+            .apply_lifecycle(CacheStorageLifecycle::ReleaseStorage);
+        self.canonical_caches
+            .apply_lifecycle(CacheStorageLifecycle::ReleaseStorage, false);
+        self.embed_layout_cache = std::collections::HashMap::new();
+        self.begin_bounded_transform_release();
+        self.release_future_state();
+        #[cfg(not(feature = "pressure-dense-active"))]
+        self.active_jump_results.release_storage();
+    });
+    if method_with_cfg(
+        &driver,
+        "HashLifeEngine",
+        "begin_owned_optional_release",
+        false,
+    )? != expected_owned.stmts
+    {
+        return Err("changed owned optional release".into());
+    }
     let expected: syn::Block = parse_quote!({
         #[cfg(feature = "pressure-dense-active")]
         {
-            self.release_transform_pages_slice(budget)
+            self.active_jump_results
+                .release_owned_shard(shard_cursor, budget)
+                && self.release_transform_pages_slice(budget)
                 && self.active_jump_results.release_pages_slice(budget)
         }
         #[cfg(not(feature = "pressure-dense-active"))]
         {
+            let _ = shard_cursor;
             self.release_transform_pages_slice(budget)
         }
     });
@@ -148,6 +222,32 @@ pub fn translate(
     if method_with_cfg(&dense, "DenseActive", "begin_bounded_release", true)? != expected.stmts {
         return Err("changed begin_bounded_release".into());
     }
+    let expected_shard: syn::Block = parse_quote!({
+        while *cursor < SHARDS && *budget > 0 {
+            let table = &mut self.tables[*cursor];
+            let bytes = table.allocated_bytes();
+            *cursor += 1;
+            *budget -= 1;
+            if bytes != 0 {
+                self.table_bytes -= bytes;
+                table.release_storage();
+                if *cursor == SHARDS {
+                    self.rows.clear();
+                }
+                return false;
+            }
+        }
+        if *cursor >= SHARDS {
+            self.rows.clear();
+            true
+        } else {
+            false
+        }
+    });
+    if method_with_cfg(&dense, "DenseActive", "release_owned_shard", true)? != expected_shard.stmts
+    {
+        return Err("changed owned shard release".into());
+    }
     let expected: syn::Block = parse_quote!({ self.rows.release_unused_tail_slice(budget) });
     if method_with_cfg(&dense, "DenseActive", "release_pages_slice", true)? != expected.stmts {
         return Err("changed release_pages_slice".into());
@@ -158,13 +258,15 @@ pub fn translate(
     });
     let expected: syn::ExprMatch = parse_quote!(match self.phase {
         0 => {
-            session.engine.begin_bounded_optional_release();
+            session.engine.begin_owned_optional_release();
             session.engine.record_gc_engine_slice(GC_SLICE_UNITS, 0);
             self.phase = 6;
         }
         6 => {
             let mut budget = OPTIONAL_PAGE_RELEASE_UNITS;
-            let done = session.engine.release_optional_pages_slice(&mut budget);
+            let done = session
+                .engine
+                .release_optional_pages_slice(&mut budget, &mut self.shard_cursor);
             session
                 .engine
                 .record_gc_engine_slice(OPTIONAL_PAGE_RELEASE_UNITS, budget);
@@ -191,14 +293,14 @@ pub fn translate(
     });
     let expected: syn::ExprMatch = parse_quote!(match self.phase {
         0 => {
-            engine.begin_bounded_optional_release();
+            engine.begin_owned_optional_release();
             budget = 0;
             self.phase = 7;
         }
         7 => {
             let page_limit = budget.min(super::tail::OPTIONAL_PAGE_RELEASE_UNITS);
             let mut page_budget = page_limit;
-            if engine.release_optional_pages_slice(&mut page_budget) {
+            if engine.release_optional_pages_slice(&mut page_budget, &mut self.shard_cursor) {
                 self.phase = 1;
             }
             budget -= page_limit - page_budget;
@@ -217,6 +319,13 @@ pub fn translate(
     Ok(format!(
         r#"definition rust_tail_page_quota :: nat where
   "rust_tail_page_quota = {quota}"
+definition rust_owned_shard_release :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<times> nat \<times> bool" where
+  "rust_owned_shard_release shards cursor budget empty_prefix =
+     (let skipped = min empty_prefix (min (shards - cursor) budget);
+          next = cursor + skipped; left = budget - skipped
+      in if next \<ge> shards then (next,left,True)
+         else if left = 0 then (next,left,False)
+         else (next + 1,left - 1,False))"
 definition rust_optional_pages :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<times> nat \<times> bool" where
   "rust_optional_pages nodes roots active budget =
      (if nodes > budget then (nodes - budget + roots + active, 0, False)
@@ -248,6 +357,7 @@ pub fn translate_owned(tail: &str, walk: &str) -> Result<String, String> {
             cutoff: None,
             cursor: ProbeRetainCursor::default(),
             slot_cursor: 0,
+            shard_cursor: 0,
             phase: 0,
             released_bytes: 0,
         });
@@ -531,6 +641,20 @@ mod tests {
         let tail = include_str!("../../src/hashlife/session/collection/tail.rs");
         let shape = include_str!("../../src/hashlife/session/collection/shape_reclaim.rs");
         translate(driver, transform, dense, tail, shape)?;
+        let bad_tail = tail.replacen("shard_cursor: 0", "shard_cursor: 1", 1);
+        assert_ne!(bad_tail, tail);
+        assert!(translate(driver, transform, dense, &bad_tail, shape).is_err());
+        let bad_shape = shape.replacen("shard_cursor: 0", "shard_cursor: 1", 1);
+        assert_ne!(bad_shape, shape);
+        assert!(translate(driver, transform, dense, tail, &bad_shape).is_err());
+        for (before, after) in [
+            ("if bytes != 0", "if bytes == 0"),
+            ("*budget -= 1;", "*budget -= 0;"),
+        ] {
+            let changed = dense.replacen(before, after, 1);
+            assert_ne!(changed, dense);
+            assert!(translate(driver, transform, &changed, tail, shape).is_err());
+        }
         for (before, after) in [
             (
                 "budget.min(super::tail::OPTIONAL_PAGE_RELEASE_UNITS)",

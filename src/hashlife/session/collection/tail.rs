@@ -33,6 +33,7 @@ struct TailCursor {
     cutoff: Option<usize>,
     cursor: ProbeRetainCursor,
     slot_cursor: usize,
+    shard_cursor: usize,
     phase: u8,
     released_bytes: usize,
 }
@@ -50,6 +51,7 @@ pub(super) fn begin(session: &mut HashLifeSession) -> Option<HashLifeTailReclama
             cutoff: Some(cutoff),
             cursor: ProbeRetainCursor::default(),
             slot_cursor: 0,
+            shard_cursor: 0,
             phase: 0,
             released_bytes: 0,
         },
@@ -71,6 +73,7 @@ pub(super) fn begin_scattered_owned(session: HashLifeSession) -> HashLifeOwnedTa
         cutoff: None,
         cursor: ProbeRetainCursor::default(),
         slot_cursor: 0,
+        shard_cursor: 0,
         phase: 0,
         released_bytes: 0,
     });
@@ -132,7 +135,7 @@ impl TailCursor {
                 // All weak holders are discarded before any mandatory entry is
                 // removed. The fixed future ticket arrays are bounded; table
                 // and vector storage is released rather than scanned.
-                session.engine.begin_bounded_optional_release();
+                session.engine.begin_owned_optional_release();
                 // Charge the entire slice as a reserved upper bound for the
                 // fixed ticket arrays and fixed number of storage releases.
                 session.engine.record_gc_engine_slice(GC_SLICE_UNITS, 0);
@@ -140,7 +143,9 @@ impl TailCursor {
             }
             6 => {
                 let mut budget = OPTIONAL_PAGE_RELEASE_UNITS;
-                let done = session.engine.release_optional_pages_slice(&mut budget);
+                let done = session
+                    .engine
+                    .release_optional_pages_slice(&mut budget, &mut self.shard_cursor);
                 session
                     .engine
                     .record_gc_engine_slice(OPTIONAL_PAGE_RELEASE_UNITS, budget);
@@ -279,6 +284,10 @@ mod tests {
         let mut reclaim = begin_scattered_owned(session);
         assert_eq!(reclaim.poll(), HashLifeTailPoll::Pending);
         assert_eq!(reclaim.state.or_invariant("guard").phase, 6);
+        assert_eq!(reclaim.poll(), HashLifeTailPoll::Pending);
+        assert_eq!(reclaim.state.or_invariant("guard").shard_cursor, 1);
+        assert_eq!(reclaim.poll(), HashLifeTailPoll::Pending);
+        assert_eq!(reclaim.state.or_invariant("guard").shard_cursor, 64);
         let before = reclaim.session.engine.active_jump_results.allocated_bytes();
         assert_eq!(reclaim.poll(), HashLifeTailPoll::Pending);
         assert_eq!(reclaim.state.or_invariant("guard").phase, 6);
@@ -327,6 +336,67 @@ mod tests {
         assert_eq!(
             session.sample_grid().or_invariant("advanced root"),
             crate::life::step_grid(&current)
+        );
+    }
+
+    #[cfg(feature = "pressure-dense-active")]
+    #[test]
+    fn cancelled_owned_shards_keep_unreleased_answers_and_live_root() {
+        let mut session = HashLifeSession::new();
+        let old = random_soup(128, 128, 37, 0x28a3_7681_4376_b519);
+        let grid = random_soup(128, 128, 37, 0x7b15_217c_3451_29ad);
+        session.try_load_grid(&old).or_invariant("old root");
+        session.try_load_grid(&grid).or_invariant("current root");
+        let root = session.current_root.or_invariant("root");
+        let probe = session.engine.canonical_jump_probe((root, 1));
+        let value = crate::hashlife::PackedSymmetryKey {
+            packed: probe.node.packed,
+            symmetry: probe.node.symmetry,
+        };
+        let h0 = 0_u64;
+        let h1 = 1_u64 << 58;
+        for hash in [h0, h1] {
+            session
+                .engine
+                .active_jump_results
+                .try_reserve_for_metered(hash, 1)
+                .0
+                .or_invariant("reserve");
+            session
+                .engine
+                .active_jump_results
+                .try_insert_with_fingerprint(probe.key, hash, value)
+                .or_invariant("insert");
+        }
+        let mut polls = 0;
+        while session.poll_gc_mark().is_none() {
+            polls += 1;
+            assert!(polls < 100_000);
+        }
+        let mut reclaim = begin_scattered_owned(session);
+        assert_eq!(reclaim.poll(), HashLifeTailPoll::Pending);
+        assert_eq!(reclaim.poll(), HashLifeTailPoll::Pending);
+        assert_eq!(reclaim.state.or_invariant("guard").shard_cursor, 1);
+        let mut session = reclaim.into_session();
+        assert_eq!(
+            session
+                .engine
+                .active_jump_results
+                .get_with_fingerprint(&probe.key, h0),
+            None
+        );
+        assert_eq!(
+            session
+                .engine
+                .active_jump_results
+                .get_with_fingerprint(&probe.key, h1),
+            Some(value)
+        );
+        assert_eq!(session.sample_grid().or_invariant("cancelled root"), grid);
+        session.advance_root(1).or_invariant("resume");
+        assert_eq!(
+            session.sample_grid().or_invariant("evolved root"),
+            crate::life::step_grid(&grid)
         );
     }
 

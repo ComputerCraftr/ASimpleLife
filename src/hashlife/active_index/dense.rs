@@ -176,6 +176,36 @@ impl DenseActive {
         self.rows.clear();
     }
 
+    /// Discard one shard per owned poll. Until the last shard is gone the
+    /// answer rows remain intact, so cancelling the cursor is safe.
+    #[cfg(feature = "resumable-gc")]
+    pub(in crate::hashlife) fn release_owned_shard(
+        &mut self,
+        cursor: &mut usize,
+        budget: &mut usize,
+    ) -> bool {
+        while *cursor < SHARDS && *budget > 0 {
+            let table = &mut self.tables[*cursor];
+            let bytes = table.allocated_bytes();
+            *cursor += 1;
+            *budget -= 1;
+            if bytes != 0 {
+                self.table_bytes -= bytes;
+                table.release_storage();
+                if *cursor == SHARDS {
+                    self.rows.clear();
+                }
+                return false;
+            }
+        }
+        if *cursor >= SHARDS {
+            self.rows.clear();
+            true
+        } else {
+            false
+        }
+    }
+
     #[cfg(feature = "resumable-gc")]
     pub(in crate::hashlife) fn release_pages_slice(&mut self, budget: &mut usize) -> bool {
         self.rows.release_unused_tail_slice(budget)

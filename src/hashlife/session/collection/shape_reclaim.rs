@@ -21,6 +21,7 @@ pub struct HashLifeShapeReclamation<'a> {
 pub(in crate::hashlife::session) struct ShapeReclaimCursor {
     cursor: ProbeRetainCursor,
     row: usize,
+    shard_cursor: usize,
     head: Option<super::super::super::CanonicalNodeRef>,
     count: usize,
     next_epoch: u64,
@@ -45,6 +46,7 @@ pub(super) fn begin_state(session: &HashLifeSession) -> Option<ShapeReclaimCurso
     Some(ShapeReclaimCursor {
         cursor: ProbeRetainCursor::default(),
         row: 0,
+        shard_cursor: 0,
         head: None,
         count: 0,
         next_epoch,
@@ -68,14 +70,14 @@ impl ShapeReclaimCursor {
         let mut budget = GC_SLICE_UNITS;
         match self.phase {
             0 => {
-                engine.begin_bounded_optional_release();
+                engine.begin_owned_optional_release();
                 budget = 0; // Reserve the full fixed cache-release allowance.
                 self.phase = 7;
             }
             7 => {
                 let page_limit = budget.min(super::tail::OPTIONAL_PAGE_RELEASE_UNITS);
                 let mut page_budget = page_limit;
-                if engine.release_optional_pages_slice(&mut page_budget) {
+                if engine.release_optional_pages_slice(&mut page_budget, &mut self.shard_cursor) {
                     self.phase = 1;
                 }
                 budget -= page_limit - page_budget;
@@ -279,6 +281,10 @@ mod tests {
             let mut guard = begin(&mut session).or_invariant("shape mark admitted");
             assert_eq!(guard.poll(), HashLifeShapeReclaimPoll::Pending);
             assert_eq!(guard.state.phase, 7);
+            assert_eq!(guard.poll(), HashLifeShapeReclaimPoll::Pending);
+            assert_eq!(guard.state.shard_cursor, 1);
+            assert_eq!(guard.poll(), HashLifeShapeReclaimPoll::Pending);
+            assert_eq!(guard.state.shard_cursor, 64);
             let before = guard.session.engine.active_jump_results.allocated_bytes();
             assert_eq!(guard.poll(), HashLifeShapeReclaimPoll::Pending);
             assert_eq!(guard.state.phase, 7, "more than one batch must remain");
