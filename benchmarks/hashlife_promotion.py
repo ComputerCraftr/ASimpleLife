@@ -7,6 +7,7 @@ from pathlib import Path
 import platform
 import statistics
 import subprocess
+from typing import NamedTuple
 
 import hashlife_cutover as cutover
 
@@ -24,8 +25,41 @@ JOINT_ARTIFACTS = ARTIFACTS + ("backoff_only", "backoff_audit")
 FLAT_PROFILE = ('pressureFlatAnswerEnabled', 'pressureCompactAnswerEnabled', 'pressureDenseActiveEnabled', 'pressureCompactActiveEnabled', 'pressureShardedActiveEnabled', 'pressureResultReclaimEnabled', 'resumableGcEnabled', 'compactShapeIndexEnabled')
 
 
+class D4Profile(NamedTuple):
+    # None marks a field absent from a historical registration.
+    backoff: bool | None = None
+    reuse: bool | None = None
+    flat: bool | None = None
+    compact_node: bool = False
+
+
+D4_PROFILES = {
+    "d4-backoff-v1": D4Profile(backoff=True),
+    "d4-only-v1": D4Profile(backoff=False, reuse=False),
+    "d4-task-reuse-v1": D4Profile(backoff=False, reuse=True),
+    "d4-task-reuse-backoff-v1": D4Profile(backoff=True, reuse=True),
+    "d4-task-flat-v1": D4Profile(backoff=False, reuse=True, flat=True),
+    "d4-task-flat-node-v1": D4Profile(backoff=False, reuse=True, flat=True, compact_node=True),
+}
+JOINT_VARIANTS = tuple(k for k, v in D4_PROFILES.items() if v.backoff)
+STAGED_VARIANTS = tuple(k for k, v in D4_PROFILES.items() if v.backoff is False)
+
+
+def d4_profile(plan):
+    kind = plan.get("comparisonKind")
+    if kind is None:
+        return D4Profile()
+    if not isinstance(kind, str) or kind not in D4_PROFILES:
+        raise ValueError("unrecognized D4 comparison kind")
+    return D4_PROFILES[kind]
+
+
+def joint_comparison(campaign):
+    return campaign.get("comparisonKind") in JOINT_VARIANTS
+
+
 def artifact_names(campaign):
-    return JOINT_ARTIFACTS if campaign.get("comparisonKind") in ("d4-backoff-v1", "d4-task-reuse-backoff-v1") else ARTIFACTS
+    return JOINT_ARTIFACTS if joint_comparison(campaign) else ARTIFACTS
 
 
 def positive(value):
@@ -116,21 +150,20 @@ def validate_campaign(campaign):
             raise ValueError("spatial comparison requires distinct wide targets, warm control, and only the spatial feature changed")
     elif campaign["candidatePath"].get("authoritativeD4Enabled") or campaign["targetFamily"] == "d4-repeat":
         baseline = campaign["baselinePath"]
-        if campaign.get("comparisonKind") not in (None, "d4-backoff-v1", "d4-only-v1", "d4-task-reuse-v1", "d4-task-reuse-backoff-v1", "d4-task-flat-v1", "d4-task-flat-node-v1"):
-            raise ValueError("unrecognized D4 comparison kind")
-        joint = campaign.get("comparisonKind") in ("d4-backoff-v1", "d4-task-reuse-backoff-v1")
+        profile = d4_profile(campaign)
+        joint = profile.backoff
         expected = dict(baseline, authoritativeD4Enabled=True)
-        if campaign.get("comparisonKind") == "d4-only-v1" and (baseline.get("pressureReuseTasksEnabled") is not False or baseline.get("pressureJumpBackoffEnabled") is not False):
+        if profile.reuse is False and (baseline.get("pressureReuseTasksEnabled") is not False or baseline.get("pressureJumpBackoffEnabled") is not False):
             raise ValueError("D4-only comparison requires disabled baseline controls")
-        if campaign.get("comparisonKind") in ("d4-task-reuse-v1", "d4-task-reuse-backoff-v1", "d4-task-flat-v1", "d4-task-flat-node-v1"):
+        if profile.reuse:
             if baseline.get("pressureReuseTasksEnabled") is not False or baseline.get("pressureJumpBackoffEnabled") is not False:
                 raise ValueError("task reuse comparison requires disabled baseline controls")
             expected["pressureReuseTasksEnabled"] = True
-        if campaign.get("comparisonKind") in ("d4-task-flat-v1", "d4-task-flat-node-v1"):
+        if profile.flat:
             if any(baseline.get(key) is not False for key in (*FLAT_PROFILE, "compactNodeIndexEnabled", "compactTransformIndexEnabled")):
                 raise ValueError("flat-answer profile requires disabled baseline controls")
             expected.update(dict.fromkeys(FLAT_PROFILE, True))
-            expected["compactNodeIndexEnabled"] = campaign.get("comparisonKind") == "d4-task-flat-node-v1"
+            expected["compactNodeIndexEnabled"] = profile.compact_node
         if joint:
             if baseline.get("pressureJumpBackoffEnabled") is not False or campaign.get("backoffPath") != dict(baseline, pressureJumpBackoffEnabled=True):
                 raise ValueError("joint comparison requires a separate backoff-only control")
@@ -333,7 +366,7 @@ def validate_pair(samples, item, campaign, previous_digest):
     candidate_upper, _ = audit_bounds(samples["candidate_audit"], orbit)
     _, baseline_lower = audit_bounds(samples["baseline_audit"], orbit)
     owned_ratio = candidate_upper / baseline_lower
-    if campaign.get("comparisonKind") in ("d4-backoff-v1", "d4-task-reuse-backoff-v1"):
+    if joint_comparison(campaign):
         backoff_upper, _ = audit_bounds(samples["backoff_audit"], orbit)
         owned_ratio = max(owned_ratio, backoff_upper / baseline_lower)
     return digests.pop(), owned_ratio, pressure_passes, dispatch_passes
@@ -363,7 +396,7 @@ def run(args):
                 case = item["case"]
                 name = case["name"]
                 ratios[name] = {"control": [], "candidate": []}
-                if campaign.get("comparisonKind") in ("d4-backoff-v1", "d4-task-reuse-backoff-v1"):
+                if joint_comparison(campaign):
                     ratios[name]["backoff"] = []
                 for pair in range(WARMUPS + PAIRS):
                     groups = [
@@ -371,7 +404,7 @@ def run(args):
                         [("control_left", "baseline"), ("control_right", "baseline")],
                         [("baseline_audit", "baseline_audit"), ("candidate_audit", "candidate_audit")],
                     ]
-                    if campaign.get("comparisonKind") in ("d4-backoff-v1", "d4-task-reuse-backoff-v1"):
+                    if joint_comparison(campaign):
                         groups.append([("backoff_only", "backoff_only"), ("backoff_audit", "backoff_audit")])
                     reverse = (pair + trial) % 2
                     if reverse:
@@ -405,7 +438,7 @@ def run(args):
                     if pair >= WARMUPS:
                         ratios[name]["control"].append(control)
                         ratios[name]["candidate"].append(candidate)
-                        if campaign.get("comparisonKind") in ("d4-backoff-v1", "d4-task-reuse-backoff-v1"):
+                        if joint_comparison(campaign):
                             ratios[name]["backoff"].append(measured_ratio(samples["baseline"], samples["backoff_only"]))
                 print(f"trial {trial + 1} {name}: {statistics.median(ratios[name]['candidate']):.5f}"
                       f" A/A={statistics.median(ratios[name]['control']):.5f}", flush=True)
@@ -414,7 +447,7 @@ def run(args):
     validate_registration(registration)
     timing = qualify_timing(campaign, trials)
     backoff_timing = None
-    if campaign.get("comparisonKind") in ("d4-backoff-v1", "d4-task-reuse-backoff-v1"):
+    if joint_comparison(campaign):
         backoff_trials = [{name: {"candidate": values["backoff"], "control": values["control"]}
                            for name, values in trial.items()} for trial in trials]
         backoff_timing = qualify_timing(campaign, backoff_trials)

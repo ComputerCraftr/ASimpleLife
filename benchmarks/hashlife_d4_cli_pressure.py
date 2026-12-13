@@ -32,7 +32,7 @@ def validate_plan(plan):
     }
     if set(plan) not in (keys, keys | {"comparisonKind"}) or plan["schemaVersion"] != 3:
         raise ValueError("invalid split pressure plan")
-    if "comparisonKind" in plan and plan["comparisonKind"] not in ("d4-backoff-v1", "d4-only-v1", "d4-task-reuse-v1", "d4-task-reuse-backoff-v1", "d4-task-flat-v1", "d4-task-flat-node-v1"):
+    if "comparisonKind" in plan and plan["comparisonKind"] not in tuple(promotion.D4_PROFILES):
         raise ValueError("invalid joint comparison kind")
     if (
         type(plan["seed"]) is not int
@@ -138,8 +138,20 @@ def check_profile(stderr, enabled, backoff=None, task_reuse=None, flat=None, com
         raise ValueError("public CLI did not use the registered flat-answer profile")
 
 
+def check_registered_profile(stderr, plan, candidate):
+    profile = promotion.d4_profile(plan)
+    check_profile(
+        stderr,
+        candidate,
+        None if profile.backoff is None else candidate and profile.backoff,
+        None if profile.reuse is None else candidate and profile.reuse,
+        None if profile.flat is None else candidate and profile.flat,
+        candidate and profile.compact_node,
+    )
+
+
 def staged_variant(expected, revision, kind):
-    if kind not in ("d4-only-v1", "d4-task-reuse-v1", "d4-task-flat-v1", "d4-task-flat-node-v1"):
+    if kind not in promotion.STAGED_VARIANTS:
         raise ValueError("unsupported separately staged candidate")
     path = expected / revision / "candidate" / kind / "a_simple_life"
     if path.resolve() != path:
@@ -202,7 +214,7 @@ def register(args):
             (expected / name / "a_simple_life").resolve(),
             (expected / binary_revision / name / "a_simple_life").resolve(),
         }
-        if name == "candidate" and plan.get("comparisonKind") in ("d4-only-v1", "d4-task-reuse-v1", "d4-task-flat-v1", "d4-task-flat-node-v1"):
+        if name == "candidate" and plan.get("comparisonKind") in promotion.STAGED_VARIANTS:
             allowed.add(staged_variant(expected, binary_revision, plan["comparisonKind"]))
         if artifacts[name] not in allowed:
             raise ValueError(
@@ -277,10 +289,7 @@ def run(args):
         work / "candidate",
     )
     pressure = check_candidate(stderr, plan["targetGeneration"])
-    check_profile(stderr, True, (plan.get("comparisonKind") in ("d4-backoff-v1", "d4-task-reuse-backoff-v1")) if plan.get("comparisonKind") else None,
-                  (plan.get("comparisonKind") in ("d4-task-reuse-v1", "d4-task-reuse-backoff-v1", "d4-task-flat-v1", "d4-task-flat-node-v1")) if plan.get("comparisonKind") in ("d4-only-v1", "d4-task-reuse-v1", "d4-task-reuse-backoff-v1", "d4-task-flat-v1", "d4-task-flat-node-v1") else None,
-                  True if plan.get("comparisonKind") in ("d4-task-flat-v1", "d4-task-flat-node-v1") else None,
-                  plan.get("comparisonKind") == "d4-task-flat-node-v1")
+    check_registered_profile(stderr, plan, True)
     reference_stderr = supervise(
         paths["supervisor"],
         paths["reference"],
@@ -293,11 +302,7 @@ def run(args):
         ],
         work / "reference",
     )
-    check_profile(
-        reference_stderr, False, False if plan.get("comparisonKind") else None,
-        False if plan.get("comparisonKind") in ("d4-only-v1", "d4-task-reuse-v1", "d4-task-reuse-backoff-v1", "d4-task-flat-v1", "d4-task-flat-node-v1") else None,
-        False if plan.get("comparisonKind") in ("d4-task-flat-v1", "d4-task-flat-node-v1") else None
-    )
+    check_registered_profile(reference_stderr, plan, False)
     supervise(
         paths["supervisor"],
         paths["candidate"],
