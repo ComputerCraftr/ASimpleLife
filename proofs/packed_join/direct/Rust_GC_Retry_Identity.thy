@@ -419,4 +419,36 @@ proof -
     unfolding saved by (rule gc_claims_preserve_path[OF closed member]) (use keep in blast)
 qed
 
+
+text \<open>The owner dispatch returns immediately while the producer is pending;
+  failure also retains exclusion until the separately checked cleanup. This
+  theorem concerns the identifiers currently held in the workspace, not old
+  identifiers that the producer has replaced. It assumes every held row is
+  occupied at the start of the claim trace and that all intervening arena
+  mutations are captured by gc_claims. Those assumptions are not a refinement
+  of arbitrary scheduler execution.\<close>
+
+theorem rust_gc_pending_workspace_rows_stable:
+  assumes claims: "gc_claims g rows g' rows'"
+    and occupied: "\<And>i. i \<in> set siblings \<Longrightarrow> g i < 2147483648"
+  shows "\<forall>i\<in>set siblings. g' i = g i \<and> rows' i = rows i \<and> rust_claim_slot (g' i) = None"
+    and "\<not> rust_reserved_safe (fst (rust_reserved_poll False failed None root gen ep)) tx"
+    and "snd (rust_reserved_poll False failed None root gen ep) = (root,gen,ep)"
+proof -
+  have keep: "g' i = g i \<and> rows' i = rows i \<and> rust_claim_slot (g' i) = None"
+    if member: "i \<in> set siblings" for i
+  proof -
+    have bound: "g i < 2147483648" by (rule occupied[OF member])
+    have stable: "g' i = g i \<and> rows' i = rows i"
+      by (rule gc_claims_preserve_occupied[OF claims bound])
+    show ?thesis using stable bound by (simp add: rust_claim_slot_def)
+  qed
+  show "\<forall>i\<in>set siblings. g' i = g i \<and> rows' i = rows i \<and> rust_claim_slot (g' i) = None"
+    using keep by blast
+  show "\<not> rust_reserved_safe (fst (rust_reserved_poll False failed None root gen ep)) tx"
+    by (cases failed; simp add: rust_reserved_poll_def rust_reserved_safe_def)
+  show "snd (rust_reserved_poll False failed None root gen ep) = (root,gen,ep)"
+    by (cases failed; simp add: rust_reserved_poll_def)
+qed
+
 end
