@@ -65,12 +65,14 @@ const EXPECTED_REUSE: &str = r###"fn oriented_packed_result(
             } else {
                 self.stats.result_cache.oriented_result_cache_misses += 1;
                 #[cfg(all(feature = "authoritative-d4", feature = "compact-node-index"))]
-                if let Some(node) = self.result_caches.materialized_packed.get(&packed)
-                    .or_else(|| self.find_node(&packed))
                 {
-                    let occurrence = self.node_columns.identity_ref(node);
-                    if self.shape_stabilizer(occurrence) & (1 << (combined as u8)) != 0 {
-                        return packed;
+                    let (cached_node, cached_receipt) = self.result_caches.materialized_packed.get_metered(&packed);
+                    self.future_state.admission.record_probe_receipt(WorkPhase::Adaptation, cached_receipt);
+                    if let Some(node) = cached_node.or_else(|| self.find_node(&packed)) {
+                        let occurrence = self.node_columns.identity_ref(node);
+                        if self.shape_stabilizer(occurrence) & (1 << (combined as u8)) != 0 {
+                            return packed;
+                        }
                     }
                 }
                 self.stats.transform.packed_inverse_transform_hits += 1;

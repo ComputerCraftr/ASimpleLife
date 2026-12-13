@@ -39,6 +39,7 @@ fn physical_stabilizer_and_reuse_reject_semantic_mutations() -> Result<(), Strin
             "output_symmetry.inverse().then(cached_result_symmetry)",
         ),
         ("self.find_node(&packed)", "None"),
+        ("cached_node.or_else(|| self.find_node(&packed))", "None"),
         (
             "self.shape_stabilizer(occurrence) & (1 << (combined as u8)) != 0",
             "self.shape_stabilizer(occurrence) & (1 << (combined as u8)) == 0",
