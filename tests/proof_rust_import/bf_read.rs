@@ -76,6 +76,33 @@ pub fn translate(source: &str) -> Result<String, String> {
     {
         return Err("unsupported readout control or decoder".into());
     }
+    let expected_read: syn::ItemFn = parse_quote! {
+        pub(super) fn read(path: &str) -> Result<String, String> {
+            let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+            let mut session = HashLifeSession::new();
+            let mut reader = BufReader::new(file);
+            let (format, header) = read_format_header(&mut reader).map_err(|err| err.to_string())?;
+            let stream = Cursor::new(header).chain(reader);
+            match format {
+                PersistenceFormat::Macrocell => session.load_macrocell_reader(stream),
+                PersistenceFormat::HashLifeBinary => session.load_binary_snapshot_reader(stream),
+                _ => return Err("QFT RAM readback requires a Macrocell or native binary board".into()),
+            }
+            .map_err(|e| format!("cannot open QFT snapshot: {e:?}"))?;
+            decode(session.generation(), |x, y| session.sample_cell(x, y))
+        }
+    };
+    let reads: Vec<_> = file
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Fn(f) if f.sig.ident == "read" => Some(f),
+            _ => None,
+        })
+        .collect();
+    if !matches!(reads.as_slice(), [f] if **f == expected_read) {
+        return Err("public QFT read loader or reader dispatch changed".into());
+    }
     Ok(r#"definition rust_bf_read_x :: int where "rust_bf_read_x = -2733550"
 definition rust_bf_read_y :: int where "rust_bf_read_y = -2606999"
 definition rust_bf_read_period :: nat where "rust_bf_read_period = 35328"
@@ -94,5 +121,9 @@ definition rust_bf_readout :: "nat \<Rightarrow> (int \<Rightarrow> int \<Righta
         if input > 255 \<or> output > 255 \<or> ready > 1 \<or> (pc = 65535 \<and> ready \<noteq> 1) then None
         else Some [pc,input,output,ready]
     | _ \<Rightarrow> None)"
+datatype rust_bf_snapshot_format = BfMacrocell | BfBinary | BfOther
+ definition rust_bf_public_read :: "rust_bf_snapshot_format \<Rightarrow> bool \<Rightarrow> nat \<Rightarrow> (int \<Rightarrow> int \<Rightarrow> bool option) \<Rightarrow> nat list option" where
+  "rust_bf_public_read format loaded generation cell =
+    (if format = BfOther \<or> \<not> loaded then None else rust_bf_readout generation cell)"
 "#.into())
 }
