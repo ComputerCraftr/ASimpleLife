@@ -415,6 +415,8 @@ rust_checked rust_retry_injected_gate_exits_before_transaction rust_retry_reset_
     rust_shape_bytes_injective
     rust_shape_full_u32_max_admitted
     rust_shape_legacy_preserves_word
+    rust_edge_detach_keeps_successor
+    rust_edge_reuse_restores_free_chain
     rust_task_transition_preserves_valid
     rust_task_free_has_no_waiters
     rust_task_release_no_premature_waiters

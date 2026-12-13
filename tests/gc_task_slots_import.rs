@@ -40,6 +40,18 @@ fn task_release_and_dependency_paths_reject_mutations() -> Result<(), String> {
             "head = finish_edge(dependent_edges, head);",
             "head = NO_DEPENDENT;",
         ),
+        (
+            "dependent_edges[0].next = dependent_edges[free].next;",
+            "dependent_edges[0].next = free;",
+        ),
+        (
+            "dependent_edges[free] = DependentEdge { task_id, next };",
+            "dependent_edges[0] = DependentEdge { task_id, next };",
+        ),
+        (
+            "edges[head].next = edges[0].next;",
+            "edges[head].next = head;",
+        ),
         ("let next = edges[head].next;", "let next = NO_DEPENDENT;"),
     ] {
         let changed = deps.replacen(before, after, 1);

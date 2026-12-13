@@ -12,6 +12,25 @@ must be distinct from all live records. Allocation failure,
 cancellation, scheduler progress and those ownership invariants are not
 proved by this model.\<close>
 
+text \<open>Assume an initialized free-list header at zero, a detached live
+edge i distinct from the header and sentinel, and successful insertion.
+The link argument is the old waiting-list head for the new key. Only the
+two writes in each successful branch are projected. Table ownership,
+bounds, sentinel validity and allocation failure are separate obligations.\<close>
+
+lemma rust_edge_detach_keeps_successor:
+  assumes "i \<noteq> 0"
+  shows "fst (rust_edge_finish e i) = snd (e i)"
+    and "snd (snd (rust_edge_finish e i) 0) = i"
+    and "snd (snd (rust_edge_finish e i) i) = snd (e 0)"
+  using assms by (simp_all add: rust_edge_finish_def)
+
+lemma rust_edge_reuse_restores_free_chain:
+  assumes "i \<noteq> 0"
+  shows "rust_edge_pop (snd (rust_edge_finish e i)) task link =
+         (i, e(i := (task, link)))"
+  using assms by (auto simp: rust_edge_finish_def rust_edge_pop_def Let_def fun_eq_iff)
+
 inductive rust_task_transition :: "rust_task_ghost \<Rightarrow> rust_task_ghost \<Rightarrow> bool" where
   attach: "task_phase s = TaskWaiting \<Longrightarrow>
     rust_task_transition s (s\<lparr>task_edges := task_edges s @ [task_generation s]\<rparr>)"

@@ -34,6 +34,55 @@ impl<'ast> Visit<'ast> for Finds<'ast> {
         syn::visit::visit_expr_method_call(self, e);
     }
 }
+// Only project the successful pop from an initialized, nonempty free list.
+// The caller supplies the previously looked-up dependent head and task ID.
+fn check_edge_pop(deps: &syn::File) -> Result<(), String> {
+    let push = function(deps, "push_dependent")?;
+    let [_, unwrap, init, select, disabled, claim, publish] = push.block.stmts.as_slice() else {
+        return Err("dependency insertion structure".into());
+    };
+    let expected: syn::Block = parse_quote!({
+        let next = next.unwrap_or(NO_DEPENDENT);
+        #[cfg(feature = "pressure-reuse-edges")]
+        if dependent_edges.is_empty()
+            && !engine.try_push_transient(
+                dependent_edges,
+                DependentEdge {
+                    task_id: usize::MAX,
+                    next: NO_DEPENDENT,
+                },
+            )
+        {
+            return false;
+        }
+        #[cfg(feature = "pressure-reuse-edges")]
+        let free = dependent_edges
+            .first()
+            .filter(|edge| edge.task_id == usize::MAX)
+            .map_or(NO_DEPENDENT, |edge| edge.next);
+        #[cfg(not(feature = "pressure-reuse-edges"))]
+        let free = NO_DEPENDENT;
+        let head = if free != NO_DEPENDENT {
+            dependent_edges[0].next = dependent_edges[free].next;
+            dependent_edges[free] = DependentEdge { task_id, next };
+            free
+        } else {
+            let head = dependent_edges.len();
+            if !engine.try_push_transient(dependent_edges, DependentEdge { task_id, next }) {
+                return false;
+            }
+            head
+        };
+        engine.try_insert_transient_table(dependents, key, head)
+    });
+    if ![unwrap, init, select, disabled, claim, publish]
+        .into_iter()
+        .eq(&expected.stmts)
+    {
+        return Err("dependency free-list head, claim or publication".into());
+    }
+    Ok(())
+}
 pub fn translate(slots: &str, deps: &str, discovery: &str) -> Result<String, String> {
     let parse = |s| syn::parse_file(s).map_err(|e| e.to_string());
     let slots = parse(slots)?;
@@ -160,6 +209,7 @@ pub fn translate(slots: &str, deps: &str, discovery: &str) -> Result<String, Str
     if install.block != install_body {
         return Err("task installation order".into());
     }
+    check_edge_pop(&deps)?;
     let finish = function(&deps, "finish_edge")?;
     let finish_body: syn::Block = parse_quote!({
         let next = edges[head].next;
@@ -258,7 +308,15 @@ pub fn translate(slots: &str, deps: &str, discovery: &str) -> Result<String, Str
         return Err("unexpected release site".into());
     }
     Ok(
-        r#"datatype rust_task_phase = TaskWaiting | TaskPhaseOne | TaskPhaseTwo | TaskFree
+        r#"type_synonym rust_edge_store = "nat \<Rightarrow> nat \<times> nat"
+definition rust_edge_finish :: "rust_edge_store \<Rightarrow> nat \<Rightarrow> nat \<times> rust_edge_store" where
+  "rust_edge_finish e i =
+    (snd (e i), e(i := (fst (e i), snd (e 0)), 0 := (fst (e 0), i)))"
+definition rust_edge_pop :: "rust_edge_store \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<times> rust_edge_store" where
+  "rust_edge_pop e task link =
+    (let i = snd (e 0) in
+      (i, e(0 := (fst (e 0), snd (e i)), i := (task, link))))"
+datatype rust_task_phase = TaskWaiting | TaskPhaseOne | TaskPhaseTwo | TaskFree
 record rust_task_ghost =
   task_phase :: rust_task_phase
   task_generation :: nat
