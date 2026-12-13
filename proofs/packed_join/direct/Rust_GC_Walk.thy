@@ -138,4 +138,10 @@ theorem rust_gc_claim_fresh_generation:
   using valid claim by (cases marked; auto simp: rust_publish_slot_def rust_claim_slot_def
     mod_less split: if_splits; arith)+
 
+
+theorem rust_gc_publication_epoch_no_work:
+  "budget < 4 \<Longrightarrow> rust_publish_epoch cursor len budget epoch enabled = (epoch, enabled)"
+  "len = 0 \<Longrightarrow> rust_publish_epoch cursor len budget epoch enabled = (epoch, enabled)"
+  by (auto simp: rust_publish_epoch_def)
+
 end

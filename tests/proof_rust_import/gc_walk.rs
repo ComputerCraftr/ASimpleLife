@@ -262,6 +262,11 @@ definition rust_walk_roots :: "nat list \<Rightarrow> nat list \<Rightarrow> nat
 definition rust_walk_visit :: "(nat \<Rightarrow> nat list) \<Rightarrow> nat set \<Rightarrow> nat \<Rightarrow> nat list \<Rightarrow> nat set \<times> nat list" where
   "rust_walk_visit children marks n todo =
     (if n \<in> marks then (marks,todo) else (insert n marks,children n @ todo))"
+definition rust_publish_epoch :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> nat \<times> bool" where
+  "rust_publish_epoch cursor len budget epoch enabled =
+    (if cursor = 0 \<and> cursor < len \<and> 4 \<le> budget then
+       (if epoch < 18446744073709551615 then (epoch + 1, True) else (epoch, False))
+     else (epoch, enabled))"
 definition rust_publish_slot :: "bool \<Rightarrow> nat \<Rightarrow> nat" where
   "rust_publish_slot marked g = g mod 2147483648 + (if marked then 0 else 2147483648)"
 definition rust_claim_slot :: "nat \<Rightarrow> nat option" where

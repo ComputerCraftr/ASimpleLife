@@ -154,6 +154,7 @@ rust_checked rust_retry_injected_gate_exits_before_transaction rust_retry_reset_
     rust_walk_resume_requires_current_identity
     rust_walk_excluded_during_reserved_poll
     rust_walk_exact_on_completion
+    rust_gc_publication_epoch_no_work
     rust_walk_slice_charges
     rust_walk_live_not_claimable
     rust_gc_inflight_claim_stable
