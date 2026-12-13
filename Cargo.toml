@@ -4,7 +4,14 @@ version = "0.1.0"
 edition = "2024"
 
 [features]
-default = ["packed-leaf", "spatial-jump"]
+default = [
+    "packed-leaf",
+    "spatial-jump",
+    "authoritative-d4",
+    "pressure-reuse-tasks",
+    "pressure-flat-answer",
+    "compact-node-index",
+]
 resumable-gc = []
 gc-between-jumps = ["resumable-gc"]
 pressure-jump-backoff = []
