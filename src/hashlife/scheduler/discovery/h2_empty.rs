@@ -2,10 +2,55 @@
 
 use super::*;
 
+/// Every three horizontally consecutive cells in each periodic row contain
+/// at least two live cells. Every 3x3 neighborhood therefore has at least
+/// six live cells, so its center has at least five live neighbors.
+#[cfg(all(feature = "authoritative-d4", feature = "packed-leaf"))]
+fn periodic_dense_extinction(bits: u64) -> bool {
+    let holes = !bits;
+    let one = ((holes << 1) & 0xfefe_fefe_fefe_fefe) | ((holes >> 7) & 0x0101_0101_0101_0101);
+    let two = ((holes << 2) & 0xfcfc_fcfc_fcfc_fcfc) | ((holes >> 6) & 0x0303_0303_0303_0303);
+    holes & (one | two) == 0
+}
+
 impl HashLifeEngine {
     pub(super) fn try_h2_empty_crop(&mut self, node: NodeId, step_exp: u32) -> Option<NodeId> {
         let result_level = self.h2_empty_result_level(node, step_exp)?;
         Some(self.materialize_h2_empty_crop(result_level))
+    }
+
+    /// The centered jump has a halo of at least the requested time. Check
+    /// physical children, rather than orbit IDs: relative frames matter.
+    #[cfg(all(feature = "authoritative-d4", feature = "packed-leaf"))]
+    #[inline(never)]
+    pub(super) fn try_periodic_dense_empty(
+        &mut self,
+        node: NodeId,
+        step_exp: u32,
+    ) -> Option<NodeId> {
+        let level = self.node_columns.level(node);
+        if level < 4 || step_exp == 0 || step_exp > level - 2 {
+            return None;
+        }
+        // Every admitted periodic row contains at least six live cells.
+        // Reject sparse roots before opening any children; oversized levels
+        // conservatively take the exact fallback.
+        let area = 1_u128.checked_shl(level.checked_mul(2)?)?;
+        if self.node_columns.population(node) < (area >> 2) * 3 {
+            return None;
+        }
+        let mut tile = node;
+        for _ in 3..level {
+            let children = self.node_columns.quadrants(tile);
+            if children[1..].iter().any(|child| *child != children[0]) {
+                return None;
+            }
+            tile = children[0];
+        }
+        if !periodic_dense_extinction(self.packed_level_three_word(tile)) {
+            return None;
+        }
+        Some(self.materialize_h2_empty_crop(level - 1))
     }
 
     fn h2_empty_result_level(&mut self, node: NodeId, step_exp: u32) -> Option<u32> {
@@ -74,6 +119,40 @@ mod tests {
     use super::*;
     use crate::hashlife::scheduler::packed_parent::tile_node;
     use std::sync::{Arc, atomic::AtomicBool};
+
+    #[cfg(all(feature = "authoritative-d4", feature = "packed-leaf"))]
+    #[test]
+    fn periodic_dense_guard_matches_literal_row_condition_and_physical_frames() {
+        for row in 0_u64..256 {
+            let bits = row.wrapping_mul(0x0101_0101_0101_0101);
+            let expected =
+                (0..8).all(|x| (0..3).filter(|d| row & (1 << ((x + d) % 8)) != 0).count() >= 2);
+            assert_eq!(periodic_dense_extinction(bits), expected);
+        }
+        let mut engine = enabled_engine();
+        for bits in [0x77df_bfee_77fd_fbee, 0x7ff7_ffed_b7ff_effe] {
+            let base = tile_node(&mut engine, bits, 8);
+            for frame in Symmetry::ALL {
+                let tile = engine.transform_node(base, frame);
+                let root = engine.join(tile, tile, tile, tile);
+                let root = engine.join(root, root, root, root);
+                let expected = engine.empty(4);
+                let admissible = periodic_dense_extinction(engine.packed_level_three_word(tile));
+                assert_eq!(
+                    engine.try_periodic_dense_empty(root, 2),
+                    admissible.then_some(expected)
+                );
+                assert_eq!(engine.advance_pow2(root, 2), expected);
+                assert_eq!(engine.try_periodic_dense_empty(root, 4), None);
+            }
+            let other = engine.transform_node(base, Symmetry::Rotate90);
+            if other != base {
+                let root = engine.join(base, other, base, base);
+                assert_eq!(engine.try_periodic_dense_empty(root, 1), None);
+            }
+        }
+        assert!(!periodic_dense_extinction(0));
+    }
 
     // Three free sites yield a nonempty result at one tick.
     const INPUT: u64 = (1 << 18) | (1 << 27) | (1 << 36);

@@ -469,6 +469,10 @@ impl HashLifeEngine {
             if engine.poll_advance_cancellation() {
                 return engine.dead_leaf;
             }
+            #[cfg(all(feature = "authoritative-d4", feature = "packed-leaf"))]
+            if let Some(result) = engine.try_periodic_dense_empty(root_node, root_step_exp) {
+                return result;
+            }
             if cfg!(feature = "spatial-jump") && engine.node_columns.level(root_node) >= 16 {
                 engine.advance_power_of_two_recursive_in_scope::<true>(root_node, root_step_exp)
             } else {
