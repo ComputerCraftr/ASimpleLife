@@ -262,7 +262,7 @@ pub fn translate_sample_cell(source: &str) -> Result<String, String> {
     let expected: syn::ImplItemFn = syn::parse_quote! {
         pub fn sample_cell(&self, x: Coord, y: Coord) -> Option<bool> {
             let root = self.current_root?;
-            Some(self.engine.node_cell_alive(root, self.current_origin_x, self.current_origin_y, x, y))
+            Some(self.engine.node_cell_alive(root, self.current_origin_x, self.current_origin_y, x, y),)
         }
     };
     let [method] = methods.as_slice() else {

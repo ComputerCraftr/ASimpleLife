@@ -1,0 +1,82 @@
+theory Rust_D4_Morton
+  imports Rust_Encoded_Leaf_Refinement Rust_D4_Uniform
+begin
+
+text \<open>Trace the bits read by each of the four contributions to one digit.
+The certificate checks their union is a singleton, independently of the
+contents of the stored canonical word. Indices count from the low end here.\<close>
+
+definition digit_origins :: "nat \<Rightarrow> 64 word \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat list" where
+  "digit_origins s m f i =
+    map (\<lambda>q. (3-(rust_uniform_quad_perms ! f ! q))*s + (i-(3-q)*s))
+      (filter (\<lambda>q. i < 64 \<and> (3-q)*s \<le> i \<and> bit m (i-(3-q)*s)) [0,1,2,3])"
+
+lemma digit_origins_bit:
+  "bit (rust_morton_digit s m f w) i =
+    (\<exists>j\<in>set (digit_origins s m f i). bit w j)"
+  unfolding digit_origins_def set_map set_filter
+  by (simp add: rust_morton_digit_def bit_or_iff bit_and_iff bit_push_bit_iff
+    bit_drop_bit_eq possible_bit_word image_iff add.commute; blast)
+
+definition morton_origins :: "nat \<Rightarrow> nat \<Rightarrow> nat list" where
+  "morton_origins f i = (if f=0 then [i] else
+    concat (map (\<lambda>k. concat (map (digit_origins 1 0x1111111111111111 f)
+      (digit_origins 4 0x000f000f000f000f f k))) (digit_origins 16 0xffff f i)))"
+
+lemma morton_origins_bit:
+  "bit (rust_morton_level_three f w) i =
+    (\<exists>j\<in>set (morton_origins f i). bit w j)"
+  unfolding rust_morton_level_three_def morton_origins_def
+  by (cases "f=0"; simp add: digit_origins_bit set_concat)
+
+definition morton_address :: "int \<times> int \<Rightarrow> nat" where
+  "morton_address p = 63 - encoded_morton (nat (fst p)) (nat (snd p))"
+
+lemma morton_all_routes:
+  "list_all (\<lambda>f. list_all (\<lambda>x. list_all (\<lambda>y.
+      morton_origins f (63 - encoded_morton x y) =
+      [morton_address (rust_d4_coordinate f 7 (int x) (int y))])
+    [0..<8]) [0..<8]) [0..<8]"
+  by eval
+
+theorem rust_d4_morton_coordinate:
+  assumes f: "f < 8" and x: "x < 8" and y: "y < 8"
+  shows "bit (rust_morton_level_three f w) (63 - encoded_morton x y) =
+    bit w (morton_address (integer_square_map (rust_d4_action f) 7 (int x,int y)))"
+proof -
+  have route: "morton_origins f (63 - encoded_morton x y) =
+      [morton_address (rust_d4_coordinate f 7 (int x) (int y))]"
+    using morton_all_routes f x y by (auto simp: list_all_iff)
+  have coord: "rust_d4_coordinate f 7 (int x) (int y) =
+      integer_square_map (rust_d4_action f) 7 (int x,int y)"
+    using x y by (intro rust_d4_coordinate_refines[OF f]; simp; presburger)
+  show ?thesis by (simp add: morton_origins_bit route coord)
+qed
+
+text \<open>Use the stored orientation and word directly at each grandchild.
+The store must represent its canonical tree, and the caller must return the
+reversed prefix. No materialized oriented copy is required.\<close>
+
+theorem rust_encoded_framed_tree_read:
+  fixes stored prefix :: "nat \<Rightarrow> 64 word" and frame :: "nat \<Rightarrow> nat"
+  assumes frame: "\<And>n. frame n < 8"
+    and reverse: "\<And>n i. i < 64 \<Longrightarrow> bit (prefix n) i =
+      bit (rust_morton_level_three (frame n) (stored n)) (63-i)"
+    and canonical: "\<And>q k u v. q < 4 \<Longrightarrow> k < 4 \<Longrightarrow> u < 8 \<Longrightarrow> v < 8 \<Longrightarrow>
+      (let n = child (child root q) k in
+        bit (stored n) (morton_address (integer_square_map (rust_d4_action (frame n)) 7 (int u,int v))) =
+        faq_tree_cell pop child 3 n (int u) (int v))"
+    and x: "x < 32" and y: "y < 32"
+  shows "encoded_parent_read (rust_encoded_assembled_words (encoded_tree_prefixes child root prefix)) x y =
+    faq_tree_cell pop child 5 root (int x) (int y)"
+proof (rule rust_encoded_tree_read[OF _ x y])
+  fix q k u v :: nat
+  assume bounds: "q < 4" "k < 4" "u < 8" "v < 8"
+  have small: "encoded_morton u v < 64" using bounds by (simp add: encoded_morton_def; presburger)
+  show "bit (prefix (child (child root q) k)) (encoded_morton u v) =
+    faq_tree_cell pop child 3 (child (child root q) k) (int u) (int v)"
+    by (simp only: reverse[OF small] rust_d4_morton_coordinate[OF frame bounds(3,4)]
+      canonical[OF bounds, unfolded Let_def])
+qed
+
+end
