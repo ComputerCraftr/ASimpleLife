@@ -617,4 +617,63 @@ proof -
 qed
 
 
+text \<open>One tick, four variable inlets. The two packed response words
+are parameters, independent of how the source produced them. Both the
+guarded scan and the fallback use the physical binary order.\<close>
+
+lemma monge_packed_min:
+  fixes f :: "nat \<Rightarrow> nat"
+  shows "rust_monge_packed_minimum f = Min (f ` {0..<16})"
+proof -
+  let ?cell = "\<lambda>r c. f (r*4+c)"
+  let ?scan = "\<lambda>r lo hi. fst (rust_monge_scan ?cell r lo hi)"
+  let ?w = "\<lambda>r. ?scan r 0 3"
+  let ?rows = "[?w 0, ?w 1, ?w 2, ?w 3]"
+  let ?value = "rust_monge_row_cost ?cell ?rows"
+  have selected: "rust_monge_packed_minimum f = ?value"
+    by (cases "rust_monge_certify ?cell";
+        simp add: rust_monge_packed_minimum_def Let_def rust_monge_full_def
+          rust_monge_certified_matches_full_scan)
+  have nth: "?rows ! r = ?w r" if "r < 4" for r
+  proof -
+    have "r = 0 \<or> r = 1 \<or> r = 2 \<or> r = 3" using that by arith
+    then show ?thesis by auto
+  qed
+  have best: "?w r < 4 \<and> ?cell r (?w r) \<le> ?cell r c" if "c < 4" for r c
+    using rust_monge_scan_leftmost[where low_col=0 and high_col=3 and cost="?cell"
+      and row=r and other=c] that by simp
+  have lower: "Min (f ` {0..<16}) \<le> f (r*4 + ?rows ! r)" if r: "r < 4" for r
+  proof -
+    have "r*4 + ?rows ! r < 16" using best[of 0 r] nth[OF r] r by arith
+    then show ?thesis by (intro Min_le) auto
+  qed
+  have upper: "?value \<le> f i" if "i < 16" for i
+  proof -
+    have r: "i div 4 < 4" using that by arith
+    have "?value \<le> ?cell (i div 4) (?w (i div 4))"
+      unfolding rust_monge_row_cost_def by (rule Min_le) (use r nth in auto)
+    also have "... \<le> ?cell (i div 4) (i mod 4)" using best[of "i mod 4" "i div 4"] by simp
+    finally show ?thesis by (simp only: div_mult_mod_eq)
+  qed
+  show ?thesis unfolding selected
+    by (rule antisym; use upper lower in \<open>auto simp: rust_monge_row_cost_def\<close>)
+qed
+
+theorem rust_monge_packed_all_minimizers:
+  fixes a b :: "16 word" and u v :: "8 word" and i :: nat
+  defines "f \<equiv> rust_monge_packed_lane a b (unat u) (unat v)"
+  assumes index: "i < 16"
+  shows "bit (rust_monge_packed_winners a b (unat u) (unat v)
+          (rust_monge_packed_minimum f)) i \<longleftrightarrow> f i = Min (f ` {0..<16})"
+    and "f i < 65536"
+proof -
+  show "bit (rust_monge_packed_winners a b (unat u) (unat v)
+          (rust_monge_packed_minimum f)) i \<longleftrightarrow> f i = Min (f ` {0..<16})"
+    using index by (cases "bit a i"; cases "bit b i";
+      simp add: monge_packed_min rust_monge_packed_winners_def f_def
+        rust_monge_packed_lane_def bit_or_iff bit_not_iff bit_and_iff split: if_splits)
+  have "unat u < 256" "unat v < 256" using unat_lt2p[of u] unat_lt2p[of v] by simp_all
+  then show "f i < 65536" unfolding f_def rust_monge_packed_lane_def by (auto; arith)
+qed
+
 end

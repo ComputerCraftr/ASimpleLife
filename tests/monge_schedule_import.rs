@@ -80,3 +80,28 @@ fn exact_schedule_checks_every_column_and_the_mode() -> Result<(), String> {
     );
     Ok(())
 }
+
+#[test]
+fn packed_minimum_rejects_lost_ties_and_swapped_receivers() -> Result<(), String> {
+    let expected = monge_schedule::packed_selection(SOURCE)?;
+    assert_eq!(
+        monge_schedule::packed_selection(&SOURCE.replace("\r\n", "\n"))?,
+        expected
+    );
+    for (before, after) in [
+        ("row * 4 + col", "col * 4 + row"),
+        ("&mut probes, certified", "&mut probes, true"),
+        ("output_cost == minimum", "output_cost != minimum"),
+        ("!factors[1]", "!factors[0]"),
+        ("witnesses |= left", "witnesses = left"),
+        ("for output in 0..4", "for output in 0..3"),
+    ] {
+        let changed = SOURCE.replacen(before, after, 1);
+        assert_ne!(changed, SOURCE);
+        assert!(
+            monge_schedule::packed_selection(&changed).is_err(),
+            "{before}"
+        );
+    }
+    Ok(())
+}

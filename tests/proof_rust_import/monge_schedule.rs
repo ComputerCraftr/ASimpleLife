@@ -525,3 +525,115 @@ pub fn certificate_definition(source: &str) -> Result<String, String> {
      cost r c + cost (Suc r) (Suc c) \<le> cost r (Suc c) + cost (Suc r) c) [0..<3]) [0..<3]"
 "#.into())
 }
+
+/// Bind the one-tick caller separately from the two-completion four-tick chart.
+/// The only opaque input after source binding is the pair of receiver words.
+pub fn packed_selection(source: &str) -> Result<String, String> {
+    let file = syn::parse_file(source).map_err(|e| e.to_string())?;
+    let find = |name: &str| {
+        let mut items = file.items.iter().filter_map(|i| match i {
+            Item::Fn(f) if f.sig.ident == name => Some(f),
+            _ => None,
+        });
+        let f = items.next().ok_or("missing packed cost function")?;
+        if items.next().is_some() || f.attrs.iter().any(|a| !a.path().is_ident("doc")) {
+            return Err("configured or ambiguous packed cost function");
+        }
+        Ok(f)
+    };
+    let cost: syn::ItemFn = syn::parse_quote! {
+        fn cost(factors: [u16; 2], weights: [u8; 2], row: usize, col: usize) -> u16 {
+            let bit = row * 4 + col;
+            ((factors[0] >> bit) & 1) * u16::from(weights[0])
+                + ((factors[1] >> bit) & 1) * u16::from(weights[1])
+        }
+    };
+    if find("cost")? != &cost {
+        return Err("packed lane or receiver weights changed".into());
+    }
+    let solver = find("solve")?;
+    let signature: syn::Signature = syn::parse_quote!(
+        fn solve<F: FnMut(u8, u8) -> bool>(demand: Demand, read: F,) -> Option<Minimum>
+    );
+    let prefix: syn::Block = syn::parse_quote!({
+        if demand.live_range != [0, 6] {
+            return None;
+        }
+        let factors = source_factors(faq_ai::source_binding(demand, read)?);
+        let evaluate = |row, col| cost(factors, demand.weights, row, col);
+        let certified = certify(&evaluate);
+        let mut probes = 0;
+        let rows = row_minima(&evaluate, &mut probes, certified);
+        let minimum = rows
+            .into_iter()
+            .enumerate()
+            .map(|(row, col)| cost(factors, demand.weights, row, usize::from(col)))
+            .min()?;
+        let mut witnesses = 0;
+    });
+    let result: Stmt = syn::parse_quote!(Some(Minimum {
+        cost: minimum,
+        witnesses,
+        row_minima: rows,
+        probes,
+        certified,
+    }));
+    let stmts = &solver.block.stmts;
+    if solver.sig != signature
+        || stmts.len() != prefix.stmts.len() + 2
+        || !stmts.starts_with(&prefix.stmts)
+        || stmts.last() != Some(&result)
+    {
+        return Err("one-tick chart admission, scan or return changed".into());
+    }
+    let (output, body) = range_loop(&stmts[prefix.stmts.len()], 4)?;
+    let expected: syn::Block = syn::parse_quote!({
+        let output_cost = u16::from(output & 2 != 0) * u16::from(demand.weights[0])
+            + u16::from(output & 1 != 0) * u16::from(demand.weights[1]);
+        if output_cost == minimum {
+            let left = if output & 2 != 0 {
+                factors[0]
+            } else {
+                !factors[0]
+            };
+            let right = if output & 1 != 0 {
+                factors[1]
+            } else {
+                !factors[1]
+            };
+            witnesses |= left & right;
+        }
+    });
+    if output != "output" || body != expected.stmts {
+        return Err("packed minimum witness recovery changed".into());
+    }
+    let mut mask = "0".to_string();
+    for output in 0..4 {
+        let (left, u) = if output & 2 != 0 {
+            ("a", "u")
+        } else {
+            ("NOT a", "0")
+        };
+        let (right, v) = if output & 1 != 0 {
+            ("b", "v")
+        } else {
+            ("NOT b", "0")
+        };
+        mask = format!("({mask} OR (if {u} + {v} = m then {left} AND {right} else 0))");
+    }
+    Ok(format!(
+        r#"
+definition rust_monge_packed_lane :: "16 word \<Rightarrow> 16 word \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat" where
+  "rust_monge_packed_lane a b u v i =
+    (if bit a i then u else 0) + (if bit b i then v else 0)"
+definition rust_monge_packed_winners :: "16 word \<Rightarrow> 16 word \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> 16 word" where
+  "rust_monge_packed_winners a b u v m = {mask}"
+definition rust_monge_packed_minimum where
+  "rust_monge_packed_minimum f =
+    (let cell = (\<lambda>r c. f (r * 4 + c));
+         scan = (\<lambda>r lo hi. fst (rust_monge_scan cell r lo hi));
+         rows = (if rust_monge_certify cell then rust_monge_schedule scan else rust_monge_full scan)
+     in rust_monge_row_cost cell rows)"
+"#
+    ))
+}

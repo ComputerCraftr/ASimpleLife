@@ -454,6 +454,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::monge_schedule::schedule_definition(monge)?,
         rust_import::monge_schedule::scanner_definition(monge)?,
         rust_import::monge_schedule::certificate_definition(monge)?,
+        rust_import::monge_schedule::packed_selection(monge)?,
         rust_import::monge_inlets::summaries(monge_four)?,
         rust_import::faq_circuit::translate(faq)?,
         rust_import::faq_cone::translate(faq)?,

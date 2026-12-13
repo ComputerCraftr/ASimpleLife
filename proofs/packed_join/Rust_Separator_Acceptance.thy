@@ -79,6 +79,7 @@ rust_checked rust_retry_injected_gate_exits_before_transaction rust_retry_reset_
     rust_encoded_prior_reset_witness
     rust_faq_marked_lanes_from_physical_reader
     rust_faq_marked_cost_from_physical_reader
+    rust_monge_packed_all_minimizers
     rust_monge_inlet_certificate
     rust_monge_physical_input
     rust_monge_physical_cost
