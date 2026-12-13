@@ -153,9 +153,10 @@ impl HashLifeSession {
         );
         let t = &e.stats.transform;
         eprintln!(
-            "hashlife_d4 phase={phase} authoritative={} pressure_jump_backoff={} shape_rows={} transform_rows={} requests={} resolved_signatures={} orientation_hits={} recursive_hits={} recursive_misses={} materializations={} candidate_requests={} exact_comparisons={} canonical_reconstructions={} oriented_reconstructions={}",
+            "hashlife_d4 phase={phase} authoritative={} pressure_jump_backoff={} pressure_reuse_tasks={} shape_rows={} transform_rows={} requests={} resolved_signatures={} orientation_hits={} recursive_hits={} recursive_misses={} materializations={} candidate_requests={} exact_comparisons={} canonical_reconstructions={} oriented_reconstructions={}",
             cfg!(feature = "authoritative-d4"),
             cfg!(feature = "pressure-jump-backoff"),
+            cfg!(feature = "pressure-reuse-tasks"),
             e.canonical_caches.shapes.len(),
             e.transform_state.nodes.len(),
             t.orientation_requests,

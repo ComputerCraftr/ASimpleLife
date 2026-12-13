@@ -63,6 +63,7 @@ pub struct CutoverCounters {
 #[serde(default, rename_all = "camelCase")]
 pub struct CutoverPathReceipt {
     pub pressure_jump_backoff_enabled: bool,
+    pub pressure_reuse_tasks_enabled: bool,
     pub spatial_jump_enabled: bool,
     pub spatial_projected_lanes: usize,
     pub spatial_warm_hit_delta: usize,
@@ -189,6 +190,7 @@ pub(in crate::hashlife) fn report(
             d4_duplicate_candidates: engine.stats.transform.d4_duplicate_candidates,
             path_receipt: CutoverPathReceipt {
                 pressure_jump_backoff_enabled: cfg!(feature = "pressure-jump-backoff"),
+                pressure_reuse_tasks_enabled: cfg!(feature = "pressure-reuse-tasks"),
                 spatial_jump_enabled: cfg!(feature = "spatial-jump"),
                 spatial_projected_lanes: engine.stats.scheduler.frames.projected_lanes,
                 spatial_warm_hit_delta: 0,

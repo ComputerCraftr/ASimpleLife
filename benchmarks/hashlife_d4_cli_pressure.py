@@ -30,7 +30,7 @@ def validate_plan(plan):
     }
     if set(plan) not in (keys, keys | {"comparisonKind"}) or plan["schemaVersion"] != 3:
         raise ValueError("invalid split pressure plan")
-    if "comparisonKind" in plan and plan["comparisonKind"] != "d4-backoff-v1":
+    if "comparisonKind" in plan and plan["comparisonKind"] not in ("d4-backoff-v1", "d4-task-reuse-v1", "d4-task-reuse-backoff-v1"):
         raise ValueError("invalid joint comparison kind")
     if (
         type(plan["seed"]) is not int
@@ -115,7 +115,7 @@ def check_candidate(stderr, generation):
     }
 
 
-def check_profile(stderr, enabled, backoff=None):
+def check_profile(stderr, enabled, backoff=None, task_reuse=None):
     lines = [
         trace_fields(line)
         for line in stderr.splitlines()
@@ -128,6 +128,8 @@ def check_profile(stderr, enabled, backoff=None):
         and lines[0].get("pressure_jump_backoff") != str(backoff).lower()
     ):
         raise ValueError("public CLI did not use the registered backoff path")
+    if task_reuse is not None and lines[0].get("pressure_reuse_tasks") != str(task_reuse).lower():
+        raise ValueError("public CLI did not use the registered task reuse path")
 
 
 def supervise(supervisor, binary, argv, directory):
@@ -258,7 +260,8 @@ def run(args):
         work / "candidate",
     )
     pressure = check_candidate(stderr, plan["targetGeneration"])
-    check_profile(stderr, True, True if plan.get("comparisonKind") else None)
+    check_profile(stderr, True, (plan.get("comparisonKind") in ("d4-backoff-v1", "d4-task-reuse-backoff-v1")) if plan.get("comparisonKind") else None,
+                  True if plan.get("comparisonKind") in ("d4-task-reuse-v1", "d4-task-reuse-backoff-v1") else None)
     reference_stderr = supervise(
         paths["supervisor"],
         paths["reference"],
@@ -272,7 +275,8 @@ def run(args):
         work / "reference",
     )
     check_profile(
-        reference_stderr, False, False if plan.get("comparisonKind") else None
+        reference_stderr, False, False if plan.get("comparisonKind") else None,
+        False if plan.get("comparisonKind") in ("d4-task-reuse-v1", "d4-task-reuse-backoff-v1") else None
     )
     supervise(
         paths["supervisor"],

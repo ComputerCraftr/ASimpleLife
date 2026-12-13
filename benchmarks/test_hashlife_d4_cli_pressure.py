@@ -57,6 +57,22 @@ class PressureChecks(unittest.TestCase):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 pressure.validate_plan(plan | {key: bad})
 
+    def test_task_reuse_profile_requires_exact_flags(self):
+        good = "hashlife_d4 phase=target authoritative=true pressure_jump_backoff=false pressure_reuse_tasks=true\n"
+        pressure.check_profile(good, True, False, True)
+        for changed in (good.replace("pressure_reuse_tasks=true", "pressure_reuse_tasks=false"),
+                        good.replace("pressure_jump_backoff=false", "pressure_jump_backoff=true")):
+            with self.assertRaises(ValueError):
+                pressure.check_profile(changed, True, False, True)
+
+    def test_combined_profile_requires_both_flags(self):
+        good = "hashlife_d4 phase=target authoritative=true pressure_jump_backoff=true pressure_reuse_tasks=true\n"
+        pressure.check_profile(good, True, True, True)
+        for bad in (good.replace("pressure_jump_backoff=true", "pressure_jump_backoff=false"),
+                    good.replace("pressure_reuse_tasks=true", "pressure_reuse_tasks=false")):
+            with self.assertRaises(ValueError):
+                pressure.check_profile(bad, True, True, True)
+
     def test_requires_actual_reclamation_and_pressure(self):
         prefix = (
             "hashlife_memory phase=target generation=256 hard_bytes=33554432 "

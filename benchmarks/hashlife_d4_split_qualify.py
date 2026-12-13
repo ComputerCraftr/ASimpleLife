@@ -32,7 +32,7 @@ def timing_from_pairs(campaign, pairs, role="candidate"):
 
 
 def verify_backoff(campaign, pairs, report):
-    if campaign.get("comparisonKind") != "d4-backoff-v1":
+    if campaign.get("comparisonKind") not in ("d4-backoff-v1", "d4-task-reuse-backoff-v1"):
         return True
     timing = timing_from_pairs(campaign, pairs, "backoff_only")
     if timing != report.get("backoffControlTiming"):
@@ -71,7 +71,7 @@ def qualify(equal_registration, pressure_registration, output):
             "baseline_audit",
             "candidate_audit",
         }
-        if campaign.get("comparisonKind") == "d4-backoff-v1":
+        if campaign.get("comparisonKind") in ("d4-backoff-v1", "d4-task-reuse-backoff-v1"):
             expected_roles |= {"backoff_only", "backoff_audit"}
         if set(pair["samples"]) != expected_roles:
             raise ValueError("equal-work sample roles are incomplete")
@@ -115,6 +115,8 @@ def qualify(equal_registration, pressure_registration, output):
         (campaign["name"], plan["name"]) not in {
             ("d4-split-independent-v3-equal-work", "d4-independent-cli-pressure-v3"),
             ("d4-independent-periodic-guard-v4", "d4-independent-cli-pressure-v4"),
+            ("d4-independent-task-reuse-v5", "d4-independent-task-pressure-v5"),
+            ("d4-independent-combination-v6", "d4-independent-combination-pressure-v6"),
         }
         or plan.get("comparisonKind") != campaign.get("comparisonKind")
         or plan["seed"] in {item["case"]["seed"] for item in campaign["cases"]}
@@ -134,12 +136,14 @@ def qualify(equal_registration, pressure_registration, output):
     pressure.check_profile(
         (out / "candidate" / "supervised.stderr").read_text(),
         True,
-        True if plan.get("comparisonKind") else None,
+        (plan.get("comparisonKind") in ("d4-backoff-v1", "d4-task-reuse-backoff-v1")) if plan.get("comparisonKind") else None,
+        True if plan.get("comparisonKind") in ("d4-task-reuse-v1", "d4-task-reuse-backoff-v1") else None,
     )
     pressure.check_profile(
         (out / "reference" / "supervised.stderr").read_text(),
         False,
         False if plan.get("comparisonKind") else None,
+        False if plan.get("comparisonKind") in ("d4-task-reuse-v1", "d4-task-reuse-backoff-v1") else None,
     )
     observed = pressure.check_candidate(
         (out / "candidate" / "supervised.stderr").read_text(), plan["targetGeneration"]

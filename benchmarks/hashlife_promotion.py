@@ -24,7 +24,7 @@ JOINT_ARTIFACTS = ARTIFACTS + ("backoff_only", "backoff_audit")
 
 
 def artifact_names(campaign):
-    return JOINT_ARTIFACTS if campaign.get("comparisonKind") == "d4-backoff-v1" else ARTIFACTS
+    return JOINT_ARTIFACTS if campaign.get("comparisonKind") in ("d4-backoff-v1", "d4-task-reuse-backoff-v1") else ARTIFACTS
 
 
 def positive(value):
@@ -115,8 +115,14 @@ def validate_campaign(campaign):
             raise ValueError("spatial comparison requires distinct wide targets, warm control, and only the spatial feature changed")
     elif campaign["candidatePath"].get("authoritativeD4Enabled") or campaign["targetFamily"] == "d4-repeat":
         baseline = campaign["baselinePath"]
-        joint = campaign.get("comparisonKind") == "d4-backoff-v1"
+        if campaign.get("comparisonKind") not in (None, "d4-backoff-v1", "d4-task-reuse-v1", "d4-task-reuse-backoff-v1"):
+            raise ValueError("unrecognized D4 comparison kind")
+        joint = campaign.get("comparisonKind") in ("d4-backoff-v1", "d4-task-reuse-backoff-v1")
         expected = dict(baseline, authoritativeD4Enabled=True)
+        if campaign.get("comparisonKind") in ("d4-task-reuse-v1", "d4-task-reuse-backoff-v1"):
+            if baseline.get("pressureReuseTasksEnabled") is not False or baseline.get("pressureJumpBackoffEnabled") is not False:
+                raise ValueError("task reuse comparison requires disabled baseline controls")
+            expected["pressureReuseTasksEnabled"] = True
         if joint:
             if baseline.get("pressureJumpBackoffEnabled") is not False or campaign.get("backoffPath") != dict(baseline, pressureJumpBackoffEnabled=True):
                 raise ValueError("joint comparison requires a separate backoff-only control")
@@ -319,7 +325,7 @@ def validate_pair(samples, item, campaign, previous_digest):
     candidate_upper, _ = audit_bounds(samples["candidate_audit"], orbit)
     _, baseline_lower = audit_bounds(samples["baseline_audit"], orbit)
     owned_ratio = candidate_upper / baseline_lower
-    if campaign.get("comparisonKind") == "d4-backoff-v1":
+    if campaign.get("comparisonKind") in ("d4-backoff-v1", "d4-task-reuse-backoff-v1"):
         backoff_upper, _ = audit_bounds(samples["backoff_audit"], orbit)
         owned_ratio = max(owned_ratio, backoff_upper / baseline_lower)
     return digests.pop(), owned_ratio, pressure_passes, dispatch_passes
@@ -349,7 +355,7 @@ def run(args):
                 case = item["case"]
                 name = case["name"]
                 ratios[name] = {"control": [], "candidate": []}
-                if campaign.get("comparisonKind") == "d4-backoff-v1":
+                if campaign.get("comparisonKind") in ("d4-backoff-v1", "d4-task-reuse-backoff-v1"):
                     ratios[name]["backoff"] = []
                 for pair in range(WARMUPS + PAIRS):
                     groups = [
@@ -357,7 +363,7 @@ def run(args):
                         [("control_left", "baseline"), ("control_right", "baseline")],
                         [("baseline_audit", "baseline_audit"), ("candidate_audit", "candidate_audit")],
                     ]
-                    if campaign.get("comparisonKind") == "d4-backoff-v1":
+                    if campaign.get("comparisonKind") in ("d4-backoff-v1", "d4-task-reuse-backoff-v1"):
                         groups.append([("backoff_only", "backoff_only"), ("backoff_audit", "backoff_audit")])
                     reverse = (pair + trial) % 2
                     if reverse:
@@ -391,7 +397,7 @@ def run(args):
                     if pair >= WARMUPS:
                         ratios[name]["control"].append(control)
                         ratios[name]["candidate"].append(candidate)
-                        if campaign.get("comparisonKind") == "d4-backoff-v1":
+                        if campaign.get("comparisonKind") in ("d4-backoff-v1", "d4-task-reuse-backoff-v1"):
                             ratios[name]["backoff"].append(measured_ratio(samples["baseline"], samples["backoff_only"]))
                 print(f"trial {trial + 1} {name}: {statistics.median(ratios[name]['candidate']):.5f}"
                       f" A/A={statistics.median(ratios[name]['control']):.5f}", flush=True)
@@ -400,7 +406,7 @@ def run(args):
     validate_registration(registration)
     timing = qualify_timing(campaign, trials)
     backoff_timing = None
-    if campaign.get("comparisonKind") == "d4-backoff-v1":
+    if campaign.get("comparisonKind") in ("d4-backoff-v1", "d4-task-reuse-backoff-v1"):
         backoff_trials = [{name: {"candidate": values["backoff"], "control": values["control"]}
                            for name, values in trial.items()} for trial in trials]
         backoff_timing = qualify_timing(campaign, backoff_trials)

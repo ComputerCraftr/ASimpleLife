@@ -170,6 +170,40 @@ class RepeatableSpeedupTests(unittest.TestCase):
         broken["fixtureScope"] = "native-32mib-v1"
         gate.validate_campaign(broken)
 
+    def test_task_reuse_campaign_requires_attested_d4_only_controls(self):
+        campaign = json.loads(Path(__file__).with_name("hashlife_d4_framed_independent_v2.json").read_text())
+        campaign["comparisonKind"] = "d4-task-reuse-v1"
+        campaign["baselinePath"]["pressureReuseTasksEnabled"] = False
+        campaign["baselinePath"]["pressureJumpBackoffEnabled"] = False
+        campaign["candidatePath"] = dict(campaign["baselinePath"], authoritativeD4Enabled=True, pressureReuseTasksEnabled=True)
+        gate.validate_campaign(campaign)
+        for key in ("pressureReuseTasksEnabled", "pressureJumpBackoffEnabled"):
+            broken = copy.deepcopy(campaign)
+            broken["baselinePath"][key] = True
+            with self.assertRaises(ValueError):
+                gate.validate_campaign(broken)
+        self.assertEqual(gate.PRESSURE_FLOOR, 24 * 1024 * 1024)
+        self.assertEqual(gate.PRESSURE_CAP, 32 * 1024 * 1024)
+
+    def test_combined_task_and_retry_requires_three_exact_arms(self):
+        campaign = json.loads(Path(__file__).with_name("hashlife_d4_framed_independent_v2.json").read_text())
+        campaign["comparisonKind"] = "d4-task-reuse-backoff-v1"
+        campaign["baselinePath"]["pressureReuseTasksEnabled"] = False
+        campaign["baselinePath"]["pressureJumpBackoffEnabled"] = False
+        campaign["backoffPath"] = dict(campaign["baselinePath"], pressureJumpBackoffEnabled=True)
+        campaign["candidatePath"] = dict(campaign["baselinePath"], authoritativeD4Enabled=True, pressureReuseTasksEnabled=True, pressureJumpBackoffEnabled=True)
+        gate.validate_campaign(campaign)
+        self.assertEqual(len(gate.artifact_names(campaign)), 7)
+        for key in ("pressureReuseTasksEnabled", "pressureJumpBackoffEnabled"):
+            broken = copy.deepcopy(campaign)
+            broken["candidatePath"][key] = False
+            with self.assertRaises(ValueError):
+                gate.validate_campaign(broken)
+        broken = copy.deepcopy(campaign)
+        broken["backoffPath"]["pressureReuseTasksEnabled"] = True
+        with self.assertRaises(ValueError):
+            gate.validate_campaign(broken)
+
     def test_d4_requires_actual_shared_frames_and_bounded_collection(self):
         path = {"authoritativeD4OrbitRecords": 4, "authoritativeD4Transforms": 8,
                 "authoritativeD4SharedNonidentityRoots": 2, "gcEngineSliceCount": 1,
