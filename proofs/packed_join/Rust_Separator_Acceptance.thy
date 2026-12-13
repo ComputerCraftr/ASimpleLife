@@ -23,6 +23,7 @@ rust_checked rust_retry_injected_gate_exits_before_transaction rust_retry_reset_
     rust_encoded_sector_refuses_mixed
     rust_encoded_scalar_selected_chronology
     rust_encoded_dispatch_scalar_fallback_selected
+    rust_encoded_complete_masks rust_encoded_scalar_fallback_complete
     rust_encoded_dispatch_success_guards
     rust_encoded_dispatch_refuses_stale_or_cancelled
     rust_encoded_dispatch_refuses_unavailable_or_small_source

@@ -263,4 +263,80 @@ lemma rust_encoded_dispatch_scalar_fallback_selected:
        Some (receipt,False)"
   using guards admission scalar by (simp add: rust_encoded_dispatch_def rust_shortcut_fallback_def)
 
+
+text \<open>Each scalar mask fold depends on both frames and the incoming prior,
+but not on the selected inlet. Thus all sixteen bits can be recovered from
+the per-inlet observation laws for the very same fold.\<close>
+
+theorem rust_encoded_complete_masks:
+  assumes prior: "1 \<le> prior" "prior < 8"
+    and charts: "f \<in> set encoded_legal_charts" "g \<in> set encoded_legal_charts"
+  shows "rust_mask_fold (of_nat prior) f g [1,-1,0,0] 8 =
+    Some (rust_shortcut_masks_frames prior f g)"
+proof -
+  let ?fold = "rust_mask_fold (of_nat prior) f g [1,-1,0,0] 8"
+  let ?m = "rust_shortcut_masks_frames prior f g"
+  have bits: "\<exists>x y. ?fold = Some (x,y) \<and>
+    (bit x i \<longleftrightarrow> bit (fst ?m) i) \<and> (bit y i \<longleftrightarrow> bit (snd ?m) i)" if i: "i < 16" for i
+  proof -
+    let ?v = "rust_shortcut_selected_frames prior i f g"
+    have c: "rust_caller_values (of_nat i) (of_nat prior) f g [1,-1,0,0] 8 =
+      Some (fst ?v,snd ?v)"
+      using rust_shortcut_selected_matches_ordered_caller(1)[OF prior i charts] by simp
+    show ?thesis using rust_encoded_selected_mask_bits[OF i charts c]
+      by (simp only: rust_shortcut_selected_mask_bits[OF prior i charts])
+  qed
+  obtain x y where fold: "?fold = Some (x,y)" using bits[of 0] by auto
+  have both: "(bit x i \<longleftrightarrow> bit (fst ?m) i) \<and> (bit y i \<longleftrightarrow> bit (snd ?m) i)"
+    if "i < 16" for i using bits[OF that] by (simp add: fold)
+  have "x = fst ?m" "y = snd ?m"
+    by (rule bit_word_eqI; simp; metis both)+
+  then show ?thesis using fold by simp
+qed
+
+text \<open>For either frame order, derive the successful scalar receipt from
+the admitted source. The Boolean paired with a receipt distinguishes the
+two implementations and is deliberately excluded from payload equality.\<close>
+
+theorem rust_encoded_scalar_fallback_complete:
+  assumes guards: "enabled" "sector" "20000 \<le> limit" "level = 5" "\<not> before" "epoch' = epoch" "\<not> after"
+    and admission: "rust_encoded_sector_admission words seam prior first second = Some (of_nat inlet)"
+    and inlet: "inlet < 16"
+  defines "f \<equiv> (case rust_encoded_chart first of None \<Rightarrow> first | Some (_,chart) \<Rightarrow> chart)"
+    and "g \<equiv> (case rust_encoded_chart second of None \<Rightarrow> second | Some (_,chart) \<Rightarrow> chart)"
+  assumes charts: "f \<in> set encoded_legal_charts" "g \<in> set encoded_legal_charts"
+  defines "values \<equiv> rust_shortcut_selected_frames prior inlet f g"
+    and "masks \<equiv> rust_shortcut_masks_frames prior f g"
+    and "powers \<equiv> rust_shortcut_powers (map_option fst (rust_encoded_chart first)) (map_option fst (rust_encoded_chart second))"
+  defines "receipt \<equiv> ((of_nat inlet :: 8 word), values, masks, rust_two_value_first_hit (fst values) (snd values), powers)"
+  shows "rust_encoded_dispatch enabled sector limit level before epoch epoch' after
+      (case rust_encoded_sector_admission words seam prior first second of None \<Rightarrow> None
+       | Some _ \<Rightarrow> rust_shortcut_fallback None (rust_scalar_source_receipt words prior first second)) =
+      Some (receipt,False)"
+    and "rust_shortcut_source_receipt True words prior first second = Some receipt"
+    and "rust_sequential_interval_values (of_nat inlet) (of_nat prior) f g = Some values"
+proof -
+  have source: "rust_source_authenticate words = Some (of_nat inlet)"
+    and prior: "1 \<le> prior" "prior < 8"
+    using admission by (auto simp: rust_encoded_sector_admission_def split: if_splits)
+  have bound: "unat (of_nat inlet :: 8 word) = inlet"
+    using inlet by (simp add: unat_of_nat; arith)
+  have caller: "rust_caller_values (of_nat inlet) (of_nat prior) f g [1,-1,0,0] 8 = Some values"
+    using rust_shortcut_selected_matches_ordered_caller(1)[OF prior inlet charts] by (simp add: values_def)
+  have scalar: "rust_scalar_source_receipt words prior first second = Some receipt"
+    unfolding rust_scalar_source_receipt_def
+    by (simp only: source option.simps Let_def f_def[symmetric] g_def[symmetric]
+        caller rust_encoded_complete_masks[OF prior charts] prod.case option.case receipt_def masks_def powers_def)
+  show "rust_encoded_dispatch enabled sector limit level before epoch epoch' after
+      (case rust_encoded_sector_admission words seam prior first second of None \<Rightarrow> None
+       | Some _ \<Rightarrow> rust_shortcut_fallback None (rust_scalar_source_receipt words prior first second)) =
+      Some (receipt,False)"
+    by (rule rust_encoded_dispatch_scalar_fallback_selected[OF guards admission scalar])
+  show "rust_shortcut_source_receipt True words prior first second = Some receipt"
+    by (simp add: rust_shortcut_source_receipt_def source bound Let_def receipt_def
+        values_def masks_def powers_def f_def g_def rust_two_value_first_hit_def)
+  show "rust_sequential_interval_values (of_nat inlet) (of_nat prior) f g = Some values"
+    using caller rust_encoded_selected_values_exact(1)[OF prior inlet charts] by simp
+qed
+
 end
