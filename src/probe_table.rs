@@ -170,7 +170,10 @@ impl<K: Copy + Eq, V: Copy> ProbeTable<K, V> {
     #[cfg(any(
         test,
         feature = "experimental-future",
-        feature = "pressure-sharded-active"
+        all(
+            feature = "pressure-sharded-active",
+            not(feature = "pressure-dense-active")
+        )
     ))]
     pub(crate) const fn empty(mode: ProbeMode) -> Self {
         Self {

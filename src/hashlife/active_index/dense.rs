@@ -155,6 +155,7 @@ impl DenseActive {
         // A single reservation can extend both this shard and the shared directory.
         self.tables[Self::shard(fingerprint)].allocated_bytes() + self.rows.allocated_bytes()
     }
+    #[cfg(any(test, feature = "experimental-future"))]
     pub(in crate::hashlife) fn len(&self) -> usize {
         self.rows.len()
     }
