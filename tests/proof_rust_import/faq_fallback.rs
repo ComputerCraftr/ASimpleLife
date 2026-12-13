@@ -445,6 +445,46 @@ definition rust_literal_ordered_trace :: "8 word \<Rightarrow> 8 word \<Rightarr
   "rust_literal_ordered_trace c0 c1 =
     (let first = (unat c0 + 2) mod 25; second = (first * unat c1 + 1) mod 25
      in if first = 3 then 1 else if second = 3 then 2 else 0)"
+
+definition rust_literal_transform :: "nat \<Rightarrow> nat \<times> nat \<Rightarrow> nat \<times> nat" where
+  "rust_literal_transform frame xy = foldl (\<lambda>(x,y) _. (15-y,x))
+    (if frame mod 2 = 1 then (15-fst xy,snd xy) else xy) [0..<frame div 2]"
+
+definition rust_literal_ports :: "nat \<Rightarrow> (nat \<times> nat) list" where
+  "rust_literal_ports frame = map (rust_literal_transform frame)
+    [(5,4),(9,4),(5,7),(9,7),(5,10),(9,10)]"
+
+definition rust_literal_guard :: "nat \<Rightarrow> nat list \<Rightarrow> (nat \<times> nat) list \<Rightarrow> bool" where
+  "rust_literal_guard frame seam marks \<longleftrightarrow>
+    frame < 8 \<and> seam = [0,1,2,3,4,5] \<and>
+    marks = [rust_literal_transform frame (6,7), rust_literal_transform frame (8,7)]"
+
+definition rust_literal_initial :: "64 word list \<Rightarrow> nat \<times> nat \<Rightarrow> bool" where
+  "rust_literal_initial words p =
+    bit (words ! ((snd p div 8) * 2 + fst p div 8)) ((snd p mod 8) * 8 + fst p mod 8)"
+
+definition rust_literal_board :: "nat \<Rightarrow> 64 word list \<Rightarrow> nat \<Rightarrow> (int \<times> int \<Rightarrow> bool)" where
+  "rust_literal_board frame words assignment =
+    (let initialized = rust_literal_initial words;
+         overridden = foldl (\<lambda>b (p,k). b(p := bit assignment k)) initialized
+           (zip (rust_literal_ports frame) [0..<6])
+     in \<lambda>(x,y). if 0 \<le> x \<and> x < 16 \<and> 0 \<le> y \<and> y < 16
+          then overridden (nat x,nat y) else False)"
+
+definition rust_literal_admitted :: "nat \<Rightarrow> bool" where
+  "rust_literal_admitted a \<longleftrightarrow> (2 \<le> length (filter (bit a) [0..<6]) \<and> length (filter (bit a) [0..<6]) \<le> 4)"
+
+definition rust_literal_lane_write :: "(nat \<Rightarrow> (nat \<times> nat \<times> (8 word \<times> 8 word))) \<Rightarrow> (nat \<times> nat \<times> (8 word \<times> 8 word)) list \<Rightarrow> nat \<Rightarrow> (nat \<times> nat \<times> (8 word \<times> 8 word)) list" where
+  "rust_literal_lane_write value out a =
+    (if rust_literal_admitted a then out[a := value a] else out)"
+
+definition rust_literal_response_arrays :: "(nat \<Rightarrow> (nat \<times> nat \<times> (8 word \<times> 8 word))) \<Rightarrow> (nat \<times> nat \<times> (8 word \<times> 8 word)) list" where
+  "rust_literal_response_arrays value = foldl (rust_literal_lane_write value)
+    (replicate 64 (255,255,(0,0))) [0..<64]"
+
+definition rust_literal_checked_result :: "nat \<Rightarrow> nat list \<Rightarrow> (nat \<times> nat) list \<Rightarrow> (nat \<Rightarrow> (nat \<times> nat \<times> (8 word \<times> 8 word))) \<Rightarrow> (nat \<times> nat \<times> (8 word \<times> 8 word)) list option" where
+  "rust_literal_checked_result frame seam marks value =
+    (if rust_literal_guard frame seam marks then Some (rust_literal_response_arrays value) else None)"
 "#
     ))
 }

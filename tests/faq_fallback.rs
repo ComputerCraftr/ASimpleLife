@@ -6,6 +6,8 @@ mod import;
 fn faq_fallback_import_rejects_changed_selection_and_cache() -> Result<(), String> {
     let source = include_str!("../src/hashlife/future/runtime/workloads/faq_four_tick.rs");
     let original = import::faq_fallback::translate(source)?;
+    assert!(original.contains("definition rust_literal_board"));
+    assert!(original.contains("definition rust_literal_response_arrays"));
     let formatted = source.replacen("if chart.is_none()", "if /* cache */ chart.is_none()", 1);
     assert_eq!(original, import::faq_fallback::translate(&formatted)?);
     let mutated = source.replacen("n == 3 ||", "n == 4 ||", 1);
@@ -22,6 +24,13 @@ fn faq_fallback_import_rejects_changed_selection_and_cache() -> Result<(), Strin
             "board[y][x] = assignment & (1 << i) != 0",
             "board[y][x] = false",
         ),
+        ("words[(y / 8) * 2 + x / 8]", "words[(y / 8) * 2 + y / 8]"),
+        (
+            "board[y][x] = assignment & (1 << i) != 0",
+            "board[x][y] = assignment & (1 << i) != 0",
+        ),
+        ("forward: [255; 64]", "forward: [0; 64]"),
+        ("for assignment in 0_u8..64", "for assignment in 0_u8..63"),
         (
             "session.try_faq_four_tick(origin, demand, budget)",
             "session.try_faq_four_tick(origin, demand, 0)",
