@@ -162,8 +162,9 @@ proof -
   have result: "rust_engine_store_direct True raw action mask =
       (case rust_engine_store_prior_frame frame action mask of
         None \<Rightarrow> None | Some f \<Rightarrow> rust_occurrence_new orbit f)"
+    unfolding same[symmetric]
     by (cases "action = 0")
-      (simp_all add: same[symmetric] source moved rust_engine_store_direct_def rust_engine_store_direct_frame_def)
+      (simp_all add: source moved rust_engine_store_direct_def rust_engine_store_direct_frame_def)
   show thesis by (rule that[OF source result])
 qed
 
