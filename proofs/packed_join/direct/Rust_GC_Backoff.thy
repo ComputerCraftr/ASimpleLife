@@ -7,8 +7,8 @@ text \<open>This source projection checks the retry guard, two cancellation chec
   binding counts, assignment and macro use are checked within the imported
   method. The bound assumes the checked arithmetic inputs are the actual values;
   their termination, allocation behaviour and preservation of the represented
-  Life board are not established here. The finite descent concerns consecutive
-  admitted retries, not the elapsed time or completion of a whole request.\<close>
+  Life board are not established here. The bound counts admitted retries
+  across a request, assuming all other events return and preserve the cap.\<close>
 
 theorem rust_backoff_admission_requires_real_safe_pressure:
   assumes "rust_backoff_admit stop positive denied safe root unique"
@@ -56,7 +56,7 @@ text \<open>The importer also checks that the retry cap is initialized once
   and preserve the cap; it does not prove scheduler or collector termination.\<close>
 
 inductive gc_backoff_trace :: "nat \<Rightarrow> (bool \<times> nat \<times> nat) list \<Rightarrow> nat \<Rightarrow> bool" where
-  done: "gc_backoff_trace cap [] cap"
+  empty_trace: "gc_backoff_trace cap [] cap"
 | other: "gc_backoff_trace cap events final \<Longrightarrow>
     gc_backoff_trace cap ((False, desired, level) # events) final"
 | retry: "0 < rust_backoff_step desired cap level \<Longrightarrow>

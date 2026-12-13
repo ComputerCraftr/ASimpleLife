@@ -10,6 +10,13 @@ fn one_tick_receiver_rejects_guard_geometry_and_factor_mutations() -> Result<(),
         original,
         monge_receiver::translate(&binding.replace("\r\n", "\n"), factors)?
     );
+    assert_eq!(
+        original,
+        monge_receiver::translate(
+            &binding.replace("\r\n", "\n").replace('\n', "\r\n"),
+            &factors.replace("\r\n", "\n").replace('\n', "\r\n"),
+        )?
+    );
     for (before, after) in [
         (
             "demand.seam != [0, 1, 2, 3, 4, 5]",

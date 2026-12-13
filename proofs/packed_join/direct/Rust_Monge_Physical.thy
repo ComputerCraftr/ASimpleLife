@@ -728,9 +728,13 @@ theorem rust_monge_one_tick_factor_life:
     synchronous_step (monge_one_tick_world fixed i) (monge_one_tick_mark mark)"
 proof -
   have bound: "unat fixed < 64" using unsigned_less[of fixed] by simp
+  have fixed_in: "unat fixed \<in> set [0..<64]" using bound by simp
+  have lane_in: "i \<in> set [0..<16]" using assms by simp
+  have mark_in: "mark \<in> set [0..<2]" using assms by simp
   have "bit (rust_one_tick_factor (of_nat (unat fixed)) mark) i =
     synchronous_step (monge_one_tick_world (of_nat (unat fixed)) i) (monge_one_tick_mark mark)"
-    using monge_one_tick_exhaustive bound assms by (auto simp: list_all_iff)
+    by (rule monge_one_tick_exhaustive[unfolded list_all_iff,
+        THEN bspec, OF fixed_in, THEN bspec, OF lane_in, THEN bspec, OF mark_in])
   then show ?thesis by simp
 qed
 
@@ -752,7 +756,9 @@ theorem rust_monge_one_tick_factor_transport:
   shows "bit (rust_one_tick_factor fixed mark) i =
     synchronous_step moved (integer_square_map s 15 (monge_one_tick_mark mark))"
   using rust_monge_one_tick_factor_life[OF lane mark, where fixed=fixed]
-    separator_synchronous_step_d4[OF physical] by simp
+    separator_synchronous_step_d4[where moved=moved and s=s and l=15
+      and p="monge_one_tick_mark mark" and original="monge_one_tick_world fixed i",
+      OF physical] by simp
 
 
 definition monge_one_tick_life_cost :: "6 word \<Rightarrow> 8 word \<Rightarrow> 8 word \<Rightarrow> nat \<Rightarrow> nat" where
