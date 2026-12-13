@@ -21,11 +21,25 @@ fn retry_identity_rejects_classification_and_root_mutations() -> Result<(), Stri
             "self.note_budget_denial();",
             "self.sample_allocation_lifetime();",
         ),
+        (
+            "if projected > self.allocation_hard_limit {",
+            "if projected < self.allocation_hard_limit {",
+        ),
+        (
+            "if !self.ensure_mandatory_reservation(candidate) {",
+            "if self.ensure_mandatory_reservation(candidate) {",
+        ),
     ] {
         let changed = memory.replacen(from, to, 1);
         assert_ne!(changed, memory);
         assert!(gc_retry_identity::translate(&changed, lifetime, growth, session, gc).is_err());
     }
+    let changed_growth = growth.replace(
+        "if !self.ensure_mandatory_reservation(growth.bytes) {",
+        "if self.ensure_mandatory_reservation(growth.bytes) {",
+    );
+    assert_ne!(changed_growth, growth);
+    assert!(gc_retry_identity::translate(memory, lifetime, &changed_growth, session, gc).is_err());
     for (from, to) in [
         ("*retained = root;", "*retained = self.dead_leaf;"),
         (
