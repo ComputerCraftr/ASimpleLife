@@ -161,6 +161,11 @@ const DONORS: &[(&str, &str)] = &[
         "pressure_retry.rs",
         "src/hashlife/session/pressure_retry.rs",
     ),
+    ("memory_lifetime.rs", "src/hashlife/memory/lifetime.rs"),
+    (
+        "transform_growth.rs",
+        "src/hashlife/memory/transform_growth.rs",
+    ),
 ];
 
 pub(super) fn run() -> Result<()> {
@@ -401,6 +406,8 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         jump_error,
         jump_cancellation,
         pressure_retry,
+        memory_lifetime,
+        transform_growth,
     ] = contents.as_slice()
     else {
         return Err("missing Rust donor".into());
@@ -493,6 +500,13 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::gc_reserved::translate(stream, memory, owner, errors)?,
         rust_import::gc_reserved::translate_restore(session_source)?,
         rust_import::gc_backoff::translate(pressure_retry, session_source)?,
+        rust_import::gc_retry_identity::translate(
+            memory,
+            memory_lifetime,
+            transform_growth,
+            session_source,
+            gc,
+        )?,
         rust_import::gc_jump::translate(
             jump_collection,
             owner,

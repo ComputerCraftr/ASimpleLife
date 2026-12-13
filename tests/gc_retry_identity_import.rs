@@ -1,0 +1,48 @@
+#[allow(dead_code, reason = "Only shared method extraction is used")]
+#[path = "proof_rust_import/gc_reserved.rs"]
+mod gc_reserved;
+#[path = "proof_rust_import/gc_retry_identity.rs"]
+mod gc_retry_identity;
+
+#[test]
+fn retry_identity_rejects_classification_and_root_mutations() -> Result<(), String> {
+    let memory = include_str!("../src/hashlife/memory.rs");
+    let lifetime = include_str!("../src/hashlife/memory/lifetime.rs");
+    let growth = include_str!("../src/hashlife/memory/transform_growth.rs");
+    let session = include_str!("../src/hashlife/session.rs");
+    let gc = include_str!("../src/hashlife/gc.rs");
+    gc_retry_identity::translate(memory, lifetime, growth, session, gc)?;
+    for (from, to) in [
+        (
+            "self.allocation_lifetime.pressure_denied = false;",
+            "self.allocation_lifetime.pressure_denied = true;",
+        ),
+        (
+            "self.note_budget_denial();",
+            "self.sample_allocation_lifetime();",
+        ),
+    ] {
+        let changed = memory.replacen(from, to, 1);
+        assert_ne!(changed, memory);
+        assert!(gc_retry_identity::translate(&changed, lifetime, growth, session, gc).is_err());
+    }
+    for (from, to) in [
+        ("*retained = root;", "*retained = self.dead_leaf;"),
+        (
+            "if let Some(root) = columns.remap(roots[read])",
+            "if let Some(root) = columns.remap(self.live_leaf)",
+        ),
+    ] {
+        let changed = gc.replacen(from, to, 1);
+        assert_ne!(changed, gc);
+        assert!(gc_retry_identity::translate(memory, lifetime, growth, session, &changed).is_err());
+    }
+    let changed = session.replacen(
+        ".check(HashLifeAllocationClass::ArenaGrowth, 1)",
+        ".check(HashLifeAllocationClass::ArenaGrowth, 2)",
+        1,
+    );
+    assert_ne!(changed, session);
+    assert!(gc_retry_identity::translate(memory, lifetime, growth, &changed, gc).is_err());
+    Ok(())
+}
