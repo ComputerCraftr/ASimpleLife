@@ -210,3 +210,27 @@ fn flat_answer_round_trips_all_symmetries_and_full_width_fields() {
         }
     }
 }
+
+#[test]
+fn reset_visits_only_shards_with_published_answers() {
+    let mut index = DenseActive::new(ProbeMode::Mutable);
+    for shard in 0..64_u64 {
+        index
+            .try_reserve_for_metered(shard << 58, 1)
+            .0
+            .or_invariant("reserve shard");
+    }
+    let bytes = index.allocated_bytes();
+    for shard in [63, 0, 17, 63] {
+        let hash = u64::from(shard) << 58;
+        let key = entry(shard);
+        assert_eq!(index.get_with_fingerprint(&key, hash), None);
+        assert_eq!(
+            index.try_insert_with_fingerprint(key, hash, value(shard)),
+            Ok(None)
+        );
+        assert_eq!(index.clear_sliced().count, 1);
+        assert_eq!(index.get_with_fingerprint(&key, hash), None);
+        assert_eq!(index.allocated_bytes(), bytes);
+    }
+}

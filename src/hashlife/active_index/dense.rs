@@ -210,6 +210,11 @@ impl DenseActive {
             return report;
         }
         for table in &mut self.tables {
+            // These shards are append-only within a jump. A reservation or
+            // retained capacity from an earlier jump publishes no handles.
+            if table.len() == 0 {
+                continue;
+            }
             let mut cursor = 0;
             loop {
                 let mut budget = GC_SLICE_UNITS;
