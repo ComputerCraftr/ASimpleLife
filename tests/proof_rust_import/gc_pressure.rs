@@ -386,11 +386,20 @@ pub fn translate_publication(results: &str, flush: &str, memory: &str) -> Result
     if !tail.ends_with(&[set, Stmt::Expr(parse_quote!(false), None)]) {
         return Err("active rejection must retain failure".into());
     }
-    let flush = method(
+    let caller = method(
         &flush,
         "HashLifeEngine",
         "flush_recursive_kernel_candidates",
     )?;
+    let route: Stmt = parse_quote!(if is_phase_two {
+        self.commit_phase2_provisional_batch(provisional_candidates, &batch_result, state)
+    } else {
+        self.commit_phase1_provisional_batch(provisional_candidates, &batch_result, state)
+    });
+    if caller.block.stmts.last() != Some(&route) {
+        return Err("recursive phase dispatch".into());
+    }
+    let flush = method(&flush, "HashLifeEngine", "commit_phase2_provisional_batch")?;
     let expected_loop: Stmt = parse_quote!(for lane in &lanes[..active] {
         let fingerprint = lane.key.fingerprint();
         self.record_and_publish_jump_entry(lane.key, fingerprint, lane.canonical_entry);
