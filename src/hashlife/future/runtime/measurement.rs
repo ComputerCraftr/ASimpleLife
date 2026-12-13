@@ -61,8 +61,7 @@ pub struct CutoverCounters {
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(default, rename_all = "camelCase")]
-pub struct CutoverPathReceipt {
-    pub pressure_jump_backoff_enabled: bool,
+pub struct StoragePathReceipt {
     pub pressure_reuse_tasks_enabled: bool,
     pub pressure_flat_answer_enabled: bool,
     pub pressure_compact_answer_enabled: bool,
@@ -74,6 +73,14 @@ pub struct CutoverPathReceipt {
     pub compact_shape_index_enabled: bool,
     pub compact_node_index_enabled: bool,
     pub compact_transform_index_enabled: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct CutoverPathReceipt {
+    pub pressure_jump_backoff_enabled: bool,
+    #[serde(flatten)]
+    pub storage: StoragePathReceipt,
     pub spatial_jump_enabled: bool,
     pub spatial_projected_lanes: usize,
     pub spatial_warm_hit_delta: usize,
@@ -200,17 +207,19 @@ pub(in crate::hashlife) fn report(
             d4_duplicate_candidates: engine.stats.transform.d4_duplicate_candidates,
             path_receipt: CutoverPathReceipt {
                 pressure_jump_backoff_enabled: cfg!(feature = "pressure-jump-backoff"),
-                pressure_reuse_tasks_enabled: cfg!(feature = "pressure-reuse-tasks"),
-                pressure_flat_answer_enabled: cfg!(feature = "pressure-flat-answer"),
-                pressure_compact_answer_enabled: cfg!(feature = "pressure-compact-answer"),
-                pressure_dense_active_enabled: cfg!(feature = "pressure-dense-active"),
-                pressure_compact_active_enabled: cfg!(feature = "pressure-compact-active"),
-                pressure_sharded_active_enabled: cfg!(feature = "pressure-sharded-active"),
-                pressure_result_reclaim_enabled: cfg!(feature = "pressure-result-reclaim"),
-                resumable_gc_enabled: cfg!(feature = "resumable-gc"),
-                compact_shape_index_enabled: cfg!(feature = "compact-shape-index"),
-                compact_node_index_enabled: cfg!(feature = "compact-node-index"),
-                compact_transform_index_enabled: cfg!(feature = "compact-transform-index"),
+                storage: StoragePathReceipt {
+                    pressure_reuse_tasks_enabled: cfg!(feature = "pressure-reuse-tasks"),
+                    pressure_flat_answer_enabled: cfg!(feature = "pressure-flat-answer"),
+                    pressure_compact_answer_enabled: cfg!(feature = "pressure-compact-answer"),
+                    pressure_dense_active_enabled: cfg!(feature = "pressure-dense-active"),
+                    pressure_compact_active_enabled: cfg!(feature = "pressure-compact-active"),
+                    pressure_sharded_active_enabled: cfg!(feature = "pressure-sharded-active"),
+                    pressure_result_reclaim_enabled: cfg!(feature = "pressure-result-reclaim"),
+                    resumable_gc_enabled: cfg!(feature = "resumable-gc"),
+                    compact_shape_index_enabled: cfg!(feature = "compact-shape-index"),
+                    compact_node_index_enabled: cfg!(feature = "compact-node-index"),
+                    compact_transform_index_enabled: cfg!(feature = "compact-transform-index"),
+                },
                 spatial_jump_enabled: cfg!(feature = "spatial-jump"),
                 spatial_projected_lanes: engine.stats.scheduler.frames.projected_lanes,
                 spatial_warm_hit_delta: 0,
@@ -473,6 +482,22 @@ mod tests {
                 .get("pathReceipt")
                 .is_some_and(serde_json::Value::is_object)
         );
+        let path = object["pathReceipt"]
+            .as_object_mut()
+            .ok_or("missing path receipt")?;
+        assert!(!path.contains_key("storage"));
+        assert_eq!(
+            path.remove("compactNodeIndexEnabled"),
+            Some(serde_json::json!(cfg!(feature = "compact-node-index")))
+        );
+        assert_eq!(
+            path.remove("pressureReuseTasksEnabled"),
+            Some(serde_json::json!(cfg!(feature = "pressure-reuse-tasks")))
+        );
+        let legacy: CutoverPathReceipt = serde_json::from_value(object["pathReceipt"].clone())
+            .map_err(|error| error.to_string())?;
+        assert!(!legacy.storage.compact_node_index_enabled);
+        assert!(!legacy.storage.pressure_reuse_tasks_enabled);
         object.remove("pathReceipt");
         assert!(object.remove("constraintReceipt").is_some());
         let decoded: Measurement =
