@@ -10,6 +10,7 @@ pub fn translate(rows: &str, trim: &str, gc: &str) -> Result<String, String> {
     for (file, name, value) in [
         (&rows, "ROWS_PER_SEGMENT", 4096usize),
         (&rows, "COMPACT_ROWS_PER_SEGMENT", 128usize),
+        (&rows, "COMPACT_FIRST_ROWS", 32usize),
         (&gc, "GC_SLICE_UNITS", 4096),
     ] {
         let constants: Vec<_> = file
@@ -38,7 +39,8 @@ pub fn translate(rows: &str, trim: &str, gc: &str) -> Result<String, String> {
         })
         .collect();
     let expected_alias: syn::ItemType = parse_quote!(
-        pub(super) type ShapeRows = SegmentedRows<CanonicalShapeMeta, COMPACT_ROWS_PER_SEGMENT>;
+        pub(super) type ShapeRows =
+            SegmentedRows<CanonicalShapeMeta, COMPACT_ROWS_PER_SEGMENT, COMPACT_FIRST_ROWS>;
     );
     if !matches!(aliases.as_slice(), [alias] if **alias == expected_alias) {
         return Err("changed compact shape page size".into());
@@ -50,8 +52,9 @@ pub fn translate(rows: &str, trim: &str, gc: &str) -> Result<String, String> {
             Item::Impl(i)
                 if i.trait_.is_none()
                     && i.attrs.is_empty()
-                    && i.generics == parse_quote!(<T: Copy, const PAGE: usize>)
-                    && *i.self_ty == parse_quote!(SegmentedRows<T, PAGE>) =>
+                    && i.generics
+                        == parse_quote!(<T: Copy, const PAGE: usize, const FIRST: usize>)
+                    && *i.self_ty == parse_quote!(SegmentedRows<T, PAGE, FIRST>) =>
             {
                 Some(i)
             }
@@ -149,6 +152,17 @@ mod tests {
     #[test]
     fn rejects_tail_and_publication_mutations() {
         assert!(translate(ROWS, TRIM, GC).is_ok());
+        assert!(
+            translate(
+                &ROWS.replace(
+                    "COMPACT_FIRST_ROWS: usize = 32",
+                    "COMPACT_FIRST_ROWS: usize = 64"
+                ),
+                TRIM,
+                GC
+            )
+            .is_err()
+        );
         assert!(
             translate(
                 &ROWS.replace(

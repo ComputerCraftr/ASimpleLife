@@ -3,7 +3,7 @@
 //! including when a caller deliberately supplies colliding fingerprints.
 use super::*;
 use crate::hashlife::gc::GC_SLICE_UNITS;
-use crate::hashlife::shape_rows::{COMPACT_ROWS_PER_SEGMENT, SegmentedRows};
+use crate::hashlife::shape_rows::{COMPACT_FIRST_ROWS, COMPACT_ROWS_PER_SEGMENT, SegmentedRows};
 use crate::probe_table::ShapeHandleTable;
 
 #[cfg(feature = "pressure-compact-answer")]
@@ -134,7 +134,7 @@ impl Answer {
 #[derive(Debug)]
 pub(in crate::hashlife) struct DenseActive {
     tables: [ShapeHandleTable; SHARDS],
-    rows: SegmentedRows<Answer, COMPACT_ROWS_PER_SEGMENT>,
+    rows: SegmentedRows<Answer, COMPACT_ROWS_PER_SEGMENT, COMPACT_FIRST_ROWS>,
     table_bytes: usize,
 }
 
