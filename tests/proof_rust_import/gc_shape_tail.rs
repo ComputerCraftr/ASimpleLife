@@ -9,6 +9,8 @@ pub fn translate(rows: &str, trim: &str, gc: &str) -> Result<String, String> {
     let gc = syn::parse_file(gc).map_err(|e| e.to_string())?;
     for (file, name, value) in [
         (&rows, "ROWS_PER_SEGMENT", 4096usize),
+        (&rows, "COMPACT_ROWS_PER_SEGMENT", 4096usize),
+        (&rows, "COMPACT_FIRST_ROWS", 32usize),
         (&gc, "GC_SLICE_UNITS", 4096),
     ] {
         let constants: Vec<_> = file
@@ -28,6 +30,21 @@ pub fn translate(rows: &str, trim: &str, gc: &str) -> Result<String, String> {
             return Err(format!("changed {name}"));
         }
     }
+    let aliases: Vec<_> = rows
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Type(alias) if alias.ident == "ShapeRows" => Some(alias),
+            _ => None,
+        })
+        .collect();
+    let expected_alias: syn::ItemType = parse_quote!(
+        pub(super) type ShapeRows =
+            SegmentedRows<CanonicalShapeMeta, COMPACT_ROWS_PER_SEGMENT, COMPACT_FIRST_ROWS>;
+    );
+    if !matches!(aliases.as_slice(), [alias] if **alias == expected_alias) {
+        return Err("changed compact shape page size".into());
+    }
     let methods: Vec<_> = rows
         .items
         .iter()
@@ -35,8 +52,9 @@ pub fn translate(rows: &str, trim: &str, gc: &str) -> Result<String, String> {
             Item::Impl(i)
                 if i.trait_.is_none()
                     && i.attrs.is_empty()
-                    && i.generics == parse_quote!(<T: Copy>)
-                    && *i.self_ty == parse_quote!(SegmentedRows<T>) =>
+                    && i.generics
+                        == parse_quote!(<T: Copy, const PAGE: usize, const FIRST: usize>)
+                    && *i.self_ty == parse_quote!(SegmentedRows<T, PAGE, FIRST>) =>
             {
                 Some(i)
             }
@@ -65,7 +83,7 @@ pub fn translate(rows: &str, trim: &str, gc: &str) -> Result<String, String> {
     let methods = &methods[1..];
     let cfg: syn::Attribute = parse_quote!(#[cfg(any(feature = "pressure-shape-trim",all(feature = "resumable-gc",any(feature = "segmented-transform-storage", feature = "pressure-dense-active"))))]);
     let expected: syn::Block = parse_quote!({
-        let required = self.len.div_ceil(ROWS_PER_SEGMENT);
+        let required = self.len.div_ceil(PAGE);
         while *budget != 0 && self.segments.len() > required {
             *budget -= 1;
             let segment = self.segments.pop().or_invariant("unused shape segment");
@@ -134,6 +152,28 @@ mod tests {
     #[test]
     fn rejects_tail_and_publication_mutations() {
         assert!(translate(ROWS, TRIM, GC).is_ok());
+        assert!(
+            translate(
+                &ROWS.replace(
+                    "COMPACT_FIRST_ROWS: usize = 32",
+                    "COMPACT_FIRST_ROWS: usize = 64"
+                ),
+                TRIM,
+                GC
+            )
+            .is_err()
+        );
+        assert!(
+            translate(
+                &ROWS.replace(
+                    "COMPACT_ROWS_PER_SEGMENT: usize = 4096",
+                    "COMPACT_ROWS_PER_SEGMENT: usize = 2048"
+                ),
+                TRIM,
+                GC
+            )
+            .is_err()
+        );
         assert!(translate(&ROWS.replace("*budget -= 1;", "*budget -= 2;"), TRIM, GC).is_err());
         assert!(
             translate(
