@@ -123,6 +123,25 @@ output was 2 with READY still zero. At 1,023,887 READY was one. At
 native checkpoints matched independent Golly advances from the same
 prefix, comparing the complete compressed boards at equal generations.
 
+### If the loop runs out of memory
+
+Resume from the last complete save. A large jump can run out of space for
+new nodes because the scheduler still holds storage for finished requests.
+The optional [waiting-list reuse](reserved-step.md#large-compressed-boards)
+feature recycles those entries within the jump. It let the following step
+reach READY at the default memory limit with the same cells as Golly.
+Ordinary workloads showed no consistent speedup, so it remains opt-in.
+
+```sh
+cargo build --release --locked --bin a_simple_life --features pressure-reuse-edges
+target/release/a_simple_life --headless --load loop-check/1016287.hldb \
+  --target-generation 36171879936 --export-binary loop-check/ready-retry.hldb
+target/release/bf_life --read-qft-ram loop-check/ready-retry.hldb
+```
+
+Expect output 2, READY set and HALT still clear. If a jump still fails,
+use a smaller intermediate target and save it separately before continuing.
+
 ## Independent Golly workflow
 
 ```sh
