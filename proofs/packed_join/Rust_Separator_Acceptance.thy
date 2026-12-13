@@ -122,6 +122,12 @@ rust_checked rust_retry_injected_gate_exits_before_transaction rust_retry_reset_
     rust_literal_rule_matches
     rust_literal_cone_exact
     rust_literal_both_marks
+    rust_literal_frame_marks_interior
+    rust_literal_frame_weight_matches_life
+    rust_literal_weight_fits_u32
+    rust_literal_trace_u16_product_bound
+    rust_literal_readout_matches_life
+    rust_faq_fallback_literal_matches_life
     rust_faq_fallback_optimized
     rust_faq_fallback_cached
     rust_faq_fallback_sampled
@@ -362,6 +368,7 @@ rust_checked rust_retry_injected_gate_exits_before_transaction rust_retry_reset_
     rust_flat_replace_fields
     rust_flat_replace_value
     rust_flat_fingerprint_roundtrip
+    rust_group_owner_least_transport
     rust_group_owner_hit
     rust_group_owner_refines_legacy_lookup
     rust_group_owner_miss_uses_fallback

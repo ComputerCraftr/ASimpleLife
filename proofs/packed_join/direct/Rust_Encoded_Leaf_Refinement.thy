@@ -236,9 +236,9 @@ proof -
       fix x y :: nat
       assume x: "x < 32" and y: "y < 32"
       show "encoded_parent_read ?a x y = encoded_parent_read ?b x y"
-        unfolding rust_encoded_tree_read[OF local_prefix x y]
-          rust_encoded_authenticated_parent_read[OF admit inlet x y]
-        using cells x y by blast
+        by (rule trans[OF rust_encoded_tree_read[OF local_prefix x y]
+          trans[OF cells[rule_format, OF x y]
+            sym[OF rust_encoded_authenticated_parent_read[OF admit inlet x y]]]])
     qed
     show "rust_source_authenticate ?a = Some (of_nat inlet)" by (simp only: eq admit)
   qed

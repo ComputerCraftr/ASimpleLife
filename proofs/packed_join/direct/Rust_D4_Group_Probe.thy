@@ -7,6 +7,28 @@ frame adapter. Correct owner keys, exact cache lookups, valid occurrence
 frames, stable nodes and faithful materialization remain independent runtime
 contracts. Missing results and allocation failure are not a liveness proof.\<close>
 
+text \<open>The identity and trivial-stabilizer shortcuts and the minimum scan
+are checked against the same independent criterion: applying the occurrence
+frame and then the chosen action fixes the representative. No earlier action
+does so. A valid stabilizer guarantees the minimum exists, excluding the
+sentinel used to initialize the fold.\<close>
+
+lemma group_owner_minimum_finite:
+  "list_all (\<lambda>mask. d4_mask_is_subgroup mask \<longrightarrow>
+    list_all (\<lambda>frame. let a = rust_group_owner_representative frame mask in
+      a < 8 \<and> rust_d4_composition_table ! frame ! a \<in> set (d4_mask_members mask) \<and>
+      list_all (\<lambda>b. rust_d4_composition_table ! frame ! b \<notin> set (d4_mask_members mask))
+        [0..<a]) [0..<8]) [0..<256]"
+  by eval
+
+theorem rust_group_owner_least_transport:
+  assumes mask: "mask < 256" and frame: "frame < 8" and valid: "d4_mask_is_subgroup mask"
+  defines "a \<equiv> rust_group_owner_representative frame mask"
+  shows "a < 8 \<and> rust_d4_composition_table ! frame ! a \<in> set (d4_mask_members mask) \<and>
+    (\<forall>b<a. rust_d4_composition_table ! frame ! b \<notin> set (d4_mask_members mask))"
+  using group_owner_minimum_finite mask frame valid
+  by (auto simp: list_all_iff Let_def a_def)
+
 lemma rust_group_owner_hit:
   "rust_group_owner_lookup True key frame (Some value) fallback = Some (key,frame,Some value)"
   by (simp add: rust_group_owner_lookup_def)

@@ -7,6 +7,7 @@ fn grouped_owner_probe_and_fallback_reject_mutations() -> Result<(), String> {
     let results = include_str!("../src/hashlife/canonical/results.rs");
     let original = d4_group_probe::translate(builders, results)?;
     assert!(original.contains("rust_group_owner_lookup"));
+    assert!(original.contains("rust_group_owner_representative"));
     for (before, after) in [
         (
             "if !self.should_symmetry_canonicalize_jump_node(node)",
@@ -43,12 +44,17 @@ fn grouped_owner_probe_and_fallback_reject_mutations() -> Result<(), String> {
     }
     for (before, after) in [
         ("let inverse = frame.inverse();", "let inverse = frame;"),
+        ("if stabilizer == 1 {", "if stabilizer != 1 {"),
+        (
+            "inverse.then(fixed))\n            .min()",
+            "inverse.then(fixed))\n            .max()",
+        ),
         (
             ".map(|fixed| inverse.then(fixed))",
             ".map(|fixed| fixed.then(inverse))",
         ),
     ] {
-        let changed = results.replacen(before, after, 1);
+        let changed = results.replace("\r\n", "\n").replacen(before, after, 1);
         assert_ne!(changed, results, "{before}");
         assert!(
             d4_group_probe::translate(builders, &changed).is_err(),
