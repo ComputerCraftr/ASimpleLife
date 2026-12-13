@@ -25,9 +25,7 @@ fn method<'a>(file: &'a syn::File, owner: &str, name: &str) -> Result<&'a syn::I
         .filter(|attr| !attr.path().is_ident("doc"))
         .collect();
     let expected: Vec<syn::Attribute> = if name == "ensure_mandatory_reservation" {
-        vec![
-            parse_quote!(#[cfg_attr(all(feature = "future-memory-audit", feature = "resumable-gc"), track_caller)]),
-        ]
+        vec![parse_quote!(#[cfg_attr(feature = "future-memory-audit", track_caller)])]
     } else {
         vec![]
     };

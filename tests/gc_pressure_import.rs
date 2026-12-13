@@ -10,6 +10,7 @@ fn pressure_reservation_and_pinning_reject_semantic_mutations() -> Result<(), St
     let original = gc_pressure::translate(mandatory, discovery, lifecycle, memory)?;
     assert!(original.contains("rust_pressure_preflight"));
     for (before, after) in [
+        ("track_caller", "inline"),
         ("projected <= limit", "projected < limit"),
         (
             "!canonical_sufficient && !secondary_sufficient && !result_sufficient",
