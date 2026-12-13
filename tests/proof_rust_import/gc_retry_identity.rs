@@ -195,6 +195,67 @@ pub fn translate(
     if remaps.len() != 1 || *remaps[0].block != expected {
         return Err("root remap loop".into());
     }
+    // Pin the dense scan's control flow and the operations that assign each
+    // marked old row a consecutive destination before translating children.
+    let repack = method(&gc, "HashLifeEngine", "repack_nodes_slice")?;
+    let pinned_repack = parse(include_str!("fixtures/gc_dense_repack.syntax"))?;
+    if repack != method(&pinned_repack, "HashLifeEngine", "repack_nodes_slice")? {
+        return Err("dense repack source differs from checked projection".into());
+    }
+
+    let Some(Stmt::Expr(Expr::While(scan), None)) = repack
+        .iter()
+        .find(|s| matches!(s, Stmt::Expr(Expr::While(_), None)))
+    else {
+        return Err("missing dense repack scan".into());
+    };
+    if *scan.cond != parse_quote!(cursor.next_node < cursor.old_len && budget >= 32) {
+        return Err("dense repack bounds".into());
+    }
+    let required: Vec<Stmt> = vec![
+        parse_quote!(let current_idx = cursor.next_node;),
+        parse_quote!(cursor.next_node += 1;),
+        parse_quote!(if !self.node_columns.is_marked(current_idx) {
+            cursor.work.logical_compare += 1;
+            continue;
+        }),
+        parse_quote!(let remapped_node = NodeId::try_from(cursor.live)
+            .or_invariant("HashLife compacted arena exceeded u32 capacity");),
+        parse_quote!(self.node_columns.set_remap(current_idx, remapped_node);),
+        parse_quote!(self.node_columns.copy_node(current_idx, cursor.live);),
+        parse_quote!(cursor.live += 1;),
+    ];
+    let mut previous = None;
+    for statement in required {
+        let Some(index) = scan.body.stmts.iter().position(|s| *s == statement) else {
+            return Err("dense repack operation".into());
+        };
+        if previous.is_some_and(|p| p >= index) {
+            return Err("dense repack order".into());
+        }
+        previous = Some(index);
+    }
+    let child_map: Expr = parse_quote!(self.node_columns.quadrants(remapped_node).map(|child| {
+        self.node_columns
+            .remap(child)
+            .or_invariant("live child must have a compaction remap")
+    }));
+    let Some(Stmt::Expr(Expr::If(branch), None)) = scan.body.stmts.iter().find(
+        |s| matches!(s, Stmt::Expr(Expr::If(i), None) if *i.cond == parse_quote!(self.node_columns.level(remapped_node) == 0)),
+    ) else { return Err("dense repack level branch".into()); };
+    let Some((_, otherwise)) = &branch.else_branch else {
+        return Err("dense repack children".into());
+    };
+    let Expr::Block(otherwise) = otherwise.as_ref() else {
+        return Err("dense repack children block".into());
+    };
+    let child_stmt: Stmt = parse_quote!(let remapped_children = #child_map;);
+    let set_children: Stmt =
+        parse_quote!(self.node_columns.set_quadrants(remapped_node, remapped_children););
+    let position = |s: &Stmt| otherwise.block.stmts.iter().position(|x| x == s);
+    if !matches!((position(&child_stmt), position(&set_children)), (Some(a), Some(b)) if a < b) {
+        return Err("dense repack child translation".into());
+    }
     let compact = method(&gc, "HashLifeEngine", "compact_marked_nodes")?;
     let remap_retained: Stmt = parse_quote!(remap_root_list(
         &self.node_columns,

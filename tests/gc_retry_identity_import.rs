@@ -49,6 +49,15 @@ fn retry_identity_rejects_classification_and_root_mutations() -> Result<(), Stri
     for (from, to) in [
         ("*retained = root;", "*retained = self.dead_leaf;"),
         (
+            "self.node_columns.set_remap(current_idx, remapped_node);",
+            "self.node_columns.set_remap(current_idx, self.dead_leaf);",
+        ),
+        (
+            "NodeId::try_from(cursor.live)",
+            "NodeId::try_from(cursor.live + 1)",
+        ),
+        (".remap(child)", ".remap(self.dead_leaf)"),
+        (
             "if let Some(root) = columns.remap(roots[read])",
             "if let Some(root) = columns.remap(self.live_leaf)",
         ),
