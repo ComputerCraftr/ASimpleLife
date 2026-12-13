@@ -32,12 +32,14 @@ pub fn render(
     symmetry_source: &str,
     adapters_source: &str,
     canonical_source: &str,
+    occurrence_source: &str,
 ) -> Result<String, String> {
     let store = syn::parse_file(store_source).map_err(|e| e.to_string())?;
     let cursor = syn::parse_file(cursor_source).map_err(|e| e.to_string())?;
     let symmetry = syn::parse_file(symmetry_source).map_err(|e| e.to_string())?;
     let adapters = syn::parse_file(adapters_source).map_err(|e| e.to_string())?;
     let canonical = syn::parse_file(canonical_source).map_err(|e| e.to_string())?;
+    let occurrence = syn::parse_file(occurrence_source).map_err(|e| e.to_string())?;
     for name in ["d4_store", "d4_intern", "d4_adapters"] {
         let declarations: Vec<_> = canonical
             .items
@@ -83,12 +85,9 @@ pub fn render(
             if stabilizer == u8::MAX {
                 return shape.with_frame(Symmetry::Identity);
             }
-            let forward = Occurrence::new(shape.raw(), composed.inverse())
-                .or_invariant("validated orbit reference");
-            let result = forward
-                .normalized(stabilizer)
+            let frame = super::d4_occurrence::normalized_pullback(composed, stabilizer)
                 .or_invariant("representative stabilizer contains identity");
-            CanonicalNodeRef::from_raw(result.orbit()).with_frame(result.frame().inverse())
+            shape.with_frame(frame)
         }
     );
     let source_frame = method(&adapters, "HashLifeEngine", "apply_shape_frame")?;
@@ -103,6 +102,58 @@ pub fn render(
         || source_frame.block != apply_frame.block
     {
         return Err("uniform child frame action changed".into());
+    }
+    let table_fn: syn::ItemFn = parse_quote!(
+        const fn pullback_normalization_table() -> [[u8; 8]; 256] {
+            let mut table = [[INVALID_FRAME; 8]; 256];
+            let mut mask = 0;
+            while mask < 256 {
+                let mut frame = 0;
+                while frame < 8 {
+                    let forward = Symmetry::ALL[frame].inverse() as usize;
+                    let normalized = NORMALIZED_FRAME[mask][forward];
+                    if normalized != INVALID_FRAME {
+                        table[mask][frame] = Symmetry::ALL[normalized as usize].inverse() as u8;
+                    }
+                    frame += 1;
+                }
+                mask += 1;
+            }
+            table
+        }
+    );
+    let lookup_fn: syn::ItemFn = parse_quote!(
+        pub(super) fn normalized_pullback(frame: Symmetry, stabilizer: u8) -> Option<Symmetry> {
+            let code = NORMALIZED_PULLBACK[usize::from(stabilizer)][frame as usize];
+            Symmetry::ALL.get(usize::from(code)).copied()
+        }
+    );
+    for expected in [&table_fn, &lookup_fn] {
+        let found: Vec<_> = occurrence
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Fn(f) if f.sig.ident == expected.sig.ident => Some(f),
+                _ => None,
+            })
+            .collect();
+        if !matches!(found.as_slice(), [f] if f == &expected) {
+            return Err(format!("pullback function changed: {}", expected.sig.ident));
+        }
+    }
+    let expected_table: syn::ItemConst = parse_quote!(
+        const NORMALIZED_PULLBACK: [[u8; 8]; 256] = pullback_normalization_table();
+    );
+    let tables: Vec<_> = occurrence
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Const(c) if c.ident == "NORMALIZED_PULLBACK" => Some(c),
+            _ => None,
+        })
+        .collect();
+    if !matches!(tables.as_slice(), [c] if c == &&expected_table) {
+        return Err("pullback table binding changed".into());
     }
     let quadrants: syn::ImplItemFn = parse_quote!(
         pub(crate) const fn quadrant_perm(self) -> [usize; 4] {
@@ -328,6 +379,9 @@ definition rust_uniform_parent_action :: "(nat \<Rightarrow> 'a \<Rightarrow> 'a
   "rust_uniform_parent_action transform action children = map (\<lambda>i. transform action (children ! i)) (rust_uniform_quad_perms ! rust_d4_inverse_code action)"
 definition rust_uniform_parent_frame :: "nat \<Rightarrow> nat \<Rightarrow> nat" where
   "rust_uniform_parent_frame stabilizer child_frame = rust_d4_inverse_code (rust_d4_normalized_table ! stabilizer ! (rust_d4_inverse_code child_frame))"
+definition rust_uniform_pullback_lookup :: "nat \<Rightarrow> nat \<Rightarrow> nat option" where
+  "rust_uniform_pullback_lookup stabilizer frame = (let code = rust_d4_normalized_table ! stabilizer ! (rust_d4_inverse_code frame) in
+    if code < 8 then Some (rust_d4_inverse_code code) else None)"
 definition rust_uniform_return_frame :: "32 word \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat option" where
   "rust_uniform_return_frame orbit child_frame stabilizer = (case rust_occurrence_new orbit (rust_d4_inverse_code child_frame) of
     None \<Rightarrow> None | Some raw \<Rightarrow> (case rust_occurrence_normalized raw stabilizer of

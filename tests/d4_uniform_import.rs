@@ -7,17 +7,19 @@ const STORE: &str = include_str!("../src/hashlife/canonical/d4_store.rs");
 const CURSOR: &str = include_str!("../src/hashlife/canonical/d4_intern.rs");
 const SYMMETRY: &str = include_str!("../src/symmetry.rs");
 const ADAPTERS: &str = include_str!("../src/hashlife/canonical/d4_adapters.rs");
+const OCCURRENCE: &str = include_str!("../src/hashlife/canonical/d4_occurrence.rs");
 const CANONICAL: &str = include_str!("../src/hashlife/canonical/mod.rs");
 
 #[test]
 fn uniform_owner_import_checks_guard_stabilizer_and_relative_frame() -> Result<(), String> {
-    let expected = check(STORE, CURSOR, SYMMETRY, ADAPTERS, CANONICAL)?;
+    let expected = check(STORE, CURSOR, SYMMETRY, ADAPTERS, CANONICAL, OCCURRENCE)?;
     let alternate = check(
         &donor_mutation::alternate_endings(STORE),
         &donor_mutation::alternate_endings(CURSOR),
         &donor_mutation::alternate_endings(SYMMETRY),
         &donor_mutation::alternate_endings(ADAPTERS),
         &donor_mutation::alternate_endings(CANONICAL),
+        &donor_mutation::alternate_endings(OCCURRENCE),
     )?;
     assert_eq!(expected, alternate);
     Ok(())
@@ -29,13 +31,16 @@ fn check(
     symmetry: &str,
     adapters: &str,
     canonical: &str,
+    occurrence: &str,
 ) -> Result<String, String> {
-    let original = d4_uniform::render(store, cursor, symmetry, adapters, canonical)?;
+    let original = d4_uniform::render(store, cursor, symmetry, adapters, canonical, occurrence)?;
     assert!(original.contains("definition rust_uniform_parent_frame"));
     let formatted = donor_mutation::mutate_once(store, "*budget > 0", "*budget /* admitted */ > 0");
     assert_eq!(
         original,
-        d4_uniform::render(&formatted, cursor, symmetry, adapters, canonical)?
+        d4_uniform::render(
+            &formatted, cursor, symmetry, adapters, canonical, occurrence
+        )?
     );
     for (before, after) in [
         (
@@ -71,7 +76,8 @@ fn check(
     ] {
         let changed = donor_mutation::mutate_once(store, before, after);
         assert!(
-            d4_uniform::render(&changed, cursor, symmetry, adapters, canonical).is_err(),
+            d4_uniform::render(&changed, cursor, symmetry, adapters, canonical, occurrence)
+                .is_err(),
             "accepted mutant: {before}"
         );
     }
@@ -87,7 +93,9 @@ fn check(
         ".and_then(|value| value.normalized(1))",
     );
     let changed = format!("{prefix}{changed_method}");
-    assert!(d4_uniform::render(&changed, cursor, symmetry, adapters, canonical).is_err());
+    assert!(
+        d4_uniform::render(&changed, cursor, symmetry, adapters, canonical, occurrence).is_err()
+    );
     for (before, after) in [
         (
             "action.inverse().quadrant_perm()[self.generated_child]",
@@ -100,7 +108,7 @@ fn check(
     ] {
         let changed = donor_mutation::mutate_once(cursor, before, after);
         assert!(
-            d4_uniform::render(store, &changed, symmetry, adapters, canonical).is_err(),
+            d4_uniform::render(store, &changed, symmetry, adapters, canonical, occurrence).is_err(),
             "accepted mutant: {before}"
         );
     }
@@ -109,18 +117,74 @@ fn check(
         "Self::Rotate90 => [1, 3, 0, 2]",
         "Self::Rotate90 => [1, 2, 0, 3]",
     );
-    assert!(d4_uniform::render(store, cursor, &wrong_quadrants, adapters, canonical).is_err());
+    assert!(
+        d4_uniform::render(
+            store,
+            cursor,
+            &wrong_quadrants,
+            adapters,
+            canonical,
+            occurrence
+        )
+        .is_err()
+    );
+    for (before, after) in [
+        (
+            "normalized_pullback(composed, stabilizer)",
+            "normalized_pullback(engine_action, stabilizer)",
+        ),
+        ("shape.with_frame(frame)", "shape.with_frame(composed)"),
+    ] {
+        let changed = donor_mutation::mutate_once(adapters, before, after);
+        assert!(
+            d4_uniform::render(store, cursor, symmetry, &changed, canonical, occurrence).is_err()
+        );
+    }
     let wrong_action = donor_mutation::mutate_once(
         adapters,
         "shape.frame().then(engine_action)",
         "engine_action.then(shape.frame())",
     );
-    assert!(d4_uniform::render(store, cursor, symmetry, &wrong_action, canonical).is_err());
+    assert!(
+        d4_uniform::render(
+            store,
+            cursor,
+            symmetry,
+            &wrong_action,
+            canonical,
+            occurrence
+        )
+        .is_err()
+    );
     let disabled = donor_mutation::mutate_once(
         canonical,
         "#[cfg(feature = \"authoritative-d4\")]\nmod d4_store;",
         "mod d4_store;",
     );
-    assert!(d4_uniform::render(store, cursor, symmetry, adapters, &disabled).is_err());
+    assert!(d4_uniform::render(store, cursor, symmetry, adapters, &disabled, occurrence).is_err());
+    for (before, after) in [
+        (
+            "let forward = Symmetry::ALL[frame].inverse() as usize;",
+            "let forward = frame;",
+        ),
+        (
+            "Symmetry::ALL[normalized as usize].inverse() as u8",
+            "normalized",
+        ),
+        (
+            "NORMALIZED_FRAME[mask][forward]",
+            "NORMALIZED_FRAME[mask][frame]",
+        ),
+        (
+            "NORMALIZED_PULLBACK[usize::from(stabilizer)][frame as usize]",
+            "NORMALIZED_PULLBACK[usize::from(stabilizer)][0]",
+        ),
+    ] {
+        let changed = donor_mutation::mutate_once(occurrence, before, after);
+        assert!(
+            d4_uniform::render(store, cursor, symmetry, adapters, canonical, &changed).is_err(),
+            "accepted pullback mutant: {before}"
+        );
+    }
     Ok(original)
 }

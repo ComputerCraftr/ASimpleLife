@@ -54,6 +54,34 @@ const fn normalization_table() -> [[u8; 8]; 256] {
 
 const NORMALIZED_FRAME: [[u8; 8]; 256] = normalization_table();
 
+// Engine occurrences use pullbacks, the inverse convention of Occurrence.
+// Precompute that conversion along with normalization rather than performing
+// two inverse actions for every framed child visited by the parent cursor.
+const fn pullback_normalization_table() -> [[u8; 8]; 256] {
+    let mut table = [[INVALID_FRAME; 8]; 256];
+    let mut mask = 0;
+    while mask < 256 {
+        let mut frame = 0;
+        while frame < 8 {
+            let forward = Symmetry::ALL[frame].inverse() as usize;
+            let normalized = NORMALIZED_FRAME[mask][forward];
+            if normalized != INVALID_FRAME {
+                table[mask][frame] = Symmetry::ALL[normalized as usize].inverse() as u8;
+            }
+            frame += 1;
+        }
+        mask += 1;
+    }
+    table
+}
+
+const NORMALIZED_PULLBACK: [[u8; 8]; 256] = pullback_normalization_table();
+
+pub(super) fn normalized_pullback(frame: Symmetry, stabilizer: u8) -> Option<Symmetry> {
+    let code = NORMALIZED_PULLBACK[usize::from(stabilizer)][frame as usize];
+    Symmetry::ALL.get(usize::from(code)).copied()
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) struct Occurrence(u64);
 
@@ -121,6 +149,14 @@ mod tests {
                 });
             for frame in Symmetry::ALL {
                 let input = Occurrence::new(42, frame).or_invariant("valid orbit");
+                let forward = Occurrence::new(42, frame.inverse()).or_invariant("valid orbit");
+                assert_eq!(
+                    normalized_pullback(frame, mask),
+                    forward
+                        .normalized(mask)
+                        .map(|value| value.frame().inverse()),
+                    "pullback mask={mask:#04x} frame={frame:?}"
+                );
                 let expected = valid.then(|| {
                     Symmetry::ALL
                         .into_iter()

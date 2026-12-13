@@ -1,6 +1,4 @@
 //! Frame-aware access to the single authoritative orbit records.
-#[cfg(feature = "authoritative-d4")]
-use super::d4_occurrence::Occurrence;
 use super::*;
 
 impl HashLifeEngine {
@@ -22,12 +20,9 @@ impl HashLifeEngine {
         if stabilizer == u8::MAX {
             return shape.with_frame(Symmetry::Identity);
         }
-        let forward = Occurrence::new(shape.raw(), composed.inverse())
-            .or_invariant("validated orbit reference");
-        let result = forward
-            .normalized(stabilizer)
+        let frame = super::d4_occurrence::normalized_pullback(composed, stabilizer)
             .or_invariant("representative stabilizer contains identity");
-        CanonicalNodeRef::from_raw(result.orbit()).with_frame(result.frame().inverse())
+        shape.with_frame(frame)
     }
 
     #[cfg(feature = "authoritative-d4")]
