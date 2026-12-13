@@ -303,6 +303,15 @@ pub fn translate(
             }
         }
         hit_count += usize::from(present[lane]);
+        #[cfg(feature = "future-memory-audit")]
+        {
+            let level = (keys[lane].structural.level as usize).min(31);
+            let stats = &mut self.stats.result_cache;
+            stats.presence_requests_by_level[level] =
+                stats.presence_requests_by_level[level].saturating_add(1);
+            stats.presence_hits_by_level[level] =
+                stats.presence_hits_by_level[level].saturating_add(usize::from(present[lane]));
+        }
     });
     if last.body != expected_lane || *last.pat != parse_quote!(lane) {
         return Err("resident presence/pinning changed".into());

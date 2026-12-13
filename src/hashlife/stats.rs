@@ -2,6 +2,11 @@ use super::*;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ResultCacheStats {
+    /// Discovery presence lanes by structural level; slot 31 includes higher levels.
+    #[cfg(feature = "future-memory-audit")]
+    pub(crate) presence_requests_by_level: [usize; 32],
+    #[cfg(feature = "future-memory-audit")]
+    pub(crate) presence_hits_by_level: [usize; 32],
     #[cfg(feature = "future-memory-audit")]
     pub(crate) symmetric_publications: usize,
     pub(crate) jump_result_cache_lookups: usize,

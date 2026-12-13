@@ -79,6 +79,7 @@ impl StructuralFingerprint {
         hash_words(STRUCTURAL_PROBE_DOMAIN, [self.lo, self.hi])
     }
 
+    #[cfg(test)]
     pub(crate) const fn words(self) -> [u64; 2] {
         [self.lo, self.hi]
     }
@@ -111,12 +112,23 @@ fn structural_fingerprint(
     children: [StructuralFingerprint; 4],
     leaf: u64,
 ) -> StructuralFingerprint {
-    let words = std::iter::once(u64::from(level))
-        .chain(std::iter::once(leaf))
-        .chain(children.into_iter().flat_map(StructuralFingerprint::words));
+    // Fold the same ordered words into both domains while the child is in
+    // hand. Finalization stays separate and occurs once per domain.
+    let mut lo = STRUCTURAL_FP_LO_DOMAIN;
+    let mut hi = STRUCTURAL_FP_HI_DOMAIN;
+    let mut absorb = |word| {
+        lo = fold_hash_word(lo, word);
+        hi = fold_hash_word(hi, word);
+    };
+    absorb(u64::from(level));
+    absorb(leaf);
+    for child in children {
+        absorb(child.lo);
+        absorb(child.hi);
+    }
     StructuralFingerprint {
-        lo: hash_words(STRUCTURAL_FP_LO_DOMAIN, words.clone()),
-        hi: hash_words(STRUCTURAL_FP_HI_DOMAIN, words),
+        lo: mix64(lo),
+        hi: mix64(hi),
     }
 }
 
@@ -209,6 +221,50 @@ mod tests {
     #[cfg(not(miri))]
     use super::{SIMD_BATCH_LANES, mix64_batch};
     use super::{mix64, splitmix64_output};
+
+    #[test]
+    fn paired_structural_fold_matches_ordered_domain_hashes() {
+        use super::{StructuralFingerprint, hash_words, structural_fingerprint};
+        let mut state = 0_u64;
+        let mut next = || {
+            state = splitmix64_output(state.wrapping_add(super::SPLITMIX64_GAMMA));
+            state
+        };
+        for level in [0, 1, 2, 3, 31, 63, 127, u32::MAX] {
+            for index in 0..if cfg!(miri) { 4 } else { 256 } {
+                let children = match index {
+                    0 | 1 => [StructuralFingerprint::default(); 4],
+                    2 => {
+                        [StructuralFingerprint {
+                            lo: u64::MAX,
+                            hi: 0,
+                        }; 4]
+                    }
+                    _ => std::array::from_fn(|_| StructuralFingerprint {
+                        lo: next(),
+                        hi: next(),
+                    }),
+                };
+                let leaf = u64::from(index == 1);
+                let expected = [
+                    super::STRUCTURAL_FP_LO_DOMAIN,
+                    super::STRUCTURAL_FP_HI_DOMAIN,
+                ]
+                .map(|domain| {
+                    hash_words(
+                        domain,
+                        [u64::from(level), leaf]
+                            .into_iter()
+                            .chain(children.into_iter().flat_map(StructuralFingerprint::words)),
+                    )
+                });
+                assert_eq!(
+                    structural_fingerprint(level, children, leaf).words(),
+                    expected
+                );
+            }
+        }
+    }
 
     #[test]
     fn murmur3_fmix64_matches_reference_vectors() {
