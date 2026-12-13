@@ -1,5 +1,5 @@
 theory Rust_Encoded_Leaf_Refinement
-  imports Rust_Encoded_Dispatch
+  imports Rust_Encoded_Dispatch Rust_Faq_Reader
 begin
 
 text \<open>The sixteen inputs are the complete, already bit-reversed physical
@@ -104,5 +104,122 @@ theorem rust_encoded_prefixes_to_literal_first_hits:
   apply (rule conjI)
    apply (rule rust_encoded_authenticated_prefix_source_cell[OF source inlet x y])
   by (rule rust_encoded_physical_both_order_first_hit[OF source inlet seam prior first second index])
+
+text \<open>The physical prefix invariant is local to the sixteen grandchildren.
+The two parent selections below are derived from the tree, with no assumption
+that the assembled board already matches a particular glider pattern.\<close>
+
+definition encoded_tree_prefixes where
+  "encoded_tree_prefixes child root prefix =
+    map (\<lambda>s::nat. prefix (child (child root (s div 4)) (s mod 4))) [0..<16]"
+
+definition encoded_quadrant :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat" where
+  "encoded_quadrant h x y = (if x < h then 0 else 1) + (if y < h then 0 else 2)"
+
+definition encoded_local :: "nat \<Rightarrow> nat \<Rightarrow> nat" where
+  "encoded_local h x = (if x < h then x else x-h)"
+
+lemma encoded_tree_step:
+  assumes h: "int h = (2::int)^l"
+  shows "faq_tree_cell pop child (Suc l) r (int x) (int y) =
+    faq_tree_cell pop child l (child r (encoded_quadrant h x y))
+      (int (encoded_local h x)) (int (encoded_local h y))"
+  unfolding faq_tree_cell.simps(2)[of pop child l r] encoded_quadrant_def encoded_local_def
+  by (auto simp: Let_def h[symmetric] of_nat_diff split: if_splits)
+
+lemma encoded_tree_coordinates:
+  "list_all (\<lambda>x. list_all (\<lambda>y.
+    let slot = y div 8 * 4 + x div 8; s = rust_encoded_tile_slot (slot div 4) (slot mod 4);
+        u = encoded_local 16 x; v = encoded_local 16 y; i = y mod 8 * 8 + x mod 8 in
+    s < 16 \<and> s div 4 = encoded_quadrant 16 x y \<and> s mod 4 = encoded_quadrant 8 u v \<and>
+    i mod 8 = encoded_local 8 u \<and> i div 8 = encoded_local 8 v \<and> i div 8 < 8)
+    [0..<32]) [0..<32]"
+  by eval
+
+lemma rust_encoded_tree_read:
+  fixes prefix :: "nat \<Rightarrow> 64 word"
+  assumes local_prefix: "\<And>q k u v. q < 4 \<Longrightarrow> k < 4 \<Longrightarrow> u < 8 \<Longrightarrow> v < 8 \<Longrightarrow>
+    bit (prefix (child (child root q) k)) (encoded_morton u v) =
+    faq_tree_cell pop child 3 (child (child root q) k) (int u) (int v)"
+    and x: "x < 32" and y: "y < 32"
+  shows "encoded_parent_read (rust_encoded_assembled_words (encoded_tree_prefixes child root prefix)) x y =
+    faq_tree_cell pop child 5 root (int x) (int y)"
+proof -
+  let ?slot = "y div 8 * 4 + x div 8"
+  let ?s = "rust_encoded_tile_slot (?slot div 4) (?slot mod 4)"
+  let ?i = "y mod 8 * 8 + x mod 8"
+  have bounds: "?s < 16" "?i div 8 < 8"
+    and routes: "?s div 4 = encoded_quadrant 16 x y"
+      "?s mod 4 = encoded_quadrant 8 (encoded_local 16 x) (encoded_local 16 y)"
+      "?i mod 8 = encoded_local 8 (encoded_local 16 x)"
+      "?i div 8 = encoded_local 8 (encoded_local 16 y)"
+    using encoded_tree_coordinates x y by (auto simp: list_all_iff Let_def)
+  have get: "encoded_tree_prefixes child root prefix ! ?s =
+      prefix (child (child root (?s div 4)) (?s mod 4))"
+    using bounds by (simp add: encoded_tree_prefixes_def)
+  have p: "bit (prefix (child (child root (?s div 4)) (?s mod 4))) (encoded_morton (?i mod 8) (?i div 8)) =
+      faq_tree_cell pop child 3 (child (child root (?s div 4)) (?s mod 4)) (int (?i mod 8)) (int (?i div 8))"
+    by (rule local_prefix; use bounds in simp_all)
+  have step16: "int 16 = (2::int)^4" and step8: "int 8 = (2::int)^3" by simp_all
+  have five: "Suc 4 = 5" and four: "Suc 3 = 4" by simp_all
+  show ?thesis
+    by (simp only: rust_encoded_prefix_parent_read[OF x y] get p routes
+      encoded_tree_step[OF step16, unfolded five] encoded_tree_step[OF step8, unfolded four])
+qed
+
+lemma encoded_all_tile_bits:
+  "list_all (\<lambda>s::nat. list_all (\<lambda>i::nat.
+    let x = s mod 4 * 8 + i mod 8; y = s div 4 * 8 + i div 8 in
+    x < 32 \<and> y < 32 \<and> y div 8 * 4 + x div 8 = s \<and> y mod 8 * 8 + x mod 8 = i)
+    [0..<64]) [0..<16]"
+  by eval
+
+lemma encoded_parent_extensional:
+  fixes a b :: "64 word list"
+  assumes len: "length a = 16" "length b = 16"
+    and same: "\<And>x y. x < 32 \<Longrightarrow> y < 32 \<Longrightarrow> encoded_parent_read a x y = encoded_parent_read b x y"
+  shows "a = b"
+proof (rule nth_equalityI)
+  show "length a = length b" using len by simp
+  fix s assume "s < length a"
+  then have s: "s < 16" using len by simp
+  show "a ! s = b ! s"
+  proof (rule bit_word_eqI)
+    fix i assume "i < LENGTH(64)"
+    then have i: "i < 64" by simp
+    let ?x = "s mod 4 * 8 + i mod 8"
+    let ?y = "s div 4 * 8 + i div 8"
+    have xy: "?x < 32" "?y < 32" and addr: "?y div 8 * 4 + ?x div 8 = s" "?y mod 8 * 8 + ?x mod 8 = i"
+      using encoded_all_tile_bits s i by (auto simp: list_all_iff Let_def)
+    show "bit (a ! s) i = bit (b ! s) i"
+      using same[OF xy] by (simp only: encoded_parent_read_def addr)
+  qed
+qed
+
+theorem rust_encoded_tree_authentication_iff:
+  fixes prefix :: "nat \<Rightarrow> 64 word"
+  assumes local_prefix: "\<And>q k u v. q < 4 \<Longrightarrow> k < 4 \<Longrightarrow> u < 8 \<Longrightarrow> v < 8 \<Longrightarrow>
+    bit (prefix (child (child root q) k)) (encoded_morton u v) =
+    faq_tree_cell pop child 3 (child (child root q) k) (int u) (int v)"
+    and inlet: "inlet < 16"
+  shows "rust_source_authenticate (rust_encoded_assembled_words (encoded_tree_prefixes child root prefix)) = Some (of_nat inlet)
+    \<longleftrightarrow> (\<forall>x<32. \<forall>y<32. faq_tree_cell pop child 5 root (int x) (int y) =
+      ((int x,int y) \<in> set (rust_source_cells (of_nat inlet))))"
+proof -
+  let ?a = "rust_encoded_assembled_words (encoded_tree_prefixes child root prefix)"
+  let ?b = "rust_source_expected (of_nat inlet)"
+  have admit: "rust_source_authenticate ?b = Some (of_nat inlet)"
+    using rust_source_all_sixteen_patches_admitted inlet by (simp add: list_all_iff)
+  have eq: "rust_source_authenticate ?a = Some (of_nat inlet) \<longleftrightarrow> ?a = ?b"
+    using rust_source_admission_exact_patches[where parent_words="?a" and inlet_bits="of_nat inlet"] admit
+    by (auto simp only: rust_source_expected_def)
+  have len: "length ?a = 16" "length ?b = 16"
+    by (simp_all add: rust_encoded_assembled_words_def rust_source_expected_def rust_source_pack_def)
+  show ?thesis
+    unfolding eq
+    using encoded_parent_extensional[OF len] rust_encoded_tree_read[OF local_prefix]
+      rust_encoded_authenticated_parent_read[OF admit inlet]
+    by metis
+qed
 
 end

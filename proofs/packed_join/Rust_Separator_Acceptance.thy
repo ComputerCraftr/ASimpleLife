@@ -439,6 +439,8 @@ rust_checked rust_retry_injected_gate_exits_before_transaction rust_retry_reset_
     rust_encoded_assembled_tile_bit
     rust_encoded_tile_slot_involution
     rust_encoded_prefix_parent_read
+    rust_encoded_tree_read
+    rust_encoded_tree_authentication_iff
     rust_encoded_authenticated_prefix_source_cell
     rust_encoded_prefixes_to_literal_first_hits
     rust_encoded_physical_channel_readouts
