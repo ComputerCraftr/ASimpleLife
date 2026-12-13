@@ -131,7 +131,7 @@ lemma encoded_tree_coordinates:
   "list_all (\<lambda>x. list_all (\<lambda>y.
     let slot = y div 8 * 4 + x div 8; s = rust_encoded_tile_slot (slot div 4) (slot mod 4);
         u = encoded_local 16 x; v = encoded_local 16 y; i = y mod 8 * 8 + x mod 8 in
-    s < 16 \<and> s div 4 = encoded_quadrant 16 x y \<and> s mod 4 = encoded_quadrant 8 u v \<and>
+    s < 16 \<and> s div 4 < 4 \<and> s mod 4 < 4 \<and> i mod 8 < 8 \<and> s div 4 = encoded_quadrant 16 x y \<and> s mod 4 = encoded_quadrant 8 u v \<and>
     i mod 8 = encoded_local 8 u \<and> i div 8 = encoded_local 8 v \<and> i div 8 < 8)
     [0..<32]) [0..<32]"
   by eval
@@ -151,7 +151,7 @@ proof -
   have mx: "x \<in> set [0..<32]" and my: "y \<in> set [0..<32]" using x y by simp_all
   note at_x = bspec[OF encoded_tree_coordinates[unfolded list_all_iff] mx]
   note at_xy = bspec[OF at_x my]
-  have bounds: "?s < 16" "?i div 8 < 8"
+  have bounds: "?s < 16" "?s div 4 < 4" "?s mod 4 < 4" "?i mod 8 < 8" "?i div 8 < 8"
     and routes: "?s div 4 = encoded_quadrant 16 x y"
       "?s mod 4 = encoded_quadrant 8 (encoded_local 16 x) (encoded_local 16 y)"
       "?i mod 8 = encoded_local 8 (encoded_local 16 x)"
@@ -159,15 +159,18 @@ proof -
     using at_xy[unfolded Let_def] by blast+
   have get: "encoded_tree_prefixes child root prefix ! ?s =
       prefix (child (child root (?s div 4)) (?s mod 4))"
-    using bounds by (simp add: encoded_tree_prefixes_def)
+    using bounds(1) by (simp add: encoded_tree_prefixes_def)
   have p: "bit (prefix (child (child root (?s div 4)) (?s mod 4))) (encoded_morton (?i mod 8) (?i div 8)) =
       faq_tree_cell pop child 3 (child (child root (?s div 4)) (?s mod 4)) (int (?i mod 8)) (int (?i div 8))"
-    by (rule local_prefix; use bounds in presburger)
+    by (rule local_prefix[OF bounds(2-5)])
   have step16: "int 16 = (2::int)^4" and step8: "int 8 = (2::int)^3" by simp_all
   have five: "Suc 4 = 5" and four: "Suc 3 = 4" by simp_all
   show ?thesis
-    by (simp only: rust_encoded_prefix_parent_read[OF x y] get p routes
-      encoded_tree_step[OF step16, unfolded five] encoded_tree_step[OF step8, unfolded four])
+    apply (subst rust_encoded_prefix_parent_read[OF x y])
+    apply (subst get)
+    apply (subst p)
+    by (simp only: routes encoded_tree_step[OF step16, unfolded five]
+      encoded_tree_step[OF step8, unfolded four])
 qed
 
 lemma encoded_all_tile_bits:
