@@ -104,7 +104,7 @@ mod tests {
     use crate::{RequiredExt, hashlife::HashLifeSession};
 
     #[test]
-    #[ignore = "requires the pinned external ASL_QFT_DEVKIT template"]
+    #[ignore = "non-release exhaustive sweep: both RAM states and every diagonal mask with the pinned external devkit"]
     fn physical_ram_template_all_diagonals() {
         let devkit = std::env::var_os("ASL_QFT_DEVKIT").or_invariant("set ASL_QFT_DEVKIT");
         let template = super::super::pinned(
