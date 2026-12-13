@@ -451,4 +451,27 @@ proof -
     by (cases failed; simp add: rust_reserved_poll_def)
 qed
 
+text \<open>The owned scattered cursor admits a completed current mark at a
+  quiescent boundary, filters the node index, then advances the arena epoch
+  before publishing free slots. The projection models cancellation as return
+  of the owned session. It assumes the checked mark and filter primitives
+  complete without panic, the saved mark remains authoritative under exclusive
+  ownership, and a valid occupied generation; it does not establish allocator
+  latency, concurrent mutation, or the tail-cutoff branch.\<close>
+
+theorem rust_owned_scatter_cancel_after_publication:
+  "rust_owned_cancel (rust_owned_publish root epoch 2) = (root, epoch + 1)"
+  "rust_owned_scatter_step done 5 = (if done then 4 else 5)"
+  by (simp_all add: rust_owned_cancel_def rust_owned_publish_def rust_owned_scatter_step_def)
+
+theorem rust_owned_scatter_live_root_not_claimable:
+  assumes run: "gc_steps ch {} (rust_walk_roots empty_nodes [root] dead live) M [] k"
+    and valid: "g < 2147483648"
+  shows "rust_claim_slot (rust_publish_slot (root \<in> M) g) = None"
+proof -
+  have reachable: "root \<in> gc_reachable ch (set empty_nodes \<union> set [root] \<union> {dead,live})"
+    by (auto simp: gc_reachable_def)
+  show ?thesis using rust_walk_live_not_claimable(2)[OF run reachable valid] .
+qed
+
 end
