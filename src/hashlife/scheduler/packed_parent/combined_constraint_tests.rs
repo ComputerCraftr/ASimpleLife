@@ -1,16 +1,19 @@
 //! Independent combined bounded-constraint and spatial-frame regressions.
 use super::separator_dispatch_tests::reference_centre;
+#[cfg(feature = "authoritative-d4")]
+use super::separator_dispatch_tests::{CHILDREN, build_parent, exact_centre};
+#[cfg(feature = "authoritative-d4")]
 use super::*;
 use crate::RequiredExt;
+#[cfg(feature = "authoritative-d4")]
+use crate::hashlife::future::runtime::ExecutionProfile;
 
 #[cfg(feature = "authoritative-d4")]
 #[test]
 fn constraint_crop_resident_frames_reuse_without_reopening_children() {
     use super::super::discovery::POISON_DEPENDENCY_EXPANSION;
     use super::faq_four_tick::POISON_FAQ_PACKED;
-    use super::separator_dispatch_tests::{CHILDREN, build_parent, exact_centre};
     use crate::hashlife::future::POISON_FUTURE_ACQUISITION;
-    use crate::hashlife::future::runtime::ExecutionProfile;
     struct Guard;
     impl Drop for Guard {
         fn drop(&mut self) {
