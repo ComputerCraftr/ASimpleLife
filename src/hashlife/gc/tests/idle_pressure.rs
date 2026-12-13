@@ -1,5 +1,6 @@
 use super::*;
 use crate::hashlife::{CanonicalJumpKey, PackedSymmetryKey};
+use crate::probe_table::ProbeKey;
 
 fn fixture(live_answer: bool) -> (HashLifeEngine, NodeId, CanonicalJumpKey, PackedSymmetryKey) {
     let mut engine = HashLifeEngine::default();
@@ -104,4 +105,27 @@ fn pressure_cache_paths_do_not_trim_while_scheduler_or_transaction_active() {
         assert_eq!(engine.stats.gc.gc_cache_bytes_released, 0);
         assert_eq!(engine.retained_roots, [root]);
     }
+}
+
+#[test]
+fn mark_only_pressure_does_not_trim_live_answer_storage() {
+    let (mut engine, root, key, value) = fixture(true);
+    engine
+        .active_jump_results
+        .try_reserve_for_metered(key.fingerprint(), 131_072)
+        .0
+        .or_invariant("active capacity");
+    assert_eq!(engine.active_jump_results.get(&key), Some(value));
+    engine.release_optional_cache_storage();
+    let active = engine.active_jump_results.allocated_bytes();
+    let cap = engine.allocated_bytes() as u128;
+    let shape_index = std::mem::take(&mut engine.canonical_caches.shape_intern);
+    assert!(!engine.can_repack_mandatory_indexes(2));
+    assert!((engine.allocated_bytes() as u128) >= cap - cap / 5);
+    engine.maybe_garbage_collect_with_budget("budget_pressure", cap);
+    assert_eq!(engine.stats.gc.gc_reason, "budget_pressure");
+    assert_eq!(engine.stats.gc.gc_cache_bytes_released, 0);
+    assert_eq!(engine.active_jump_results.allocated_bytes(), active);
+    assert_eq!(engine.retained_roots, [root]);
+    engine.canonical_caches.shape_intern = shape_index;
 }

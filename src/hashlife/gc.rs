@@ -410,6 +410,10 @@ impl HashLifeEngine {
             }
             self.filter_caches_to_live_nodes();
             self.clear_packed_transform_state_sliced();
+            #[cfg(all(feature = "pressure-dense-active", feature = "pressure-shape-trim"))]
+            if reason == "budget_pressure" {
+                self.trim_idle_active_storage();
+            }
             #[cfg(feature = "resumable-gc")]
             self.publish_reusable_slots();
         }
