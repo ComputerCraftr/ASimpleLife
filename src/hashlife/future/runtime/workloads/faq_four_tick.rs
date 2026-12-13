@@ -131,9 +131,9 @@ pub(super) fn measure(
         || repetitions > 256
         || (background.0 == 0 && background.1 != 0)
         || (background.0 != 0
-            && (!(32..=64).contains(&background.0) || !(1..=128).contains(&background.1)))
+            && (!(32..=64).contains(&background.0) || !(1..=256).contains(&background.1)))
     {
-        return Err("four-tick demand has no warm prefix".into());
+        return Err("invalid four-tick prefix, repetition count or background prelude".into());
     }
     checkpoint(AllocationAuditCheckpoint::BeforeSolver);
     let started = std::time::Instant::now();
@@ -489,7 +489,9 @@ mod tests {
         );
         request["case"]["workload"]["weights"] = serde_json::json!([2, 5]);
         request["case"]["workload"]["background_side"] = 32.into();
-        request["case"]["workload"]["prelude_generations"] = 2.into();
+        request["case"]["workload"]["prelude_generations"] = 257.into();
+        assert!(measure_request_json(&request.to_string()).is_err());
+        request["case"]["workload"]["prelude_generations"] = 256.into();
         let evolved: serde_json::Value =
             serde_json::from_str(&measure_request_json(&request.to_string())?)
                 .map_err(|e| e.to_string())?;
