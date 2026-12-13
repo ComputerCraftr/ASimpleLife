@@ -154,6 +154,7 @@ rust_checked rust_retry_injected_gate_exits_before_transaction rust_retry_reset_
     rust_pressure_secondary_releases_accounted_bytes
     rust_pressure_default_presence_survives_secondary_release
     rust_pressure_active_growth_requires_budget_or_reclaim
+    rust_pressure_failed_pin_blocks_delivery rust_pressure_failure_blocks_notification rust_pressure_notification_requires_active_pin
     rust_pressure_active_denial_never_publishes
     rust_pressure_release_preserves_active
     rust_pressure_presence_requires_active_or_pin

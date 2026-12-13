@@ -24,11 +24,12 @@ fn method<'a>(file: &'a syn::File, owner: &str, name: &str) -> Result<&'a syn::I
         .iter()
         .filter(|attr| !attr.path().is_ident("doc"))
         .collect();
-    let expected: Vec<syn::Attribute> = if name == "ensure_mandatory_reservation" {
-        vec![parse_quote!(#[cfg_attr(feature = "future-memory-audit", track_caller)])]
-    } else {
-        vec![]
-    };
+    let expected: Vec<syn::Attribute> =
+        if matches!(name, "ensure_mandatory_reservation" | "reject_allocation") {
+            vec![parse_quote!(#[cfg_attr(feature = "future-memory-audit", track_caller)])]
+        } else {
+            vec![]
+        };
     if attrs.into_iter().ne(expected.iter()) {
         return Err(format!("configured {name}"));
     }
@@ -338,6 +339,94 @@ definition rust_pressure_release :: "'a \<Rightarrow> 'b option \<Rightarrow> ('
   "rust_pressure_release active resident = (active,None)"
 definition rust_pressure_present :: "bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool" where
   "rust_pressure_present active resident pin_ok future_pin_ok = (active \<or> (resident \<and> pin_ok) \<or> future_pin_ok)"
+"#.into())
+}
+
+/// Pin active-result publication and the failure check before dependent wakeup.
+/// The existing `translate` checks the active insertion and mandatory reclaim
+/// paths; table atomicity and callbacks that preserve the failure flag remain
+/// assumptions of the accompanying projection.
+pub fn translate_publication(results: &str, flush: &str, memory: &str) -> Result<String, String> {
+    let results = syn::parse_file(results).map_err(|e| e.to_string())?;
+    let flush = syn::parse_file(flush).map_err(|e| e.to_string())?;
+    let memory = syn::parse_file(memory).map_err(|e| e.to_string())?;
+    let publication = method(&results, "HashLifeEngine", "record_and_publish_jump_entry")?;
+    let expected: syn::Block = parse_quote!({
+        if self.allocation_failed() {
+            return;
+        }
+        if !self.record_active_jump_result(key, fingerprint, entry) {
+            return;
+        }
+        self.publish_future_jump_entry(key, entry);
+        #[cfg(any(test, feature = "experimental-future"))]
+        self.publish_parametric_jump_entry(key, entry);
+        if !self.should_publish_resident_jump(key) {
+            return;
+        }
+        self.publish_optional_cache(
+            |engine| &engine.result_caches.jump,
+            |engine| &mut engine.result_caches.jump,
+            key,
+            fingerprint,
+            entry,
+        );
+    });
+    if publication.block != expected {
+        return Err("active publication ordering".into());
+    }
+    let failed = method(&memory, "HashLifeEngine", "allocation_failed")?;
+    let failed_body: syn::Block = parse_quote!({ self.allocation_failure.is_some() });
+    if failed.block != failed_body {
+        return Err("active failure predicate".into());
+    }
+    let rejected = method(&memory, "HashLifeEngine", "reject_allocation")?;
+    let tail = &rejected.block.stmts;
+    let set: Stmt = parse_quote!(self.allocation_failure = Some(EngineAllocationFailure::Allocation { requested_bytes }););
+    if !tail.ends_with(&[set, Stmt::Expr(parse_quote!(false), None)]) {
+        return Err("active rejection must retain failure".into());
+    }
+    let flush = method(
+        &flush,
+        "HashLifeEngine",
+        "flush_recursive_kernel_candidates",
+    )?;
+    let expected_loop: Stmt = parse_quote!(for lane in &lanes[..active] {
+        let fingerprint = lane.key.fingerprint();
+        self.record_and_publish_jump_entry(lane.key, fingerprint, lane.canonical_entry);
+        if self.allocation_failed() {
+            return;
+        }
+        notify_dependents(
+            self,
+            &lane.key,
+            state.tasks,
+            state.dependents,
+            state.dependent_edges,
+            state.ready,
+        );
+        if self.allocation_failed() {
+            return;
+        }
+    });
+    let expected_preflight: Stmt = parse_quote!(if self.allocation_failed() {
+        return;
+    });
+    let positions: Vec<_> = flush
+        .block
+        .stmts
+        .iter()
+        .enumerate()
+        .filter_map(|(i, stmt)| (stmt == &expected_loop).then_some(i))
+        .collect();
+    if !matches!(positions.as_slice(), [i] if *i > 0 && flush.block.stmts[*i - 1] == expected_preflight)
+    {
+        return Err("active publication must precede dependent notification".into());
+    }
+    Ok(r#"definition rust_pressure_delivery :: "bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<times> bool \<times> bool" where
+  "rust_pressure_delivery failed_before pin_ok resident_allowed failed_after =
+    (if failed_before \<or> \<not> pin_ok then (False,False,False)
+     else (True,resident_allowed,\<not> failed_after))"
 "#.into())
 }
 
