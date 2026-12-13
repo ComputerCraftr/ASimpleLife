@@ -91,6 +91,7 @@ fn direct_chart_callees_are_source_bound() -> Result<(), String> {
     let source = include_str!("../src/hashlife/scheduler/packed_parent/through_glider.rs");
     let expected = encoded_dispatch::render_direct_admission(source)?;
     assert!(expected.contains("rust_encoded_bounded_admission"));
+    assert!(expected.contains("rust_encoded_sector_admission"));
     assert_eq!(
         expected,
         encoded_dispatch::render_direct_admission(&donor_mutation::alternate_endings(source))?
@@ -102,6 +103,7 @@ fn direct_chart_callees_are_source_bound() -> Result<(), String> {
             "if !chart_is_dihedral(frame) {",
         ),
         ("Some(frame)\n    } else", "None\n    } else"),
+        ("Some([a, b, (a + b) % 12])", "Some([b, a, (a + b) % 12])"),
     ] {
         let changed = source.replacen(before, after, 1);
         assert_ne!(changed, source);

@@ -18,6 +18,10 @@ rust_checked rust_backoff_admission_requires_real_safe_pressure rust_backoff_pos
     rust_encoded_tile_layout_bijective
     rust_encoded_direct_charts_are_admitted
     rust_encoded_dispatch_direct_source_receipt
+    rust_encoded_dispatch_sector_source_receipt
+    rust_encoded_sector_refuses_mixed
+    rust_encoded_scalar_selected_chronology
+    rust_encoded_dispatch_scalar_fallback_selected
     rust_encoded_dispatch_success_guards
     rust_encoded_dispatch_refuses_stale_or_cancelled
     rust_encoded_dispatch_refuses_unavailable_or_small_source
