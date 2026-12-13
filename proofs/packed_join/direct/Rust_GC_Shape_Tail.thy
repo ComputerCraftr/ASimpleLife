@@ -109,12 +109,20 @@ lemma rust_optional_pages_poll:
   by (auto; presburger)
 
 
-text \<open>Only the owned tail cursor uses the smaller page quota. For
+text \<open>Both owned cursors use the smaller page quota. For
 a nonterminal poll every charged unit corresponds to one discarded page,
 and the count of remaining pages decreases strictly.\<close>
 
 lemma rust_owned_tail_page_progress:
   assumes "rust_optional_pages n r a rust_tail_page_quota = (pending, left, done)"
+  shows "rust_tail_page_quota = 64 \<and> rust_tail_page_quota \<le> rust_gc_slice_units \<and>
+    n + r + a - pending + left = 64 \<and> (done \<longleftrightarrow> pending = 0) \<and>
+    (\<not>done \<longrightarrow> pending < n + r + a \<and> pending + 64 = n + r + a)"
+  using assms unfolding rust_optional_pages_exact rust_tail_page_quota_def rust_gc_slice_units_def
+  by (auto; presburger)
+
+lemma rust_owned_shape_page_progress:
+  assumes "rust_optional_pages n r a (min rust_gc_slice_units rust_tail_page_quota) = (pending, left, done)"
   shows "rust_tail_page_quota = 64 \<and> rust_tail_page_quota \<le> rust_gc_slice_units \<and>
     n + r + a - pending + left = 64 \<and> (done \<longleftrightarrow> pending = 0) \<and>
     (\<not>done \<longrightarrow> pending < n + r + a \<and> pending + 64 = n + r + a)"

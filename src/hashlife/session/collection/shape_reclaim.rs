@@ -73,9 +73,12 @@ impl ShapeReclaimCursor {
                 self.phase = 7;
             }
             7 => {
-                if engine.release_optional_pages_slice(&mut budget) {
+                let page_limit = budget.min(super::tail::OPTIONAL_PAGE_RELEASE_UNITS);
+                let mut page_budget = page_limit;
+                if engine.release_optional_pages_slice(&mut page_budget) {
                     self.phase = 1;
                 }
+                budget -= page_limit - page_budget;
             }
             1 => {
                 // A dead physical node can otherwise be resurrected through
@@ -255,6 +258,88 @@ mod tests {
     use super::*;
     use crate::RequiredExt;
     use crate::generators::random_soup;
+
+    #[cfg(feature = "pressure-dense-active")]
+    #[test]
+    fn shape_owned_page_release_yields_and_recovers_after_cancel() {
+        let (mut session, grid) = fixture();
+        session
+            .engine
+            .active_jump_results
+            .try_reserve_for_metered(0, 130 * 4096)
+            .0
+            .or_invariant("active pages");
+        let cap = session.allocated_bytes();
+        session.set_limits(HashLifeLimits {
+            soft_memory_bytes: cap,
+            hard_memory_bytes: cap,
+        });
+        let mut snapshot = Vec::new();
+        assert!(
+            session
+                .write_binary_snapshot(&mut snapshot)
+                .or_invariant("snapshot")
+        );
+        let partial;
+        {
+            let mut guard = begin(&mut session).or_invariant("shape mark admitted");
+            assert_eq!(guard.poll(), HashLifeShapeReclaimPoll::Pending);
+            assert_eq!(guard.state.phase, 7);
+            let before = guard.session.engine.active_jump_results.allocated_bytes();
+            assert_eq!(guard.poll(), HashLifeShapeReclaimPoll::Pending);
+            assert_eq!(guard.state.phase, 7, "more than one batch must remain");
+            partial = guard.session.engine.active_jump_results.allocated_bytes();
+            assert!(partial < before && partial > 0);
+        }
+        assert_eq!(session.sample_grid().or_invariant("cancelled root"), grid);
+        let mut restored = HashLifeSession::new();
+        restored
+            .load_binary_snapshot_reader(snapshot.as_slice())
+            .or_invariant("snapshot reload");
+        assert_eq!(restored.sample_grid().or_invariant("saved root"), grid);
+        let mut marks = 0;
+        while session.poll_gc_mark().is_none() {
+            marks += 1;
+            assert!(marks < 100_000);
+        }
+        let mut shape_polls = 0;
+        loop {
+            shape_polls += 1;
+            assert!(shape_polls < 100_000);
+            match session.poll_gc_shape_mark() {
+                HashLifeShapeMarkPoll::Pending => {}
+                HashLifeShapeMarkPoll::Complete { .. } => break,
+                HashLifeShapeMarkPoll::Unavailable => {
+                    crate::invariant_failure!("restarted shape mark")
+                }
+            }
+        }
+        {
+            let mut guard = begin(&mut session).or_invariant("retry admitted");
+            let mut polls = 0;
+            loop {
+                polls += 1;
+                assert!(polls < 100_000);
+                match guard.poll() {
+                    HashLifeShapeReclaimPoll::Pending => {}
+                    HashLifeShapeReclaimPoll::Complete { .. } => break,
+                    HashLifeShapeReclaimPoll::Unavailable => {
+                        crate::invariant_failure!("retry reclaim")
+                    }
+                }
+            }
+            assert!(polls > 1);
+        }
+        assert!(session.engine.active_jump_results.allocated_bytes() < partial);
+        assert!(session.allocated_bytes() <= cap);
+        assert_eq!(session.sample_grid().or_invariant("reclaimed root"), grid);
+        session.advance_root(1).or_invariant("same-cap advance");
+        assert_eq!(
+            session.sample_grid().or_invariant("advanced root"),
+            crate::life::step_grid(&grid)
+        );
+        assert!(session.allocated_bytes() <= cap);
+    }
 
     fn fixture() -> (HashLifeSession, BitGrid) {
         let mut session = HashLifeSession::new();

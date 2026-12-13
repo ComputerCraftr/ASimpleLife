@@ -19,7 +19,15 @@ fn page_constant(source: &syn::File, name: &str) -> Result<u32, String> {
     };
     let value = n.base10_parse::<u32>().map_err(|e| e.to_string())?;
     let id = &count.ident;
-    if *count != parse_quote!(const #id: usize = #n;) || value == 0 || !n.suffix().is_empty() {
+    let visibility: syn::Visibility = if name == "OPTIONAL_PAGE_RELEASE_UNITS" {
+        parse_quote!(pub(super))
+    } else {
+        syn::Visibility::Inherited
+    };
+    if *count != parse_quote!(#visibility const #id: usize = #n;)
+        || value == 0
+        || !n.suffix().is_empty()
+    {
         return Err("configured, suffixed or empty page constant".into());
     }
     Ok(value)
@@ -188,9 +196,12 @@ pub fn translate(
             self.phase = 7;
         }
         7 => {
-            if engine.release_optional_pages_slice(&mut budget) {
+            let page_limit = budget.min(super::tail::OPTIONAL_PAGE_RELEASE_UNITS);
+            let mut page_budget = page_limit;
+            if engine.release_optional_pages_slice(&mut page_budget) {
                 self.phase = 1;
             }
+            budget -= page_limit - page_budget;
         }
     });
     let body = method(&shape, "ShapeReclaimCursor", "poll")?;
@@ -520,6 +531,18 @@ mod tests {
         let tail = include_str!("../../src/hashlife/session/collection/tail.rs");
         let shape = include_str!("../../src/hashlife/session/collection/shape_reclaim.rs");
         translate(driver, transform, dense, tail, shape)?;
+        for (before, after) in [
+            (
+                "budget.min(super::tail::OPTIONAL_PAGE_RELEASE_UNITS)",
+                "budget",
+            ),
+            ("budget -= page_limit - page_budget;", "budget -= 1;"),
+        ] {
+            let changed = shape.replacen(before, after, 1);
+            assert_ne!(changed, shape);
+            let actual = translate(driver, transform, dense, tail, &changed);
+            assert!(actual.is_err());
+        }
         for changed in [
             tail.replace(
                 "let mut budget = OPTIONAL_PAGE_RELEASE_UNITS;",
@@ -530,8 +553,8 @@ mod tests {
                 "GC_SLICE_UNITS, budget",
             ),
             tail.replace(
-                "const OPTIONAL_PAGE_RELEASE_UNITS",
-                "#[cfg(test)] const OPTIONAL_PAGE_RELEASE_UNITS",
+                "pub(super) const OPTIONAL_PAGE_RELEASE_UNITS",
+                "#[cfg(test)] pub(super) const OPTIONAL_PAGE_RELEASE_UNITS",
             ),
             format!("{tail}\nconst OPTIONAL_PAGE_RELEASE_UNITS: usize = 1;"),
         ] {

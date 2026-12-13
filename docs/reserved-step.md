@@ -213,7 +213,7 @@ as two 32-bit words to avoid padding each answer. Both halves participate
 in lookup. With both `pressure-dense-active` and `pressure-shape-trim`, the engine
 can release idle answer pages even when pressure collection only clears
 caches or cannot rebuild the mandatory indexes. Live answers prevent
-this trim. The separate owned tail collector releases at most 64 optional
+this trim. The owned tail and shape collectors each release at most 64 optional
 pages per poll. That limits page counts, not allocator latency.
 
 ### Smaller rows for long jumps

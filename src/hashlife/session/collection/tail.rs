@@ -5,7 +5,7 @@ use crate::probe_table::{ProbeRetainCursor, ProbeWorkReceipt};
 
 // Page deallocation is much more expensive per unit than scanning a node.
 // Return to the owner after at most this many page releases.
-const OPTIONAL_PAGE_RELEASE_UNITS: usize = 64;
+pub(super) const OPTIONAL_PAGE_RELEASE_UNITS: usize = 64;
 
 /// Exclusive nonmoving tail reclamation. Dropping before publication cancels
 /// the remaining work; after publication it may leave unused segments reserved.
