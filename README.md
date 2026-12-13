@@ -171,7 +171,8 @@ trailing segments one slice at a time. The synchronous collector handles
 moving compaction and hard-limit fallback.
 [Collector scope and measurements](docs/future-recurrence.md#optional-arena-reclamation)
 
-The application accepts Conway RLE, XRLE, Golly Macrocell, and three versioned native formats:
+The application accepts Conway RLE, XRLE, Life 1.06, plaintext, Golly Macrocell,
+and three versioned native formats:
 
 - `# life-grid v1` stores explicit live coordinates.
 - `# hashlife-snapshot v1` stores generation, origin, root, and topological DAG
@@ -293,7 +294,9 @@ The native compiler builds the shared Conway board and can advance it to an
 absolute target generation before saving. Use
 `bf_life --read-qft-ram start.hldb` to inspect the initial registers.
 The [native checkpoint walkthrough](docs/bf-qftasm.md#follow-one-physical-byte-through-halt)
-follows this program from input 254 to output 255, READY and HALT.
+follows this program from input 254 to output 255, READY and HALT, with
+independent Golly comparisons. The longer loop example has not completed
+native execution from generation zero.
 
 The experimental `--emit-life-slots` and `--read-life-slots` commands
 use persistent physical two-slot registers with a sticky ready cell. The

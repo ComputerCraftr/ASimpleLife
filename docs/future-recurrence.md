@@ -98,9 +98,9 @@ cache can serve repeated queries without recording the same lookup again
 by node number. Eviction can still require reconstruction. Saving and
 other consumers can also request a physical orientation.
 
-Earlier repeated queries benefited from shared shape IDs. Some frozen pressure cases
-fell short of the required memory-pressure floor, so the feature stays
-opt-in. [Portable workload corpus](../benchmarks/hashlife_d4_native_v1.json) ·
+Shared shape IDs helped repeated queries. Cold acquisition slowed on asymmetric
+boards, and some frozen cases did not exercise the required pressure. The
+feature stays opt-in. [Portable workload corpus](../benchmarks/hashlife_d4_native_v1.json) ·
 [Pressure policy](../benchmarks/hashlife_d4_native_registration_v2.json)
 
 ## Optional arena reclamation
@@ -147,14 +147,14 @@ The default `spatial-jump` feature lets a region answer a short jump from
 four overlapping child results at the same time horizon. It checks the
 empty-result guard and resident cache before choosing that path. A recursive
 root must be at least level 16. Each participating parent needs a margin
-of one cell per tick on all sides of the requested crop. A four-tick miss
+of one cell per tick on all sides of the requested crop. For a parent of
+side S the shared horizon is at most S/8 ticks. Longer jumps split time. A four-tick miss
 on a 16×16 parent in this path uses the checked seven-mask calculation.
 
 The wide-board improvement repeated across independent paired trials with
 matching results. The warm, ordinary and pressure controls passed the timing
-and memory limits. This evidence covers the guarded spatial path. Separate
-D4 IDs remain optional because asymmetric acquisition slowed and the
-pressure runs did not reach the required footprint in both builds.
+and memory limits. This evidence covers the guarded spatial path. See the [separate D4 qualification](#shared-shape-ids-for-rotations-and-reflections)
+for why shared orbit IDs remain optional.
 [Compare the schedulers](reserved-step.md#large-compressed-boards) or use
 the [portable confirmation cases](../benchmarks/hashlife_spatial_confirmation_v2.json).
 For the paired runner, build both binaries with `--no-default-features` and

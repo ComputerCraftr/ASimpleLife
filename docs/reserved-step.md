@@ -137,14 +137,9 @@ dead shape storage and should be measured with exact snapshot comparisons.
 
 ## Large compressed boards
 
-A short jump on a large board can spend most of its time building answers
-for overlapping regions. The default `spatial-jump` feature asks four
-overlapping children for the whole interval when each child has enough
-unchanged input around its output. It applies to recursive roots at level
-16 or higher. A parent of side S can do this for at most S/8 ticks. Longer
-intervals keep the ordinary time split. A remaining four-tick miss on a
-16×16 parent can use two simultaneous packed steps and the existing
-two-tick centered crop. Earlier cache and certified-action hits still win.
+For the default overlap rules and the packed four-tick fallback, see
+[wide boards](future-recurrence.md#wide-boards). The options below change
+how the engine stores pending work and completed results.
 
 With `pressure-reuse-edges`, the scheduler can reuse a waiting-list entry
 after it has removed the completed key and notified its waiter. The free

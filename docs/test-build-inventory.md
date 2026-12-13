@@ -2,11 +2,15 @@
 
 Some bugs only appear on a particular operating system, processor, or compiler.
 This inventory shows which configuration runs each check and what that check
-covers. See the [CI workflow](../.github/workflows/ci.yml) for the commands.
+covers. The [CI workflow](../.github/workflows/ci.yml) sets up each host.
+The [shared driver](../.github/scripts/ci.py) selects the commands. Run
+`python3 .github/scripts/ci.py cross` from the repository root for the
+locked cross-platform suite and binary checks.
 
 | Retained Gate | Configuration and Coverage |
 | --- | --- |
 | Cross-platform | macOS, Linux, Windows; all-target/all-feature debug check; all-feature release unit, integration and doc tests |
+| FreeBSD guest | One FreeBSD 15.1 amd64 VM checks its OS and architecture, runs the cross-platform suite, then runs `portable-smoke` to compare a glider before and after a native snapshot round trip and exercise portable kernels |
 | Binary artifacts | Cargo metadata discovers every workspace binary; Cargo JSON proves ordinary all-feature release compilation for each |
 | MSVC inspection | Windows x86_64 MSVC host is checked explicitly; inspect the actual ordinary executable artifacts for dynamic CRT imports |
 | musl | Separate x86_64 musl release build and ELF dependency inspection |
@@ -92,13 +96,12 @@ docker run -d --init --name asimplelife-colima-tests --cpus=2 --memory=2560m \
 docker exec asimplelife-colima-tests rustup component add clippy rustfmt
 docker exec asimplelife-colima-tests cargo test --locked --lib test_support::compiled_c
 docker exec asimplelife-colima-tests cargo test --locked --lib bf::tests
-docker exec asimplelife-colima-tests cargo test --locked --release --no-run
-docker exec asimplelife-colima-tests cargo test --locked --release
+docker exec asimplelife-colima-tests python3 .github/scripts/ci.py cross
 docker exec asimplelife-colima-tests cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
-docker exec asimplelife-colima-tests python3 .github/scripts/verify_ci_binaries.py
+docker exec asimplelife-colima-tests python3 .github/scripts/ci.py portable-smoke
 ```
 
-The image supplies GCC and Python for the generated-C and process-lifecycle
+Ensure the VM has more memory than the container limit. The image supplies GCC and Python for the generated-C and process-lifecycle
 tests. The target and registry volumes remain available for subsequent runs.
 Resource ceilings change build/test concurrency, not optimization settings or
 test coverage. On Apple Silicon this validates AArch64 Linux/NEON, not x86 AVX2
