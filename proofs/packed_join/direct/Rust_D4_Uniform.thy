@@ -106,4 +106,18 @@ proof -
     by (simp add: rust_uniform_return_frame_def rust_uniform_parent_frame_def)
 qed
 
+theorem rust_uniform_pullback_lookup_preserves_occurrence:
+  fixes orbit :: "32 word" and frame mask :: nat
+  assumes orbit: "orbit \<noteq> 4294967295" and frame: "frame < 8"
+    and mask: "mask < 256" and subgroup: "d4_mask_is_subgroup mask"
+  shows "rust_uniform_pullback_lookup mask frame = rust_uniform_return_frame orbit frame mask"
+proof -
+  have f: "rust_d4_inverse_code frame < 8"
+    by (rule rust_uniform_inverse_frame_bound[OF frame])
+  have n: "rust_d4_normalized_table ! mask ! rust_d4_inverse_code frame < 8"
+    by (rule rust_d4_valid_rep_bounded[OF mask f subgroup])
+  show ?thesis using rust_uniform_parent_relative_frame[OF orbit frame mask subgroup] n
+    by (simp add: rust_uniform_pullback_lookup_def rust_uniform_parent_frame_def Let_def)
+qed
+
 end

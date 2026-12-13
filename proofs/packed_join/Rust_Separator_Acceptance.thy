@@ -231,6 +231,7 @@ rust_checked rust_retry_injected_gate_exits_before_transaction rust_retry_reset_
     rust_uniform_parent_stabilizer_sets
     rust_uniform_parent_occurrence_transport
     rust_uniform_parent_relative_frame
+    rust_uniform_pullback_lookup_preserves_occurrence
     rust_task_frame_single_identity
     rust_task_frame_single_legacy
     rust_task_frame_phase_identity

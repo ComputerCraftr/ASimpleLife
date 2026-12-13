@@ -152,7 +152,9 @@ mod tests {
                 let forward = Occurrence::new(42, frame.inverse()).or_invariant("valid orbit");
                 assert_eq!(
                     normalized_pullback(frame, mask),
-                    forward.normalized(mask).map(|value| value.frame().inverse()),
+                    forward
+                        .normalized(mask)
+                        .map(|value| value.frame().inverse()),
                     "pullback mask={mask:#04x} frame={frame:?}"
                 );
                 let expected = valid.then(|| {
