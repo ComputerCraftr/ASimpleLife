@@ -1,7 +1,11 @@
 //! Independent combined bounded-constraint and spatial-frame regressions.
-use super::separator_dispatch_tests::{CHILDREN, build_parent, exact_centre, reference_centre};
+use super::separator_dispatch_tests::reference_centre;
+#[cfg(feature = "authoritative-d4")]
+use super::separator_dispatch_tests::{CHILDREN, build_parent, exact_centre};
+#[cfg(feature = "authoritative-d4")]
 use super::*;
 use crate::RequiredExt;
+#[cfg(feature = "authoritative-d4")]
 use crate::hashlife::future::runtime::ExecutionProfile;
 
 #[cfg(feature = "authoritative-d4")]
