@@ -35,6 +35,8 @@ pub(crate) struct FrameDispatchStats {
     pub(crate) physical_child_labels: usize,
     pub(crate) packed_nibble_reuses: usize,
     pub(crate) uniform_parent_owners: usize,
+    #[cfg(all(feature = "authoritative-d4", feature = "packed-leaf"))]
+    pub(crate) periodic_dense_empty_hits: usize,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

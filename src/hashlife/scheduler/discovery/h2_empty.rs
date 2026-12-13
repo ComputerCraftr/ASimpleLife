@@ -50,7 +50,18 @@ impl HashLifeEngine {
         if !periodic_dense_extinction(self.packed_level_three_word(tile)) {
             return None;
         }
-        Some(self.materialize_h2_empty_crop(level - 1))
+        if self.poll_advance_cancellation() {
+            return Some(self.dead_leaf);
+        }
+        let empty = self.empty(level - 1);
+        if self.poll_advance_cancellation() {
+            return Some(self.dead_leaf);
+        }
+        #[cfg(any(test, feature = "experimental-future"))]
+        {
+            self.stats.scheduler.frames.periodic_dense_empty_hits += 1;
+        }
+        Some(empty)
     }
 
     fn h2_empty_result_level(&mut self, node: NodeId, step_exp: u32) -> Option<u32> {
@@ -166,12 +177,16 @@ mod tests {
         let before = engine.stats;
         assert_eq!(engine.advance_pow2(root, 2), expected);
         assert_eq!(
-            engine.stats.scheduler.h2_guard.hits,
-            before.scheduler.h2_guard.hits + 1
+            engine.stats.scheduler.frames.periodic_dense_empty_hits,
+            before.scheduler.frames.periodic_dense_empty_hits + 1
         );
         assert_eq!(
             engine.stats.scheduler.scheduler_tasks,
             before.scheduler.scheduler_tasks
+        );
+        assert_eq!(
+            engine.stats.scheduler.h2_guard.hits,
+            before.scheduler.h2_guard.hits
         );
         assert_eq!(engine.take_allocation_failure(), None);
     }
