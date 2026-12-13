@@ -45,6 +45,12 @@ fn retry_identity_rejects_classification_and_root_mutations() -> Result<(), Stri
             gc_retry_identity::translate(&changed, lifetime, growth, session, gc, arena).is_err()
         );
     }
+    let ordinary = growth.replace(
+        "self.note_budget_denial();",
+        "self.sample_allocation_lifetime();",
+    );
+    assert_ne!(ordinary, growth);
+    assert!(gc_retry_identity::translate(memory, lifetime, &ordinary, session, gc, arena).is_err());
     let changed_growth = growth.replace(
         "if !self.ensure_mandatory_reservation(growth.bytes) {",
         "if self.ensure_mandatory_reservation(growth.bytes) {",

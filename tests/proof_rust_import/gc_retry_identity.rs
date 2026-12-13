@@ -104,7 +104,13 @@ pub fn translate(
         self.allocation_transient_reserved += bytes;
         true
     });
-    if method(&memory, "HashLifeEngine", "reserve_transient_bytes")? != transient.stmts {
+    if super::gc_reserved::method_with_attrs(
+        &memory,
+        "HashLifeEngine",
+        "reserve_transient_bytes",
+        &[parse_quote!(#[cfg_attr(feature = "future-memory-audit", track_caller)])],
+    )? != transient.stmts
+    {
         return Err("transient budget provenance".into());
     }
     let mandatory_guards: [(&str, Expr); 2] = [
@@ -149,13 +155,19 @@ pub fn translate(
             return false;
         }
     );
-    if !method(
+    let ordinary_guard: Stmt = parse_quote!(
+        #[cfg(not(feature = "resumable-gc"))]
+        if !fits(growth.bytes) && !self.ensure_mandatory_reservation(growth.bytes) {
+            self.note_budget_denial();
+            return false;
+        }
+    );
+    let transform = method(
         &growth,
         "HashLifeEngine",
         "prepare_mandatory_transform_growth",
-    )?
-    .contains(&transform_guard)
-    {
+    )?;
+    if !transform.contains(&transform_guard) || !transform.contains(&ordinary_guard) {
         return Err("transform budget provenance".into());
     }
     let mut rejects = memory.items.iter().filter_map(|item| match item {
@@ -370,7 +382,7 @@ pub fn translate(
         || pressure_names(&growth)
             != (PressureNames {
                 fields: 1,
-                markers: 0,
+                markers: 1,
             })
         || pressure_names(&lifetime)
             != (PressureNames {

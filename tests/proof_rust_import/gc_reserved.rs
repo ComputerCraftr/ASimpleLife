@@ -17,6 +17,15 @@ pub(super) fn method_with_cfg<'a>(
     } else {
         vec![]
     };
+    method_with_attrs(file, ty, name, &expected)
+}
+
+pub(super) fn method_with_attrs<'a>(
+    file: &'a syn::File,
+    ty: &str,
+    name: &str,
+    expected: &[syn::Attribute],
+) -> Result<&'a [Stmt], String> {
     let mut found = None;
     for item in &file.items {
         if let Item::Impl(i) = item
