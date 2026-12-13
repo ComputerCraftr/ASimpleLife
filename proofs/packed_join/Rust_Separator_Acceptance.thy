@@ -392,6 +392,7 @@ rust_checked rust_retry_injected_gate_exits_before_transaction rust_retry_reset_
     rust_faq_guarded_origin_coordinate
     rust_faq_guarded_chart_coordinate
     rust_faq_constructed_physical_chart_matches_life
+    rust_faq_response_arrays_refine_lanes rust_faq_response_arrays_match_life
     rust_faq_complete_physical_table rust_faq_physical_session_roundtrip
     rust_spatial_overlap_grid
     rust_spatial_phase_grid

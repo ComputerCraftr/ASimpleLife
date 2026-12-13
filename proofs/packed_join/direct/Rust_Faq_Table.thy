@@ -29,6 +29,45 @@ definition faq_life_lane ::
         (of_nat first, of_nat second))
      else (255,255,(0,0)))"
 
+text \<open>The source starts with three sentinel-filled arrays, visits each
+assignment once and writes the coefficient and both trace fields together.
+The list of triples below is a projection of those separate arrays. It assumes
+ordinary Rust array indexing and does not model counters or allocation.\<close>
+lemma faq_response_write_length [simp]:
+  "length (rust_faq_response_write c0 c1 out a) = length out"
+  by (simp add: rust_faq_response_write_def)
+
+lemma faq_response_fold_length [simp]:
+  "length (foldl (rust_faq_response_write c0 c1) out xs) = length out"
+  by (induction xs arbitrary: out) simp_all
+
+lemma faq_response_fold_nth:
+  assumes "distinct xs" "k < length out"
+  shows "foldl (rust_faq_response_write c0 c1) out xs ! k =
+    (if k \<in> set xs \<and> rust_faq_admissible_lanes ! k
+     then rust_faq_response_lane k (c0 k) (c1 k) else out ! k)"
+  using assms
+  by (induction xs arbitrary: out) (auto simp: rust_faq_response_write_def)
+
+theorem rust_faq_response_arrays_refine_lanes:
+  "rust_faq_response_arrays c0 c1 = map (\<lambda>a. rust_faq_response_lane a (c0 a) (c1 a)) [0..<64]"
+proof (rule nth_equalityI)
+  show "length (rust_faq_response_arrays c0 c1) =
+      length (map (\<lambda>a. rust_faq_response_lane a (c0 a) (c1 a)) [0..<64])"
+    by (simp add: rust_faq_response_arrays_def)
+  fix k assume "k < length (rust_faq_response_arrays c0 c1)"
+  then have k: "k < 64" by (simp add: rust_faq_response_arrays_def)
+  have lookup: "rust_faq_response_arrays c0 c1 ! k =
+      (if rust_faq_admissible_lanes ! k then rust_faq_response_lane k (c0 k) (c1 k)
+       else (255,255,(0,0)))"
+    unfolding rust_faq_response_arrays_def
+    using faq_response_fold_nth[where xs="[0..<64]" and k=k and out="replicate 64 (255,255,(0,0))" and c0=c0 and c1=c1] k
+    by simp
+  show "rust_faq_response_arrays c0 c1 ! k =
+      map (\<lambda>a. rust_faq_response_lane a (c0 a) (c1 a)) [0..<64] ! k"
+    using lookup k by (auto simp: rust_faq_response_lane_def)
+qed
+
 lemma faq_marked_as_word:
   "rust_marked_coefficient n = of_nat ((n choose 2) mod 25)"
   by (simp add: rust_marked_coefficient_def choose_two)
@@ -77,6 +116,27 @@ proof (unfold faq_physical_table_def, rule map_cong[OF refl])
       by (simp add: rust_faq_guarded_schedule_def rust_faq_preflight_def
         reader_def world_def faq_life_lane_def Let_def faq_marked_as_word co)
   qed
+qed
+
+theorem rust_faq_response_arrays_match_life:
+  fixes wa wb :: "8 word" and root :: nat and ox oy cx cy :: int
+    and outside :: "int \<times> int \<Rightarrow> bool"
+  assumes valid: "rust_valid_chart frame seam marks"
+    and level: "level < 127"
+    and children: "\<And>node i. pop node = 0 \<Longrightarrow> i < 4 \<Longrightarrow> pop (child node i) = 0"
+  defines "reader \<equiv> \<lambda>p. rust_faq_node_sample pop child level root ox oy
+    (cx + int (fst p)) (cy + int (snd p))"
+    and "world \<equiv> \<lambda>a. faq_chart_world frame a
+      (\<lambda>p. faq_tree_world pop child level root ox oy (cx + int (fst p)) (cy + int (snd p))) outside"
+  shows "rust_faq_response_arrays
+      (\<lambda>a. rust_marked_coefficient (faq_selected_marked_cost 2 frame a reader wa wb))
+      (\<lambda>a. rust_marked_coefficient (faq_selected_marked_cost 4 frame a reader wa wb)) =
+    map (\<lambda>a. faq_life_lane a (world a) wa wb) [0..<64]"
+proof -
+  have table: "faq_physical_table frame reader wa wb = map (\<lambda>a. faq_life_lane a (world a) wa wb) [0..<64]"
+    unfolding reader_def world_def
+    by (rule rust_faq_complete_physical_table[OF valid level, where pop=pop and child=child]; rule children; assumption)
+  show ?thesis using table by (simp add: rust_faq_response_arrays_refine_lanes faq_physical_table_def)
 qed
 
 theorem rust_faq_physical_session_roundtrip:
