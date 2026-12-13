@@ -241,11 +241,7 @@ fn stable_block_crop_reuses_first_framed_hits_without_child_reads() {
     assert_eq!(exact_centre(&engine, result), reference_centre(words, 2));
     assert_eq!(engine.stats.scheduler.constraint_separator.hits, 1);
     assert_eq!(
-        engine
-            .stats
-            .scheduler
-            .constraint_separator
-            .symmetric_publications,
+        engine.stats.result_cache.symmetric_publications,
         usize::from(cfg!(feature = "compact-node-index"))
     );
     // The result is a centered block, so every D4 action fixes it. Do not

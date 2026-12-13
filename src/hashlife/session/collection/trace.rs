@@ -59,7 +59,7 @@ impl HashLifeSession {
             e.stats.scheduler.scheduler_tasks,
             e.stats.result_cache.jump_result_cache_hits,
             e.stats.result_cache.symmetric_jump_result_cache_hits,
-            constraint.symmetric_publications,
+            e.stats.result_cache.symmetric_publications,
         );
         eprintln!(
             "hashlife_constraint_deep phase={phase} demand_reads={} demand_factors={} max_width={} successor_reads={} successor_factors={} transports={} derivative={} memo_hits={} transposed_hits={}",

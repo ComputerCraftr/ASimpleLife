@@ -429,10 +429,7 @@ fn check_symmetric_publication(file: &syn::File) -> Result<(), String> {
             );
             #[cfg(feature = "future-memory-audit")]
             if _published {
-                self.stats
-                    .scheduler
-                    .constraint_separator
-                    .symmetric_publications += 1;
+                self.stats.result_cache.symmetric_publications += 1;
             }
             if self.poll_advance_cancellation() {
                 return Some(self.dead_leaf);
