@@ -48,4 +48,31 @@ theorem rust_backoff_rollback_projection:
   "rust_gc_restore_segment root x y generation centered = (root,x,y,generation,centered,None,None)"
   by (simp add: rust_gc_restore_segment_def)
 
+
+text \<open>The importer also checks that the retry cap is initialized once
+  outside the request loop and that its only write is the admitted retry
+  assignment. The following trace permits arbitrary non-retry events between
+  retries. It bounds their count across a request provided those events return
+  and preserve the cap; it does not prove scheduler or collector termination.\<close>
+
+inductive gc_backoff_trace :: "nat \<Rightarrow> (bool \<times> nat \<times> nat) list \<Rightarrow> nat \<Rightarrow> bool" where
+  done: "gc_backoff_trace cap [] cap"
+| other: "gc_backoff_trace cap events final \<Longrightarrow>
+    gc_backoff_trace cap ((False, desired, level) # events) final"
+| retry: "0 < rust_backoff_step desired cap level \<Longrightarrow>
+    gc_backoff_trace (rust_backoff_next (rust_backoff_step desired cap level)) events final \<Longrightarrow>
+    gc_backoff_trace cap ((True, desired, level) # events) final"
+
+theorem rust_backoff_request_retry_bound:
+  assumes "gc_backoff_trace initial events final"
+  shows "length (filter (\<lambda>event. fst event) events) + final \<le> initial"
+  using assms
+  by (induction rule: gc_backoff_trace.induct)
+     (auto dest: rust_backoff_actual_step_decreases_cap; arith)
+
+theorem rust_backoff_request_retries_bounded:
+  assumes "gc_backoff_trace initial events final"
+  shows "length (filter (\<lambda>event. fst event) events) \<le> initial"
+  using rust_backoff_request_retry_bound[OF assms] by arith
+
 end
