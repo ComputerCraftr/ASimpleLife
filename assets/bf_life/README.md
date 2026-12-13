@@ -13,7 +13,12 @@ release gates for the current register-cell interfaces. The old `--emit-life`,
 `--emit-life-hashlife`, application `--bf` and TUI BF dialog remain
 unavailable. The existing Rust macro library is test scaffolding.
 
-Current circuits are original Life patterns. Tests evolve their initial boards
-with an independent neighbor-count implementation and through the public
-HashLife simulator. Broader tape operations, arbitrary byte arithmetic, input,
-loops, and conditional execution require additional physical components.
+The version 2 and 3 circuits are original Life patterns. Tests evolve their
+initial boards with an independent neighbor-count implementation and through
+the public HashLife simulator. Broader tape operations, arbitrary byte arithmetic,
+input, loops, and conditional execution are outside those two circuit contracts.
+
+The separate [QFT CPU workflow](../../docs/bf-qftasm.md) builds a physical
+Conway board for a supported Brainfuck subset using pinned external assets.
+Its own documentation describes the verified runs and remaining limits; the
+version 2 and 3 component restrictions do not describe that CPU.
