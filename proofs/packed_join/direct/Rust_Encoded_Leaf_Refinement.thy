@@ -272,7 +272,7 @@ theorem rust_encoded_tree_sector_receipt_iff:
     and "g \<equiv> map (\<lambda>i. of_nat (encoded_channel b i)) [0..<4]"
     and "values \<equiv> rust_shortcut_selected_frames prior inlet f g"
     and "masks \<equiv> rust_shortcut_masks_frames prior f g"
-    and "payload \<equiv> ((of_nat inlet :: 8 word), values, masks,
+  defines "payload \<equiv> ((of_nat inlet :: 8 word), values, masks,
       rust_two_value_first_hit (fst values) (snd values),
       Some [of_nat a, of_nat b, of_nat ((a+b) mod 12)] :: 8 word list option)"
     and "selected \<equiv> (case rust_encoded_sector_admission words seam prior (encoded_frame_at a) (encoded_frame_at b) of
