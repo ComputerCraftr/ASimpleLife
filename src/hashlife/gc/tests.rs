@@ -9,10 +9,10 @@ mod compact_node;
     feature = "future-memory-audit"
 ))]
 mod compact_result_pressure;
-#[cfg(feature = "resumable-gc")]
-mod mark_authority;
 #[cfg(all(feature = "pressure-dense-active", feature = "pressure-shape-trim"))]
 mod idle_pressure;
+#[cfg(feature = "resumable-gc")]
+mod mark_authority;
 
 fn occurrence_cells(engine: &HashLifeEngine, root: NodeId) -> Vec<(usize, usize)> {
     let mut pending = vec![(root, 0, 0)];
