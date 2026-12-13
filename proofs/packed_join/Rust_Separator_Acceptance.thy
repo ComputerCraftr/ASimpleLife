@@ -31,6 +31,10 @@ rust_checked rust_retry_injected_gate_exits_before_transaction rust_retry_reset_
     rust_encoded_dispatch_physical_ordered_source
     rust_faq_sequential_arrays_match_packed
     rust_bf_read_phase_refusal
+    rust_bf_public_refuses_unsupported_format
+    rust_bf_public_refuses_failed_load
+    rust_bf_public_rejects_wrong_phase
+    rust_bf_public_read_preserves_decoder_guards
     rust_bf_marker_pair_mismatch
     rust_bf_marker_active_low
     rust_bf_readout_validates_markers
@@ -127,6 +131,19 @@ rust_checked rust_retry_injected_gate_exits_before_transaction rust_retry_reset_
     rust_literal_weight_fits_u32
     rust_literal_trace_u16_product_bound
     rust_literal_readout_matches_life
+    rust_literal_transform_matches_chart
+    rust_literal_ports_finite
+    rust_literal_inlet_write
+    rust_literal_packed_source_index_bounds
+    rust_literal_non_inlet_read
+    rust_literal_admission_matches_optimized
+    rust_literal_arrays_refine_lanes
+    rust_literal_rejected_lane_sentinel
+    rust_literal_complete_lanes_match_life
+    rust_literal_checked_result_matches_life
+    rust_literal_bad_chart_refuses
+    rust_literal_coefficient_cast_safe
+    rust_literal_trace_index_cast_safe
     rust_faq_fallback_literal_matches_life
     rust_faq_fallback_optimized
     rust_faq_fallback_cached
