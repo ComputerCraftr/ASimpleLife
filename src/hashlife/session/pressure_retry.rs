@@ -93,11 +93,20 @@ mod tests {
         // Temporarily remove the exact mandatory table to force its existing
         // allocation-free repack guard to fail, then restore it unchanged.
         let shape_index = std::mem::take(&mut session.engine.canonical_caches.shape_intern);
+        assert_eq!(session.engine.canonical_caches.shape_intern.capacity(), 0);
         assert!(session.allocated_bytes() >= cap - cap / 5);
         session
             .engine
             .maybe_garbage_collect_with_budget("budget_pressure", cap);
         assert_eq!(session.engine.stats.gc.gc_reason, "budget_pressure");
+        assert!(session.engine.stats.gc.nodes_after_mark > 0);
+        assert!(
+            session.engine.stats.gc.nodes_before_mark > session.engine.stats.gc.nodes_after_mark
+        );
+        assert_eq!(
+            session.engine.stats.gc.nodes_before_compact,
+            session.engine.stats.gc.nodes_after_compact
+        );
         assert_eq!(session.engine.arena_epoch, epoch);
         assert_eq!(session.current_root, Some(root));
         let active_after = session.engine.active_jump_results.allocated_bytes();
@@ -115,6 +124,10 @@ mod tests {
         let retries = session.engine.allocation_lifetime.pressure_retries;
         session.advance_root(1).or_invariant("same-cap advance");
         assert_eq!(session.engine.allocation_lifetime.pressure_retries, retries);
+        assert_eq!(session.generation(), 1);
+        let active_repurchase = session.engine.active_jump_results.allocated_bytes();
+        assert!(active_repurchase > active_after);
+        assert!(session.allocated_bytes() <= cap);
         assert_eq!(
             session.sample_grid().or_invariant("advanced cells"),
             expected
@@ -122,7 +135,7 @@ mod tests {
         eprintln!(
             "cap={cap} active_before={active_before} active_after={active_after} before_advance={before_advance} retained_after_advance={} active_after_advance={}",
             session.allocated_bytes(),
-            session.engine.active_jump_results.allocated_bytes()
+            active_repurchase
         );
     }
 
