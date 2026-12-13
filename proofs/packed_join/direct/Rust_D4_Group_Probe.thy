@@ -14,19 +14,19 @@ does so. A valid stabilizer guarantees the minimum exists, excluding the
 sentinel used to initialize the fold.\<close>
 
 lemma group_owner_minimum_finite:
-  "list_all (\<lambda>mask. d4_mask_is_subgroup mask \<longrightarrow>
-    list_all (\<lambda>frame. let a = rust_group_owner_representative frame mask in
-      a < 8 \<and> rust_d4_composition_table ! frame ! a \<in> set (d4_mask_members mask) \<and>
-      list_all (\<lambda>b. rust_d4_composition_table ! frame ! b \<notin> set (d4_mask_members mask))
+  "list_all (\<lambda>stabs. d4_mask_is_subgroup stabs \<longrightarrow>
+    list_all (\<lambda>frame. let a = rust_group_owner_representative frame stabs in
+      a < 8 \<and> rust_d4_composition_table ! frame ! a \<in> set (d4_mask_members stabs) \<and>
+      list_all (\<lambda>b. rust_d4_composition_table ! frame ! b \<notin> set (d4_mask_members stabs))
         [0..<a]) [0..<8]) [0..<256]"
   by eval
 
 theorem rust_group_owner_least_transport:
-  assumes mask: "mask < 256" and frame: "frame < 8" and valid: "d4_mask_is_subgroup mask"
-  defines "a \<equiv> rust_group_owner_representative frame mask"
-  shows "a < 8 \<and> rust_d4_composition_table ! frame ! a \<in> set (d4_mask_members mask) \<and>
-    (\<forall>b<a. rust_d4_composition_table ! frame ! b \<notin> set (d4_mask_members mask))"
-  using group_owner_minimum_finite mask frame valid
+  assumes stabs: "stabs < 256" and frame: "frame < 8" and valid: "d4_mask_is_subgroup stabs"
+  defines "a \<equiv> rust_group_owner_representative frame stabs"
+  shows "a < 8 \<and> rust_d4_composition_table ! frame ! a \<in> set (d4_mask_members stabs) \<and>
+    (\<forall>b<a. rust_d4_composition_table ! frame ! b \<notin> set (d4_mask_members stabs))"
+  using group_owner_minimum_finite stabs frame valid
   by (auto simp: list_all_iff Let_def a_def)
 
 lemma rust_group_owner_hit:

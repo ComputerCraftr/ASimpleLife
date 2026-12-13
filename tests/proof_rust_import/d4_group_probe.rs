@@ -316,10 +316,10 @@ pub fn translate(builders: &str, results: &str) -> Result<String, String> {
     }
 
     Ok(r#"definition rust_group_owner_representative :: "nat \<Rightarrow> nat \<Rightarrow> nat" where
-  "rust_group_owner_representative frame mask =
-    (if frame = 0 then 0 else if mask = 1 then rust_d4_inverse_code frame
+  "rust_group_owner_representative frame stabs =
+    (if frame = 0 then 0 else if stabs = 1 then rust_d4_inverse_code frame
      else fold min (map (\<lambda>fixed. rust_d4_composition_table ! (rust_d4_inverse_code frame) ! fixed)
-       (filter (\<lambda>i. mask div (2^i) mod 2 = 1) [0..<8])) 255)"
+       (filter (\<lambda>i. stabs div (2^i) mod 2 = 1) [0..<8])) 255)"
 definition rust_group_owner_lookup :: "bool \<Rightarrow> 'k \<Rightarrow> nat \<Rightarrow> 'v option \<Rightarrow> ('k \<times> nat \<times> 'v option) option \<Rightarrow> ('k \<times> nat \<times> 'v option) option" where
   "rust_group_owner_lookup allowed owner_key inverse_frame owner_hit fallback =
     (if allowed then case owner_hit of Some value \<Rightarrow> Some (owner_key,inverse_frame,Some value) | None \<Rightarrow> fallback else fallback)"

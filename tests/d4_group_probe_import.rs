@@ -54,8 +54,9 @@ fn grouped_owner_probe_and_fallback_reject_mutations() -> Result<(), String> {
             ".map(|fixed| fixed.then(inverse))",
         ),
     ] {
-        let changed = results.replace("\r\n", "\n").replacen(before, after, 1);
-        assert_ne!(changed, results, "{before}");
+        let normalized = results.replace("\r\n", "\n");
+        let changed = normalized.replacen(before, after, 1);
+        assert_ne!(changed, normalized, "{before}");
         assert!(
             d4_group_probe::translate(builders, &changed).is_err(),
             "{before}"
