@@ -94,6 +94,7 @@ pub mod joined_full;
 pub mod monge;
 #[allow(dead_code, reason = "Used by the native driver and Monge import tests")]
 pub mod monge_inlets;
+pub mod monge_receiver;
 #[allow(
     dead_code,
     reason = "Checked by the shared proof driver and a dedicated import test"
