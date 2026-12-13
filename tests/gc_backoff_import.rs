@@ -54,6 +54,10 @@ fn retry_control_rejects_mutated_guards_and_restoration() -> Result<(), String> 
             "self.reclaim_failed_jump();",
             "self.clear_cached_samples();",
         ),
+        (
+            "self.current_generation = staged_generation;",
+            "self.current_generation = staged_generation; retry_step_cap = MAX_COORD_STEP_EXP;",
+        ),
     ] {
         let changed = session.replace(from, to);
         assert_ne!(changed, session);
