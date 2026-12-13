@@ -304,8 +304,8 @@ qed
 
 theorem rust_dense_publication:
   assumes "rust_dense_result child pack root population level k = Some output"
-  shows "rust_dense_publish cancelled_before cancelled_after empty dead output =
-    (if cancelled_before \<or> cancelled_after then dead else empty (level-1))"
+  shows "rust_dense_publish cancelled_before cancelled_after empty_at dead output =
+    (if cancelled_before \<or> cancelled_after then dead else empty_at (level-1))"
   using assms unfolding rust_dense_result_def rust_dense_publish_def
   by (auto simp: Let_def split: if_splits option.splits)
 

@@ -87,8 +87,8 @@ pub fn translate(source: &str) -> Result<String, String> {
     }
     Ok(r#"
 definition rust_dense_publish :: "bool \<Rightarrow> bool \<Rightarrow> (nat \<Rightarrow> nat) \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat" where
-  "rust_dense_publish before after empty dead level =
-    (if before then dead else let result = empty level in if after then dead else result)"
+  "rust_dense_publish before after empty_at dead level =
+    (if before then dead else let result = empty_at level in if after then dead else result)"
 
 definition rust_dense_one :: "64 word \<Rightarrow> 64 word" where
   "rust_dense_one h = (push_bit 1 h AND 0xfefefefefefefefe) OR (drop_bit (8-1) h AND 0x0101010101010101)"
