@@ -3,7 +3,7 @@ use crate::RequiredExt;
 use std::ops::{Index, IndexMut};
 
 const ROWS_PER_SEGMENT: usize = 4096;
-pub(super) const COMPACT_ROWS_PER_SEGMENT: usize = 128;
+pub(super) const COMPACT_ROWS_PER_SEGMENT: usize = 4096;
 pub(super) const COMPACT_FIRST_ROWS: usize = 32;
 
 /// Epoch-local metadata slots. Segments remain owned on clear so GC can rebuild
@@ -349,18 +349,23 @@ mod tests {
     fn compact_first_backing_grows_by_powers_of_two() {
         let mut rows = ShapeRows::new();
         rows.try_reserve_exact(1).or_invariant("initial");
-        for expected in [COMPACT_FIRST_ROWS, 64, COMPACT_ROWS_PER_SEGMENT] {
+        let mut expected = COMPACT_FIRST_ROWS;
+        loop {
             assert_eq!(rows.capacity(), expected);
             while rows.len() < expected {
                 rows.push(row(false));
             }
-            if expected != COMPACT_ROWS_PER_SEGMENT {
+            if expected == COMPACT_ROWS_PER_SEGMENT {
+                break;
+            }
+            {
                 let old = rows.allocated_bytes();
                 let bound = rows
                     .growth_reservation_bytes(1)
                     .or_invariant("replacement budget");
                 rows.try_reserve_exact(1).or_invariant("grow first backing");
                 assert!(rows.allocated_bytes() as u128 <= old as u128 + bound);
+                expected *= 2;
             }
         }
     }

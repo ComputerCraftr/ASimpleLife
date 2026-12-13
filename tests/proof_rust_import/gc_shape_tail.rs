@@ -9,7 +9,7 @@ pub fn translate(rows: &str, trim: &str, gc: &str) -> Result<String, String> {
     let gc = syn::parse_file(gc).map_err(|e| e.to_string())?;
     for (file, name, value) in [
         (&rows, "ROWS_PER_SEGMENT", 4096usize),
-        (&rows, "COMPACT_ROWS_PER_SEGMENT", 128usize),
+        (&rows, "COMPACT_ROWS_PER_SEGMENT", 4096usize),
         (&rows, "COMPACT_FIRST_ROWS", 32usize),
         (&gc, "GC_SLICE_UNITS", 4096),
     ] {
@@ -133,7 +133,7 @@ pub fn translate(rows: &str, trim: &str, gc: &str) -> Result<String, String> {
         return Err("changed trim publication position".into());
     }
     Ok(r#"definition rust_shape_tail_required :: "nat \<Rightarrow> nat" where
-  "rust_shape_tail_required live = (live + 127) div 128"
+  "rust_shape_tail_required live = (live + 4095) div 4096"
 definition rust_shape_tail_slice :: "nat \<Rightarrow> nat \<Rightarrow> nat list \<Rightarrow> nat \<times> nat list \<times> nat" where
   "rust_shape_tail_slice live budget capacities =
     (let count = min budget (length capacities - rust_shape_tail_required live) in
@@ -166,8 +166,8 @@ mod tests {
         assert!(
             translate(
                 &ROWS.replace(
-                    "COMPACT_ROWS_PER_SEGMENT: usize = 128",
-                    "COMPACT_ROWS_PER_SEGMENT: usize = 256"
+                    "COMPACT_ROWS_PER_SEGMENT: usize = 4096",
+                    "COMPACT_ROWS_PER_SEGMENT: usize = 2048"
                 ),
                 TRIM,
                 GC
