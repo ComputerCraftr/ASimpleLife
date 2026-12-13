@@ -2,6 +2,19 @@
 use super::*;
 
 impl HashLifeEngine {
+    /// Release at most one bounded slice of drained active-answer storage.
+    /// Call only after a pressure decision at a GC safepoint.
+    #[cfg(all(feature = "pressure-dense-active", feature = "pressure-shape-trim"))]
+    pub(in crate::hashlife) fn trim_idle_active_storage(&mut self) {
+        debug_assert!(self.at_gc_safepoint());
+        let before = self.active_jump_results.allocated_bytes();
+        let report = self.active_jump_results.trim_idle_storage();
+        self.stats.gc.record_cache_slices(report);
+        let freed = before.saturating_sub(self.active_jump_results.allocated_bytes());
+        self.stats.gc.gc_cache_bytes_released =
+            self.stats.gc.gc_cache_bytes_released.saturating_add(freed);
+    }
+
     /// The caller owns the session and has not started mandatory filtering.
     /// Emptying every weak owner first makes an interrupted page release safe.
     pub(in crate::hashlife) fn begin_bounded_optional_release(&mut self) {

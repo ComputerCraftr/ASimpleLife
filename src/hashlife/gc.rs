@@ -318,19 +318,6 @@ impl HashLifeEngine {
         self.release_future_state();
     }
 
-    /// Release at most one bounded slice of drained active-answer storage.
-    /// Call only after a pressure decision at a GC safepoint.
-    #[cfg(all(feature = "pressure-dense-active", feature = "pressure-shape-trim"))]
-    pub(super) fn trim_idle_active_storage(&mut self) {
-        debug_assert!(self.at_gc_safepoint());
-        let before = self.active_jump_results.allocated_bytes();
-        let report = self.active_jump_results.trim_idle_storage();
-        self.stats.gc.record_cache_slices(report);
-        let freed = before.saturating_sub(self.active_jump_results.allocated_bytes());
-        self.stats.gc.gc_cache_bytes_released =
-            self.stats.gc.gc_cache_bytes_released.saturating_add(freed);
-    }
-
     pub(super) fn maybe_garbage_collect_with_budget(
         &mut self,
         reason: &'static str,
