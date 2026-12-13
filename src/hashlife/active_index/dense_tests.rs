@@ -3,6 +3,17 @@ use super::*;
 use crate::RequiredExt;
 use crate::hashlife::{CanonicalShapeId, CanonicalStructKey, NodeId, PackedNodeKey, Symmetry};
 
+#[test]
+fn first_answer_reservation_uses_compact_page() {
+    let mut index = DenseActive::new(ProbeMode::Mutable);
+    let (result, _) = index.try_reserve_for_metered(17, 1);
+    result.or_invariant("first answer reservation");
+    assert_eq!(index.rows.capacity(), COMPACT_ROWS_PER_SEGMENT);
+    assert!(
+        index.rows.allocated_bytes() >= COMPACT_ROWS_PER_SEGMENT * std::mem::size_of::<Answer>()
+    );
+}
+
 fn entry(seed: u32) -> CanonicalJumpKey {
     CanonicalJumpKey {
         structural: CanonicalStructKey::synthetic(2, [CanonicalShapeId::from_raw(seed); 4]),
