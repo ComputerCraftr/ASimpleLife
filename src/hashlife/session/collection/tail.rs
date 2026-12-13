@@ -311,7 +311,7 @@ mod tests {
                     assert!(polls < 100_000);
                 }
                 HashLifeTailPoll::Complete => break,
-                HashLifeTailPoll::Unavailable => panic!("retry must reclaim"),
+                HashLifeTailPoll::Unavailable => crate::invariant_failure!("retry must reclaim"),
             }
         }
         assert!(polls > 1);
