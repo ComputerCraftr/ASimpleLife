@@ -53,6 +53,28 @@ theorem rust_slot_after_child:
   shows "child < 64*v+i"
   using rust_slot_least_eligible[OF assms(1,2)] assms(3,4) by arith
 
+theorem rust_slot_selected_claim_is_dead_and_after_child:
+  assumes summary: "\<And>v. summary v = (\<exists>i. free v i)"
+    and pick: "rust_slot_pick free summary w k = Some (v,i)"
+    and faithful: "\<And>v i. free v i \<Longrightarrow>
+      64 * v + i \<notin> marked \<and> gen (64 * v + i) < 2147483647"
+    and row: "k < 64" "child < 64 * w + k"
+  shows "64 * v + i \<notin> marked"
+    "child < 64 * v + i"
+    "rust_claim_slot (rust_publish_slot ((64 * v + i) \<in> marked) (gen (64 * v + i))) =
+      Some (gen (64 * v + i) + 1)"
+proof -
+  have hit: "free v i" using rust_slot_least_eligible[OF summary pick] by simp
+  have safe: "64 * v + i \<notin> marked" "gen (64 * v + i) < 2147483647"
+    using faithful[OF hit] by auto
+  show "64 * v + i \<notin> marked" by (rule safe)
+  show "child < 64 * v + i" using rust_slot_after_child[OF summary pick row] .
+  have bound: "gen (64 * v + i) < 2147483648" using safe by arith
+  show "rust_claim_slot (rust_publish_slot ((64 * v + i) \<in> marked) (gen (64 * v + i))) =
+      Some (gen (64 * v + i) + 1)"
+    using safe bound by (simp add: rust_publish_slot_def rust_claim_slot_def mod_less)
+qed
+
 theorem rust_slot_probe_bound:
   assumes "b \<le> rust_gc_slice_units"
   shows "rust_slot_probe_budget b n \<le> 63"
