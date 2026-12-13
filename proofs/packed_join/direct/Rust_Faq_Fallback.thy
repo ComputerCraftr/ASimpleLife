@@ -624,23 +624,28 @@ snapshot argument denotes one immutable root and origin during the sampled
 operation.  It does not assert that unrelated mutable operations preserve an
 arena root or epoch.\<close>
 
-lemma faq_sample_point_bounds:
-  "p \<in> set rust_faq_sample_points \<Longrightarrow> fst p < 16 \<and> snd p < 16"
-  by (auto simp: rust_faq_sample_points_def)
+definition faq_sample_decode :: "nat \<Rightarrow> nat \<Rightarrow> nat \<times> nat" where
+  "faq_sample_decode s b = ((s mod 2)*8 + b mod 8, (s div 2)*8 + b div 8)"
+
+lemma faq_sample_addresses:
+  "list_all (\<lambda>p. rust_faq_sample_slot p < 4 \<and> rust_faq_sample_bit p < 64 \<and>
+    faq_sample_decode (rust_faq_sample_slot p) (rust_faq_sample_bit p) = p)
+    rust_faq_sample_points"
+  by eval
 
 lemma faq_sample_slot_bound:
   assumes "p \<in> set rust_faq_sample_points"
   shows "rust_faq_sample_slot p < 4 \<and> rust_faq_sample_bit p < 64"
-  using faq_sample_point_bounds[OF assms]
-  by (cases p; auto simp: rust_faq_sample_slot_def rust_faq_sample_bit_def; presburger)
+  using faq_sample_addresses[unfolded list_all_iff, THEN bspec, OF assms] by blast
 
 lemma faq_sample_address_injective:
   assumes "p \<in> set rust_faq_sample_points" "q \<in> set rust_faq_sample_points"
     "rust_faq_sample_slot p = rust_faq_sample_slot q"
     "rust_faq_sample_bit p = rust_faq_sample_bit q"
   shows "p = q"
-  using faq_sample_point_bounds[OF assms(1)] faq_sample_point_bounds[OF assms(2)] assms(3,4)
-  by (cases p; cases q; auto simp: rust_faq_sample_slot_def rust_faq_sample_bit_def; presburger)
+  using faq_sample_addresses[unfolded list_all_iff, THEN bspec, OF assms(1)]
+    faq_sample_addresses[unfolded list_all_iff, THEN bspec, OF assms(2)] assms(3,4)
+  by (metis)
 
 lemma faq_sample_fold_length:
   "length (foldl (rust_faq_sample_write reader) words points) = length words"
@@ -668,8 +673,13 @@ next
     (bit ((rust_faq_sample_write reader words p) ! slot) b \<or>
       (\<exists>q \<in> set ps. reader q \<and> rust_faq_sample_slot q = slot \<and> rust_faq_sample_bit q = b))"
     by (rule Cons.IH[OF len subset])
-  show ?case using next faq_sample_slot_bound[OF member] slot bit Cons.prems
-    by (auto simp: rust_faq_sample_write_def nth_list_update bit_or_iff bit_push_bit_iff bit_1_iff)
+  have one: "bit (push_bit k (1::64 word)) b = (k=b)" for k
+    using bit by (simp add: bit_push_bit_iff bit_1_iff; arith)
+  have head: "bit ((rust_faq_sample_write reader words p) ! slot) b =
+      (bit (words ! slot) b \<or> (reader p \<and> rust_faq_sample_slot p = slot \<and> rust_faq_sample_bit p = b))"
+    using slot Cons.prems(1)
+    by (auto simp: rust_faq_sample_write_def nth_list_update bit_or_iff one split: if_splits)
+  show ?case by (simp only: foldl_Cons next head; auto)
 qed
 
 theorem rust_faq_sample_words_exact:
