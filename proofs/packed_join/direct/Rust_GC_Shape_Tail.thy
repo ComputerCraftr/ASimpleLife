@@ -108,4 +108,31 @@ lemma rust_optional_pages_poll:
   using assms unfolding rust_optional_pages_exact rust_gc_slice_units_def
   by (auto; presburger)
 
+
+text \<open>The compact backing importer pins the growth plan, reservation,
+  transaction and its mandatory preflight order. The model below projects
+  page owners and row contents after the transaction. It assumes successful
+  reservations have the requested exact capacity, Rust's checked arithmetic
+  succeeds, and vector operations complete without panic; it does not prove
+  allocator latency or process-wide memory accounting.\<close>
+
+theorem rust_shape_backing_first_replacement_charged:
+  assumes "old < first_new"
+  shows "first_new * row_bytes \<le>
+    rust_shape_backing_charge old first_new full_pages page_size row_bytes directory_bytes"
+  using assms by (simp add: rust_shape_backing_charge_def)
+
+theorem rust_shape_backing_failure_preserves_owners:
+  "rust_shape_backing_commit False old replacement new_pages = old"
+  by (simp add: rust_shape_backing_commit_def)
+
+theorem rust_shape_backing_preserves_old_contents:
+  "map snd (take (length old) (rust_shape_backing_commit success old replacement new_pages)) = map snd old"
+  by (cases success; cases old; auto simp: rust_shape_backing_commit_def split: prod.splits option.splits)
+
+theorem rust_shape_backing_first_owner:
+  "hd (rust_shape_backing_commit True ((owner, contents) # tail) (Some fresh) new_pages) = (fresh, contents)"
+  "hd (rust_shape_backing_commit True ((owner, contents) # tail) None new_pages) = (owner, contents)"
+  by (simp_all add: rust_shape_backing_commit_def)
+
 end
