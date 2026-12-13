@@ -31,16 +31,9 @@ lemma rust_monge_literal_input:
   shows "monge_literal_pullback carry frame reader i (faq_xy j) =
     monge_world carry frame reader i j"
 proof -
-  have b: "j mod 16 \<le> 15" "j div 16 \<le> 15"
-    using faq_init_bounds mem by (auto simp: list_all_iff)
-  obtain x y where xy: "rust_literal_transform frame (j mod 16,j div 16) = (x,y)"
-    by (cases "rust_literal_transform frame (j mod 16,j div 16)") auto
-  have pos: "rust_chart_point frame (j mod 16,j div 16) = Some (x,y)"
-    using rust_literal_transform_matches_chart[OF frame b] xy by simp
-  have bounds: "x < 16" "y < 16"
-    using rust_chart_point_bounds[OF frame b pos] by auto
-  have sample: "rust_literal_initial (rust_faq_sample_words reader) (x,y) = reader (x,y)"
-    by (rule rust_faq_sample_words_exact[OF bounds])
+  have packed: "reader (x,y) = rust_literal_initial (rust_faq_sample_words reader) (x,y)"
+    if "x < 16" "y < 16" for x y
+    by (rule rust_faq_sample_words_exact[OF that, symmetric])
   have site: "map_prod int int (rust_literal_transform frame (6,6)) =
     integer_square_map (rust_chart_action frame) 15 (6,6)"
     using rust_chart_point_d4_action[OF frame, where x=6 and y=6]
@@ -52,20 +45,17 @@ proof -
   have free: "faq_expected_port (j mod 16) (j div 16) = None"
     if "(j mod 16,j div 16) = (6,6)"
     using that by (simp add: faq_expected_port_def)
-  have read_at: "the (rust_chart_point frame (j mod 16,j div 16)) = (x,y)"
-    by (simp add: pos)
   let ?point = "integer_square_map (rust_chart_action frame) 15 (faq_xy j)"
   let ?ordinary = "rust_literal_board frame (rust_faq_sample_words reader)
       (rust_monge_assignment carry i) ?point"
   have initial: "?ordinary =
       (case faq_expected_port (j mod 16) (j div 16) of
-         Some p \<Rightarrow> monge_inlet carry i p | None \<Rightarrow> reader (x,y))"
+         Some p \<Rightarrow> monge_inlet carry i p | None \<Rightarrow> reader (the (rust_chart_point frame (j mod 16,j div 16))))"
   proof -
     have eq: "?ordinary = (case faq_expected_port (j mod 16) (j div 16) of
-        Some p \<Rightarrow> bit (rust_monge_assignment carry i) p | None \<Rightarrow> reader (x,y))"
-      by (simp only: rust_faq_literal_chart_transport[OF frame]
-          faq_literal_logical_world_def rust_faq_chart_world_required[OF mem]
-          read_at sample)
+        Some p \<Rightarrow> bit (rust_monge_assignment carry i) p | None \<Rightarrow> reader (the (rust_chart_point frame (j mod 16,j div 16))))"
+      by (subst rust_faq_literal_chart_transport[OF frame],
+          rule rust_faq_literal_logical_input[OF frame packed mem])
     show ?thesis
     proof (cases "faq_expected_port (j mod 16) (j div 16)")
       case None
@@ -83,11 +73,11 @@ proof -
   show ?thesis
   proof (cases "(j mod 16,j div 16) = (6,6)")
     case True
-    show ?thesis by (simp only: updated initial monge_world_def read_at
+    show ?thesis by (simp only: updated initial monge_world_def
         free[OF True] option.case True; simp)
   next
     case False
-    show ?thesis by (simp only: updated initial monge_world_def read_at False; simp)
+    show ?thesis by (simp only: updated initial monge_world_def False; simp)
   qed
 qed
 
