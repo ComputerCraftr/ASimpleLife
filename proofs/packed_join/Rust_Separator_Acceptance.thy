@@ -425,6 +425,7 @@ rust_checked rust_retry_injected_gate_exits_before_transaction rust_retry_reset_
     rust_optional_pages_exact
     rust_optional_pages_composition
     rust_optional_pages_poll
+    rust_owned_tail_page_progress
     rust_idle_trim_live rust_idle_trim_budget rust_idle_trim_complete
     rust_bf_otca_placement
     rust_bf_otca_input_select

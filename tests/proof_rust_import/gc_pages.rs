@@ -2,6 +2,29 @@
 use super::gc_reserved::{method, method_with_cfg};
 use syn::{Stmt, parse_quote};
 
+fn page_constant(source: &syn::File, name: &str) -> Result<u32, String> {
+    let mut counts = source.items.iter().filter_map(|item| match item {
+        syn::Item::Const(c) if c.ident == name => Some(c),
+        _ => None,
+    });
+    let (Some(count), None) = (counts.next(), counts.next()) else {
+        return Err("missing or ambiguous page constant".into());
+    };
+    let syn::Expr::Lit(syn::ExprLit {
+        lit: syn::Lit::Int(n),
+        ..
+    }) = &*count.expr
+    else {
+        return Err("expected literal page constant".into());
+    };
+    let value = n.base10_parse::<u32>().map_err(|e| e.to_string())?;
+    let id = &count.ident;
+    if *count != parse_quote!(const #id: usize = #n;) || value == 0 || !n.suffix().is_empty() {
+        return Err("configured, suffixed or empty page constant".into());
+    }
+    Ok(value)
+}
+
 pub fn translate(
     driver: &str,
     transform: &str,
@@ -14,6 +37,7 @@ pub fn translate(
     let transform = parse(transform)?;
     let dense = parse(dense)?;
     let tail = parse(tail)?;
+    let quota = page_constant(&tail, "OPTIONAL_PAGE_RELEASE_UNITS")?;
     let shape = parse(shape)?;
     let expected: syn::Block = parse_quote!({
         self.result_caches
@@ -131,11 +155,11 @@ pub fn translate(
             self.phase = 6;
         }
         6 => {
-            let mut budget = GC_SLICE_UNITS;
+            let mut budget = OPTIONAL_PAGE_RELEASE_UNITS;
             let done = session.engine.release_optional_pages_slice(&mut budget);
             session
                 .engine
-                .record_gc_engine_slice(GC_SLICE_UNITS, budget);
+                .record_gc_engine_slice(OPTIONAL_PAGE_RELEASE_UNITS, budget);
             if done {
                 self.phase = 1;
             }
@@ -179,13 +203,17 @@ pub fn translate(
     {
         return Err("changed ShapeReclaimCursor page polling".into());
     }
-    Ok(r#"definition rust_optional_pages :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<times> nat \<times> bool" where
+    Ok(format!(
+        r#"definition rust_tail_page_quota :: nat where
+  "rust_tail_page_quota = {quota}"
+definition rust_optional_pages :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<times> nat \<times> bool" where
   "rust_optional_pages nodes roots active budget =
      (if nodes > budget then (nodes - budget + roots + active, 0, False)
       else if roots > budget - nodes then (roots - (budget - nodes) + active, 0, False)
       else (active - (budget - nodes - roots), budget - nodes - roots - active,
             active \<le> budget - nodes - roots))"
-"#.into())
+"#
+    ))
 }
 
 /// Verify the live-row early exit and the shared budget for page and
@@ -193,24 +221,7 @@ pub fn translate(
 pub fn translate_idle(active: &str, dense: &str) -> Result<String, String> {
     let active = syn::parse_file(active).map_err(|e| e.to_string())?;
     let dense = syn::parse_file(dense).map_err(|e| e.to_string())?;
-    let mut counts = active.items.iter().filter_map(|item| match item {
-        syn::Item::Const(c) if c.ident == "SHARDS" => Some(c),
-        _ => None,
-    });
-    let (Some(count), None) = (counts.next(), counts.next()) else {
-        return Err("missing or ambiguous active shard count".into());
-    };
-    let syn::Expr::Lit(syn::ExprLit {
-        lit: syn::Lit::Int(n),
-        ..
-    }) = &*count.expr
-    else {
-        return Err("expected literal shard count".into());
-    };
-    let shards = n.base10_parse::<u32>().map_err(|e| e.to_string())?;
-    if *count != parse_quote!(const SHARDS: usize = #n;) || shards == 0 {
-        return Err("configured or empty shard directory".into());
-    }
+    let shards = page_constant(&active, "SHARDS")?;
     let idle = super::gc_reserved::method_with_attrs(
         &dense,
         "DenseActive",
@@ -290,6 +301,23 @@ mod tests {
         let tail = include_str!("../../src/hashlife/session/collection/tail.rs");
         let shape = include_str!("../../src/hashlife/session/collection/shape_reclaim.rs");
         translate(driver, transform, dense, tail, shape)?;
+        for changed in [
+            tail.replace(
+                "let mut budget = OPTIONAL_PAGE_RELEASE_UNITS;",
+                "let mut budget = GC_SLICE_UNITS;",
+            ),
+            tail.replace(
+                "OPTIONAL_PAGE_RELEASE_UNITS, budget",
+                "GC_SLICE_UNITS, budget",
+            ),
+            tail.replace(
+                "const OPTIONAL_PAGE_RELEASE_UNITS",
+                "#[cfg(test)] const OPTIONAL_PAGE_RELEASE_UNITS",
+            ),
+            format!("{tail}\nconst OPTIONAL_PAGE_RELEASE_UNITS: usize = 1;"),
+        ] {
+            assert!(translate(driver, transform, dense, &changed, shape).is_err());
+        }
         assert!(
             translate(
                 &driver.replace(
