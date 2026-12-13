@@ -17,8 +17,8 @@ theorem rust_faq_memo_hit_payload_and_work:
       level usize_max valid post_cancel epoch_ok (rust_faq_hit_response value) fresh =
     Some (spec key,0,0,1,True)"
 proof -
-  have value: "value = spec key" by (rule rust_faq_memo_hit_correct[OF reachable hit])
-  show ?thesis using budget value
+  have payload_eq: "value = spec key" by (rule rust_faq_memo_hit_correct[OF reachable hit])
+  show ?thesis using budget payload_eq
     by (simp add: rust_faq_session_caller_def rust_faq_hit_response_def)
 qed
 

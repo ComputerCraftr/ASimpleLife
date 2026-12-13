@@ -16,7 +16,7 @@ lemma rust_direct_ambient_rejects_nonidentity_seam:
 lemma rust_direct_ambient_rejects_zero_or_out_of_range_prior:
   assumes "prior = 0 \<or> prior \<ge> 8"
   shows "rust_encoded_bounded_admission words seam prior f g = None"
-  using assms by (simp add: rust_encoded_bounded_admission_def)
+  using assms by (elim disjE; simp add: rust_encoded_bounded_admission_def)
 
 lemma rust_direct_reflected_chart_is_admitted:
   "([0,3,2,1] :: 8 word list) \<in> set encoded_legal_charts \<and>

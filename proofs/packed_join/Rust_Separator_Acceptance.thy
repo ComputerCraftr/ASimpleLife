@@ -384,9 +384,7 @@ rust_checked rust_retry_injected_gate_exits_before_transaction rust_retry_reset_
     rust_direct_ambient_rejects_zero_or_out_of_range_prior
     rust_direct_reflected_chart_is_admitted
     rust_direct_reflected_physical_seam_is_rejected
-    rust_encoded_direct_ambient_two_dispatches(1)
-    rust_encoded_direct_ambient_two_dispatches(2)
-    rust_encoded_direct_ambient_two_dispatches(3)
+    rust_encoded_direct_ambient_two_dispatches
     rust_faq_cold_sample_and_fallback_life
     encoded_ambient_marker_bounds
     encoded_ambient_center_locality
