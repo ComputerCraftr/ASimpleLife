@@ -441,6 +441,12 @@ definition rust_reserved_nibble :: "16 word \<Rightarrow> nat \<Rightarrow> 16 w
       push_bit 2 (bits AND 0x0c0c) OR drop_bit 2 (bits AND 0x3030)
     in drop_bit ([0,4,8,12] ! q) packed AND 15)"
 definition rust_reserved_stages :: nat where "rust_reserved_stages = {stages}"
+definition rust_reserved_workspace :: "bool \<Rightarrow> 'a \<Rightarrow> 'a \<Rightarrow> 'a" where
+  "rust_reserved_workspace started saved fresh = (if started then saved else fresh)"
+definition rust_reserved_sibling_write :: "'a list \<Rightarrow> nat \<Rightarrow> 'a \<Rightarrow> 'a list" where
+  "rust_reserved_sibling_write row i node = row[i := node]"
+definition rust_reserved_sibling_join :: "'a list \<Rightarrow> 'a \<Rightarrow> 'a list" where
+  "rust_reserved_sibling_join row node = [row ! 0, row ! 1, row ! 2, node]"
 definition rust_reserved_cost :: "bool \<Rightarrow> nat" where
   "rust_reserved_cost tile = (if tile then 1024 else 32)"
 definition rust_reserved_safe :: "bool \<Rightarrow> bool \<Rightarrow> bool" where
@@ -546,6 +552,29 @@ fn stage_limit(stream: &syn::File) -> Result<u32, String> {
     if limits.next().is_some() || !c.attrs.is_empty() || *c.ty != parse_quote!(u32) {
         return Err("ambiguous stage limit".into());
     }
+    let workspace: syn::Block = parse_quote!({
+        let slot = &mut engine.node_columns.join_workspace;
+        let mut scratch = if self.workspace_started {
+            slot.pop().or_invariant("exclusive join state")
+        } else {
+            slot.clear();
+            self.workspace_started = true;
+            let mut fresh = JoinWorkspace::default();
+            fresh.empty_levels[0] = Some(engine.dead_leaf);
+            fresh
+        };
+        let ready = self.build_slice(engine, root, &mut scratch);
+        let slot = &mut engine.node_columns.join_workspace;
+        assert!(
+            slot.is_empty() && slot.capacity() == 1,
+            "reserved join workspace"
+        );
+        slot.push(scratch);
+        ready
+    });
+    if method(stream, "Stream", "build")? != workspace.stmts {
+        return Err("reserved workspace ownership".into());
+    }
     let [_, _, call, _, _, _, ready] = method(stream, "Stream", "build")? else {
         return Err("build wrapper".into());
     };
@@ -582,6 +611,88 @@ fn stage_limit(stream: &syn::File) -> Result<u32, String> {
         || *stop != Stmt::Expr(parse_quote!(None), None)
     {
         return Err("changed stage debit".into());
+    }
+    let patterns: [syn::Pat; 4] = [
+        parse_quote!(BuildPhase::Tile { checked }),
+        parse_quote!(BuildPhase::Empty {
+            index,
+            skip,
+            remaining,
+            node,
+        }),
+        parse_quote!(BuildPhase::Crop {
+            index,
+            bits,
+            next,
+            children,
+        }),
+        parse_quote!(BuildPhase::Carry { node, depth, path }),
+    ];
+    if dispatch.arms.len() != patterns.len()
+        || dispatch
+            .arms
+            .iter()
+            .zip(&patterns)
+            .any(|(arm, pat)| arm.pat != *pat || !arm.attrs.is_empty())
+    {
+        return Err("reserved phase partition".into());
+    }
+    #[derive(Default)]
+    struct SiblingUses(usize);
+    impl<'ast> syn::visit::Visit<'ast> for SiblingUses {
+        fn visit_ident(&mut self, id: &'ast syn::Ident) {
+            self.0 += usize::from(id == "siblings");
+        }
+    }
+    let mut sibling_uses = SiblingUses::default();
+    syn::visit::Visit::visit_expr_match(&mut sibling_uses, dispatch);
+    if sibling_uses.0 != 1 {
+        return Err("unexpected in-flight sibling access".into());
+    }
+    let carry: syn::Arm = parse_quote!(
+        BuildPhase::Carry { node, depth, path } => {
+            let i = (*path & 3) as usize;
+            let row = &mut self.siblings[*depth as usize];
+            if i != 3 {
+                row[i] = *node;
+                self.phase = BuildPhase::Tile { checked: false };
+                continue;
+            }
+            if *depth == self.level - 2
+                && [row[1], row[2], *node]
+                    .into_iter()
+                    .all(|n| engine.node_columns.population(n) == 0)
+            {
+                return Some(row[0]);
+            }
+            let children = [row[0], row[1], row[2], *node];
+            let join = scratch.join.get_or_insert_with(|| {
+                crate::hashlife::node::join_preflight::ReservedJoin::new(engine, children)
+            });
+            let value = join.poll(engine, &mut budget)?;
+            scratch.join = None;
+            *node = value;
+            if engine.allocation_failed() {
+                return None;
+            }
+            if *depth == self.level - 2 {
+                return Some(*node);
+            }
+            *depth += 1;
+            *path >>= 2;
+        },
+    );
+    if dispatch.arms.len() != 4
+        || dispatch
+            .arms
+            .iter()
+            .filter(|arm| {
+                arm.attrs == carry.attrs && arm.pat == carry.pat && arm.body == carry.body
+            })
+            .count()
+            != 1
+    {
+        return Err("reserved carry sibling ownership".into());
     }
     // Refuse resets, aliasing or additional uses of the remaining budget.
     #[derive(Default)]

@@ -153,6 +153,7 @@ rust_checked rust_retry_injected_gate_exits_before_transaction rust_retry_reset_
     rust_slot_miss_exact
     rust_slot_after_child
     rust_slot_probe_bound
+    rust_reserved_workspace_selection rust_reserved_sibling_write_preserves_other rust_reserved_sibling_join_order
     rust_reserved_stage_debits
     rust_reserved_pending_sequence
     rust_walk_resume_requires_current_identity
