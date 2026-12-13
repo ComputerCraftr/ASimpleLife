@@ -53,13 +53,20 @@ fn elimination_preserves_ties_and_tracks_operands() -> Result<(), String> {
 fn cost_import_binds_each_bit_to_its_own_weight() -> Result<(), String> {
     let lower = monge::cost_definition;
     let expected = lower(SOURCE)?;
-    assert!(
-        lower(&SOURCE.replace(
-            "#[cfg(test)]\n    completion_audit::count();",
-            "completion_audit::count();"
-        ))
-        .is_err()
-    );
+    let lf = SOURCE.replace("\r\n", "\n");
+    for source in [&lf, &lf.replace('\n', "\r\n")] {
+        assert_eq!(lower(source)?, expected);
+        let (prefix, suffix) = source
+            .split_once("completion_audit::count();")
+            .ok_or("missing cost audit")?;
+        let unguarded = prefix
+            .trim_end()
+            .strip_suffix("#[cfg(test)]")
+            .ok_or("missing test-only guard")?;
+        let mutant = format!("{unguarded}completion_audit::count();{suffix}");
+        assert_ne!(&mutant, source);
+        assert!(lower(&mutant).is_err());
+    }
     assert!(
         lower(&SOURCE.replace("completion_audit::count();", "completion_audit::take();")).is_err()
     );
