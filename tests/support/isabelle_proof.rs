@@ -475,6 +475,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::gc_shape_tail::translate(shape_rows, shape_trim, gc)?,
         rust_import::gc_shape_tail::translate_backing(shape_rows, memory)?,
         rust_import::gc_pages::translate(bounded_release, transform, dense, tail, shape_reclaim)?,
+        rust_import::gc_pages::translate_owned(tail, root_walk)?,
         rust_import::bf_cpu::translate(qftasm)?,
         rust_import::faq_fallback::translate(faq_workload)?,
         rust_import::sat_phases::translate(sat)?,

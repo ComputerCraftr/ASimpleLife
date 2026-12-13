@@ -216,6 +216,183 @@ definition rust_optional_pages :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rig
     ))
 }
 
+/// Pin the owned scattered-publication boundary and the phases after the
+/// intern filter. The returned model deliberately assumes the mark and the
+/// filter primitives satisfy their separately checked contracts.
+pub fn translate_owned(tail: &str, walk: &str) -> Result<String, String> {
+    let tail = syn::parse_file(tail).map_err(|e| e.to_string())?;
+    let walk = syn::parse_file(walk).map_err(|e| e.to_string())?;
+    let mut starts = tail.items.iter().filter_map(|item| match item {
+        syn::Item::Fn(f) if f.sig.ident == "begin_scattered_owned" => Some(f),
+        _ => None,
+    });
+    let (Some(start), None) = (starts.next(), starts.next()) else {
+        return Err("missing or ambiguous scattered owner".into());
+    };
+    let expected: syn::Block = parse_quote!({
+        let admitted = session.engine.retained_roots.first().copied() == session.current_root
+            && session.engine.arena_epoch.checked_add(1).is_some()
+            && session.engine.completed_scattered_dead_slots().is_some();
+        let state = admitted.then(|| TailCursor {
+            cutoff: None,
+            cursor: ProbeRetainCursor::default(),
+            slot_cursor: 0,
+            phase: 0,
+            released_bytes: 0,
+        });
+        HashLifeOwnedTailReclamation { session, state }
+    });
+    if start.attrs.iter().any(|a| !a.path().is_ident("doc")) || start.block.stmts != expected.stmts
+    {
+        return Err("changed scattered owner admission".into());
+    }
+    let complete: syn::Block = parse_quote!({
+        if !self.at_gc_safepoint()
+            || self.retained_roots.len() > 1
+            || self.node_columns.has_free_slots()
+        {
+            return None;
+        }
+        let pending = self.last_collection.pending_mark.as_ref()?;
+        if !pending.complete || pending.snapshot != self.mark_snapshot() {
+            return None;
+        }
+        let dead = self.node_count().saturating_sub(pending.cursor.live);
+        (dead != 0).then_some(dead)
+    });
+    if method_with_cfg(
+        &walk,
+        "HashLifeEngine",
+        "completed_scattered_dead_slots",
+        true,
+    )? != complete.stmts
+    {
+        return Err("changed current-mark admission".into());
+    }
+    let owner_poll: syn::Block = parse_quote!({
+        let Some(state) = self.state.as_mut() else {
+            return HashLifeTailPoll::Unavailable;
+        };
+        let done = state.poll(&mut self.session);
+        if done {
+            HashLifeTailPoll::Complete
+        } else {
+            HashLifeTailPoll::Pending
+        }
+    });
+    let owner_cancel: syn::Block = parse_quote!({ self.session });
+    if method(&tail, "HashLifeOwnedTailReclamation", "poll")? != owner_poll.stmts
+        || method(&tail, "HashLifeOwnedTailReclamation", "into_session")? != owner_cancel.stmts
+    {
+        return Err("changed owned poll or cancellation".into());
+    }
+    let body = method(&tail, "TailCursor", "poll")?;
+    let Some(Stmt::Expr(syn::Expr::Match(actual), _)) = body.get(2) else {
+        return Err("missing owned phases".into());
+    };
+    let expected: syn::ExprMatch = parse_quote!(match self.phase {
+        1 => {
+            let engine = &mut session.engine;
+            let columns = &engine.node_columns;
+            let mut budget = GC_SLICE_UNITS;
+            let mut receipt = ProbeWorkReceipt::default();
+            #[cfg(not(feature = "compact-node-index"))]
+            let done = engine.intern.retain_for_gc_bounded(
+                &mut self.cursor,
+                &mut budget,
+                &mut receipt,
+                |key, node| {
+                    columns.is_marked(node.index()) && packed_node_is_live_for_cache(key, columns)
+                },
+            );
+            #[cfg(feature = "compact-node-index")]
+            let done = engine.intern.retain_for_gc_bounded(
+                &mut self.cursor,
+                &mut budget,
+                &mut receipt,
+                |raw| {
+                    let node = NodeId::try_from(raw as usize).or_invariant("node handle");
+                    if node.index() >= columns.len() || !columns.is_marked(node.index()) {
+                        return false;
+                    }
+                    let key = if columns.level(node) == 0 {
+                        HashLifeEngine::packed_leaf_key(columns.population(node) == 1)
+                    } else {
+                        columns.packed_key(node)
+                    };
+                    packed_node_is_live_for_cache(key, columns)
+                },
+            );
+            engine
+                .future_state
+                .admission
+                .record_probe_receipt(WorkPhase::Reclamation, receipt);
+            engine.record_gc_engine_slice(GC_SLICE_UNITS, budget);
+            if done {
+                self.phase = 2;
+            }
+        }
+        2 => {
+            let engine = &mut session.engine;
+            if let Some(cutoff) = self.cutoff {
+                engine.node_columns.set_len_after_compaction(cutoff);
+            }
+            engine.arena_epoch += 1;
+            engine.last_collection.pending_mark = None;
+            session.previous_root = session.current_root;
+            session.checkpoint_epoch = session.checkpoint_epoch.wrapping_add(1);
+            session.clear_cached_samples();
+            session
+                .engine
+                .record_gc_engine_slice(GC_SLICE_UNITS, GC_SLICE_UNITS - 1);
+            self.phase = if self.cutoff.is_some() { 3 } else { 5 };
+        }
+        5 => {
+            let engine = &mut session.engine;
+            let mut budget = GC_SLICE_UNITS;
+            let done = engine
+                .node_columns
+                .publish_free_slots_slice(&mut self.slot_cursor, &mut budget);
+            engine.record_gc_engine_slice(GC_SLICE_UNITS, budget);
+            if done {
+                engine.last_collection.nodes = engine.node_count();
+                engine.last_collection.needs_repack = false;
+                engine.stats.gc.gc_reason = "scattered_slots";
+                self.phase = 4;
+            }
+        }
+    });
+    if actual.arms.len() != 7
+        || actual.arms[2] != expected.arms[0]
+        || actual.arms[3] != expected.arms[1]
+        || actual.arms[5] != expected.arms[2]
+    {
+        return Err("changed publication or scattered phase".into());
+    }
+    let suffix: syn::Block = parse_quote!({
+        session.engine.stats.gc.record_slice_elapsed(started);
+        if changes_allocation {
+            session.engine.sample_allocation_lifetime();
+            session
+                .memory_budget
+                .sync_retained(session.allocated_bytes());
+        }
+        self.phase == 4
+    });
+    if body.get(3..) != Some(suffix.stmts.as_slice()) {
+        return Err("changed owned poll completion".into());
+    }
+    Ok(r#"definition rust_owned_publish :: "nat \<Rightarrow> nat \<Rightarrow> nat \<times> nat \<times> nat" where
+  "rust_owned_publish root epoch phase = (root, epoch + 1, if phase = 2 then 5 else phase)"
+definition rust_owned_cancel :: "nat \<times> nat \<times> nat \<Rightarrow> nat \<times> nat" where
+  "rust_owned_cancel s = (fst s, fst (snd s))"
+definition rust_owned_scatter_step :: "bool \<Rightarrow> nat \<Rightarrow> nat" where
+  "rust_owned_scatter_step done phase = (if phase = 5 \<and> done then 4 else phase)"
+definition rust_owned_scatter_poll :: "bool \<Rightarrow> nat \<times> nat \<times> nat \<Rightarrow> nat \<times> nat \<times> nat" where
+  "rust_owned_scatter_poll done s = (fst s, fst (snd s), rust_owned_scatter_step done (snd (snd s)))"
+"#.into())
+}
+
 /// Verify the live-row early exit and the shared budget for page and
 /// directory release. Derive the final owner count from the shard constant.
 pub fn translate_idle(active: &str, dense: &str) -> Result<String, String> {
@@ -274,6 +451,38 @@ definition rust_idle_trim :: "nat \<Rightarrow> nat list \<Rightarrow> bool \<Ri
 #[cfg(test)]
 mod tests {
     use super::translate;
+
+    #[test]
+    fn owned_scatter_import_rejects_root_epoch_phase_and_cancellation_mutations()
+    -> Result<(), String> {
+        let tail = include_str!("../../src/hashlife/session/collection/tail.rs");
+        let walk = include_str!("../../src/hashlife/gc/root_walk.rs");
+        super::translate_owned(tail, walk)?;
+        for (from, to) in [
+            ("engine.arena_epoch += 1;", "engine.arena_epoch += 2;"),
+            (
+                "session.previous_root = session.current_root;",
+                "session.previous_root = None;",
+            ),
+            (
+                "self.phase = if self.cutoff.is_some() { 3 } else { 5 };",
+                "self.phase = 4;",
+            ),
+            ("self.slot_cursor, &mut budget", "0, &mut budget"),
+            (
+                "pub fn into_session(self) -> HashLifeSession {\n        self.session",
+                "pub fn into_session(self) -> HashLifeSession {\n        todo!()",
+            ),
+        ] {
+            let changed = tail.replacen(from, to, 1);
+            assert_ne!(changed, tail);
+            assert!(super::translate_owned(&changed, walk).is_err());
+        }
+        let changed = walk.replace("pending.snapshot != self.mark_snapshot()", "false");
+        assert_ne!(changed, walk);
+        assert!(super::translate_owned(tail, &changed).is_err());
+        Ok(())
+    }
 
     #[test]
     fn idle_trim_rejects_live_release_and_unmetered_directory() -> Result<(), String> {
