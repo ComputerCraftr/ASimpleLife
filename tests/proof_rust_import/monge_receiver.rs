@@ -209,6 +209,14 @@ pub fn translate(binding_source: &str, monge_source: &str) -> Result<String, Str
         .replace("@MARKS@", &coordinates(&marks))
         .replace("@PORTS@", &coordinates(&inlets))
         .replace("@FIXED@", &coordinates(&fixed))
+        .replace(
+            "@PORT_MASKS@",
+            &masks
+                .iter()
+                .map(u16::to_string)
+                .collect::<Vec<_>>()
+                .join(","),
+        )
         .replace("@M0X@", &marks[0].0.to_string())
         .replace("@M0Y@", &marks[0].1.to_string())
         .replace("@M1X@", &marks[1].0.to_string())
@@ -225,6 +233,8 @@ definition rust_one_tick_inlets :: "(nat \<times> nat) list" where
   "rust_one_tick_inlets = [@PORTS@]"
 definition rust_one_tick_fixed :: "(nat \<times> nat) list" where
   "rust_one_tick_fixed = [@FIXED@]"
+definition rust_one_tick_port_masks :: "16 word list" where
+  "rust_one_tick_port_masks = [@PORT_MASKS@]"
 definition rust_one_tick_guard :: "nat \<Rightarrow> nat list \<Rightarrow> (nat \<times> nat) list \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool" where
   "rust_one_tick_guard frame seam marks lo hi \<longleftrightarrow>
     frame < 8 \<and> seam = [0,1,2,3,4,5] \<and>
