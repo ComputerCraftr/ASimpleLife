@@ -382,7 +382,7 @@ pub fn translate_owned(tail: &str, walk: &str) -> Result<String, String> {
     if body.get(3..) != Some(suffix.stmts.as_slice()) {
         return Err("changed owned poll completion".into());
     }
-    Ok(r#"definition rust_owned_publish :: "nat \<Rightarrow> nat \<Rightarrow> nat \<times> nat \<times> nat" where
+    Ok(r#"definition rust_owned_publish :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<times> nat \<times> nat" where
   "rust_owned_publish root epoch phase = (root, epoch + 1, if phase = 2 then 5 else phase)"
 definition rust_owned_cancel :: "nat \<times> nat \<times> nat \<Rightarrow> nat \<times> nat" where
   "rust_owned_cancel s = (fst s, fst (snd s))"
