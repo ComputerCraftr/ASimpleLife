@@ -33,6 +33,12 @@ pub fn translate(source: &str) -> Result<String, String> {
             node: NodeId,
             step_exp: u32,
         ) -> Option<NodeId> {
+            #[cfg(any(test, feature = "experimental-future"))]
+            if self.future_state.experimental.profile
+                != crate::hashlife::future::runtime::ExecutionProfile::Interface8
+            {
+                return None;
+            }
             let level = self.node_columns.level(node);
             if level < 4 || step_exp == 0 || step_exp > level - 2 {
                 return None;
@@ -103,9 +109,9 @@ fun rust_dense_descent :: "(nat \<Rightarrow> nat \<Rightarrow> nat) \<Rightarro
     (if child node 1 = child node 0 \<and> child node 2 = child node 0 \<and> child node 3 = child node 0
      then rust_dense_descent child depth (child node 0) else None)"
 
-definition rust_dense_result :: "(nat \<Rightarrow> nat \<Rightarrow> nat) \<Rightarrow> (nat \<Rightarrow> 64 word) \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat option" where
-  "rust_dense_result child pack root population level k =
-    (if level < 4 \<or> k = 0 \<or> k > level - 2 \<or> level * 2 \<ge> 128 \<or>
+definition rust_dense_result :: "bool \<Rightarrow> (nat \<Rightarrow> nat \<Rightarrow> nat) \<Rightarrow> (nat \<Rightarrow> 64 word) \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat option" where
+  "rust_dense_result interface8 child pack root population level k =
+    (if \<not> interface8 \<or> level < 4 \<or> k = 0 \<or> k > level - 2 \<or> level * 2 \<ge> 128 \<or>
       population < (2 ^ (level * 2) div 4) * 3 then None
      else case rust_dense_descent child (level-3) root of None \<Rightarrow> None
        | Some leaf \<Rightarrow> if rust_periodic_dense (pack leaf) then Some (level-1) else None)"

@@ -889,6 +889,10 @@ fn periodic_dense_import_checks_every_route_and_fallback() -> Result<(), String>
             "let empty = self.empty(level + 1);",
         ),
         ("self.poll_advance_cancellation()", "false"),
+        (
+            "ExecutionProfile::Interface8",
+            "ExecutionProfile::ComposedParentH2",
+        ),
         ("holes << 1", "holes << 2"),
         ("holes >> 6", "holes >> 7"),
         ("0x0101_0101_0101_0101", "0x0101_0101_0101_0100"),

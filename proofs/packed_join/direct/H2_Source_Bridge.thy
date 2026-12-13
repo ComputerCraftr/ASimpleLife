@@ -287,7 +287,7 @@ next
 qed
 
 theorem rust_dense_result_crop:
-  assumes hit: "rust_dense_result child pack root population level k = Some output"
+  assumes hit: "rust_dense_result interface8 child pack root population level k = Some output"
     and arena: "\<And>q. h2_parent_box (int (2 ^ (level-2) :: nat)) q \<Longrightarrow>
         board q = dense_read child pack (level-3) root q"
     and center: "h2_centered_crop (int (2 ^ (level-2) :: nat)) p"
@@ -302,8 +302,12 @@ proof -
   show ?thesis using result dense_centered_jump[OF dense eq center h2_power_horizon(2)[OF bounds]] by simp
 qed
 
+theorem rust_dense_profile_fallback:
+  "rust_dense_result False child pack root population level k = None"
+  by (simp add: rust_dense_result_def)
+
 theorem rust_dense_publication:
-  assumes "rust_dense_result child pack root population level k = Some output"
+  assumes "rust_dense_result interface8 child pack root population level k = Some output"
   shows "rust_dense_publish cancelled_before cancelled_after empty_at dead output =
     (if cancelled_before \<or> cancelled_after then dead else empty_at (level-1))"
   using assms unfolding rust_dense_result_def rust_dense_publish_def

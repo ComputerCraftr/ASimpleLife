@@ -28,6 +28,14 @@ impl HashLifeEngine {
         node: NodeId,
         step_exp: u32,
     ) -> Option<NodeId> {
+        // Experimental profiles need the ordinary result publication to
+        // train and check their own aliases, even for an empty successor.
+        #[cfg(any(test, feature = "experimental-future"))]
+        if self.future_state.experimental.profile
+            != crate::hashlife::future::runtime::ExecutionProfile::Interface8
+        {
+            return None;
+        }
         let level = self.node_columns.level(node);
         if level < 4 || step_exp == 0 || step_exp > level - 2 {
             return None;

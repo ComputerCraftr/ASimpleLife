@@ -257,6 +257,7 @@ rust_checked rust_retry_injected_gate_exits_before_transaction rust_retry_reset_
     dense_extinct
     dense_tile_repeat
     rust_dense_result_crop
+    rust_dense_profile_fallback
     rust_dense_publication
     rust_h2_guard_certificate
     h2_certified_power_crop
