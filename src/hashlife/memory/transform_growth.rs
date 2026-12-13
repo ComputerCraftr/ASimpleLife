@@ -214,6 +214,7 @@ impl HashLifeEngine {
         }
         #[cfg(not(feature = "resumable-gc"))]
         if !fits(growth.bytes) && !self.ensure_mandatory_reservation(growth.bytes) {
+            self.note_budget_denial();
             return false;
         }
         let candidate = growth.bytes;
