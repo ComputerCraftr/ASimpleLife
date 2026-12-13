@@ -52,11 +52,43 @@ proof -
   have free: "faq_expected_port (j mod 16) (j div 16) = None"
     if "(j mod 16,j div 16) = (6,6)"
     using that by (simp add: faq_expected_port_def)
+  have read_at: "the (rust_chart_point frame (j mod 16,j div 16)) = (x,y)"
+    by (simp add: pos)
+  let ?point = "integer_square_map (rust_chart_action frame) 15 (faq_xy j)"
+  let ?ordinary = "rust_literal_board frame (rust_faq_sample_words reader)
+      (rust_monge_assignment carry i) ?point"
+  have initial: "?ordinary =
+      (case faq_expected_port (j mod 16) (j div 16) of
+         Some p \<Rightarrow> monge_inlet carry i p | None \<Rightarrow> reader (x,y))"
+  proof -
+    have eq: "?ordinary = (case faq_expected_port (j mod 16) (j div 16) of
+        Some p \<Rightarrow> bit (rust_monge_assignment carry i) p | None \<Rightarrow> reader (x,y))"
+      by (simp only: rust_faq_literal_chart_transport[OF frame]
+          faq_literal_logical_world_def rust_faq_chart_world_required[OF mem]
+          read_at sample)
+    show ?thesis
+    proof (cases "faq_expected_port (j mod 16) (j div 16)")
+      case None
+      show ?thesis using eq by (simp only: None option.case)
+    next
+      case (Some p)
+      show ?thesis using eq by (simp only: Some option.case port[OF Some])
+    qed
+  qed
+  have updated: "monge_literal_pullback carry frame reader i (faq_xy j) =
+       (if \<not>carry \<and> (j mod 16,j div 16) = (6,6) then bit i 0 else ?ordinary)"
+    by (cases carry; simp only: monge_literal_pullback_def rust_monge_literal_board_def
+        Let_def if_True if_False site fun_upd_apply monge_latent_site not_True_eq_False
+        not_False_eq_True simp_thms)
   show ?thesis
-    unfolding monge_literal_pullback_def rust_monge_literal_board_def Let_def
-    by (cases carry; simp only: if_True if_False site fun_upd_apply monge_latent_site rust_faq_literal_chart_transport[OF frame]
-        faq_literal_logical_world_def rust_faq_chart_world_required[OF mem] monge_world_def;
-        use port free in \<open>auto simp: pos sample split: option.splits if_splits\<close>)
+  proof (cases "(j mod 16,j div 16) = (6,6)")
+    case True
+    show ?thesis by (simp only: updated initial monge_world_def read_at
+        free[OF True] option.case True; simp)
+  next
+    case False
+    show ?thesis by (simp only: updated initial monge_world_def read_at False; simp)
+  qed
 qed
 
 theorem rust_monge_scheduled_equals_literal:
