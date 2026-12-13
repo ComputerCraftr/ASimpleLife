@@ -917,3 +917,36 @@ fn periodic_dense_import_checks_every_route_and_fallback() -> Result<(), String>
     }
     Ok(())
 }
+
+#[test]
+fn physical_cost_literal_pins_observations_and_inlet_bits() -> Result<(), String> {
+    let source = include_str!("../src/hashlife/future/runtime/workloads/monge_four_tick.rs");
+    let faq = include_str!("../src/hashlife/future/runtime/workloads/faq_four_tick.rs");
+    let lower = |s: &str| import::monge_literal::translate(s, faq);
+    let original = lower(source)?;
+    assert_eq!(
+        original,
+        lower(&source.replace("\r\n", "\n").replace('\n', "\r\n"))?
+    );
+    assert_ne!(original, lower(&source.replacen("row & 1", "col & 1", 1))?);
+    for (before, after) in [
+        ("transform((6, 6))", "transform((7, 6))"),
+        ("board[latent.1][latent.0]", "board[latent.0][latent.1]"),
+        ("(index / 2) % 4", "(index / 2) % 3"),
+        ("n == 2", "n == 1"),
+        ("tick / 2 - 1", "tick / 2"),
+        ("<< index", "<< 0"),
+        ("0..lanes", "1..lanes"),
+        ("if chart.is_none()", "if chart.is_some()"),
+        ("result = Some(value);", "result = None;"),
+        (
+            "try_monge_four_tick(origin, demand, budget)",
+            "try_monge_four_tick(origin, demand, 0)",
+        ),
+    ] {
+        let mutant = source.replacen(before, after, 1);
+        assert_ne!(mutant, source);
+        assert!(lower(&mutant).is_err(), "{before}");
+    }
+    Ok(())
+}

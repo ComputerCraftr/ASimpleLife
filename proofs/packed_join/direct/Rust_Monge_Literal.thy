@@ -1,0 +1,167 @@
+theory Rust_Monge_Literal
+  imports Rust_Monge_Tree Rust_Faq_Fallback
+begin
+
+unbundle bit_operations_syntax
+
+text \<open>The literal workload uses physical coordinates. The optimized
+schedule instead places the reader in a logical frame. Both see the same
+immutable sample. Each ordinary lane has one additional override after the
+six port writes. The carry sector leaves that physical site untouched.\<close>
+
+lemma rust_monge_literal_lane_bits:
+  "list_all (\<lambda>carry. list_all (\<lambda>i. list_all (\<lambda>p.
+    bit (rust_monge_assignment carry i) p = monge_inlet carry i p)
+    [0..<6]) [0..<(if carry then 4 else 32)]) [False, True]"
+  by eval
+
+definition monge_literal_pullback where
+  "monge_literal_pullback carry frame reader i p =
+    rust_monge_literal_board carry frame (rust_faq_sample_words reader) i
+      (integer_square_map (rust_chart_action frame) 15 p)"
+
+lemma monge_latent_site:
+  "integer_square_map s 15 (faq_xy j) = integer_square_map s 15 (6,6)
+    \<longleftrightarrow> (j mod 16,j div 16) = (6,6)"
+  by (cases s; simp add: integer_square_map_def faq_xy_def Let_def; arith)
+
+lemma rust_monge_literal_input:
+  assumes frame: "frame < 8" and lane: "i < (if carry then 4 else 32)"
+    and mem: "j \<in> set (rust_faq_required ! 0)"
+  shows "monge_literal_pullback carry frame reader i (faq_xy j) =
+    monge_world carry frame reader i j"
+proof -
+  have b: "j mod 16 \<le> 15" "j div 16 \<le> 15"
+    using faq_init_bounds mem by (auto simp: list_all_iff)
+  obtain x y where pos: "rust_chart_point frame (j mod 16,j div 16) = Some (x,y)"
+    using frame b by (auto simp: rust_chart_point_def)
+  have bounds: "x < 16" "y < 16"
+    using rust_chart_point_bounds[OF frame b pos] by auto
+  have sample: "rust_literal_initial (rust_faq_sample_words reader) (x,y) = reader (x,y)"
+    by (rule rust_faq_sample_words_exact[OF bounds])
+  have site: "map_prod int int (rust_literal_transform frame (6,6)) =
+    integer_square_map (rust_chart_action frame) 15 (6,6)"
+    using rust_chart_point_d4_action[OF frame, where x=6 and y=6]
+      rust_literal_transform_matches_chart[OF frame, where x=6 and y=6] by simp
+  have port: "bit (rust_monge_assignment carry i) p = monge_inlet carry i p"
+    if "faq_expected_port (j mod 16) (j div 16) = Some p" for p
+    using rust_monge_literal_lane_bits faq_expected_port_bound[OF that] lane
+    by (cases carry; auto simp: list_all_iff)
+  have free: "faq_expected_port (j mod 16) (j div 16) = None"
+    if "(j mod 16,j div 16) = (6,6)"
+    using that by (simp add: faq_expected_port_def)
+  show ?thesis
+    unfolding monge_literal_pullback_def rust_monge_literal_board_def Let_def
+    by (simp only: site fun_upd_apply monge_latent_site rust_faq_literal_chart_transport[OF frame]
+        faq_literal_logical_world_def rust_faq_chart_world_required[OF mem] monge_world_def;
+        auto simp: pos sample port free split: option.splits if_splits)
+qed
+
+theorem rust_monge_scheduled_equals_literal:
+  fixes u v :: "8 word" and reader :: "nat \<times> nat \<Rightarrow> bool"
+  assumes valid: "rust_valid_chart frame seam marks"
+    and lane: "i < (if carry then 4 else 32)" and tick: "t = 2 \<or> t = 4"
+  defines "src \<equiv> monge_input carry frame reader"
+    and "board \<equiv> rust_monge_literal_board carry frame (rust_faq_sample_words reader) i"
+  shows "rust_monge_cost (faq_scheduled_observation t 0 src)
+      (faq_scheduled_observation t 1 src) u v i = literal_marked_weight t frame board u v"
+proof -
+  note frame = rust_valid_chart_frame_bound[OF valid]
+  let ?world = "monge_literal_pullback carry frame reader i"
+  have world: "?world (faq_xy j) = monge_world carry frame reader i j"
+    if "j \<in> set (rust_faq_required ! 0)" for j
+    by (rule rust_monge_literal_input[OF frame lane that])
+  have move: "synchronous_ticks t board (integer_square_map (rust_chart_action frame) 15 p) =
+      synchronous_ticks t ?world p" for p
+    by (rule separator_synchronous_ticks_d4) (simp add: board_def monge_literal_pullback_def)
+  have a: "map_prod int int (the (rust_chart_point frame (6,7))) =
+      integer_square_map (rust_chart_action frame) 15 (6,7)"
+    using rust_chart_point_d4_action[OF frame, where x=6 and y=7] by simp
+  have b: "map_prod int int (the (rust_chart_point frame (8,7))) =
+      integer_square_map (rust_chart_action frame) 15 (8,7)"
+    using rust_chart_point_d4_action[OF frame, where x=8 and y=7] by simp
+  show ?thesis
+    unfolding src_def
+    by (simp only: rust_monge_scheduled_physical_cost[OF valid lane world tick]
+        rust_literal_frame_weight_matches_life[OF frame tick] literal_life_weight_def a b move;
+        simp add: faq_xy_def)
+qed
+
+theorem rust_monge_literal_pair_ties:
+  fixes u v :: "8 word" and reader :: "nat \<times> nat \<Rightarrow> bool"
+  assumes valid: "rust_valid_chart frame seam marks"
+    and r: "r < 4" and c: "c < 4" and z: "z < 2"
+  defines "cost \<equiv> rust_monge_cost (faq_scheduled_observation 4 0 (monge_input False frame reader))
+        (faq_scheduled_observation 4 1 (monge_input False frame reader)) u v"
+    and "physical \<equiv> \<lambda>i. literal_marked_weight 4 frame
+        (rust_monge_literal_board False frame (rust_faq_sample_words reader) i) u v"
+    and "k \<equiv> (r * 4 + c) * 2"
+  shows "k + z \<in> rust_monge_witnesses cost \<longleftrightarrow>
+    physical (k+z) = min (physical k) (physical (k+1))"
+    and "(k \<in> rust_monge_witnesses cost \<and> k+1 \<in> rust_monge_witnesses cost)
+      \<longleftrightarrow> physical k = physical (k+1)"
+proof -
+  have eq: "cost j = physical j" if "j < 32" for j
+    unfolding cost_def physical_def
+    by (rule rust_monge_scheduled_equals_literal[OF valid, where carry=False]; use that in simp_all)
+  have b: "k < 32" "k+1 < 32" "k+z < 32" using r c z unfolding k_def by arith+
+  have pair_rule: "k + n \<in> rust_monge_witnesses cost \<longleftrightarrow>
+      cost (k+n) = min (cost k) (cost (k+1))" if "n < 2" for n
+    using rust_monge_all_witness_bits[OF r c that, where cost=cost] by (simp add: k_def)
+  show "k + z \<in> rust_monge_witnesses cost \<longleftrightarrow>
+    physical (k+z) = min (physical k) (physical (k+1))"
+    by (simp only: pair_rule[OF z] eq[OF b(1)] eq[OF b(2)] eq[OF b(3)])
+  show "(k \<in> rust_monge_witnesses cost \<and> k+1 \<in> rust_monge_witnesses cost)
+      \<longleftrightarrow> physical k = physical (k+1)"
+    using pair_rule[of 0] pair_rule[of 1] eq[OF b(1)] eq[OF b(2)] by auto
+qed
+
+
+text \<open>One workload iteration. On refusal a saved physical chart or
+a fresh sample feeds the exact summarizer. Its provenance is a separate
+premise. Successful solver results are returned without sampling.\<close>
+
+lemma rust_monge_public_routes:
+  "rust_monge_public_choice True (Some value) chart sample literal exact = Some value"
+  "rust_monge_public_choice requested None None None literal exact = None"
+  "rust_monge_public_choice requested None (Some w) sample literal exact =
+    Option.bind (literal w) exact"
+  "rust_monge_public_choice False result None (Some w) literal exact =
+    Option.bind (literal w) exact"
+  by (simp_all add: rust_monge_public_choice_def)
+
+theorem rust_monge_public_latent_fallback:
+  fixes u v :: "8 word" and reader :: "nat \<times> nat \<Rightarrow> bool"
+    and frame :: nat and physical :: "nat \<Rightarrow> nat"
+    and cell :: "nat \<Rightarrow> nat \<Rightarrow> nat"
+    and scan :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat"
+  assumes rows: "rust_monge_valid_order rows" and cols: "rust_monge_valid_order cols"
+  defines "physical \<equiv> \<lambda>i. literal_marked_weight 4 frame
+        (rust_monge_literal_board False frame (rust_faq_sample_words reader) i) u v"
+    and "cell \<equiv> rust_monge_cell physical ((!) rows) ((!) cols)"
+    and "scan \<equiv> \<lambda>r lo hi. fst (rust_monge_scan cell r lo hi)"
+  shows "rust_monge_public_choice requested None None (Some (rust_faq_sample_words reader))
+      (\<lambda>words. Some (\<lambda>i. literal_marked_weight 4 frame
+         (rust_monge_literal_board False frame words i) u v))
+      (\<lambda>cost. rust_monge_exact False small (rust_monge_summary cost rows cols)) =
+      Some (Min (physical ` {0..<32}), rust_monge_witnesses physical,
+        map ((!) cols) (rust_monge_full scan), False)"
+proof -
+  have minimum: "rust_monge_row_cost cell (rust_monge_full scan) = Min (physical ` {0..<32})"
+    using rust_monge_guarded_global_cost(2)[OF rows cols, where cost=physical]
+    by (simp add: rust_monge_full_def cell_def scan_def)
+  show ?thesis
+    unfolding rust_monge_public_choice_def
+    using rows cols minimum
+    by (simp add: rust_monge_exact_def rust_monge_summary_def Let_def
+        cell_def scan_def physical_def)
+qed
+
+theorem rust_monge_public_carry_fallback:
+  "rust_monge_public_choice requested None (Some w) sample literal
+      (\<lambda>cost. rust_monge_exact True (rust_monge_carry_summary cost) full) =
+    Option.bind (literal w) (\<lambda>cost.
+      Some (Min (cost ` {0..<4}), {i. i < 4 \<and> cost i = Min (cost ` {0..<4})}))"
+  by (cases "literal w"; simp add: rust_monge_public_routes rust_monge_exact_def
+       rust_monge_carry_summary_def Let_def)
+end
