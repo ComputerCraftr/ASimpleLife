@@ -224,6 +224,7 @@ next
 qed
 
 theorem rust_gc_dense_in_place_board:
+  fixes pop :: "nat \<Rightarrow> 'a"
   assumes closed: "gc_closed ch M"
     and topo: "\<And>i j. i \<in> M \<Longrightarrow> j \<in> set (ch i) \<Longrightarrow> j < i"
     and fits: "\<And>i. i \<in> M \<Longrightarrow> i < n"
