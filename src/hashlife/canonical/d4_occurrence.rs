@@ -137,6 +137,41 @@ mod tests {
     }
 
     #[test]
+    fn direct_action_matches_engine_pullback_for_valid_stabilizers() {
+        for mask in 0_u8..=u8::MAX {
+            let subgroup = mask & 1 != 0
+                && Symmetry::ALL.into_iter().all(|a| {
+                    Symmetry::ALL.into_iter().all(|b| {
+                        mask & (1 << a.fingerprint_code()) == 0
+                            || mask & (1 << b.fingerprint_code()) == 0
+                            || mask & (1 << a.then(b).fingerprint_code()) != 0
+                    })
+                });
+            if !subgroup {
+                continue;
+            }
+            for frame in Symmetry::ALL {
+                let input = Occurrence::new(42, frame).or_invariant("valid test orbit");
+                for action in Symmetry::ALL {
+                    let old = if action == Symmetry::Identity {
+                        Some(input)
+                    } else {
+                        let composed = frame.inverse().then(action.inverse());
+                        normalized_pullback(composed, mask)
+                            .and_then(|pullback| Occurrence::new(42, pullback.inverse()))
+                    };
+                    let direct = if action == Symmetry::Identity {
+                        Some(input)
+                    } else {
+                        input.transform(action, mask)
+                    };
+                    assert_eq!(old, direct, "mask={mask} frame={frame:?} action={action:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
     fn lookup_matches_direct_group_oracle_and_rejects_malformed_masks() {
         for mask in 0_u8..=u8::MAX {
             let valid = mask & 1 != 0

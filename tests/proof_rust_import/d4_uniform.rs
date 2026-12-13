@@ -359,11 +359,15 @@ pub fn render(
         return Err("uniform stabilizer metadata changed".into());
     }
     let transform: syn::Block = parse_quote!({
-        let shape = from_occurrence(occurrence);
-        self.engine.canonical_caches.shapes.get(shape.index())?;
-        Some(to_occurrence(
-            self.engine.apply_shape_frame(shape, action.inverse()),
-        ))
+        let meta = self
+            .engine
+            .canonical_caches
+            .shapes
+            .get(occurrence.orbit() as usize)?;
+        if action == Symmetry::Identity {
+            return Some(occurrence);
+        }
+        occurrence.transform(action, meta.stabilizer)
     });
     if method(&store, "EngineStore", "transform")?.block != transform {
         return Err("uniform generic child action changed".into());

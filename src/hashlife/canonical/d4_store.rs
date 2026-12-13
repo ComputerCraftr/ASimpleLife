@@ -108,11 +108,15 @@ impl OrbitStore for EngineStore<'_> {
     }
 
     fn transform(&self, occurrence: Occurrence, action: Symmetry) -> Option<Occurrence> {
-        let shape = from_occurrence(occurrence);
-        self.engine.canonical_caches.shapes.get(shape.index())?;
-        Some(to_occurrence(
-            self.engine.apply_shape_frame(shape, action.inverse()),
-        ))
+        let meta = self
+            .engine
+            .canonical_caches
+            .shapes
+            .get(occurrence.orbit() as usize)?;
+        if action == Symmetry::Identity {
+            return Some(occurrence);
+        }
+        occurrence.transform(action, meta.stabilizer)
     }
 
     fn supports_complete_comparison(&self) -> bool {
