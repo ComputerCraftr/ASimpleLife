@@ -259,6 +259,14 @@ pub fn translate(source: &str) -> Result<String, String> {
         r#"definition rust_faq_response_lane :: "nat \<Rightarrow> 8 word \<Rightarrow> 8 word \<Rightarrow> (nat \<times> nat \<times> (8 word \<times> 8 word))" where
   "rust_faq_response_lane a c0 c1 = (if a < 64 \<and> rust_faq_admissible_lanes ! a then
      (rust_faq_trace c0 c1, rust_faq_trace {} {}, (c0,c1)) else (255,255,(0,0)))"
+
+definition rust_faq_response_write :: "(nat \<Rightarrow> 8 word) \<Rightarrow> (nat \<Rightarrow> 8 word) \<Rightarrow> (nat \<times> nat \<times> (8 word \<times> 8 word)) list \<Rightarrow> nat \<Rightarrow> (nat \<times> nat \<times> (8 word \<times> 8 word)) list" where
+  "rust_faq_response_write c0 c1 out a =
+    (if rust_faq_admissible_lanes ! a then out[a := rust_faq_response_lane a (c0 a) (c1 a)] else out)"
+
+definition rust_faq_response_arrays :: "(nat \<Rightarrow> 8 word) \<Rightarrow> (nat \<Rightarrow> 8 word) \<Rightarrow> (nat \<times> nat \<times> (8 word \<times> 8 word)) list" where
+  "rust_faq_response_arrays c0 c1 = foldl (rust_faq_response_write c0 c1)
+    (replicate 64 (255,255,(0,0))) [0..<64]"
 "#,
         pairname(order[0]),
         pairname(order[1])
