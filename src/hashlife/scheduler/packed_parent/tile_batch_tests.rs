@@ -34,7 +34,7 @@ fn packed_batch_and_scalar_interning_agree_with_physical_cells() {
         tile_nodes_8x8(&mut fast, &input, &mut output);
         assert_eq!(output[length], NodeId::MAX);
         for (index, &bits) in input.iter().enumerate() {
-            let expected = tile_node_impl(&mut reference, bits, 8, None, None);
+            let expected = tile_node_impl(&mut reference, bits, 8);
             let actual = output[index];
             assert_cells(&fast, actual, bits);
             let a = fast.node_columns.identity_ref(actual);
@@ -146,5 +146,26 @@ fn packed_tile_snapshot_roundtrips_after_compaction() {
     assert_eq!(
         session.sample_grid().or_invariant("snapshot samples"),
         BitGrid::from_cells(&cells)
+    );
+}
+
+#[test]
+fn packed_repeats_skip_quadrants_but_keep_distinct_seam_frames() {
+    let mut engine = HashLifeEngine::default();
+    let word = 0x0000_0100_0000_0000_u64;
+    let reflected = word << 7;
+    let input = [word, reflected, word, reflected, word];
+    let mut nodes = [NodeId::MAX; 6];
+    tile_nodes_8x8(&mut engine, &input, &mut nodes);
+    assert_eq!(nodes[5], NodeId::MAX);
+    assert_ne!(nodes[0], nodes[1]);
+    for (i, bits) in input.into_iter().enumerate() {
+        assert_eq!(nodes[i], nodes[i % 2]);
+        assert_cells(&engine, nodes[i], bits);
+    }
+    // Two distinct words, three distinct nibbles (dead, NW, NE).
+    assert_eq!(
+        engine.stats.scheduler.frames.packed_nibble_reuses,
+        2 * 16 - 3
     );
 }

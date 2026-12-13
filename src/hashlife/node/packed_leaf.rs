@@ -28,13 +28,6 @@ impl HashLifeEngine {
         let columns = swap(columns, 8, 0x0000_ff00_0000_ff00);
         swap(columns, 4, 0x00f0_00f0_00f0_00f0)
     }
-
-    pub(super) fn intern_level_one_mask(&mut self, bits: u8) -> NodeId {
-        debug_assert!(bits < 16);
-        let leaves = [self.dead_leaf, self.live_leaf];
-        let children = [0, 1, 2, 3].map(|shift| leaves[usize::from((bits >> shift) & 1)]);
-        self.intern_parent(PackedNodeKey::new(1, children))
-    }
 }
 
 #[cfg(test)]

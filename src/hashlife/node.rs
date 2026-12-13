@@ -125,6 +125,14 @@ impl HashLifeEngine {
         results
     }
 
+    #[cfg(any(feature = "packed-leaf", feature = "authoritative-d4"))]
+    pub(in crate::hashlife) fn intern_level_one_mask(&mut self, bits: u8) -> NodeId {
+        debug_assert!(bits < 16);
+        let leaves = [self.dead_leaf, self.live_leaf];
+        let children = [0, 1, 2, 3].map(|shift| leaves[usize::from((bits >> shift) & 1)]);
+        self.intern_parent(PackedNodeKey::new(1, children))
+    }
+
     pub(super) fn level2_to_4x4_mask(&self, node: NodeId) -> u16 {
         #[cfg(feature = "packed-leaf")]
         let mask = self.packed_level_two_mask(node);
