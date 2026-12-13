@@ -872,3 +872,39 @@ fn seven_mask_center_import_tracks_guard_and_crop() -> Result<(), String> {
     assert!(import::candidate_center::translate(&mutant).is_err());
     Ok(())
 }
+
+#[test]
+fn periodic_dense_import_checks_every_route_and_fallback() -> Result<(), String> {
+    use import::dense_extinction::translate;
+    let source = include_str!("../src/hashlife/scheduler/discovery/h2_empty.rs");
+    let hol = translate(source)?;
+    assert!(hol.contains("rust_dense_result"));
+    assert_eq!(
+        hol,
+        translate(&source.replace("holes << 1", "holes  <<  1"))?
+    );
+    for (from, to) in [
+        ("holes << 1", "holes << 2"),
+        ("holes >> 6", "holes >> 7"),
+        ("0x0101_0101_0101_0101", "0x0101_0101_0101_0100"),
+        ("level.checked_mul(2)", "level.checked_mul(3)"),
+        ("area >> 2", "area >> 3"),
+        ("level < 4", "level < 3"),
+        ("step_exp > level - 2", "step_exp > level - 1"),
+        ("3..level", "4..level"),
+        ("children[1..]", "children[2..]"),
+        ("*child != children[0]", "*child == children[0]"),
+        (
+            "packed_level_three_word(tile)",
+            "packed_level_three_word(node)",
+        ),
+        (
+            "materialize_h2_empty_crop(level - 1)",
+            "materialize_h2_empty_crop(level)",
+        ),
+    ] {
+        let changed = mutate_once(source, from, to);
+        assert!(translate(&changed).is_err(), "{from}");
+    }
+    Ok(())
+}

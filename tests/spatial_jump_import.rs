@@ -31,6 +31,10 @@ fn spatial_guard_and_same_exponent_reject_mutations() -> Result<(), String> {
         );
     }
     for (before, after) in [
+        (
+            "try_periodic_dense_empty(root_node, root_step_exp)",
+            "try_periodic_dense_empty(root_node, 0)",
+        ),
         ("level(root_node) >= 16", "level(root_node) >= 15"),
         ("engine.future_state.h2_guard_enabled()", "false"),
         (

@@ -177,4 +177,129 @@ proof -
   qed
 qed
 
+definition dense_index :: "int \<Rightarrow> int \<Rightarrow> nat" where
+  "dense_index x y = nat (x mod 8) + 8 * nat (y mod 8)"
+
+definition dense_world :: "64 word \<Rightarrow> h2_cell \<Rightarrow> bool" where
+  "dense_world w p = bit w (dense_index (fst p) (snd p))"
+
+definition dense_route :: "nat \<Rightarrow> 64 word \<Rightarrow> 64 word \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool" where
+  "dense_route d a b i j = (i < 64 \<and> j < 64 \<and>
+    ((bit a i \<and> \<not> bit b i \<and> d \<le> i \<and> i-d=j) \<or>
+     (\<not> bit a i \<and> bit b i \<and> i+(8-d)=j)))"
+
+lemma dense_route_at:
+  assumes "dense_route d a b i j"
+  shows "bit ((push_bit d h AND a) OR (drop_bit (8-d) h AND b)) i = bit h j"
+  using assms by (auto simp: dense_route_def bit_and_iff bit_or_iff
+    bit_drop_bit_eq bit_push_bit_iff possible_bit_word add.commute)
+
+lemma dense_routes:
+  "list_all (\<lambda>x. list_all (\<lambda>y.
+    dense_route 1 0xfefefefefefefefe 0x0101010101010101 (dense_index x y) (dense_index (x-1) y) \<and>
+    dense_route 2 0xfcfcfcfcfcfcfcfc 0x0303030303030303 (dense_index x y) (dense_index (x-2) y))
+    [0..7]) [0..7]"
+  by eval
+
+lemma dense_row:
+  assumes guard: "rust_periodic_dense w"
+  shows "dense_world w (x,y) \<or> (dense_world w (x-1,y) \<and> dense_world w (x-2,y))"
+proof -
+  have r: "dense_route 1 0xfefefefefefefefe 0x0101010101010101 (dense_index x y) (dense_index (x-1) y) \<and>
+    dense_route 2 0xfcfcfcfcfcfcfcfc 0x0303030303030303 (dense_index x y) (dense_index (x-2) y)"
+    using dense_routes[unfolded list_all_iff, THEN bspec, of "x mod 8", THEN bspec, of "y mod 8"]
+    by (simp add: dense_index_def mod_diff_left_eq)
+  have a: "dense_index x y < 64" and b: "dense_index (x-1) y < 64"
+    and c: "dense_index (x-2) y < 64" using r unfolding dense_route_def by blast+
+  have h: "\<not> bit ((NOT w) AND (rust_dense_one (NOT w) OR rust_dense_two (NOT w))) (dense_index x y)"
+    using guard unfolding rust_periodic_dense_def by simp
+  have one: "bit (rust_dense_one (NOT w)) (dense_index x y) = bit (NOT w) (dense_index (x-1) y)"
+    unfolding rust_dense_one_def by (rule dense_route_at[OF r[THEN conjunct1]])
+  have two: "bit (rust_dense_two (NOT w)) (dense_index x y) = bit (NOT w) (dense_index (x-2) y)"
+    unfolding rust_dense_two_def by (rule dense_route_at[OF r[THEN conjunct2]])
+  show ?thesis using h by (auto simp: bit_and_iff bit_or_iff one two
+      dense_world_def bit_not_iff possible_bit_word a b c)
+qed
+
+lemma dense_extinct:
+  assumes g: "rust_periodic_dense w"
+  shows "synchronous_step (dense_world w) = (\<lambda>_. False)"
+proof (rule ext)
+  fix p :: h2_cell
+  obtain x y where p: "p=(x,y)" by (cases p)
+  let ?f = "dense_world w"
+  let ?row = "\<lambda>z. [?f (x-1,z), ?f (x,z), ?f (x+1,z)]"
+  have row: "\<And>z. 2 \<le> length (filter id (?row z))"
+  proof -
+    fix z
+    have a: "?f (x+1,z) \<or> (?f (x,z) \<and> ?f (x-1,z))"
+      using dense_row[OF g, of "x+1" z] by simp
+    have b: "?f (x,z) \<or> ?f (x-1,z)" using dense_row[OF g, of x z] by blast
+    show "2 \<le> length (filter id (?row z))"
+      using a b by (cases "?f (x-1,z)"; cases "?f (x,z)"; cases "?f (x+1,z)"; simp_all)
+  qed
+  have count: "4 \<le> length (filter id (?row (y-1) @ [?f (x-1,y),?f (x+1,y)] @ ?row (y+1)))"
+    using row[of "y-1"] row[of "y+1"] by (simp only: filter_append length_append; arith)
+  have overcrowded: "\<And>alive ns. 4 \<le> length (filter id ns) \<Longrightarrow> life_rule alive ns = False"
+    unfolding life_rule_def by (auto; arith)
+  show "synchronous_step ?f p = False"
+    using overcrowded[OF count, of "?f (x,y)"] by (simp only: p synchronous_step_def prod.case append.simps)
+qed
+
+theorem dense_centered_jump:
+  assumes dense: "rust_periodic_dense w"
+    and input: "\<And>q. h2_parent_box m q \<Longrightarrow> board q = dense_world w q"
+    and crop: "h2_centered_crop m p" and time: "int n \<le> m" "0 < n"
+  shows "\<not> synchronous_ticks n board p"
+proof -
+  have local_eq: "synchronous_ticks n board p = synchronous_ticks n (dense_world w) p"
+    by (rule h2_ticks_locality) (use input h2_centered_halo[OF crop time(1)] in blast)
+  have "synchronous_ticks n (dense_world w) = (\<lambda>_. False)"
+    using h2_ticks_add[of "n-1" 1 "dense_world w"] time(2)
+    by (simp add: dense_extinct[OF dense] h2_zero_world)
+  with local_eq show ?thesis by simp
+qed
+
+text \<open>The child reader uses physical (framed) quadrants, not orbit IDs.
+The cell accessor and packer must agree at the base of the recursion.\<close>
+fun dense_read :: "(nat \<Rightarrow> nat \<Rightarrow> nat) \<Rightarrow> (nat \<Rightarrow> 64 word) \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> h2_cell \<Rightarrow> bool" where
+  "dense_read child pack 0 node p = dense_world (pack node) p"
+| "dense_read child pack (Suc d) node p = (let w = 8 * (2::int)^d;
+    i = (if fst p < w then 0 else 1) + (if snd p < w then 0 else 2)
+    in dense_read child pack d (child node i) (fst p mod w,snd p mod w))"
+
+lemma dense_tile_repeat:
+  assumes found: "rust_dense_descent child d node = Some leaf"
+  shows "dense_read child pack d node p = dense_world (pack leaf) p"
+  using found
+proof (induction d arbitrary: node p)
+  case 0 then show ?case by simp
+next
+  case (Suc d)
+  have eq: "child node 1 = child node 0" "child node 2 = child node 0" "child node 3 = child node 0"
+    and next_tile: "rust_dense_descent child d (child node 0) = Some leaf"
+    using Suc.prems by (auto split: if_splits)
+  have period: "\<And>x. (x mod (8 * (2::int)^d)) mod 8 = x mod 8"
+    by (rule mod_mod_cancel) simp
+  note same = eq[unfolded numeral_2_eq_2 numeral_3_eq_3 One_nat_def]
+  show ?case
+    by (simp add: Let_def same eq Suc.IH[OF next_tile] dense_world_def dense_index_def period split: if_splits)
+qed
+
+theorem rust_dense_result_crop:
+  assumes hit: "rust_dense_result child pack root population level k = Some output"
+    and arena: "\<And>q. h2_parent_box (int (2 ^ (level-2) :: nat)) q \<Longrightarrow>
+        board q = dense_read child pack (level-3) root q"
+    and center: "h2_centered_crop (int (2 ^ (level-2) :: nat)) p"
+  shows "output = level - 1 \<and> \<not> synchronous_ticks (2 ^ k) board p"
+proof -
+  obtain leaf where found: "rust_dense_descent child (level-3) root = Some leaf"
+    and dense: "rust_periodic_dense (pack leaf)" and result: "output = level-1"
+    and bounds: "3 \<le> level" "1 \<le> k" "k \<le> level - 2"
+    using hit unfolding rust_dense_result_def by (auto split: if_splits option.splits)
+  have eq: "\<And>q. h2_parent_box (int (2 ^ (level-2) :: nat)) q \<Longrightarrow> board q = dense_world (pack leaf) q"
+    by (simp only: arena dense_tile_repeat[OF found])
+  show ?thesis using result dense_centered_jump[OF dense eq center h2_power_horizon(2)[OF bounds]] by simp
+qed
+
 end
