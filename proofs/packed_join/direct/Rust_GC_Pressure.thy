@@ -87,4 +87,27 @@ lemma rust_pressure_resident_hit_requires_pin:
   shows "resident \<and> pin_ok"
   using assms by (simp add: rust_pressure_present_def)
 
+
+text \<open>The source importer binds the active-table insertion, the failure
+  setter and predicate, publication ordering, and the recursive lane's check
+  before notification. The delivery projection assumes table rejection sets
+  the checked persistent failure flag and opaque publication callbacks do not
+  clear it. Its Booleans describe attempted publication and notification,
+  not their successful storage, later retention, or scheduler liveness.\<close>
+
+theorem rust_pressure_failed_pin_blocks_delivery:
+  "failed_before \<Longrightarrow> rust_pressure_delivery failed_before pin_ok resident_allowed failed_after = (False,False,False)"
+  "\<not> pin_ok \<Longrightarrow> rust_pressure_delivery failed_before pin_ok resident_allowed failed_after = (False,False,False)"
+  by (simp_all add: rust_pressure_delivery_def)
+
+theorem rust_pressure_failure_blocks_notification:
+  assumes "failed_after"
+  shows "\<not> snd (snd (rust_pressure_delivery failed_before pin_ok resident_allowed failed_after))"
+  using assms by (auto simp: rust_pressure_delivery_def)
+
+theorem rust_pressure_notification_requires_active_pin:
+  assumes "snd (snd (rust_pressure_delivery failed_before pin_ok resident_allowed failed_after))"
+  shows "\<not> failed_before \<and> pin_ok \<and> \<not> failed_after"
+  using assms by (auto simp: rust_pressure_delivery_def)
+
 end
