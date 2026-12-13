@@ -190,4 +190,74 @@ proof -
   show ?thesis by (rule rust_bf_ram_input_writer_reader_agreement[OF byte]) (use agree in auto)
 qed
 
+text \<open>The source guard checks all marker pairs in slots 3, 4 and 5 before
+writing the input to slot 3. These results concern that initial overlay and a
+faithful marker read; they do not establish a CPU transition or termination.\<close>
+
+lemma rust_bf_input_pair_preserves_other_row:
+  assumes "y \<noteq> rust_bf_writer_chart_y 3"
+  shows "rust_bf_write_input_pair cells input i (x,y) = cells (x,y)"
+  using assms by (simp add: rust_bf_write_input_pair_def)
+
+lemma rust_bf_input_preserves_other_row:
+  assumes other: "y \<noteq> rust_bf_writer_chart_y 3"
+  shows "rust_bf_write_input cells input (x,y) = cells (x,y)"
+proof -
+  have preserve: "foldl (\<lambda>state i. rust_bf_write_input_pair state input i) initial indices (x,y) = initial (x,y)"
+    for initial indices
+    by (induction indices arbitrary: initial)
+       (simp_all add: rust_bf_input_pair_preserves_other_row[OF other])
+  show ?thesis unfolding rust_bf_write_input_def by (rule preserve)
+qed
+
+theorem rust_bf_input_preserves_output_and_ready:
+  assumes guard: "rust_bf_initial_ram_guard cells"
+    and slot: "slot \<in> {4,5}" and bit: "i < 16" and side: "dx \<in> {0,1}"
+  shows "rust_bf_write_input cells input
+    (rust_bf_writer_chart_x (int i) dx, rust_bf_writer_chart_y slot) = Some 6"
+proof -
+  have other: "rust_bf_writer_chart_y slot \<noteq> rust_bf_writer_chart_y 3"
+    using slot by (auto simp: rust_bf_writer_chart_y_def)
+  have initial: "cells (rust_bf_writer_chart_x (int i) dx, rust_bf_writer_chart_y slot) = Some 6"
+    using guard slot bit side by (auto simp: rust_bf_initial_ram_guard_def)
+  show ?thesis using rust_bf_input_preserves_other_row[OF other] initial by simp
+qed
+
+lemma rust_bf_read_zero_marker_word:
+  assumes first: "\<And>i. i < 16 \<Longrightarrow> cell
+      (rust_bf_read_x + int i * 16 * 2048) (rust_bf_read_y + address * 16 * 2048) = Some True"
+    and second: "\<And>i. i < 16 \<Longrightarrow> cell
+      (rust_bf_read_x + int i * 16 * 2048 + 2048) (rust_bf_read_y + address * 16 * 2048) = Some True"
+  shows "rust_bf_read_word cell address = Some 0"
+proof -
+  have fold: "foldl (\<lambda>acc i. rust_bf_marker_step cell address i acc) (Some 0) indices = Some 0"
+    if "\<And>i. i \<in> set indices \<Longrightarrow> i < 16" for indices
+    using that
+    by (induction indices) (auto simp: rust_bf_marker_step_def Let_def first second)
+  show ?thesis unfolding rust_bf_read_word_def by (rule fold) auto
+qed
+
+theorem rust_bf_initial_output_ready_read_zero:
+  assumes guard: "rust_bf_initial_ram_guard cells"
+    and emitted: "\<And>slot i dx. slot \<in> {4,5} \<Longrightarrow> i < 16 \<Longrightarrow> dx \<in> {0,1} \<Longrightarrow>
+      cell (rust_bf_chart_world_x (rust_bf_writer_chart_x (int i) dx))
+        (rust_bf_chart_world_y (rust_bf_writer_chart_y slot)) =
+      Some (rust_bf_write_input cells input
+        (rust_bf_writer_chart_x (int i) dx, rust_bf_writer_chart_y slot) = Some 6)"
+  shows "rust_bf_read_word cell 4 = Some 0" "rust_bf_read_word cell 5 = Some 0"
+proof -
+  have marker: "cell (rust_bf_chart_world_x (rust_bf_writer_chart_x (int i) dx))
+      (rust_bf_chart_world_y (rust_bf_writer_chart_y slot)) = Some True"
+    if "slot \<in> {4,5}" "i < 16" "dx \<in> {0,1}" for slot i dx
+    using emitted[OF that] rust_bf_input_preserves_output_and_ready[OF guard that] by simp
+  show "rust_bf_read_word cell 4 = Some 0"
+    apply (rule rust_bf_read_zero_marker_word)
+     using marker[of 4 _ 0] rust_bf_ram_coordinates(1,3) apply simp
+    using marker[of 4 _ 1] rust_bf_ram_coordinates(2,3) by simp
+  show "rust_bf_read_word cell 5 = Some 0"
+    apply (rule rust_bf_read_zero_marker_word)
+     using marker[of 5 _ 0] rust_bf_ram_coordinates(1,3) apply simp
+    using marker[of 5 _ 1] rust_bf_ram_coordinates(2,3) by simp
+qed
+
 end

@@ -11,8 +11,12 @@ fn ram_writer_and_physical_chart_reject_mutations() -> Result<(), String> {
     let read = include_str!("../src/bf/qft_read.rs");
     let original = bf_ram::translate(layout, otca, read)?;
     assert!(original.contains("rust_bf_writer_state"));
+    assert!(original.contains("rust_bf_initial_ram_guard"));
+    assert!(original.contains("rust_bf_write_input"));
     for (before, after) in [
         ("for slot in [3, 4, 5]", "for slot in [3, 4]"),
+        ("for slot in [3, 4, 5]", "for slot in [3, 4, 4]"),
+        ("239 + 16 * slot", "239 + 15 * slot"),
         (
             "rect != [-376, -529, 968, 2314]",
             "rect != [-375, -529, 968, 2314]",
