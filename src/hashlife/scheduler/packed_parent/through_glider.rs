@@ -726,4 +726,54 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn rejected_seam_or_prior_never_acquires_source_words() {
+        use super::super::faq_four_tick::POISON_FAQ_PACKED;
+        struct Reset;
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                POISON_FAQ_PACKED.with(|poison| poison.set(false));
+            }
+        }
+        let mut engine = HashLifeEngine::default();
+        engine
+            .future_state
+            .experimental
+            .constraint_separator
+            .enabled = true;
+        engine
+            .future_state
+            .experimental
+            .constraint_separator
+            .through_sector = true;
+        let root = engine.empty(5);
+        let demand = Demand {
+            frames: [[0, 1, 2, 3], [0, 1, 2, 3]],
+            covector: [1, -1, 0, 0],
+            modulus: 8,
+            prior: 1,
+            physical_seam: [0, 1, 2, 3],
+        };
+        let mut bad_seam = demand;
+        bad_seam.physical_seam.swap(0, 1);
+        let mut zero_prior = demand;
+        zero_prior.prior = 0;
+        let mut high_prior = demand;
+        high_prior.prior = high_prior.modulus;
+        let mut zero_modulus = demand;
+        zero_modulus.modulus = 0;
+        let reset = Reset;
+        POISON_FAQ_PACKED.with(|poison| poison.set(true));
+        for bad in [bad_seam, zero_prior, high_prior, zero_modulus] {
+            assert!(engine.try_through_first_hit(root, bad).is_none());
+        }
+        drop(reset);
+        assert!(engine.try_through_first_hit(root, demand).is_some());
+        let mut scalar_demand = demand;
+        scalar_demand.modulus = 4;
+        assert!(matches!(
+            engine.try_through_first_hit(root, scalar_demand),
+            Some((_, false))
+        ));
+    }
 }

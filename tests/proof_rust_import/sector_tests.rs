@@ -248,6 +248,7 @@ fn encoded_seam_import_rejects_incompatible_mutations() -> Result<(), String> {
 fn check_encoded_seam(source: &str) -> Result<String, String> {
     let original = import::encoded_interval::admission::translate_seam(source)?;
     assert!(original.contains("rust_encoded_seam_refuses"));
+    assert!(original.contains("rust_encoded_scalar_admission"));
     let formatted = source.replacen(
         "demand.physical_seam !=",
         "demand.physical_seam /* seam */ !=",

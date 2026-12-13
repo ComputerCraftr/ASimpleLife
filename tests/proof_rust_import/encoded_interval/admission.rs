@@ -133,6 +133,10 @@ pub fn translate_seam(source: &str) -> Result<String, String> {
     Ok(r#"
 definition rust_encoded_seam_refuses :: "8 word list \<Rightarrow> bool" where
   "rust_encoded_seam_refuses seam = (seam \<noteq> [0, 1, 2, 3])"
+definition rust_encoded_scalar_admission :: "8 word list \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> 'a option \<Rightarrow> 'a option" where
+  "rust_encoded_scalar_admission seam prior modulus mixed power_ok bad_chart bad_observer source =
+    (if mixed \<or> seam \<noteq> [0,1,2,3] \<or> modulus < 2 \<or> modulus > 256 \<or> \<not> power_ok \<or>
+      prior = 0 \<or> prior \<ge> modulus \<or> bad_chart \<or> bad_observer then None else source)"
 "#
     .into())
 }

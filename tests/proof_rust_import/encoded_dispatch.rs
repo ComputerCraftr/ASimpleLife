@@ -86,6 +86,9 @@ pub fn render(source: &str, deep_source: &str, leaf_source: &str) -> Result<Stri
                 || options.read_limit < deep_constraint::VALUE_READ_BOUND
                 || self.node_columns.level(node) != 5 { return None; }
             if self.poll_advance_cancellation() { return None; }
+            if demand.physical_seam != [0, 1, 2, 3]
+                || demand.prior == 0
+                || demand.prior >= demand.modulus { return None; }
             let epoch = self.arena_epoch;
             let words = self.packed_level_five_words(node);
             #[cfg(feature = "through-first-hit-masks")]
@@ -131,6 +134,9 @@ definition rust_encoded_tile_slot :: "nat \<Rightarrow> nat \<Rightarrow> nat" w
 definition rust_encoded_assembled_words :: "64 word list \<Rightarrow> 64 word list" where
   "rust_encoded_assembled_words prefixes = map (\<lambda>slot. rust_encoded_unpack
     (prefixes ! rust_encoded_tile_slot (slot div 4) (slot mod 4))) [0..<16]"
+definition rust_encoded_preflight_refuses :: "8 word list \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool" where
+  "rust_encoded_preflight_refuses seam prior modulus \<longleftrightarrow>
+    seam \<noteq> [0,1,2,3] \<or> prior = 0 \<or> prior \<ge> modulus"
 definition rust_encoded_dispatch :: "bool \<Rightarrow> bool \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> 'a option \<Rightarrow> 'a option" where
   "rust_encoded_dispatch enabled sector limit level cancelled_before epoch_before epoch_after cancelled_after selected =
     (if \<not> enabled \<or> \<not> sector \<or> limit < 20000 \<or> level \<noteq> 5 \<or> cancelled_before then None

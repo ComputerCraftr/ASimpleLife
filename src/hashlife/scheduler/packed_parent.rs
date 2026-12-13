@@ -381,6 +381,14 @@ impl HashLifeEngine {
         if self.poll_advance_cancellation() {
             return None;
         }
+        // These are necessary conditions in authenticate_demand for both
+        // the mask shortcut and scalar fallback; reject before opening words.
+        if demand.physical_seam != [0, 1, 2, 3]
+            || demand.prior == 0
+            || demand.prior >= demand.modulus
+        {
+            return None;
+        }
         let epoch = self.arena_epoch;
         let words = self.packed_level_five_words(node);
         #[cfg(feature = "through-first-hit-masks")]

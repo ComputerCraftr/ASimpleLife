@@ -24,6 +24,7 @@ fn importer_checks_exact_encoded_caller_and_physical_tile_order() -> Result<(), 
 fn check(source: &str, deep: &str, leaf: &str) -> Result<String, String> {
     let original = encoded_dispatch::render(source, deep, leaf)?;
     assert!(original.contains("definition rust_encoded_dispatch"));
+    assert!(original.contains("definition rust_encoded_preflight_refuses"));
     assert!(original.contains("definition rust_encoded_assembled_words"));
     let formatted = donor_mutation::mutate_once(
         source,
@@ -64,6 +65,15 @@ fn check(source: &str, deep: &str, leaf: &str) -> Result<String, String> {
         (
             "let words = self.packed_level_five_words(node);",
             "let words = [0_u64; 16];",
+        ),
+        (
+            "demand.physical_seam != [0, 1, 2, 3]",
+            "demand.physical_seam == [0, 1, 2, 3]",
+        ),
+        ("demand.prior == 0", "demand.prior != 0"),
+        (
+            "demand.prior >= demand.modulus",
+            "demand.prior > demand.modulus",
         ),
     ] {
         let mutant = donor_mutation::mutate_once(source, before, after);
