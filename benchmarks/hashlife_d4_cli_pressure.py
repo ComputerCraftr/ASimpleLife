@@ -132,6 +132,15 @@ def check_profile(stderr, enabled, backoff=None, task_reuse=None):
         raise ValueError("public CLI did not use the registered task reuse path")
 
 
+def staged_variant(expected, revision, kind):
+    if kind not in ("d4-only-v1", "d4-task-reuse-v1"):
+        raise ValueError("unsupported separately staged candidate")
+    path = expected / revision / "candidate" / kind / "a_simple_life"
+    if path.resolve() != path:
+        raise ValueError("candidate variant path contains a symlink")
+    return path
+
+
 def supervise(supervisor, binary, argv, directory):
     directory.mkdir()
     request = directory / "launch.json"
@@ -187,6 +196,8 @@ def register(args):
             (expected / name / "a_simple_life").resolve(),
             (expected / binary_revision / name / "a_simple_life").resolve(),
         }
+        if name == "candidate" and plan.get("comparisonKind") in ("d4-only-v1", "d4-task-reuse-v1"):
+            allowed.add(staged_variant(expected, binary_revision, plan["comparisonKind"]))
         if artifacts[name] not in allowed:
             raise ValueError(
                 "public CLI executable is outside its approved staged path"

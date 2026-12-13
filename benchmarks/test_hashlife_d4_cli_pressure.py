@@ -1,9 +1,23 @@
+import tempfile
 import unittest
+from pathlib import Path
 
 import hashlife_d4_cli_pressure as pressure
 
 
 class PressureChecks(unittest.TestCase):
+    def test_variant_paths_are_distinct_and_refuse_symlinks(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            first = pressure.staged_variant(root, "a" * 40, "d4-only-v1")
+            second = pressure.staged_variant(root, "a" * 40, "d4-task-reuse-v1")
+            self.assertNotEqual(first, second)
+            with self.assertRaises(ValueError):
+                pressure.staged_variant(root, "a" * 40, "../outside")
+            (root / ("a" * 40)).symlink_to(root, target_is_directory=True)
+            with self.assertRaises(ValueError):
+                pressure.staged_variant(root, "a" * 40, "d4-only-v1")
+
     def test_segment_compaction_requires_matching_denial_and_node_drop(self):
         denied = "hashlife_segment phase=denied start=16 generation=16 nodes=100 gc_runs_total=0"
         reclaimed = "hashlife_segment phase=reclaimed start=16 generation=16 nodes=4 gc_runs_total=1 gc_reason=compacted"
