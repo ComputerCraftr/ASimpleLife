@@ -92,22 +92,21 @@ fn direct_chart_callees_are_source_bound() -> Result<(), String> {
     let expected = encoded_dispatch::render_direct_admission(source)?;
     assert!(expected.contains("rust_encoded_bounded_admission"));
     assert!(expected.contains("rust_encoded_sector_admission"));
-    assert_eq!(
-        expected,
-        encoded_dispatch::render_direct_admission(&donor_mutation::alternate_endings(source))?
-    );
-    for (before, after) in [
-        ("(0..4_u8).any(|rotation|", "(0..3_u8).any(|rotation|"),
-        (
-            "if chart_is_dihedral(frame) {",
-            "if !chart_is_dihedral(frame) {",
-        ),
-        ("Some(frame)\n    } else", "None\n    } else"),
-        ("Some([a, b, (a + b) % 12])", "Some([b, a, (a + b) % 12])"),
-    ] {
-        let changed = source.replacen(before, after, 1);
-        assert_ne!(changed, source);
-        assert!(encoded_dispatch::render_direct_admission(&changed).is_err());
+    let alternate = donor_mutation::alternate_endings(source);
+    for donor in [source, alternate.as_str()] {
+        assert_eq!(expected, encoded_dispatch::render_direct_admission(donor)?);
+        for (before, after) in [
+            ("(0..4_u8).any(|rotation|", "(0..3_u8).any(|rotation|"),
+            (
+                "if chart_is_dihedral(frame) {",
+                "if !chart_is_dihedral(frame) {",
+            ),
+            ("Some(frame)\n    } else", "None\n    } else"),
+            ("Some([a, b, (a + b) % 12])", "Some([b, a, (a + b) % 12])"),
+        ] {
+            let changed = donor_mutation::mutate_once(donor, before, after);
+            assert!(encoded_dispatch::render_direct_admission(&changed).is_err());
+        }
     }
     Ok(())
 }
