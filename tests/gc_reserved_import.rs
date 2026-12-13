@@ -138,6 +138,27 @@ fn refusal_and_publication_are_bound_to_the_stream() -> Result<(), String> {
         )
         .is_err()
     );
+    let (owner_prefix, owner_tail) = OWNER
+        .split_once("if let Some(cursor) = &mut self.stream {")
+        .ok_or("missing reserved owner dispatch")?;
+    for (before, after) in [
+        (
+            "let Some(result) = cursor.poll(session) else {",
+            "let Some(result) = None else {",
+        ),
+        ("self.phase = Phase::Mark;", "self.phase = Phase::Reclaim;"),
+        (
+            "completed < self.generations",
+            "completed <= self.generations",
+        ),
+        ("self.phase = Phase::Done;", "self.phase = Phase::Mark;"),
+    ] {
+        let changed_tail = owner_tail.replacen(before, after, 1);
+        assert_ne!(owner_tail, changed_tail);
+        let changed =
+            format!("{owner_prefix}if let Some(cursor) = &mut self.stream {{{changed_tail}");
+        assert!(lower(STREAM, MEMORY, &changed, ERRORS).is_err(), "{before}");
+    }
     for (a, b) in [
         ("self.phase != Phase::Done", "self.phase == Phase::Done"),
         ("tokens.iter().any", "tokens.iter().all"),

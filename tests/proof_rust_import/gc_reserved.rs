@@ -267,6 +267,79 @@ pub fn translate(stream: &str, memory: &str, owner: &str, errors: &str) -> Resul
     else {
         return Err("cancel release".into());
     };
+    // The owned scheduler must return directly on an unfinished stream;
+    // reclamation is re-entered only after a completed tick has published.
+    let owner_poll = method(&owner, "HashLifeOwnedAdvance", "poll")?;
+    let [_, Stmt::Expr(Expr::Match(phases), None)] = owner_poll else {
+        return Err("owned advance phase dispatch".into());
+    };
+    if *phases.expr != parse_quote!(self.phase) {
+        return Err("owned advance phase selector".into());
+    }
+    let advance: Vec<_> = phases
+        .arms
+        .iter()
+        .filter(|arm| arm.pat == parse_quote!(Phase::Advance))
+        .collect();
+    let [arm] = advance.as_slice() else {
+        return Err("owned advance phase".into());
+    };
+    let Expr::Block(advance) = arm.body.as_ref() else {
+        return Err("owned advance body".into());
+    };
+    let expected_owner: Stmt = parse_quote!(let Owner::Session(session) = &mut self.owner else {
+        crate::invariant_failure!("owned session exists");
+    };);
+    let expected_stream: Stmt = parse_quote!(
+        #[cfg(feature = "reserved-gc-step")]
+        if let Some(cursor) = &mut self.stream {
+            let Some(result) = cursor.poll(session) else {
+                return HashLifeAdvancePoll::Pending;
+            };
+            match result {
+                Ok(_) => {
+                    let completed = session
+                        .current_generation
+                        .saturating_sub(self.starting_generation);
+                    if completed < self.generations {
+                        if let Some(next) = super::reserved_step::Stream::new(session) {
+                            *cursor = next;
+                            self.phase = Phase::Mark;
+                            return HashLifeAdvancePoll::Pending;
+                        }
+                        self.stream = None;
+                        self.phase = Phase::Advance;
+                        return HashLifeAdvancePoll::Pending;
+                    }
+                    let completed = Ok(SessionAdvanceStats {
+                        requested_generations: self.generations,
+                        completed_generations: completed,
+                        starting_generation: self.starting_generation,
+                        reached_generation: session.current_generation,
+                    });
+                    self.result = Some(completed);
+                    self.phase = Phase::Done;
+                    return HashLifeAdvancePoll::Complete(completed);
+                }
+                Err(error) => {
+                    let failed = Err(super::advance_error::rebase_error(
+                        error,
+                        self.starting_generation,
+                        self.generations,
+                        session.current_generation,
+                    ));
+                    self.result = Some(failed);
+                    self.phase = Phase::Done;
+                    return HashLifeAdvancePoll::Complete(failed);
+                }
+            }
+        }
+    );
+    if advance.block.stmts.first() != Some(&expected_owner)
+        || advance.block.stmts.get(1) != Some(&expected_stream)
+    {
+        return Err("reserved pending must not enter reclamation".into());
+    }
     let clear_stmt: Stmt = parse_quote!(session.engine.scheduler_active=false;);
     if *reclaim
         != parse_quote!(if matches!(self.owner, Owner::Reclaim(_)) {
