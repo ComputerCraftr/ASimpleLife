@@ -79,6 +79,7 @@ impl StructuralFingerprint {
         hash_words(STRUCTURAL_PROBE_DOMAIN, [self.lo, self.hi])
     }
 
+    #[cfg(test)]
     pub(crate) const fn words(self) -> [u64; 2] {
         [self.lo, self.hi]
     }
