@@ -35,6 +35,85 @@ pub fn translate(
     if method(&lifetime, "HashLifeEngine", "note_budget_denial")? != flag.stmts {
         return Err("pressure flag".into());
     }
+    let transient: syn::Block = parse_quote!({
+        if self.allocation_failed() {
+            return false;
+        }
+        let retained = wide_allocated_bytes(self.allocated_bytes());
+        let Some(projected) = retained
+            .checked_add(self.allocation_transient_reserved)
+            .and_then(|used| used.checked_add(bytes))
+        else {
+            return self.reject_allocation(u128::MAX);
+        };
+        if projected > self.allocation_hard_limit {
+            if !self.scheduler_active {
+                self.note_budget_denial();
+                return self.reject_allocation(bytes);
+            }
+            if !self.ensure_mandatory_reservation(bytes) {
+                self.note_budget_denial();
+                return false;
+            }
+        }
+        self.record_reservation_bound(bytes);
+        self.allocation_transient_reserved += bytes;
+        true
+    });
+    if method(&memory, "HashLifeEngine", "reserve_transient_bytes")? != transient.stmts {
+        return Err("transient budget provenance".into());
+    }
+    let mandatory_guards: [(&str, Expr); 2] = [
+        (
+            "prepare_mandatory_node_growth_inner",
+            parse_quote!(candidate),
+        ),
+        (
+            "prepare_mandatory_shape_batch_growth",
+            parse_quote!(reservation.bytes),
+        ),
+    ];
+    for (name, bytes) in mandatory_guards {
+        let guard: Stmt = parse_quote!(if !self.ensure_mandatory_reservation(#bytes) {
+            self.note_budget_denial();
+            return false;
+        });
+        if !method(&memory, "HashLifeEngine", name)?.contains(&guard) {
+            return Err(format!("{name} budget provenance"));
+        }
+    }
+    let active_guard: Stmt = parse_quote!(if !permitted
+        && !self.ensure_mandatory_reservation(required_bytes)
+    {
+        self.note_budget_denial();
+        return false;
+    });
+    let active = method(&memory, "HashLifeEngine", "record_active_jump_result")?;
+    let Some(Stmt::Expr(Expr::If(nonzero), None)) = active.iter().find(|stmt| matches!(stmt, Stmt::Expr(Expr::If(i), None) if *i.cond == parse_quote!(required_bytes != 0))) else {
+        return Err("active budget provenance".into());
+    };
+    if !nonzero.then_branch.stmts.contains(&active_guard) {
+        return Err("active budget guard".into());
+    }
+    let transform_guard: Stmt = parse_quote!(
+        #[cfg(feature = "resumable-gc")]
+        if !self.ensure_mandatory_reservation(growth.bytes) {
+            #[cfg(feature = "pressure-jump-backoff")]
+            {
+                self.allocation_lifetime.pressure_denied = true;
+            }
+            return false;
+        }
+    );
+    if !method(
+        &growth,
+        "HashLifeEngine",
+        "prepare_mandatory_transform_growth",
+    )?
+    .contains(&transform_guard)
+    {
+        return Err("transform budget provenance".into());
+    }
     let rejects: Vec<_> = memory.items.iter().filter_map(|i| match i { Item::Impl(i) if matches!(i.self_ty.as_ref(), syn::Type::Path(p) if p.path.is_ident("HashLifeEngine")) => Some(i), _ => None }).flat_map(|i| &i.items).filter_map(|i| match i { syn::ImplItem::Fn(f) if f.sig.ident == "reject_allocation" => Some(f), _ => None }).collect();
     if rejects.len() != 1
         || rejects[0].block.stmts.last() != Some(&Stmt::Expr(parse_quote!(false), None))
@@ -140,5 +219,7 @@ definition rust_retry_remap_root :: "('a \<Rightarrow> 'b option) \<Rightarrow> 
   "rust_retry_remap_root remap root = (case remap root of None \<Rightarrow> [] | Some newroot \<Rightarrow> [newroot])"
 definition rust_retry_gate :: "bool \<Rightarrow> bool" where "rust_retry_gate injected = (\<not> injected)"
 definition rust_retry_flag :: "bool \<Rightarrow> bool" where "rust_retry_flag budget_denial = budget_denial"
+definition rust_retry_budget_recorded :: "bool \<Rightarrow> bool \<Rightarrow> bool" where
+  "rust_retry_budget_recorded over_limit preflight_refused = (over_limit \<or> preflight_refused)"
 "#.to_owned())
 }
