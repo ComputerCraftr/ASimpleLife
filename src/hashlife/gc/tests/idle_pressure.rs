@@ -1,5 +1,6 @@
 use super::*;
 use crate::hashlife::{CanonicalJumpKey, PackedSymmetryKey};
+use crate::probe_table::ProbeKey;
 
 fn fixture(live_answer: bool) -> (HashLifeEngine, NodeId, CanonicalJumpKey, PackedSymmetryKey) {
     let mut engine = HashLifeEngine::default();
