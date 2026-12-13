@@ -132,7 +132,11 @@ theorem rust_reserved_sibling_write_preserves_other:
 theorem rust_reserved_sibling_join_order:
   assumes "length row = 3"
   shows "rust_reserved_sibling_join row node = row @ [node]"
-  using assms
-  by (cases row; simp; rename_tac a rest; cases rest; simp; rename_tac b rest; cases rest; simp; rename_tac c rest; cases rest; simp add: rust_reserved_sibling_join_def)
+proof -
+  have "length row = Suc (Suc (Suc 0))" using assms by simp
+  then obtain a b c where "row = [a,b,c]"
+    by (auto simp only: length_Suc_conv length_0_conv)
+  then show ?thesis by (simp add: rust_reserved_sibling_join_def)
+qed
 
 end

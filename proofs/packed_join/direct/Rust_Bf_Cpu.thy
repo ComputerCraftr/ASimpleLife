@@ -73,12 +73,13 @@ fun bf_delay_pair :: "(nat \<times> nat \<times> nat) list \<Rightarrow> nat opt
 | "bf_delay_pair _ = None"
 
 theorem rust_bf_loop_dispatch:
+  fixes loop_pc body_words cell :: nat
   assumes "0 < loop_pc"
   defines "rom \<equiv> rust_bf_loop_rom loop_pc body_words cell"
   shows "bf_delay_pair (take 2 rom) = Some (if cell = 0 then loop_pc + 2 else loop_pc + 4)"
     and "bf_delay_pair (take 2 (drop 2 rom)) = Some (loop_pc + 4 + body_words + 2)"
     and "bf_delay_pair (drop 4 rom) = Some loop_pc"
-  using assms by (simp_all add: rust_bf_loop_rom_def)
+  using assms by (simp_all add: rom_def rust_bf_loop_rom_def)
 
 theorem rust_bf_loop_rom_bounds:
   assumes "0 < loop_pc" "loop_pc + 4 + body_words < 4094"
