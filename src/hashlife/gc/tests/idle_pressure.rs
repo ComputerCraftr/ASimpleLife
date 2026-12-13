@@ -112,10 +112,11 @@ fn mark_only_pressure_does_not_trim_live_answer_storage() {
     let (mut engine, root, key, value) = fixture(true);
     engine
         .active_jump_results
-        .try_reserve_for_metered(key.fingerprint(), 65_536)
+        .try_reserve_for_metered(key.fingerprint(), 131_072)
         .0
         .or_invariant("active capacity");
     assert_eq!(engine.active_jump_results.get(&key), Some(value));
+    engine.release_optional_cache_storage();
     let active = engine.active_jump_results.allocated_bytes();
     let cap = engine.allocated_bytes() as u128;
     let shape_index = std::mem::take(&mut engine.canonical_caches.shape_intern);
