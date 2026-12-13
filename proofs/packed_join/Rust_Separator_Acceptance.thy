@@ -101,6 +101,10 @@ rust_checked rust_retry_injected_gate_exits_before_transaction rust_retry_reset_
     rust_sat_scheduler_fast_exit
     rust_sat_scheduler_refusal_continues
     rust_sat_scheduler_caller_refusal_continues
+    rust_sat_fast_failure_blocks_publication
+    rust_sat_fast_cancel_blocks_publication
+    rust_sat_fast_failed_result_is_not_a_cache_commit
+    rust_sat_cancelled_crop_returns_sentinel_without_publication
     rust_sat_caller_cancel_before
     rust_sat_caller_cancel_after
     rust_sat_caller_center_refines

@@ -1,5 +1,5 @@
 theory Rust_Sat_Scheduler
-  imports Rust_Sat_Caller
+  imports Rust_Sat_Caller Rust_GC_Pressure
 begin
 
 unbundle bit_operations_syntax
@@ -23,6 +23,42 @@ theorem rust_sat_scheduler_caller_refusal_continues:
   shows "rust_sat_scheduler_root
     (rust_sat_caller words scalar before after dead materialize) continuation = continuation"
   by (simp only: rust_sat_caller_refusal[OF assms] rust_sat_scheduler_refusal_continues)
+
+text \<open>The checked root branch can return its result even when a later
+allocation or cancellation flag is set. The checked insertion code stops
+before the publication helper if failure is present at entry or after the
+canonical probe; the helper checks again after result canonicalization before
+attempting an active pin. These
+projections assume the flag remains set between checks and that the abstract
+table operations implement their advertised transactions. They do not prove
+the allocation, the materialized tile, or a complete session rollback.\<close>
+theorem rust_sat_fast_failure_blocks_publication:
+  assumes "failed_at_result \<or> failed_at_probe \<or> failed_at_canonical"
+  shows "\<not> rust_sat_fast_publication_gate failed_at_result failed_at_probe failed_at_canonical"
+  using assms by (auto simp: rust_sat_fast_publication_gate_def)
+
+theorem rust_sat_fast_cancel_blocks_publication:
+  assumes "cancelled"
+  shows "\<not> rust_sat_fast_publication_gate (rust_sat_poll_failed cancelled prior_failure) probe canonical"
+  using assms by (simp add: rust_sat_poll_failed_def rust_sat_fast_publication_gate_def)
+
+theorem rust_sat_fast_failed_result_is_not_a_cache_commit:
+  assumes "failed"
+  shows "rust_sat_scheduler_root (Some result) continuation = result \<and>
+    \<not> rust_sat_fast_publication_gate failed probe canonical \<and>
+    rust_pressure_delivery failed pin resident after = (False,False,False)"
+  using assms by (simp add: rust_sat_scheduler_root_def rust_sat_fast_publication_gate_def
+    rust_pressure_delivery_def)
+
+theorem rust_sat_cancelled_crop_returns_sentinel_without_publication:
+  assumes "rust_sat_scalar_center words 4 = Some crop"
+  shows "rust_sat_scheduler_root (rust_sat_caller words scalar False True dead materialize) continuation = dead \<and>
+    \<not> rust_sat_fast_publication_gate (rust_sat_poll_failed True prior_failure) probe canonical"
+proof -
+  have result: "rust_sat_caller words scalar False True dead materialize = Some dead"
+    by (rule rust_sat_caller_cancel_after[where crop=crop]) (use assms in auto)
+  show ?thesis using result by (simp add: rust_sat_scheduler_root_def rust_sat_poll_failed_def rust_sat_fast_publication_gate_def)
+qed
 
 lemma sat_tile_miss:
   "rust_sat_advance_tile tile odd_phase = None \<longleftrightarrow> tile \<notin> set sat_phase_keys"
