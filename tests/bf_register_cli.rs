@@ -413,6 +413,46 @@ fn qft_probe_uses_centered_sparse_macrocell_coordinates() {
         String::from_utf8_lossy(&read.stdout).trim(),
         "generation=35328 cycles=1 pc=65535 input=254 output=2 ready=1 halted=true"
     );
+    let binary = directory.join("fixture.hldb");
+    let converted = run_project_cli(&directory, env!("CARGO_BIN_EXE_a_simple_life"), |cmd| {
+        cmd.arg("--headless")
+            .arg("--load")
+            .arg(&file)
+            .arg("--export-binary")
+            .arg(&binary);
+    });
+    assert!(
+        converted.status.success(),
+        "{}",
+        String::from_utf8_lossy(&converted.stderr)
+    );
+    let binary_read = run_project_cli(&directory, env!("CARGO_BIN_EXE_bf_life"), |cmd| {
+        cmd.arg("--read-qft-ram").arg(&binary);
+    });
+    assert!(
+        binary_read.status.success(),
+        "{}",
+        String::from_utf8_lossy(&binary_read.stderr)
+    );
+    assert_eq!(binary_read.stdout, read.stdout);
     assert!(!probe(35329).status.success());
+    let wrong_format = directory.join("wrong.rle");
+    std::fs::write(&wrong_format, "x = 1, y = 1, rule = B3/S23\no!\n")
+        .or_invariant("write non-QFT input");
+    let wrong = run_project_cli(&directory, env!("CARGO_BIN_EXE_bf_life"), |cmd| {
+        cmd.arg("--read-qft-ram").arg(&wrong_format);
+    });
+    assert!(!wrong.status.success());
+    assert!(
+        String::from_utf8_lossy(&wrong.stderr).contains("requires a Macrocell or native binary")
+    );
+    let truncated = directory.join("truncated.mc");
+    std::fs::write(&truncated, "[M2]\n#R B3/S23\n4 1 0 0 0\n")
+        .or_invariant("write truncated marker DAG");
+    let refused = run_project_cli(&directory, env!("CARGO_BIN_EXE_bf_life"), |cmd| {
+        cmd.arg("--read-qft-ram").arg(&truncated);
+    });
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("cannot open QFT snapshot"));
     std::fs::remove_dir_all(directory).or_invariant("remove marker DAG");
 }

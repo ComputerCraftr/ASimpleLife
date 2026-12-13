@@ -32,4 +32,31 @@ lemma rust_bf_readout_validates_markers:
   shows "input \<le> 255" "output \<le> 255" "ready \<le> 1" "pc = 65535 \<Longrightarrow> ready = 1"
   using assms by (auto simp: rust_bf_readout_def split: option.splits prod.splits if_splits)
 
+text \<open>The public loader projection treats successful file opening, header
+recognition and snapshot loading as one premise. The supplied cell function
+and generation must come from that same successfully loaded session. It does
+not prove the implementations of either snapshot loader or DAG cell reads.\<close>
+
+lemma rust_bf_public_refuses_unsupported_format:
+  "rust_bf_public_read BfOther loaded generation cell = None"
+  by (simp add: rust_bf_public_read_def)
+
+lemma rust_bf_public_refuses_failed_load:
+  "rust_bf_public_read format False generation cell = None"
+  by (simp add: rust_bf_public_read_def)
+
+lemma rust_bf_public_rejects_wrong_phase:
+  assumes "generation mod rust_bf_read_period \<noteq> 0"
+  shows "rust_bf_public_read format loaded generation cell = None"
+  using assms rust_bf_read_phase_refusal by (simp add: rust_bf_public_read_def)
+
+theorem rust_bf_public_read_preserves_decoder_guards:
+  assumes "rust_bf_public_read format loaded generation cell = Some [pc,input,output,ready]"
+  shows "format = BfMacrocell \<or> format = BfBinary" "loaded"
+    "generation mod rust_bf_read_period = 0"
+    "input \<le> 255" "output \<le> 255" "ready \<le> 1"
+    "pc = 65535 \<Longrightarrow> ready = 1"
+  using assms rust_bf_readout_validates_markers rust_bf_read_phase_refusal
+  by (cases format; auto simp: rust_bf_public_read_def)
+
 end

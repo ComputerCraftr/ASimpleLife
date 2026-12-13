@@ -11,6 +11,23 @@ fn paired_readout_rejects_phase_geometry_and_protocol_mutants() -> Result<(), St
     assert_eq!(expected, bf_read::translate(&formatted)?);
     for (before, after) in [
         ("35_328", "35_327"),
+        (
+            "session.load_macrocell_reader(stream)",
+            "session.load_binary_snapshot_reader(stream)",
+        ),
+        (
+            "session.load_binary_snapshot_reader(stream)",
+            "session.load_macrocell_reader(stream)",
+        ),
+        (
+            "decode(session.generation(), |x, y| session.sample_cell(x, y))",
+            "decode(0, |x, y| session.sample_cell(x, y))",
+        ),
+        ("Cursor::new(header).chain(reader)", "reader"),
+        (
+            "_ => return Err(\"QFT RAM readback requires a Macrocell or native binary board\".into())",
+            "_ => session.load_binary_snapshot_reader(stream)",
+        ),
         ("const PITCH: i64 = 2048", "const PITCH: i64 = 2049"),
         ("337 + 376", "337 + 375"),
         ("239 + 536", "239 + 535"),
