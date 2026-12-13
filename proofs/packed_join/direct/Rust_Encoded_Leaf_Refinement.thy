@@ -148,12 +148,15 @@ proof -
   let ?slot = "y div 8 * 4 + x div 8"
   let ?s = "rust_encoded_tile_slot (?slot div 4) (?slot mod 4)"
   let ?i = "y mod 8 * 8 + x mod 8"
+  have mx: "x \<in> set [0..<32]" and my: "y \<in> set [0..<32]" using x y by simp_all
+  note at_x = bspec[OF encoded_tree_coordinates[unfolded list_all_iff] mx]
+  note at_xy = bspec[OF at_x my]
   have bounds: "?s < 16" "?i div 8 < 8"
     and routes: "?s div 4 = encoded_quadrant 16 x y"
       "?s mod 4 = encoded_quadrant 8 (encoded_local 16 x) (encoded_local 16 y)"
       "?i mod 8 = encoded_local 8 (encoded_local 16 x)"
       "?i div 8 = encoded_local 8 (encoded_local 16 y)"
-    using encoded_tree_coordinates x y by (auto simp: list_all_iff Let_def)
+    using at_xy[unfolded Let_def] by blast+
   have get: "encoded_tree_prefixes child root prefix ! ?s =
       prefix (child (child root (?s div 4)) (?s mod 4))"
     using bounds by (simp add: encoded_tree_prefixes_def)
@@ -210,16 +213,35 @@ proof -
   let ?b = "rust_source_expected (of_nat inlet)"
   have admit: "rust_source_authenticate ?b = Some (of_nat inlet)"
     using rust_source_all_sixteen_patches_admitted inlet by (simp add: list_all_iff)
-  have eq: "rust_source_authenticate ?a = Some (of_nat inlet) \<longleftrightarrow> ?a = ?b"
-    using rust_source_admission_exact_patches[where parent_words="?a" and inlet_bits="of_nat inlet"] admit
-    by (auto simp only: rust_source_expected_def)
   have len: "length ?a = 16" "length ?b = 16"
     by (simp_all add: rust_encoded_assembled_words_def rust_source_expected_def rust_source_pack_def)
   show ?thesis
-    unfolding eq
-    using encoded_parent_extensional[OF len] rust_encoded_tree_read[OF local_prefix]
-      rust_encoded_authenticated_parent_read[OF admit inlet]
-    by metis
+  proof (rule iffI)
+    assume accepted: "rust_source_authenticate ?a = Some (of_nat inlet)"
+    show "\<forall>x<32. \<forall>y<32. faq_tree_cell pop child 5 root (int x) (int y) =
+      ((int x,int y) \<in> set (rust_source_cells (of_nat inlet)))"
+    proof (intro allI impI)
+      fix x y :: nat
+      assume x: "x < 32" and y: "y < 32"
+      show "faq_tree_cell pop child 5 root (int x) (int y) =
+        ((int x,int y) \<in> set (rust_source_cells (of_nat inlet)))"
+        by (rule trans[OF sym[OF rust_encoded_tree_read[OF local_prefix x y]]
+          rust_encoded_authenticated_parent_read[OF accepted inlet x y]])
+    qed
+  next
+    assume cells: "\<forall>x<32. \<forall>y<32. faq_tree_cell pop child 5 root (int x) (int y) =
+      ((int x,int y) \<in> set (rust_source_cells (of_nat inlet)))"
+    have eq: "?a = ?b"
+    proof (rule encoded_parent_extensional[OF len])
+      fix x y :: nat
+      assume x: "x < 32" and y: "y < 32"
+      show "encoded_parent_read ?a x y = encoded_parent_read ?b x y"
+        unfolding rust_encoded_tree_read[OF local_prefix x y]
+          rust_encoded_authenticated_parent_read[OF admit inlet x y]
+        using cells x y by blast
+    qed
+    show "rust_source_authenticate ?a = Some (of_nat inlet)" by (simp only: eq admit)
+  qed
 qed
 
 end
