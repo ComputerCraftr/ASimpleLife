@@ -72,6 +72,7 @@ fn check(
             "occurrence.transform(action, meta.stabilizer)",
             "occurrence.transform(action.inverse(), meta.stabilizer)",
         ),
+        (".get(occurrence.orbit() as usize)?", ".get(0)?"),
         (
             "if action == Symmetry::Identity",
             "if action != Symmetry::Identity",

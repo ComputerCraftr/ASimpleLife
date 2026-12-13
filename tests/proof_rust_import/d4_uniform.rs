@@ -369,7 +369,9 @@ pub fn render(
         }
         occurrence.transform(action, meta.stabilizer)
     });
-    if method(&store, "EngineStore", "transform")?.block != transform {
+    let direct = method(&store, "EngineStore", "transform")?;
+    let direct_signature: syn::Signature = parse_quote!(fn transform(&self, occurrence: Occurrence, action: Symmetry) -> Option<Occurrence>);
+    if !direct.attrs.is_empty() || direct.sig != direct_signature || direct.block != transform {
         return Err("uniform generic child action changed".into());
     }
     Ok(r#"
@@ -386,6 +388,21 @@ definition rust_uniform_parent_frame :: "nat \<Rightarrow> nat \<Rightarrow> nat
 definition rust_uniform_pullback_lookup :: "nat \<Rightarrow> nat \<Rightarrow> nat option" where
   "rust_uniform_pullback_lookup stabilizer frame = (let code = rust_d4_normalized_table ! stabilizer ! (rust_d4_inverse_code frame) in
     if code < 8 then Some (rust_d4_inverse_code code) else None)"
+definition rust_engine_store_direct :: "bool \<Rightarrow> 64 word \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> 64 word option" where
+  "rust_engine_store_direct live occurrence action stabilizer =
+    (if \<not> live then None else if action = 0 then Some occurrence
+     else rust_occurrence_transform occurrence action stabilizer)"
+definition rust_engine_store_prior_frame :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat option" where
+  "rust_engine_store_prior_frame frame action stabilizer =
+    (if action = 0 then Some frame else
+     let composed = rust_d4_composition_table ! (rust_d4_inverse_code frame) ! (rust_d4_inverse_code action)
+     in if stabilizer = 1 then Some (rust_d4_inverse_code composed)
+        else if stabilizer = 255 then Some 0
+        else map_option rust_d4_inverse_code (rust_uniform_pullback_lookup stabilizer composed))"
+definition rust_engine_store_direct_frame :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat option" where
+  "rust_engine_store_direct_frame frame action stabilizer =
+    (if action = 0 then Some frame else
+     Some (rust_d4_normalized_table ! stabilizer ! (rust_d4_composition_table ! action ! frame)))"
 definition rust_uniform_return_frame :: "32 word \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat option" where
   "rust_uniform_return_frame orbit child_frame stabilizer = (case rust_occurrence_new orbit (rust_d4_inverse_code child_frame) of
     None \<Rightarrow> None | Some raw \<Rightarrow> (case rust_occurrence_normalized raw stabilizer of
