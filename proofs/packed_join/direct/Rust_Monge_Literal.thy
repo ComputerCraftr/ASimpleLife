@@ -188,4 +188,44 @@ theorem rust_monge_public_carry_fallback:
       Some (Min (cost ` {0..<4}), {i. i < 4 \<and> cost i = Min (cost ` {0..<4})}))"
   by (cases "literal w"; simp add: rust_monge_public_routes rust_monge_exact_def
        rust_monge_carry_summary_def Let_def)
+
+text \<open>Both routes use the same immutable sample. A refused observation
+or a failed curvature check preserves all labelled minima.\<close>
+
+theorem rust_monge_carry_dispatch_physical:
+  fixes u v :: "8 word" and reader :: "nat \<times> nat \<Rightarrow> bool"
+    and scheduled physical :: "nat \<Rightarrow> nat"
+  assumes valid: "rust_valid_chart frame seam marks"
+  defines "scheduled \<equiv> rust_monge_cost
+      (faq_scheduled_observation 4 0 (monge_input True frame reader))
+      (faq_scheduled_observation 4 1 (monge_input True frame reader)) u v"
+    and "physical \<equiv> \<lambda>i. literal_marked_weight 4 frame
+      (rust_monge_literal_board True frame (rust_faq_sample_words reader) i) u v"
+  shows "rust_monge_public_choice requested
+      (rust_monge_caller True [0,1,2,3] [0,1,2,3]
+        (if observed then Some scheduled else None) rust_monge_carry_summary)
+      (if cached then Some (rust_faq_sample_words reader) else None)
+      (Some (rust_faq_sample_words reader))
+      (\<lambda>words. Some (\<lambda>i. literal_marked_weight 4 frame
+         (rust_monge_literal_board True frame words i) u v))
+      (\<lambda>cost. rust_monge_exact True (rust_monge_carry_summary cost) full) =
+      Some (Min (physical ` {0..<4}), {i. i < 4 \<and> physical i = Min (physical ` {0..<4})})"
+proof -
+  have eq: "scheduled j = physical j" if "j < 4" for j
+    unfolding scheduled_def physical_def
+    by (rule rust_monge_scheduled_equals_literal[OF valid, where carry=True]; use that in simp_all)
+  have costs: "scheduled ` {0..<4} = physical ` {0..<4}"
+    by (rule image_cong; simp add: eq)
+  have winners: "{i. i < 4 \<and> scheduled i = m} = {i. i < 4 \<and> physical i = m}" for m
+    by (rule set_eqI; auto simp: eq)
+  have order: "rust_monge_valid_order [0,1,2,3]" by (simp add: rust_monge_valid_order_invariant)
+  have success: "rust_monge_attempt True (rust_monge_carry_summary scheduled) =
+      Some (Min (physical ` {0..<4}), {i. i < 4 \<and> physical i = Min (physical ` {0..<4})})"
+    by (simp only: rust_monge_carry_fallback_complete(1) costs winners)
+  show ?thesis
+    by (cases requested; cases observed; cases cached;
+        simp add: rust_monge_public_choice_def rust_monge_caller_def order success
+          rust_monge_exact_def Let_def; simp add: rust_monge_carry_summary_def Let_def physical_def)
+qed
+
 end

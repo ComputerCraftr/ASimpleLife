@@ -68,5 +68,29 @@ fn memo_key_publication_and_default_reject_mutation() -> Result<(), String> {
     let changed = runtime.replacen("faq_memo: None,", "faq_memo: Some(value),", 1);
     assert_ne!(changed, runtime);
     assert!(faq_memo::translate(session, donor, &changed).is_err());
+    for (before, after) in [
+        (
+            "self.constraint_separator.faq_memo = None;",
+            "self.constraint_separator.faq_memo = Some(value);",
+        ),
+        ("result.source_reads = 0;", "result.source_reads = 1;"),
+        ("result.factors = 0;", "result.factors = 1;"),
+        ("result.work_bound = 1;", "result.work_bound = 0;"),
+        ("result.cache_hit = true;", "result.cache_hit = false;"),
+    ] {
+        let target = if before.starts_with("self.constraint_separator") {
+            runtime
+        } else {
+            session
+        };
+        let changed = target.replacen(before, after, 1);
+        assert_ne!(changed, target);
+        let accepted = if before.starts_with("self.constraint_separator") {
+            faq_memo::translate(session, donor, &changed)
+        } else {
+            faq_memo::translate(&changed, donor, runtime)
+        };
+        assert!(accepted.is_err(), "accepted {before}");
+    }
     Ok(())
 }

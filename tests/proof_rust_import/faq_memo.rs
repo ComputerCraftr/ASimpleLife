@@ -76,6 +76,42 @@ pub fn translate(session: &str, donor: &str, runtime: &str) -> Result<String, St
     {
         return Err("memo default not empty".into());
     }
+    // Exact source pin for the explicit experimental-state invalidation. This
+    // proves what this call does; callers and the full arena lifecycle remain
+    // separate obligations.
+    let owners: Vec<_> = runtime.items.iter().filter_map(|item| match item {
+        Item::Impl(i) if i.trait_.is_none() && matches!(i.self_ty.as_ref(), syn::Type::Path(p) if p.qself.is_none() && p.path.is_ident("ExperimentalState")) => Some(i),
+        _ => None,
+    }).collect();
+    let invalidators: Vec<_> = owners
+        .iter()
+        .flat_map(|i| i.items.iter())
+        .filter_map(|item| match item {
+            ImplItem::Fn(f) if f.sig.ident == "invalidate" => Some(f),
+            _ => None,
+        })
+        .collect();
+    let expected: syn::ImplItemFn = parse_quote! {
+        pub(in crate::hashlife) fn invalidate(&mut self) {
+            self.clear_tickets();
+            self.inputs.fill(None);
+            self.last_leaf = None;
+            self.registry = Registry::default();
+            #[cfg(any(test, feature = "experimental-future"))]
+            { self.constraint_separator.faq_memo = None; }
+        }
+    };
+    let [actual] = invalidators.as_slice() else {
+        return Err("FAQ invalidation namespace".into());
+    };
+    if owners.iter().any(|i| !i.attrs.is_empty())
+        || !actual.attrs.is_empty()
+        || actual.vis != expected.vis
+        || actual.sig != expected.sig
+        || actual.block != expected.block
+    {
+        return Err("FAQ invalidation boundary changed".into());
+    }
     Ok(r#"record ('owner,'origin,'demand) rust_faq_memo_key =
   faq_owner :: 'owner
   faq_epoch :: nat
@@ -88,6 +124,10 @@ definition rust_faq_memo_valid :: "((('o,'p,'d) rust_faq_memo_key) \<Rightarrow>
   "rust_faq_memo_valid spec memo = (case memo of None \<Rightarrow> True | Some (key,value) \<Rightarrow> value = spec key)"
 definition rust_faq_memo_lookup :: "((('o,'p,'d) rust_faq_memo_key) \<times> 'a) option \<Rightarrow> (('o,'p,'d) rust_faq_memo_key) \<Rightarrow> bool \<Rightarrow> 'a option" where
   "rust_faq_memo_lookup memo key cancelled = (if cancelled then None else case memo of None \<Rightarrow> None | Some (stored,value) \<Rightarrow> if stored = key then Some value else None)"
+definition rust_faq_hit_response :: "'a \<Rightarrow> 'a \<times> nat \<times> nat \<times> nat \<times> bool" where
+  "rust_faq_hit_response payload = (payload,0,0,1,True)"
+definition rust_faq_memo_invalidate :: "'a option \<Rightarrow> 'a option" where
+  "rust_faq_memo_invalidate memo = None"
 definition rust_faq_memo_publish :: "((('o,'p,'d) rust_faq_memo_key) \<times> 'a) option \<Rightarrow> (('o,'p,'d) rust_faq_memo_key) \<Rightarrow> 'a \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> ((('o,'p,'d) rust_faq_memo_key) \<times> 'a) option" where
   "rust_faq_memo_publish memo key value epoch_ok cancelled = (if epoch_ok \<and> \<not> cancelled then Some (key,value) else memo)"
 "#.into())

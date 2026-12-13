@@ -1,5 +1,5 @@
 theory Rust_Separator_Acceptance
-  imports Rust_Monge_Literal Rust_Faq_Caller_Exact Rust_Encoded_Ambient
+  imports Rust_Encoded_Direct_Ambient Rust_Faq_Hit_Invalidate Rust_Monge_Literal Rust_Faq_Caller_Exact Rust_Encoded_Ambient
     Rust_D4_Morton Rust_Faq_Table Rust_GC_Retry_Identity Rust_GC_Backoff Rust_GC_Jump Rust_Monge_Session Rust_Monge_Tree Rust_Eight_Refinement Rust_Active_Answer Rust_D4_Group_Probe Rust_D4_Shape_Bytes Rust_GC_Task_Slots Rust_D4_Carrier Rust_Faq_Chart_World Rust_Spatial_Overlap Rust_Candidate_Four_Tick Rust_Spatial_Jump Rust_GC_Shape_Tail Rust_Bf_Ram Rust_D4_Task_Frame Rust_D4_Physical Rust_D4_Uniform Rust_GC_Pressure Rust_Faq_Memo Rust_Bf_Rom Rust_GC_Slot Rust_Bf_Read Rust_Bf_Cpu Rust_Faq_Session Rust_Faq_Schedule Rust_Encoded_Dispatch Rust_Encoded_Shortcut_Receipt Rust_Encoded_Physical Rust_GC_Walk Rust_Sat_Scheduler Rust_Sat_Caller Rust_Encoded_Terminal Rust_Faq_Fallback Rust_Faq_Response Rust_Encoded_Source Rust_Monge_Physical Rust_Encoded_Chronology_Exact Rust_Separator_Proof Rust_Encoded_Cycle Rust_Encoded_Mask_Bits Rust_Encoded_Seam Rust_Monge_Lane Rust_Monge_Certificate
     Rust_Encoded_Masks Rust_Faq_Masks Rust_Chart_Frame Rust_Faq_Contraction Rust_Faq_Observations Rust_Faq_Initialization Rust_Faq_Trace Rust_Sat_Packed Rust_GC_Mark
 begin
@@ -376,6 +376,17 @@ rust_checked rust_retry_injected_gate_exits_before_transaction rust_retry_reset_
     rust_monge_public_routes
     rust_monge_public_latent_fallback
     rust_monge_public_carry_fallback
+    rust_monge_carry_dispatch_physical
+    rust_faq_memo_hit_payload_and_work
+    rust_faq_memo_hit_second_cancel_refuses
+    rust_faq_explicit_invalidation_blocks_reused_key
+    rust_direct_ambient_rejects_nonidentity_seam
+    rust_direct_ambient_rejects_zero_or_out_of_range_prior
+    rust_direct_reflected_chart_is_admitted
+    rust_direct_reflected_physical_seam_is_rejected
+    rust_encoded_direct_ambient_two_dispatches(1)
+    rust_encoded_direct_ambient_two_dispatches(2)
+    rust_encoded_direct_ambient_two_dispatches(3)
     rust_faq_cold_sample_and_fallback_life
     encoded_ambient_marker_bounds
     encoded_ambient_center_locality
