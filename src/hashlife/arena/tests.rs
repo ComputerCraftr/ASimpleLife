@@ -1,0 +1,286 @@
+use super::*;
+
+#[test]
+fn partial_segment_receipt_survives_a_later_allocation_failure() {
+    let mut receipt = NodeAllocationReceipt::default();
+    let first =
+        zeroed_boxed_len(16, 0_u64, &mut receipt).or_invariant("first test column should allocate");
+    let second =
+        zeroed_boxed_len(8, 0_u32, &mut receipt).or_invariant("second test column should allocate");
+    let expected = (first.len() * size_of::<u64>() + second.len() * size_of::<u32>()) as u128;
+    assert_eq!(receipt.current_extra_bytes, expected);
+    assert!(zeroed_boxed_len(usize::MAX, 0_u64, &mut receipt).is_err());
+    drop((first, second));
+    assert!(receipt.peak_extra_bytes >= expected);
+}
+
+fn push_leaf(columns: &mut NodeColumns, alive: bool) {
+    columns
+        .try_reserve_nodes_with_receipt(1)
+        .0
+        .or_invariant("test segment allocation failed");
+    let id = node_id(columns.len());
+    columns.push(
+        0,
+        PopulationStat::exact(u128::from(alive)),
+        [id; 4],
+        if alive {
+            CanonicalNodeRef::LIVE
+        } else {
+            CanonicalNodeRef::DEAD
+        },
+    );
+}
+
+#[cfg(feature = "resumable-gc")]
+#[test]
+fn slot_generations_are_initialized_and_counted_across_segments() {
+    let mut columns = NodeColumns::default();
+    for index in 0..=NODE_SEGMENT_LEN {
+        push_leaf(&mut columns, index % 2 != 0);
+    }
+    assert_eq!(columns.slot_generation(node_id(0)), 1);
+    assert_eq!(columns.slot_generation(node_id(NODE_SEGMENT_LEN)), 1);
+    let generation_bytes = NODE_SEGMENT_LEN * size_of::<u32>();
+    let segment_bytes_without_generations = NODE_SEGMENT_LEN
+        * (size_of::<u8>() * 2 + size_of::<u64>() * 3 + size_of::<NodeId>() * 5 + size_of::<u32>())
+        + NODE_SEGMENT_LEN / 64 * size_of::<u64>();
+    assert_eq!(
+        NodeSegment::allocated_bytes(),
+        segment_bytes_without_generations + generation_bytes
+    );
+    assert_eq!(
+        columns.allocated_bytes(),
+        2 * NodeSegment::allocated_bytes() + columns.segments.capacity() * size_of::<NodeSegment>()
+    );
+}
+
+#[cfg(feature = "resumable-gc")]
+#[test]
+fn free_slot_publication_without_row_budget_preserves_authority() {
+    let mut columns = NodeColumns::default();
+    let mut cursor = 0;
+    let epoch = columns.free_epoch;
+    let mut empty_budget = 0;
+    assert!(columns.publish_free_slots_slice(&mut cursor, &mut empty_budget));
+    assert_eq!(columns.free_epoch, epoch);
+    for _ in 0..3 {
+        push_leaf(&mut columns, false);
+    }
+    columns.mark(node_id(0));
+    for initial in 0..4 {
+        let mut budget = initial;
+        assert!(!columns.publish_free_slots_slice(&mut cursor, &mut budget));
+        assert_eq!(cursor, 0);
+        assert_eq!(budget, initial);
+        assert_eq!(columns.free_epoch, epoch);
+        assert!(!columns.free_index_enabled);
+        assert_eq!(columns.free_slots, 0);
+    }
+    let mut budget = 4;
+    assert!(!columns.publish_free_slots_slice(&mut cursor, &mut budget));
+    assert_eq!((cursor, budget), (1, 0));
+    assert_eq!(columns.free_epoch, epoch + 1);
+    assert_eq!(columns.slot_generation(node_id(0)), 1);
+    let mut budget = 8;
+    assert!(columns.publish_free_slots_slice(&mut cursor, &mut budget));
+    assert_eq!((cursor, budget), (3, 0));
+    assert_eq!(columns.free_epoch, epoch + 1);
+    assert_eq!(columns.free_slots, 2);
+    assert_eq!(columns.reusable_node_after(0).0, Some(node_id(1)));
+    assert_eq!(columns.slot_generation(node_id(0)), 1);
+}
+
+#[cfg(feature = "resumable-gc")]
+#[test]
+fn free_slot_count_tracks_publication_and_claim() {
+    let mut columns = NodeColumns::default();
+    for _ in 0..4 {
+        push_leaf(&mut columns, false);
+    }
+    assert_eq!(columns.reusable_node_after(0), (None, 0));
+    columns.mark(node_id(0));
+    columns.mark(node_id(2));
+    let mut cursor = 0;
+    while !columns.publish_free_slots_slice(&mut cursor, &mut 4) {}
+    assert_eq!(columns.free_slots, 2);
+    let children = [node_id(0); 4];
+    let (reused, examined) = columns.reusable_node_after(0);
+    assert_eq!(examined, 1);
+    let reused = reused.or_invariant("filtered slot is available");
+    columns.commit_reusable_node(
+        reused,
+        1,
+        PopulationStat::exact(0),
+        children,
+        CanonicalNodeRef::DEAD,
+    );
+    assert_eq!(reused, node_id(1));
+    assert_eq!(columns.free_slots, 1);
+    assert_eq!(columns.slot_generation(reused), 2);
+}
+
+#[cfg(feature = "resumable-gc")]
+#[test]
+fn free_slot_index_finds_least_hole_beyond_the_old_scan_window() {
+    let mut columns = NodeColumns::default();
+    for index in 0..(NODE_SEGMENT_LEN * 3) {
+        push_leaf(&mut columns, false);
+        if index != 6000 && index != 5001 {
+            columns.mark(node_id(index));
+        }
+    }
+    let mut cursor = 0;
+    while !columns.publish_free_slots_slice(&mut cursor, &mut 4096) {}
+    assert_eq!(columns.reusable_node_after(5000), (Some(node_id(5001)), 1));
+    let children = [node_id(0); 4];
+    columns.commit_reusable_node(
+        node_id(5001),
+        1,
+        PopulationStat::exact(0),
+        children,
+        CanonicalNodeRef::DEAD,
+    );
+    assert_eq!(columns.remap(node_id(5001)), None);
+    assert_eq!(columns.reusable_node_after(5000), (Some(node_id(6000)), 1));
+    assert_eq!(columns.reusable_node_after(6000), (None, 2));
+    columns.commit_reusable_node(
+        node_id(6000),
+        1,
+        PopulationStat::exact(0),
+        children,
+        CanonicalNodeRef::DEAD,
+    );
+    assert_eq!(columns.reusable_node_after(0), (None, 0));
+}
+
+#[test]
+fn segmented_columns_preserve_rows_across_segment_boundaries() {
+    let mut columns = NodeColumns::default();
+    for index in 0..=NODE_SEGMENT_LEN {
+        push_leaf(&mut columns, index % 2 != 0);
+    }
+
+    assert_eq!(columns.segment_count(), 2);
+    assert_eq!(columns.population(node_id(NODE_SEGMENT_LEN - 1)), 1);
+    assert_eq!(columns.population(node_id(NODE_SEGMENT_LEN)), 0);
+}
+
+#[cfg(feature = "authoritative-d4")]
+#[test]
+fn arena_frames_share_the_flag_column_and_survive_row_compaction() {
+    use crate::symmetry::D4Symmetry;
+
+    let mut columns = NodeColumns::default();
+    let (reserved, receipt) = columns.try_reserve_nodes_with_receipt(NODE_SEGMENT_LEN + 1);
+    reserved.or_invariant("test segments must allocate");
+    let saved_bytes = columns.allocated_bytes();
+    assert_eq!(receipt.bytes, saved_bytes as u128);
+    for _ in 0..NODE_SEGMENT_LEN {
+        push_leaf(&mut columns, false);
+    }
+    let saturated = PopulationStat::from_limbs(u64::MAX, u64::MAX, true);
+    let orbit = CanonicalNodeRef::from_raw(u32::MAX - 1);
+    let source = node_id(NODE_SEGMENT_LEN);
+    columns.push(2, saturated, [NodeId::ZERO; 4], orbit);
+    for frame in D4Symmetry::ALL {
+        let occurrence = orbit.with_frame(frame);
+        columns.set_identity_ref(source, occurrence);
+        assert_eq!(columns.population_stat(source), saturated);
+        assert_eq!(columns.identity_ref(source), occurrence);
+        let unsaturated = node_id(NODE_SEGMENT_LEN - 1);
+        columns.set_identity_ref(unsaturated, occurrence);
+        assert_eq!(
+            columns.population_stat(unsaturated),
+            PopulationStat::exact(0)
+        );
+        assert_eq!(columns.identity_ref(unsaturated), occurrence);
+        columns.copy_node(source.index(), 0);
+        assert_eq!(columns.population_stat(NodeId::ZERO), saturated);
+        assert_eq!(columns.identity_ref(NodeId::ZERO), occurrence);
+    }
+    assert_eq!(columns.allocated_bytes(), saved_bytes);
+    columns.set_len_after_compaction(1);
+    assert!(columns.release_tail_segments_slice(&mut 1));
+    assert_eq!(
+        columns.identity_ref(NodeId::ZERO),
+        orbit.with_frame(D4Symmetry::MirrorXRotate270)
+    );
+    assert_eq!(columns.population_stat(NodeId::ZERO), saturated);
+}
+
+#[test]
+fn truncation_drops_unreachable_tail_segment_storage() {
+    let mut columns = NodeColumns::default();
+    for index in 0..=NODE_SEGMENT_LEN {
+        push_leaf(&mut columns, index % 2 != 0);
+    }
+    let bytes_before = columns.allocated_bytes();
+
+    columns.set_len_after_compaction(2);
+    let mut budget = usize::MAX;
+    assert!(columns.release_tail_segments_slice(&mut budget));
+
+    assert_eq!(columns.segment_count(), 1);
+    assert!(columns.allocated_bytes() < bytes_before);
+    push_leaf(&mut columns, true);
+    assert_eq!(columns.population(node_id(2)), 1);
+}
+
+#[test]
+fn reclamation_cursors_honor_small_budgets() {
+    let mut columns = NodeColumns::default();
+    for _ in 0..=NODE_SEGMENT_LEN {
+        push_leaf(&mut columns, false);
+    }
+    columns.mark(node_id(0));
+    columns.mark(node_id(NODE_SEGMENT_LEN));
+    columns.set_remap(0, node_id(7));
+    columns.set_remap(NODE_SEGMENT_LEN, node_id(8));
+
+    let mut position = 0;
+    let mut count = 0;
+    loop {
+        let before = position;
+        let mut budget = 3;
+        let done = columns.count_marks_slice(&mut position, &mut count, &mut budget);
+        assert!(position - before <= 3);
+        if done {
+            break;
+        }
+    }
+    assert_eq!(count, 2);
+
+    position = 0;
+    loop {
+        let before = position;
+        let mut budget = 3;
+        let done = columns.clear_marks_slice(&mut position, &mut budget);
+        assert!(position - before <= 3);
+        if done {
+            break;
+        }
+    }
+    assert!(!columns.is_marked(0));
+    assert!(!columns.is_marked(NODE_SEGMENT_LEN));
+
+    position = 0;
+    loop {
+        let before = position;
+        let mut budget = 3;
+        let done = columns.clear_remap_slice(&mut position, &mut budget);
+        assert!(position - before <= 3);
+        if done {
+            break;
+        }
+    }
+    assert_eq!(columns.remap(node_id(0)), None);
+    assert_eq!(columns.remap(node_id(NODE_SEGMENT_LEN)), None);
+
+    columns.set_len_after_compaction(1);
+    let mut budget = 0;
+    assert!(!columns.release_tail_segments_slice(&mut budget));
+    budget = 1;
+    assert!(columns.release_tail_segments_slice(&mut budget));
+    assert_eq!(columns.segment_count(), 1);
+}

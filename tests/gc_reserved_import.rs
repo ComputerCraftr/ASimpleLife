@@ -191,6 +191,10 @@ fn live_references_and_charges_come_from_the_walk() -> Result<(), String> {
         ("(generation & !SLOT_FREE) + 1", "generation & !SLOT_FREE"),
         ("let marked = self.is_marked(index);", "let marked = false;"),
         (
+            "*cursor == 0 && *cursor < self.len && *budget >= 4",
+            "*cursor == 0",
+        ),
+        (
             "generation & !SLOT_FREE < SLOT_FREE - 1",
             "generation & !SLOT_FREE <= SLOT_FREE - 1",
         ),
