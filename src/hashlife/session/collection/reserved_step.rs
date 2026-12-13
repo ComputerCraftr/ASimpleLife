@@ -750,14 +750,16 @@ mod tests {
             let mut reclaim = super::super::tail::begin_scattered_owned(session);
             let mut slices = 0;
             loop {
-                match reclaim.poll() {
-                    HashLifeTailPoll::Pending => {
-                        slices += 1;
-                        assert!(slices < 100_000);
-                    }
-                    HashLifeTailPoll::Complete => break,
-                    HashLifeTailPoll::Unavailable => panic!("abandoned nodes must be reclaimable"),
+                let status = reclaim.poll();
+                if matches!(status, HashLifeTailPoll::Complete) {
+                    break;
                 }
+                assert!(
+                    matches!(status, HashLifeTailPoll::Pending),
+                    "abandoned nodes must be reclaimable"
+                );
+                slices += 1;
+                assert!(slices < 100_000);
             }
             assert!(slices > 0);
             session = reclaim.into_session();
