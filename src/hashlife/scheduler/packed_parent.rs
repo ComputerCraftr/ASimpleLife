@@ -592,6 +592,24 @@ impl HashLifeEngine {
         if self.allocation_failed() || self.poll_advance_cancellation() {
             return Some(self.dead_leaf);
         }
+        // Publish the physical result we just created to the existing weak
+        // materialization cache. A result with a nontrivial stabilizer can
+        // serve a later framed hit without opening its child rows. Refused
+        // optional storage simply leaves the exact lookup fallback in place.
+        #[cfg(all(feature = "authoritative-d4", feature = "compact-node-index"))]
+        if self.shape_stabilizer(self.node_columns.identity_ref(result)) != 1 {
+            let packed = self.node_columns.packed_key(result);
+            self.publish_optional_cache(
+                |engine| &engine.result_caches.materialized_packed,
+                |engine| &mut engine.result_caches.materialized_packed,
+                packed,
+                packed.fingerprint(),
+                result,
+            );
+            if self.poll_advance_cancellation() {
+                return Some(self.dead_leaf);
+            }
+        }
         self.stats.scheduler.constraint_separator.hits += 1;
         Some(result)
     }

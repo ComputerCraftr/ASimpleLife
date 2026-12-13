@@ -51,8 +51,16 @@ fn constraint_crop_resident_frames_reuse_without_reopening_children() {
     for pass in 0..2 {
         #[cfg(feature = "future-memory-audit")]
         let child_reads_before = engine.node_columns.quadrant_reads();
-        for (source, expected) in frames.into_iter().zip(outputs) {
+        for (index, (source, expected)) in frames.into_iter().zip(outputs).enumerate() {
+            #[cfg(feature = "future-memory-audit")]
+            let before_frame = engine.node_columns.quadrant_reads();
             let result = engine.advance_pow2(source, 1);
+            #[cfg(feature = "future-memory-audit")]
+            eprintln!(
+                "pass {pass} frame {index} opened {} child rows",
+                engine.node_columns.quadrant_reads() - before_frame
+            );
+            let _ = index;
             assert_eq!(result, expected);
             assert_eq!(engine.node_columns.identity_ref(result).raw(), canonical);
             assert_eq!(
@@ -193,4 +201,76 @@ fn pointed_and_marked_responses_do_not_merge_equal_observations_with_distinct_cr
         witness = true;
     }
     assert!(witness);
+}
+
+#[cfg(all(feature = "authoritative-d4", feature = "future-memory-audit"))]
+#[test]
+fn stable_block_crop_reuses_first_framed_hits_without_child_reads() {
+    use super::super::discovery::POISON_DEPENDENCY_EXPANSION;
+    use super::faq_four_tick::POISON_FAQ_PACKED;
+    use crate::hashlife::future::POISON_FUTURE_ACQUISITION;
+    struct Guard;
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            POISON_DEPENDENCY_EXPANSION.with(|f| f.set(false));
+            POISON_FUTURE_ACQUISITION.with(|f| f.set(false));
+            POISON_FAQ_PACKED.with(|f| f.set(false));
+        }
+    }
+    let mut engine = HashLifeEngine::default();
+    engine.future_state.experimental.profile = ExecutionProfile::StructuralOnly;
+    engine.future_state.experimental.h2_empty_guard = false;
+    engine
+        .future_state
+        .experimental
+        .constraint_separator
+        .enabled = true;
+    let mut words = [0_u64; 4];
+    for (x, y) in [
+        (7_usize, 7_usize),
+        (8, 7),
+        (7, 8),
+        (8, 8),
+        (0, 0),
+        (15, 2),
+        (0, 13),
+    ] {
+        words[(y / 8) * 2 + x / 8] |= 1_u64 << ((y % 8) * 8 + x % 8);
+    }
+    let source = build_parent(&mut engine, words);
+    let frames = Symmetry::ALL.map(|frame| engine.transform_node(source, frame));
+    for i in 0..8 {
+        for j in 0..i {
+            assert_ne!(frames[i], frames[j]);
+        }
+    }
+    let result = engine.advance_pow2(source, 1);
+    assert_eq!(exact_centre(&engine, result), reference_centre(words, 2));
+    assert_eq!(engine.stats.scheduler.constraint_separator.hits, 1);
+    // The result is a centered block, so every D4 action fixes it. Do not
+    // prepare any oriented result entries before querying the input frames.
+    assert_eq!(exact_centre(&engine, result), 0x0000_0018_1800_0000);
+    let baseline = engine.stats;
+    let opens = engine.node_columns.quadrant_reads();
+    let guard = Guard;
+    POISON_DEPENDENCY_EXPANSION.with(|f| f.set(true));
+    POISON_FUTURE_ACQUISITION.with(|f| f.set(true));
+    POISON_FAQ_PACKED.with(|f| f.set(true));
+    for root in frames {
+        assert_eq!(engine.advance_pow2(root, 1), result);
+    }
+    drop(guard);
+    assert_eq!(engine.node_columns.quadrant_reads(), opens);
+    assert_eq!(
+        engine.stats.scheduler.constraint_separator.hits,
+        baseline.scheduler.constraint_separator.hits
+    );
+    assert_eq!(
+        engine.stats.scheduler.scheduler_tasks,
+        baseline.scheduler.scheduler_tasks
+    );
+    assert!(
+        engine.stats.result_cache.jump_result_cache_hits
+            >= baseline.result_cache.jump_result_cache_hits + 8
+    );
 }
