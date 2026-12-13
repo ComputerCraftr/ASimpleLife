@@ -15,6 +15,8 @@ import subprocess
 import hashlife_cutover as cutover
 import hashlife_promotion as promotion
 
+FLAT_TRACE = ("pressure_flat_answer", "pressure_compact_answer", "pressure_dense_active", "pressure_compact_active", "pressure_sharded_active", "pressure_result_reclaim", "resumable_gc", "compact_shape_index")
+
 
 def validate_plan(plan):
     keys = {
@@ -30,7 +32,7 @@ def validate_plan(plan):
     }
     if set(plan) not in (keys, keys | {"comparisonKind"}) or plan["schemaVersion"] != 3:
         raise ValueError("invalid split pressure plan")
-    if "comparisonKind" in plan and plan["comparisonKind"] not in ("d4-backoff-v1", "d4-only-v1", "d4-task-reuse-v1", "d4-task-reuse-backoff-v1"):
+    if "comparisonKind" in plan and plan["comparisonKind"] not in ("d4-backoff-v1", "d4-only-v1", "d4-task-reuse-v1", "d4-task-reuse-backoff-v1", "d4-task-flat-v1", "d4-task-flat-node-v1"):
         raise ValueError("invalid joint comparison kind")
     if (
         type(plan["seed"]) is not int
@@ -115,7 +117,7 @@ def check_candidate(stderr, generation):
     }
 
 
-def check_profile(stderr, enabled, backoff=None, task_reuse=None):
+def check_profile(stderr, enabled, backoff=None, task_reuse=None, flat=None, compact_node=False):
     lines = [
         trace_fields(line)
         for line in stderr.splitlines()
@@ -130,10 +132,14 @@ def check_profile(stderr, enabled, backoff=None, task_reuse=None):
         raise ValueError("public CLI did not use the registered backoff path")
     if task_reuse is not None and lines[0].get("pressure_reuse_tasks") != str(task_reuse).lower():
         raise ValueError("public CLI did not use the registered task reuse path")
+    if flat is not None and (any(lines[0].get(key) != str(flat).lower() for key in FLAT_TRACE)
+                             or lines[0].get("compact_node_index") != str(compact_node).lower()
+                             or lines[0].get("compact_transform_index") != "false"):
+        raise ValueError("public CLI did not use the registered flat-answer profile")
 
 
 def staged_variant(expected, revision, kind):
-    if kind not in ("d4-only-v1", "d4-task-reuse-v1"):
+    if kind not in ("d4-only-v1", "d4-task-reuse-v1", "d4-task-flat-v1", "d4-task-flat-node-v1"):
         raise ValueError("unsupported separately staged candidate")
     path = expected / revision / "candidate" / kind / "a_simple_life"
     if path.resolve() != path:
@@ -196,7 +202,7 @@ def register(args):
             (expected / name / "a_simple_life").resolve(),
             (expected / binary_revision / name / "a_simple_life").resolve(),
         }
-        if name == "candidate" and plan.get("comparisonKind") in ("d4-only-v1", "d4-task-reuse-v1"):
+        if name == "candidate" and plan.get("comparisonKind") in ("d4-only-v1", "d4-task-reuse-v1", "d4-task-flat-v1", "d4-task-flat-node-v1"):
             allowed.add(staged_variant(expected, binary_revision, plan["comparisonKind"]))
         if artifacts[name] not in allowed:
             raise ValueError(
@@ -272,7 +278,9 @@ def run(args):
     )
     pressure = check_candidate(stderr, plan["targetGeneration"])
     check_profile(stderr, True, (plan.get("comparisonKind") in ("d4-backoff-v1", "d4-task-reuse-backoff-v1")) if plan.get("comparisonKind") else None,
-                  (plan.get("comparisonKind") in ("d4-task-reuse-v1", "d4-task-reuse-backoff-v1")) if plan.get("comparisonKind") in ("d4-only-v1", "d4-task-reuse-v1", "d4-task-reuse-backoff-v1") else None)
+                  (plan.get("comparisonKind") in ("d4-task-reuse-v1", "d4-task-reuse-backoff-v1", "d4-task-flat-v1", "d4-task-flat-node-v1")) if plan.get("comparisonKind") in ("d4-only-v1", "d4-task-reuse-v1", "d4-task-reuse-backoff-v1", "d4-task-flat-v1", "d4-task-flat-node-v1") else None,
+                  True if plan.get("comparisonKind") in ("d4-task-flat-v1", "d4-task-flat-node-v1") else None,
+                  plan.get("comparisonKind") == "d4-task-flat-node-v1")
     reference_stderr = supervise(
         paths["supervisor"],
         paths["reference"],
@@ -287,7 +295,8 @@ def run(args):
     )
     check_profile(
         reference_stderr, False, False if plan.get("comparisonKind") else None,
-        False if plan.get("comparisonKind") in ("d4-only-v1", "d4-task-reuse-v1", "d4-task-reuse-backoff-v1") else None
+        False if plan.get("comparisonKind") in ("d4-only-v1", "d4-task-reuse-v1", "d4-task-reuse-backoff-v1", "d4-task-flat-v1", "d4-task-flat-node-v1") else None,
+        False if plan.get("comparisonKind") in ("d4-task-flat-v1", "d4-task-flat-node-v1") else None
     )
     supervise(
         paths["supervisor"],

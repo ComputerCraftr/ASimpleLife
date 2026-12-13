@@ -86,6 +86,23 @@ class PressureChecks(unittest.TestCase):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 pressure.check_profile(good.replace(name + "=false", name + "=true"), True, False, False)
 
+    def test_flat_profile_requires_every_transitive_feature(self):
+        head = "hashlife_d4 phase=target authoritative=true pressure_jump_backoff=false pressure_reuse_tasks=true "
+        trace = head + " ".join(key + "=true" for key in pressure.FLAT_TRACE) + " compact_node_index=false compact_transform_index=false\n"
+        pressure.check_profile(trace, True, False, True, True)
+        for key in ("compact_node_index", "compact_transform_index"):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                pressure.check_profile(trace.replace(key + "=false", key + "=true"), True, False, True, True)
+        for key in pressure.FLAT_TRACE:
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                pressure.check_profile(trace.replace(key + "=true", key + "=false"), True, False, True, True)
+        node_trace = trace.replace("compact_node_index=false", "compact_node_index=true")
+        pressure.check_profile(node_trace, True, False, True, True, True)
+        with self.assertRaises(ValueError):
+            pressure.check_profile(trace, True, False, True, True, True)
+        with self.assertRaises(ValueError):
+            pressure.check_profile(node_trace.replace("compact_transform_index=false", "compact_transform_index=true"), True, False, True, True, True)
+
     def test_combined_profile_requires_both_flags(self):
         good = "hashlife_d4 phase=target authoritative=true pressure_jump_backoff=true pressure_reuse_tasks=true\n"
         pressure.check_profile(good, True, True, True)

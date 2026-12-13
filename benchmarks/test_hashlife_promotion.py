@@ -198,6 +198,30 @@ class RepeatableSpeedupTests(unittest.TestCase):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 gate.validate_campaign(broken)
 
+    def test_flat_profile_attests_every_transitive_feature(self):
+        campaign = json.loads(Path(__file__).with_name("hashlife_d4_framed_independent_v2.json").read_text())
+        campaign["comparisonKind"] = "d4-task-flat-v1"
+        baseline = campaign["baselinePath"]
+        baseline["pressureReuseTasksEnabled"] = False
+        baseline["pressureJumpBackoffEnabled"] = False
+        baseline.update(dict.fromkeys((*gate.FLAT_PROFILE, "compactNodeIndexEnabled", "compactTransformIndexEnabled"), False))
+        campaign["candidatePath"] = dict(baseline, authoritativeD4Enabled=True, pressureReuseTasksEnabled=True)
+        campaign["candidatePath"].update(dict.fromkeys(gate.FLAT_PROFILE, True))
+        gate.validate_campaign(campaign)
+        for key in gate.FLAT_PROFILE:
+            broken = copy.deepcopy(campaign)
+            broken["candidatePath"][key] = False
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                gate.validate_campaign(broken)
+        campaign["comparisonKind"] = "d4-task-flat-node-v1"
+        campaign["candidatePath"]["compactNodeIndexEnabled"] = True
+        gate.validate_campaign(campaign)
+        for key in ("compactNodeIndexEnabled", "compactTransformIndexEnabled"):
+            broken = copy.deepcopy(campaign)
+            broken["candidatePath"][key] = not broken["candidatePath"][key]
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                gate.validate_campaign(broken)
+
     def test_combined_task_and_retry_requires_three_exact_arms(self):
         campaign = json.loads(Path(__file__).with_name("hashlife_d4_framed_independent_v2.json").read_text())
         campaign["comparisonKind"] = "d4-task-reuse-backoff-v1"

@@ -72,7 +72,12 @@ fn versioned_split_path(program: &std::path::Path, target: &std::path::Path) -> 
                                 candidate.as_os_str() == "candidate"
                                     && matches!(
                                         variant.as_os_str().to_str(),
-                                        Some("d4-only-v1" | "d4-task-reuse-v1")
+                                        Some(
+                                            "d4-only-v1"
+                                                | "d4-task-reuse-v1"
+                                                | "d4-task-flat-v1"
+                                                | "d4-task-flat-node-v1"
+                                        )
                                     )
                             }
                             _ => false,
@@ -180,7 +185,12 @@ fn darwin_cli_benchmark_grammar_is_fail_closed() {
         std::path::Path::new(&format!("{prefix}/candidate/a_simple_life")),
         target
     ));
-    for variant in ["d4-only-v1", "d4-task-reuse-v1"] {
+    for variant in [
+        "d4-only-v1",
+        "d4-task-reuse-v1",
+        "d4-task-flat-v1",
+        "d4-task-flat-node-v1",
+    ] {
         assert!(versioned_split_path(
             std::path::Path::new(&format!("{prefix}/candidate/{variant}/a_simple_life")),
             target

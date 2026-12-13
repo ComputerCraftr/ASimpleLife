@@ -153,10 +153,20 @@ impl HashLifeSession {
         );
         let t = &e.stats.transform;
         eprintln!(
-            "hashlife_d4 phase={phase} authoritative={} pressure_jump_backoff={} pressure_reuse_tasks={} shape_rows={} transform_rows={} requests={} resolved_signatures={} orientation_hits={} recursive_hits={} recursive_misses={} materializations={} candidate_requests={} exact_comparisons={} canonical_reconstructions={} oriented_reconstructions={}",
+            "hashlife_d4 phase={phase} authoritative={} pressure_jump_backoff={} pressure_reuse_tasks={} pressure_flat_answer={} pressure_compact_answer={} pressure_dense_active={} pressure_compact_active={} pressure_sharded_active={} pressure_result_reclaim={} resumable_gc={} compact_shape_index={} compact_node_index={} compact_transform_index={} shape_rows={} transform_rows={} requests={} resolved_signatures={} orientation_hits={} recursive_hits={} recursive_misses={} materializations={} candidate_requests={} exact_comparisons={} canonical_reconstructions={} oriented_reconstructions={}",
             cfg!(feature = "authoritative-d4"),
             cfg!(feature = "pressure-jump-backoff"),
             cfg!(feature = "pressure-reuse-tasks"),
+            cfg!(feature = "pressure-flat-answer"),
+            cfg!(feature = "pressure-compact-answer"),
+            cfg!(feature = "pressure-dense-active"),
+            cfg!(feature = "pressure-compact-active"),
+            cfg!(feature = "pressure-sharded-active"),
+            cfg!(feature = "pressure-result-reclaim"),
+            cfg!(feature = "resumable-gc"),
+            cfg!(feature = "compact-shape-index"),
+            cfg!(feature = "compact-node-index"),
+            cfg!(feature = "compact-transform-index"),
             e.canonical_caches.shapes.len(),
             e.transform_state.nodes.len(),
             t.orientation_requests,
