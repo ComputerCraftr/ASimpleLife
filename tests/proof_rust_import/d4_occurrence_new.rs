@@ -212,7 +212,7 @@ pub fn verify_namespace(source: &str) -> Result<(), String> {
         use crate::RequiredExt;
     );
     let expected_test: syn::Attribute = syn::parse_quote!(#[cfg(test)]);
-    let mut seen = [0_u8; 8];
+    let mut seen = [0_u8; 11];
     for item in &file.items {
         let slot = match item {
             Item::Use(item) if tokens(item) == tokens(&expected_symmetry) => 0,
@@ -229,13 +229,17 @@ pub fn verify_namespace(source: &str) -> Result<(), String> {
             {
                 7
             }
+            // d4_uniform validates the complete AST of all three pullback items.
+            Item::Fn(item) if item.sig.ident == "pullback_normalization_table" => 8,
+            Item::Const(item) if item.ident == "NORMALIZED_PULLBACK" => 9,
+            Item::Fn(item) if item.sig.ident == "normalized_pullback" => 10,
             _ => return Err("unsupported occurrence namespace item".into()),
         };
         seen[slot] = seen[slot]
             .checked_add(1)
             .ok_or("duplicate occurrence declaration")?;
     }
-    if seen != [1; 8] {
+    if seen != [1; 11] {
         return Err("missing or ambiguous occurrence namespace".into());
     }
     Ok(())
