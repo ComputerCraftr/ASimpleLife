@@ -674,11 +674,11 @@ next
       (\<exists>q \<in> set ps. reader q \<and> rust_faq_sample_slot q = slot \<and> rust_faq_sample_bit q = b))"
     by (rule Cons.IH[OF len subset])
   have one: "bit (push_bit k (1::64 word)) b = (k=b)" for k
-    using bit by (simp add: bit_push_bit_iff bit_1_iff; arith)
+    using bit by (simp add: bit_exp_iff eq_commute)
   have head: "bit ((rust_faq_sample_write reader words p) ! slot) b =
       (bit (words ! slot) b \<or> (reader p \<and> rust_faq_sample_slot p = slot \<and> rust_faq_sample_bit p = b))"
     using slot Cons.prems(1)
-    by (auto simp: rust_faq_sample_write_def nth_list_update bit_or_iff one split: if_splits)
+    by (auto simp: rust_faq_sample_write_def nth_list_update bit_or_iff one bit_exp_iff bit split: if_splits)
   show ?case by (simp only: foldl_Cons tail_result head; auto)
 qed
 

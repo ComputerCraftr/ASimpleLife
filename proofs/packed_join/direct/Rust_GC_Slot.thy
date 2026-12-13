@@ -99,7 +99,7 @@ lemma rust_slot_scan_none:
     (\<forall>i. first \<le> i \<and> i < first + n \<longrightarrow> \<not> hit i)"
 proof (induction n arbitrary: first)
   case 0
-  then show ?case by simp
+  then show ?case by (auto; arith)
 next
   case (Suc n)
   have step: "(\<forall>i. first \<le> i \<and> i < first + Suc n \<longrightarrow> \<not> hit i) =
@@ -134,7 +134,7 @@ next
   proof (cases "hit first")
     case True
     then have "found = first" using Suc.prems by simp
-    then show ?thesis using True by simp
+    then show ?thesis using True by (auto; arith)
   next
     case False
     have rest: "rust_slot_scan hit (Suc first) n = Some found" using Suc.prems False by simp
@@ -149,7 +149,7 @@ next
       then have "Suc first \<le> i" using that by arith
       then show ?thesis using tail that by blast
     qed
-    then show ?thesis using tail by (auto simp: Suc_le_eq)
+    then show ?thesis using tail by (auto simp: Suc_le_eq; arith)
   qed
 qed
 
