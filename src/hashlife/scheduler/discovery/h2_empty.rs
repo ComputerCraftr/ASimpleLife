@@ -154,6 +154,28 @@ mod tests {
         assert!(!periodic_dense_extinction(0));
     }
 
+    #[cfg(all(feature = "authoritative-d4", feature = "packed-leaf"))]
+    #[test]
+    fn periodic_dense_guard_dispatches_without_dependency_expansion() {
+        let mut engine = HashLifeEngine::default();
+        engine.future_state.experimental.h2_empty_guard = false;
+        let tile = tile_node(&mut engine, 0x77df_bfee_77fd_fbee, 8);
+        let root = engine.join(tile, tile, tile, tile);
+        let root = engine.join(root, root, root, root);
+        let expected = engine.empty(4);
+        let before = engine.stats;
+        assert_eq!(engine.advance_pow2(root, 2), expected);
+        assert_eq!(
+            engine.stats.scheduler.h2_guard.hits,
+            before.scheduler.h2_guard.hits + 1
+        );
+        assert_eq!(
+            engine.stats.scheduler.scheduler_tasks,
+            before.scheduler.scheduler_tasks
+        );
+        assert_eq!(engine.take_allocation_failure(), None);
+    }
+
     // Three free sites yield a nonempty result at one tick.
     const INPUT: u64 = (1 << 18) | (1 << 27) | (1 << 36);
 
