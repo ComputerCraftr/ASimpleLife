@@ -38,7 +38,11 @@ pub fn translate(
     let session = parse(session)?;
     let gc = parse(gc)?;
     let arena = parse(arena)?;
-    let pinned_columns = parse(include_str!("fixtures/gc_dense_columns.syntax"))?;
+    use sha2::{Digest, Sha256};
+    let mut reviewed = Sha256::new();
+    // Pin the reviewed statements after syn has removed spans and comments.
+    // This guard detects drift outside the semantic projection below. Review
+    // the column and loop semantics before accepting a different digest.
     for name in [
         "quadrants",
         "set_quadrants",
@@ -46,9 +50,8 @@ pub fn translate(
         "set_remap",
         "remap",
     ] {
-        if method(&arena, "NodeColumns", name)? != method(&pinned_columns, "NodeColumns", name)? {
-            return Err(format!("dense column source changed: {name}"));
-        }
+        let stmts = method(&arena, "NodeColumns", name)?;
+        reviewed.update(quote::quote!(#(#stmts)*).to_string());
     }
     let begin = method(&memory, "HashLifeEngine", "begin_allocation_transaction")?;
     let reset: Stmt = parse_quote!(
@@ -212,9 +215,13 @@ pub fn translate(
     // Pin the dense scan's control flow and the operations that assign each
     // marked old row a consecutive destination before translating children.
     let repack = method(&gc, "HashLifeEngine", "repack_nodes_slice")?;
-    let pinned_repack = parse(include_str!("fixtures/gc_dense_repack.syntax"))?;
-    if repack != method(&pinned_repack, "HashLifeEngine", "repack_nodes_slice")? {
-        return Err("dense repack source differs from checked projection".into());
+    reviewed.update(quote::quote!(#(#repack)*).to_string());
+    let expected: [u8; 32] = [
+        175, 247, 2, 164, 130, 69, 4, 190, 162, 252, 88, 206, 19, 154, 217, 108, 226, 123, 187,
+        145, 41, 187, 169, 60, 139, 33, 138, 230, 205, 253, 93, 58,
+    ];
+    if reviewed.finalize().as_slice() != expected {
+        return Err("dense repack or column source differs from checked projection".into());
     }
 
     let Some(Stmt::Expr(Expr::While(scan), None)) = repack
@@ -333,5 +340,20 @@ definition rust_retry_gate :: "bool \<Rightarrow> bool" where "rust_retry_gate i
 definition rust_retry_flag :: "bool \<Rightarrow> bool" where "rust_retry_flag budget_denial = budget_denial"
 definition rust_retry_budget_recorded :: "bool \<Rightarrow> bool \<Rightarrow> bool" where
   "rust_retry_budget_recorded over_limit preflight_refused = (over_limit \<or> preflight_refused)"
+fun gc_dense_scan :: "nat set \<Rightarrow> nat \<Rightarrow> nat \<times> (nat \<Rightarrow> nat option)" where
+  "gc_dense_scan M 0 = (0, \<lambda>_. None)"
+| "gc_dense_scan M (Suc n) =
+    (let (live, table) = gc_dense_scan M n in
+      if n \<in> M then (Suc live, table(n := Some live)) else (live, table))"
+
+
+fun rust_dense_rows :: "nat set \<Rightarrow> ((nat \<Rightarrow> nat option) \<Rightarrow> 'a \<Rightarrow> 'a) \<Rightarrow>
+    (nat \<Rightarrow> 'a) \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> 'a" where
+  "rust_dense_rows M f rows 0 = rows"
+| "rust_dense_rows M f rows (Suc n) =
+    (let before_rows = rust_dense_rows M f rows n in
+      if n \<in> M then before_rows(fst (gc_dense_scan M n) :=
+          f (snd (gc_dense_scan M (Suc n))) (before_rows n))
+      else before_rows)"
 "#.to_owned())
 }

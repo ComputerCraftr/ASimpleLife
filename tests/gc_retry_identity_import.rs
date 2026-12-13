@@ -77,7 +77,13 @@ fn retry_identity_rejects_classification_and_root_mutations() -> Result<(), Stri
                 .is_err()
         );
     }
-    let changed_arena = arena.replacen("segment.nws[row] = nw;", "segment.nws[row] = ne;", 1);
+    let (prefix, columns) = arena
+        .split_once("fn copy_node(")
+        .ok_or("missing copy_node")?;
+    let changed_arena = format!(
+        "{prefix}fn copy_node({}",
+        columns.replacen("segment.nws[row] = nw;", "segment.nws[row] = ne;", 1)
+    );
     assert_ne!(changed_arena, arena);
     assert!(
         gc_retry_identity::translate(memory, lifetime, growth, session, gc, &changed_arena)
