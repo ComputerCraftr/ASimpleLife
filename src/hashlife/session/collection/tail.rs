@@ -3,6 +3,10 @@ use crate::hashlife::gc::{GC_SLICE_UNITS, packed_node_is_live_for_cache};
 use crate::hashlife::work::WorkPhase;
 use crate::probe_table::{ProbeRetainCursor, ProbeWorkReceipt};
 
+// Page deallocation is much more expensive per unit than scanning a node.
+// Return to the owner after at most this many page releases.
+const OPTIONAL_PAGE_RELEASE_UNITS: usize = 64;
+
 /// Exclusive nonmoving tail reclamation. Dropping before publication cancels
 /// the remaining work; after publication it may leave unused segments reserved.
 pub struct HashLifeTailReclamation<'a> {
@@ -135,11 +139,11 @@ impl TailCursor {
                 self.phase = 6;
             }
             6 => {
-                let mut budget = GC_SLICE_UNITS;
+                let mut budget = OPTIONAL_PAGE_RELEASE_UNITS;
                 let done = session.engine.release_optional_pages_slice(&mut budget);
                 session
                     .engine
-                    .record_gc_engine_slice(GC_SLICE_UNITS, budget);
+                    .record_gc_engine_slice(OPTIONAL_PAGE_RELEASE_UNITS, budget);
                 if done {
                     self.phase = 1;
                 }
@@ -246,6 +250,85 @@ mod tests {
     use super::*;
     use crate::RequiredExt;
     use crate::generators::random_soup;
+
+    #[cfg(feature = "pressure-dense-active")]
+    #[test]
+    fn owned_release_yields_between_page_batches_and_recovers_from_cancel() {
+        let mut session = HashLifeSession::new();
+        let old = random_soup(128, 128, 37, 0x28a3_7681_4376_b519);
+        let current = random_soup(128, 128, 37, 0x7b15_217c_3451_29ad);
+        session.try_load_grid(&old).or_invariant("old root");
+        session.try_load_grid(&current).or_invariant("current root");
+        let mut snapshot = Vec::new();
+        assert!(
+            session
+                .write_binary_snapshot(&mut snapshot)
+                .or_invariant("snapshot")
+        );
+        session
+            .engine
+            .active_jump_results
+            .try_reserve_for_metered(0, 130 * 4096)
+            .0
+            .or_invariant("active pages");
+        let mut marks = 0;
+        while session.poll_gc_mark().is_none() {
+            marks += 1;
+            assert!(marks < 100_000);
+        }
+        let mut reclaim = begin_scattered_owned(session);
+        assert_eq!(reclaim.poll(), HashLifeTailPoll::Pending);
+        assert_eq!(reclaim.state.or_invariant("guard").phase, 6);
+        let before = reclaim.session.engine.active_jump_results.allocated_bytes();
+        assert_eq!(reclaim.poll(), HashLifeTailPoll::Pending);
+        assert_eq!(reclaim.state.or_invariant("guard").phase, 6);
+        let partial = reclaim.session.engine.active_jump_results.allocated_bytes();
+        assert!(partial < before && partial > 0);
+        let mut session = reclaim.into_session();
+        assert_eq!(
+            session.sample_grid().or_invariant("cancelled root"),
+            current
+        );
+        let mut restored = HashLifeSession::new();
+        restored
+            .load_binary_snapshot_reader(snapshot.as_slice())
+            .or_invariant("snapshot reload");
+        assert_eq!(
+            restored.sample_grid().or_invariant("snapshot root"),
+            current
+        );
+        let mut marks = 0;
+        while session.poll_gc_mark().is_none() {
+            marks += 1;
+            assert!(marks < 100_000);
+        }
+        let mut retry = begin_scattered_owned(session);
+        let mut polls = 0;
+        loop {
+            match retry.poll() {
+                HashLifeTailPoll::Pending => {
+                    polls += 1;
+                    assert!(polls < 100_000);
+                }
+                HashLifeTailPoll::Complete => break,
+                HashLifeTailPoll::Unavailable => panic!("retry must reclaim"),
+            }
+        }
+        assert!(polls > 1);
+        let mut session = retry.into_session();
+        assert!(session.engine.active_jump_results.allocated_bytes() < partial);
+        assert_eq!(
+            session.sample_grid().or_invariant("reclaimed root"),
+            current
+        );
+        session
+            .advance_root(1)
+            .or_invariant("advance after reclaim");
+        assert_eq!(
+            session.sample_grid().or_invariant("advanced root"),
+            crate::life::step_grid(&current)
+        );
+    }
 
     #[test]
     fn scattered_publication_is_bounded_and_keeps_the_committed_root() {
