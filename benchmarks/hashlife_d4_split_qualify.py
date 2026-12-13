@@ -117,6 +117,8 @@ def qualify(equal_registration, pressure_registration, output):
             ("d4-independent-periodic-guard-v4", "d4-independent-cli-pressure-v4"),
             ("d4-independent-task-reuse-v5", "d4-independent-task-pressure-v5"),
             ("d4-independent-combination-v6", "d4-independent-combination-pressure-v6"),
+            ("d4-independent-no-backoff-v7", "d4-independent-no-backoff-pressure-v7"),
+            ("d4-independent-only-v7", "d4-independent-only-pressure-v7"),
         }
         or plan.get("comparisonKind") != campaign.get("comparisonKind")
         or plan["seed"] in {item["case"]["seed"] for item in campaign["cases"]}
@@ -137,13 +139,13 @@ def qualify(equal_registration, pressure_registration, output):
         (out / "candidate" / "supervised.stderr").read_text(),
         True,
         (plan.get("comparisonKind") in ("d4-backoff-v1", "d4-task-reuse-backoff-v1")) if plan.get("comparisonKind") else None,
-        True if plan.get("comparisonKind") in ("d4-task-reuse-v1", "d4-task-reuse-backoff-v1") else None,
+        (plan.get("comparisonKind") in ("d4-task-reuse-v1", "d4-task-reuse-backoff-v1")) if plan.get("comparisonKind") in ("d4-only-v1", "d4-task-reuse-v1", "d4-task-reuse-backoff-v1") else None,
     )
     pressure.check_profile(
         (out / "reference" / "supervised.stderr").read_text(),
         False,
         False if plan.get("comparisonKind") else None,
-        False if plan.get("comparisonKind") in ("d4-task-reuse-v1", "d4-task-reuse-backoff-v1") else None,
+        False if plan.get("comparisonKind") in ("d4-only-v1", "d4-task-reuse-v1", "d4-task-reuse-backoff-v1") else None,
     )
     observed = pressure.check_candidate(
         (out / "candidate" / "supervised.stderr").read_text(), plan["targetGeneration"]

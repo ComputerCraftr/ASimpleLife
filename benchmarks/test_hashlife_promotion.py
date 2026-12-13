@@ -185,6 +185,19 @@ class RepeatableSpeedupTests(unittest.TestCase):
         self.assertEqual(gate.PRESSURE_FLOOR, 24 * 1024 * 1024)
         self.assertEqual(gate.PRESSURE_CAP, 32 * 1024 * 1024)
 
+    def test_d4_only_requires_both_optional_controls_disabled(self):
+        campaign = json.loads(Path(__file__).with_name("hashlife_d4_framed_independent_v2.json").read_text())
+        campaign["comparisonKind"] = "d4-only-v1"
+        campaign["baselinePath"]["pressureReuseTasksEnabled"] = False
+        campaign["baselinePath"]["pressureJumpBackoffEnabled"] = False
+        campaign["candidatePath"] = dict(campaign["baselinePath"], authoritativeD4Enabled=True)
+        gate.validate_campaign(campaign)
+        for key in ("pressureReuseTasksEnabled", "pressureJumpBackoffEnabled"):
+            broken = copy.deepcopy(campaign)
+            broken["candidatePath"][key] = True
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                gate.validate_campaign(broken)
+
     def test_combined_task_and_retry_requires_three_exact_arms(self):
         campaign = json.loads(Path(__file__).with_name("hashlife_d4_framed_independent_v2.json").read_text())
         campaign["comparisonKind"] = "d4-task-reuse-backoff-v1"

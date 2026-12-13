@@ -115,10 +115,12 @@ def validate_campaign(campaign):
             raise ValueError("spatial comparison requires distinct wide targets, warm control, and only the spatial feature changed")
     elif campaign["candidatePath"].get("authoritativeD4Enabled") or campaign["targetFamily"] == "d4-repeat":
         baseline = campaign["baselinePath"]
-        if campaign.get("comparisonKind") not in (None, "d4-backoff-v1", "d4-task-reuse-v1", "d4-task-reuse-backoff-v1"):
+        if campaign.get("comparisonKind") not in (None, "d4-backoff-v1", "d4-only-v1", "d4-task-reuse-v1", "d4-task-reuse-backoff-v1"):
             raise ValueError("unrecognized D4 comparison kind")
         joint = campaign.get("comparisonKind") in ("d4-backoff-v1", "d4-task-reuse-backoff-v1")
         expected = dict(baseline, authoritativeD4Enabled=True)
+        if campaign.get("comparisonKind") == "d4-only-v1" and (baseline.get("pressureReuseTasksEnabled") is not False or baseline.get("pressureJumpBackoffEnabled") is not False):
+            raise ValueError("D4-only comparison requires disabled baseline controls")
         if campaign.get("comparisonKind") in ("d4-task-reuse-v1", "d4-task-reuse-backoff-v1"):
             if baseline.get("pressureReuseTasksEnabled") is not False or baseline.get("pressureJumpBackoffEnabled") is not False:
                 raise ValueError("task reuse comparison requires disabled baseline controls")

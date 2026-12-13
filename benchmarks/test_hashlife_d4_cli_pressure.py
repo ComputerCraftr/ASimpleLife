@@ -65,6 +65,13 @@ class PressureChecks(unittest.TestCase):
             with self.assertRaises(ValueError):
                 pressure.check_profile(changed, True, False, True)
 
+    def test_d4_only_profile_rejects_backoff_and_task_reuse(self):
+        good = "hashlife_d4 phase=target authoritative=true pressure_jump_backoff=false pressure_reuse_tasks=false\n"
+        pressure.check_profile(good, True, False, False)
+        for name in ("pressure_jump_backoff", "pressure_reuse_tasks"):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                pressure.check_profile(good.replace(name + "=false", name + "=true"), True, False, False)
+
     def test_combined_profile_requires_both_flags(self):
         good = "hashlife_d4 phase=target authoritative=true pressure_jump_backoff=true pressure_reuse_tasks=true\n"
         pressure.check_profile(good, True, True, True)

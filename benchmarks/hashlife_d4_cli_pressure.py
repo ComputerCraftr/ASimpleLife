@@ -30,7 +30,7 @@ def validate_plan(plan):
     }
     if set(plan) not in (keys, keys | {"comparisonKind"}) or plan["schemaVersion"] != 3:
         raise ValueError("invalid split pressure plan")
-    if "comparisonKind" in plan and plan["comparisonKind"] not in ("d4-backoff-v1", "d4-task-reuse-v1", "d4-task-reuse-backoff-v1"):
+    if "comparisonKind" in plan and plan["comparisonKind"] not in ("d4-backoff-v1", "d4-only-v1", "d4-task-reuse-v1", "d4-task-reuse-backoff-v1"):
         raise ValueError("invalid joint comparison kind")
     if (
         type(plan["seed"]) is not int
@@ -261,7 +261,7 @@ def run(args):
     )
     pressure = check_candidate(stderr, plan["targetGeneration"])
     check_profile(stderr, True, (plan.get("comparisonKind") in ("d4-backoff-v1", "d4-task-reuse-backoff-v1")) if plan.get("comparisonKind") else None,
-                  True if plan.get("comparisonKind") in ("d4-task-reuse-v1", "d4-task-reuse-backoff-v1") else None)
+                  (plan.get("comparisonKind") in ("d4-task-reuse-v1", "d4-task-reuse-backoff-v1")) if plan.get("comparisonKind") in ("d4-only-v1", "d4-task-reuse-v1", "d4-task-reuse-backoff-v1") else None)
     reference_stderr = supervise(
         paths["supervisor"],
         paths["reference"],
@@ -276,7 +276,7 @@ def run(args):
     )
     check_profile(
         reference_stderr, False, False if plan.get("comparisonKind") else None,
-        False if plan.get("comparisonKind") in ("d4-task-reuse-v1", "d4-task-reuse-backoff-v1") else None
+        False if plan.get("comparisonKind") in ("d4-only-v1", "d4-task-reuse-v1", "d4-task-reuse-backoff-v1") else None
     )
     supervise(
         paths["supervisor"],
