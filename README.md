@@ -9,7 +9,8 @@ Start with a built-in pattern, pause it, and step forward to see how it changes.
 You can save the board and reopen it later. For long runs, HashLife remembers
 what happened in repeated regions so it can sometimes jump ahead. The optional
 classifier describes behavior such as dying out, repeating, or appearing to
-grow. The repository also includes a separate Brainfuck-to-C compiler.
+grow. The repository also includes Brainfuck tooling that emits C or builds a
+native Conway Life CPU snapshot for supported programs.
 
 ## Quick start
 
@@ -242,10 +243,14 @@ family enumerates all 4,095 nonempty 4×3 seeds.
 
 ## Brainfuck Compilers
 
-Use `bf_life` to inspect Brainfuck instructions or compile them to C. The
-experimental Life paths support smaller sets of programs. The
-[QFT CPU walkthrough](docs/bf-qftasm.md) explains how to build a board with a
-program and input, run it in a simulator and read its physical registers.
+Use `bf_life` to inspect Brainfuck instructions or emit C. For supported
+programs, `a_simple_life --bf-qft` builds a runnable Conway Life CPU board and
+can save it as a native binary snapshot (`.hldb`) with `--export-binary`. It can
+advance the board headlessly, and `bf_life --read-qft-ram` reads the CPU
+registers. The
+[QFT CPU walkthrough](docs/bf-qftasm.md) covers the pinned devkit, program
+limits, and which runs have been verified. Golly is an independent reference,
+not a dependency of the native build or simulation.
 
 ```sh
 cargo run --release --bin bf_life -- --emit-ir -- '+++[->+<]>.'
