@@ -26,7 +26,7 @@ next
     by (simp add: bit_push_bit_iff bit_and_iff bit_drop_bit_eq conj_ac)
   show ?case
     apply (simp only: foldr_Cons comp_apply bit_or_iff lane Cons.IH filter.simps)
-    by (cases "i < 64 \<and> a q \<le> i \<and> bit m (i - a q)"; simp)
+    by (cases "i < 64 \<and> a q \<le> i \<and> bit m (i - a q)"; simp; blast)
 qed
 
 lemma digit_origins_bit:

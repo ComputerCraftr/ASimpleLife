@@ -97,19 +97,61 @@ text \<open>The outer cursor scans at most 4096 segments starting at the
 lemma rust_slot_scan_none:
   "rust_slot_scan hit first n = None \<longleftrightarrow>
     (\<forall>i. first \<le> i \<and> i < first + n \<longrightarrow> \<not> hit i)"
-  apply (induction n arbitrary: first)
-   apply simp
-  apply (auto split: if_splits; presburger)
-  done
+proof (induction n arbitrary: first)
+  case 0
+  then show ?case by simp
+next
+  case (Suc n)
+  have step: "(\<forall>i. first \<le> i \<and> i < first + Suc n \<longrightarrow> \<not> hit i) =
+    (\<not> hit first \<and> (\<forall>i. Suc first \<le> i \<and> i < Suc first + n \<longrightarrow> \<not> hit i))"
+  proof (intro iffI)
+    assume a: "\<forall>i. first \<le> i \<and> i < first + Suc n \<longrightarrow> \<not> hit i"
+    show "\<not> hit first \<and> (\<forall>i. Suc first \<le> i \<and> i < Suc first + n \<longrightarrow> \<not> hit i)"
+      using a[rule_format, of first] a by (auto simp: Suc_le_eq)
+  next
+    assume a: "\<not> hit first \<and> (\<forall>i. Suc first \<le> i \<and> i < Suc first + n \<longrightarrow> \<not> hit i)"
+    show "\<forall>i. first \<le> i \<and> i < first + Suc n \<longrightarrow> \<not> hit i"
+    proof (intro allI impI)
+      fix i
+      assume b: "first \<le> i \<and> i < first + Suc n"
+      show "\<not> hit i" using a b by (cases "i = first"; auto simp: Suc_le_eq less_le)
+    qed
+  qed
+  show ?case by (simp only: step rust_slot_scan.simps Suc.IH; simp)
+qed
 
 lemma rust_slot_scan_first:
   assumes "rust_slot_scan hit first n = Some found"
   shows "first \<le> found \<and> found < first + n \<and> hit found \<and>
     (\<forall>i. first \<le> i \<and> i < found \<longrightarrow> \<not> hit i)"
-  using assms apply (induction n arbitrary: first)
-   apply simp
-  apply (auto split: if_splits; presburger)
-  done
+  using assms
+proof (induction n arbitrary: first)
+  case 0
+  then show ?case by simp
+next
+  case (Suc n)
+  show ?case
+  proof (cases "hit first")
+    case True
+    then have "found = first" using Suc.prems by simp
+    then show ?thesis using True by simp
+  next
+    case False
+    have rest: "rust_slot_scan hit (Suc first) n = Some found" using Suc.prems False by simp
+    have tail: "Suc first \<le> found \<and> found < Suc first + n \<and> hit found \<and>
+       (\<forall>i. Suc first \<le> i \<and> i < found \<longrightarrow> \<not> hit i)" by (rule Suc.IH[OF rest])
+    have earlier: "\<not> hit i" if "first \<le> i" "i < found" for i
+    proof (cases "i = first")
+      case True
+      then show ?thesis using False by simp
+    next
+      case False
+      then have "Suc first \<le> i" using that by arith
+      then show ?thesis using tail that by blast
+    qed
+    then show ?thesis using tail by (auto simp: Suc_le_eq)
+  qed
+qed
 
 theorem rust_slot_bounded_window_miss:
   assumes faithful: "\<And>s. first \<le> s \<Longrightarrow> s < stop \<Longrightarrow>
@@ -165,7 +207,7 @@ lemma slot_scan_append:
      (case rust_slot_scan hit first a of
         Some i \<Rightarrow> Some i
       | None \<Rightarrow> rust_slot_scan hit (first+a) b)"
-  by (induction a arbitrary: first) auto
+  by (induction a arbitrary: first) (auto split: option.splits)
 
 lemma slot_polls_complete:
   assumes "n \<le> 63 * polls"
@@ -188,7 +230,7 @@ next
     using slot_scan_append[where hit=hit and first=first and a="?a" and b="n-?a"] by (simp add: amount min_def)
   show ?case
     unfolding slot_polls.simps(2) Let_def
-    by (subst split, simp only: Suc.IH[OF remaining] split: option.splits)
+    by (subst split, cases "rust_slot_scan hit first ?a"; simp only: option.simps Suc.IH[OF remaining])
 qed
 
 theorem rust_slot_polls_preserve_first_hit:

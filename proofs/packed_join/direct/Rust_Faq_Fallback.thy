@@ -668,7 +668,7 @@ next
     using Cons.prems by auto
   have len: "length (rust_faq_sample_write reader words p) = 4"
     using Cons.prems by (simp add: rust_faq_sample_write_def)
-  have next: "bit ((foldl (rust_faq_sample_write reader)
+  have tail_result: "bit ((foldl (rust_faq_sample_write reader)
       (rust_faq_sample_write reader words p) ps) ! slot) b =
     (bit ((rust_faq_sample_write reader words p) ! slot) b \<or>
       (\<exists>q \<in> set ps. reader q \<and> rust_faq_sample_slot q = slot \<and> rust_faq_sample_bit q = b))"
@@ -679,7 +679,7 @@ next
       (bit (words ! slot) b \<or> (reader p \<and> rust_faq_sample_slot p = slot \<and> rust_faq_sample_bit p = b))"
     using slot Cons.prems(1)
     by (auto simp: rust_faq_sample_write_def nth_list_update bit_or_iff one split: if_splits)
-  show ?case by (simp only: foldl_Cons next head; auto)
+  show ?case by (simp only: foldl_Cons tail_result head; auto)
 qed
 
 theorem rust_faq_sample_words_exact:
@@ -688,7 +688,7 @@ theorem rust_faq_sample_words_exact:
 proof -
   let ?p = "(x,y)"
   have member: "?p \<in> set rust_faq_sample_points"
-    using assms by (auto simp: rust_faq_sample_points_def)
+    using assms by (auto simp: rust_faq_sample_points_def image_iff)
   have bounds: "rust_faq_sample_slot ?p < 4" "rust_faq_sample_bit ?p < 64"
     using faq_sample_slot_bound[OF member] by auto
   note folded = faq_sample_fold_bit[where words="replicate 4 0" and slot="rust_faq_sample_slot ?p"
