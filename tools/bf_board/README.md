@@ -5,6 +5,11 @@ plain B3/S23 Macrocell board. The board contains the program and input; it has
 not run yet. The tool does not calculate or inject the Brainfuck result. This
 is an experimental, bounded path, not a general Brainfuck-to-Life compiler.
 
+For the native board builder and simulator, which do not require Golly or Python,
+see the [QFT CPU workflow](../../docs/bf-qftasm.md). It distinguishes the
+one-tick check, short native run through HALT, and long checkpoint-to-HALT
+run from the longer program’s unverified full native run from generation zero.
+
 You need:
 
 - A trusted Golly installation with Python scripting and the `numpy` and

@@ -31,7 +31,8 @@ See [interactive controls](#interactive-session) for opening and saving files.
 | Contribute a change or check it locally | [Contributor standards](CONTRIBUTING.md) and [CI coverage](docs/test-build-inventory.md) |
 | Understand how and when the engine skips ahead | [Future recurrence and performance checks](docs/future-recurrence.md) |
 | See what Isabelle checks against the Rust source | [Packed join proofs](proofs/packed_join/README.md) |
-| Check dependency history or Brainfuck circuit status | [Dependency validation](docs/dependency-upgrade-status.md) and [circuit assets](assets/bf_life/README.md) |
+| Build and run a physical Brainfuck CPU | [QFT CPU workflow](docs/bf-qftasm.md) and [bounded circuit assets](assets/bf_life/README.md) |
+| Check dependency history | [Dependency validation](docs/dependency-upgrade-status.md) |
 
 ## Build and run
 
