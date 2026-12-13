@@ -100,6 +100,7 @@ theorem rust_encoded_prefixes_to_literal_first_hits:
     (rust_two_value_first_hit reverse_value reverse_final = Some 0 \<longleftrightarrow> reverse_value \<noteq> 0) \<and>
     (rust_two_value_first_hit reverse_value reverse_final = Some 1 \<longleftrightarrow> reverse_value = 0 \<and> reverse_final \<noteq> 0) \<and>
     (rust_two_value_first_hit reverse_value reverse_final = None \<longleftrightarrow> reverse_value = 0 \<and> reverse_final = 0))"
+  unfolding slot_def i_def
   apply (rule conjI)
    apply (rule rust_encoded_authenticated_prefix_source_cell[OF source inlet x y])
   by (rule rust_encoded_physical_both_order_first_hit[OF source inlet seam prior first second index])
