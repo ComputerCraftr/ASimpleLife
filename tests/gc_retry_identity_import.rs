@@ -12,6 +12,12 @@ fn retry_identity_rejects_classification_and_root_mutations() -> Result<(), Stri
     let session = include_str!("../src/hashlife/session.rs");
     let gc = include_str!("../src/hashlife/gc.rs");
     gc_retry_identity::translate(memory, lifetime, growth, session, gc)?;
+    let comment = format!("{memory}\n// note_budget_denial pressure_denied\n");
+    gc_retry_identity::translate(&comment, lifetime, growth, session, gc)?;
+    let extra_writer = format!(
+        "{memory}\nimpl HashLifeEngine {{ fn reset_unchecked(&mut self) {{ self.allocation_lifetime.pressure_denied = true; }} }}"
+    );
+    assert!(gc_retry_identity::translate(&extra_writer, lifetime, growth, session, gc).is_err());
     for (from, to) in [
         (
             "self.allocation_lifetime.pressure_denied = false;",

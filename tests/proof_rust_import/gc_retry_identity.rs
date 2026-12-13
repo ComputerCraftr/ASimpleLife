@@ -1,6 +1,26 @@
 //! Source projections for retry admission and retained-root identity.
 use super::gc_reserved::method;
-use quote::ToTokens;
+use syn::visit::Visit;
+
+#[derive(Default, PartialEq)]
+struct PressureNames {
+    fields: usize,
+    markers: usize,
+}
+
+impl<'ast> Visit<'ast> for PressureNames {
+    fn visit_ident(&mut self, name: &'ast syn::Ident) {
+        self.fields += usize::from(name == "pressure_denied");
+        self.markers += usize::from(name == "note_budget_denial");
+    }
+}
+
+fn pressure_names(file: &syn::File) -> PressureNames {
+    let mut names = PressureNames::default();
+    names.visit_file(file);
+    names
+}
+
 use syn::{Expr, Item, Stmt, parse_quote};
 
 pub fn translate(
@@ -114,14 +134,20 @@ pub fn translate(
     {
         return Err("transform budget provenance".into());
     }
-    let rejects: Vec<_> = memory.items.iter().filter_map(|i| match i { Item::Impl(i) if matches!(i.self_ty.as_ref(), syn::Type::Path(p) if p.path.is_ident("HashLifeEngine")) => Some(i), _ => None }).flat_map(|i| &i.items).filter_map(|i| match i { syn::ImplItem::Fn(f) if f.sig.ident == "reject_allocation" => Some(f), _ => None }).collect();
-    if rejects.len() != 1
-        || rejects[0].block.stmts.last() != Some(&Stmt::Expr(parse_quote!(false), None))
-        || rejects[0]
-            .block
-            .to_token_stream()
-            .to_string()
-            .contains("pressure_denied")
+    let mut rejects = memory.items.iter().filter_map(|item| match item {
+        Item::Impl(owner) if owner.trait_.is_none()
+          && matches!(owner.self_ty.as_ref(), syn::Type::Path(p) if p.path.is_ident("HashLifeEngine")) => Some(owner),
+        _ => None,
+    }).flat_map(|owner| &owner.items).filter_map(|item| match item {
+        syn::ImplItem::Fn(f) if f.sig.ident == "reject_allocation" => Some(f),
+        _ => None,
+    });
+    let reject = rejects.next().ok_or("missing reject_allocation")?;
+    let mut names = PressureNames::default();
+    names.visit_block(&reject.block);
+    if rejects.next().is_some()
+        || reject.block.stmts.last() != Some(&Stmt::Expr(parse_quote!(false), None))
+        || names != PressureNames::default()
     {
         return Err("ordinary allocator rejection".into());
     }
@@ -204,12 +230,23 @@ pub fn translate(
     if !matches!((position(&gate),position(&transaction)), (Some(a),Some(b)) if a < b) {
         return Err("injected gate ordering".into());
     }
-    let memory_text = memory.to_token_stream().to_string();
-    let growth_text = growth.to_token_stream().to_string();
-    // Reject new writers or calls in the pinned modules; classification of
-    // every individual call site is a separate obligation.
-    if memory_text.matches("note_budget_denial").count() != 5
-        || growth_text.matches("pressure_denied").count() != 1
+    // The checked statements above account for all explicit uses in these
+    // source modules. A new use must be classified before the proof is rebuilt.
+    if pressure_names(&memory)
+        != (PressureNames {
+            fields: 1,
+            markers: 5,
+        })
+        || pressure_names(&growth)
+            != (PressureNames {
+                fields: 1,
+                markers: 0,
+            })
+        || pressure_names(&lifetime)
+            != (PressureNames {
+                fields: 2,
+                markers: 1,
+            })
     {
         return Err("pressure writer inventory".into());
     }
