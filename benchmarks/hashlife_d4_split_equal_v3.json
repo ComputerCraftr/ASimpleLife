@@ -1,0 +1,179 @@
+{
+  "schemaVersion": 2,
+  "name": "d4-split-independent-v3-equal-work",
+  "targetFamily": "d4-repeat",
+  "trials": 3,
+  "warmups": 1,
+  "measuredPairs": 7,
+  "auditScope": "d4-joint-v1",
+  "requireNativeBaseTarget": false,
+  "baselinePath": {
+    "authoritativeD4Enabled": false,
+    "h2EmptyGuardEnabled": true,
+    "packedParentEnabled": true,
+    "separatorEnabled": true,
+    "packedLeafEnabled": true
+  },
+  "candidatePath": {
+    "authoritativeD4Enabled": true,
+    "h2EmptyGuardEnabled": true,
+    "packedParentEnabled": true,
+    "separatorEnabled": true,
+    "packedLeafEnabled": true
+  },
+  "cases": [
+    {
+      "case": {
+        "name": "split-v3-d4-acquire-asymmetric",
+        "family": "d4-acquire",
+        "seed": 11942011436421095894,
+        "workload": {
+          "kind": "d4-orbit",
+          "bits": 15705939658880535749,
+          "shape_class": "asymmetric",
+          "level": 5,
+          "exponent": 2,
+          "repetitions": 1
+        }
+      },
+      "baseDispatch": "unrestricted"
+    },
+    {
+      "case": {
+        "name": "split-v3-d4-acquire-symmetric",
+        "family": "d4-acquire",
+        "seed": 13458046405011498852,
+        "workload": {
+          "kind": "d4-orbit",
+          "bits": 9221120158523715582,
+          "shape_class": "symmetric",
+          "level": 5,
+          "exponent": 2,
+          "repetitions": 1
+        }
+      },
+      "baseDispatch": "unrestricted"
+    },
+    {
+      "case": {
+        "name": "split-v3-d4-repeat-asymmetric",
+        "family": "d4-repeat",
+        "seed": 3828805245785716720,
+        "workload": {
+          "kind": "d4-orbit",
+          "bits": 18377132792498972489,
+          "shape_class": "asymmetric",
+          "level": 5,
+          "exponent": 2,
+          "repetitions": 256
+        }
+      },
+      "baseDispatch": "unrestricted"
+    },
+    {
+      "case": {
+        "name": "split-v3-d4-repeat-symmetric",
+        "family": "d4-repeat",
+        "seed": 16166858596843515105,
+        "workload": {
+          "kind": "d4-orbit",
+          "bits": 9150151090656501630,
+          "shape_class": "symmetric",
+          "level": 5,
+          "exponent": 2,
+          "repetitions": 256
+        }
+      },
+      "baseDispatch": "unrestricted"
+    },
+    {
+      "case": {
+        "name": "split-v3-native-snapshot-open",
+        "family": "snapshot-open",
+        "seed": 17544167240149928073,
+        "workload": {
+          "kind": "d4-session",
+          "operation": "snapshot-open",
+          "side": 32,
+          "generations": 128
+        }
+      },
+      "baseDispatch": "unrestricted"
+    },
+    {
+      "case": {
+        "name": "split-v3-native-snapshot-round-trip",
+        "family": "snapshot-round-trip",
+        "seed": 6021013545527495635,
+        "workload": {
+          "kind": "d4-session",
+          "operation": "snapshot-round-trip",
+          "side": 32,
+          "generations": 128
+        }
+      },
+      "baseDispatch": "unrestricted"
+    },
+    {
+      "case": {
+        "name": "split-v3-pressure-0",
+        "family": "near-pressure",
+        "seed": 951471157970229491,
+        "allocationHardLimitBytes": 33554432,
+        "workload": {
+          "kind": "d4-session",
+          "operation": "pressure-gc",
+          "side": 40,
+          "generations": 128
+        }
+      },
+      "baseDispatch": "unrestricted"
+    },
+    {
+      "case": {
+        "name": "split-v3-pressure-1",
+        "family": "near-pressure",
+        "seed": 15746447034649368723,
+        "allocationHardLimitBytes": 33554432,
+        "workload": {
+          "kind": "d4-session",
+          "operation": "pressure-gc",
+          "side": 40,
+          "generations": 128
+        }
+      },
+      "baseDispatch": "unrestricted"
+    },
+    {
+      "case": {
+        "name": "split-v3-pressure-2",
+        "family": "near-pressure",
+        "seed": 15981881061918125916,
+        "allocationHardLimitBytes": 33554432,
+        "workload": {
+          "kind": "d4-session",
+          "operation": "pressure-gc",
+          "side": 40,
+          "generations": 128
+        }
+      },
+      "baseDispatch": "unrestricted"
+    },
+    {
+      "case": {
+        "name": "split-v3-pressure-3",
+        "family": "near-pressure",
+        "seed": 8683527834765032397,
+        "allocationHardLimitBytes": 33554432,
+        "workload": {
+          "kind": "d4-session",
+          "operation": "pressure-gc",
+          "side": 40,
+          "generations": 128
+        }
+      },
+      "baseDispatch": "unrestricted"
+    }
+  ],
+  "fixtureScope": "native-32mib-pressure40-v2"
+}
