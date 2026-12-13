@@ -14,7 +14,7 @@ import hashlife_d4_cli_pressure as pressure
 import hashlife_promotion as promotion
 
 
-def timing_from_pairs(campaign, pairs):
+def timing_from_pairs(campaign, pairs, role="candidate"):
     """Recompute the paired timing gate from authenticated raw measurements."""
     trials = [
         {item["case"]["name"]: {"candidate": [], "control": []}
@@ -26,9 +26,20 @@ def timing_from_pairs(campaign, pairs):
             continue
         samples = pair["samples"]
         values = trials[pair["trial"]][pair["case"]]
-        values["candidate"].append(promotion.measured_ratio(samples["baseline"], samples["candidate"]))
+        values["candidate"].append(promotion.measured_ratio(samples["baseline"], samples[role]))
         values["control"].append(promotion.measured_ratio(samples["control_left"], samples["control_right"]))
     return promotion.qualify_timing(campaign, trials)
+
+
+def verify_backoff(campaign, pairs, report):
+    if campaign.get("comparisonKind") != "d4-backoff-v1":
+        return True
+    timing = timing_from_pairs(campaign, pairs, "backoff_only")
+    if timing != report.get("backoffControlTiming"):
+        raise ValueError("reported backoff control differs from raw paired measurements")
+    # This arm isolates the cost of retry support. It must avoid regressions
+    # on every workload, while the joint candidate must also win its target.
+    return all(w["regressionGatePassed"] for w in timing["workloads"].values())
 
 
 def qualify(equal_registration, pressure_registration, output):
@@ -144,11 +155,7 @@ def qualify(equal_registration, pressure_registration, output):
         or p_report["checkpointSha256"] not in digests
     ):
         raise ValueError("pressure checkpoint evidence differs")
-    backoff_timing = equal.get("backoffControlTiming")
-    backoff_ok = campaign.get("comparisonKind") != "d4-backoff-v1" or (
-        backoff_timing is not None
-        and all(w["regressionGatePassed"] for w in backoff_timing["workloads"].values())
-    )
+    backoff_ok = verify_backoff(campaign, pairs, equal)
     passed = (
         timing["qualified"]
         and equal["memoryGatePassed"]
