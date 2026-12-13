@@ -394,6 +394,7 @@ rust_checked rust_retry_injected_gate_exits_before_transaction rust_retry_reset_
     rust_spatial_guard_horizon
     spatial_axis_projection_halo
     rust_spatial_projection_locality
+    rust_shape_backing_first_replacement_charged rust_shape_backing_failure_preserves_owners rust_shape_backing_preserves_old_contents rust_shape_backing_first_owner
     rust_shape_tail_slice_budget
     rust_shape_tail_slice_exact
     rust_shape_tail_slice_preserves_live_segment

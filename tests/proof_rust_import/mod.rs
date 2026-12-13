@@ -78,6 +78,7 @@ pub mod gc_pressure;
 pub mod gc_reserved;
 #[allow(dead_code, reason = "Native proof and focused tests")]
 pub mod gc_retry_identity;
+#[allow(dead_code, reason = "Native proof driver and dedicated backing tests")]
 pub mod gc_shape_tail;
 #[allow(dead_code, reason = "Native proof and focused tests")]
 pub mod gc_slot;

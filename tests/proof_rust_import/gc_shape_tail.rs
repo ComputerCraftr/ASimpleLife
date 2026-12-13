@@ -143,6 +143,152 @@ definition rust_shape_tail_slice :: "nat \<Rightarrow> nat \<Rightarrow> nat lis
     .into())
 }
 
+/// Pin the complete compact backing transaction and its mandatory preflight.
+/// The associated HOL model treats allocator outcomes and exact capacities as
+/// assumptions; matching syntax alone does not prove allocator semantics.
+pub fn translate_backing(rows: &str, memory: &str) -> Result<String, String> {
+    let rows = syn::parse_file(rows).map_err(|e| e.to_string())?;
+    let memory = syn::parse_file(memory).map_err(|e| e.to_string())?;
+    fn find<'a>(file: &'a syn::File, name: &str) -> Result<&'a syn::ImplItemFn, String> {
+        let matches: Vec<_> = file
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Impl(owner)
+                    if owner.trait_.is_none()
+                        && owner.attrs.is_empty()
+                        && owner.generics
+                            == parse_quote!(<T: Copy, const PAGE: usize, const FIRST: usize>)
+                        && *owner.self_ty == parse_quote!(SegmentedRows<T, PAGE, FIRST>) =>
+                {
+                    Some(owner)
+                }
+                _ => None,
+            })
+            .flat_map(|owner| &owner.items)
+            .filter_map(|item| match item {
+                ImplItem::Fn(f) if f.sig.ident == name => Some(f),
+                _ => None,
+            })
+            .collect();
+        match matches.as_slice() {
+            [method] => Ok(*method),
+            _ => Err(format!("missing or ambiguous backing method {name}")),
+        }
+    }
+    use sha2::{Digest, Sha256};
+    let mut reviewed = Sha256::new();
+    // Pin normalized method signatures and statements, including all fallible
+    // paths. Method separators prevent moving code between ownership stages.
+    for name in [
+        "capacity",
+        "allocated_bytes",
+        "growth_plan",
+        "growth_reservation_bytes",
+        "try_reserve_exact",
+        "try_reserve_with",
+    ] {
+        let actual = find(&rows, name)?;
+        if actual.attrs.iter().any(|attr| !attr.path().is_ident("doc")) {
+            return Err(format!("configured compact backing method {name}"));
+        }
+        let signature = &actual.sig;
+        let visibility = &actual.vis;
+        let statements = &actual.block.stmts;
+        reviewed.update(quote::quote!(#visibility #signature #(#statements)*).to_string());
+        reviewed.update([0]);
+    }
+    // Bind full callers as well: this detects shadowing and writes between
+    // the structurally checked accounting, admission and reservation steps.
+    for name in [
+        "mandatory_shape_batch_reservation",
+        "prepare_mandatory_node_growth_inner",
+    ] {
+        let statements = method(&memory, "HashLifeEngine", name)?;
+        reviewed.update(quote::quote!(#(#statements)*).to_string());
+        reviewed.update([0]);
+    }
+    let pin = reviewed.finalize();
+    if pin.as_slice()
+        != [
+            29, 102, 102, 54, 134, 167, 20, 200, 42, 164, 192, 0, 200, 161, 1, 165, 137, 117, 34,
+            224, 161, 69, 46, 94, 46, 51, 140, 74, 107, 204, 144, 174,
+        ]
+    {
+        return Err(format!("unreviewed compact backing syntax {pin:?}"));
+    }
+    let reservation = method(
+        &memory,
+        "HashLifeEngine",
+        "mandatory_shape_batch_reservation",
+    )?;
+    let compact: Stmt = parse_quote!(
+        #[cfg(feature = "compact-shape-index")]
+        let (metadata_extra, metadata_bytes) = match self.canonical_caches.shapes.growth_reservation_bytes(appended) {
+            Some(bytes) => (appended, bytes),
+            None => { self.reject_allocation(u128::MAX); return None; }
+        };
+    );
+    let candidate: Stmt = parse_quote!(let Some(candidate) = table_bytes.checked_add(metadata_bytes) else {
+        self.reject_allocation(u128::MAX);
+        return None;
+    };);
+    let position = |stmts: &[Stmt], needle: &Stmt| stmts.iter().position(|s| s == needle);
+    if !matches!((position(reservation, &compact), position(reservation, &candidate)), (Some(a), Some(b)) if a < b)
+    {
+        return Err("compact backing reservation charge".into());
+    }
+    let published: Stmt = Stmt::Expr(
+        parse_quote!(Some(MandatoryShapeBatchReservation {
+            metadata_extra,
+            bytes: candidate,
+        })),
+        None,
+    );
+    if reservation.last() != Some(&published) {
+        return Err("compact backing reservation result".into());
+    }
+    let growth = method(
+        &memory,
+        "HashLifeEngine",
+        "prepare_mandatory_node_growth_inner",
+    )?;
+    let shape: Stmt = parse_quote!(let shape = match self.mandatory_shape_batch_reservation(additional) {
+        Some(reservation) => reservation,
+        None => return false,
+    };);
+    let combined: Stmt = parse_quote!(let candidate = match shape.bytes.checked_add(arena_bytes).and_then(|bytes| bytes.checked_add(intern_bytes)) {
+        Some(bytes) => bytes,
+        None => return self.reject_allocation(u128::MAX),
+    };);
+    let admission: Stmt = parse_quote!(if !self.ensure_mandatory_reservation(candidate) {
+        self.note_budget_denial();
+        return false;
+    });
+    let reserve: Stmt = parse_quote!(let metadata_result = if shape.metadata_extra == 0 {
+        Ok(())
+    } else {
+        self.canonical_caches.shapes.try_reserve_exact(shape.metadata_extra)
+    };);
+    let failure: Stmt = parse_quote!(if metadata_result.is_err() {
+        return self.reject_allocation(candidate);
+    });
+    if !matches!((position(growth, &shape), position(growth, &combined), position(growth, &admission), position(growth, &reserve), position(growth, &failure)),
+        (Some(a), Some(b), Some(c), Some(d), Some(e)) if a < b && b < c && c < d && d < e)
+    {
+        return Err("compact backing reserve publication order".into());
+    }
+    Ok(r#"definition rust_shape_backing_charge :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat" where
+  "rust_shape_backing_charge old first_new full_pages page_size row_bytes directory_bytes =
+    (if first_new > old then first_new else 0) * row_bytes + full_pages * page_size * row_bytes + directory_bytes"
+definition rust_shape_backing_commit :: "bool \<Rightarrow> (nat \<times> 'a list) list \<Rightarrow> nat option \<Rightarrow> (nat \<times> 'a list) list \<Rightarrow> (nat \<times> 'a list) list" where
+  "rust_shape_backing_commit success old first_owner new_pages =
+    (if \<not> success then old else
+       (case old of [] \<Rightarrow> new_pages | (owner, contents) # tail \<Rightarrow>
+          (case first_owner of None \<Rightarrow> (owner, contents) | Some fresh \<Rightarrow> (fresh, contents)) # tail @ new_pages))"
+"#.into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::translate;
