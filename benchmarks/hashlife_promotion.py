@@ -20,6 +20,11 @@ MAX_OWNED_RATIO = 1.05
 PRESSURE_CAP = 32 * 1024 * 1024
 PRESSURE_FLOOR = PRESSURE_CAP * 3 // 4
 ARTIFACTS = ("baseline", "candidate", "baseline_audit", "candidate_audit", "supervisor")
+JOINT_ARTIFACTS = ARTIFACTS + ("backoff_only", "backoff_audit")
+
+
+def artifact_names(campaign):
+    return JOINT_ARTIFACTS if campaign.get("comparisonKind") == "d4-backoff-v1" else ARTIFACTS
 
 
 def positive(value):
@@ -110,11 +115,17 @@ def validate_campaign(campaign):
             raise ValueError("spatial comparison requires distinct wide targets, warm control, and only the spatial feature changed")
     elif campaign["candidatePath"].get("authoritativeD4Enabled") or campaign["targetFamily"] == "d4-repeat":
         baseline = campaign["baselinePath"]
+        joint = campaign.get("comparisonKind") == "d4-backoff-v1"
+        expected = dict(baseline, authoritativeD4Enabled=True)
+        if joint:
+            if baseline.get("pressureJumpBackoffEnabled") is not False or campaign.get("backoffPath") != dict(baseline, pressureJumpBackoffEnabled=True):
+                raise ValueError("joint comparison requires a separate backoff-only control")
+            expected["pressureJumpBackoffEnabled"] = True
         if (campaign["targetFamily"] != "d4-repeat" or campaign["auditScope"] != "d4-joint-v1"
                 or baseline.get("authoritativeD4Enabled") is not False
                 or any(baseline.get(key) is not True for key in (
                     "packedLeafEnabled", "packedParentEnabled", "separatorEnabled", "h2EmptyGuardEnabled"))
-                or campaign["candidatePath"] != dict(baseline, authoritativeD4Enabled=True)):
+                or campaign["candidatePath"] != expected):
             raise ValueError("D4 comparison must change only the orbit owner")
         earlier = json.loads(Path(__file__).with_name("hashlife_d4_native_v1.json").read_text())
         cases = [item["case"] for item in campaign["cases"]]
@@ -151,7 +162,7 @@ def register(args):
     manifest = args.campaign.resolve(strict=True)
     campaign = json.loads(manifest.read_text())
     validate_campaign(campaign)
-    artifacts = {key: getattr(args, key).resolve(strict=True) for key in ARTIFACTS}
+    artifacts = {key: getattr(args, key).resolve(strict=True) for key in artifact_names(campaign)}
     candidate_source = source_revision()
     if artifacts["baseline"] == artifacts["candidate"]:
         raise ValueError("register distinct baseline and candidate executables")
@@ -183,7 +194,9 @@ def validate_registration(registration):
             or cutover.digest(Path(__file__)) != registration["driverSha256"]
             or cutover.digest(Path(cutover.__file__)) != registration["controllerSha256"]):
         raise ValueError("registered campaign or runner differs")
-    artifacts = {key: Path(registration["artifacts"][key]["path"]) for key in ARTIFACTS}
+    campaign = json.loads(manifest.read_text())
+    validate_campaign(campaign)
+    artifacts = {key: Path(registration["artifacts"][key]["path"]) for key in artifact_names(campaign)}
     if any(cutover.digest(path) != registration["artifacts"][key]["sha256"] for key, path in artifacts.items()):
         raise ValueError("registered executable differs")
     campaign = json.loads(manifest.read_text())
@@ -267,7 +280,8 @@ def validate_pair(samples, item, campaign, previous_digest):
             dispatch_passes = False
         if item["baseDispatch"] == "none" and base:
             dispatch_passes = False
-        expected_path = campaign["candidatePath"] if role.startswith("candidate") else campaign["baselinePath"]
+        expected_path = (campaign["candidatePath"] if role.startswith("candidate") else
+                         campaign["backoffPath"] if role.startswith("backoff") else campaign["baselinePath"])
         if any(path.get(key) is not value for key, value in expected_path.items()):
             raise ValueError("compiled path did not match registration")
         if campaign["targetFamily"] in ("d4-repeat", "spatial-wide"):
@@ -285,7 +299,11 @@ def validate_pair(samples, item, campaign, previous_digest):
             pressure_passes = False
     candidate_upper, _ = audit_bounds(samples["candidate_audit"])
     _, baseline_lower = audit_bounds(samples["baseline_audit"])
-    return digests.pop(), candidate_upper / baseline_lower, pressure_passes, dispatch_passes
+    owned_ratio = candidate_upper / baseline_lower
+    if campaign.get("comparisonKind") == "d4-backoff-v1":
+        backoff_upper, _ = audit_bounds(samples["backoff_audit"])
+        owned_ratio = max(owned_ratio, backoff_upper / baseline_lower)
+    return digests.pop(), owned_ratio, pressure_passes, dispatch_passes
 
 
 def run(args):
@@ -312,12 +330,16 @@ def run(args):
                 case = item["case"]
                 name = case["name"]
                 ratios[name] = {"control": [], "candidate": []}
+                if campaign.get("comparisonKind") == "d4-backoff-v1":
+                    ratios[name]["backoff"] = []
                 for pair in range(WARMUPS + PAIRS):
                     groups = [
                         [("baseline", "baseline"), ("candidate", "candidate")],
                         [("control_left", "baseline"), ("control_right", "baseline")],
                         [("baseline_audit", "baseline_audit"), ("candidate_audit", "candidate_audit")],
                     ]
+                    if campaign.get("comparisonKind") == "d4-backoff-v1":
+                        groups.append([("backoff_only", "backoff_only"), ("backoff_audit", "backoff_audit")])
                     reverse = (pair + trial) % 2
                     if reverse:
                         groups[0], groups[1] = groups[1], groups[0]
@@ -350,12 +372,19 @@ def run(args):
                     if pair >= WARMUPS:
                         ratios[name]["control"].append(control)
                         ratios[name]["candidate"].append(candidate)
+                        if campaign.get("comparisonKind") == "d4-backoff-v1":
+                            ratios[name]["backoff"].append(measured_ratio(samples["baseline"], samples["backoff_only"]))
                 print(f"trial {trial + 1} {name}: {statistics.median(ratios[name]['candidate']):.5f}"
                       f" A/A={statistics.median(ratios[name]['control']):.5f}", flush=True)
     if cutover.digest(registration_file) != registration_hash:
         raise ValueError("registration changed during measurement")
     validate_registration(registration)
     timing = qualify_timing(campaign, trials)
+    backoff_timing = None
+    if campaign.get("comparisonKind") == "d4-backoff-v1":
+        backoff_trials = [{name: {"candidate": values["backoff"], "control": values["control"]}
+                           for name, values in trial.items()} for trial in trials]
+        backoff_timing = qualify_timing(campaign, backoff_trials)
     report = {
         "schemaVersion": 2, "registrationSha256": registration_hash,
         "revision": registration["revision"], "timing": timing, "trials": trials,
@@ -366,8 +395,11 @@ def run(args):
         "dispatchGatePassed": not dispatch_failures,
         "dispatchFailures": sorted(dispatch_failures),
         "qualified": timing["qualified"] and max_owned_ratio <= MAX_OWNED_RATIO
-        and not pressure_failures and not dispatch_failures,
+        and not pressure_failures and not dispatch_failures
+        and (backoff_timing is None or all(w["regressionGatePassed"] for w in backoff_timing["workloads"].values())),
     }
+    if backoff_timing is not None:
+        report["backoffControlTiming"] = backoff_timing
     write_json(out / "report.json", report)
     print(json.dumps({key: val for key, val in report.items() if key != "trials"}, indent=2))
 
@@ -379,8 +411,8 @@ def main():
     create.add_argument("--campaign", type=Path, required=True)
     create.add_argument("--output", type=Path, required=True)
     create.add_argument("--binary-source-revision", required=True)
-    for key in ARTIFACTS:
-        create.add_argument("--" + key.replace("_", "-"), type=Path, required=True)
+    for key in JOINT_ARTIFACTS:
+        create.add_argument("--" + key.replace("_", "-"), type=Path, required=key in ARTIFACTS)
     create.set_defaults(action=register)
     measure = commands.add_parser("run")
     measure.add_argument("--registration", type=Path, required=True)

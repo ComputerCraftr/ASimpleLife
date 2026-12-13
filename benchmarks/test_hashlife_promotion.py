@@ -7,6 +7,19 @@ import hashlife_promotion as gate
 
 
 class RepeatableSpeedupTests(unittest.TestCase):
+    def test_joint_requires_separate_attested_backoff_control(self):
+        campaign = json.loads(Path("benchmarks/hashlife_d4_split_equal_v3.json").read_text())
+        campaign["comparisonKind"] = "d4-backoff-v1"
+        campaign["baselinePath"]["pressureJumpBackoffEnabled"] = False
+        campaign["candidatePath"]["pressureJumpBackoffEnabled"] = True
+        campaign["backoffPath"] = dict(campaign["baselinePath"], pressureJumpBackoffEnabled=True)
+        gate.validate_campaign(campaign)
+        for change in ("backoffPath", "baselinePath", "candidatePath"):
+            wrong = copy.deepcopy(campaign)
+            wrong[change]["pressureJumpBackoffEnabled"] = not wrong[change]["pressureJumpBackoffEnabled"]
+            with self.assertRaises(ValueError):
+                gate.validate_campaign(wrong)
+
     def setUp(self):
         self.campaign = {
             "targetFamily": "cold",

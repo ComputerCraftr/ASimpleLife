@@ -1,0 +1,93 @@
+import unittest
+
+import hashlife_d4_cli_pressure as pressure
+
+
+class PressureChecks(unittest.TestCase):
+    def test_segment_compaction_requires_matching_denial_and_node_drop(self):
+        denied = "hashlife_segment phase=denied start=16 generation=16 nodes=100 gc_runs_total=0"
+        reclaimed = "hashlife_segment phase=reclaimed start=16 generation=16 nodes=4 gc_runs_total=1 gc_reason=compacted"
+        self.assertTrue(pressure.segment_compacted([denied, reclaimed]))
+        for changed in (
+            reclaimed.replace("nodes=4", "nodes=100"),
+            reclaimed.replace("generation=16", "generation=17"),
+            reclaimed.replace("gc_runs_total=1", "gc_runs_total=0"),
+            reclaimed.replace(
+                "gc_reason=compacted", "gc_reason=pressure_cache_release"
+            ),
+        ):
+            self.assertFalse(pressure.segment_compacted([denied, changed]))
+        self.assertFalse(pressure.segment_compacted([reclaimed]))
+
+    def test_profile_and_fixed_limits_fail_closed(self):
+        pressure.check_profile("hashlife_d4 phase=target authoritative=true\n", True)
+        pressure.check_profile(
+            "hashlife_d4 phase=target authoritative=true pressure_jump_backoff=true\n",
+            True,
+            True,
+        )
+        with self.assertRaises(ValueError):
+            pressure.check_profile(
+                "hashlife_d4 phase=target authoritative=true pressure_jump_backoff=false\n",
+                True,
+                True,
+            )
+        with self.assertRaises(ValueError):
+            pressure.check_profile(
+                "hashlife_d4 phase=target authoritative=false\n", True
+            )
+        plan = {
+            "schemaVersion": 3,
+            "name": "test",
+            "seed": 42,
+            "width": 120,
+            "height": 60,
+            "targetGeneration": 256,
+            "candidateLimitMiB": 32,
+            "referenceLimitMiB": 896,
+            "minimumSampledOwnedBytes": 24 * 1024 * 1024,
+        }
+        pressure.validate_plan(plan)
+        for key, bad in (
+            ("candidateLimitMiB", 33),
+            ("minimumSampledOwnedBytes", 1),
+            ("referenceLimitMiB", 32),
+            ("width", 0),
+        ):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                pressure.validate_plan(plan | {key: bad})
+
+    def test_requires_actual_reclamation_and_pressure(self):
+        prefix = (
+            "hashlife_memory phase=target generation=256 hard_bytes=33554432 "
+            "sampled_peak_bytes=25165824\n"
+        )
+        gc = "hashlife_reclamation phase=target gc_runs=1 nodes_before_compact=10 nodes_after_compact=8\n"
+        self.assertTrue(pressure.check_candidate(prefix + gc, 256)["compacted"])
+        for bad in (
+            prefix.replace("25165824", "25165823") + gc,
+            prefix + gc.replace("nodes_after_compact=8", "nodes_after_compact=10"),
+            prefix + gc.replace("gc_runs=1", "gc_runs=0"),
+            prefix.replace("generation=256", "generation=255") + gc,
+        ):
+            with self.assertRaises(ValueError):
+                pressure.check_candidate(bad, 256)
+
+    def test_reuse_is_accepted_and_nonpositive_rejected(self):
+        base = (
+            "hashlife_memory phase=target generation=256 hard_bytes=33554432 sampled_peak_bytes=26000000\n"
+            "hashlife_reclamation phase=target gc_runs=1 nodes_before_compact=10 nodes_after_compact=10\n"
+        )
+        self.assertTrue(
+            pressure.check_candidate(
+                base + "hashlife_reuse phase=target reclaimed_slot_reuses=1\n", 256
+            )["reused"]
+        )
+        with self.assertRaises(ValueError):
+            pressure.check_candidate(
+                base + "hashlife_reuse phase=target reclaimed_slot_reuses=0\n", 256
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()

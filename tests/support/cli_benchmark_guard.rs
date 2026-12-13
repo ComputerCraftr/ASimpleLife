@@ -8,6 +8,26 @@ pub(super) struct CheckedCli {
 }
 
 fn cli_benchmark_grammar(args: &[String]) -> bool {
+    if args.len() == 15 {
+        return args[0..4] == ["--headless", "--pattern", "random", "--width"]
+            && args[4].parse::<u32>().is_ok_and(|n| (1..=256).contains(&n))
+            && args[5] == "--height"
+            && args[6].parse::<u32>().is_ok_and(|n| (1..=256).contains(&n))
+            && args[7] == "--seed"
+            && args[8].parse::<u64>().is_ok()
+            && args[9] == "--target-generation"
+            && args[10].parse::<u64>().is_ok_and(|n| n <= 8192)
+            && args[11] == "--hashlife-memory-mib"
+            && matches!(args[12].as_str(), "32" | "896")
+            && args[13] == "--export-rle"
+            && std::path::Path::new(&args[14]).is_absolute();
+    }
+    if args.len() == 7 {
+        return args[0..2] == ["--headless", "--load"]
+            && std::path::Path::new(&args[2]).is_absolute()
+            && args[3..6] == ["--hashlife-memory-mib", "896", "--export-rle"]
+            && std::path::Path::new(&args[6]).is_absolute();
+    }
     if args.len() == 5 {
         return args[0] == "--headless"
             && args[1] == "--load"
@@ -32,6 +52,27 @@ fn cli_benchmark_grammar(args: &[String]) -> bool {
             ]
 }
 
+fn versioned_split_path(program: &std::path::Path, target: &std::path::Path) -> bool {
+    program
+        .strip_prefix(target.join("d4-split-v3"))
+        .ok()
+        .and_then(|relative| {
+            let parts: Vec<_> = relative.components().collect();
+            match parts.as_slice() {
+                [revision, role, file] => Some(
+                    revision.as_os_str().to_str().is_some_and(|s| {
+                        s.len() == 40
+                            && s.bytes()
+                                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+                    }) && matches!(role.as_os_str().to_str(), Some("candidate" | "reference"))
+                        && file.as_os_str() == "a_simple_life",
+                ),
+                _ => None,
+            }
+        })
+        .unwrap_or(false)
+}
+
 pub(super) fn validate_cli_benchmark(
     program: &std::path::Path,
     args: &[String],
@@ -44,9 +85,16 @@ pub(super) fn validate_cli_benchmark(
     let checkout = std::fs::canonicalize(env!("CARGO_MANIFEST_DIR"))?;
     let target = std::fs::canonicalize(checkout.join("target"))?;
     let expected = checkout.join("target/release/a_simple_life");
-    if !std::fs::symlink_metadata(&expected)?.file_type().is_file()
+    let split_candidate = target.join("d4-split-v3/candidate/a_simple_life");
+    let split_reference = target.join("d4-split-v3/reference/a_simple_life");
+    let versioned = versioned_split_path(program, &target);
+    let split = program == split_candidate || program == split_reference || versioned;
+    if !std::fs::symlink_metadata(program)?.file_type().is_file()
+        || std::fs::canonicalize(program)? != program
         || !program.starts_with(&target)
-        || program != std::fs::canonicalize(expected)?
+        || (!split
+            && (!std::fs::symlink_metadata(&expected)?.file_type().is_file()
+                || program != std::fs::canonicalize(expected)?))
         || std::fs::canonicalize(cwd)? != checkout
         || !cli_benchmark_grammar(args)
         || timeout_millis == 0
@@ -56,20 +104,23 @@ pub(super) fn validate_cli_benchmark(
     {
         return Err("unsupported CLI benchmark launch".into());
     }
-    let input = std::fs::canonicalize(&args[2])?;
-    if !input.starts_with(&target) || !std::fs::metadata(&input)?.is_file() {
-        return Err("CLI benchmark input must be a target regular file".into());
-    }
     let mut args = args.to_vec();
-    args[2] = input.to_str().ok_or("non-UTF8 input")?.to_owned();
-    if args.len() == 5 {
-        let output = std::path::Path::new(&args[4]);
+    if args[1] == "--load" {
+        let input = std::fs::canonicalize(&args[2])?;
+        if !input.starts_with(&target) || !std::fs::metadata(&input)?.is_file() {
+            return Err("CLI benchmark input must be a target regular file".into());
+        }
+        args[2] = input.to_str().ok_or("non-UTF8 input")?.to_owned();
+    }
+    if matches!(args.len(), 5 | 7 | 15) {
+        let index = args.len() - 1;
+        let output = std::path::Path::new(&args[index]);
         let parent = std::fs::canonicalize(output.parent().ok_or("missing output parent")?)?;
         let name = output.file_name().ok_or("missing output name")?;
         if !parent.starts_with(&target) {
             return Err("CLI benchmark output must be under target".into());
         }
-        args[4] = parent
+        args[index] = parent
             .join(name)
             .to_str()
             .ok_or("non-UTF8 output")?
@@ -112,6 +163,45 @@ fn sha256_file(path: &std::path::Path) -> Result<String, Box<dyn std::error::Err
 
 #[test]
 fn darwin_cli_benchmark_grammar_is_fail_closed() {
+    let target = std::path::Path::new("/tmp/target");
+    let prefix = "/tmp/target/d4-split-v3/0123456789abcdef0123456789abcdef01234567";
+    assert!(versioned_split_path(
+        std::path::Path::new(&format!("{prefix}/candidate/a_simple_life")),
+        target
+    ));
+    assert!(!versioned_split_path(
+        std::path::Path::new(&format!("{prefix}/other/a_simple_life")),
+        target
+    ));
+    assert!(!versioned_split_path(
+        std::path::Path::new("/tmp/target/d4-split-v3/short/candidate/a_simple_life"),
+        target
+    ));
+    let split = [
+        "--headless",
+        "--pattern",
+        "random",
+        "--width",
+        "120",
+        "--height",
+        "60",
+        "--seed",
+        "42",
+        "--target-generation",
+        "256",
+        "--hashlife-memory-mib",
+        "32",
+        "--export-rle",
+        "/tmp/out",
+    ]
+    .map(str::to_owned);
+    assert!(cli_benchmark_grammar(&split));
+    let mut invalid = split.clone();
+    invalid[12] = "4096".into();
+    assert!(!cli_benchmark_grammar(&invalid));
+    invalid = split.clone();
+    invalid[14] = "relative".into();
+    assert!(!cli_benchmark_grammar(&invalid));
     let good = [
         "--headless",
         "--load",
