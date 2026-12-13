@@ -24,6 +24,7 @@ fn importer_checks_exact_encoded_caller_and_physical_tile_order() -> Result<(), 
 fn check(source: &str, deep: &str, leaf: &str) -> Result<String, String> {
     let original = encoded_dispatch::render(source, deep, leaf)?;
     assert!(original.contains("definition rust_encoded_dispatch"));
+    assert!(original.contains("definition rust_encoded_assembled_words"));
     let formatted = donor_mutation::mutate_once(
         source,
         "words[y * 4 + x] = word;",
@@ -36,6 +37,10 @@ fn check(source: &str, deep: &str, leaf: &str) -> Result<String, String> {
             "self.packed_level_three_word(node);",
         ),
         ("words[y * 4 + x] = word;", "words[x * 4 + y] = word;"),
+        (
+            "let y = (quadrant / 2) * 2 + local / 2;",
+            "let y = (quadrant / 2) * 2 + local % 2;",
+        ),
         (
             "let x = (quadrant % 2) * 2 + local % 2;",
             "let x = (quadrant % 2) * 2 + local / 2;",

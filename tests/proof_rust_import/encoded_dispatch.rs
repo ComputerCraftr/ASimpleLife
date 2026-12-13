@@ -128,6 +128,9 @@ definition rust_encoded_unpack :: "64 word \<Rightarrow> 64 word" where
       8 0x0000ff000000ff00) 4 0x00f000f000f000f0"
 definition rust_encoded_tile_slot :: "nat \<Rightarrow> nat \<Rightarrow> nat" where
   "rust_encoded_tile_slot quadrant local = ((quadrant div 2) * 2 + local div 2) * 4 + (quadrant mod 2) * 2 + local mod 2"
+definition rust_encoded_assembled_words :: "64 word list \<Rightarrow> 64 word list" where
+  "rust_encoded_assembled_words prefixes = map (\<lambda>slot. rust_encoded_unpack
+    (prefixes ! rust_encoded_tile_slot (slot div 4) (slot mod 4))) [0..<16]"
 definition rust_encoded_dispatch :: "bool \<Rightarrow> bool \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> 'a option \<Rightarrow> 'a option" where
   "rust_encoded_dispatch enabled sector limit level cancelled_before epoch_before epoch_after cancelled_after selected =
     (if \<not> enabled \<or> \<not> sector \<or> limit < 20000 \<or> level \<noteq> 5 \<or> cancelled_before then None
