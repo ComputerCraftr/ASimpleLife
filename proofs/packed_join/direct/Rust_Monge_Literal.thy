@@ -33,8 +33,10 @@ lemma rust_monge_literal_input:
 proof -
   have b: "j mod 16 \<le> 15" "j div 16 \<le> 15"
     using faq_init_bounds mem by (auto simp: list_all_iff)
-  obtain x y where pos: "rust_chart_point frame (j mod 16,j div 16) = Some (x,y)"
-    using frame b by (auto simp: rust_chart_point_def)
+  obtain x y where xy: "rust_literal_transform frame (j mod 16,j div 16) = (x,y)"
+    by (cases "rust_literal_transform frame (j mod 16,j div 16)") auto
+  have pos: "rust_chart_point frame (j mod 16,j div 16) = Some (x,y)"
+    using rust_literal_transform_matches_chart[OF frame b] xy by simp
   have bounds: "x < 16" "y < 16"
     using rust_chart_point_bounds[OF frame b pos] by auto
   have sample: "rust_literal_initial (rust_faq_sample_words reader) (x,y) = reader (x,y)"
@@ -52,9 +54,9 @@ proof -
     using that by (simp add: faq_expected_port_def)
   show ?thesis
     unfolding monge_literal_pullback_def rust_monge_literal_board_def Let_def
-    by (simp only: site fun_upd_apply monge_latent_site rust_faq_literal_chart_transport[OF frame]
+    by (cases carry; simp only: if_True if_False site fun_upd_apply monge_latent_site rust_faq_literal_chart_transport[OF frame]
         faq_literal_logical_world_def rust_faq_chart_world_required[OF mem] monge_world_def;
-        auto simp: pos sample port free split: option.splits if_splits)
+        use port free in \<open>auto simp: pos sample split: option.splits if_splits\<close>)
 qed
 
 theorem rust_monge_scheduled_equals_literal:
