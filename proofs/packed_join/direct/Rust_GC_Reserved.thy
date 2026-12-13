@@ -113,4 +113,26 @@ theorem rust_reserved_stage_debits:
   using gc_stage_prefix_bound[OF assms]
   by (simp add: rust_reserved_stages_def rust_gc_slice_units_def rust_reserved_cost_def)
 
+
+text \<open>The source-pinned workspace wrapper returns the updated scratch
+  after each build slice. The sibling projection checks one row's order;
+  liveness of the saved identifiers relies on the existing exclusive-owner
+  and no-collection premises, and the join itself remains opaque.\<close>
+
+theorem rust_reserved_workspace_selection:
+  "rust_reserved_workspace True saved fresh = saved"
+  "rust_reserved_workspace False saved fresh = fresh"
+  by (simp_all add: rust_reserved_workspace_def)
+
+theorem rust_reserved_sibling_write_preserves_other:
+  assumes "i < length row" "j < length row" "i \<noteq> j"
+  shows "rust_reserved_sibling_write row i node ! j = row ! j"
+  using assms by (simp add: rust_reserved_sibling_write_def)
+
+theorem rust_reserved_sibling_join_order:
+  assumes "length row = 3"
+  shows "rust_reserved_sibling_join row node = row @ [node]"
+  using assms
+  by (cases row; simp; rename_tac a rest; cases rest; simp; rename_tac b rest; cases rest; simp; rename_tac c rest; cases rest; simp add: rust_reserved_sibling_join_def)
+
 end

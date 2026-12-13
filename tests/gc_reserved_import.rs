@@ -49,6 +49,20 @@ fn refusal_and_publication_are_bound_to_the_stream() -> Result<(), String> {
             "self.reserved_step = None;",
             "self.reserved_step = self.reserved_step;",
         ),
+        ("slot.push(scratch);", "slot.clear();"),
+        (
+            "slot.pop().or_invariant(\"exclusive join state\")",
+            "JoinWorkspace::default()",
+        ),
+        ("row[i] = *node;", "row[0] = *node;"),
+        (
+            "BuildPhase::Tile { checked } => {",
+            "BuildPhase::Tile { checked } | BuildPhase::Carry { node: _, depth: _, path: _ } => {",
+        ),
+        (
+            "let children = [row[0], row[1], row[2], *node];",
+            "let children = [row[1], row[0], row[2], *node];",
+        ),
         ("budget -= stage_units;", "budget += stage_units;"),
         ("budget < stage_units", "budget == stage_units"),
         (
