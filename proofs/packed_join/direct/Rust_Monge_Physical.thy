@@ -864,11 +864,21 @@ proof -
   have physical: "moved (integer_square_map (rust_chart_action frame) 15 q) = monge_one_tick_world fixed i q"
     if "q = monge_one_tick_mark mark \<or> q \<in> set (separator_neighbours (monge_one_tick_mark mark))" for q
   proof -
-    have cases: "mark = 0 \<or> mark = 1" using mark by arith
+    let ?sites = "[(6,6),(7,6),(8,6),(9,6),(6,7),(7,7),(8,7),(9,7),
+      (6,8),(7,8),(8,8),(9,8)] :: (int \<times> int) list"
+    have cover: "set (monge_one_tick_mark mark # separator_neighbours (monge_one_tick_mark mark))
+        \<subseteq> set ?sites"
+    proof -
+      have "mark = 0 \<or> mark = 1" using mark by arith
+      then show ?thesis
+        by (elim disjE; simp add: monge_one_tick_mark_def separator_neighbours_def)
+    qed
+    have here: "q \<in> set (monge_one_tick_mark mark # separator_neighbours (monge_one_tick_mark mark))"
+      using that by simp
     have sites: "q = (6,6) \<or> q = (7,6) \<or> q = (8,6) \<or> q = (9,6) \<or>
       q = (6,7) \<or> q = (7,7) \<or> q = (8,7) \<or> q = (9,7) \<or>
       q = (6,8) \<or> q = (7,8) \<or> q = (8,8) \<or> q = (9,8)"
-      using cases that by (auto simp: separator_neighbours_def monge_one_tick_mark_def)
+      using subsetD[OF cover here] by simp
     from sites show ?thesis
       by (elim disjE; simp add: monge_one_tick_world_def f0 f1 f2 f3 f4 f5 p0 p1 p2 p3 p4 p5)
   qed
