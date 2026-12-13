@@ -1,0 +1,140 @@
+"""One portable command plan for CI jobs and the FreeBSD guest."""
+
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+import verify_ci_binaries
+
+
+def cargo_test(filter_name, *arguments):
+    return ["cargo", "test", "--locked", "--lib", "--release", filter_name,
+            "--", *arguments]
+
+
+KERNELS = [
+    cargo_test("hashlife::kernels::", "--nocapture"),
+    cargo_test("eight_distinct_admitted_tiles_use_one_real_h1_wave", "--nocapture"),
+]
+NATIVE_EXTRA = [cargo_test(name, "--nocapture") for name in (
+    "bf::coefficient_kernels::tests",
+    "bf::tests::polynomial_backend",
+    "bf::tests::c_super_runtime::wide_multiply",
+    "tests::hashlife_cache::hashlife_d4",
+    "bf::tests::c_super_runtime::generated_c_scan_uses_the_runtime_selected_kernel",
+    "bf::tests::c_super_runtime::emitted_simd",
+    "bf::tests::c_super_runtime::emitted_distribute_uses_transfer_kernel_and_wrapped_aliases_fall_back",
+    "bf::tests::c_super_runtime::super_c_runtime_summary_and_probe_use_their_kernel_families",
+    "bf::tests::c_super_runtime::generated_c_batched_kernels_match_forced_scalar_with_wrapped_addresses",
+)]
+MIRI_TESTS = [
+    ("probe_table::tests::miri_probe_table_storage_lifecycle_preserves_initialized_slots", True),
+    ("probe_table::tests::append_only_gc_tombstones_are_reused_without_rehash_allocation", True),
+    ("probe_table::tests::fallible_reserve_rejects_capacity_overflow_without_mutation", True),
+    ("probe_table::tests::bounded_", False),
+    ("hashing::tests::murmur3_fmix64_matches_reference_vectors", True),
+    ("bf::coefficient_kernels::tests", False),
+    ("hashlife::memory::tests::replacement_reservation_does_not_charge_retained_bytes_twice", True),
+    ("hashlife::memory::tests::checked_allocator_boundaries_reject_unrepresentable_values", True),
+    ("hashlife::population::tests::population_saturation_matches_three_limb_oracle", True),
+    ("hashlife::kernels::tests::control_match_contract_handles_collisions_and_poisoned_tags", True),
+    ("hashlife::kernels::tests::dedup_contract_requires_fingerprint_and_full_key_equality", True),
+    ("hashlife::future::decision::manager::", False),
+    ("hashlife::future::decision::candidate::constructor_tests::", False),
+]
+
+
+def run(command, **kwargs):
+    print("+", " ".join(map(str, command)), flush=True)
+    return subprocess.run(command, check=True, **kwargs)
+
+
+def commands(name):
+    if name == "cross":
+        return [["cargo", "check", "--locked", "--workspace", "--all-targets", "--all-features"],
+                ["cargo", "test", "--locked", "--workspace", "--all-features", "--release", "--", "--nocapture"]]
+    if name == "native":
+        return KERNELS + NATIVE_EXTRA
+    if name == "scalar":
+        return KERNELS + [cargo_test("tests::hashlife_correctness", "--nocapture")]
+    if name == "generated-c":
+        return [["cargo", "test", "--locked", "--lib", name, "--", "--nocapture"] for name in (
+            "template_compiles_standalone_under_strict_c23_compatibility_mode",
+            "runtime_is_clean_under_asan_ubsan", "bf::tests::polynomial_backend")]
+    if name == "quality":
+        return [["cargo", "fmt", "--all", "--", "--check"],
+                [sys.executable, "-B", "benchmarks/check_evidence.py"],
+                [sys.executable, "-B", "-m", "unittest", "discover", "-s", "benchmarks"],
+                [sys.executable, "-B", "-m", "unittest", "discover", "-s", ".github/scripts", "-p", "test_ci.py"],
+                ["cargo", "test", "--locked", "--lib", "--all-features", "source_shape", "--", "--nocapture"],
+                ["cargo", "clippy", "--locked", "--workspace", "--all-targets", "--all-features", "--", "-D", "warnings"]]
+    if name == "miri":
+        return [["cargo", "miri", "setup"]] + [
+            ["cargo", "miri", "test", "--locked", "--lib", test, "--", *(["--exact"] if exact else []), "--test-threads=1"]
+            for test, exact in MIRI_TESTS]
+    raise ValueError(f"unknown CI plan: {name}")
+
+
+def musl():
+    target = "x86_64-unknown-linux-musl"
+    cfg = run(["cargo", "rustc", "--locked", "--lib", "--target", target, "--", "--print", "cfg"],
+              stdout=subprocess.PIPE, text=True).stdout
+    if 'target_feature="crt-static"' not in cfg.splitlines():
+        raise RuntimeError("musl static CRT is not enabled")
+    run(["cargo", "build", "--locked", "--workspace", "--all-features", "--release", "--target", target])
+    # Cargo's actual target directory may be overridden by the environment.
+    import json
+    metadata = json.loads(run(["cargo", "metadata", "--locked", "--no-deps", "--format-version", "1"],
+                              stdout=subprocess.PIPE, text=True).stdout)
+    release = Path(metadata["target_directory"]) / target / "release"
+    executables = [p for p in release.iterdir() if p.is_file() and os.access(p, os.X_OK)]
+    if not executables:
+        raise RuntimeError("no musl executables found")
+    for executable in executables:
+        result = run(["readelf", "-d", str(executable)], stdout=subprocess.PIPE, text=True)
+        if "(NEEDED)" in result.stdout:
+            raise RuntimeError(f"musl executable contains a dynamic dependency: {executable}")
+
+
+def portable_smoke():
+    """Exercise the release CLI and native DAG snapshot with portable kernels."""
+    metadata = subprocess.check_output(["cargo", "metadata", "--locked", "--no-deps", "--format-version", "1"], text=True)
+    import json
+    executable = Path(json.loads(metadata)["target_directory"]) / "release" / ("a_simple_life.exe" if os.name == "nt" else "a_simple_life")
+    with tempfile.TemporaryDirectory(prefix="asl-ci-snapshot-") as directory:
+        path = Path(directory)
+        board, before, after = path / "state.hldb", path / "before.rle", path / "after.rle"
+        common = [str(executable), "--headless", "--pattern", "glider", "--target-generation", "4"]
+        run([*common, "--export-binary", str(board)])
+        run([*common, "--export-rle", str(before)])
+        run([str(executable), "--headless", "--load", str(board), "--export-rle", str(after)])
+        if not board.is_file() or board.stat().st_size == 0 or before.read_bytes() != after.read_bytes():
+            raise RuntimeError("native snapshot roundtrip changed the exported state")
+    for command in KERNELS:
+        run(command)
+    run(cargo_test("bf::coefficient_kernels::tests", "--nocapture"))
+
+
+def main(argv):
+    if len(argv) != 1:
+        raise ValueError("usage: ci.py cross|native|scalar|generated-c|quality|miri|musl|portable-smoke")
+    name = argv[0]
+    if name == "musl":
+        musl()
+    elif name == "portable-smoke":
+        portable_smoke()
+    else:
+        for command in commands(name):
+            run(command)
+        if name == "cross":
+            verify_ci_binaries.main()
+
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv[1:])
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+        print(f"CI failed: {error}", file=sys.stderr)
+        sys.exit(1)

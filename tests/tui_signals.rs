@@ -54,7 +54,7 @@ impl TerminalProcess {
         answer_cursor_queries: bool,
         rows: u16,
         columns: u16,
-        mut command: Command,
+        command: Command,
     ) -> Result<Self, Box<dyn Error>> {
         let screen_rows = NonZeroU16::new(rows).ok_or("terminal rows must be nonzero")?;
         let screen_columns = NonZeroU16::new(columns).ok_or("terminal columns must be nonzero")?;
@@ -72,7 +72,17 @@ impl TerminalProcess {
             ws_xpixel: 0,
             ws_ypixel: 0,
         };
+        // FreeBSD openpty uses shared storage for the slave pathname.
+        #[cfg(target_os = "freebsd")]
+        let _open = {
+            static OPEN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+            OPEN.lock().map_err(|_| "PTY allocation poisoned")?
+        };
         let pty = openpty(Some(&size), None)?;
+        #[cfg(target_os = "freebsd")]
+        drop(_open);
+        #[cfg(target_os = "freebsd")]
+        let mut command = pty_session::draining_leader(&command);
         let master = File::from(pty.master);
         let slave = File::from(pty.slave);
         for descriptor in [&master, &slave] {
@@ -82,6 +92,8 @@ impl TerminalProcess {
             tcgetattr(&master).map_err(|error| format!("read initial PTY attributes: {error}"))?;
         let flags = OFlag::from_bits_truncate(fcntl(&master, FcntlArg::F_GETFL)?);
         fcntl(&master, FcntlArg::F_SETFL(flags | OFlag::O_NONBLOCK))?;
+        #[cfg(not(target_os = "freebsd"))]
+        let mut command = command;
         command
             .env("TERM", "xterm-256color")
             .stdin(Stdio::from(slave.try_clone()?))
@@ -147,7 +159,9 @@ impl TerminalProcess {
             status.success(),
             "PTY resize failed for {columns}x{rows}: {status}"
         );
-        self.signal(Signal::SIGWINCH)?;
+        // TIOCSWINSZ already notifies the foreground process group.
+        // The child owns this controlling PTY. Injecting another SIGWINCH
+        // after stty exits races the next key with a duplicate resize.
         self.wait_for_text_since(start, expected.as_bytes())?;
         if rows >= 12 && columns >= 24 {
             self.wait_until("a complete resized border", |process| {
@@ -235,7 +249,9 @@ impl TerminalProcess {
     }
 
     fn signal(&self, signal: Signal) -> TestResult {
-        kill(Pid::from_raw(i32::try_from(self.child.id())?), signal)?;
+        let pid = i32::try_from(self.child.id())?;
+        // The child established its own foreground group in pre_exec.
+        kill(Pid::from_raw(-pid), signal)?;
         Ok(())
     }
 
@@ -592,7 +608,9 @@ fn classification_scope_dialog_and_result_leave_paused_simulation_unchanged() ->
 
 impl Drop for TerminalProcess {
     fn drop(&mut self) {
-        let _ = self.child.kill();
+        if matches!(self.child.try_wait(), Ok(None)) {
+            let _ = self.signal(Signal::SIGKILL);
+        }
         // Darwin may wait for terminal output to drain during session teardown.
         // Never block failure cleanup in wait(): keep consuming output while
         // reaping, and release the PTY descriptors if teardown exceeds the bound.
@@ -676,7 +694,7 @@ fn restoration_check_detects_raw_mode_left_by_an_abrupt_exit() -> TestResult {
     let mut process = TerminalProcess::start(true)?;
     // SIGKILL cannot run the application's RAII guard. Prove our retained-master
     // check sees that failure rather than a kernel reset masquerading as cleanup.
-    process.child.kill()?;
+    process.signal(Signal::SIGKILL)?;
     let status = process.wait_for_exit()?;
     assert!(
         !status.success(),

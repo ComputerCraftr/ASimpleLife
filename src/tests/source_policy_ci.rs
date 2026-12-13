@@ -57,11 +57,37 @@ fn cargo_targets_force_static_crt_for_musl_and_msvc() {
                 .any(|action| action.starts_with("actions/checkout@")),
             "job {name} lacks checkout"
         );
-        assert!(
-            actions.contains(&"./.github/actions/rust-setup"),
-            "job {name} lacks shared Rust setup"
-        );
+        if name == "freebsd" {
+            let guests: Vec<_> = steps
+                .iter()
+                .filter(|step| {
+                    step["uses"]
+                        .as_str()
+                        .is_some_and(|action| action.starts_with("vmactions/freebsd-vm@"))
+                })
+                .collect();
+            let [guest] = guests.as_slice() else {
+                crate::invariant_failure!("expected one FreeBSD VM");
+            };
+            let settings = &guest["with"];
+            assert_eq!(settings["arch"], "x86_64");
+            assert_eq!(settings["release"], "15.1");
+            let plan = settings["run"].as_str().or_invariant("guest script");
+            assert!(plan.starts_with("set -eu"));
+            for command in [
+                "python3 .github/scripts/ci.py cross",
+                "python3 .github/scripts/ci.py portable-smoke",
+            ] {
+                assert!(plan.lines().any(|line| line == command));
+            }
+        } else {
+            assert!(
+                actions.contains(&"./.github/actions/rust-setup"),
+                "job {name} lacks shared Rust setup"
+            );
+        }
     }
+    assert!(jobs.contains_key("freebsd"));
     let cross = &jobs["cross-platform"];
     assert_eq!(
         cross["strategy"]["matrix"]["os"],
@@ -71,15 +97,16 @@ fn cargo_targets_force_static_crt_for_musl_and_msvc() {
     assert!(
         steps
             .iter()
-            .any(|step| step["run"] == "${{ runner.os == 'Windows' && 'python' || 'python3' }} .github/scripts/verify_ci_binaries.py"),
+            .any(|step| step["run"] == "${{ runner.os == 'Windows' && 'python' || 'python3' }} .github/scripts/ci.py cross"),
         "ordinary binary artifact inventory must run on every platform"
     );
+    // The driver tests exercise the actual command vectors and verifier invocation.
     assert!(
-        steps
+        jobs["quality"]["steps"]
+            .as_array()
+            .or_invariant("quality steps")
             .iter()
-            .filter_map(|step| step["run"].as_str())
-            .any(locked_workspace_release_test),
-        "locked full release and doctest coverage must remain"
+            .any(|step| step["run"] == "python3 .github/scripts/ci.py quality")
     );
     assert!(jobs.contains_key("static-crt-musl"));
     assert!(jobs.contains_key("native-kernels"));
@@ -162,16 +189,6 @@ fn cargo_target_flags_follow_structured_keys_and_values() {
         cargo_target_flags(&config, "cfg(target_env = \"gnu\")"),
         Some(vec!["target-feature=-crt-static"])
     );
-}
-
-fn locked_workspace_release_test(command: &str) -> bool {
-    let mut words = command.split_ascii_whitespace();
-    if (words.next(), words.next()) != (Some("cargo"), Some("test")) {
-        return false;
-    }
-    let mut args: Vec<_> = words.by_ref().take_while(|word| *word != "--").collect();
-    args.sort_unstable();
-    args == ["--all-features", "--locked", "--release", "--workspace"] && words.eq(["--nocapture"])
 }
 
 fn read_repo_file(repo_root: &Path, relative: &str) -> String {
