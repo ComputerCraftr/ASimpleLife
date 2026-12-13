@@ -144,6 +144,16 @@ rust_checked rust_retry_injected_gate_exits_before_transaction rust_retry_reset_
     rust_literal_bad_chart_refuses
     rust_literal_coefficient_cast_safe
     rust_literal_trace_index_cast_safe
+    rust_faq_literal_port_class
+    rust_faq_literal_chart_cell
+    rust_faq_literal_chart_transport
+    rust_faq_literal_guard_matches_optimized
+    rust_faq_literal_cost_transport
+    rust_faq_literal_logical_input
+    rust_faq_literal_admitted_lane_equal
+    rust_faq_literal_optimized_same_sample
+    rust_faq_literal_matches_cold_caller
+    rust_faq_joined_fallback_same_sample
     rust_faq_fallback_literal_matches_life
     rust_faq_fallback_optimized
     rust_faq_fallback_cached
@@ -167,6 +177,7 @@ rust_checked rust_retry_injected_gate_exits_before_transaction rust_retry_reset_
     rust_monge_session_required_budget rust_monge_session_success_has_space
     rust_monge_tree_session_carry rust_monge_tree_session_latent
     rust_monge_tree_required rust_monge_carry_tree_cost rust_monge_latent_tree_witness
+    rust_monge_tree_pair_witness_life
     rust_faq_memo_reachable_valid
     rust_faq_memo_hit_correct
     rust_faq_memo_hit_matches_all_key_fields
@@ -451,6 +462,7 @@ rust_checked rust_retry_injected_gate_exits_before_transaction rust_retry_reset_
     rust_optional_pages_poll
     rust_owned_tail_page_progress
     rust_owned_scatter_cancel_after_publication rust_owned_scatter_cancel_after_poll rust_owned_scatter_live_root_not_claimable
+    rust_gc_owned_partial_publication_preserves_board
     rust_idle_trim_live rust_idle_trim_budget rust_idle_trim_complete
     rust_bf_otca_placement
     rust_bf_otca_input_select
@@ -467,6 +479,7 @@ rust_checked rust_retry_injected_gate_exits_before_transaction rust_retry_reset_
     rust_encoded_prefix_parent_read
     rust_encoded_tree_read
     rust_encoded_tree_authentication_iff
+    rust_encoded_tree_sector_receipt_iff
     rust_encoded_authenticated_prefix_source_cell
     rust_encoded_prefixes_to_literal_first_hits
     rust_encoded_physical_channel_readouts

@@ -383,12 +383,12 @@ proof -
     using rust_literal_transform_matches_chart[OF frame, where x=x and y=y] x y pair by simp
   have bounds: "px < 16" "py < 16"
     using rust_chart_point_bounds[OF frame _ _ point] x y by auto
-  have class: "faq_literal_port_class frame x y" by (rule rust_faq_literal_port_class[OF frame x y])
+  have port_kind: "faq_literal_port_class frame x y" by (rule rust_faq_literal_port_class[OF frame x y])
   show ?thesis
   proof (cases "faq_expected_port x y")
     case None
     have absent: "(px,py) \<notin> set (rust_literal_ports frame)"
-      using class None pair by (simp add: faq_literal_port_class_def)
+      using port_kind None pair by (simp add: faq_literal_port_class_def)
     have input: "rust_literal_board frame words lane (int px,int py) = rust_literal_initial words (px,py)"
       using rust_literal_non_inlet_read[OF bounds absent, where words=words and a=lane]
       by (simp add: rust_literal_initial_def)
@@ -396,7 +396,7 @@ proof -
   next
     case (Some k)
     have k: "k < 6" and selected: "(px,py) = rust_literal_ports frame ! k"
-      using class Some pair by (auto simp: faq_literal_port_class_def)
+      using port_kind Some pair by (auto simp: faq_literal_port_class_def)
     have input: "rust_literal_board frame words lane (int px,int py) = bit lane k"
       using rust_literal_inlet_write[OF frame k, where words=words and a=lane] selected by simp
     show ?thesis using input Some point pair x y by (simp add: faq_chart_world_def)
@@ -522,12 +522,12 @@ proof -
       Some p \<Rightarrow> bit a p | None \<Rightarrow> reader (the (rust_chart_point frame (j mod 16,j div 16))))"
     if "j \<in> set (rust_faq_required ! 0)" for j
     by (rule rust_faq_literal_logical_input[OF frame input that])
-  have opt = rust_faq_selected_caller_matches_life[OF valid lane admitted order_refl world,
+  note opt = rust_faq_selected_caller_matches_life[OF valid lane admitted order_refl world,
     where wa=wa and wb=wb]
-  have literal = rust_literal_readout_matches_life[OF frame,
+  note literal = rust_literal_readout_matches_life[OF frame,
     where board="rust_literal_board frame words a" and wa=wa and wb=wb]
-  have t2 = rust_faq_literal_cost_transport[OF frame, where tick=2 and words=words and lane=a and wa=wa and wb=wb]
-  have t4 = rust_faq_literal_cost_transport[OF frame, where tick=4 and words=words and lane=a and wa=wa and wb=wb]
+  note t2 = rust_faq_literal_cost_transport[OF frame, where tick=2 and words=words and lane=a and wa=wa and wb=wb]
+  note t4 = rust_faq_literal_cost_transport[OF frame, where tick=4 and words=words and lane=a and wa=wa and wb=wb]
   show ?thesis using opt literal t2 t4 valid
     by (simp add: rust_faq_guarded_schedule_def rust_faq_preflight_def)
 qed

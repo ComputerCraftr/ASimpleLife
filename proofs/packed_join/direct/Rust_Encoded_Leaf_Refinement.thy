@@ -247,4 +247,76 @@ proof -
   qed
 qed
 
+
+text \<open>The returned optimized receipt identifies its own physical source.
+The order of the two decoded charts is arbitrary. Exchanging them recomputes
+both cumulative observations from the same incoming prior. The source tree
+and its complete reversed leaf prefixes must stay valid throughout the read.\<close>
+
+lemma encoded_selected_input:
+  assumes "rust_shortcut_fallback
+    (rust_shortcut_source_receipt True words prior first second) None =
+    Some ((inlet,rest),True)"
+  shows "rust_source_authenticate words = Some inlet"
+  using assms by (cases "rust_source_authenticate words")
+    (auto simp: rust_shortcut_fallback_def rust_shortcut_source_receipt_def Let_def)
+
+theorem rust_encoded_tree_sector_receipt_iff:
+  fixes prefix :: "nat \<Rightarrow> 64 word" and f g :: "8 word list"
+  assumes local_prefix: "\<And>q k u v. q < 4 \<Longrightarrow> k < 4 \<Longrightarrow> u < 8 \<Longrightarrow> v < 8 \<Longrightarrow>
+    bit (prefix (child (child root q) k)) (encoded_morton u v) =
+    faq_tree_cell pop child 3 (child (child root q) k) (int u) (int v)"
+    and inlet: "inlet < 16" and ab: "a < 12" "b < 12"
+  defines "words \<equiv> rust_encoded_assembled_words (encoded_tree_prefixes child root prefix)"
+    and "f \<equiv> map (\<lambda>i. of_nat (encoded_channel a i)) [0..<4]"
+    and "g \<equiv> map (\<lambda>i. of_nat (encoded_channel b i)) [0..<4]"
+    and "values \<equiv> rust_shortcut_selected_frames prior inlet f g"
+    and "masks \<equiv> rust_shortcut_masks_frames prior f g"
+    and "payload \<equiv> ((of_nat inlet :: 8 word), values, masks,
+      rust_two_value_first_hit (fst values) (snd values),
+      Some [of_nat a, of_nat b, of_nat ((a+b) mod 12)] :: 8 word list option)"
+    and "selected \<equiv> (case rust_encoded_sector_admission words seam prior (encoded_frame_at a) (encoded_frame_at b) of
+      None \<Rightarrow> None | Some _ \<Rightarrow> rust_shortcut_fallback
+      (rust_shortcut_source_receipt True words prior (encoded_frame_at a) (encoded_frame_at b)) None)"
+  shows "rust_encoded_dispatch enabled sector limit level before epoch epoch' after selected = Some (payload,True)
+    \<longleftrightarrow> enabled \<and> sector \<and> 20000 \<le> limit \<and> level = 5 \<and> \<not> before \<and>
+      epoch' = epoch \<and> \<not> after \<and> seam = [0,1,2,3] \<and> 1 \<le> prior \<and> prior < 8 \<and>
+      (\<forall>x<32. \<forall>y<32. faq_tree_cell pop child 5 root (int x) (int y) =
+        ((int x,int y) \<in> set (rust_source_cells (of_nat inlet))))"
+proof -
+  have auth: "rust_source_authenticate words = Some (of_nat inlet) \<longleftrightarrow>
+    (\<forall>x<32. \<forall>y<32. faq_tree_cell pop child 5 root (int x) (int y) =
+      ((int x,int y) \<in> set (rust_source_cells (of_nat inlet))))"
+    unfolding words_def by (rule rust_encoded_tree_authentication_iff[OF local_prefix inlet])
+  show ?thesis
+  proof (rule iffI)
+    assume ok: "rust_encoded_dispatch enabled sector limit level before epoch epoch' after selected = Some (payload,True)"
+    note guards = rust_encoded_dispatch_success_guards[OF ok]
+    have pick: "selected = Some (payload,True)" using guards by blast
+    obtain mask where admit: "rust_encoded_sector_admission words seam prior
+        (encoded_frame_at a) (encoded_frame_at b) = Some mask"
+      using pick by (auto simp: selected_def split: option.splits)
+    have legal: "seam = [0,1,2,3]" "1 \<le> prior" "prior < 8"
+      using admit by (auto simp: rust_encoded_sector_admission_def split: if_splits)
+    have source: "rust_source_authenticate words = Some (of_nat inlet)"
+      by (rule encoded_selected_input[OF pick[unfolded selected_def payload_def admit option.simps]])
+    show "enabled \<and> sector \<and> 20000 \<le> limit \<and> level = 5 \<and> \<not> before \<and>
+      epoch' = epoch \<and> \<not> after \<and> seam = [0,1,2,3] \<and> 1 \<le> prior \<and> prior < 8 \<and>
+      (\<forall>x<32. \<forall>y<32. faq_tree_cell pop child 5 root (int x) (int y) =
+        ((int x,int y) \<in> set (rust_source_cells (of_nat inlet))))"
+      using guards legal auth source by blast
+  next
+    assume valid: "enabled \<and> sector \<and> 20000 \<le> limit \<and> level = 5 \<and> \<not> before \<and>
+      epoch' = epoch \<and> \<not> after \<and> seam = [0,1,2,3] \<and> 1 \<le> prior \<and> prior < 8 \<and>
+      (\<forall>x<32. \<forall>y<32. faq_tree_cell pop child 5 root (int x) (int y) =
+        ((int x,int y) \<in> set (rust_source_cells (of_nat inlet))))"
+    have source: "rust_source_authenticate words = Some (of_nat inlet)" using valid auth by blast
+    have seam: "\<not> rust_encoded_seam_refuses seam" using valid by (simp add: rust_encoded_seam_refuses_def)
+    show "rust_encoded_dispatch enabled sector limit level before epoch epoch' after selected = Some (payload,True)"
+      unfolding selected_def payload_def values_def masks_def f_def g_def
+      by (rule rust_encoded_dispatch_sector_source_receipt(1)[OF _ _ _ _ _ _ _ source inlet seam _ _ ab])
+         (use valid in blast)+
+  qed
+qed
+
 end
