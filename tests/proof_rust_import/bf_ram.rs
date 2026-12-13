@@ -156,6 +156,16 @@ definition rust_bf_writer_chart_x :: "int \<Rightarrow> int \<Rightarrow> int" w
   "rust_bf_writer_chart_x column_index dx = 337 + 16 * column_index + dx"
 definition rust_bf_writer_chart_y :: "int \<Rightarrow> int" where
   "rust_bf_writer_chart_y slot = 239 + 16 * slot"
+definition rust_bf_initial_ram_guard :: "(int \<times> int \<Rightarrow> nat option) \<Rightarrow> bool" where
+  "rust_bf_initial_ram_guard cells \<longleftrightarrow>
+    (\<forall>slot \<in> {3,4,5}. \<forall>i<16. \<forall>dx \<in> {0,1}.
+      cells (rust_bf_writer_chart_x (int i) dx, rust_bf_writer_chart_y slot) = Some 6)"
+definition rust_bf_write_input_pair :: "(int \<times> int \<Rightarrow> nat option) \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> (int \<times> int \<Rightarrow> nat option)" where
+  "rust_bf_write_input_pair cells input i =
+    (cells((rust_bf_writer_chart_x (int i) 0, rust_bf_writer_chart_y 3) := Some (rust_bf_writer_state input i)))
+      ((rust_bf_writer_chart_x (int i) 1, rust_bf_writer_chart_y 3) := Some (rust_bf_writer_state input i))"
+definition rust_bf_write_input :: "(int \<times> int \<Rightarrow> nat option) \<Rightarrow> nat \<Rightarrow> (int \<times> int \<Rightarrow> nat option)" where
+  "rust_bf_write_input cells input = foldl (\<lambda>state i. rust_bf_write_input_pair state input i) cells [0..<16]"
 definition rust_bf_chart_world_x :: "int \<Rightarrow> int" where
   "rust_bf_chart_world_x x = -(2^22) + (x + 376) * 2048 + 530"
 definition rust_bf_chart_world_y :: "int \<Rightarrow> int" where
