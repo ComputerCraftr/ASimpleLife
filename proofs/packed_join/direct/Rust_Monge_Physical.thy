@@ -672,8 +672,9 @@ proof -
     using index by (cases "bit a i"; cases "bit b i";
       simp add: monge_packed_min rust_monge_packed_winners_def f_def
         rust_monge_packed_lane_def bit_or_iff bit_not_iff bit_and_iff split: if_splits)
-  have "unat u < 256" "unat v < 256" using unat_lt2p[of u] unat_lt2p[of v] by simp_all
-  then show "f i < 65536" unfolding f_def rust_monge_packed_lane_def by (auto; arith)
+  have bounds: "unat u < 2 ^ LENGTH(8)" "unat v < 2 ^ LENGTH(8)" by (rule unsigned_less)+
+  have "unat u < 256" "unat v < 256" using bounds by simp_all
+  then show "f i < 65536" by (auto simp: f_def rust_monge_packed_lane_def split: if_splits; arith)
 qed
 
 end

@@ -571,7 +571,7 @@ pub fn packed_selection(source: &str) -> Result<String, String> {
             .min()?;
         let mut witnesses = 0;
     });
-    let result: Stmt = syn::parse_quote!(Some(Minimum {
+    let result: Expr = syn::parse_quote!(Some(Minimum {
         cost: minimum,
         witnesses,
         row_minima: rows,
@@ -582,7 +582,7 @@ pub fn packed_selection(source: &str) -> Result<String, String> {
     if solver.sig != signature
         || stmts.len() != prefix.stmts.len() + 2
         || !stmts.starts_with(&prefix.stmts)
-        || stmts.last() != Some(&result)
+        || stmts.last() != Some(&Stmt::Expr(result, None))
     {
         return Err("one-tick chart admission, scan or return changed".into());
     }
