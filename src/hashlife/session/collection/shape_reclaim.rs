@@ -274,12 +274,6 @@ mod tests {
             soft_memory_bytes: cap,
             hard_memory_bytes: cap,
         });
-        let mut snapshot = Vec::new();
-        assert!(
-            session
-                .write_binary_snapshot(&mut snapshot)
-                .or_invariant("snapshot")
-        );
         let partial;
         {
             let mut guard = begin(&mut session).or_invariant("shape mark admitted");
@@ -292,6 +286,13 @@ mod tests {
             assert!(partial < before && partial > 0);
         }
         assert_eq!(session.sample_grid().or_invariant("cancelled root"), grid);
+        // Save the cancelled session with only the room freed by its first batch.
+        let mut snapshot = Vec::new();
+        assert!(
+            session
+                .write_binary_snapshot(&mut snapshot)
+                .or_invariant("snapshot")
+        );
         let mut restored = HashLifeSession::new();
         restored
             .load_binary_snapshot_reader(snapshot.as_slice())
