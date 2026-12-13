@@ -51,12 +51,12 @@ theorem rust_symmetric_publication_guard:
   "fst (rust_symmetric_publication enabled symmetric failed cancelled after result dead pack) =
     (if \<not> failed \<and> \<not> cancelled \<and> enabled \<and> symmetric
      then Some (pack result, result) else None)"
-  by (simp add: rust_symmetric_publication_def)
+  by (auto simp: rust_symmetric_publication_def split: if_splits)
 
 theorem rust_symmetric_publication_cancellation:
   "snd (rust_symmetric_publication enabled symmetric failed cancelled after result dead pack) =
     (if failed \<or> cancelled \<or> (enabled \<and> symmetric \<and> after)
      then dead else result)"
-  by (simp add: rust_symmetric_publication_def)
+  by (auto simp: rust_symmetric_publication_def split: if_splits)
 
 end
