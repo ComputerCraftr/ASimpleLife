@@ -135,4 +135,30 @@ theorem rust_shape_backing_first_owner:
   "hd (rust_shape_backing_commit True ((owner, contents) # tail) None new_pages) = (owner, contents)"
   by (simp_all add: rust_shape_backing_commit_def)
 
+
+text \<open>The dense answer table may still have live rows at a pressure
+safepoint. The idle release leaves those rows alone. For an empty table the
+directory and the two vectors in each shard share the page-release budget.
+Storage indicates whether the directory or tables still own bytes after
+the page loop. The charge counts owners, not elapsed allocator time.\<close>
+theorem rust_idle_trim_live:
+  "live > 0 \<Longrightarrow> rust_idle_trim live pages storage = (0,pages,False)"
+  by (simp add: rust_idle_trim_def)
+
+theorem rust_idle_trim_budget:
+  assumes "rust_idle_trim live pages storage = (units,kept,finish)"
+  shows "units \<le> rust_gc_slice_units"
+    and "units = length pages - length kept + (if finish then rust_idle_final_units else 0)"
+    and "finish \<Longrightarrow> live = 0 \<and> kept = [] \<and> storage"
+  using assms unfolding rust_idle_trim_def rust_shape_tail_slice_def
+    rust_shape_tail_required_def Let_def
+  by (auto simp: min_def split: if_splits; presburger)
+
+theorem rust_idle_trim_complete:
+  assumes "length pages + rust_idle_final_units \<le> rust_gc_slice_units"
+  shows "rust_idle_trim 0 pages True = (length pages + rust_idle_final_units,[],True)"
+  using assms unfolding rust_idle_trim_def rust_shape_tail_slice_def
+    rust_shape_tail_required_def Let_def
+  by (auto simp: min_def split: if_splits; presburger)
+
 end

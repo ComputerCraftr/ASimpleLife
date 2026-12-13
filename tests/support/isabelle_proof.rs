@@ -489,6 +489,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::spatial_overlap::translate(simd, builders, d4_flush)?,
         rust_import::candidate_four_tick::translate(candidate)?,
         rust_import::gc_mark::render_gc_mark(arena, gc)?,
+        rust_import::gc_pages::translate_idle(active, dense)?,
         rust_import::gc_walk::translate(root_walk, gc, arena)?,
         rust_import::d4_shape_bytes::translate(handles)?,
         rust_import::d4_physical::translate(adapters, d4_results, symmetry)?,
