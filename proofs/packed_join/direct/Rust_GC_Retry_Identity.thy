@@ -182,4 +182,38 @@ proof -
     by (cases "gc_follow_path ch root path") auto
 qed
 
+
+lemma gc_dense_rank_inj_on:
+  "inj_on (gc_dense_rank M) M"
+proof (rule inj_onI)
+  fix x y
+  assume x: "x \<in> M" and y: "y \<in> M"
+    and equal: "gc_dense_rank M x = gc_dense_rank M y"
+  show "x = y"
+  proof (rule ccontr)
+    assume "x \<noteq> y"
+    then have "x < y \<or> y < x" by arith
+    then show False using rust_gc_dense_marked_child_precedes[OF _ x]
+      rust_gc_dense_marked_child_precedes[OF _ y] equal by auto
+  qed
+qed
+
+definition gc_dense_graph :: "nat set \<Rightarrow> gc_graph \<Rightarrow> gc_graph" where
+  "gc_dense_graph M ch n = map (gc_dense_rank M) (ch (inv_into M (gc_dense_rank M) n))"
+
+definition gc_dense_value :: "nat set \<Rightarrow> (nat \<Rightarrow> 'a) \<Rightarrow> nat \<Rightarrow> 'a" where
+  "gc_dense_value M value n = value (inv_into M (gc_dense_rank M) n)"
+
+lemma gc_dense_inverse:
+  "n \<in> M \<Longrightarrow> inv_into M (gc_dense_rank M) (gc_dense_rank M n) = n"
+  by (rule inv_into_f_f[OF gc_dense_rank_inj_on]) assumption
+
+theorem rust_gc_dense_constructed_board_paths:
+  assumes "gc_closed ch M" "root \<in> M"
+  shows "map_option (gc_dense_value M value)
+      (gc_follow_path (gc_dense_graph M ch) (gc_dense_rank M root) path) =
+    map_option value (gc_follow_path ch root path)"
+  by (rule rust_gc_dense_path_observation[OF assms(1) _ _ assms(2)])
+     (simp_all add: gc_dense_graph_def gc_dense_value_def gc_dense_inverse)
+
 end
