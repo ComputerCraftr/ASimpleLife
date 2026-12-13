@@ -32,6 +32,84 @@ impl HashLifeSession {
             );
         }
         let e = &self.engine;
+        #[cfg(feature = "future-memory-audit")]
+        {
+            let cache = &e.stats.result_cache;
+            let scheduler = &e.stats.scheduler;
+            let simd = &e.stats.simd;
+            let kernel = &simd.kernel;
+            let gc = &e.stats.gc;
+            eprintln!(
+                "hashlife_presence_levels phase={phase} requests={:?} hits={:?}",
+                cache.presence_requests_by_level, cache.presence_hits_by_level,
+            );
+            eprintln!(
+                "hashlife_cache_work phase={phase} jump_lookups={} jump_hits={} jump_misses={} root_lookups={} root_hits={} root_misses={} oriented_lookups={} oriented_hits={} oriented_misses={} overlap_hits={} overlap_misses={} presence_batches={} presence_lanes={} presence_hits={}",
+                cache.jump_result_cache_lookups,
+                cache.jump_result_cache_hits,
+                cache.jump_result_cache_misses,
+                cache.root_result_cache_lookups,
+                cache.root_result_cache_hits,
+                cache.root_result_cache_misses,
+                cache.oriented_result_cache_lookups,
+                cache.oriented_result_cache_hits,
+                cache.oriented_result_cache_misses,
+                cache.overlap_cache_hits,
+                cache.overlap_cache_misses,
+                e.stats.canonical_fallback.jump_presence_probe_batches,
+                e.stats.canonical_fallback.jump_presence_probe_lanes,
+                e.stats.canonical_fallback.jump_presence_probe_hits,
+            );
+            eprintln!(
+                "hashlife_join_work phase={phase} parent_cold_joins={} parent_word_lanes={} separator_inputs={} separator_ticks={} overlap_batches={} overlap_lanes={} recursive_batches={} recursive_lanes={} overlap_reuses={} packed_overlap_outputs={} cache_probe_batches={} scheduler_probe_batches={}",
+                scheduler.packed_parent_cold_joins,
+                scheduler.packed_parent_word_kernel_lanes,
+                scheduler.packed_separator_inputs,
+                scheduler.packed_separator_ticks,
+                simd.overlap_prep_batches,
+                simd.overlap_prep_lanes,
+                simd.recursive_overlap_batch_batches,
+                simd.recursive_overlap_batch_lanes,
+                simd.overlap_local_reuse_lanes,
+                e.stats.transform.packed_overlap_outputs_produced,
+                scheduler.cache_probe_batches,
+                scheduler.scheduler_probe_batches,
+            );
+            eprintln!(
+                "hashlife_kernel_work phase={phase} candidate_lanes={} portable_vector_lanes={} structural_vector_lanes={} scalar_fallback_lanes={} avx2_lanes={} neon_lanes={} base_transition_lanes={} native_base_transition_lanes={} swar_control_groups={} avx2_control_groups={} neon_control_groups={} step0_lanes={} phase1_lanes={} phase2_lanes={}",
+                kernel.candidate_lanes,
+                kernel.portable_vector_lanes,
+                kernel.vectorized_structural_lanes,
+                kernel.scalar_fallback_lanes,
+                kernel.native_avx2_lanes,
+                kernel.native_neon_lanes,
+                kernel.base_transition_kernel_lanes,
+                kernel.native_base_transition_kernel_lanes,
+                kernel.swar_control_groups,
+                kernel.native_avx2_control_groups,
+                kernel.native_neon_control_groups,
+                simd.step0_kernel_candidate_lanes,
+                simd.phase1_kernel_candidate_lanes,
+                simd.phase2_kernel_candidate_lanes,
+            );
+            eprintln!(
+                "hashlife_gc_work phase={phase} skips={} elapsed_ns={} mark_batches={} remap_batches={} engine_slices={} engine_max_units={} cache_slices={} cache_max_units={} max_slice_ns={}",
+                gc.gc_skips,
+                gc.gc_elapsed_ns,
+                gc.gc_mark_batches,
+                gc.gc_remap_batches,
+                gc.gc_engine_slice_count,
+                gc.gc_engine_slice_max_units,
+                gc.gc_cache_slice_count,
+                gc.gc_cache_slice_max_units,
+                gc.gc_slice_max_elapsed_ns,
+            );
+        }
+        #[cfg(feature = "future-work-audit")]
+        eprintln!(
+            "hashlife_work_ledger phase={phase} snapshot={:?}",
+            e.future_state.admission.work_snapshot()
+        );
         eprintln!(
             "hashlife_reclamation phase={phase} gc_runs={} nodes_before_compact={} nodes_after_compact={}",
             e.stats.gc.gc_runs, e.stats.gc.nodes_before_compact, e.stats.gc.nodes_after_compact,

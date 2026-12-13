@@ -348,6 +348,18 @@ fn audited_constraint_switch_is_public_and_preserves_the_full_board() {
             .or_invariant("run audited headless session");
         let trace = String::from_utf8_lossy(&result.stderr).into_owned();
         assert!(result.status.success(), "{trace}");
+        for prefix in [
+            "hashlife_presence_levels phase=target ",
+            "hashlife_cache_work phase=target ",
+            "hashlife_join_work phase=target ",
+            "hashlife_kernel_work phase=target ",
+            "hashlife_gc_work phase=target ",
+        ] {
+            assert!(
+                trace.lines().any(|line| line.starts_with(prefix)),
+                "{trace}"
+            );
+        }
         let line = trace
             .lines()
             .find(|line| line.starts_with("hashlife_constraint phase=target "))
