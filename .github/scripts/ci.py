@@ -16,6 +16,7 @@ def cargo_test(filter_name, *arguments):
 
 KERNELS = [
     cargo_test("hashlife::kernels::", "--nocapture"),
+    cargo_test("hashlife::node::packed_leaf::tests::", "--nocapture"),
     cargo_test("eight_distinct_admitted_tiles_use_one_real_h1_wave", "--nocapture"),
 ]
 NATIVE_EXTRA = [cargo_test(name, "--nocapture") for name in (

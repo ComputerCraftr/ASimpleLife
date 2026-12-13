@@ -26,7 +26,8 @@ class PlanTests(unittest.TestCase):
     def test_kernel_profiles_share_the_same_portable_core(self):
         self.assertEqual(ci.commands('native')[:len(ci.KERNELS)], ci.KERNELS)
         self.assertEqual(ci.commands('scalar')[:len(ci.KERNELS)], ci.KERNELS)
-        self.assertEqual(len(ci.commands('native')), 11)
+        self.assertIn(ci.cargo_test('hashlife::node::packed_leaf::tests::', '--nocapture'), ci.KERNELS)
+        self.assertEqual(len(ci.commands('native')), 12)
         self.assertEqual(len(ci.commands('miri')), 14)
         with self.assertRaises(ValueError):
             ci.commands('not-a-profile')
