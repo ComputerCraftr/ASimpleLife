@@ -104,7 +104,10 @@ pub fn translate(source: &str) -> Result<String, String> {
         return Err("ambiguous node dispatch".into());
     }
     let arms: Vec<_> = visitor.matches[0].arms.iter().collect();
-    if arms.len() != 6 {
+    if arms.len() != 6
+        || !matches!(arms[5].pat, Pat::Wild(_))
+        || !visitor.matches[0].attrs.is_empty()
+    {
         return Err("unsupported BF dispatch arm".into());
     }
     let expected_patterns: [Pat; 3] = [
@@ -207,7 +210,11 @@ pub fn translate(source: &str) -> Result<String, String> {
     let Stmt::Expr(Expr::Match(frame_match), None) = &w.body.stmts[0] else {
         return Err("missing frame dispatch".into());
     };
-    if *frame_match.expr != syn::parse_quote!(frame) || frame_match.arms.len() != 2 {
+    if *frame_match.expr != syn::parse_quote!(frame)
+        || frame_match.arms.len() != 2
+        || !frame_match.attrs.is_empty()
+        || !w.attrs.is_empty()
+    {
         return Err("frame dispatch changed".into());
     }
     let close = frame_match
@@ -233,7 +240,7 @@ pub fn translate(source: &str) -> Result<String, String> {
         code[branch] = format!("MNZ B1 {} 0", body_start - 1);
         code[exit] = format!("MNZ 128 {} 0", end - 1);
     });
-    if close_body.block.stmts != close_expected.stmts {
+    if !close_body.attrs.is_empty() || close_body.block.stmts != close_expected.stmts {
         return Err("loop close changed".into());
     }
     let sequence = frame_match
@@ -256,7 +263,8 @@ pub fn translate(source: &str) -> Result<String, String> {
         syn::parse_quote!(let Some(node) = nodes.get(next) else { continue; };);
     let expected_second: Stmt =
         syn::parse_quote!(stack.push(Frame::Sequence { nodes, next: next + 1, in_loop, }););
-    if sequence_body.block.stmts.len() != 3
+    if !sequence_body.attrs.is_empty()
+        || sequence_body.block.stmts.len() != 3
         || sequence_body.block.stmts[0] != expected_first
         || sequence_body.block.stmts[1] != expected_second
         || !matches!(&sequence_body.block.stmts[2], Stmt::Expr(Expr::Match(m), None) if m == visitor.matches[0])
@@ -319,11 +327,38 @@ pub fn translate(source: &str) -> Result<String, String> {
         code.push("MNZ 0 0 0".into());
         Ok(i)
     });
-    if *emit.block != expected {
+    let expected_signature: syn::Signature =
+        syn::parse_quote!(fn emit(code: &mut Vec<String>, op: String) -> Result<usize, String>);
+    if !emit.attrs.is_empty() || emit.sig != expected_signature || *emit.block != expected {
         return Err("instruction emission semantics changed".into());
     }
+    // The matched emit helper appends an instruction and its delay slot.
+    // The two placeholders precede the body, then Close appends a jump
+    // and patches each PC operand to its destination minus one.
+    let stride = emit
+        .block
+        .stmts
+        .iter()
+        .filter(|stmt| {
+            matches!(
+                stmt, Stmt::Expr(Expr::MethodCall(call), Some(_)) if call.method == "push"
+            )
+        })
+        .count();
+    let placeholders = loop_arm.stmts.iter().filter(|stmt| matches!(
+        stmt, Stmt::Local(local) if local.init.as_ref().is_some_and(|init| matches!(*init.expr, Expr::Try(_)))
+    )).count();
+    let header = stride * placeholders;
+    let loop_ops = format!(
+        r#"definition rust_bf_loop_rom :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> (nat \<times> nat \<times> nat) list" where
+  "rust_bf_loop_rom top size cell =
+     [(top, cell, top + {header} - 1), (top + 1, 0, 0),
+      (top + {stride}, 128, top + {header} + size + {stride} - 1), (top + {stride} + 1, 0, 0),
+      (top + {header} + size, 128, top - 1), (top + {header} + size + 1, 0, 0)]"
+"#
+    );
     Ok(format!(
-        "definition rust_bf_pointer_offset :: \"int \\<Rightarrow> int \\<Rightarrow> int\" where \"rust_bf_pointer_offset x n = (x + n mod 64) mod 64\"\ndefinition rust_bf_cell_value :: \"int \\<Rightarrow> int \\<Rightarrow> int\" where \"rust_bf_cell_value x n = (x + n mod 256) mod 256\"\ndefinition rust_bf_output_ops :: \"string list\" where \"rust_bf_output_ops = {}\"\ndefinition rust_bf_final_ops :: \"string list\" where \"rust_bf_final_ops = {}\"\n",
+        "{loop_ops}definition rust_bf_pointer_offset :: \"int \\<Rightarrow> int \\<Rightarrow> int\" where \"rust_bf_pointer_offset x n = (x + n mod 64) mod 64\"\ndefinition rust_bf_cell_value :: \"int \\<Rightarrow> int \\<Rightarrow> int\" where \"rust_bf_cell_value x n = (x + n mod 256) mod 256\"\ndefinition rust_bf_output_ops :: \"string list\" where \"rust_bf_output_ops = {}\"\ndefinition rust_bf_final_ops :: \"string list\" where \"rust_bf_final_ops = {}\"\n",
         list(&output_code),
         list(&termination)
     ))

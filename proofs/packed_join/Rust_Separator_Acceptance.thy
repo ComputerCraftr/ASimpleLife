@@ -35,6 +35,8 @@ rust_checked rust_retry_injected_gate_exits_before_transaction rust_retry_reset_
     rust_bf_readout_validates_markers
     rust_bf_output_opcode
     rust_bf_ready_before_halt
+    rust_bf_loop_dispatch
+    rust_bf_loop_rom_bounds
     rust_bf_pointer_offset_bounds
     rust_bf_physical_address_bounds
     rust_bf_pointer_alu_certificate

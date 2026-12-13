@@ -86,3 +86,18 @@ fn rom_limit_is_enforced_during_emission() {
     let program = vec![BfIr::Add(1); 2_000];
     assert!(emit_qftasm(&program).is_err());
 }
+
+#[test]
+fn nested_loop_targets_respect_the_delay_slot() {
+    // Increment the third byte twice per outer
+    // iteration. Input zero skips both levels, and the result wraps at 128.
+    let ir = Parser::new(",[>++[>+<-]<-]>>.")
+        .parse()
+        .or_invariant("nested BF program");
+    let rom = emit_qftasm(&ir).or_invariant("nested QFTASM");
+    for byte in [0u8, 1, 2, 127, 128, 254, 255] {
+        let (ram, _) = run(&rom, byte);
+        assert_eq!(&ram[32..35], &[0, 0, u16::from(byte.wrapping_mul(2))]);
+        assert_eq!((ram[0], ram[4], ram[5]), (65535, ram[34], 1));
+    }
+}

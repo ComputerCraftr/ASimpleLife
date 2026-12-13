@@ -8,7 +8,20 @@ fn source_opcodes_and_guards_are_authenticated() -> Result<(), String> {
     assert!(original.contains("MNZ 128 B1 4"));
     assert!(original.contains("MNZ 128 1 5"));
     assert!(original.contains("MNZ 128 65534 0"));
+    assert!(original.contains("(top + 2, 128, top + 4 + size + 2 - 1)"));
+    let fallback = r#"_ => return Err("QFTASM lowering requires primitive parsed BF IR".into()),"#;
+    let shadowed = source
+        .replace(fallback, "")
+        .replace("match node {", &format!("match node {{ {fallback}"));
+    assert!(bf_cpu::translate(&shadowed).is_err());
     for (before, after) in [
+        ("BfIr::Loop(body) =>", "BfIr::Loop(body) if false =>"),
+        ("BfIr::Output =>", "BfIr::Output if false =>"),
+        ("_ => return Err", "_ if false => return Err"),
+        ("} => {", "} if false => {"),
+        ("end - 1", "end - 2"),
+        ("code[exit]", "code[branch]"),
+        ("MNZ B1 {} 0", "MNZ A1 {} 0"),
         ("MNZ 128 A3 A1", "MNZ 128 A4 A1"),
         ("unique.len() > 1024", "unique.len() > 2048"),
         ("{i}. {op}", "{op}"),
