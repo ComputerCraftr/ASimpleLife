@@ -251,4 +251,68 @@ next
     unfolding cells_def by (simp only: gc_dense_rows_copied[OF m fits[OF m]])
 qed
 
+text \<open>Compose the completed walk, dense copy and retry caller. No premise
+  supplies a successful remap or a correct copied board. The initial graph
+  has valid child-before-parent references. The checked epoch increment has
+  succeeded. This does not assume every pressure event chooses compaction.\<close>
+
+theorem rust_retry_dense_publication:
+  fixes pop :: "nat \<Rightarrow> 'a" and epoch checkpoint :: "64 word"
+  assumes run: "gc_steps ch {} (rust_walk_roots empty_nodes (rust_retry_publish_root root) dead live) M [] k"
+    and roots: "set empty_nodes \<union> {root,dead,live} \<subseteq> {..<n}"
+    and topo: "\<And>i j. i < n \<Longrightarrow> j \<in> set (ch i) \<Longrightarrow> j < i"
+    and capacity: "epoch \<noteq> -1"
+  defines "r \<equiv> gc_dense_rank M root"
+    and "table \<equiv> snd (gc_dense_scan M n)"
+    and "edges \<equiv> rust_dense_rows M (\<lambda>t. map (\<lambda>j. the (t j))) ch n"
+    and "cells \<equiv> rust_dense_rows M (\<lambda>_ x. x) pop n"
+  shows "rust_retry_remap_root table root = [r]"
+    and "rust_dense_epoch epoch = Some (epoch + 1)"
+    and "r < fst (gc_dense_scan M n)"
+    and "map_option cells (gc_follow_path edges r path) =
+      map_option pop (gc_follow_path ch root path)"
+    and "rust_retry_reload (rust_retry_remap_root table root)
+      epoch (the (rust_dense_epoch epoch)) checkpoint previous b c =
+      (Some r, Some r, checkpoint + 1, None, None)"
+    and "checkpoint + 1 \<noteq> checkpoint"
+    and "\<not> rust_walk_reuse safe root_total (Some (epoch,sz,e,shape,node_total,revision,old))
+        (the (rust_dense_epoch epoch),sz',e',shape',node_total',revision',new)"
+proof -
+  let ?roots = "set empty_nodes \<union> set (rust_retry_publish_root root) \<union> {dead, live}"
+  have start: "gc_frontier ch ?roots {} (rust_walk_roots empty_nodes (rust_retry_publish_root root) dead live)"
+    by (auto simp: gc_frontier_def rust_walk_roots_def)
+  have finish: "gc_frontier ch ?roots M []" by (rule gc_steps_frontier[OF run start])
+  have closed: "gc_closed ch M" using finish by (auto simp: gc_frontier_def gc_closed_def)
+  have initial: "?roots \<subseteq> {..<n}" using roots by (auto simp: rust_retry_publish_root_def)
+  have valid: "gc_closed ch {..<n}" unfolding gc_closed_def using topo by (auto intro: less_trans)
+  have subset: "M \<subseteq> {..<n}" using finish initial valid unfolding gc_frontier_def by blast
+  have fits: "i < n" if "i \<in> M" for i using that subset by auto
+  have marked: "root \<in> M" by (rule rust_retry_published_root_is_walked[OF run])
+  have lt: "root < n" by (rule fits[OF marked])
+  have ordered: "j < i" if "i \<in> M" "j \<in> set (ch i)" for i j
+    by (rule topo[OF fits[OF that(1)] that(2)])
+  have stored: "table root = Some r" unfolding table_def r_def
+    by (rule rust_gc_dense_completed_scan_maps_marked[OF lt marked])
+  show remapped: "rust_retry_remap_root table root = [r]"
+    by (simp add: rust_retry_remap_root_def stored)
+  show "r < fst (gc_dense_scan M n)"
+    using rust_gc_dense_marked_child_precedes[OF lt marked]
+    by (simp add: gc_dense_scan_count r_def)
+  show "map_option cells (gc_follow_path edges r path) =
+      map_option pop (gc_follow_path ch root path)"
+    unfolding cells_def edges_def r_def
+    by (rule rust_gc_dense_in_place_board[OF closed ordered fits marked])
+  show "rust_dense_epoch epoch = Some (epoch + 1)" using capacity by (simp add: rust_dense_epoch_def)
+  have changed: "the (rust_dense_epoch epoch) \<noteq> epoch"
+    using capacity by (simp add: rust_dense_epoch_def)
+  show "rust_retry_reload (rust_retry_remap_root table root)
+      epoch (the (rust_dense_epoch epoch)) checkpoint previous b c =
+      (Some r, Some r, checkpoint + 1, None, None)"
+    by (simp add: rust_retry_reload_def Let_def remapped changed)
+  show "checkpoint + 1 \<noteq> checkpoint" by simp
+  show "\<not> rust_walk_reuse safe root_total (Some (epoch,sz,e,shape,node_total,revision,old))
+      (the (rust_dense_epoch epoch),sz',e',shape',node_total',revision',new)"
+    using changed by (auto simp: rust_walk_reuse_def)
+qed
+
 end

@@ -219,9 +219,12 @@ pub fn translate(
     // marked old row a consecutive destination before translating children.
     let repack = method(&gc, "HashLifeEngine", "repack_nodes_slice")?;
     reviewed.update(quote::quote!(#(#repack)*).to_string());
+    let compact = method(&gc, "HashLifeEngine", "compact_marked_nodes")?;
+    reviewed.update([0]);
+    reviewed.update(quote::quote!(#(#compact)*).to_string());
     let expected: [u8; 32] = [
-        18, 173, 174, 88, 112, 51, 13, 55, 64, 97, 63, 138, 101, 77, 63, 16, 184, 97, 7, 134, 130,
-        140, 91, 74, 213, 110, 194, 99, 170, 131, 162, 251,
+        219, 238, 152, 95, 208, 61, 16, 207, 4, 6, 140, 6, 117, 75, 175, 224, 164, 91, 187, 41,
+        200, 73, 51, 44, 23, 117, 12, 211, 104, 120, 151, 222,
     ];
     let actual = reviewed.finalize();
     if actual.as_slice() != expected {
@@ -283,14 +286,49 @@ pub fn translate(
     if !matches!((position(&child_stmt), position(&set_children)), (Some(a), Some(b)) if a < b) {
         return Err("dense repack child translation".into());
     }
-    let compact = method(&gc, "HashLifeEngine", "compact_marked_nodes")?;
     let remap_retained: Stmt = parse_quote!(remap_root_list(
         &self.node_columns,
         &mut self.retained_roots,
         &mut self.stats.gc,
     ););
-    if !compact.contains(&remap_retained) {
-        return Err("missing retained root remap".into());
+    // The projection covers a completed scan. Check the cursor starts at
+    // zero, the length comes from the completed cursor and remapping occurs
+    // after the epoch change but before releasing any old remap segments.
+    let ordered: [Stmt; 7] = [
+        parse_quote!(let old_len = self.node_columns.len();),
+        parse_quote!(let mut cursor = RepackCursor {
+            next_node: 0,
+            live: 0,
+            old_len,
+            work: PrimitiveWorkV1::default(),
+        };),
+        parse_quote!(loop {
+            let started = std::time::Instant::now();
+            let done = self.repack_nodes_slice(&mut cursor, GC_SLICE_UNITS);
+            self.stats.gc.record_slice_elapsed(started);
+            if done {
+                break;
+            }
+            std::thread::yield_now();
+        }),
+        parse_quote!(self.node_columns.set_len_after_compaction(live);),
+        parse_quote!(self.arena_epoch = self.arena_epoch.checked_add(1)
+            .or_invariant("HashLife arena epoch overflow");),
+        remap_retained,
+        parse_quote!(self.discard_epoch_bound_state();),
+    ];
+    let mut remaining = compact.iter();
+    for statement in ordered {
+        if !remaining.any(|s| *s == statement) {
+            return Err("dense scan initialization, epoch or publication order".into());
+        }
+    }
+    let clear: syn::Block = parse_quote!({
+        self.sampled_bounds = None;
+        self.sampled_checkpoint = None;
+    });
+    if method(&session, "HashLifeSession", "clear_cached_samples")? != clear.stmts {
+        return Err("retry sample invalidation".into());
     }
     let inner = method(&session, "HashLifeSession", "advance_root_impl")?;
     let Some(Stmt::Expr(Expr::While(body), None)) = inner
@@ -346,6 +384,8 @@ definition rust_retry_gate :: "bool \<Rightarrow> bool" where "rust_retry_gate i
 definition rust_retry_flag :: "bool \<Rightarrow> bool" where "rust_retry_flag budget_denial = budget_denial"
 definition rust_retry_budget_recorded :: "bool \<Rightarrow> bool \<Rightarrow> bool" where
   "rust_retry_budget_recorded over_limit preflight_refused = (over_limit \<or> preflight_refused)"
+definition rust_dense_epoch :: "64 word \<Rightarrow> 64 word option" where
+  "rust_dense_epoch epoch = (if epoch = -1 then None else Some (epoch + 1))"
 fun gc_dense_scan :: "nat set \<Rightarrow> nat \<Rightarrow> nat \<times> (nat \<Rightarrow> nat option)" where
   "gc_dense_scan M 0 = (0, \<lambda>_. None)"
 | "gc_dense_scan M (Suc n) =

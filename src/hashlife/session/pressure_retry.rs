@@ -167,7 +167,24 @@ mod tests {
         // canonical segment before exercising physical tail release.
         assert!(session.engine.canonical_caches.shapes.len() > 4096);
         if retry {
+            session.checkpoint_epoch = u64::MAX;
+            let sample = *session.signature_checkpoint().or_invariant("before retry");
+            let bounds = session.try_bounds().or_invariant("before retry bounds");
+            assert_eq!(sample.identity.epoch, u64::MAX);
             session.reclaim_failed_jump();
+            assert_eq!(session.previous_root, session.current_root);
+            assert!(session.sampled_checkpoint.is_none());
+            assert!(session.sampled_bounds.is_none());
+            let after = *session.signature_checkpoint().or_invariant("after retry");
+            assert_eq!(after.identity.epoch, 0);
+            assert_ne!(after.identity, sample.identity);
+            assert_eq!(after.origin, sample.origin);
+            assert_eq!(after.generation, sample.generation);
+            assert_eq!(after.population, sample.population);
+            assert_eq!(
+                session.try_bounds().or_invariant("after retry bounds"),
+                bounds
+            );
         } else {
             session
                 .engine

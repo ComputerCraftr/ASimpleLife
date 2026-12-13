@@ -55,6 +55,15 @@ fn retry_identity_rejects_classification_and_root_mutations() -> Result<(), Stri
             .is_err()
     );
     for (from, to) in [
+        (
+            "self.repack_nodes_slice(&mut cursor, GC_SLICE_UNITS)",
+            "true",
+        ),
+        (
+            "self.node_columns.set_len_after_compaction(live);",
+            "self.node_columns.set_len_after_compaction(old_len);",
+        ),
+        ("self.arena_epoch = self", "self.arena_epoch = other"),
         ("*retained = root;", "*retained = self.dead_leaf;"),
         (
             "self.node_columns.set_remap(current_idx, remapped_node);",

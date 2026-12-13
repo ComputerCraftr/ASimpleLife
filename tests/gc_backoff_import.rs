@@ -11,6 +11,18 @@ fn retry_control_rejects_mutated_guards_and_restoration() -> Result<(), String> 
     let session = normalized.as_str();
     gc_backoff::translate(retry, session)?;
     for (from, to) in [
+        (
+            "self.engine.retained_roots.last()",
+            "self.engine.retained_roots.first()",
+        ),
+        (
+            "self.checkpoint_epoch.wrapping_add(1)",
+            "self.checkpoint_epoch.wrapping_add(0)",
+        ),
+        (
+            "self.clear_cached_samples();",
+            "self.sampled_bounds = None;",
+        ),
         ("previous - 1", "previous + 1"),
         ("pressure_denied", "coverage_complete"),
         ("self.current_root.is_some()", "self.current_root.is_none()"),
