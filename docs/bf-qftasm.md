@@ -83,6 +83,46 @@ are sampled states. The samples do not identify the first tick of each
 transition. Compare decoded boards at the same generation, since identical
 cells can have different amounts of empty padding in a snapshot.
 
+## Resume the loop before the output instruction
+
+For the longer loop with input 254, Golly computed the prefix and the
+native simulator executed the final instructions through HALT. The native
+check started with output and READY both clear. This tests a physical
+register write, including the delay between output and READY. A complete
+native execution from generation zero remains unverified.
+
+Use the loop's generation-zero `start.hldb` above and the same feature list
+as the short program. Run in a fresh directory with a 64-bit shell and a
+HashLife build of `bgolly`. The handoff generation is a multiple of the
+Golly increment. Check the saved generation before proceeding, since an
+increment can take Golly past a requested stopping point.
+
+```sh
+set -e
+mkdir loop-check
+target/release/a_simple_life --headless --load start.hldb \
+  --export-macrocell loop-check/start.mc
+previous=loop-check/prefix.mc
+bgolly -a HashLife -M 2048 -i 67108864 -m 35366371328 \
+  -o "$previous" loop-check/start.mc
+grep -qx '#G 35366371328' "$previous"
+for cycle in 1001087 1008687 1016287 1023887 1031487 1039087
+do
+  next="loop-check/$cycle.hldb"
+  target/release/a_simple_life --headless --load "$previous" \
+    --target-generation "$((cycle * 35328))" --export-binary "$next"
+  target/release/bf_life --read-qft-ram "$next"
+  previous="$next"
+done
+```
+
+The first native step advances 30,208 generations to a readable phase.
+At cycle 1,008,687 both output and READY were zero. At 1,016,287 the
+output was 2 with READY still zero. At 1,023,887 READY was one. At
+1,039,087 the PC was 65535 and the decoder reported HALT. All six
+native checkpoints matched independent Golly advances from the same
+prefix, comparing the complete compressed boards at equal generations.
+
 ## Independent Golly workflow
 
 ```sh
