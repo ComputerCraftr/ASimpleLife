@@ -52,13 +52,44 @@ pub fn translate(source: &str) -> Result<String, String> {
             if !periodic_dense_extinction(self.packed_level_three_word(tile)) {
                 return None;
             }
-            Some(self.materialize_h2_empty_crop(level - 1))
+            Some(self.materialize_empty_crop(level - 1, true))
         }
     };
+    let publish: syn::ImplItemFn = parse_quote! {
+        fn materialize_empty_crop(&mut self, level: u32, dense: bool) -> NodeId {
+            if self.poll_advance_cancellation() {
+                return self.dead_leaf;
+            }
+            let empty = self.empty(level);
+            if self.poll_advance_cancellation() {
+                return self.dead_leaf;
+            }
+            if dense {
+                #[cfg(all(
+                    any(test, feature = "experimental-future"),
+                    feature = "authoritative-d4",
+                    feature = "packed-leaf"
+                ))]
+                {
+                    self.stats.scheduler.frames.periodic_dense_empty_hits += 1;
+                }
+            } else {
+                self.stats.scheduler.h2_guard.hits += 1;
+            }
+            empty
+        }
+    };
+    if method(&file, "materialize_empty_crop")? != &publish {
+        return Err("changed empty crop allocation or cancellation".into());
+    }
     if predicates.next().is_some() || predicate != expected || dispatch != caller {
         return Err("changed periodic guard or physical descent".into());
     }
     Ok(r#"
+definition rust_dense_publish :: "bool \<Rightarrow> bool \<Rightarrow> (nat \<Rightarrow> nat) \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat" where
+  "rust_dense_publish before after empty dead level =
+    (if before then dead else let result = empty level in if after then dead else result)"
+
 definition rust_dense_one :: "64 word \<Rightarrow> 64 word" where
   "rust_dense_one h = (push_bit 1 h AND 0xfefefefefefefefe) OR (drop_bit (8-1) h AND 0x0101010101010101)"
 definition rust_dense_two :: "64 word \<Rightarrow> 64 word" where
