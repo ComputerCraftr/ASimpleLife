@@ -701,6 +701,12 @@ mod tests {
         session.shift_origin(-401, 257).or_invariant("shift");
         let initial = session.sample_grid().or_invariant("read source");
         let expected = step_grid(&initial);
+        let mut initial_snapshot = Vec::new();
+        assert!(
+            session
+                .write_binary_snapshot(&mut initial_snapshot)
+                .or_invariant("snapshot")
+        );
         assert!(session.reserve_step_rows(16_384));
         let pause = Arc::new(AtomicBool::new(false));
         let stop = Arc::new(AtomicBool::new(false));
@@ -708,7 +714,7 @@ mod tests {
         let mut count = 0;
         loop {
             assert_eq!(op.poll(), HashLifeAdvancePoll::Pending);
-            if op.stream_progress() > 0 {
+            if op.stream_progress() > 100 {
                 break;
             }
             count += 1;
@@ -730,6 +736,39 @@ mod tests {
             session.sample_grid().or_invariant("after cancellation"),
             initial
         );
+        // The abandoned stream held unpublished node IDs. Once it is dropped,
+        // mark and reclaim those nodes before retrying from the published root.
+        #[cfg(feature = "resumable-gc")]
+        {
+            while session.poll_gc_dead_tail_segments().is_none() {}
+            let mut reclaim = super::super::tail::begin_scattered_owned(session);
+            let mut slices = 0;
+            loop {
+                match reclaim.poll() {
+                    HashLifeTailPoll::Pending => {
+                        slices += 1;
+                        assert!(slices < 100_000);
+                    }
+                    HashLifeTailPoll::Complete => break,
+                    HashLifeTailPoll::Unavailable => panic!("abandoned nodes must be reclaimable"),
+                }
+            }
+            assert!(slices > 0);
+            session = reclaim.into_session();
+            assert!(session.engine.node_columns.has_free_slots());
+            assert_eq!(
+                session.sample_grid().or_invariant("reclaimed root"),
+                initial
+            );
+            let mut restored = HashLifeSession::new();
+            restored
+                .load_binary_snapshot_reader(initial_snapshot.as_slice())
+                .or_invariant("restore prior snapshot");
+            assert_eq!(
+                restored.sample_grid().or_invariant("snapshot cells"),
+                initial
+            );
+        }
         pause.store(false, Ordering::Relaxed);
         for (generation, board) in [(1, expected.clone()), (2, step_grid(&expected))] {
             let mut op = session.into_reserved_step(pause.clone(), stop.clone());
