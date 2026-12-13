@@ -185,6 +185,8 @@ rust_checked rust_retry_injected_gate_exits_before_transaction rust_retry_reset_
     rust_faq_initial_port_layout_refines
     rust_faq_initial_port_value
     rust_faq_initial_latent_value
+    rust_faq_latent_from_physical_reader
+    rust_faq_latent_marked_cost_from_physical_reader
     rust_faq_initial_reader_value
     rust_faq_assignment_mask_bit
     rust_faq_admissible_context
