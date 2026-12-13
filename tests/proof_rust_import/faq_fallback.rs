@@ -468,8 +468,8 @@ definition rust_literal_board :: "nat \<Rightarrow> 64 word list \<Rightarrow> n
     (let initialized = rust_literal_initial words;
          overridden = foldl (\<lambda>b (p,k). b(p := bit assignment k)) initialized
            (zip (rust_literal_ports frame) [0..<6])
-     in \<lambda>(x,y). if 0 \<le> x \<and> x < 16 \<and> 0 \<le> y \<and> y < 16
-          then overridden (nat x,nat y) else False)"
+     in (\<lambda>(x,y). if 0 \<le> x \<and> x < 16 \<and> 0 \<le> y \<and> y < 16
+          then overridden (nat x,nat y) else False))"
 
 definition rust_literal_admitted :: "nat \<Rightarrow> bool" where
   "rust_literal_admitted a \<longleftrightarrow> (2 \<le> length (filter (bit a) [0..<6]) \<and> length (filter (bit a) [0..<6]) \<le> 4)"
