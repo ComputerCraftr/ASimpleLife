@@ -419,6 +419,43 @@ proof -
     unfolding saved by (rule gc_claims_preserve_path[OF closed member]) (use keep in blast)
 qed
 
+text \<open>A cancelled scattered publication may have visited only a prefix
+  of arena slots. The prefix model follows the source-checked cursor and
+  marked/free update. It assumes a completed authoritative mark, occupied
+  marked rows before publication, and that subsequent mutations are exactly
+  the checked slot-claim relation. It does not establish free-index search
+  completeness, allocator progress, or correctness of arbitrary mutations.\<close>
+
+theorem rust_gc_owned_partial_publication_preserves_board:
+  assumes walk: "gc_steps ch {} (rust_walk_roots empty_nodes [root] dead live) M [] k"
+    and valid: "\<And>i. i \<in> M \<Longrightarrow> gen i < 2147483648"
+    and claims: "gc_claims (rust_publish_prefix M cursor gen)
+      (\<lambda>i. (ch i, obs i)) g' rows"
+  shows "g' root = gen root \<and> rust_claim_slot (g' root) = None"
+    and "map_option rows (gc_follow_path (\<lambda>i. fst (rows i)) root path) =
+      map_option (\<lambda>i. (ch i, obs i)) (gc_follow_path ch root path)"
+proof -
+  let ?R = "set empty_nodes \<union> {root} \<union> {dead,live}"
+  have start: "gc_frontier ch ?R {} (rust_walk_roots empty_nodes [root] dead live)"
+    by (auto simp: gc_frontier_def rust_walk_roots_def)
+  have finish: "gc_frontier ch ?R M []" by (rule gc_steps_frontier[OF walk start])
+  have member: "root \<in> M" and closed: "gc_closed ch M"
+    using finish by (auto simp: gc_frontier_def gc_closed_def)
+  have keep: "g' i = gen i \<and> rows i = (ch i,obs i)" if mark: "i \<in> M" for i
+  proof -
+    have pub: "rust_publish_prefix M cursor gen i = gen i"
+      using mark valid[OF mark] by (simp add: rust_publish_prefix_def rust_publish_slot_def)
+    have bound: "rust_publish_prefix M cursor gen i < 2147483648"
+      using pub valid[OF mark] by simp
+    show ?thesis using gc_claims_preserve_occupied[OF claims bound] pub by simp
+  qed
+  show "g' root = gen root \<and> rust_claim_slot (g' root) = None"
+    using keep[OF member] valid[OF member] by (simp add: rust_claim_slot_def)
+  show "map_option rows (gc_follow_path (\<lambda>i. fst (rows i)) root path) =
+      map_option (\<lambda>i. (ch i, obs i)) (gc_follow_path ch root path)"
+    by (rule gc_claims_preserve_path[OF closed member]) (use keep in blast)
+qed
+
 
 text \<open>The owner dispatch returns immediately while the producer is pending;
   failure also retains exclusion until the separately checked cleanup. This
