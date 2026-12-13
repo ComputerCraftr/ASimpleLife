@@ -68,7 +68,7 @@ theorem rust_backoff_request_retry_bound:
   shows "length (filter (\<lambda>event. fst event) events) + final \<le> initial"
   using assms
   by (induction rule: gc_backoff_trace.induct)
-     (auto dest: rust_backoff_actual_step_decreases_cap; arith)
+     (auto simp: filter.simps dest: rust_backoff_actual_step_decreases_cap; arith)
 
 theorem rust_backoff_request_retries_bounded:
   assumes "gc_backoff_trace initial events final"
