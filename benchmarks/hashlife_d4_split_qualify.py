@@ -14,6 +14,23 @@ import hashlife_d4_cli_pressure as pressure
 import hashlife_promotion as promotion
 
 
+def timing_from_pairs(campaign, pairs):
+    """Recompute the paired timing gate from authenticated raw measurements."""
+    trials = [
+        {item["case"]["name"]: {"candidate": [], "control": []}
+         for item in campaign["cases"]}
+        for _ in range(promotion.TRIALS)
+    ]
+    for pair in pairs:
+        if pair["excluded"]:
+            continue
+        samples = pair["samples"]
+        values = trials[pair["trial"]][pair["case"]]
+        values["candidate"].append(promotion.measured_ratio(samples["baseline"], samples["candidate"]))
+        values["control"].append(promotion.measured_ratio(samples["control_left"], samples["control_right"]))
+    return promotion.qualify_timing(campaign, trials)
+
+
 def qualify(equal_registration, pressure_registration, output):
     equal_path = equal_registration.resolve(strict=True)
     press_path = pressure_registration.resolve(strict=True)
@@ -22,8 +39,8 @@ def qualify(equal_registration, pressure_registration, output):
     equal = json.loads((equal_path.parent / "report.json").read_text())
     items = {item["case"]["name"]: item for item in campaign["cases"]}
     seen = set()
-    for line in (equal_path.parent / "pairs.jsonl").read_text().splitlines():
-        pair = json.loads(line)
+    pairs = [json.loads(line) for line in (equal_path.parent / "pairs.jsonl").read_text().splitlines()]
+    for pair in pairs:
         key = (pair["trial"], pair["case"], pair["pair"])
         if (
             key in seen
@@ -61,6 +78,9 @@ def qualify(equal_registration, pressure_registration, output):
         promotion.WARMUPS + promotion.PAIRS
     ):
         raise ValueError("equal-work sample inventory is incomplete")
+    timing = timing_from_pairs(campaign, pairs)
+    if timing != equal["timing"]:
+        raise ValueError("reported timing differs from raw paired measurements")
     p_reg = json.loads(press_path.read_text())
     p_report = json.loads((press_path.parent / "pressure-report.json").read_text())
     if (
@@ -130,7 +150,7 @@ def qualify(equal_registration, pressure_registration, output):
         and all(w["regressionGatePassed"] for w in backoff_timing["workloads"].values())
     )
     passed = (
-        equal["timing"]["qualified"]
+        timing["qualified"]
         and equal["memoryGatePassed"]
         and equal["dispatchGatePassed"]
         and backoff_ok
