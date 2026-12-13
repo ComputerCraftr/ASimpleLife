@@ -155,6 +155,8 @@ rust_checked rust_retry_injected_gate_exits_before_transaction rust_retry_reset_
     rust_walk_exact_on_completion
     rust_walk_slice_charges
     rust_walk_live_not_claimable
+    rust_gc_inflight_claim_stable
+    rust_gc_reserved_rollback_board
     rust_gc_claim_fresh_generation
     rust_encoded_physical_both_order_first_hit
     rust_monge_failed_guard_exact

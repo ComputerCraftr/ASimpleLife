@@ -43,14 +43,18 @@ pub fn translate(
     // Pin the reviewed statements after syn has removed spans and comments.
     // This guard detects drift outside the semantic projection below. Review
     // the column and loop semantics before accepting a different digest.
-    for name in [
-        "quadrants",
-        "set_quadrants",
-        "copy_node",
-        "set_remap",
-        "remap",
+    for (owner, name) in [
+        ("NodeColumns", "quadrants"),
+        ("NodeColumns", "set_quadrants"),
+        ("NodeColumns", "copy_node"),
+        ("NodeColumns", "set_remap"),
+        ("NodeColumns", "remap"),
+        ("NodeColumns", "location_mut"),
+        ("NodeColumns", "write_node"),
+        ("NodeSegment", "set_identity_ref"),
+        ("NodeColumns", "clear_node_remap"),
     ] {
-        let stmts = method(&arena, "NodeColumns", name)?;
+        let stmts = method(&arena, owner, name)?;
         reviewed.update(quote::quote!(#(#stmts)*).to_string());
         // Token display escapes embedded NULs. Separate method boundaries
         // so moving a statement between methods cannot preserve the pin.
@@ -223,8 +227,8 @@ pub fn translate(
     reviewed.update([0]);
     reviewed.update(quote::quote!(#(#compact)*).to_string());
     let expected: [u8; 32] = [
-        219, 238, 152, 95, 208, 61, 16, 207, 4, 6, 140, 6, 117, 75, 175, 224, 164, 91, 187, 41,
-        200, 73, 51, 44, 23, 117, 12, 211, 104, 120, 151, 222,
+        193, 101, 59, 98, 160, 234, 0, 57, 239, 8, 151, 60, 248, 38, 53, 127, 119, 199, 83, 81,
+        109, 135, 23, 18, 147, 212, 252, 101, 150, 141, 58, 236,
     ];
     let actual = reviewed.finalize();
     if actual.as_slice() != expected {
@@ -376,7 +380,13 @@ pub fn translate(
     {
         return Err("pressure writer inventory".into());
     }
-    Ok(r#"definition rust_retry_publish_root :: "'a \<Rightarrow> 'a list" where
+    // commit_reusable_node's generation check and row argument are bound
+    // in gc_walk. Observe the children and payload of each physical row.
+    Ok(r#"definition rust_gc_claim_write :: "(nat \<Rightarrow> nat) \<Rightarrow> (nat \<Rightarrow> 'a) \<Rightarrow>
+    nat \<Rightarrow> 'a \<Rightarrow> ((nat \<Rightarrow> nat) \<times> (nat \<Rightarrow> 'a)) option" where
+  "rust_gc_claim_write gens rows i row = (case rust_claim_slot (gens i) of
+    None \<Rightarrow> None | Some g \<Rightarrow> Some (gens(i := g), rows(i := row)))"
+definition rust_retry_publish_root :: "'a \<Rightarrow> 'a list" where
   "rust_retry_publish_root root = [root]"
 definition rust_retry_remap_root :: "('a \<Rightarrow> 'b option) \<Rightarrow> 'a \<Rightarrow> 'b list" where
   "rust_retry_remap_root remap root = (case remap root of None \<Rightarrow> [] | Some newroot \<Rightarrow> [newroot])"

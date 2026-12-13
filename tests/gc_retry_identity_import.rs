@@ -86,6 +86,28 @@ fn retry_identity_rejects_classification_and_root_mutations() -> Result<(), Stri
                 .is_err()
         );
     }
+    for (from, to) in [
+        ("segment.nws[row] = nw;", "segment.nws[row + 1] = nw;"),
+        (
+            "self.orbit_words[row] = identity.raw();",
+            "self.orbit_words[0] = identity.raw();",
+        ),
+        (
+            "segment.remap[row] = NodeId::MAX;",
+            "segment.remap[0] = NodeId::MAX;",
+        ),
+        (
+            "&mut self.segments[index >> NODE_SEGMENT_SHIFT]",
+            "&mut self.segments[0]",
+        ),
+    ] {
+        let changed = arena.replace(from, to);
+        assert_ne!(changed, arena);
+        assert!(
+            gc_retry_identity::translate(memory, lifetime, growth, session, gc, &changed).is_err(),
+            "{from}"
+        );
+    }
     let (prefix, columns) = arena
         .split_once("fn copy_node(")
         .ok_or("missing copy_node")?;

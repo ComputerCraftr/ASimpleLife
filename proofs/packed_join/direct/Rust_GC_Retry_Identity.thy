@@ -315,4 +315,108 @@ proof -
     using changed by (auto simp: rust_walk_reuse_def)
 qed
 
+
+text \<open>A claim window starts after free-slot publication and ends before
+the next publication or moving collection. Pending and failed reserved
+polls exclude a new walk. Rows carry ordered children and an arbitrary
+observation, such as population, frame or leaf value. A successful write
+changes only the claimed row and its generation in this projection.\<close>
+
+inductive gc_claims :: "(nat \<Rightarrow> nat) \<Rightarrow> (nat \<Rightarrow> 'a) \<Rightarrow>
+    (nat \<Rightarrow> nat) \<Rightarrow> (nat \<Rightarrow> 'a) \<Rightarrow> bool" where
+  idle: "gc_claims g rows g rows"
+| more: "rust_gc_claim_write g rows i row = Some (g1,rows1) \<Longrightarrow>
+    gc_claims g1 rows1 g2 rows2 \<Longrightarrow> gc_claims g rows g2 rows2"
+
+lemma gc_claims_preserve_occupied:
+  assumes steps: "gc_claims g rows g' rows'" and occupied: "g p < 2147483648"
+  shows "g' p = g p \<and> rows' p = rows p"
+  using steps occupied
+proof (induction rule: gc_claims.induct)
+  case idle
+  then show ?case by simp
+next
+  case (more g rows i row g1 rows1 g2 rows2)
+  have unavailable: "rust_claim_slot (g p) = None"
+    using more.prems by (simp add: rust_claim_slot_def)
+  have other: "i \<noteq> p"
+    using more.hyps(1) unavailable by (auto simp: rust_gc_claim_write_def)
+  have same: "g1 p = g p \<and> rows1 p = rows p"
+    using more.hyps(1) other by (auto simp: rust_gc_claim_write_def split: option.splits)
+  then show ?case using more.IH more.prems by auto
+qed
+
+theorem rust_gc_inflight_claim_stable:
+  assumes issued: "rust_gc_claim_write g rows i row = Some (g1,rows1)"
+    and later: "gc_claims g1 rows1 g2 rows2"
+  shows "g2 i = g i mod 2147483648 + 1 \<and> rows2 i = row \<and>
+    rust_claim_slot (g2 i) = None"
+proof -
+  have initial: "g1 i = g i mod 2147483648 + 1 \<and> rows1 i = row \<and>
+      g1 i < 2147483648"
+    using issued by (auto simp: rust_gc_claim_write_def rust_claim_slot_def
+      split: if_splits option.splits)
+  have stable: "g2 i = g1 i \<and> rows2 i = rows1 i"
+    by (rule gc_claims_preserve_occupied[OF later]) (use initial in simp)
+  have "rust_claim_slot (g2 i) = None"
+    using stable initial by (simp add: rust_claim_slot_def)
+  then show ?thesis using stable initial by simp
+qed
+
+lemma gc_claims_preserve_path:
+  assumes closed: "gc_closed ch M" and marked: "root \<in> M"
+    and same: "\<And>i. i \<in> M \<Longrightarrow> rows i = (ch i, obs i)"
+  shows "map_option rows (gc_follow_path (\<lambda>i. fst (rows i)) root path) =
+    map_option (\<lambda>i. (ch i, obs i)) (gc_follow_path ch root path)"
+  using marked
+proof (induction path arbitrary: root)
+  case Nil
+  then show ?case by (simp add: same)
+next
+  case (Cons q qs)
+  show ?case
+  proof (cases "q < length (ch root)")
+    case True
+    have child: "ch root ! q \<in> M"
+      using closed Cons.prems nth_mem[OF True] unfolding gc_closed_def by blast
+    show ?thesis using Cons.IH[OF child] True
+      by (simp only: gc_follow_path.simps same[OF Cons.prems] fst_conv if_True)
+  next
+    case False
+    then show ?thesis by (simp add: same[OF Cons.prems])
+  qed
+qed
+
+theorem rust_gc_reserved_rollback_board:
+  assumes walk: "gc_steps ch {} (rust_walk_roots empty_nodes [root] dead live) M [] k"
+    and valid: "\<And>i. i \<in> M \<Longrightarrow> gen i < 2147483648"
+    and claims: "gc_claims (\<lambda>i. rust_publish_slot (i \<in> M) (gen i))
+      (\<lambda>i. (ch i, obs i)) g' rows"
+    and restored_fields: "rust_gc_restore_segment (Some root) x y time centered =
+      (Some restored,x',y',time',centered',samples)"
+  shows "restored = root \<and> g' restored = gen root"
+    and "map_option rows (gc_follow_path (\<lambda>i. fst (rows i)) restored path) =
+      map_option (\<lambda>i. (ch i, obs i)) (gc_follow_path ch root path)"
+proof -
+  let ?R = "set empty_nodes \<union> {root} \<union> {dead,live}"
+  have start: "gc_frontier ch ?R {} (rust_walk_roots empty_nodes [root] dead live)"
+    by (auto simp: gc_frontier_def rust_walk_roots_def)
+  have finish: "gc_frontier ch ?R M []" by (rule gc_steps_frontier[OF walk start])
+  have member: "root \<in> M" and closed: "gc_closed ch M"
+    using finish by (auto simp: gc_frontier_def gc_closed_def)
+  have saved: "restored = root" using restored_fields by (simp add: rust_gc_restore_segment_def)
+  have keep: "g' i = gen i \<and> rows i = (ch i,obs i)" if mark: "i \<in> M" for i
+  proof -
+    have pub: "rust_publish_slot (i \<in> M) (gen i) = gen i"
+      using mark valid[OF mark] by (simp add: rust_publish_slot_def)
+    have bound: "rust_publish_slot (i \<in> M) (gen i) < 2147483648"
+      using pub valid[OF mark] by simp
+    show ?thesis using gc_claims_preserve_occupied[OF claims bound] pub by simp
+  qed
+  show "restored = root \<and> g' restored = gen root" using keep[OF member] saved by simp
+  show "map_option rows (gc_follow_path (\<lambda>i. fst (rows i)) restored path) =
+      map_option (\<lambda>i. (ch i, obs i)) (gc_follow_path ch root path)"
+    unfolding saved by (rule gc_claims_preserve_path[OF closed member]) (use keep in blast)
+qed
+
 end
