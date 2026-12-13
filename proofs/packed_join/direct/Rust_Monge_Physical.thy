@@ -865,8 +865,12 @@ proof -
     if "q = monge_one_tick_mark mark \<or> q \<in> set (separator_neighbours (monge_one_tick_mark mark))" for q
   proof -
     have cases: "mark = 0 \<or> mark = 1" using mark by arith
-    show ?thesis using cases that f0 f1 f2 f3 f4 f5 p0 p1 p2 p3 p4 p5
-      by (auto simp: separator_neighbours_def monge_one_tick_mark_def monge_one_tick_world_def)
+    have sites: "q = (6,6) \<or> q = (7,6) \<or> q = (8,6) \<or> q = (9,6) \<or>
+      q = (6,7) \<or> q = (7,7) \<or> q = (8,7) \<or> q = (9,7) \<or>
+      q = (6,8) \<or> q = (7,8) \<or> q = (8,8) \<or> q = (9,8)"
+      using cases that by (auto simp: separator_neighbours_def monge_one_tick_mark_def)
+    from sites show ?thesis
+      by (elim disjE; simp add: monge_one_tick_world_def f0 f1 f2 f3 f4 f5 p0 p1 p2 p3 p4 p5)
   qed
   show ?thesis by (rule rust_monge_one_tick_factor_transport[OF lane mark physical])
 qed
@@ -912,7 +916,7 @@ proof -
       by (simp add: monge_one_tick_life_cost_def monge_one_tick_physical_cost_def monge_one_tick_mark_def)
   qed
   have image: "monge_one_tick_life_cost fixed u v ` {0..<16} = monge_one_tick_physical_cost frame moved u v ` {0..<16}"
-    using eq by (auto simp: image_iff)
+    by (rule image_cong) (simp_all add: eq)
   show ?thesis using rust_monge_one_tick_all_life_minimizers[OF lane, where fixed=fixed and u=u and v=v]
     eq[OF lane] image by (simp add: f_def)
 qed
