@@ -214,7 +214,7 @@ definition monge_one_tick_tree_reads where
       rust_one_tick_fixed) :: 6 word)"
 
 theorem rust_monge_one_tick_tree_cost:
-  fixes u v :: "8 word" and ox oy cx cy :: int
+  fixes u v :: "8 word" and ox oy cx cy :: int and root :: nat
   assumes guard: "rust_one_tick_guard frame seam marks lo hi" and lane: "j < 16"
     and level: "level < 127"
     and children: "\<And>node i. pop node = 0 \<Longrightarrow> i < 4 \<Longrightarrow> pop (child node i) = 0"
@@ -256,7 +256,7 @@ proof -
 qed
 
 theorem rust_monge_one_tick_tree_minimizers:
-  fixes u v :: "8 word" and ox oy cx cy :: int
+  fixes u v :: "8 word" and ox oy cx cy :: int and root :: nat
   assumes guard: "rust_one_tick_guard frame seam marks lo hi" and lane: "i < 16"
     and level: "level < 127"
     and children: "\<And>node k. pop node = 0 \<Longrightarrow> k < 4 \<Longrightarrow> pop (child node k) = 0"
