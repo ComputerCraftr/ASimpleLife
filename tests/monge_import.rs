@@ -53,6 +53,16 @@ fn elimination_preserves_ties_and_tracks_operands() -> Result<(), String> {
 fn cost_import_binds_each_bit_to_its_own_weight() -> Result<(), String> {
     let lower = monge::cost_definition;
     let expected = lower(SOURCE)?;
+    assert!(
+        lower(&SOURCE.replace(
+            "#[cfg(test)]\n    completion_audit::count();",
+            "completion_audit::count();"
+        ))
+        .is_err()
+    );
+    assert!(
+        lower(&SOURCE.replace("completion_audit::count();", "completion_audit::take();")).is_err()
+    );
     for (before, after) in [
         ("factors[0] >> index", "factors[1] >> index"),
         ("weights[1])", "weights[0])"),

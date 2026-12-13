@@ -292,9 +292,13 @@ pub fn cost_definition(source: &str) -> Result<String, String> {
             return Err("wrong cost argument".into());
         }
     }
-    let [Stmt::Expr(Expr::Binary(sum), None)] = f.block.stmts.as_slice() else {
-        return Err("missing sum".into());
+    let [instrumentation, Stmt::Expr(Expr::Binary(sum), None)] = f.block.stmts.as_slice() else {
+        return Err("missing test-only audit or sum".into());
     };
+    let expected: Stmt = syn::parse_quote!(#[cfg(test)] completion_audit::count(););
+    if *instrumentation != expected {
+        return Err("changed test-only cost audit".into());
+    }
     if functions.next().is_some()
         || !f.attrs.is_empty()
         || file.attrs.iter().any(|a| !a.path().is_ident("doc"))
