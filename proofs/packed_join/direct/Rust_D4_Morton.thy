@@ -11,12 +11,26 @@ definition digit_origins :: "nat \<Rightarrow> 64 word \<Rightarrow> nat \<Right
     map (\<lambda>q. (3-(rust_uniform_quad_perms ! f ! q))*s + (i-(3-q)*s))
       (filter (\<lambda>q. i < 64 \<and> (3-q)*s \<le> i \<and> bit m (i-(3-q)*s)) [0,1,2,3])"
 
+lemma digit_fold_bit:
+  fixes w m :: "64 word" and a b :: "nat \<Rightarrow> nat"
+  shows "bit (foldr (\<lambda>q acc. push_bit (a q) (drop_bit (b q) w AND m) OR acc) qs 0) i =
+    (\<exists>j\<in>set (map (\<lambda>q. b q + (i-a q))
+      (filter (\<lambda>q. i < 64 \<and> a q \<le> i \<and> bit m (i-a q)) qs)). bit w j)"
+proof (induction qs)
+  case Nil
+  then show ?case by simp
+next
+  case (Cons q qs)
+  show ?case
+    by (cases "i < 64 \<and> a q \<le> i \<and> bit m (i - a q)";
+        simp add: Cons.IH bit_or_iff bit_push_bit_iff bit_and_iff bit_drop_bit_eq; blast)
+qed
+
 lemma digit_origins_bit:
   "bit (rust_morton_digit s m f w) i =
     (\<exists>j\<in>set (digit_origins s m f i). bit w j)"
-  unfolding digit_origins_def set_map set_filter
-  by (simp add: rust_morton_digit_def bit_or_iff bit_and_iff bit_push_bit_iff
-    bit_drop_bit_eq possible_bit_word image_iff add.commute; blast)
+  unfolding rust_morton_digit_def digit_origins_def
+  by (rule digit_fold_bit)
 
 definition morton_origins :: "nat \<Rightarrow> nat \<Rightarrow> nat list" where
   "morton_origins f i = (if f=0 then [i] else
@@ -31,6 +45,10 @@ lemma morton_origins_bit:
 
 definition morton_address :: "int \<times> int \<Rightarrow> nat" where
   "morton_address p = 63 - encoded_morton (nat (fst p)) (nat (snd p))"
+
+lemma morton_small:
+  "list_all (\<lambda>x. list_all (\<lambda>y. encoded_morton x y < 64) [0..<8]) [0..<8]"
+  by eval
 
 lemma morton_all_routes:
   "list_all (\<lambda>f. list_all (\<lambda>x. list_all (\<lambda>y.
@@ -72,7 +90,7 @@ theorem rust_encoded_framed_tree_read:
 proof (rule rust_encoded_tree_read[OF _ x y])
   fix q k u v :: nat
   assume bounds: "q < 4" "k < 4" "u < 8" "v < 8"
-  have small: "encoded_morton u v < 64" using bounds by (simp add: encoded_morton_def; presburger)
+  have small: "encoded_morton u v < 64" using bounds morton_small by (auto simp: list_all_iff)
   show "bit (prefix (child (child root q) k)) (encoded_morton u v) =
     faq_tree_cell pop child 3 (child (child root q) k) (int u) (int v)"
     by (simp only: reverse[OF small] rust_d4_morton_coordinate[OF frame bounds(3,4)]
