@@ -14,6 +14,14 @@ fn faq_fallback_import_rejects_changed_selection_and_cache() -> Result<(), Strin
         ("for dy in 0..3", "for dy in 0..2"),
         ("board = next;", "next = board;"),
         ("if tick == 2 || tick == 4", "if tick == 1 || tick == 4"),
+        (".zip(demand.weights)", ".zip([0, 0])"),
+        ("pair[tick / 2 - 1]", "pair[0]"),
+        ("run([pair[1], pair[0]])", "run(pair)"),
+        ("(6, 7), (8, 7)", "(6, 7), (9, 7)"),
+        (
+            "board[y][x] = assignment & (1 << i) != 0",
+            "board[y][x] = false",
+        ),
         (
             "session.try_faq_four_tick(origin, demand, budget)",
             "session.try_faq_four_tick(origin, demand, 0)",
