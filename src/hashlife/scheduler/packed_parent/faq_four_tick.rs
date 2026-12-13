@@ -32,11 +32,12 @@ pub(in crate::hashlife) struct Response {
     pub(in crate::hashlife) cache_hit: bool,
 }
 
-/// One exact immutable source and demand. Arena epochs prevent stale NodeId
-/// reuse, while the physical source origin and generation bind the chart.
+/// One exact immutable source and demand. The epoch tracks compaction.
+/// The slot generation detects recycling within the same epoch.
 #[derive(Clone, Copy, Debug)]
 pub(in crate::hashlife) struct Memo {
     pub(in crate::hashlife) owner: NodeId,
+    pub(in crate::hashlife) owner_generation: u32,
     pub(in crate::hashlife) epoch: u64,
     pub(in crate::hashlife) generation: u64,
     pub(in crate::hashlife) source_origin: (Coord, Coord),

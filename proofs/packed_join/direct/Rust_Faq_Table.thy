@@ -154,7 +154,7 @@ theorem rust_faq_physical_session_roundtrip:
     and reader :: "nat \<times> nat \<Rightarrow> bool"
     and world :: "nat \<Rightarrow> int \<times> int \<Rightarrow> bool"
     and fresh :: "faq_lane_payload list"
-    and epoch generation :: nat
+    and epoch generation owner_generation :: nat
     and key :: "(nat, int \<times> int, nat \<times> nat list \<times> (nat \<times> nat) list \<times> 8 word \<times> 8 word) rust_faq_memo_key"
   assumes valid: "rust_valid_chart frame seam marks"
     and level: "level < 127"
@@ -168,7 +168,7 @@ theorem rust_faq_physical_session_roundtrip:
         (cx + int (fst p)) (cy + int (snd p))) outside"
     and "answer \<equiv> map (\<lambda>a. faq_life_lane a (world a) wa wb) [0..<64]"
     and "fresh \<equiv> faq_physical_table frame reader wa wb"
-    and "key \<equiv> \<lparr>faq_owner = root, faq_epoch = epoch, faq_generation = generation,
+    and "key \<equiv> \<lparr>faq_owner = root, faq_owner_generation = owner_generation, faq_epoch = epoch, faq_generation = generation,
       faq_source_origin = (ox,oy), faq_chart_origin = (cx,cy),
       faq_demand = (frame,seam,marks,wa,wb)\<rparr>"
     and "stored \<equiv> rust_faq_memo_publish None key fresh True False"

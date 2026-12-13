@@ -3,7 +3,7 @@
 use syn::{Expr, ImplItem, Item, Member, Stmt, parse_quote};
 
 pub fn translate(session: &str, donor: &str, runtime: &str) -> Result<String, String> {
-    // Reuse the public caller importer: it checks the six comparisons, physical
+    // Reuse the public caller importer: it checks the seven comparisons, physical
     // reader arguments, cancellation, result mutation, and guarded publication.
     super::faq_session::translate(session)?;
     let donor = syn::parse_file(donor).map_err(|e| e.to_string())?;
@@ -36,6 +36,7 @@ pub fn translate(session: &str, donor: &str, runtime: &str) -> Result<String, St
     let expected: syn::ItemStruct = parse_quote! {
         pub(in crate::hashlife) struct Memo {
             pub(in crate::hashlife) owner: NodeId,
+    pub(in crate::hashlife) owner_generation: u32,
             pub(in crate::hashlife) epoch: u64,
             pub(in crate::hashlife) generation: u64,
             pub(in crate::hashlife) source_origin: (Coord, Coord),
@@ -114,6 +115,7 @@ pub fn translate(session: &str, donor: &str, runtime: &str) -> Result<String, St
     }
     Ok(r#"record ('owner,'origin,'demand) rust_faq_memo_key =
   faq_owner :: 'owner
+  faq_owner_generation :: nat
   faq_epoch :: nat
   faq_generation :: nat
   faq_source_origin :: 'origin

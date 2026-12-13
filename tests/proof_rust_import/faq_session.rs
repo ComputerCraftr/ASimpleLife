@@ -52,7 +52,7 @@ fn memo_branch(stmt: &Stmt) -> bool {
         return false;
     };
     let expected: syn::ExprIf = syn::parse_quote! {
-        if let Some(memo) = memo && memo.owner == root && memo.epoch == epoch && memo.generation == self.current_generation && memo.source_origin == source_origin && memo.chart_origin == origin && memo.demand == demand { }
+        if let Some(memo) = memo && memo.owner == root && memo.owner_generation == owner_generation && memo.epoch == epoch && memo.generation == self.current_generation && memo.source_origin == source_origin && memo.chart_origin == origin && memo.demand == demand { }
     };
     if !branch.attrs.is_empty() || branch.else_branch.is_some() || *branch.cond != *expected.cond {
         return false;
@@ -165,6 +165,8 @@ pub fn translate(source: &str) -> Result<String, String> {
         epoch,
         zero,
         source_origin,
+        slot,
+        fixed_slot,
         memo,
         memo_if,
         debit,
@@ -213,6 +215,14 @@ pub fn translate(source: &str) -> Result<String, String> {
             syn::parse_quote!(let source_origin = (self.current_origin_x,self.current_origin_y);),
         )
         || !same(
+            slot,
+            syn::parse_quote!(#[cfg(feature = "resumable-gc")] let owner_generation = self.engine.node_columns.slot_generation(root);),
+        )
+        || !same(
+            fixed_slot,
+            syn::parse_quote!(#[cfg(not(feature = "resumable-gc"))] let owner_generation = 0_u32;),
+        )
+        || !same(
             memo,
             syn::parse_quote!(let memo = self.engine.future_state.experimental.constraint_separator.faq_memo;),
         )
@@ -232,7 +242,7 @@ pub fn translate(source: &str) -> Result<String, String> {
         )
         || !same(
             publish,
-            syn::parse_quote!(self.engine.future_state.experimental.constraint_separator.faq_memo = Some(faq_four_tick::Memo {owner:root,epoch,generation:self.current_generation,source_origin,chart_origin:origin,demand,response:result,});),
+            syn::parse_quote!(self.engine.future_state.experimental.constraint_separator.faq_memo = Some(faq_four_tick::Memo {owner:root,owner_generation,epoch,generation:self.current_generation,source_origin,chart_origin:origin,demand,response:result,});),
         )
         || !matches!(result,Expr::Call(c) if c.attrs.is_empty() && path(&c.func,"Some") && c.args.len()==1 && path(&c.args[0],"result"))
     {

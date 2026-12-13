@@ -182,6 +182,7 @@ rust_checked rust_retry_injected_gate_exits_before_transaction rust_retry_reset_
     rust_faq_memo_reachable_valid
     rust_faq_memo_hit_correct
     rust_faq_memo_hit_matches_all_key_fields
+    rust_faq_memo_rejects_recycled_owner
     rust_faq_memo_cancelled_or_epoch_changed
     rust_bf_rom_row_width
     rust_bf_rom_decoder_inverse

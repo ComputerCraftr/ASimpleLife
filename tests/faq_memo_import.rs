@@ -15,6 +15,11 @@ fn memo_key_publication_and_default_reject_mutation() -> Result<(), String> {
         .find("fn try_faq_four_tick(")
         .ok_or("missing caller")?;
     for (before, after) in [
+        (
+            "memo.owner_generation == owner_generation",
+            "memo.owner_generation != owner_generation",
+        ),
+        ("self.engine.node_columns.slot_generation(root)", "0_u32"),
         ("memo.owner == root", "memo.owner != root"),
         ("memo.epoch == epoch", "memo.epoch != epoch"),
         (
@@ -45,6 +50,10 @@ fn memo_key_publication_and_default_reject_mutation() -> Result<(), String> {
         );
     }
     for (before, after) in [
+        (
+            "pub(in crate::hashlife) owner_generation: u32,",
+            "pub(in crate::hashlife) owner_generation: u16,",
+        ),
         (
             "pub(in crate::hashlife) epoch: u64,",
             "pub(in crate::hashlife) epoch: u32,",

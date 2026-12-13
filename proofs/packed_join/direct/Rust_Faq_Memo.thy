@@ -28,9 +28,15 @@ lemma rust_faq_memo_hit_correct:
 lemma rust_faq_memo_hit_matches_all_key_fields:
   assumes "rust_faq_memo_lookup (Some (saved,value)) key cancelled = Some answer"
   shows "faq_owner saved = faq_owner key" "faq_epoch saved = faq_epoch key"
+    "faq_owner_generation saved = faq_owner_generation key"
     "faq_generation saved = faq_generation key" "faq_source_origin saved = faq_source_origin key"
     "faq_chart_origin saved = faq_chart_origin key" "faq_demand saved = faq_demand key"
   using assms by (auto simp: rust_faq_memo_lookup_def split: if_splits)
+
+lemma rust_faq_memo_rejects_recycled_owner:
+  assumes "faq_owner_generation saved \<noteq> faq_owner_generation key"
+  shows "rust_faq_memo_lookup (Some (saved,value)) key cancelled = None"
+  using assms by (auto simp: rust_faq_memo_lookup_def)
 
 lemma rust_faq_memo_cancelled_or_epoch_changed:
   assumes "cancelled \<or> \<not> epoch_ok"
