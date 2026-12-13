@@ -173,23 +173,36 @@ pub fn render_direct_admission(source: &str) -> Result<String, String> {
         }
     }
     // Bind the scalar receipt's sector-power projection as well as its caller.
-    let scalar: Vec<_> = file.items.iter().filter_map(|item| match item {
-        Item::Fn(function) if function.sig.ident == "first_hit" => Some(function),
-        _ => None,
-    }).collect();
-    let [scalar] = scalar.as_slice() else { return Err("ambiguous scalar receipt".into()); };
+    let scalar: Vec<_> = file
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Fn(function) if function.sig.ident == "first_hit" => Some(function),
+            _ => None,
+        })
+        .collect();
+    let [scalar] = scalar.as_slice() else {
+        return Err("ambiguous scalar receipt".into());
+    };
     let Some(syn::Stmt::Expr(syn::Expr::Call(call), None)) = scalar.block.stmts.last() else {
         return Err("scalar receipt missing".into());
     };
-    let Some(syn::Expr::Struct(record)) = call.args.first() else { return Err("scalar record missing".into()); };
+    let Some(syn::Expr::Struct(record)) = call.args.first() else {
+        return Err("scalar record missing".into());
+    };
     let expected: syn::Expr = parse_quote! {
         match demand.frames.map(super::port_transport::encoded_chart) {
             [Some((a, _)), Some((b, _))] => Some([a, b, (a + b) % 12]),
             _ => None,
         }
     };
-    let fields: Vec<_> = record.fields.iter().filter(|field|
-        matches!(&field.member, syn::Member::Named(name) if name == "encoded_powers")).collect();
+    let fields: Vec<_> = record
+        .fields
+        .iter()
+        .filter(
+            |field| matches!(&field.member, syn::Member::Named(name) if name == "encoded_powers"),
+        )
+        .collect();
     if !matches!(fields.as_slice(), [field] if field.attrs.is_empty() && field.expr == expected) {
         return Err("scalar encoded powers changed".into());
     }
