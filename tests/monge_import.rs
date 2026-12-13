@@ -183,6 +183,8 @@ fn cost_publication_and_guard_are_checked() -> Result<(), String> {
         ),
         ("item >= 4 || used", "item > 4 || used"),
         ("used |= 1 << item", "used = 1 << item"),
+        ("[minor(0)?, minor(1)?]", "[minor(1)?, minor(0)?]"),
+        ("carry_minors: Some(minors)", "carry_minors: None"),
         ("minors[1] > 0", "minors[0] > 0"),
         ("cost == minimum", "cost < minimum"),
         ("min_cost: minimum", "min_cost: 0"),

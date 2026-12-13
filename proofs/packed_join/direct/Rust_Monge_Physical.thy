@@ -554,4 +554,56 @@ proof -
       that by (simp add: src_def cost_def)
 qed
 
+
+text \<open>The carry receiver reports two signed minors. Only the second
+controls the fast path. The four cost operands come from the same chart at
+the same time, including the fixed carry; moving a port changes the world
+and does not license reuse of an earlier certificate.\<close>
+
+lemma rust_monge_signed_intermediates:
+  fixes cost :: "nat \<Rightarrow> nat"
+  assumes bounds: "\<And>i. i < 4 \<Longrightarrow> cost i \<le> 510"
+  defines "sum03 \<equiv> int (cost 0) + int (cost 3)"
+  shows "0 \<le> sum03 \<and> sum03 \<le> 1020"
+    and "-510 \<le> sum03 - int (cost 1) \<and> sum03 - int (cost 1) \<le> 1020"
+    and "-1020 \<le> rust_monge_minor cost \<and> rust_monge_minor cost \<le> 1020"
+  using bounds[of 0] bounds[of 1] bounds[of 2] bounds[of 3]
+  unfolding sum03_def rust_monge_minor_def by (simp_all; arith)
+
+theorem rust_monge_carry_physical_minors:
+  fixes u v :: "8 word" and reader :: "nat \<times> nat \<Rightarrow> bool"
+    and worlds :: "nat \<Rightarrow> int \<times> int \<Rightarrow> bool"
+    and src :: "nat \<Rightarrow> 64 word" and cost :: "nat \<Rightarrow> nat \<Rightarrow> nat"
+    and life :: "nat \<Rightarrow> nat \<Rightarrow> nat"
+  assumes valid: "rust_valid_chart frame seam marks"
+    and chart: "\<And>i j. i < 4 \<Longrightarrow> j \<in> set (rust_faq_required ! 0) \<Longrightarrow>
+      worlds i (faq_xy j) = monge_world True frame reader i j"
+  defines "src \<equiv> monge_input True frame reader"
+    and "cost \<equiv> \<lambda>t i. rust_monge_cost (faq_scheduled_observation t 0 src)
+      (faq_scheduled_observation t 1 src) u v i"
+    and "life \<equiv> \<lambda>t i. faq_life_marked_cost t (worlds i) u v"
+  shows "map (\<lambda>t. rust_monge_minor (cost t)) [2,4] =
+      map (\<lambda>t. int (life t 0) + int (life t 3) - int (life t 1) - int (life t 2)) [2,4]"
+    and "rust_monge_carry_summary (cost 4) True = None \<longleftrightarrow>
+      life 4 0 + life 4 3 > life 4 1 + life 4 2"
+    and "rust_monge_attempt True (rust_monge_carry_summary (cost 4)) =
+      Some (Min (life 4 ` {0..<4}), {i. i < 4 \<and> life 4 i = Min (life 4 ` {0..<4})})"
+proof -
+  have eq: "cost t i = life t i" if t: "t = 2 \<or> t = 4" and i: "i < 4" for t i
+    unfolding cost_def life_def src_def faq_life_marked_cost_def
+    by (rule rust_monge_scheduled_physical_cost[OF valid, where carry=True]; use chart i t in auto)
+  show "map (\<lambda>t. rust_monge_minor (cost t)) [2,4] =
+      map (\<lambda>t. int (life t 0) + int (life t 3) - int (life t 1) - int (life t 2)) [2,4]"
+    by (simp add: rust_monge_minor_def eq)
+  show "rust_monge_carry_summary (cost 4) True = None \<longleftrightarrow>
+      life 4 0 + life 4 3 > life 4 1 + life 4 2"
+    by (simp add: rust_monge_carry_fallback_complete(2) eq)
+  have image: "cost 4 ` {0..<4} = life 4 ` {0..<4}"
+    by (rule image_cong[OF refl]; simp add: eq)
+  show "rust_monge_attempt True (rust_monge_carry_summary (cost 4)) =
+      Some (Min (life 4 ` {0..<4}), {i. i < 4 \<and> life 4 i = Min (life 4 ` {0..<4})})"
+    by (subst rust_monge_carry_fallback_complete(1), auto simp: image eq)
+qed
+
+
 end

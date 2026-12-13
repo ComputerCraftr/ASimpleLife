@@ -97,6 +97,7 @@ rust_checked rust_retry_injected_gate_exits_before_transaction rust_retry_reset_
     rust_faq_latent_refusals
     rust_faq_monge_latent_schedule
     rust_monge_ordinary_scheduled_caller
+    rust_monge_signed_intermediates rust_monge_carry_physical_minors
     rust_monge_carry_fallback_complete
     rust_monge_guard_after_elimination
     rust_literal_rule_matches
