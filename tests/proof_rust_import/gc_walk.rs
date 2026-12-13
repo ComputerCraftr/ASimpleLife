@@ -199,7 +199,7 @@ pub fn translate(walk: &str, gc: &str, arena: &str) -> Result<String, String> {
         return Err("slot loop".into());
     };
     if *epoch
-        != parse_quote!(if *cursor == 0 {
+        != parse_quote!(if *cursor == 0 && *cursor < self.len && *budget >= 4 {
             self.free_index_enabled = if let Some(next) = self.free_epoch.checked_add(1) {
                 self.free_epoch = next;
                 true

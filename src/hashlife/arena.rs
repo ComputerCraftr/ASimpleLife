@@ -351,7 +351,9 @@ impl NodeColumns {
         cursor: &mut usize,
         budget: &mut usize,
     ) -> bool {
-        if *cursor == 0 {
+        // Starting an index epoch is part of publishing the first row. A
+        // poll without enough budget must leave the authority unchanged.
+        if *cursor == 0 && *cursor < self.len && *budget >= 4 {
             self.free_index_enabled = if let Some(next) = self.free_epoch.checked_add(1) {
                 self.free_epoch = next;
                 true
@@ -789,6 +791,42 @@ mod tests {
             2 * NodeSegment::allocated_bytes()
                 + columns.segments.capacity() * size_of::<NodeSegment>()
         );
+    }
+
+    #[cfg(feature = "resumable-gc")]
+    #[test]
+    fn free_slot_publication_without_row_budget_preserves_authority() {
+        let mut columns = NodeColumns::default();
+        let mut cursor = 0;
+        let epoch = columns.free_epoch;
+        let mut empty_budget = 0;
+        assert!(columns.publish_free_slots_slice(&mut cursor, &mut empty_budget));
+        assert_eq!(columns.free_epoch, epoch);
+        for _ in 0..3 {
+            push_leaf(&mut columns, false);
+        }
+        columns.mark(node_id(0));
+        for initial in 0..4 {
+            let mut budget = initial;
+            assert!(!columns.publish_free_slots_slice(&mut cursor, &mut budget));
+            assert_eq!(cursor, 0);
+            assert_eq!(budget, initial);
+            assert_eq!(columns.free_epoch, epoch);
+            assert!(!columns.free_index_enabled);
+            assert_eq!(columns.free_slots, 0);
+        }
+        let mut budget = 4;
+        assert!(!columns.publish_free_slots_slice(&mut cursor, &mut budget));
+        assert_eq!((cursor, budget), (1, 0));
+        assert_eq!(columns.free_epoch, epoch + 1);
+        assert_eq!(columns.slot_generation(node_id(0)), 1);
+        let mut budget = 8;
+        assert!(columns.publish_free_slots_slice(&mut cursor, &mut budget));
+        assert_eq!((cursor, budget), (3, 0));
+        assert_eq!(columns.free_epoch, epoch + 1);
+        assert_eq!(columns.free_slots, 2);
+        assert_eq!(columns.reusable_node_after(0).0, Some(node_id(1)));
+        assert_eq!(columns.slot_generation(node_id(0)), 1);
     }
 
     #[cfg(feature = "resumable-gc")]
