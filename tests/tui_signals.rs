@@ -328,7 +328,11 @@ fn active_group_keys_and_help_render_in_a_real_terminal() -> TestResult {
     process.wait_for_text(b"Tab / Shift+Tab: next / previous active group")?;
     process.master.write_all(b"\x1b")?;
     process.wait_for_text(b"Universe")?;
-    process.master.write_all(b" \t\x1b[Z\x1b[6~")?;
+    // The Universe border can appear before the first worker frame. Until
+    // that frame arrives the status fits on one line and PageDown clamps to zero.
+    process.master.write_all(b" ")?;
+    process.wait_for_text(b"paused quantum=")?;
+    process.master.write_all(b"\t\x1b[Z\x1b[6~")?;
     process.wait_for_text(b"no next active group found")?;
     process.wait_for_text(b"paused")?;
     process.master.write_all(b"q")?;
