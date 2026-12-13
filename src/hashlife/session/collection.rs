@@ -106,6 +106,16 @@ impl HashLifeSession {
             );
         }
         let e = &self.engine;
+        eprintln!(
+            "hashlife_reclamation phase={phase} gc_runs={} nodes_before_compact={} nodes_after_compact={}",
+            e.stats.gc.gc_runs, e.stats.gc.nodes_before_compact, e.stats.gc.nodes_after_compact,
+        );
+        #[cfg(feature = "resumable-gc")]
+        eprintln!(
+            "hashlife_reuse phase={phase} reclaimed_slot_reuses={} cache_bytes_released={}",
+            e.node_columns.slot_revision(),
+            e.stats.gc.gc_cache_bytes_released,
+        );
         let t = &e.stats.transform;
         eprintln!(
             "hashlife_d4 phase={phase} authoritative={} shape_rows={} transform_rows={} requests={} resolved_signatures={} orientation_hits={} recursive_hits={} recursive_misses={} materializations={} candidate_requests={} exact_comparisons={} canonical_reconstructions={} oriented_reconstructions={}",
