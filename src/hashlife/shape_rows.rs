@@ -128,11 +128,7 @@ impl<T: Copy, const PAGE: usize, const FIRST: usize> SegmentedRows<T, PAGE, FIRS
         let added = full_new
             .checked_mul(PAGE)
             .ok_or(())?
-            .checked_add(if first_new > first_old {
-                first_new - first_old
-            } else {
-                0
-            })
+            .checked_add(first_new.saturating_sub(first_old))
             .ok_or(())?;
         let new_bytes = self
             .segment_bytes

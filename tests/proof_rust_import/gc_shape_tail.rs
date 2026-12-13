@@ -211,8 +211,8 @@ pub fn translate_backing(rows: &str, memory: &str) -> Result<String, String> {
     let pin = reviewed.finalize();
     if pin.as_slice()
         != [
-            29, 102, 102, 54, 134, 167, 20, 200, 42, 164, 192, 0, 200, 161, 1, 165, 137, 117, 34,
-            224, 161, 69, 46, 94, 46, 51, 140, 74, 107, 204, 144, 174,
+            146, 164, 43, 188, 188, 193, 165, 212, 48, 7, 155, 223, 178, 205, 107, 19, 67, 105,
+            242, 113, 120, 131, 71, 56, 103, 73, 195, 218, 219, 61, 231, 136,
         ]
     {
         return Err(format!("unreviewed compact backing syntax {pin:?}"));
