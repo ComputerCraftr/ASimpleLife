@@ -63,9 +63,14 @@ theorem rust_slot_probe_bound:
 text \<open>The outer cursor scans at most 4096 segments starting at the
   segment containing the first index strictly after the children. Here hit
   abstracts the source-checked bitmap scan in one segment. Completeness
-  assumes current epochs, a faithful free bitmap and summary, valid indices,
-  stable snapshots, and nonoverflowing Rust arithmetic; it does not prove
-  that an eligible slot exists outside this window or that allocation succeeds.\<close>
+  assumes the free count is nonzero, the index is enabled, the slot revision
+  can advance, minimum + 1 is representable and below the arena length,
+  current epochs, a faithful free bitmap and summary, valid indices, stable
+  snapshots, and nonoverflowing Rust arithmetic. The progress projection
+  assumes full-budget polls with no earlier hit or invalidation. This is a
+  manually related segment model, not a refinement of the Rust loop; it does
+  not prove that an eligible slot exists outside this window or that the
+  eventual allocation succeeds.\<close>
 
 lemma rust_slot_scan_none:
   "rust_slot_scan hit first n = None \<longleftrightarrow>
