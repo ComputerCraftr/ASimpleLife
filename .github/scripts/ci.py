@@ -2,6 +2,7 @@
 
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -26,7 +27,6 @@ NATIVE_EXTRA = [cargo_test(name, "--nocapture") for name in (
     "tests::hashlife_cache::hashlife_d4",
     "bf::tests::c_super_runtime::generated_c_scan_uses_the_runtime_selected_kernel",
     "bf::tests::c_super_runtime::emitted_simd",
-    "bf::tests::c_super_runtime::emitted_distribute_uses_transfer_kernel_and_wrapped_aliases_fall_back",
     "bf::tests::c_super_runtime::super_c_runtime_summary_and_probe_use_their_kernel_families",
     "bf::tests::c_super_runtime::generated_c_batched_kernels_match_forced_scalar_with_wrapped_addresses",
 )]
@@ -49,6 +49,20 @@ MIRI_TESTS = [
 
 def run(command, **kwargs):
     print("+", " ".join(map(str, command)), flush=True)
+    if "--lib" in command and "test" in command:
+        # Cargo reports success even when a renamed filter selects nothing.
+        # Stream diagnostics and require a positive libtest summary as well.
+        passed = False
+        with subprocess.Popen(command, stdout=subprocess.PIPE, text=True, errors="replace") as child:
+            for line in child.stdout:
+                print(line, end="", flush=True)
+                if re.match(r"^test result: ok\. [1-9][0-9]* passed; 0 failed;", line):
+                    passed = True
+            if child.wait():
+                raise subprocess.CalledProcessError(child.returncode, command)
+        if not passed:
+            raise RuntimeError(f"No passing library tests reported by {command}")
+        return subprocess.CompletedProcess(command, 0)
     return subprocess.run(command, check=True, **kwargs)
 
 
