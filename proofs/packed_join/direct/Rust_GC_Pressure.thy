@@ -103,11 +103,11 @@ theorem rust_pressure_failed_pin_blocks_delivery:
 theorem rust_pressure_failure_blocks_notification:
   assumes "failed_after"
   shows "\<not> snd (snd (rust_pressure_delivery failed_before pin_ok resident_allowed failed_after))"
-  using assms by (auto simp: rust_pressure_delivery_def)
+  using assms by (auto simp: rust_pressure_delivery_def split: if_splits)
 
 theorem rust_pressure_notification_requires_active_pin:
   assumes "snd (snd (rust_pressure_delivery failed_before pin_ok resident_allowed failed_after))"
   shows "\<not> failed_before \<and> pin_ok \<and> \<not> failed_after"
-  using assms by (auto simp: rust_pressure_delivery_def)
+  using assms by (auto simp: rust_pressure_delivery_def split: if_splits)
 
 end

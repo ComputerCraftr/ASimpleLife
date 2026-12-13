@@ -47,7 +47,7 @@ lemma faq_response_fold_nth:
     (if k \<in> set xs \<and> rust_faq_admissible_lanes ! k
      then rust_faq_response_lane k (c0 k) (c1 k) else out ! k)"
   using assms
-  by (induction xs arbitrary: out) (auto simp: rust_faq_response_write_def)
+  by (induction xs arbitrary: out) (auto simp: rust_faq_response_write_def nth_list_update)
 
 theorem rust_faq_response_arrays_refine_lanes:
   "rust_faq_response_arrays c0 c1 = map (\<lambda>a. rust_faq_response_lane a (c0 a) (c1 a)) [0..<64]"
@@ -61,8 +61,7 @@ proof (rule nth_equalityI)
       (if rust_faq_admissible_lanes ! k then rust_faq_response_lane k (c0 k) (c1 k)
        else (255,255,(0,0)))"
     unfolding rust_faq_response_arrays_def
-    using faq_response_fold_nth[where xs="[0..<64]" and k=k and out="replicate 64 (255,255,(0,0))" and c0=c0 and c1=c1] k
-    by simp
+    using k by (simp add: faq_response_fold_nth)
   show "rust_faq_response_arrays c0 c1 ! k =
       map (\<lambda>a. rust_faq_response_lane a (c0 a) (c1 a)) [0..<64] ! k"
     using lookup k by (auto simp: rust_faq_response_lane_def)
