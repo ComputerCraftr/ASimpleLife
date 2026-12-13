@@ -92,4 +92,35 @@ proof (rule rust_faq_contracted_lane[OF lane _ tick required])
   qed
 qed
 
+text \<open>A latent mask replaces exactly one non-port physical read. Each
+bit of that mask selects a separate alternative in the same packed Life cone.
+The immutable reader and the world outside the cone remain assumptions.\<close>
+theorem rust_faq_latent_from_physical_reader:
+  fixes masks :: "64 word list" and latent_mask :: "64 word"
+    and reader :: "nat \<times> nat \<Rightarrow> bool"
+  assumes ok: "rust_valid_chart frame seam marks" and size: "length masks = 6"
+    and lane: "i < 64" and tick: "t < 5" and required: "k \<in> set (rust_faq_required ! t)"
+    and world: "\<And>j. j \<in> set (rust_faq_required ! 0) \<Longrightarrow>
+      world (faq_xy j) = (case faq_expected_port (j mod 16) (j div 16) of
+        Some p \<Rightarrow> bit (masks ! p) i
+      | None \<Rightarrow> if latent_pos = (j mod 16,j div 16) then bit latent_mask i
+          else reader (the (rust_chart_point frame (j mod 16,j div 16))))"
+  shows "bit (faq_packed t (\<lambda>j. the (rust_faq_init_value frame j masks
+      (Some (latent_pos,latent_mask)) reader)) k) i =
+    synchronous_ticks t world (faq_xy k)"
+proof (rule rust_faq_contracted_lane[OF lane _ tick required])
+  fix j assume mem: "j \<in> set (rust_faq_required ! 0)"
+  have bounds: "j < 256" "j div 16 \<le> 15" "j mod 16 \<le> 15"
+    using faq_init_bounds mem by (auto simp: list_all_iff)
+  have frame: "frame < 8" by (rule rust_valid_chart_frame_bound[OF ok])
+  obtain physical where pos: "rust_chart_point frame (j mod 16,j div 16) = Some physical"
+    using bounds frame by (auto simp: rust_chart_point_def)
+  have lookup: "List.find (\<lambda>entry. fst entry = j) rust_faq_init_sources =
+      Some (j,j mod 16,j div 16,faq_expected_port (j mod 16) (j div 16))"
+    by (rule faq_initial_lookup[OF mem])
+  show "bit (the (rust_faq_init_value frame j masks (Some (latent_pos,latent_mask)) reader)) i = world (faq_xy j)"
+    using world[OF mem] bounds size lane pos lookup
+    by (auto simp: rust_faq_init_value_def bit_not_iff split: option.splits if_splits)
+qed
+
 end

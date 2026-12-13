@@ -94,4 +94,32 @@ proof -
   show ?thesis by (simp add: rust_monge_cost_def b0 b1)
 qed
 
+text \<open>This is the observation cone with a caller-supplied latent mask,
+as used by the cost caller. It does not claim that the ordinary marked response
+entry point accepts a latent input.\<close>
+theorem rust_faq_latent_marked_cost_from_physical_reader:
+  fixes masks :: "64 word list" and latent_mask :: "64 word"
+    and reader :: "nat \<times> nat \<Rightarrow> bool" and wa wb :: "8 word"
+  assumes valid: "rust_valid_chart frame seam marks" and size: "length masks = 6"
+    and lane: "a < 64" and time: "tick = 2 \<or> tick = 4"
+    and world: "\<And>j. j \<in> set (rust_faq_required ! 0) \<Longrightarrow>
+      world (faq_xy j) = (case faq_expected_port (j mod 16) (j div 16) of
+        Some p \<Rightarrow> bit (masks ! p) a
+      | None \<Rightarrow> if latent_pos = (j mod 16,j div 16) then bit latent_mask a
+          else reader (the (rust_chart_point frame (j mod 16,j div 16))))"
+  defines "src \<equiv> \<lambda>j. the (rust_faq_init_value frame j masks (Some (latent_pos,latent_mask)) reader)"
+  shows "rust_monge_cost (faq_packed tick src 118) (faq_packed tick src 120) wa wb a =
+    (if synchronous_ticks tick world (faq_xy 118) then unat wa else 0) +
+    (if synchronous_ticks tick world (faq_xy 120) then unat wb else 0)"
+proof -
+  have needed: "118 \<in> set (rust_faq_required ! tick)" "120 \<in> set (rust_faq_required ! tick)"
+    using faq_marked_source_membership time by auto
+  have bound: "tick < 5" using time by auto
+  have b0: "bit (faq_packed tick src 118) a = synchronous_ticks tick world (faq_xy 118)"
+    unfolding src_def by (rule rust_faq_latent_from_physical_reader[OF valid size lane bound needed(1) world])
+  have b1: "bit (faq_packed tick src 120) a = synchronous_ticks tick world (faq_xy 120)"
+    unfolding src_def by (rule rust_faq_latent_from_physical_reader[OF valid size lane bound needed(2) world])
+  show ?thesis by (simp add: rust_monge_cost_def b0 b1)
+qed
+
 end

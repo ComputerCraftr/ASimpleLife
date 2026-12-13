@@ -564,6 +564,7 @@ fn faq_initialization_import_tracks_port_lookup_and_checked_coordinates() -> Res
     for (before, after) in [
         ("*p == (x, y)", "*p != (x, y)"),
         ("*position == (x, y)", "*position != (x, y)"),
+        ("current[i] = mask;", "current[i] = !mask;"),
         ("if read(px, py)", "if !read(px, py)"),
         ("u64::MAX } else { 0", "0_u64 } else { 0"),
         (
