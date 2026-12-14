@@ -679,6 +679,8 @@ def evaluate_faq_selection(report, registration, corpus, corpus_sha256):
 
 
 def control_overlay(mode, faq_baseline=False):
+    if mode == 'faq-automatic' and not faq_baseline:
+        return dict(zip(KEYS, MODES['faq-four']))
     selected = 'faq-four' if faq_baseline else mode
     controls = dict(zip(KEYS, MODES[selected]))
     if selected == 'h2-guard':
