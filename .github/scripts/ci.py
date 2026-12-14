@@ -11,6 +11,7 @@ import sys
 import tempfile
 import time
 import tomllib
+from typing import cast
 
 import verify_ci_binaries as verify_ci_binaries
 
@@ -86,18 +87,23 @@ def _run(command: list[str], *, stdout: int | None = None) -> subprocess.Complet
             for line in child.stdout:
                 if lint:
                     try:
-                        event = json.loads(line)
+                        raw_event: object = json.loads(line)
                     except json.JSONDecodeError:
                         malformed = True
                         continue
-                    if not isinstance(event, dict) or not isinstance(event.get("reason"), str):
+                    if not isinstance(raw_event, dict):
+                        malformed = True
+                        continue
+                    event = cast(dict[str, object], raw_event)
+                    if not isinstance(event.get("reason"), str):
                         malformed = True
                         continue
                     if event["reason"] == "compiler-message":
-                        message = event.get("message")
-                        if not isinstance(message, dict):
+                        raw_message = event.get("message")
+                        if not isinstance(raw_message, dict):
                             malformed = True
                             continue
+                        message = cast(dict[str, object], raw_message)
                         rendered = message.get("rendered")
                         if isinstance(rendered, str):
                             print(rendered, end="", flush=True)
@@ -105,8 +111,10 @@ def _run(command: list[str], *, stdout: int | None = None) -> subprocess.Complet
                             location = ""
                             spans = message.get("spans")
                             if isinstance(spans, list):
-                                primary = next((span for span in spans if isinstance(span, dict)
-                                                and span.get("is_primary")), None)
+                                span_items = cast(list[object], spans)
+                                primary = next((cast(dict[str, object], span) for span in span_items
+                                                if isinstance(span, dict)
+                                                and cast(dict[str, object], span).get("is_primary")), None)
                                 if primary:
                                     location = (f'{primary.get("file_name", "?")}:'
                                                 f'{primary.get("line_start", "?")}:'
