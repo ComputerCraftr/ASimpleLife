@@ -3,6 +3,8 @@ use super::HashLifeSession;
 use crate::bitgrid::Coord;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+mod project;
+
 static NEXT_PLANAR_CONTEXT: AtomicU64 = AtomicU64::new(1);
 
 /// One bit per assignment to the four ports, in low-port-first order.
@@ -14,6 +16,19 @@ pub struct PlanarTickResponse {
     pub marks: [u16; 4],
     /// Number of fixed physical cells read from the session.
     pub source_reads: usize,
+}
+
+fn demanded_assignments(marks: [u16; 4], demand: &[Option<bool>; 4]) -> u16 {
+    demand
+        .iter()
+        .zip(marks)
+        .fold(u16::MAX, |bits, (wanted, observed)| {
+            bits & match wanted {
+                None => u16::MAX,
+                Some(true) => observed,
+                Some(false) => !observed,
+            }
+        })
 }
 
 impl HashLifeSession {
@@ -88,16 +103,7 @@ impl HashLifeSession {
         if self.engine.arena_epoch != epoch || self.engine.poll_advance_cancellation() {
             return None;
         }
-        let assignments = demand
-            .iter()
-            .zip(output)
-            .fold(u16::MAX, |bits, (wanted, observed)| {
-                bits & match wanted {
-                    None => u16::MAX,
-                    Some(true) => observed,
-                    Some(false) => !observed,
-                }
-            });
+        let assignments = demanded_assignments(output, &demand);
         Some(PlanarTickResponse {
             assignments,
             marks: output,
@@ -105,19 +111,27 @@ impl HashLifeSession {
         })
     }
 }
-/// Source-bound joint factors share a single physical port tuple and one
-/// exclusive session borrow. No cached node IDs outlive this context.
+/// An opaque handle for an action bound to one exclusive session context.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PlanarTickHandle {
     context: u64,
     slot: u8,
 }
 
+#[derive(Clone, Copy)]
+struct BoundFactor {
+    ports: [(Coord, Coord); 4],
+    marks: [(Coord, Coord); 4],
+    action: PlanarTickResponse,
+}
+
+/// Source-bound actions share one exclusive session borrow. No cached node IDs
+/// outlive this context; each action records its own physical port tuple.
 pub struct PlanarTickContext<'a> {
     context: u64,
     session: &'a mut HashLifeSession,
     ports: [(Coord, Coord); 4],
-    factors: [Option<PlanarTickResponse>; 8],
+    factors: [Option<BoundFactor>; 8],
 }
 
 impl HashLifeSession {
@@ -147,11 +161,25 @@ impl PlanarTickContext<'_> {
     /// Bind one physical action before any join, refusing when the budget is
     /// too small or every context slot is occupied.
     pub fn bind(&mut self, marks: [(Coord, Coord); 4], budget: usize) -> Option<PlanarTickHandle> {
+        self.bind_ports(self.ports, marks, budget)
+    }
+
+    /// Bind another local factor using its own ordered physical ports.
+    pub fn bind_ports(
+        &mut self,
+        ports: [(Coord, Coord); 4],
+        marks: [(Coord, Coord); 4],
+        budget: usize,
+    ) -> Option<PlanarTickHandle> {
         let slot = self.factors.iter().position(Option::is_none)?;
         let action = self
             .session
-            .planar_tick_one(self.ports, marks, [None; 4], budget)?;
-        self.factors[slot] = Some(action);
+            .planar_tick_one(ports, marks, [None; 4], budget)?;
+        self.factors[slot] = Some(BoundFactor {
+            ports,
+            marks,
+            action,
+        });
         Some(PlanarTickHandle {
             context: self.context,
             slot: u8::try_from(slot).ok()?,
@@ -170,14 +198,11 @@ impl PlanarTickContext<'_> {
             if handle.context != self.context {
                 return None;
             }
-            let action = self.factors.get(usize::from(handle.slot))?.as_ref()?;
-            for (want, bits) in wants.iter().zip(action.marks) {
-                allowed &= match want {
-                    None => u16::MAX,
-                    Some(true) => bits,
-                    Some(false) => !bits,
-                };
+            let factor = self.factors.get(usize::from(handle.slot))?.as_ref()?;
+            if factor.ports != self.ports {
+                return None;
             }
+            allowed &= demanded_assignments(factor.action.marks, wants);
         }
         Some(allowed)
     }
