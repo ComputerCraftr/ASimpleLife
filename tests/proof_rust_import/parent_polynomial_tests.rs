@@ -3,22 +3,23 @@ use super::lowering;
 #[test]
 fn polynomial_import_checks_types_and_lowers_indices() -> Result<(), String> {
     let source = include_str!("../../src/hashlife/session/parent_polynomial.rs");
-    let actual = lowering::parent_polynomial::translate(source)?;
+    let actual = lowering::parent_polynomial::translate_lanes(source)?;
+    assert!(lowering::parent_polynomial::translate(source)?.starts_with(&actual));
     assert_eq!(
         actual,
-        lowering::parent_polynomial::translate(include_str!(
+        lowering::parent_polynomial::translate_lanes(include_str!(
             "fixtures/polynomial_renamed.fixture"
         ))?
     );
     assert!(
-        lowering::parent_polynomial::translate(include_str!(
+        lowering::parent_polynomial::translate_lanes(include_str!(
             "fixtures/polynomial_bad_type.fixture"
         ))
         .is_err()
     );
     assert_ne!(
         actual,
-        lowering::parent_polynomial::translate(include_str!(
+        lowering::parent_polynomial::translate_lanes(include_str!(
             "fixtures/polynomial_changed_index.fixture"
         ))?
     );
@@ -27,7 +28,13 @@ fn polynomial_import_checks_types_and_lowers_indices() -> Result<(), String> {
         include_str!("fixtures/polynomial_unsafe_index.fixture"),
         include_str!("fixtures/polynomial_unsafe_divisor.fixture"),
     ] {
-        assert!(lowering::parent_polynomial::translate(bad).is_err());
+        assert!(lowering::parent_polynomial::translate_lanes(bad).is_err());
     }
+    assert!(
+        lowering::parent_polynomial::translate_cauchy(include_str!(
+            "fixtures/polynomial_bad_cauchy_guard.fixture"
+        ))
+        .is_err()
+    );
     Ok(())
 }

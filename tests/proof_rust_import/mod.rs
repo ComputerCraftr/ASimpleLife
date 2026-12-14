@@ -845,27 +845,38 @@ pub mod marked_parent_ordered;
 
 /// Reject declarations and imports that shadow primitive names used by a typed donor.
 pub(crate) fn check_rust_namespace(file: &syn::File, reserved: &[&str]) -> Result<(), String> {
+    check_rust_namespace_allow(file, reserved, &[])
+}
+
+pub(crate) fn check_rust_namespace_allow(
+    file: &syn::File,
+    reserved: &[&str],
+    allowed: &[(&str, &str)],
+) -> Result<(), String> {
     use syn::Item;
     for item in &file.items {
         let declared = match item {
-            Item::Fn(x) => Some(&x.sig.ident),
-            Item::Const(x) => Some(&x.ident),
-            Item::Static(x) => Some(&x.ident),
-            Item::Type(x) => Some(&x.ident),
-            Item::Struct(x) => Some(&x.ident),
-            Item::Enum(x) => Some(&x.ident),
-            Item::Union(x) => Some(&x.ident),
-            Item::Trait(x) => Some(&x.ident),
-            Item::TraitAlias(x) => Some(&x.ident),
-            Item::Mod(x) => Some(&x.ident),
+            Item::Fn(x) => Some((&x.sig.ident, "fn")),
+            Item::Const(x) => Some((&x.ident, "const")),
+            Item::Static(x) => Some((&x.ident, "static")),
+            Item::Type(x) => Some((&x.ident, "type")),
+            Item::Struct(x) => Some((&x.ident, "struct")),
+            Item::Enum(x) => Some((&x.ident, "enum")),
+            Item::Union(x) => Some((&x.ident, "union")),
+            Item::Trait(x) => Some((&x.ident, "trait")),
+            Item::TraitAlias(x) => Some((&x.ident, "trait_alias")),
+            Item::Mod(x) => Some((&x.ident, "mod")),
             _ => None,
         };
-        if declared.is_some_and(|n| reserved.iter().any(|r| n == *r))
-            || matches!(
-                item,
-                Item::Macro(_) | Item::ExternCrate(_) | Item::ForeignMod(_) | Item::Verbatim(_)
-            )
-        {
+        if declared.is_some_and(|(n, kind)| {
+            reserved.iter().any(|r| n == *r)
+                && !allowed
+                    .iter()
+                    .any(|(a, expected)| n == *a && kind == *expected)
+        }) || matches!(
+            item,
+            Item::Macro(_) | Item::ExternCrate(_) | Item::ForeignMod(_) | Item::Verbatim(_)
+        ) {
             return Err("Rust namespace shadow".into());
         }
         if let Item::Use(u) = item {
@@ -891,3 +902,6 @@ pub(crate) fn check_rust_namespace(file: &syn::File, reserved: &[&str]) -> Resul
 
 #[path = "faq/parent_polynomial.rs"]
 pub mod parent_polynomial;
+
+#[path = "faq/parent_modpow.rs"]
+mod parent_modpow;

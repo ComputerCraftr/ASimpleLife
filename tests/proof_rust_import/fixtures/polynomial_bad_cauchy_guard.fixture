@@ -1,0 +1,30 @@
+const P: u64 = 65_537;
+type Matrix = [u64; 4];
+type Jets = [Matrix; 3];
+fn multiply(a: Matrix, b: Matrix) -> Matrix {
+    std::array::from_fn(|i| { let row = i & 2; let col = i & 1; (a[row] * b[col] + a[row + 1] * b[col + 2]) % P })
+}
+fn evaluate(a: &Jets, z: u64) -> Matrix {
+    std::array::from_fn(|i| (a[0][i] + z * ((a[1][i] + z * a[2][i]) % P)) % P)
+}
+fn power(mut base: u64, mut n: usize) -> u64 { 0 }
+fn ordered_power(mut a: Matrix, mut n: usize) -> Matrix { [0; 4] }
+fn cauchy(a: &Jets, b: &Jets, pairs: usize, order: usize, mut cancel: impl FnMut() -> bool) -> Option<Matrix> {
+    let degree = pairs.checked_mul(4)?;
+    let size = degree.checked_add(1)?.checked_next_power_of_two()?;
+    if !(2..=65536).contains(&size) || order > degree { return None; }
+    let root = power(3, 65536 / size);
+    let inverse = power(u64::try_from(size).ok()?, 65535);
+    if power(root, size) != 1 || power(root, size / 2) != P - 2 || u64::try_from(size).ok()? * inverse % P != 1 { return None; }
+    let step = power(root, size - order);
+    let (mut z, mut weight) = (1, 1);
+    let mut sum = [0; 4];
+    for sample in 0..size {
+        if sample % 64 == 0 && cancel() { return None; }
+        let value = ordered_power(multiply(evaluate(a, z), evaluate(b, z)), pairs);
+        for (slot, entry) in sum.iter_mut().zip(value) { *slot = (*slot + weight * entry) % P; }
+        z = z * root % P;
+        weight = weight * step % P;
+    }
+    Some(sum.map(|x| x * inverse % P))
+}
