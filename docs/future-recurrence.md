@@ -496,6 +496,13 @@ receipt retains the original source mask, both ordered residues, both complete
 eight-tick centered crop includes the physical seam and is checked against
 scalar Life with the seam applied between intervals.
 
+Rust callers with `experimental-future` can use
+`HashLifeSession::through_seam_query` on a loaded board. The result contains
+the centered crop and both residues. The first hit uses zero-based interval
+indices, so 0 means tick four and 1 means tick eight. The query leaves the
+board at its current generation. An unsupported chart, insufficient budget
+or cancellation returns `None`. See the [independent Life comparison](../tests/encoded/through_seam_session.rs).
+
 The optional `through-first-hit-masks` feature computes the two no-hit
 masks directly for modulus eight and weights `[1, -1, 0, 0]`. It first
 authenticates the full source and physical seam. The first mask selects
