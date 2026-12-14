@@ -229,6 +229,17 @@ budget. A valid chart that fails the cost inequality still returns an exact
 answer with `certified = false`. Certification alone does not promise a
 speedup. Checking the ordering can cost more than a full scan.
 
+For repeated costs on one board, `session.cost_parent()` borrows the
+session until the binding is dropped. Its first successful `query` stores
+the two marked bit sets at both times. Later calls may change the weights
+or the row and column order. They refuse a different placement, frame or
+sector. Set the last argument to `false` for a full scan of the stored
+factors. A fresh `four_tick_cost_direct` query opens the source every time.
+The [paired test](../tests/monge/physical_cost.rs) found that reusing
+the factors saved time while checking the Monge order added work. The
+source-linked scan proof assumes the supplied factors. Session tests check
+the binding and invalidation separately.
+
 The four-tick sector carries both values of one latent cell across 32 projected
 seam assignments. The requested row and column orders are checked as
 permutations. The engine checks all nine adjacent Monge minors before its

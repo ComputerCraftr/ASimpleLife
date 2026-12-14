@@ -338,6 +338,10 @@ text \<open>All supplied observations here are in the original physical lane ord
 The optional minimum search changes neither the exact branch's factors nor
 the ordering of tied completions.\<close>
 
+theorem rust_monge_direct_exact:
+  "rust_monge_direct carry (if carry then small else full) = rust_monge_exact carry small full"
+  by (cases carry; simp add: rust_monge_direct_def rust_monge_exact_def split: option.splits)
+
 theorem rust_monge_failed_guard_exact:
   assumes "if carry then small True = None else full True = None"
   shows "rust_monge_attempt carry (if carry then small else full) = rust_monge_exact carry small full"

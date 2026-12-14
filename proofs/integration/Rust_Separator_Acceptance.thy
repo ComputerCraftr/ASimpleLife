@@ -238,7 +238,7 @@ rust_checked rust_through_sample_read_failure rust_through_sample_words_total ru
     rust_gc_crop_hit_after_claims
     rust_gc_claim_fresh_generation
     rust_encoded_physical_both_order_first_hit
-    rust_monge_failed_guard_exact
+    rust_monge_direct_exact rust_monge_failed_guard_exact
     rust_monge_scheduled_physical_cost
     rust_monge_caller_rejects
     rust_monge_caller_guarded_global
