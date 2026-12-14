@@ -296,11 +296,13 @@ impl HashLifeEngine {
                                 .constraint_separator
                                 .miter_parent
                         {
-                            parent_peer = Some(super::parent_miter::ParentPeer::capture(
+                            parent_peer = super::parent_miter::ParentPeer::capture_if_next(
                                 self,
                                 *discovered_task,
                                 result,
-                            ));
+                                batch[..batch_len].get(lane + 1),
+                                discovered_present.get(lane + 1).copied().unwrap_or(true),
+                            );
                         }
                         self.stats.scheduler.packed_parent_cold_joins += 1;
                         notify_step0_dependents(

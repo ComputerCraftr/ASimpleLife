@@ -375,8 +375,13 @@ impl HashLifeEngine {
                                 .constraint_separator
                                 .miter_parent
                         {
-                            parent_peer =
-                                Some(parent_miter::ParentPeer::capture(self, discovered, result));
+                            parent_peer = parent_miter::ParentPeer::capture_if_next(
+                                self,
+                                discovered,
+                                result,
+                                batch[..batch_len].get(lane + 1),
+                                discovered_present.get(lane + 1).copied().unwrap_or(true),
+                            );
                         }
                         continue;
                     }

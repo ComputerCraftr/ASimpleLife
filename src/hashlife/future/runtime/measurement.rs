@@ -156,6 +156,7 @@ pub struct MiterReceipt {
 pub struct ParentMiterReceipt {
     pub enabled: bool,
     pub peer_captures: usize,
+    pub prefilter_rejections: usize,
     pub attempts: usize,
     pub source_reads: usize,
     pub hits: usize,
@@ -285,6 +286,7 @@ pub(in crate::hashlife) fn report(
                                     .constraint_separator
                                     .miter_parent,
                                 peer_captures: stats.parent.peer_captures,
+                                prefilter_rejections: stats.parent.prefilter_rejections,
                                 attempts: stats.parent.attempts,
                                 source_reads: stats.parent.source_reads,
                                 hits: stats.parent.hits,

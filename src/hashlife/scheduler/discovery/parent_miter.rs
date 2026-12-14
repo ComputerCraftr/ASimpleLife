@@ -5,6 +5,10 @@ use crate::hashlife::scheduler::packed_parent::deep_constraint::{
 };
 use crate::hashlife::{NodeId, PackedNodeKey};
 
+// Conservative debit covers three physical prefix reads, both 16-receiver
+// source scans, four-port incidence tests, and two scalar witness replays.
+const SOURCE_WORK: usize = 8192;
+
 #[derive(Clone, Copy)]
 pub(super) struct ParentPeer {
     task: DiscoveredJumpTask,
@@ -17,18 +21,29 @@ pub(super) struct ParentPeer {
 }
 
 impl ParentPeer {
+    #[cfg(test)]
     pub(super) fn capture(
         engine: &mut HashLifeEngine,
         task: DiscoveredJumpTask,
         result: NodeId,
     ) -> Self {
-        engine.stats.miter.parent.peer_captures += 1;
         engine.stats.miter.parent.source_reads += 1;
+        let word = engine.packed_level_three_word(task.source_node);
+        Self::capture_word(engine, task, result, word)
+    }
+
+    fn capture_word(
+        engine: &mut HashLifeEngine,
+        task: DiscoveredJumpTask,
+        result: NodeId,
+        word: u64,
+    ) -> Self {
+        engine.stats.miter.parent.peer_captures += 1;
         Self {
             task,
             result,
             packed: engine.node_columns.packed_key(result),
-            word: engine.packed_level_three_word(task.source_node),
+            word,
             epoch: engine.arena_epoch,
             #[cfg(feature = "resumable-gc")]
             generations: [
@@ -36,6 +51,45 @@ impl ParentPeer {
                 engine.node_columns.slot_generation(result),
             ],
         }
+    }
+
+    pub(super) fn capture_if_next(
+        engine: &mut HashLifeEngine,
+        task: DiscoveredJumpTask,
+        result: NodeId,
+        next: Option<&DiscoveredJumpTask>,
+        next_present: bool,
+    ) -> Option<Self> {
+        const PORT_MASK: u64 = 0x0042_0000_0000_4200;
+        if engine
+            .future_state
+            .experimental
+            .constraint_separator
+            .read_limit
+            < SOURCE_WORK
+        {
+            engine.stats.miter.parent.prefilter_rejections += 1;
+            return None;
+        }
+        let next = next?;
+        if next_present
+            || next.key == task.key
+            || next.key.step_exp != 0
+            || !next.key.symmetry_admitted
+            || engine.node_columns.level(next.source_node) != 3
+            || engine.node_columns.population(next.source_node) == 0
+        {
+            engine.stats.miter.parent.prefilter_rejections += 1;
+            return None;
+        }
+        engine.stats.miter.parent.source_reads += 2;
+        let word = engine.packed_level_three_word(task.source_node);
+        let next_word = engine.packed_level_three_word(next.source_node);
+        if (word ^ next_word) & PORT_MASK != 0 {
+            engine.stats.miter.parent.prefilter_rejections += 1;
+            return None;
+        }
+        Some(Self::capture_word(engine, task, result, word))
     }
 }
 
@@ -47,11 +101,6 @@ impl HashLifeEngine {
     ) -> Option<PackedNodeKey> {
         #[cfg(feature = "future-memory-audit")]
         let child_reads = self.node_columns.quadrant_reads();
-        // Conservative fixed debit covers both 16-receiver source scans,
-        // four-port incidence tests, two prefix reads, and the optional two
-        // scalar witness replays. The contraction and verification charge
-        // their own work and poll cancellation independently.
-        const SOURCE_WORK: usize = 8192;
         const CROP: u64 = 0x0000_3c3c_3c3c_0000;
         let limit = self
             .future_state
@@ -242,6 +291,12 @@ mod tests {
             .experimental
             .constraint_separator
             .read_limit = 1;
+        let reads = engine.stats.miter.parent.source_reads;
+        assert!(
+            ParentPeer::capture_if_next(&mut engine, tasks[0], result, Some(&tasks[1]), false)
+                .is_none()
+        );
+        assert_eq!(engine.stats.miter.parent.source_reads, reads);
         assert!(engine.try_parent_miter(tasks[1], peer).is_none());
         assert!(engine.stats.miter.parent.refused > 0);
     }
