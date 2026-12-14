@@ -62,7 +62,7 @@ proof (rule ext, rule ext)
   fix x y
   show "pm_read (rust_pm_mul a b) x y = (pm_join (pm_read a) (pm_read b) x y :: 'a)"
     by (cases x; cases y; simp add: pm_read_def pm_join_def pm_lane_def
-      rust_pm_mul_def rust_parent_poly_multiply_def parent_poly_mod[OF field]; simp only: pm_two pm_three)
+      rust_pm_mul_def rust_parent_poly_multiply_def parent_poly_mod[OF field]; simp only: pm_two pm_three; rule disjI2; rule refl)
 qed
 
 lemma pm_loop_correct:
