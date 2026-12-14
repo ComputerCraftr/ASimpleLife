@@ -50,7 +50,7 @@ class PressureChecks(unittest.TestCase):
         pressure.check_typed_profile(line, plan, True)
         with self.assertRaises(ValueError):
             pressure.check_typed_profile(line, plan, False)
-        for bad in ("", line + line, line.replace('"version": 1', '"version": 2'),
+        for bad in ("", line + line, line + "hashlife_receipt-malformed\n", line.replace('"version": 1', '"version": 2'),
                     line.replace('"gc_runs": 1', '"gc_runs": true'),
                     line.replace('"phase": "target"', '"phase": "target", "phase": "target"')):
             with self.subTest(bad=bad), self.assertRaises(ValueError):

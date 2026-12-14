@@ -28,6 +28,8 @@ def parse(stderr: str) -> list[dict[str, Any]]:
     records: list[dict[str, Any]] = []
     for line in stderr.splitlines():
         if not line.startswith(PREFIX):
+            if line.startswith("hashlife_receipt"):
+                raise ValueError("malformed receipt prefix")
             continue
         raw: object = json.loads(line[len(PREFIX):], object_pairs_hook=unique_object)
         if not isinstance(raw, dict):
