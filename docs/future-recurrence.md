@@ -634,15 +634,19 @@ bound pair. Matching fixed outer columns are required. This says nothing
 about whether the rest of the loaded board repeats. Low orders use truncated
 convolution. With projection requested, large supported orders can use
 finite Cauchy extraction with more sample points than the polynomial degree.
-The [coefficient proof](../proofs/subjects/faq/Rust_Parent_Coefficient.thy)
-starts with the two supplied child polynomials. It checks that repeating
-their ordered product and projecting a coefficient agree for every admitted
-order. The physical board tests below check how those inputs are built.
+The [coefficient proof](../proofs/subjects/faq/Rust_Parent_Jets.thy)
+starts with each child’s 64 tick-six readings. Every live mark contributes
+one factor of (1 + Z). The west and east inlet bits choose a matrix entry.
+The proof checks the counts, the ordered product across a shared inlet
+and the coefficient recovered by projection. The physical board tests
+below check how the readings are built.
 These residues cannot be substituted into the modulo-25 receiver.
 
 Run the [public checks](../tests/faq/faq_public_query.rs) with
 `cargo test --locked --release --features experimental-future --test faq_public_query`.
 The [pair oracle](../tests/faq/marked_parent_polynomial.rs) enumerates all
-2,048 assignments. The [grid oracle](../tests/faq/marked_grid.rs) checks
+2,048 assignments. It also composes an asymmetric pair 128 times by direct
+counting and checks orders 128, 256 and 512 against both Rust paths.
+The [grid oracle](../tests/faq/marked_grid.rs) checks
 physical placement and ordered readings. These tests do not establish an
 unrestricted equivalence between different source boards.
