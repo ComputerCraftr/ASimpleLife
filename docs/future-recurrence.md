@@ -462,7 +462,7 @@ interval loop. Neither route changes the spatial node identity.
 
 For this particular observer the 128 possible input and prior combinations
 form 22 classes if observation stops on a hit, 58 for the whole hit stream,
-and 120 for exact residues. The [finite classifier tests](../tests/four_glider_classifier.rs)
+and 120 for exact residues. The [finite classifier tests](../tests/encoded/four_glider_classifier.rs)
 check these distinctions. The runtime keeps both exact residues even
 when two inputs have the same stopping behavior.
 

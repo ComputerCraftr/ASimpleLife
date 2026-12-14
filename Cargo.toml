@@ -125,3 +125,215 @@ undocumented_unsafe_blocks = "deny"
 unimplemented = "deny"
 unreachable = "deny"
 unwrap_used = "deny"
+
+[[test]]
+name = "bf_headless"
+path = "tests/bf/bf_headless.rs"
+
+[[test]]
+name = "bf_qftasm"
+path = "tests/bf/bf_qftasm.rs"
+
+[[test]]
+name = "bf_register_cli"
+path = "tests/bf/bf_register_cli.rs"
+
+[[test]]
+name = "binary_cli"
+path = "tests/persistence/binary_cli.rs"
+
+[[test]]
+name = "legacy_cli"
+path = "tests/persistence/legacy_cli.rs"
+
+[[test]]
+name = "rle_cli"
+path = "tests/persistence/rle_cli.rs"
+
+[[test]]
+name = "source_cli"
+path = "tests/tui/source_cli.rs"
+
+[[test]]
+name = "tui_signals"
+path = "tests/tui/tui_signals.rs"
+
+[[test]]
+name = "faq_public_bench"
+path = "tests/faq/faq_public_bench.rs"
+
+[[test]]
+name = "faq_public_query"
+path = "tests/faq/faq_public_query.rs"
+
+[[test]]
+name = "four_glider_classifier"
+path = "tests/encoded/four_glider_classifier.rs"
+
+[[test]]
+name = "h2_counting"
+path = "tests/hashlife/h2_counting.rs"
+
+[[test]]
+name = "active_answer_import"
+path = "tests/core/active_answer_import.rs"
+
+[[test]]
+name = "candidate_four_tick_import"
+path = "tests/core/candidate_four_tick_import.rs"
+
+[[test]]
+name = "eight_crop_import"
+path = "tests/core/eight_crop_import.rs"
+
+[[test]]
+name = "bf_cpu_import"
+path = "tests/bf/bf_cpu_import.rs"
+
+[[test]]
+name = "bf_ram_import"
+path = "tests/bf/bf_ram_import.rs"
+
+[[test]]
+name = "bf_read_import"
+path = "tests/bf/bf_read_import.rs"
+
+[[test]]
+name = "bf_rom_import"
+path = "tests/bf/bf_rom_import.rs"
+
+[[test]]
+name = "d4_carrier_import"
+path = "tests/d4/d4_carrier_import.rs"
+
+[[test]]
+name = "d4_group_probe_import"
+path = "tests/d4/d4_group_probe_import.rs"
+
+[[test]]
+name = "d4_morton_import"
+path = "tests/d4/d4_morton_import.rs"
+
+[[test]]
+name = "d4_physical_import"
+path = "tests/d4/d4_physical_import.rs"
+
+[[test]]
+name = "d4_shape_bytes_import"
+path = "tests/d4/d4_shape_bytes_import.rs"
+
+[[test]]
+name = "d4_task_frame_import"
+path = "tests/d4/d4_task_frame_import.rs"
+
+[[test]]
+name = "d4_uniform_import"
+path = "tests/d4/d4_uniform_import.rs"
+
+[[test]]
+name = "encoded_dispatch"
+path = "tests/encoded/encoded_dispatch.rs"
+
+[[test]]
+name = "encoded_shortcut_receipt"
+path = "tests/encoded/encoded_shortcut_receipt.rs"
+
+[[test]]
+name = "encoded_source"
+path = "tests/encoded/encoded_source.rs"
+
+[[test]]
+name = "chart_frame_import"
+path = "tests/faq/chart_frame_import.rs"
+
+[[test]]
+name = "faq_chart_world_import"
+path = "tests/faq/faq_chart_world_import.rs"
+
+[[test]]
+name = "faq_fallback"
+path = "tests/faq/faq_fallback.rs"
+
+[[test]]
+name = "faq_memo_import"
+path = "tests/faq/faq_memo_import.rs"
+
+[[test]]
+name = "faq_reader_import"
+path = "tests/faq/faq_reader_import.rs"
+
+[[test]]
+name = "faq_response"
+path = "tests/faq/faq_response.rs"
+
+[[test]]
+name = "faq_schedule"
+path = "tests/faq/faq_schedule.rs"
+
+[[test]]
+name = "faq_session"
+path = "tests/faq/faq_session.rs"
+
+[[test]]
+name = "gc_backoff_import"
+path = "tests/gc/gc_backoff_import.rs"
+
+[[test]]
+name = "gc_jump_import"
+path = "tests/gc/gc_jump_import.rs"
+
+[[test]]
+name = "gc_pressure_import"
+path = "tests/gc/gc_pressure_import.rs"
+
+[[test]]
+name = "gc_reserved_import"
+path = "tests/gc/gc_reserved_import.rs"
+
+[[test]]
+name = "gc_retry_identity_import"
+path = "tests/gc/gc_retry_identity_import.rs"
+
+[[test]]
+name = "gc_shape_backing_import"
+path = "tests/gc/gc_shape_backing_import.rs"
+
+[[test]]
+name = "gc_slot_import"
+path = "tests/gc/gc_slot_import.rs"
+
+[[test]]
+name = "gc_source_import"
+path = "tests/gc/gc_source_import.rs"
+
+[[test]]
+name = "gc_task_slots_import"
+path = "tests/gc/gc_task_slots_import.rs"
+
+[[test]]
+name = "monge_import"
+path = "tests/monge/monge_import.rs"
+
+[[test]]
+name = "monge_schedule_import"
+path = "tests/monge/monge_schedule_import.rs"
+
+[[test]]
+name = "monge_session_import"
+path = "tests/monge/monge_session_import.rs"
+
+[[test]]
+name = "sat_caller"
+path = "tests/sat/sat_caller.rs"
+
+[[test]]
+name = "sat_scheduler"
+path = "tests/sat/sat_scheduler.rs"
+
+[[test]]
+name = "spatial_jump_import"
+path = "tests/spatial/spatial_jump_import.rs"
+
+[[test]]
+name = "spatial_overlap_import"
+path = "tests/spatial/spatial_overlap_import.rs"

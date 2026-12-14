@@ -803,5 +803,5 @@ fn expand_chunk_diffs_to_cells(chunk_diffs: &[ChunkDiff]) -> Vec<Cell> {
 }
 
 #[cfg(test)]
-#[path = "tests/life.rs"]
+#[path = "life/tests.rs"]
 mod tests;
