@@ -64,7 +64,26 @@ proof -
     show "(\<forall>i<4. \<forall>b. L i b = R i b) \<Longrightarrow>
       (\<forall>x::nat \<Rightarrow> bool. \<forall>i<4. L i (x i) = R i (x i))" by blast
   qed
-  show ?thesis by (simp only: zero common exact range; blast)
+  have four: "\<And>P::nat \<Rightarrow> bool. (\<forall>i<4. P i) \<longleftrightarrow>
+      (P 0 \<and> P 1 \<and> P 2 \<and> P 3)"
+  proof -
+    fix P :: "nat \<Rightarrow> bool"
+    show "(\<forall>i<4. P i) \<longleftrightarrow> (P 0 \<and> P 1 \<and> P 2 \<and> P 3)"
+    proof
+      assume h: "\<forall>i<4. P i"
+      show "P 0 \<and> P 1 \<and> P 2 \<and> P 3"
+        by (intro conjI; rule h[rule_format]; simp)
+    next
+      assume h: "P 0 \<and> P 1 \<and> P 2 \<and> P 3"
+      show "\<forall>i<4. P i"
+      proof (intro allI impI)
+        fix i :: nat assume "i < 4"
+        then have "i = 0 \<or> i = 1 \<or> i = 2 \<or> i = 3" by (simp only: range)
+        then show "P i" using h by (elim disjE; simp)
+      qed
+    qed
+  qed
+  show ?thesis by (subst common; simp only: zero four exact)
 qed
 
 end
