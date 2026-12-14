@@ -1,7 +1,7 @@
-#[path = "proof_rust_import/gc_reserved.rs"]
+#[path = "proof_rust_import/gc/gc_reserved.rs"]
 #[allow(dead_code, reason = "Shared AST method lookup")]
 mod gc_reserved;
-#[path = "proof_rust_import/gc_slot.rs"]
+#[path = "proof_rust_import/gc/gc_slot.rs"]
 mod gc_slot;
 
 #[test]

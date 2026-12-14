@@ -1,4 +1,4 @@
-#[path = "proof_rust_import/eight_crop.rs"]
+#[path = "proof_rust_import/packed/eight_crop.rs"]
 mod eight_crop;
 
 #[test]

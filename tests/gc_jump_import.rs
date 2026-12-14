@@ -1,7 +1,7 @@
-#[path = "proof_rust_import/gc_jump.rs"]
+#[path = "proof_rust_import/gc/gc_jump.rs"]
 mod gc_jump;
 #[allow(dead_code, reason = "Only the shared method lookup is needed here")]
-#[path = "proof_rust_import/gc_reserved.rs"]
+#[path = "proof_rust_import/gc/gc_reserved.rs"]
 mod gc_reserved;
 
 #[test]

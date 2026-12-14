@@ -1,4 +1,4 @@
-#[path = "proof_rust_import/d4_shape_bytes.rs"]
+#[path = "proof_rust_import/d4/d4_shape_bytes.rs"]
 mod d4_shape_bytes;
 
 #[test]

@@ -1,4 +1,4 @@
-#[path = "proof_rust_import/monge_session.rs"]
+#[path = "proof_rust_import/monge/monge_session.rs"]
 mod monge_session;
 
 #[test]

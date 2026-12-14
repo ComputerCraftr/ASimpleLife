@@ -1,7 +1,7 @@
-#[path = "proof_rust_import/gc_backoff.rs"]
+#[path = "proof_rust_import/gc/gc_backoff.rs"]
 mod gc_backoff;
 #[allow(dead_code, reason = "Only shared method extraction is used")]
-#[path = "proof_rust_import/gc_reserved.rs"]
+#[path = "proof_rust_import/gc/gc_reserved.rs"]
 mod gc_reserved;
 
 #[test]

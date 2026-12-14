@@ -308,18 +308,24 @@ fn stage(root: &Path, output: &Path, mode: &ProofMode) -> Result<PathBuf> {
         }
         ProofMode::Typed => {
             let direct = proofs.join("direct");
-            for theory in fs::read_dir(&direct)? {
-                let theory = theory?;
-                if theory.file_type()?.is_file()
-                    && theory.path().extension().is_some_and(|ext| ext == "thy")
-                {
-                    let destination = typed.join(theory.file_name());
-                    if destination.exists() {
-                        return Err(
-                            format!("duplicate staged theory {}", destination.display()).into()
-                        );
+            let mut pending = vec![direct];
+            while let Some(directory) = pending.pop() {
+                for theory in fs::read_dir(directory)? {
+                    let theory = theory?;
+                    let kind = theory.file_type()?;
+                    if kind.is_dir() {
+                        pending.push(theory.path());
+                    } else if kind.is_file()
+                        && theory.path().extension().is_some_and(|ext| ext == "thy")
+                    {
+                        let destination = typed.join(theory.file_name());
+                        if destination.exists() {
+                            return Err(format!("duplicate staged theory {}", destination.display()).into());
+                        }
+                        fs::copy(theory.path(), destination)?;
+                    } else {
+                        return Err(format!("unexpected direct proof entry {}", theory.path().display()).into());
                     }
-                    fs::copy(theory.path(), destination)?;
                 }
             }
             if !typed.join("Rust_Separator_Proof.thy").is_file() {

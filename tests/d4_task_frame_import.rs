@@ -1,4 +1,4 @@
-#[path = "proof_rust_import/d4_task_frame.rs"]
+#[path = "proof_rust_import/d4/d4_task_frame.rs"]
 mod d4_task_frame;
 
 #[test]

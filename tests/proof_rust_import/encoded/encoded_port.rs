@@ -496,12 +496,12 @@ mod tests {
     use super::{render_decoder, render_glider_positions};
 
     const SOURCE: &str =
-        include_str!("../../src/hashlife/scheduler/packed_parent/port_transport.rs");
-    const PARENT: &str = include_str!("../../src/hashlife/scheduler/packed_parent.rs");
+        include_str!("../../../src/hashlife/scheduler/packed_parent/port_transport.rs");
+    const PARENT: &str = include_str!("../../../src/hashlife/scheduler/packed_parent.rs");
 
     #[test]
     fn glider_import_checks_actual_seed_and_port_literals() -> Result<(), String> {
-        let source = include_str!("../../src/hashlife/scheduler/packed_parent/through_glider.rs");
+        let source = include_str!("../../../src/hashlife/scheduler/packed_parent/through_glider.rs");
         let original = render_glider_positions(source, PARENT)?;
         let altered = source.replacen("(8, 8)", "(8, 9)", 1);
         assert_ne!(original, render_glider_positions(&altered, PARENT)?);

@@ -1,7 +1,7 @@
 #[allow(dead_code, reason = "Only shared method extraction is used")]
-#[path = "proof_rust_import/gc_reserved.rs"]
+#[path = "proof_rust_import/gc/gc_reserved.rs"]
 mod gc_reserved;
-#[path = "proof_rust_import/gc_retry_identity.rs"]
+#[path = "proof_rust_import/gc/gc_retry_identity.rs"]
 mod gc_retry_identity;
 
 #[test]

@@ -1,6 +1,6 @@
-#[path = "proof_rust_import/bf_ram.rs"]
+#[path = "proof_rust_import/bf/bf_ram.rs"]
 mod bf_ram;
-#[path = "proof_rust_import/bf_read.rs"]
+#[path = "proof_rust_import/bf/bf_read.rs"]
 #[allow(dead_code, reason = "The RAM importer reuses the source reader")]
 mod bf_read;
 

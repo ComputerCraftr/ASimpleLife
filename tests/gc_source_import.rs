@@ -1,4 +1,4 @@
-#[path = "proof_rust_import/gc_mark.rs"]
+#[path = "proof_rust_import/gc/gc_mark.rs"]
 mod gc_mark;
 
 const ARENA: &str = include_str!("../src/hashlife/arena.rs");

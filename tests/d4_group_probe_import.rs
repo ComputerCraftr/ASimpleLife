@@ -1,4 +1,4 @@
-#[path = "proof_rust_import/d4_group_probe.rs"]
+#[path = "proof_rust_import/d4/d4_group_probe.rs"]
 mod d4_group_probe;
 
 #[test]

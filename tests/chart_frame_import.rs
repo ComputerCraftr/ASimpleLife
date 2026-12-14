@@ -1,4 +1,4 @@
-#[path = "proof_rust_import/chart_frame.rs"]
+#[path = "proof_rust_import/faq/chart_frame.rs"]
 mod chart_frame;
 
 const POINT: &str =

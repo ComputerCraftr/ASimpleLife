@@ -1,4 +1,4 @@
-#[path = "proof_rust_import/d4_physical.rs"]
+#[path = "proof_rust_import/d4/d4_physical.rs"]
 mod d4_physical;
 
 #[test]

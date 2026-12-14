@@ -1,4 +1,4 @@
-#[path = "proof_rust_import/faq_reader.rs"]
+#[path = "proof_rust_import/faq/faq_reader.rs"]
 mod faq_reader;
 
 #[test]

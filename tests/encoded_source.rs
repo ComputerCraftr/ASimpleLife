@@ -1,4 +1,4 @@
-#[path = "proof_rust_import/encoded_source.rs"]
+#[path = "proof_rust_import/encoded/encoded_source.rs"]
 mod encoded_source;
 
 const SOURCE: &str = include_str!("../src/hashlife/scheduler/packed_parent/through_glider.rs");

@@ -1,4 +1,4 @@
-#[path = "proof_rust_import/gc_task_slots.rs"]
+#[path = "proof_rust_import/gc/gc_task_slots.rs"]
 mod gc_task_slots;
 
 #[test]

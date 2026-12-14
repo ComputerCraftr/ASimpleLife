@@ -1,6 +1,6 @@
-#[path = "proof_rust_import/spatial_method.rs"]
+#[path = "proof_rust_import/spatial/spatial_method.rs"]
 mod spatial_method;
-#[path = "proof_rust_import/spatial_overlap.rs"]
+#[path = "proof_rust_import/spatial/spatial_overlap.rs"]
 mod spatial_overlap;
 
 #[test]

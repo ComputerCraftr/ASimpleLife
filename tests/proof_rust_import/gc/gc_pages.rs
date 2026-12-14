@@ -662,8 +662,8 @@ mod tests {
     #[test]
     fn owned_scatter_import_rejects_root_epoch_phase_and_cancellation_mutations()
     -> Result<(), String> {
-        let tail = include_str!("../../src/hashlife/session/collection/tail.rs");
-        let walk = include_str!("../../src/hashlife/gc/root_walk.rs");
+        let tail = include_str!("../../../src/hashlife/session/collection/tail.rs");
+        let walk = include_str!("../../../src/hashlife/gc/root_walk.rs");
         super::translate_owned(tail, walk)?;
         for (from, to) in [
             ("engine.arena_epoch += 1;", "engine.arena_epoch += 2;"),
@@ -703,8 +703,8 @@ mod tests {
 
     #[test]
     fn idle_trim_rejects_live_release_and_unmetered_directory() -> Result<(), String> {
-        let active = include_str!("../../src/hashlife/active_index.rs");
-        let dense = include_str!("../../src/hashlife/active_index/dense.rs");
+        let active = include_str!("../../../src/hashlife/active_index.rs");
+        let dense = include_str!("../../../src/hashlife/active_index/dense.rs");
         super::translate_idle(active, dense)?;
         for (from, to) in [
             ("if !self.rows.is_empty()", "if self.rows.is_empty()"),
@@ -721,7 +721,7 @@ mod tests {
 
     #[test]
     fn owned_result_release_rejects_order_budget_and_cursor_mutations() -> Result<(), String> {
-        let source = include_str!("../../src/hashlife/cache_lifecycle.rs");
+        let source = include_str!("../../../src/hashlife/cache_lifecycle.rs");
         for line_endings in [
             source.replace("\r\n", "\n"),
             source.replace("\r\n", "\n").replace('\n', "\r\n"),
@@ -745,11 +745,11 @@ mod tests {
 
     #[test]
     fn rejects_page_order_budget_and_invalidation_changes() -> Result<(), String> {
-        let driver = include_str!("../../src/hashlife/gc/bounded_release.rs");
-        let transform = include_str!("../../src/hashlife/canonical/transform.rs");
-        let dense = include_str!("../../src/hashlife/active_index/dense.rs");
-        let tail = include_str!("../../src/hashlife/session/collection/tail.rs");
-        let shape = include_str!("../../src/hashlife/session/collection/shape_reclaim.rs");
+        let driver = include_str!("../../../src/hashlife/gc/bounded_release.rs");
+        let transform = include_str!("../../../src/hashlife/canonical/transform.rs");
+        let dense = include_str!("../../../src/hashlife/active_index/dense.rs");
+        let tail = include_str!("../../../src/hashlife/session/collection/tail.rs");
+        let shape = include_str!("../../../src/hashlife/session/collection/shape_reclaim.rs");
         translate(driver, transform, dense, tail, shape)?;
         let bad_result_tail = tail.replacen("result_cursor: 0", "result_cursor: 1", 1);
         assert_ne!(bad_result_tail, tail);

@@ -1,4 +1,4 @@
-#[path = "proof_rust_import/candidate_four_tick.rs"]
+#[path = "proof_rust_import/separator/candidate_four_tick.rs"]
 mod candidate_four_tick;
 
 #[test]

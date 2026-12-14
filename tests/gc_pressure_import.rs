@@ -1,4 +1,4 @@
-#[path = "proof_rust_import/gc_pressure.rs"]
+#[path = "proof_rust_import/gc/gc_pressure.rs"]
 mod gc_pressure;
 
 #[test]

@@ -1,4 +1,4 @@
-#[path = "proof_rust_import/gc_reserved.rs"]
+#[path = "proof_rust_import/gc/gc_reserved.rs"]
 mod gc_reserved;
 
 const STREAM: &str = include_str!("../src/hashlife/session/collection/reserved_step.rs");
@@ -184,7 +184,7 @@ fn refusal_and_publication_are_bound_to_the_stream() -> Result<(), String> {
     Ok(())
 }
 
-#[path = "proof_rust_import/gc_walk.rs"]
+#[path = "proof_rust_import/gc/gc_walk.rs"]
 mod gc_walk;
 
 #[test]

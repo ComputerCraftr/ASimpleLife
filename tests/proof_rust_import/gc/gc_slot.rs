@@ -230,8 +230,8 @@ mod tests {
 
     #[test]
     fn bounded_window_rejects_source_and_geometry_mutations() -> Result<(), String> {
-        let slot = include_str!("../../src/hashlife/arena/slot_search.rs");
-        let arena = include_str!("../../src/hashlife/arena.rs");
+        let slot = include_str!("../../../src/hashlife/arena/slot_search.rs");
+        let arena = include_str!("../../../src/hashlife/arena.rs");
         let term = translate_window(slot, arena)?;
         assert!(term.contains("definition rust_slot_window_end"));
         for (before, after) in [

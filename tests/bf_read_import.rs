@@ -1,4 +1,4 @@
-#[path = "proof_rust_import/bf_read.rs"]
+#[path = "proof_rust_import/bf/bf_read.rs"]
 mod bf_read;
 
 #[test]

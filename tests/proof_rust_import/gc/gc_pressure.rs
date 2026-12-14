@@ -449,10 +449,10 @@ mod tests {
 
     #[test]
     fn rejects_secondary_accounting_release_and_guard_mutations() -> Result<(), String> {
-        let mandatory = include_str!("../../src/hashlife/memory/mandatory.rs");
-        let discovery = include_str!("../../src/hashlife/scheduler/discovery/arena.rs");
-        let lifecycle = include_str!("../../src/hashlife/cache_lifecycle.rs");
-        let memory = include_str!("../../src/hashlife/memory.rs");
+        let mandatory = include_str!("../../../src/hashlife/memory/mandatory.rs");
+        let discovery = include_str!("../../../src/hashlife/scheduler/discovery/arena.rs");
+        let lifecycle = include_str!("../../../src/hashlife/cache_lifecycle.rs");
+        let memory = include_str!("../../../src/hashlife/memory.rs");
         assert!(translate(mandatory, discovery, lifecycle, memory).is_ok());
         for (before, after) in [
             (

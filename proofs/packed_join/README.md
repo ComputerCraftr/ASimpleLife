@@ -34,9 +34,9 @@ The task-frame publication bridge also checks the single-result and phase-two
 identity bypass, legacy fallback and D4 adapter, conditional on the producer
 having computed the result in the canonical task frame. It does not establish
 scheduler production, alias provenance or actual cache transactions.
-[Task-frame theorem](direct/Rust_D4_Task_Frame.thy) ·
-[Composition theorem](direct/Rust_D4_Composition.thy) ·
-[Normalization theorem](direct/Rust_D4_Normalization.thy) ·
+[Task-frame theorem](direct/d4/Rust_D4_Task_Frame.thy) ·
+[Composition theorem](direct/d4/Rust_D4_Composition.thy) ·
+[Normalization theorem](direct/d4/Rust_D4_Normalization.thy) ·
 [Importer boundary](TYPED_IMPORT_README.md)
 
 Run the full source-linked build from the repository root.
@@ -96,7 +96,7 @@ independent D4 geometry and proves that testing positive makes the decoded
 8×8 tile interchangeable with an empty tile after two ticks under any common
 exterior. Translated tile certificates compose over four disjoint quadrants.
 The centered dependency halo gives the empty crop for each supported power of
-two. [Required theorems](direct/Rust_Separator_Proof.thy)
+two. [Required theorems](direct/separator/Rust_Separator_Proof.thy)
 
 The trusted boundary includes the Rust AST importer, finite mask evaluation,
 Rust name resolution, the compiler, and the correspondence between the

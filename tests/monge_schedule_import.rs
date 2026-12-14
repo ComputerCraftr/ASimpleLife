@@ -1,4 +1,4 @@
-#[path = "proof_rust_import/monge_schedule.rs"]
+#[path = "proof_rust_import/monge/monge_schedule.rs"]
 mod monge_schedule;
 
 const SOURCE: &str =

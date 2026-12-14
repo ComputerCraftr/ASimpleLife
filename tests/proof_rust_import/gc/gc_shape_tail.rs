@@ -292,9 +292,9 @@ definition rust_shape_backing_commit :: "bool \<Rightarrow> (nat \<times> 'a lis
 #[cfg(test)]
 mod tests {
     use super::translate;
-    const ROWS: &str = include_str!("../../src/hashlife/shape_rows.rs");
-    const TRIM: &str = include_str!("../../src/hashlife/gc/shape_trim.rs");
-    const GC: &str = include_str!("../../src/hashlife/gc.rs");
+    const ROWS: &str = include_str!("../../../src/hashlife/shape_rows.rs");
+    const TRIM: &str = include_str!("../../../src/hashlife/gc/shape_trim.rs");
+    const GC: &str = include_str!("../../../src/hashlife/gc.rs");
     #[test]
     fn rejects_tail_and_publication_mutations() {
         assert!(translate(ROWS, TRIM, GC).is_ok());

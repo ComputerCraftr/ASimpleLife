@@ -1,8 +1,8 @@
 #[allow(dead_code, reason = "Only shared method extraction is used")]
-#[path = "proof_rust_import/gc_reserved.rs"]
+#[path = "proof_rust_import/gc/gc_reserved.rs"]
 mod gc_reserved;
 #[allow(dead_code, reason = "Tail projection is checked separately")]
-#[path = "proof_rust_import/gc_shape_tail.rs"]
+#[path = "proof_rust_import/gc/gc_shape_tail.rs"]
 mod gc_shape_tail;
 
 #[test]

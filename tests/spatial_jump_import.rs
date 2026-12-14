@@ -1,6 +1,6 @@
-#[path = "proof_rust_import/spatial_jump.rs"]
+#[path = "proof_rust_import/spatial/spatial_jump.rs"]
 mod spatial_jump;
-#[path = "proof_rust_import/spatial_method.rs"]
+#[path = "proof_rust_import/spatial/spatial_method.rs"]
 mod spatial_method;
 
 #[test]

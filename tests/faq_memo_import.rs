@@ -1,6 +1,6 @@
-#[path = "proof_rust_import/faq_memo.rs"]
+#[path = "proof_rust_import/faq/faq_memo.rs"]
 mod faq_memo;
-#[path = "proof_rust_import/faq_session.rs"]
+#[path = "proof_rust_import/faq/faq_session.rs"]
 #[allow(dead_code, reason = "The memo importer reuses the session frontend")]
 mod faq_session;
 

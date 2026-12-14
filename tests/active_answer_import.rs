@@ -1,4 +1,4 @@
-#[path = "proof_rust_import/active_answer.rs"]
+#[path = "proof_rust_import/scheduler/active_answer.rs"]
 mod active_answer;
 
 #[test]
