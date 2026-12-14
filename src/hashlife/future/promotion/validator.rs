@@ -310,14 +310,8 @@ fn validate_corpus_and_cases(
 }
 
 pub(crate) fn frozen_cases_sha256(cases: &[CorpusCaseV1]) -> Option<String> {
-    use sha2::{Digest, Sha256};
     let bytes = serde_json::to_vec(cases).ok()?;
-    Some(
-        Sha256::digest(bytes)
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect(),
-    )
+    Some(crate::hashing::sha256_hex(&bytes))
 }
 
 pub(super) fn validate_runner_inventory(

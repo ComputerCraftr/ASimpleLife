@@ -1,6 +1,7 @@
 //! Native construction of the pinned two-state QFT CPU. The external
 //! patterns are data only. The compiler never interprets the program.
 use crate::cli::QftRequest;
+use crate::hashing::sha256_hex;
 use std::{io::Read, path::Path};
 
 mod layout;
@@ -39,7 +40,7 @@ fn pinned(path: &Path, digest: &str) -> Result<Vec<u8>, String> {
         .take(u64::try_from(LIMIT + 1).map_err(|_| "asset bound exceeds the reader limit")?)
         .read_to_end(&mut bytes)
         .map_err(|e| e.to_string())?;
-    if bytes.len() > LIMIT || crate::bf::life_assets::sha256_hex(&bytes) != digest {
+    if bytes.len() > LIMIT || sha256_hex(&bytes) != digest {
         return Err(format!(
             "QFT devkit asset does not match the supported revision: {}",
             path.display()

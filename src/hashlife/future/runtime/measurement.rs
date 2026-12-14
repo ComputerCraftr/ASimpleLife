@@ -166,7 +166,6 @@ pub(in crate::hashlife) fn report(
     elapsed_nanos: u128,
     exact: &[u8],
 ) -> Result<Measurement, String> {
-    use sha2::{Digest, Sha256};
     let state = &engine.future_state.experimental;
     let lifetime = engine.allocation_lifetime;
     let owned_bytes = engine.allocated_bytes() as u128;
@@ -176,10 +175,7 @@ pub(in crate::hashlife) fn report(
         fixture: fixture.to_owned(),
         generation,
         elapsed_nanos,
-        exact_digest: Sha256::digest(exact)
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect(),
+        exact_digest: crate::hashing::sha256_hex(exact),
         allocated_bytes: owned_bytes,
         scheduler_tasks: engine.stats.scheduler.scheduler_tasks,
         cutover_counters: CutoverCounters {

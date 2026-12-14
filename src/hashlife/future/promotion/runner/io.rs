@@ -22,13 +22,7 @@ pub(super) fn file_sha256(path: &Path) -> Result<String, String> {
     Ok(sha256(&bytes))
 }
 
-pub(super) fn sha256(bytes: &[u8]) -> String {
-    use sha2::{Digest, Sha256};
-    Sha256::digest(bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
-}
+pub(super) use crate::hashing::sha256_hex as sha256;
 
 #[cfg(test)]
 mod tests {

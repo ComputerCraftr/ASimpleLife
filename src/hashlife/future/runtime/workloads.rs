@@ -4,7 +4,6 @@ use crate::bitgrid::BitGrid;
 use crate::hashlife::future::promotion::{
     CorpusCaseV1, WorkloadV1, corpus_v1_hard_limit, corpus_v1_soft_limit,
 };
-use sha2::{Digest, Sha256};
 use std::hash::{BuildHasher, Hasher};
 
 mod d4_joint;
@@ -302,12 +301,7 @@ fn measure_request(
     serde_json::to_string(&envelope).map_err(|error| error.to_string())
 }
 
-pub(super) fn digest(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
-}
+pub(super) use crate::hashing::sha256_hex as digest;
 
 fn allocation_limit(case: &CorpusCaseV1) -> u128 {
     corpus_v1_hard_limit(case.allocation_hard_limit_bytes)

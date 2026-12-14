@@ -4,6 +4,18 @@ use wide::u64x8;
 use crate::bitgrid::{Cell, Coord};
 use crate::simd_layout::{AlignedU128Batch, SIMD_BATCH_LANES};
 
+/// Lowercase SHA-256 used by pinned input assets and reproducible measurements.
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hex = String::with_capacity(64);
+    for byte in Sha256::digest(bytes) {
+        const DIGITS: &[u8; 16] = b"0123456789abcdef";
+        hex.push(char::from(DIGITS[usize::from(byte >> 4)]));
+        hex.push(char::from(DIGITS[usize::from(byte & 15)]));
+    }
+    hex
+}
+
 pub(crate) const SPLITMIX64_GAMMA: u64 = 0x9E37_79B9_7F4A_7C15;
 const MURMUR3_FMIX_MUL1: u64 = 0xFF51_AFD7_ED55_8CCD;
 const MURMUR3_FMIX_MUL2: u64 = 0xC4CE_B9FE_1A85_EC53;
@@ -307,5 +319,20 @@ mod tests {
         }
         assert!(low_buckets.into_iter().filter(|used| *used).count() >= 250);
         assert!(tag_buckets.into_iter().filter(|used| *used).count() >= 126);
+    }
+}
+
+#[cfg(test)]
+mod digest_tests {
+    #[test]
+    fn pinned_asset_sha256_standard_vectors() {
+        assert_eq!(
+            super::sha256_hex(b""),
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        );
+        assert_eq!(
+            super::sha256_hex(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
     }
 }

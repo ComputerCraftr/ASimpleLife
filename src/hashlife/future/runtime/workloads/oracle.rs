@@ -1,6 +1,7 @@
 //! Bounded independent cell oracle, deliberately outside measured engine work.
 
 use super::*;
+use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 
 // The largest frozen tile workload is 256x256. Even its fully live state

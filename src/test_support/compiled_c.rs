@@ -48,13 +48,7 @@ impl CompileSpec {
     }
 }
 
-fn digest(bytes: &[u8]) -> String {
-    use sha2::Digest;
-    sha2::Sha256::digest(bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
-}
+use crate::hashing::sha256_hex as digest;
 
 fn cache_root() -> PathBuf {
     if let Some(path) = std::env::var_os("ASIMPLELIFE_C_TEST_CACHE_DIR") {
