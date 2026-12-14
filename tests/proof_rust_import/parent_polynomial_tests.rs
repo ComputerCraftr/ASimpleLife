@@ -38,3 +38,16 @@ fn polynomial_import_checks_types_and_lowers_indices() -> Result<(), String> {
     );
     Ok(())
 }
+
+#[test]
+fn matrix_power_rejects_wrong_nonfinal_square() -> Result<(), String> {
+    let source = include_str!("../../src/hashlife/session/parent_polynomial.rs");
+    lowering::parent_matrix_power::translate_source(source)?;
+    assert!(
+        lowering::parent_matrix_power::translate_source(include_str!(
+            "fixtures/parent_matrix_bad_square.fixture"
+        ))
+        .is_err()
+    );
+    Ok(())
+}

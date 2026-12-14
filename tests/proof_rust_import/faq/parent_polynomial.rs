@@ -279,6 +279,7 @@ fn lower_lanes(file: &syn::File) -> Result<String, String> {
             "None",
             "FnMut",
             "P",
+            "ID",
             "Matrix",
             "Jets",
             "power",
@@ -289,6 +290,7 @@ fn lower_lanes(file: &syn::File) -> Result<String, String> {
         ],
         &[
             ("P", "const"),
+            ("ID", "const"),
             ("Matrix", "type"),
             ("Jets", "type"),
             ("power", "fn"),
@@ -421,10 +423,13 @@ pub fn translate_lanes(source: &str) -> Result<String, String> {
 pub fn translate(source: &str) -> Result<String, String> {
     let file = syn::parse_file(source).map_err(|e| e.to_string())?;
     Ok(format!(
-        "{}\n{}\n{}",
+        "{}\n{}\n{}\n{}\n{}",
         lower_lanes(&file)?,
         cauchy(&file)?,
-        super::parent_modpow::translate(&file)?
+        super::parent_modpow::translate(&file)?,
+        super::parent_matrix_power::translate(&file)?,
+        r#"definition rust_pm_sample :: "nat list list \<Rightarrow> nat list list \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat list" where
+  "rust_pm_sample a b pairs z = rust_pm_power (rust_pm_mul (rust_pm_eval a z) (rust_pm_eval b z)) pairs""#
     ))
 }
 

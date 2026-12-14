@@ -1,0 +1,11 @@
+type Matrix = [u64; 4];
+const ID: Matrix = [1, 0, 0, 1];
+fn ordered_power(mut a: Matrix, mut n: usize) -> Matrix {
+    let mut result = ID;
+    while n > 0 {
+        if n & 1 != 0 { result = multiply(result, a); }
+        n >>= 1;
+        if n != 0 { a = multiply(a, result); }
+    }
+    result
+}

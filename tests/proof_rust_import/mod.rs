@@ -905,3 +905,6 @@ pub mod parent_polynomial;
 
 #[path = "faq/parent_modpow.rs"]
 mod parent_modpow;
+
+#[path = "faq/parent_matrix_power.rs"]
+pub mod parent_matrix_power;
