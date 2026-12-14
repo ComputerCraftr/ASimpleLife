@@ -6,12 +6,21 @@ miter represents their difference as one Boolean circuit. A zero result is
 useful only after the caller has established that the circuit really represents
 the source, seam, time horizon and full output it intends to reuse.
 
-The current backend is test-only. It accepts at most 24 shared input bits and
+The experimental measurement control `miterFullcrop` compares two packed
+4×4 inputs in a discovery batch. The four physical corners are shared
+variables. All other cells are fixed separately on each side. The solver
+checks all four centered output cells for one tick. Reuse requires matching
+actual corners and replay of the zero certificate before publication.
+It never grants permission to replace the original source or its later
+generations. The [public regression](../../tests/faq/sat_simd_public.rs)
+compares this mode with the ordinary base kernel.
+
+The backend accepts at most 24 shared input bits and
 256 topologically ordered gates. Every non-input gate is determined by earlier
 gates; there are no unconstrained auxiliary variables. The caller builds the
 circuit in fixed storage, supplies the certificate buffer, sets work and
 certificate limits, and treats refusal or cancellation as unknown. A claimed
-zero is not enough for reuse: an independent checker must replay the supplied
+zero is insufficient. An independent checker must replay the supplied
 zero tree against the actual circuit. The tree does not authenticate a source
 or make a marked-output result into a full-crop result.
 

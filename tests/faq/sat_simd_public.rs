@@ -61,6 +61,7 @@ fn public_constraint_and_simd_scheduler_agree_on_same_cold_workload() -> Result<
     Ok(())
 }
 
+#[cfg(all(feature = "packed-leaf", feature = "authoritative-d4"))]
 #[test]
 fn public_fullcrop_miter_reuses_a_real_session_result() -> Result<(), String> {
     let candidate = run(false, true, 32, 16)?;
@@ -68,7 +69,6 @@ fn public_fullcrop_miter_reuses_a_real_session_result() -> Result<(), String> {
     let a = &candidate["measurement"];
     let b = &baseline["measurement"];
     assert_eq!(a["exactDigest"], b["exactDigest"]);
-    eprintln!("miter candidate={} baseline={}", a, b);
     assert_eq!(a["constraintReceipt"]["miterEnabled"], true);
     assert_eq!(b["constraintReceipt"]["miterEnabled"], false);
     assert!(

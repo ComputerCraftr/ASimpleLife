@@ -312,7 +312,11 @@ pub(in crate::hashlife) fn report(
             constraint_receipt: {
                 let stats = engine.stats.scheduler.constraint_separator;
                 ConstraintReceipt {
-                    miter_enabled: engine.future_state.experimental.constraint_separator.miter_fullcrop,
+                    miter_enabled: engine
+                        .future_state
+                        .experimental
+                        .constraint_separator
+                        .miter_fullcrop,
                     miter_prefix_reads: stats.miter_prefix_reads,
                     miter_prefilter_rejections: stats.miter_prefilter_rejections,
                     miter_base_batches: stats.miter_base_batches,
