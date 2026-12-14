@@ -39,6 +39,8 @@ mod monge_cost;
 pub use monge_cost::{CostChart, CostSector, FourTickCost};
 #[cfg(feature = "experimental-future")]
 mod parent_polynomial;
+#[cfg(feature = "experimental-future")]
+mod planar_tick;
 pub use faq_demand::MarkedFourTick;
 #[cfg(test)]
 pub(in crate::hashlife) use faq_demand::POISON_FAQ_SOURCE;
@@ -51,6 +53,8 @@ pub use marked_parent::{
     MarkedGridRequest, MarkedGridResult, MarkedParent, MarkedParentHandle, MarkedParentRequest,
     MarkedParentResult,
 };
+#[cfg(feature = "experimental-future")]
+pub use planar_tick::{PlanarTickContext, PlanarTickHandle, PlanarTickResponse};
 mod inspection;
 mod macrocell;
 mod measurement;
