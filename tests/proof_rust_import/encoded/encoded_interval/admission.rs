@@ -1,5 +1,5 @@
 use super::{
-    BinOp, Expr, FnArg, Item, Pat, Stmt, is_path, local, name, tokens, translate, translate_nohit,
+    BinOp, Expr, FnArg, Item, Pat, Stmt, is_path, local, name, translate, translate_nohit,
 };
 
 /// Import the rejecting physical-seam clause of the caller's admission guard.
@@ -34,14 +34,14 @@ pub fn translate_seam(source: &str) -> Result<String, String> {
         return Err("source words required".into());
     };
     let (words, words_mutable) = name(&words_argument.pat)?;
-    if words_mutable || tokens(&words_argument.ty) != "[u64 ; 16]" {
+    if words_mutable || *words_argument.ty != syn::parse_quote!([u64; 16]) {
         return Err("unsupported source words".into());
     }
     let FnArg::Typed(argument) = &function.sig.inputs[1] else {
         return Err("seam demand required".into());
     };
     let (demand, mutable) = name(&argument.pat)?;
-    if mutable || tokens(&argument.ty) != "Demand" {
+    if mutable || *argument.ty != syn::parse_quote!(Demand) {
         return Err("unsupported seam demand".into());
     }
     let (encoded, encoded_mutable, encoded_expr) = local(&function.block.stmts[0])?;

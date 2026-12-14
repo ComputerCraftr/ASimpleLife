@@ -1,5 +1,4 @@
 //! Bounded syntax-directed evaluation of the closed-action phase constant.
-use quote::ToTokens;
 use std::collections::{BTreeMap, BTreeSet};
 use syn::{BinOp, Expr, Item, Pat, Stmt};
 
@@ -112,6 +111,9 @@ pub fn translate(source: &str) -> Result<String, String> {
     if *constant.ty != expected_type {
         return Err("SAT phase type".into());
     }
+    let expected_use: syn::ItemUse = syn::parse_quote!(
+        use wide::u64x4;
+    );
     for item in &file.items {
         let name = match item {
             Item::Const(x) => Some(&x.ident),
@@ -136,13 +138,7 @@ pub fn translate(source: &str) -> Result<String, String> {
             Item::Macro(_) | Item::ExternCrate(_) | Item::ForeignMod(_) | Item::Verbatim(_) => {
                 return Err("unsupported SAT namespace".into());
             }
-            Item::Use(u)
-                if u.to_token_stream().to_string()
-                    != quote::quote!(
-                        use wide::u64x4;
-                    )
-                    .to_string() =>
-            {
+            Item::Use(u) if *u != expected_use => {
                 return Err("SAT import".into());
             }
             _ => (),

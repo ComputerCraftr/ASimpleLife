@@ -1,5 +1,4 @@
 //! Closed typed syntax import of active answer packing and lookup.
-use quote::ToTokens;
 use syn::{ImplItem, Item, parse_quote};
 
 const KEY_CONVERSION: &str = r###"impl From<CanonicalJumpKey> for ActiveKey {
@@ -176,20 +175,16 @@ const DENSE_INSERT: &str = r###"pub(in crate::hashlife) fn try_insert_with_finge
         Ok(None)
     }"###;
 
-fn tokens<T: ToTokens>(value: &T) -> String {
-    value.to_token_stream().to_string()
-}
 fn trait_impl<'a>(
     file: &'a syn::File,
     trait_path: &str,
     owner: &str,
 ) -> Result<&'a syn::ItemImpl, String> {
+    let expected_path: syn::Path = syn::parse_str(trait_path).map_err(|error| error.to_string())?;
     let mut matches = file.items.iter().filter_map(|item| match item {
         Item::Impl(i)
-            if i.trait_
-                .as_ref()
-                .is_some_and(|(p, _)| tokens(p) == trait_path)
-                && tokens(&i.self_ty) == owner =>
+            if i.trait_.as_ref().is_some_and(|(p, _)| *p == expected_path)
+                && super::d4_composition::named_type(&i.self_ty, owner) =>
         {
             Some(i)
         }
@@ -228,7 +223,7 @@ fn verify_method(file: &syn::File, name: &str, source: &str) -> Result<(), Strin
         .filter_map(|item| match item {
             Item::Impl(i)
                 if i.trait_.is_none()
-                    && tokens(&i.self_ty) == "DenseActive"
+                    && super::d4_composition::named_type(&i.self_ty, "DenseActive")
                     && i.attrs.is_empty() =>
             {
                 Some(&i.items)
@@ -399,7 +394,11 @@ pub fn translate(active: &str, dense: &str, manifest: &str) -> Result<String, St
         check_item(&dense, expected)?;
     }
     let mut answer = dense.items.iter().filter_map(|item| match item {
-        Item::Impl(i) if i.trait_.is_none() && tokens(&i.self_ty) == "Answer" => Some(i),
+        Item::Impl(i)
+            if i.trait_.is_none() && super::d4_composition::named_type(&i.self_ty, "Answer") =>
+        {
+            Some(i)
+        }
         _ => None,
     });
     let answer_item = answer.next().ok_or("missing answer methods")?;

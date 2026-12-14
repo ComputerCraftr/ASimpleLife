@@ -1,12 +1,8 @@
 //! Typed source extraction for the seven-mask candidate's actual bit wiring.
 //! This does not import or prove its saturating fold, tick loop, or crop.
-use quote::ToTokens;
 use std::collections::BTreeMap;
 use syn::{BinOp, Expr, Item, Pat, Stmt, UnOp};
 
-fn tokens<T: ToTokens>(value: &T) -> String {
-    value.to_token_stream().to_string()
-}
 #[derive(Clone)]
 enum Value {
     Word(String),
@@ -147,9 +143,7 @@ pub fn translate(source: &str) -> Result<String, String> {
             ]
             .contains(&item.sig.ident.to_string().as_str()),
             Item::Mod(item) => {
-                item.ident == "tests"
-                    && item.attrs.len() == 1
-                    && tokens(&item.attrs[0]) == tokens(&test_attribute)
+                item.ident == "tests" && item.attrs.len() == 1 && item.attrs[0] == test_attribute
             }
             _ => false,
         };
@@ -168,7 +162,7 @@ pub fn translate(source: &str) -> Result<String, String> {
             _ => None,
         })
         .collect();
-    if uses.len() != 1 || tokens(uses[0]) != tokens(&expected_use) {
+    if uses.len() != 1 || *uses[0] != expected_use {
         return Err("unsupported candidate imports".into());
     }
     let mut constants = BTreeMap::new();
@@ -207,7 +201,7 @@ pub fn translate(source: &str) -> Result<String, String> {
     let step = function(&file, "joined_step")?;
     let step_sig: syn::Signature =
         syn::parse_quote!(fn joined_step(children: [u64; 4]) -> [u64; 4]);
-    if tokens(&step.sig) != tokens(&step_sig)
+    if step.sig != step_sig
         || !matches!(step.vis, syn::Visibility::Inherited)
         || step.block.stmts.len() != 2
     {
@@ -272,7 +266,7 @@ pub fn translate(source: &str) -> Result<String, String> {
     }
     let tile = function(&file, "joined_tile")?;
     let tile_sig: syn::Signature = syn::parse_quote!(fn joined_tile(tile: u64, horizontal: u64, vertical: u64, diagonal: u64) -> u64);
-    if tokens(&tile.sig) != tokens(&tile_sig)
+    if tile.sig != tile_sig
         || !matches!(tile.vis, syn::Visibility::Inherited)
         || tile.block.stmts.len() != 5
     {

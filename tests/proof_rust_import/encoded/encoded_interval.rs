@@ -4,7 +4,6 @@ pub mod admission;
 #[path = "encoded_interval/caller.rs"]
 pub mod caller;
 
-use quote::ToTokens;
 use std::collections::BTreeMap;
 use syn::{BinOp, Expr, FnArg, Item, Pat, Stmt};
 
@@ -20,10 +19,6 @@ enum Term {
     Integer(String),
     Index(String),
     Number(u64),
-}
-
-fn tokens<T: ToTokens>(item: &T) -> String {
-    item.to_token_stream().to_string()
 }
 
 fn name(pat: &Pat) -> Result<(String, bool), String> {
@@ -61,7 +56,7 @@ fn expression(expr: &Expr, env: &BTreeMap<String, Term>) -> Result<Term, String>
             Expr::Call(c)
                 if c.attrs.is_empty()
                     && c.args.len() == 1
-                    && matches!(c.func.as_ref(), Expr::Path(p) if p.attrs.is_empty() && p.qself.is_none() && tokens(&p.path) == "i32 :: from") =>
+                    && matches!(c.func.as_ref(), Expr::Path(p) if p.attrs.is_empty() && p.qself.is_none() && super::syntax_path::plain_path(&p.path, &["i32", "from"])) =>
             {
                 Ok(vec![c.args.first().ok_or("missing conversion")?])
             }
@@ -183,7 +178,7 @@ fn verify_struct(file: &syn::File, name: &str, expected: &[(&str, &str)]) -> Res
     for (field, (field_name, field_type)) in fields.named.iter().zip(expected) {
         if !field.attrs.is_empty()
             || !field.ident.as_ref().is_some_and(|id| id == field_name)
-            || tokens(&field.ty) != *field_type
+            || field.ty != syn::parse_str::<syn::Type>(field_type).map_err(|e| e.to_string())?
         {
             return Err("unsupported interval field type".into());
         }
@@ -239,7 +234,7 @@ pub fn translate(source: &str) -> Result<String, String> {
         || function.sig.variadic.is_some()
         || !function.sig.generics.params.is_empty()
         || function.sig.generics.where_clause.is_some()
-        || tokens(&function.sig.output) != "-> Continuation"
+        || function.sig.output != syn::parse_quote!(-> Continuation)
     {
         return Err("unsupported interval signature".into());
     }
@@ -258,7 +253,9 @@ pub fn translate(source: &str) -> Result<String, String> {
         let FnArg::Typed(arg) = arg else {
             return Err("unsupported interval argument".into());
         };
-        if !arg.attrs.is_empty() || tokens(&arg.ty) != ty {
+        if !arg.attrs.is_empty()
+            || *arg.ty != syn::parse_str::<syn::Type>(ty).map_err(|e| e.to_string())?
+        {
             return Err("invalid interval argument type".into());
         }
         let (binding, mutable) = name(&arg.pat)?;
@@ -284,8 +281,8 @@ pub fn translate(source: &str) -> Result<String, String> {
     let (observation_name, observation_mut, observation_init) = local(observation)?;
     if !channels_mut
         || !observation_mut
-        || tokens(channels_init) != "0_u8"
-        || tokens(observation_init) != "0_i32"
+        || *channels_init != syn::parse_quote!(0_u8)
+        || *observation_init != syn::parse_quote!(0_i32)
     {
         return Err("unsupported interval accumulators".into());
     }
@@ -430,8 +427,8 @@ pub fn translate(source: &str) -> Result<String, String> {
                     && m.method == "unwrap_or"
                     && m.args.len() == 1
                     && m.turbofish.is_none()
-                    && tokens(m.args.first().ok_or("missing default")?) == "0"
-                    && matches!(c.func.as_ref(), Expr::Path(p) if p.attrs.is_empty() && p.qself.is_none() && tokens(&p.path) == "u16 :: try_from")
+                    && *m.args.first().ok_or("missing default")? == syn::parse_quote!(0)
+                    && matches!(c.func.as_ref(), Expr::Path(p) if p.attrs.is_empty() && p.qself.is_none() && super::syntax_path::plain_path(&p.path, &["u16", "try_from"]))
                     && c.args.len() == 1
                     && matches!(c.args.first(), Some(Expr::Path(p)) if p.attrs.is_empty() && p.qself.is_none() && p.path.is_ident(&prior_name));
             }
@@ -528,7 +525,7 @@ pub fn translate_nohit(source: &str) -> Result<String, String> {
         || !function.sig.generics.params.is_empty()
         || function.sig.generics.where_clause.is_some()
         || function.sig.inputs.len() != 2
-        || tokens(&function.sig.output) != "-> Option < FirstHit >"
+        || function.sig.output != syn::parse_quote!(-> Option<FirstHit>)
     {
         return Err("unsupported first-hit signature".into());
     }
@@ -537,7 +534,10 @@ pub fn translate_nohit(source: &str) -> Result<String, String> {
         let FnArg::Typed(argument) = argument else {
             return Err("unsupported first-hit argument".into());
         };
-        if !argument.attrs.is_empty() || tokens(&argument.ty) != expected_type {
+        if !argument.attrs.is_empty()
+            || *argument.ty
+                != syn::parse_str::<syn::Type>(expected_type).map_err(|e| e.to_string())?
+        {
             return Err("unsupported first-hit argument type".into());
         }
         let (binding, mutable) = name(&argument.pat)?;
@@ -584,14 +584,14 @@ pub fn translate_nohit(source: &str) -> Result<String, String> {
         }
     }
     let (masks, mutable, initial_masks) = local(masks_stmt)?;
-    if !mutable || tokens(initial_masks) != "[0_u16 ; 2]" {
+    if !mutable || *initial_masks != syn::parse_quote!([0_u16; 2]) {
         return Err("unsupported first-hit masks".into());
     }
     let (mask, mutable) = name(&iteration.pat)?;
     if mutable
         || !iteration.attrs.is_empty()
         || iteration.label.is_some()
-        || tokens(&iteration.expr) != "0_u8 .. 16"
+        || *iteration.expr != syn::parse_quote!(0_u8..16)
     {
         return Err("unsupported first-hit iteration".into());
     }
