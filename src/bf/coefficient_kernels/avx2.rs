@@ -41,6 +41,8 @@ pub(super) fn scale(
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
+/// # Safety
+/// The CPU must support AVX2; all three slices must have equal lengths divisible by LANES.
 unsafe fn multiply_kernel(
     output: &mut [u64],
     lhs: &[u64],
@@ -65,6 +67,8 @@ unsafe fn multiply_kernel(
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
+/// # Safety
+/// The CPU must support AVX2; input and output lengths must match and be divisible by LANES.
 unsafe fn scale_kernel(
     output: &mut [u64],
     values: &[u64],

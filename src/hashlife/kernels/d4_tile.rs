@@ -158,6 +158,8 @@ pub(super) fn normalize_neon(input: &[u64], output: &mut [TileMinimum]) {
 
 #[cfg(target_arch = "aarch64")]
 #[target_feature(enable = "neon")]
+/// # Safety
+/// The CPU must support NEON; `input` supplies both initialized vector lanes.
 unsafe fn neon_pair(input: [u64; 2]) -> [TileMinimum; 2] {
     use crate::RequiredExt;
     use std::arch::aarch64::*;

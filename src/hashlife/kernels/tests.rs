@@ -598,3 +598,45 @@ fn selected_kernel_reports_only_work_executed_by_its_actual_path() {
         );
     }
 }
+
+#[test]
+fn d4_candidate_rejects_invalid_active_permutation_before_native_gather() {
+    let mut batch = D4CandidateBatch {
+        active_lanes: 4,
+        ..D4CandidateBatch::default()
+    };
+    batch.permutations[1][2] = 4;
+    for flavor in [KernelFlavor::Scalar, KernelFlavor::Neon, KernelFlavor::Avx2] {
+        let result = std::panic::catch_unwind(|| {
+            KernelSet::with_flavor(flavor).construct_d4_candidates(&batch)
+        });
+        assert!(
+            result.is_err(),
+            "invalid active permutation accepted by {flavor:?}"
+        );
+    }
+}
+
+#[test]
+fn native_batches_reject_excess_active_lanes() {
+    let fingerprints = FingerprintBatch {
+        active_lanes: 9,
+        ..FingerprintBatch::default()
+    };
+    let population = PopulationBatch {
+        active_lanes: 9,
+        ..PopulationBatch::default()
+    };
+    for flavor in [KernelFlavor::Scalar, KernelFlavor::Neon, KernelFlavor::Avx2] {
+        assert!(
+            std::panic::catch_unwind(|| KernelSet::with_flavor(flavor).fingerprints(&fingerprints))
+                .is_err()
+        );
+        assert!(
+            std::panic::catch_unwind(
+                || KernelSet::with_flavor(flavor).aggregate_population(&population)
+            )
+            .is_err()
+        );
+    }
+}

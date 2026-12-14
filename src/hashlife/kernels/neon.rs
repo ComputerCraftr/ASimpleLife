@@ -32,6 +32,10 @@ pub(super) fn evaluate(
 pub(super) fn fingerprints(
     batch: &FingerprintBatch,
 ) -> ([u64; SIMD_BATCH_LANES], KernelAccounting) {
+    assert!(
+        batch.active_lanes <= SIMD_BATCH_LANES,
+        "active lanes exceed batch capacity"
+    );
     // SAFETY: Advanced SIMD is mandatory for supported AArch64 targets.
     let result = unsafe { fingerprint_kernel(batch) };
     (
@@ -68,7 +72,19 @@ pub(super) fn d4_prefix(batch: &D4PrefixBatch) -> (D4PrefixDecision, KernelAccou
 pub(super) fn d4_candidates(
     batch: &D4CandidateBatch,
 ) -> (D4CandidateBatchResult, KernelAccounting) {
-    // SAFETY: Advanced SIMD is mandatory for supported AArch64 targets.
+    assert!(
+        batch.active_lanes <= SIMD_BATCH_LANES,
+        "D4 active lanes exceed batch capacity"
+    );
+    assert!(
+        batch.permutations[..batch.active_lanes]
+            .iter()
+            .flatten()
+            .all(|&index| index < 4),
+        "D4 child permutation index exceeds row"
+    );
+    // SAFETY: supported AArch64 targets have NEON; the assertions bound active
+    // lanes and every permutation slot used to build the byte table.
     let result = unsafe { d4_candidate_kernel(batch) };
     let mut accounting = KernelAccounting::neon(KernelOperation::D4Candidate, batch.active_lanes);
     accounting.native_d4_candidate_lanes = batch.active_lanes;
@@ -77,6 +93,10 @@ pub(super) fn d4_candidates(
 
 #[cfg(target_arch = "aarch64")]
 pub(super) fn population(batch: &PopulationBatch) -> (PopulationBatchResult, KernelAccounting) {
+    assert!(
+        batch.active_lanes <= SIMD_BATCH_LANES,
+        "active lanes exceed batch capacity"
+    );
     // SAFETY: Advanced SIMD is mandatory for supported AArch64 targets.
     let result = unsafe { population_kernel(batch) };
     (
@@ -108,6 +128,8 @@ pub(super) fn dedup(batch: &DedupBatch) -> ([u8; SIMD_BATCH_LANES], KernelAccoun
 
 #[cfg(target_arch = "aarch64")]
 #[target_feature(enable = "neon")]
+/// # Safety
+/// The CPU must support NEON; `batch.active_lanes` must not exceed the eight fixed lanes.
 unsafe fn fingerprint_kernel(batch: &FingerprintBatch) -> [u64; SIMD_BATCH_LANES] {
     const GAMMA: u64 = 0x9E37_79B9_7F4A_7C15;
     const MUL1: u64 = 0xFF51_AFD7_ED55_8CCD;
@@ -141,6 +163,8 @@ unsafe fn fingerprint_kernel(batch: &FingerprintBatch) -> [u64; SIMD_BATCH_LANES
 
 #[cfg(target_arch = "aarch64")]
 #[target_feature(enable = "neon")]
+/// # Safety
+/// The CPU must support NEON; `active_lanes` must not exceed the tag and output arrays.
 unsafe fn control_match_kernel(
     control: &[u8; 16],
     tags: &[u8; SIMD_BATCH_LANES],
@@ -166,6 +190,8 @@ unsafe fn control_match_kernel(
 
 #[cfg(target_arch = "aarch64")]
 #[target_feature(enable = "neon")]
+/// # Safety
+/// The CPU must support NEON; `batch.active_lanes` must not exceed eight.
 unsafe fn d4_prefix_kernel(batch: &D4PrefixBatch) -> D4PrefixDecision {
     let active_mask = contracts::active_lane_mask(batch.active_lanes);
     let mut winner = 0_usize;
@@ -224,6 +250,8 @@ unsafe fn d4_prefix_kernel(batch: &D4PrefixBatch) -> D4PrefixDecision {
 
 #[cfg(target_arch = "aarch64")]
 #[target_feature(enable = "neon")]
+/// # Safety
+/// The CPU must support NEON; at most eight lanes are active and every active permutation index is in 0..4.
 unsafe fn d4_candidate_kernel(batch: &D4CandidateBatch) -> D4CandidateBatchResult {
     let mut output = D4CandidateBatchResult::default();
     for candidate in 0..batch.active_lanes {
@@ -258,6 +286,8 @@ fn d4_byte_permutation(slots: [u8; 4]) -> [u8; 16] {
 
 #[cfg(target_arch = "aarch64")]
 #[target_feature(enable = "neon")]
+/// # Safety
+/// The CPU must support NEON; `batch.active_lanes` must not exceed the eight fixed lanes.
 unsafe fn population_kernel(batch: &PopulationBatch) -> PopulationBatchResult {
     let mut output = PopulationBatchResult::default();
     for offset in (0..batch.active_lanes).step_by(2) {
@@ -316,6 +346,8 @@ unsafe fn population_kernel(batch: &PopulationBatch) -> PopulationBatchResult {
 
 #[cfg(target_arch = "aarch64")]
 #[target_feature(enable = "neon")]
+/// # Safety
+/// The CPU must support NEON; `active_lanes` must not exceed the eight input and output lanes.
 unsafe fn base_transition_kernel(
     neighborhoods: &[u16; SIMD_BATCH_LANES],
     active_lanes: usize,
@@ -366,6 +398,8 @@ unsafe fn base_transition_kernel(
 
 #[cfg(target_arch = "aarch64")]
 #[target_feature(enable = "neon")]
+/// # Safety
+/// The CPU must support NEON; `batch.active_lanes` must not exceed the eight fixed lanes.
 unsafe fn dedup_kernel(batch: &DedupBatch) -> [u8; SIMD_BATCH_LANES] {
     let fingerprints: [uint64x2_t; 4] = std::array::from_fn(|pair| {
         // SAFETY: each pair selects two lanes from the fixed eight-lane array.
@@ -400,6 +434,8 @@ unsafe fn dedup_kernel(batch: &DedupBatch) -> [u8; SIMD_BATCH_LANES] {
 
 #[cfg(target_arch = "aarch64")]
 #[target_feature(enable = "neon")]
+/// # Safety
+/// The CPU must support NEON; the fixed-size population rows supply all vector loads.
 unsafe fn output_nonzero_masks(
     populations: &[[u64; SIMD_BATCH_LANES]; 9],
     active_mask: u8,
@@ -427,18 +463,26 @@ unsafe fn output_nonzero_masks(
 
 #[cfg(all(target_arch = "aarch64", any(test, feature = "experimental-future")))]
 pub(super) fn future_h1(tiles: &[u64; 8], active: usize) -> [super::H1Signature; 8] {
-    // SAFETY: the caller checks the CPU feature (NEON is mandatory on AArch64).
+    assert!(
+        active <= tiles.len(),
+        "H1 active lanes exceed batch capacity"
+    );
+    // SAFETY: supported AArch64 targets have NEON and the assertion bounds active lanes.
     unsafe { future_h1_kernel(tiles, active) }
 }
 
 #[cfg(all(target_arch = "aarch64", any(test, feature = "experimental-future")))]
 #[target_feature(enable = "neon")]
+/// # Safety
+/// The CPU must support NEON; both arguments must be valid NEON vector values.
 unsafe fn h1_andnot(a: uint64x2_t, b: uint64x2_t) -> uint64x2_t {
     vbicq_u64(b, a)
 }
 
 #[cfg(all(target_arch = "aarch64", any(test, feature = "experimental-future")))]
 #[target_feature(enable = "neon")]
+/// # Safety
+/// The CPU must support NEON; `active` must not exceed the eight tile lanes.
 unsafe fn future_h1_kernel(tiles: &[u64; 8], active: usize) -> [super::H1Signature; 8] {
     let mut output = [super::H1Signature::default(); 8];
     for offset in (0..active).step_by(2) {

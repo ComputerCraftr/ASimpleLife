@@ -33,6 +33,10 @@ pub(super) fn evaluate(
 pub(super) fn fingerprints(
     batch: &FingerprintBatch,
 ) -> ([u64; SIMD_BATCH_LANES], KernelAccounting) {
+    assert!(
+        batch.active_lanes <= SIMD_BATCH_LANES,
+        "active lanes exceed batch capacity"
+    );
     // SAFETY: the caller reaches this module only after AVX2 runtime detection.
     let result = unsafe { fingerprint_kernel(batch) };
     (
@@ -69,7 +73,19 @@ pub(super) fn d4_prefix(batch: &D4PrefixBatch) -> (D4PrefixDecision, KernelAccou
 pub(super) fn d4_candidates(
     batch: &D4CandidateBatch,
 ) -> (D4CandidateBatchResult, KernelAccounting) {
-    // SAFETY: the caller reaches this module only after AVX2 runtime detection.
+    assert!(
+        batch.active_lanes <= SIMD_BATCH_LANES,
+        "D4 active lanes exceed batch capacity"
+    );
+    assert!(
+        batch.permutations[..batch.active_lanes]
+            .iter()
+            .flatten()
+            .all(|&index| index < 4),
+        "D4 child permutation index exceeds row"
+    );
+    // SAFETY: the AVX2 dispatch checks CPU support, and the assertions above
+    // bound active lanes and all gather indices.
     let result = unsafe { d4_candidate_kernel(batch) };
     let mut accounting = KernelAccounting::avx2(KernelOperation::D4Candidate, batch.active_lanes);
     accounting.native_d4_candidate_lanes = batch.active_lanes;
@@ -78,6 +94,10 @@ pub(super) fn d4_candidates(
 
 #[cfg(target_arch = "x86_64")]
 pub(super) fn population(batch: &PopulationBatch) -> (PopulationBatchResult, KernelAccounting) {
+    assert!(
+        batch.active_lanes <= SIMD_BATCH_LANES,
+        "active lanes exceed batch capacity"
+    );
     // SAFETY: the caller reaches this module only after AVX2 runtime detection.
     let result = unsafe { population_kernel(batch) };
     (
@@ -109,6 +129,8 @@ pub(super) fn dedup(batch: &DedupBatch) -> ([u8; SIMD_BATCH_LANES], KernelAccoun
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
+/// # Safety
+/// The CPU must support AVX2; `batch.active_lanes` must not exceed the eight fixed lanes.
 unsafe fn fingerprint_kernel(batch: &FingerprintBatch) -> [u64; SIMD_BATCH_LANES] {
     const GAMMA: i64 = i64::from_ne_bytes(0x9E37_79B9_7F4A_7C15_u64.to_ne_bytes());
     const MUL1: i64 = i64::from_ne_bytes(0xFF51_AFD7_ED55_8CCD_u64.to_ne_bytes());
@@ -142,6 +164,8 @@ unsafe fn fingerprint_kernel(batch: &FingerprintBatch) -> [u64; SIMD_BATCH_LANES
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
+/// # Safety
+/// The CPU must support AVX2; `active_lanes` must not exceed the tag and output arrays.
 unsafe fn control_match_kernel(
     control: &[u8; 16],
     tags: &[u8; SIMD_BATCH_LANES],
@@ -159,6 +183,8 @@ unsafe fn control_match_kernel(
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
+/// # Safety
+/// The CPU must support AVX2; `batch.active_lanes` must not exceed eight.
 unsafe fn d4_prefix_kernel(batch: &D4PrefixBatch) -> D4PrefixDecision {
     let sign = _mm256_set1_epi64x(i64::MIN);
     let active_mask = contracts::active_lane_mask(batch.active_lanes);
@@ -227,13 +253,16 @@ unsafe fn d4_prefix_kernel(batch: &D4PrefixBatch) -> D4PrefixDecision {
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
+/// # Safety
+/// The CPU must support AVX2; at most eight lanes are active and every active permutation index is in 0..4.
 unsafe fn d4_candidate_kernel(batch: &D4CandidateBatch) -> D4CandidateBatchResult {
     let mut output = D4CandidateBatchResult::default();
     for candidate in 0..batch.active_lanes {
         let permutation = batch.permutations[candidate].map(i32::from);
         // SAFETY: the fixed permutation has four valid indexes into this candidate's row.
         let indices = unsafe { _mm_loadu_si128(permutation.as_ptr().cast()) };
-        // SAFETY: every index is validated by the scalar D4 action-table constructor.
+        // SAFETY: the safe wrapper checked every active slot is less than four; the
+        // base points to this candidate’s four initialized u32 values.
         let children = unsafe {
             _mm_i32gather_epi32::<4>(
                 batch.oriented_children[candidate].as_ptr().cast::<i32>(),
@@ -248,6 +277,8 @@ unsafe fn d4_candidate_kernel(batch: &D4CandidateBatch) -> D4CandidateBatchResul
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
+/// # Safety
+/// The CPU must support AVX2; `batch.active_lanes` must not exceed the eight fixed lanes.
 unsafe fn population_kernel(batch: &PopulationBatch) -> PopulationBatchResult {
     let mut output = PopulationBatchResult::default();
     let sign = _mm256_set1_epi64x(i64::MIN);
@@ -314,6 +345,8 @@ unsafe fn population_kernel(batch: &PopulationBatch) -> PopulationBatchResult {
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
+/// # Safety
+/// The CPU must support AVX2; `active_lanes` must not exceed the eight input and output lanes.
 unsafe fn base_transition_kernel(
     neighborhoods: &[u16; SIMD_BATCH_LANES],
     active_lanes: usize,
@@ -366,6 +399,8 @@ unsafe fn base_transition_kernel(
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
+/// # Safety
+/// The CPU must support AVX2; `batch.active_lanes` must not exceed the eight fixed lanes.
 unsafe fn dedup_kernel(batch: &DedupBatch) -> [u8; SIMD_BATCH_LANES] {
     let fingerprints = [
         // SAFETY: each load selects four lanes from the fixed eight-lane array.
@@ -412,6 +447,8 @@ unsafe fn dedup_kernel(batch: &DedupBatch) -> [u8; SIMD_BATCH_LANES] {
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]
+/// # Safety
+/// The CPU must support AVX2; the fixed-size population rows supply all vector loads.
 unsafe fn output_nonzero_masks(
     populations: &[[u64; SIMD_BATCH_LANES]; 9],
     active_mask: u8,
@@ -443,12 +480,18 @@ unsafe fn output_nonzero_masks(
 
 #[cfg(all(target_arch = "x86_64", any(test, feature = "experimental-future")))]
 pub(super) fn future_h1(tiles: &[u64; 8], active: usize) -> [super::H1Signature; 8] {
-    // SAFETY: the caller checks the CPU feature (NEON is mandatory on AArch64).
+    assert!(
+        active <= tiles.len(),
+        "H1 active lanes exceed batch capacity"
+    );
+    // SAFETY: `KernelSet::future_h1` detects AVX2 and the assertion bounds active lanes.
     unsafe { future_h1_kernel(tiles, active) }
 }
 
 #[cfg(all(target_arch = "x86_64", any(test, feature = "experimental-future")))]
 #[target_feature(enable = "avx2")]
+/// # Safety
+/// The CPU must support AVX2; `active` must not exceed the eight tile lanes.
 unsafe fn future_h1_kernel(tiles: &[u64; 8], active: usize) -> [super::H1Signature; 8] {
     let mut output = [super::H1Signature::default(); 8];
     for offset in (0..active).step_by(4) {
