@@ -77,8 +77,20 @@ impl HashLifeEngine {
             || (allocated >= soft_memory_bytes
                 && should_run_active_hashlife_gc(self.node_count(), self.last_collection.nodes));
         if !active_gc_needed {
+            #[cfg(all(feature = "pressure-dense-active", feature = "pressure-shape-trim"))]
+            let idle_trimmed =
+                self.at_gc_safepoint() && self.active_jump_results.idle_trim_pending();
+            #[cfg(all(feature = "pressure-dense-active", feature = "pressure-shape-trim"))]
+            if idle_trimmed {
+                self.trim_idle_active_storage();
+            }
+            #[cfg(all(
+                feature = "resumable-gc",
+                not(all(feature = "pressure-dense-active", feature = "pressure-shape-trim"))
+            ))]
+            let idle_trimmed = false;
             #[cfg(feature = "resumable-gc")]
-            if !changed && allocated >= soft_memory_bytes {
+            if !idle_trimmed && !changed && allocated >= soft_memory_bytes {
                 let _ = self.poll_incremental_cache_reclamation();
             }
             return current_root;

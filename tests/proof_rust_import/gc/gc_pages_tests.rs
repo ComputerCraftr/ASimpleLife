@@ -52,9 +52,9 @@ mod tests {
         translate_idle(active, dense)?;
         for (from, to) in [
             ("if !self.rows.is_empty()", "if self.rows.is_empty()"),
-            ("budget >= FINAL_RELEASE", "budget > 0"),
-            ("budget -= FINAL_RELEASE", "budget -= 1"),
-            ("1 + 2 * SHARDS", "1 + SHARDS"),
+            ("budget >= 3", "budget > 0"),
+            ("budget -= 3", "budget -= 1"),
+            ("cursor == SHARDS && budget > 0", "cursor == SHARDS"),
         ] {
             let changed = dense.replace(from, to);
             assert_ne!(changed, dense);

@@ -508,7 +508,7 @@ rust_checked rust_physical_admit_exact rust_weighted_interval rust_physical_weig
     rust_result_owner_checked_order rust_result_owner_poll_budget_suffix_and_single_release rust_result_owner_cursor_bound
     rust_owned_scatter_cancel_after_publication rust_owned_scatter_cancel_after_poll rust_owned_scatter_live_root_not_claimable
     rust_gc_owned_partial_publication_preserves_board
-    rust_idle_trim_live rust_idle_trim_budget rust_idle_trim_complete
+    rust_idle_trim_live rust_idle_trim_budget rust_idle_trim_complete rust_idle_trim_restart rust_idle_scan_bound rust_idle_scan_one_owner
     rust_bf_otca_placement
     rust_bf_otca_input_select
     rust_bf_otca_input_roundtrip

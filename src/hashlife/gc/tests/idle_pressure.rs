@@ -84,10 +84,39 @@ fn pressure_cache_exits_trim_idle_storage_without_changing_live_answers() {
                 assert!(engine.stats.gc.gc_cache_slice_max_units <= GC_SLICE_UNITS);
                 let accounted = engine.stats.gc.gc_cache_bytes_released;
                 engine.trim_idle_active_storage();
-                assert_eq!(engine.stats.gc.gc_cache_bytes_released, accounted);
+                assert!(engine.stats.gc.gc_cache_bytes_released >= accounted);
             }
         }
     }
+}
+
+#[test]
+fn normal_scheduler_safepoints_finish_pending_idle_release() {
+    let (mut engine, root, _, _) = fixture(false);
+    let before = engine.active_jump_results.allocated_bytes();
+    engine.maybe_garbage_collect_with_budget("budget_pressure", engine.allocated_bytes() as u128);
+    assert!(engine.active_jump_results.idle_trim_pending());
+    let epoch = engine.arena_epoch;
+    for _ in 0..100 {
+        if !engine.active_jump_results.idle_trim_pending() {
+            break;
+        }
+        assert_eq!(
+            engine.maybe_collect_active_run(Some(root), u128::MAX, u128::MAX),
+            Some(root)
+        );
+    }
+    assert!(!engine.active_jump_results.idle_trim_pending());
+    assert!(engine.active_jump_results.allocated_bytes() < before);
+    assert_eq!(engine.arena_epoch, epoch);
+    assert!(engine.stats.gc.gc_cache_slice_max_units <= 64);
+    eprintln!(
+        "idle release: slices={}, max_units={}, max_elapsed_ns={}, released_bytes={}",
+        engine.stats.gc.gc_cache_slice_count,
+        engine.stats.gc.gc_cache_slice_max_units,
+        engine.stats.gc.gc_slice_max_elapsed_ns,
+        engine.stats.gc.gc_cache_bytes_released
+    );
 }
 
 #[test]

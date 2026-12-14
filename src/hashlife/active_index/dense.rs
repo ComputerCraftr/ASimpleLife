@@ -139,6 +139,8 @@ pub(in crate::hashlife) struct DenseActive {
     tables: [ShapeHandleTable; SHARDS],
     rows: SegmentedRows<Answer, COMPACT_ROWS_PER_SEGMENT, COMPACT_FIRST_ROWS>,
     table_bytes: usize,
+    #[cfg(feature = "pressure-shape-trim")]
+    idle_trim: Option<usize>,
 }
 
 impl DenseActive {
@@ -148,6 +150,8 @@ impl DenseActive {
             tables: std::array::from_fn(|_| ShapeHandleTable::default()),
             rows: SegmentedRows::new(),
             table_bytes: 0,
+            #[cfg(feature = "pressure-shape-trim")]
+            idle_trim: None,
         }
     }
     pub(in crate::hashlife) fn allocated_bytes(&self) -> usize {
@@ -227,22 +231,47 @@ impl DenseActive {
     #[cfg(feature = "pressure-shape-trim")]
     pub(in crate::hashlife) fn trim_idle_storage(&mut self) -> SliceReport {
         let mut report = SliceReport::default();
+        if self.idle_trim.is_none() && (self.table_bytes != 0 || self.rows.allocated_bytes() != 0) {
+            self.idle_trim = Some(0);
+        }
         if !self.rows.is_empty() {
+            if self.idle_trim.is_some() {
+                self.idle_trim = Some(0);
+            }
             return report;
         }
+        let Some(mut cursor) = self.idle_trim else {
+            return report;
+        };
         let start = std::time::Instant::now();
-        let mut budget = GC_SLICE_UNITS;
-        // One directory, and one control and handle vector per shard.
-        const FINAL_RELEASE: usize = 1 + 2 * SHARDS;
-        if self.rows.release_unused_tail_slice(&mut budget)
-            && budget >= FINAL_RELEASE
-            && (self.table_bytes != 0 || self.rows.allocated_bytes() != 0)
-        {
-            self.release_storage();
-            budget -= FINAL_RELEASE;
+        const IDLE_BUDGET: usize = 64;
+        let mut budget = IDLE_BUDGET;
+        if self.rows.release_unused_tail_slice(&mut budget) {
+            while cursor < SHARDS && budget >= 3 {
+                let table = &mut self.tables[cursor];
+                let bytes = table.allocated_bytes();
+                budget -= 3;
+                cursor += 1;
+                if bytes != 0 {
+                    self.table_bytes -= bytes;
+                    table.release_storage();
+                    break;
+                }
+            }
+            if cursor == SHARDS && budget > 0 {
+                self.rows = SegmentedRows::new();
+                budget -= 1;
+                self.idle_trim = None;
+            } else {
+                self.idle_trim = Some(cursor);
+            }
         }
-        report.observe(GC_SLICE_UNITS - budget, start.elapsed().as_nanos());
+        report.observe(IDLE_BUDGET - budget, start.elapsed().as_nanos());
         report
+    }
+    #[cfg(feature = "pressure-shape-trim")]
+    pub(in crate::hashlife) fn idle_trim_pending(&self) -> bool {
+        self.idle_trim.is_some()
     }
     pub(in crate::hashlife) fn clear_sliced(&mut self) -> SliceReport {
         let mut report = SliceReport::default();
@@ -328,6 +357,8 @@ impl DenseActive {
         fingerprint: u64,
         additional: usize,
     ) -> (Result<(), ProbeReserveError>, ProbeWorkReceipt) {
+        #[cfg(feature = "pressure-shape-trim")]
+        let rows_before = self.rows.allocated_bytes();
         let table = &mut self.tables[Self::shard(fingerprint)];
         let old = table.allocated_bytes();
         // Rehash and allocator work is not metered by the handle table.
@@ -347,6 +378,12 @@ impl DenseActive {
                 })
             });
         self.table_bytes = self.table_bytes - old + table.allocated_bytes();
+        #[cfg(feature = "pressure-shape-trim")]
+        if self.idle_trim.is_some()
+            && (old != table.allocated_bytes() || rows_before != self.rows.allocated_bytes())
+        {
+            self.idle_trim = Some(0);
+        }
         (result, receipt)
     }
     pub(in crate::hashlife) fn try_insert_with_fingerprint(

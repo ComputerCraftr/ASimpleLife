@@ -600,57 +600,124 @@ fun rust_result_owner_changes :: "'a option list \<Rightarrow> 'a option list \<
 "#.into())
 }
 
-/// Verify the live-row early exit and the shared budget for page and
-/// directory release. Derive the final owner count from the shard constant.
+/// Project a pending trim onto the page capacities and the suffix of
+/// unvisited shards. A growing reservation must restart that suffix.
 pub fn translate_idle(active: &str, dense: &str) -> Result<String, String> {
     let active = syn::parse_file(active).map_err(|e| e.to_string())?;
     let dense = syn::parse_file(dense).map_err(|e| e.to_string())?;
     let shards = page_constant(&active, "SHARDS")?;
-    let idle = super::gc_reserved::method_with_attrs(
-        &dense,
-        "DenseActive",
-        "trim_idle_storage",
-        &[parse_quote!(#[cfg(feature = "pressure-shape-trim")])],
-    )?;
+    let guard = [parse_quote!(#[cfg(feature = "pressure-shape-trim")])];
+    let idle = method_with_attrs(&dense, "DenseActive", "trim_idle_storage", &guard)?;
+    let Some(Stmt::Item(syn::Item::Const(quota))) = idle.get(5) else {
+        return Err("missing idle release quota".into());
+    };
+    let syn::Expr::Lit(syn::ExprLit {
+        lit: syn::Lit::Int(n),
+        ..
+    }) = &*quota.expr
+    else {
+        return Err("expected literal idle release quota".into());
+    };
+    let budget = n.base10_parse::<u32>().map_err(|e| e.to_string())?;
+    if !n.suffix().is_empty() || budget != 64 || shards != 64 {
+        return Err("unsupported idle shard count or budget".into());
+    }
     let expected: syn::Block = parse_quote!({
         let mut report = SliceReport::default();
+        if self.idle_trim.is_none() && (self.table_bytes != 0 || self.rows.allocated_bytes() != 0) {
+            self.idle_trim = Some(0);
+        }
         if !self.rows.is_empty() {
+            if self.idle_trim.is_some() {
+                self.idle_trim = Some(0);
+            }
             return report;
         }
+        let Some(mut cursor) = self.idle_trim else {
+            return report;
+        };
         let start = std::time::Instant::now();
-        let mut budget = GC_SLICE_UNITS;
-        const FINAL_RELEASE: usize = 1 + 2 * SHARDS;
-        if self.rows.release_unused_tail_slice(&mut budget)
-            && budget >= FINAL_RELEASE
-            && (self.table_bytes != 0 || self.rows.allocated_bytes() != 0)
-        {
-            self.release_storage();
-            budget -= FINAL_RELEASE;
+        const IDLE_BUDGET: usize = #n;
+        let mut budget = IDLE_BUDGET;
+        if self.rows.release_unused_tail_slice(&mut budget) {
+            while cursor < SHARDS && budget >= 3 {
+                let table = &mut self.tables[cursor];
+                let bytes = table.allocated_bytes();
+                budget -= 3;
+                cursor += 1;
+                if bytes != 0 {
+                    self.table_bytes -= bytes;
+                    table.release_storage();
+                    break;
+                }
+            }
+            if cursor == SHARDS && budget > 0 {
+                self.rows = SegmentedRows::new();
+                budget -= 1;
+                self.idle_trim = None;
+            } else {
+                self.idle_trim = Some(cursor);
+            }
         }
-        report.observe(GC_SLICE_UNITS - budget, start.elapsed().as_nanos());
+        report.observe(IDLE_BUDGET - budget, start.elapsed().as_nanos());
         report
     });
-    if idle != expected.stmts {
-        return Err("changed active idle-release guard or charge".into());
+    if idle != expected.stmts
+        || method_with_attrs(&dense, "DenseActive", "idle_trim_pending", &guard)?
+            != [Stmt::Expr(parse_quote!(self.idle_trim.is_some()), None)]
+    {
+        return Err("changed active idle-release guard, cursor or charge".into());
     }
-    let reset = super::gc_reserved::method_with_attrs(
-        &dense,
-        "DenseActive",
-        "release_storage",
-        &[parse_quote!(#[cfg(any(test, feature = "pressure-jump-backoff"))])],
-    )?;
-    if reset != [parse_quote!(*self = Self::new(ProbeMode::Mutable);)] {
-        return Err("changed active directory release".into());
+    let reserve = method_with_attrs(&dense, "DenseActive", "try_reserve_for_metered", &[])?;
+    let expected_reserve: syn::Block = parse_quote!({
+        #[cfg(feature = "pressure-shape-trim")]
+        let rows_before = self.rows.allocated_bytes();
+        let table = &mut self.tables[Self::shard(fingerprint)];
+        let old = table.allocated_bytes();
+        let receipt = ProbeWorkReceipt {
+            key_equality_complete: false,
+            ..Default::default()
+        };
+        let result = self
+            .rows
+            .try_reserve_exact(additional)
+            .map_err(|_| ProbeReserveError::Allocation)
+            .and_then(|()| {
+                table.try_reserve_with(additional, |id| {
+                    self.rows
+                        .get(id as usize)
+                        .map(|row| load_fingerprint(row.fingerprint))
+                })
+            });
+        self.table_bytes = self.table_bytes - old + table.allocated_bytes();
+        #[cfg(feature = "pressure-shape-trim")]
+        if self.idle_trim.is_some()
+            && (old != table.allocated_bytes() || rows_before != self.rows.allocated_bytes())
+        {
+            self.idle_trim = Some(0);
+        }
+        (result, receipt)
+    });
+    if reserve != expected_reserve.stmts {
+        return Err("changed active reservation restart".into());
     }
     Ok(format!(
-        r#"definition rust_idle_final_units :: nat where
-  "rust_idle_final_units = 1 + 2 * {shards}"
-definition rust_idle_trim :: "nat \<Rightarrow> nat list \<Rightarrow> bool \<Rightarrow> nat \<times> nat list \<times> bool" where
-  "rust_idle_trim live pages storage =
-    (if live \<noteq> 0 then (0,pages,False)
-     else let (left,kept,freed) = rust_shape_tail_slice 0 rust_gc_slice_units pages;
-              finish = (kept = [] \<and> rust_idle_final_units \<le> left \<and> storage)
-          in (rust_gc_slice_units - left + (if finish then rust_idle_final_units else 0),kept,finish))"
+        r#"definition rust_idle_budget :: nat where "rust_idle_budget = {budget}"
+definition rust_idle_shards :: nat where "rust_idle_shards = {shards}"
+definition rust_idle_restart :: "nat option \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> nat option" where
+  "rust_idle_restart pending table_changed rows_changed =
+    (if pending \<noteq> None \<and> (table_changed \<or> rows_changed) then Some 0 else pending)"
+fun rust_idle_scan :: "nat list \<Rightarrow> nat \<Rightarrow> nat" where
+  "rust_idle_scan [] b = 0" |
+  "rust_idle_scan (x # xs) b =
+    (if b < 3 then 0 else if x = 0 then Suc (rust_idle_scan xs (b - 3)) else 1)"
+definition rust_idle_trim :: "nat \<Rightarrow> nat list \<Rightarrow> nat list \<Rightarrow> nat \<times> nat list \<times> nat list \<times> bool" where
+  "rust_idle_trim live pages shards =
+    (if live \<noteq> 0 then (0,pages,shards,False)
+     else let (left,kept,freed) = rust_shape_tail_slice 0 rust_idle_budget pages;
+              n = (if kept = [] then rust_idle_scan shards left else 0);
+              finish = (kept = [] \<and> n = length shards \<and> 3*n < left)
+          in (rust_idle_budget - left + 3*n + (if finish then 1 else 0),kept,drop n shards,finish))"
 "#
     ))
 }

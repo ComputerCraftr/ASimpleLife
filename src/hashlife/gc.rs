@@ -333,6 +333,10 @@ impl HashLifeEngine {
             return;
         }
         if reason == "skip" {
+            #[cfg(all(feature = "pressure-dense-active", feature = "pressure-shape-trim"))]
+            if self.active_jump_results.idle_trim_pending() {
+                self.trim_idle_active_storage();
+            }
             self.stats.gc.gc_reason = "skip";
             self.stats.gc.gc_skips += 1;
             if self.transient_cache_pressure_entries() >= HASHLIFE_TRANSIENT_CACHE_GROWTH_TRIGGER {

@@ -1,6 +1,4 @@
 //! Independent cross-page active-result and epoch-clear controls.
-#[cfg(feature = "pressure-shape-trim")]
-use super::GC_SLICE_UNITS;
 use super::{
     ActiveKey, Answer, COMPACT_FIRST_ROWS, CanonicalJumpKey, DenseActive, PackedSymmetryKey,
     ProbeKey, ProbeMode, ProbeReserveError, SHARDS, ShapeHandleTable, StoredFingerprint,
@@ -164,10 +162,62 @@ fn pressure_trim_retains_live_answers_and_releases_only_drained_storage() {
         assert_eq!(index.clear_sliced().count, 0);
         let release = index.trim_idle_storage();
         assert_eq!(release.count, 1);
-        assert!(release.max_units <= GC_SLICE_UNITS);
+        assert!(release.max_units <= 64);
+        while index.idle_trim_pending() {
+            assert!(index.trim_idle_storage().max_units <= 64);
+        }
         assert_eq!(index.allocated_bytes(), empty_bytes);
         assert_eq!(index.get_with_fingerprint(&key, hash), None);
     }
+}
+
+#[cfg(feature = "pressure-shape-trim")]
+#[test]
+fn idle_trim_resumes_after_live_and_unobserved_growth() {
+    let mut index = DenseActive::new(ProbeMode::Mutable);
+    let baseline = index.allocated_bytes();
+    index
+        .rows
+        .try_reserve_exact(70 * super::COMPACT_ROWS_PER_SEGMENT)
+        .or_invariant("pages");
+    assert_eq!(index.trim_idle_storage().max_units, 64);
+    assert!(index.idle_trim_pending());
+    let key = entry(42);
+    let hash = key.fingerprint();
+    index
+        .try_reserve_for_metered(hash, 1)
+        .0
+        .or_invariant("reserve");
+    index
+        .try_insert_with_fingerprint(key, hash, value(9))
+        .or_invariant("insert");
+    assert_eq!(index.trim_idle_storage().count, 0);
+    assert_eq!(index.get_with_fingerprint(&key, hash), Some(value(9)));
+    index.reset();
+    for _ in 0..100 {
+        if !index.idle_trim_pending() {
+            break;
+        }
+        assert!(index.trim_idle_storage().max_units <= 64);
+    }
+    assert!(!index.idle_trim_pending());
+    assert_eq!(index.allocated_bytes(), baseline);
+    assert_eq!(index.get_with_fingerprint(&key, hash), None);
+
+    // A shard earlier than the cursor can grow and drain without an idle poll.
+    index
+        .try_reserve_for_metered(0, 1)
+        .0
+        .or_invariant("initial shard");
+    index.trim_idle_storage();
+    index
+        .try_reserve_for_metered(0, 1)
+        .0
+        .or_invariant("regrown shard");
+    while index.idle_trim_pending() {
+        index.trim_idle_storage();
+    }
+    assert_eq!(index.allocated_bytes(), baseline);
 }
 
 #[cfg(feature = "pressure-flat-answer")]

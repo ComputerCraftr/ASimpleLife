@@ -270,29 +270,71 @@ theorem rust_shape_backing_first_owner:
   by (simp_all add: rust_shape_backing_commit_def)
 
 
-text \<open>The dense answer table may still have live rows at a pressure
-safepoint. The idle release leaves those rows alone. For an empty table the
-directory and the two vectors in each shard share the page-release budget.
-Storage indicates whether the directory or tables still own bytes after
-the page loop. The charge counts owners, not elapsed allocator time.\<close>
+text \<open>During a pending idle release, shards denotes the unvisited suffix
+of the fixed directory. Zero means that the shard owns no allocation. A poll
+examines only a prefix of that suffix and stops at the first allocated shard.
+A live answer prevents any disposal. The progress measure is conditional on
+continued idle polls without new reservations or writes.\<close>
+
+lemma rust_idle_scan_bound:
+  "rust_idle_scan xs b \<le> length xs \<and> 3 * rust_idle_scan xs b \<le> b"
+proof (induction xs arbitrary: b)
+  case Nil
+  then show ?case by simp
+next
+  case (Cons x xs)
+  from Cons.IH[of "b - 3"] show ?case by (auto split: if_splits; presburger)
+qed
+
+lemma rust_idle_scan_one_owner:
+  "length (filter (\<lambda>x. x \<noteq> 0) (take (rust_idle_scan xs b) xs)) \<le> 1"
+proof (induction xs arbitrary: b)
+  case Nil
+  then show ?case by simp
+next
+  case (Cons x xs)
+  from Cons.IH[of "b - 3"] show ?case by (auto split: if_splits)
+qed
+
+lemma rust_idle_scan_progress:
+  "xs \<noteq> [] \<Longrightarrow> 3 \<le> b \<Longrightarrow> rust_idle_scan xs b > 0"
+  by (cases xs) auto
+
 theorem rust_idle_trim_live:
-  "live > 0 \<Longrightarrow> rust_idle_trim live pages storage = (0,pages,False)"
+  "live > 0 \<Longrightarrow> rust_idle_trim live pages shards = (0,pages,shards,False)"
   by (simp add: rust_idle_trim_def)
 
 theorem rust_idle_trim_budget:
-  assumes "rust_idle_trim live pages storage = (units,kept,finish)"
-  shows "units \<le> rust_gc_slice_units \<and>
-    units = length pages - length kept + (if finish then rust_idle_final_units else 0) \<and>
-    (finish \<longrightarrow> live = 0 \<and> kept = [] \<and> storage)"
-  using assms unfolding rust_idle_trim_def rust_shape_tail_slice_def
+  assumes "rust_idle_trim live pages shards = (units,kept,rest,finish)"
+  shows "units \<le> 64 \<and>
+    units = length pages - length kept + 3 * (length shards - length rest) + (if finish then 1 else 0) \<and>
+    (finish \<longrightarrow> live = 0 \<and> kept = [] \<and> rest = [])"
+  using assms rust_idle_scan_bound[of shards "64 - min 64 (length pages)"]
+  unfolding rust_idle_trim_def rust_shape_tail_slice_def rust_idle_budget_def
     rust_shape_tail_required_def Let_def
   by (auto simp: min_def split: if_splits; presburger)
 
 theorem rust_idle_trim_complete:
-  assumes "length pages + rust_idle_final_units \<le> rust_gc_slice_units"
-  shows "rust_idle_trim 0 pages True = (length pages + rust_idle_final_units,[],True)"
-  using assms unfolding rust_idle_trim_def rust_shape_tail_slice_def
-    rust_shape_tail_required_def Let_def
-  by (auto simp: min_def split: if_splits; presburger)
+  assumes "rust_idle_trim 0 pages shards = (units,kept,rest,False)"
+  shows "length kept + length rest < length pages + length shards"
+proof (cases pages)
+  case Nil
+  then show ?thesis
+    using assms rust_idle_scan_progress[of shards 64]
+    by (cases shards) (auto simp: rust_idle_trim_def rust_shape_tail_slice_def rust_idle_budget_def
+        rust_shape_tail_required_def Let_def split: if_splits)
+next
+  case (Cons page pages')
+  then show ?thesis using assms
+    unfolding rust_idle_trim_def rust_shape_tail_slice_def rust_idle_budget_def
+      rust_shape_tail_required_def Let_def
+    by (auto simp: min_def split: if_splits; presburger)
+qed
+
+theorem rust_idle_trim_restart:
+  "table_changed \<or> rows_changed \<Longrightarrow> rust_idle_restart (Some k) table_changed rows_changed = Some 0"
+  "rust_idle_restart pending False False = pending"
+  "rust_idle_restart None table_changed rows_changed = None"
+  by (simp_all add: rust_idle_restart_def)
 
 end
