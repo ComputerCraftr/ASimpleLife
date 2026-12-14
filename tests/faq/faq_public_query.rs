@@ -355,10 +355,27 @@ fn certified_placements_share_only_the_guarded_marked_action() -> Result<(), Str
         assert!(q.bind_equivalent((32, 0), rotated, 20_000).is_none());
         let first = q.query((0, 0), demand, 20_000).ok_or("first")?;
         assert!(q.bind_equivalent((32, 0), rotated, 256).is_none());
-        let cost = q
-            .bind_equivalent((32, 0), rotated, 20_000)
-            .ok_or("matching placement")?;
-        assert_eq!(cost, first.work_bound + 256);
+        // Both placements use the same root. A fresh contraction pays the
+        // same tree debit, then compares two coefficients and two hits per lane.
+        assert!(!first.cache_hit);
+        let exact = first.work_bound + 4 * 64;
+        assert!(q.bind_equivalent((32, 0), rotated, exact - 1).is_none());
+        let refused = q
+            .query((32, 0), rotated, 1)
+            .ok_or("literal after refusal")?;
+        assert!(!refused.cache_hit);
+        assert_eq!(
+            (refused.coefficients, refused.forward, refused.reverse),
+            (first.coefficients, first.forward, first.reverse)
+        );
+        assert!(
+            q.query((0, 0), demand, 1)
+                .ok_or("retained primary")?
+                .cache_hit
+        );
+        assert_eq!(q.bind_equivalent((32, 0), rotated, exact), Some(exact));
+        assert_eq!(q.bind_equivalent((32, 0), rotated, usize::MAX), Some(exact));
+        assert!(q.bind_equivalent((32, 0), rotated, exact - 1).is_none());
         let mut wrong = rotated;
         wrong.seam.swap(0, 1);
         assert!(q.bind_equivalent((32, 0), wrong, 20_000).is_none());
