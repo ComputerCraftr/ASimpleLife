@@ -113,6 +113,18 @@ impl DetachedPhysicalLookup {
 }
 
 impl HashLifeEngine {
+    pub(super) fn packed_leaf_key(alive: bool) -> PackedNodeKey {
+        PackedNodeKey::new(
+            0,
+            [
+                NodeId::from(alive),
+                NodeId::ZERO,
+                NodeId::ZERO,
+                NodeId::ZERO,
+            ],
+        )
+    }
+
     #[cfg(feature = "compact-node-index")]
     fn poll_physical_lookup_cursor(
         &self,

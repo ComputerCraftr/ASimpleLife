@@ -976,21 +976,6 @@ impl HashLifeSession {
         self.sampled_checkpoint = None;
     }
 
-    #[cfg(test)]
-    pub(crate) fn sample_materializations(&self) -> usize {
-        self.sample_materializations
-    }
-
-    #[cfg(test)]
-    pub(crate) fn checkpoint_profile(&self) -> HashLifeCheckpointProfile {
-        self.checkpoint_profile
-    }
-
-    #[cfg(test)]
-    pub(crate) fn runtime_stats(&self) -> super::HashLifeRuntimeStats {
-        self.engine.runtime_stats()
-    }
-
     pub(crate) fn record_oracle_confirmation_materialization(&mut self) {
         self.engine
             .stats

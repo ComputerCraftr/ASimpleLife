@@ -1,6 +1,21 @@
 use super::{Coord, HashLifeSession, NodeId};
 
 impl HashLifeSession {
+    #[cfg(test)]
+    pub(crate) fn sample_materializations(&self) -> usize {
+        self.sample_materializations
+    }
+
+    #[cfg(test)]
+    pub(crate) fn checkpoint_profile(&self) -> super::HashLifeCheckpointProfile {
+        self.checkpoint_profile
+    }
+
+    #[cfg(test)]
+    pub(crate) fn runtime_stats(&self) -> crate::hashlife::HashLifeRuntimeStats {
+        self.engine.runtime_stats()
+    }
+
     pub(crate) fn viewport_root_bounds(&self) -> Option<crate::bitgrid::Bounds> {
         let root = self.current_root?;
         let span = 1_i64.checked_shl(self.engine.node_columns.level(root))?;

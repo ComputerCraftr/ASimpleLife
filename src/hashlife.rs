@@ -981,18 +981,6 @@ impl HashLifeEngine {
             .push(level, population, children, identity_ref);
         node_id
     }
-
-    fn packed_leaf_key(alive: bool) -> PackedNodeKey {
-        PackedNodeKey::new(
-            0,
-            [
-                NodeId::from(alive),
-                NodeId::ZERO,
-                NodeId::ZERO,
-                NodeId::ZERO,
-            ],
-        )
-    }
 }
 
 #[cfg(test)]
