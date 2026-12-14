@@ -1,0 +1,61 @@
+//! Check the two actual scheduler paths on identical public session work.
+use a_simple_life::hashlife::measure_request_json;
+use serde_json::{Value, json};
+
+fn run(constraint: bool, side: usize, generations: usize) -> Result<Value, String> {
+    let request = json!({
+        "schemaVersion": 1,
+        "profile": "structural-only",
+        "warmPrefix": false,
+        "controls": {
+            "warmHit": false,
+            "packedParent": false,
+            "separator": false,
+            "separatorCandidate": false,
+            "directCanonical": false,
+            "exhaustiveOrientations": false,
+            "h2EmptyGuard": false,
+            "constraintSeparator": constraint
+        },
+        "case": {
+            "name": "joint-sat-simd-cold",
+            "family": "cold",
+            "seed": 17493,
+            "workload": {"kind": "seeded-soup", "side": side, "generations": generations}
+        }
+    });
+    serde_json::from_str(&measure_request_json(&request.to_string())?)
+        .map_err(|error| error.to_string())
+}
+
+#[test]
+fn public_constraint_and_simd_scheduler_agree_on_same_cold_workload() -> Result<(), String> {
+    let constrained = run(true, 32, 16)?;
+    let ordinary = run(false, 32, 16)?;
+    let a = &constrained["measurement"];
+    let b = &ordinary["measurement"];
+    assert_eq!(a["exactDigest"], b["exactDigest"]);
+    assert!(
+        a["constraintReceipt"]["hits"].as_u64().unwrap_or(0) > 0,
+        "no constraint dispatch: {a}"
+    );
+    assert_eq!(b["constraintReceipt"]["hits"], 0);
+    assert!(
+        b["pathReceipt"]["baseTransitionLanes"]
+            .as_u64()
+            .unwrap_or(0)
+            > 0,
+        "no base lane dispatch: {b}"
+    );
+    #[cfg(target_arch = "aarch64")]
+    if std::env::var("ASIMPLELIFE_HASHLIFE_KERNEL").as_deref() != Ok("scalar") {
+        assert!(
+            b["pathReceipt"]["nativeBaseTransitionLanes"]
+                .as_u64()
+                .unwrap_or(0)
+                > 0,
+            "no native SIMD base lane: {b}"
+        );
+    }
+    Ok(())
+}

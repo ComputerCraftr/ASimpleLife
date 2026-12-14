@@ -991,3 +991,5 @@ fn parent_cancel_during_bind_and_projection_is_retryable() -> Result<(), String>
 }
 
 mod planar_tick;
+
+mod sat_simd_public;
