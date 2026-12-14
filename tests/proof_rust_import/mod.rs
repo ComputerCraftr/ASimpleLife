@@ -923,3 +923,5 @@ pub mod miter_dispatch;
 pub mod miter_tri;
 #[path = "sat/packet_precision.rs"]
 pub mod packet_precision;
+#[path = "sat/packet_verifier.rs"]
+pub mod packet_verifier;

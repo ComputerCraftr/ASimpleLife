@@ -1,0 +1,19 @@
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::hashlife) struct Ports { pub left: [[bool; 2]; 4], pub right: [[bool; 2]; 4], pub fixed_disagreement: bool, }
+#[derive(Clone, Copy)]
+pub(in crate::hashlife) struct Certificate { ports: Ports, pub count: u8, pub work: usize, }
+#[derive(Debug, PartialEq, Eq)]
+pub(in crate::hashlife) struct VerificationReport { pub valid: bool, pub work: usize, }
+pub(in crate::hashlife) fn verify<F: FnMut() -> bool>(p: &Ports, c: &Certificate, limit: usize, mut stop: F) -> Option<VerificationReport> {
+    let mut meter = Budget { left: limit, used: 0, cancel: &mut stop, };
+    meter.charge()?;
+    if c.ports != *p { return Some(VerificationReport { valid: false, work: meter.used, }); }
+    let mut same = 1_u8;
+    for lane in 0..4 {
+        meter.charge()?;
+        let alternatives = u8::from(p.left[lane][0] == p.right[lane][0]) + u8::from(p.left[lane][1] == p.right[lane][1]);
+        same = same.checked_mul(alternatives)?;
+    }
+    let difference = if p.fixed_disagreement { 16 } else { 16 - same };
+    Some(VerificationReport { valid: c.count == difference, work: meter.used, })
+}

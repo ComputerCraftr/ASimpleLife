@@ -508,6 +508,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::miter_tri::translate(compact_miter)?,
         rust_import::miter_dispatch::replay_rules(compact_miter)?,
         rust_import::packet_precision::translate(hermite_wire)?,
+        rust_import::packet_verifier::translate(hermite_wire)?,
         rust_import::encoded_interval::translate_nohit(glider)?,
         rust_import::encoded_interval::admission::translate_seam(glider)?,
         rust_import::encoded_interval::admission::translate_first_hit(glider)?,

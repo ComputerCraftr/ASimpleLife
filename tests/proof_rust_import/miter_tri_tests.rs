@@ -42,3 +42,30 @@ fn packet_precision_import_rejects_wrong_scale() -> Result<(), String> {
     );
     Ok(())
 }
+
+#[test]
+fn packet_verifier_import_tracks_choices_and_binding() -> Result<(), String> {
+    let actual = include_str!(
+        "../../src/hashlife/scheduler/packed_parent/deep_constraint/compact_miter/hermite_wire.rs"
+    );
+    let expected = lowering::packet_verifier::translate(actual)?;
+    assert_eq!(
+        expected,
+        lowering::packet_verifier::translate(include_str!(
+            "fixtures/packet_verifier_renamed.fixture"
+        ))?
+    );
+    assert_eq!(
+        expected,
+        lowering::packet_verifier::translate(include_str!(
+            "fixtures/packet_verifier_crate.fixture"
+        ))?
+    );
+    assert!(
+        lowering::packet_verifier::translate(include_str!(
+            "fixtures/packet_verifier_wrong.fixture"
+        ))
+        .is_err()
+    );
+    Ok(())
+}
