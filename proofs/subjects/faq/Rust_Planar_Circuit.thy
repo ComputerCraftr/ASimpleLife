@@ -14,10 +14,8 @@ lemma rust_planar_next_life:
     life_rule (bit center i) (map (\<lambda>n. bit n i) [n0,n1,n2,n3,n4,n5,n6,n7])"
 proof -
   have "i < 64" using assms by simp
-  from rust_faq_next_cell_life[OF this, where center="ucast center" and
-      n0="ucast n0" and n1="ucast n1" and n2="ucast n2" and n3="ucast n3" and
-      n4="ucast n4" and n5="ucast n5" and n6="ucast n6" and n7="ucast n7"]
-  show ?thesis using assms by (simp add: rust_planar_next_def bit_ucast_iff)
+  show ?thesis using assms this
+    by (simp add: rust_planar_next_def bit_ucast_iff rust_faq_next_cell_life[OF this])
 qed
 
 lemma rust_planar_demand_fold:
@@ -43,7 +41,7 @@ lemma rust_planar_demand_correct:
   shows "bit (rust_planar_demand marks demand) i =
     list_all (\<lambda>(wanted, observed).
       case wanted of None \<Rightarrow> True | Some b \<Rightarrow> bit observed i = b) (zip demand marks)"
-  using rust_planar_demand_fold[OF assms, of "-1" "zip demand marks"] assms
+  using rust_planar_demand_fold[OF assms, where acc="-1" and xs="zip demand marks"] assms
   by (simp add: rust_planar_demand_def)
 
 lemma rust_planar_lane_masks:
