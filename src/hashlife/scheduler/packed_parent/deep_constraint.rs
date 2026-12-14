@@ -5,6 +5,8 @@
 //! or claim of asymptotic compressed width.
 use super::{NodeId, port_transport};
 
+#[cfg(test)]
+pub(in crate::hashlife) mod compact_miter;
 #[cfg(any(test, feature = "experimental-future"))]
 pub(in crate::hashlife) mod faq_ai;
 pub(in crate::hashlife) mod monge;
