@@ -6,6 +6,8 @@ When the entire board repeats, including a pattern that has moved, it can skip
 whole periods after checking that the repeat is exact. This page explains what
 each shortcut checks and how the performance trials were run.
 
+See [Comparing HashLife tile kernels](portable-hashlife-kernels.md) for hardware dispatch and scalar controls.
+
 ## Production Behavior
 
 The default Interface8 profile shares completed results across rotations and
@@ -474,21 +476,24 @@ holds its arena and indexes exclusively until publication.
 
 The opt-in `through-first-hit` measurement request covers exactly two
 four-tick intervals of the authenticated 32×32 four-channel glider sector.
-It requires the identity physical seam, a nonzero affine prior, and a marked
-covector whose coefficients sum to zero modulo the requested power of two.
-The two supplied dihedral frames relabel chart coordinates; they do not
-rotate the physical Life source. The receipt retains the original source
-mask, both ordered residues, both complete 16-state no-hit masks, and the
-first-hit interval and tick. The separately published eight-tick centered
-crop is checked against scalar Life.
+It accepts a physical seam that maps the four patch centers by one of the
+eight square symmetries, a nonzero affine prior, and a marked covector whose
+coefficients sum to zero modulo the requested power of two. The physical
+symmetry acts on the whole 32×32 state between the two four-tick intervals.
+The two supplied dihedral frames separately relabel chart coordinates. The
+receipt retains the original source mask, both ordered residues, both complete
+16-state no-hit masks, and the first-hit interval and tick. The reported
+eight-tick centered crop includes the physical seam and is checked against
+scalar Life with the seam applied between intervals.
 
 The optional `through-first-hit-masks` feature computes the two no-hit
 masks directly for modulus eight and weights `[1, -1, 0, 0]`. It first
 authenticates the full source and physical seam. The first mask selects
 the inputs that cancel the initial prior. The second keeps only those
 inputs whose two marked bits agree after both frame changes. The receipt
-records whether this shortcut ran. Other supported demands use the original
-interval loop. Neither route changes the spatial node identity.
+records whether this shortcut ran. This packed shortcut currently admits the
+identity physical seam; other supported seams use the exact interval path.
+Neither route changes the spatial node identity.
 
 For this particular observer the 128 possible input and prior combinations
 form 22 classes if observation stops on a hit, 58 for the whole hit stream,
@@ -503,9 +508,10 @@ authenticated glider sector acts on four channels, so its chart permutation
 is the power modulo four. The receipt also carries both full powers and their
 composition modulo twelve. This retains the three lift sectors for subsequent
 ordered observations. Both intervals must use the encoded representation.
-The physical seam remains the identity seam and the complete 32×32 source
-must match the guarded four-channel sector. The literal reference derives the
-cycle independently from the Möbius map over F23 and evolves all 16 channel
+The complete 32×32 source must match the guarded four-channel sector. The
+receipt retains the physical seam separately from the encoded powers; their
+sum modulo twelve describes the label component, not a replacement for the
+physical transformation. The literal reference derives the cycle independently from the Möbius map over F23 and evolves all 16 channel
 states. Public tests cover forward and reverse first hits, a nonzero prior,
 wrong seam, malformed chart labels, and marked covector refusal. This
 sector does not install a new shared result cache.

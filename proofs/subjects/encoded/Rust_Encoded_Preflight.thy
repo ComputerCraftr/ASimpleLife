@@ -2,9 +2,9 @@ theory Rust_Encoded_Preflight
   imports Rust_Encoded_Dispatch
 begin
 
-text \<open>The preflight checks only necessary conditions from the imported
-source authenticator, after the first cancellation poll and before opening the
-sixteen words. It does not accept a demand or replace source authentication.
+text \<open>The legacy identity-branch projection checks necessary conditions from its
+source authenticator. The general physical-seam preflight is checked separately;
+these facts do not assert rejection of nonidentity seams by the dispatcher.
 The fixed-sector lemma below is for the shortcut's modulus-eight projection;
 the scalar caller's general modulus still requires its source guard.\<close>
 

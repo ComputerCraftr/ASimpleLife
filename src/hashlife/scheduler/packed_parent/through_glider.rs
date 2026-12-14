@@ -3,6 +3,8 @@
 //! This authenticates all 1024 source cells. It is not a general glider
 //! recognizer or an open-port/first-hit proof.
 
+pub(in crate::hashlife) mod physical;
+
 pub(in crate::hashlife) const PORTS: [(usize, usize); 4] = [(8, 8), (19, 8), (19, 19), (8, 19)];
 pub(in crate::hashlife) const GLIDER: [(usize, usize); 5] =
     [(1, 0), (2, 1), (0, 2), (1, 2), (2, 2)];
@@ -200,7 +202,9 @@ pub(super) fn solve(words: [u64; 16], ticks: u8) -> Option<([u64; 4], u8)> {
 #[cfg(test)]
 mod tests {
     use super::super::{HashLifeEngine, NodeId, tile_node};
-    use super::{Continuation, Demand, GLIDER, PORTS, apply_interval, first_hit, put, solve};
+    use super::{
+        Continuation, Demand, GLIDER, PORTS, apply_interval, first_hit, physical, put, solve,
+    };
     use crate::RequiredExt;
     use crate::bitgrid::BitGrid;
 
@@ -712,6 +716,33 @@ mod tests {
         assert_eq!(
             engine.try_through_first_hit(root, demand),
             Some((hit, used_masks))
+        );
+        let mut physical_demand = demand;
+        physical_demand.physical_seam = [1, 2, 3, 0];
+        let physical_hit = physical::first_hit(words, physical_demand)
+            .or_invariant("physical source-bound demand");
+        assert_eq!(
+            engine.try_through_first_hit(root, physical_demand),
+            Some((physical_hit, false))
+        );
+        engine.advance_cancellation = Some([
+            std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
+            std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        ]);
+        assert!(
+            engine
+                .try_through_first_hit(root, physical_demand)
+                .is_none()
+        );
+        assert_eq!(
+            engine.take_allocation_failure(),
+            Some(crate::hashlife::EngineAllocationFailure::Cancelled)
+        );
+        engine.advance_cancellation = None;
+        engine.begin_allocation_transaction(u128::MAX);
+        assert_eq!(
+            engine.try_through_first_hit(root, physical_demand),
+            Some((physical_hit, false))
         );
         let actual = engine.advance_pow2(root, 3);
         drop(reset);

@@ -388,9 +388,9 @@ impl HashLifeEngine {
         if self.poll_advance_cancellation() {
             return None;
         }
-        // These are necessary conditions in authenticate_demand for both
-        // the mask shortcut and scalar fallback; reject before opening words.
-        if demand.physical_seam != [0, 1, 2, 3]
+        // Reject unsupported physical maps and invalid priors before opening
+        // the source words.
+        if through_glider::physical::admit_seam(demand.physical_seam).is_none()
             || demand.prior == 0
             || demand.prior >= demand.modulus
         {
@@ -398,10 +398,18 @@ impl HashLifeEngine {
         }
         let epoch = self.arena_epoch;
         let words = self.packed_level_five_words(node);
-        #[cfg(feature = "through-first-hit-masks")]
-        let result = through_mask::first_hit_or_fallback(words, demand)?;
-        #[cfg(not(feature = "through-first-hit-masks"))]
-        let result = (through_glider::first_hit(words, demand)?, false);
+        let result = if demand.physical_seam == [0, 1, 2, 3] {
+            #[cfg(feature = "through-first-hit-masks")]
+            {
+                through_mask::first_hit_or_fallback(words, demand)?
+            }
+            #[cfg(not(feature = "through-first-hit-masks"))]
+            {
+                (through_glider::first_hit(words, demand)?, false)
+            }
+        } else {
+            (through_glider::physical::first_hit(words, demand)?, false)
+        };
         if self.arena_epoch != epoch || self.poll_advance_cancellation() {
             return None;
         }

@@ -52,8 +52,12 @@ fn check(source: &str, deep: &str, leaf: &str) -> Result<String, String> {
             "options.read_limit > deep_constraint::VALUE_READ_BOUND",
         ),
         (
-            "let result = (through_glider::first_hit(words, demand)?, false);\n        if self.arena_epoch != epoch",
-            "let result = (through_glider::first_hit(words, demand)?, false);\n        if self.arena_epoch == epoch",
+            "(through_glider::physical::first_hit(words, demand)?, false)\n        };\n        if self.arena_epoch != epoch",
+            "(through_glider::physical::first_hit(words, demand)?, false)\n        };\n        if self.arena_epoch == epoch",
+        ),
+        (
+            "through_glider::physical::first_hit(words, demand)?",
+            "through_glider::first_hit(words, demand)?",
         ),
         (
             "through_mask::first_hit_or_fallback(words, demand)?",
@@ -64,8 +68,8 @@ fn check(source: &str, deep: &str, leaf: &str) -> Result<String, String> {
             "let words = [0_u64; 16];",
         ),
         (
-            "demand.physical_seam != [0, 1, 2, 3]",
-            "demand.physical_seam == [0, 1, 2, 3]",
+            "through_glider::physical::admit_seam(demand.physical_seam).is_none()",
+            "through_glider::physical::admit_seam(demand.physical_seam).is_some()",
         ),
         ("demand.prior == 0", "demand.prior != 0"),
         (
@@ -119,6 +123,107 @@ fn direct_chart_callees_are_source_bound() -> Result<(), String> {
             let changed = donor_mutation::mutate_once(donor, before, after);
             assert!(encoded_dispatch::render_direct_admission(&changed).is_err());
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn physical_seam_import_rejects_semantic_mutations() -> Result<(), String> {
+    use asl_proof_import::encoded_physical_seam;
+    const PHYSICAL: &str =
+        include_str!("../../src/hashlife/scheduler/packed_parent/through_glider/physical.rs");
+    const PARENT: &str =
+        include_str!("../../src/hashlife/scheduler/packed_parent/through_glider.rs");
+    let original = encoded_physical_seam::render(PHYSICAL, PARENT)?;
+    assert!(original.contains("definition rust_physical_admit"));
+    assert!(original.contains("definition rust_physical_values"));
+    assert_eq!(
+        original,
+        encoded_physical_seam::render(
+            &donor_mutation::alternate_endings(PHYSICAL),
+            &donor_mutation::alternate_endings(PARENT),
+        )?
+    );
+    for (before, after) in [
+        (
+            "for action in D4Symmetry::ALL {",
+            "#[cfg(any())] for action in D4Symmetry::ALL {",
+        ),
+        ("(x + 2, y + 2)", "(x + 1, y + 2)"),
+        ("inverse[destination] =", "inverse[source] ="),
+        (
+            "source_demand.physical_seam = [0, 1, 2, 3]",
+            "source_demand.physical_seam = [1, 0, 2, 3]",
+        ),
+        (
+            "physical.inverse[usize::from(frames[0][usize::from(frames[1][i])])]",
+            "physical.inverse[usize::from(frames[1][usize::from(frames[0][i])])]",
+        ),
+        (
+            "no_hit_masks[1] |= 1_u16 << mask;",
+            "no_hit_masks[0] |= 1_u16 << mask;",
+        ),
+        (
+            "first.prior == 0 || mask == source_mask",
+            "first.prior == 0 && mask == source_mask",
+        ),
+        ("prior: first.prior,", "prior: demand.prior,"),
+        (".position(|&v| v != 0)", ".rposition(|&v| v != 0)"),
+    ] {
+        let mutant = donor_mutation::mutate_once(PHYSICAL, before, after);
+        assert!(
+            encoded_physical_seam::render(&mutant, PARENT).is_err(),
+            "accepted mutant: {before}"
+        );
+    }
+    let missing = donor_mutation::mutate_once(
+        PARENT,
+        "pub(in crate::hashlife) mod physical;",
+        "mod physical;",
+    );
+    assert!(encoded_physical_seam::render(PHYSICAL, &missing).is_err());
+    Ok(())
+}
+
+#[test]
+fn physical_crop_import_rejects_mutation() -> Result<(), String> {
+    use asl_proof_import::encoded_physical_workload;
+    const SOURCE: &str =
+        include_str!("../../src/hashlife/future/runtime/workloads/through_first_hit.rs");
+    let original = encoded_physical_workload::render(SOURCE)?;
+    assert!(original.contains("definition rust_physical_crop_coord"));
+    assert_eq!(
+        original,
+        encoded_physical_workload::render(&donor_mutation::alternate_endings(SOURCE))?
+    );
+    for (before, after) in [
+        ("pub(super) fn measure(", "pub(crate) fn measure("),
+        (
+            "through_glider::{Demand, FirstHit, physical}",
+            "through_glider::{Demand, FirstHit}",
+        ),
+        (
+            "let result = engine.advance_pow2(source, 3);",
+            "let result = engine.advance_pow2(source, 2);",
+        ),
+        (
+            "physical.action.transform_coords(x, y, 15)",
+            "physical.action.transform_coords(x, y, 14)",
+        ),
+        (
+            "transported[ty][tx] = alive;",
+            "transported[tx][ty] = alive;",
+        ),
+        (
+            "let elapsed = started.elapsed().as_nanos();",
+            "let elapsed = 0_u128;",
+        ),
+    ] {
+        let mutant = donor_mutation::mutate_once(SOURCE, before, after);
+        assert!(
+            encoded_physical_workload::render(&mutant).is_err(),
+            "accepted mutant: {before}"
+        );
     }
     Ok(())
 }

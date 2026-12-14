@@ -65,6 +65,14 @@ const DONORS: &[(&str, &str)] = &[
         "src/hashlife/scheduler/packed_parent/through_glider.rs",
     ),
     (
+        "through_physical.rs",
+        "src/hashlife/scheduler/packed_parent/through_glider/physical.rs",
+    ),
+    (
+        "through_workload.rs",
+        "src/hashlife/future/runtime/workloads/through_first_hit.rs",
+    ),
+    (
         "through_mask.rs",
         "src/hashlife/scheduler/packed_parent/through_mask.rs",
     ),
@@ -387,6 +395,8 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         ports,
         deep_constraint,
         glider,
+        physical_seam,
+        physical_workload,
         shortcut,
         monge,
         monge_four,
@@ -464,6 +474,8 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::encoded_dispatch::render(parent, deep_constraint, packed_leaf)?,
         rust_import::encoded_dispatch::render_direct_admission(glider)?,
         rust_import::encoded_interval::translate(glider)?,
+        rust_import::encoded_physical_seam::render(physical_seam, glider)?,
+        rust_import::encoded_physical_workload::render(physical_workload)?,
         rust_import::encoded_interval::translate_nohit(glider)?,
         rust_import::encoded_interval::admission::translate_seam(glider)?,
         rust_import::encoded_interval::admission::translate_first_hit(glider)?,

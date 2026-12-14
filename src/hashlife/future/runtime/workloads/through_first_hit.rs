@@ -4,11 +4,62 @@ use super::{
     allocation_limit, digest, oracle, pristine_engine, report, tile_node,
 };
 
-use crate::hashlife::scheduler::packed_parent::through_glider::{Demand, FirstHit};
+use crate::hashlife::scheduler::packed_parent::through_glider::{Demand, FirstHit, physical};
 
 // Independent literal specification; do not reuse the optimized source masks.
 const PORTS: [(usize, usize); 4] = [(8, 8), (19, 8), (19, 19), (8, 19)];
 const GLIDER: [(usize, usize); 5] = [(1, 0), (2, 1), (0, 2), (1, 2), (2, 2)];
+
+// Independent D4 geometry for the literal reference. The seam lists the
+// destination of each physical patch center, not a permutation of labels.
+fn literal_point(mut x: usize, mut y: usize, action: usize, max: usize) -> (usize, usize) {
+    if action >= 4 {
+        x = max - x;
+    }
+    for _ in 0..action % 4 {
+        (x, y) = (max - y, x);
+    }
+    (x, y)
+}
+
+fn literal_seam(seam: [u8; 4]) -> Option<(usize, [u8; 4])> {
+    let centers = PORTS.map(|(x, y)| (x + 2, y + 2));
+    for action in 0..8 {
+        let mut map = [0_u8; 4];
+        let mut inverse = [0_u8; 4];
+        for (source, &(x, y)) in centers.iter().enumerate() {
+            let destination = centers
+                .iter()
+                .position(|&p| p == literal_point(x, y, action, 31))?;
+            map[source] = u8::try_from(destination).ok()?;
+            inverse[destination] = u8::try_from(source).ok()?;
+        }
+        if map == seam {
+            return Some((action, inverse));
+        }
+    }
+    None
+}
+
+fn literal_transform_grid(grid: &BitGrid, action: usize, side: usize) -> Result<BitGrid, String> {
+    let mut transformed = BitGrid::empty();
+    for y in 0..side {
+        for x in 0..side {
+            if grid.get(
+                i64::try_from(x).map_err(|_| "x")?,
+                i64::try_from(y).map_err(|_| "y")?,
+            ) {
+                let (tx, ty) = literal_point(x, y, action, side - 1);
+                transformed.set(
+                    i64::try_from(tx).map_err(|_| "x")?,
+                    i64::try_from(ty).map_err(|_| "y")?,
+                    true,
+                );
+            }
+        }
+    }
+    Ok(transformed)
+}
 
 // Independent projective arithmetic checks the supplied chart labels instead
 // of sharing the production cycle table or its decoder.
@@ -69,7 +120,7 @@ fn literal_authenticate(words: [u64; 16], demand: Demand) -> Option<u8> {
     if encoded[0].is_some() != encoded[1].is_some() {
         return None;
     }
-    if demand.physical_seam != [0, 1, 2, 3]
+    if literal_seam(demand.physical_seam).is_none()
         || !(2..=256).contains(&demand.modulus)
         || !demand.modulus.is_power_of_two()
         || demand.prior == 0
@@ -117,6 +168,7 @@ fn literal_reference(source_mask: u8, demand: Demand) -> Result<FirstHit, String
         literal_chart_frame(demand.frames[0]).ok_or("invalid first encoded frame")?,
         literal_chart_frame(demand.frames[1]).ok_or("invalid second encoded frame")?,
     ];
+    let (action, inverse) = literal_seam(demand.physical_seam).ok_or("invalid physical seam")?;
     let mut no_hit_masks = [0_u16; 2];
     let mut selected = None;
     for mask in 0_u8..16 {
@@ -132,18 +184,28 @@ fn literal_reference(source_mask: u8, demand: Demand) -> Result<FirstHit, String
             }
         }
         let mut grid = BitGrid::from_cells(&cells);
-        let mut labels = [0_i32; 4];
         let mut values = [0_u16; 2];
         let mut prior = i32::from(demand.prior);
-        for interval in 0..2 {
+        for (interval, value) in values.iter_mut().enumerate() {
             grid = oracle::evolve(grid, 4)?;
             let shift = interval + 1;
-            let physical: [i32; 4] = std::array::from_fn(|i| {
-                let (px, py) = PORTS[i];
+            let physical: [i32; 4] = std::array::from_fn(|destination| {
+                let source = if interval == 0 {
+                    destination
+                } else {
+                    usize::from(inverse[destination])
+                };
+                let (px, py) = PORTS[source];
                 i32::from(GLIDER.into_iter().all(|(x, y)| {
+                    let point = (px + x + shift, py + y + shift);
+                    let (x, y) = if interval == 0 {
+                        point
+                    } else {
+                        literal_point(point.0, point.1, action, 31)
+                    };
                     grid.get(
-                        i64::try_from(px + x + shift).unwrap_or(-1),
-                        i64::try_from(py + y + shift).unwrap_or(-1),
+                        i64::try_from(x).unwrap_or(-1),
+                        i64::try_from(y).unwrap_or(-1),
                     )
                 }))
             });
@@ -151,24 +213,34 @@ fn literal_reference(source_mask: u8, demand: Demand) -> Result<FirstHit, String
                 .iter()
                 .enumerate()
                 .fold(0_u8, |m, (i, &v)| m | (u8::try_from(v).unwrap_or(0) << i));
-            if actual_mask != mask
+            let expected_mask = if interval == 0 {
+                mask
+            } else {
+                (0..4).fold(0_u8, |m, i| {
+                    m | (((mask >> usize::from(inverse[i])) & 1) << i)
+                })
+            };
+            if actual_mask != expected_mask
                 || grid.population()
                     != usize::try_from(mask.count_ones()).unwrap_or(usize::MAX) * GLIDER.len()
             {
                 return Err("literal channel re-entry failed".into());
             }
-            if interval == 0 {
-                labels = physical;
+            let mut labels = physical;
+            for chart in frames.iter().take(interval + 1) {
+                let before = labels;
+                labels = std::array::from_fn(|i| before[usize::from(chart[i])]);
             }
-            let before = labels;
-            labels = std::array::from_fn(|i| before[usize::from(frames[interval][i])]);
             let observation: i32 = labels
                 .iter()
                 .zip(demand.covector)
                 .map(|(&v, w)| v * i32::from(w))
                 .sum();
             prior = (prior + observation).rem_euclid(i32::from(demand.modulus));
-            values[interval] = u16::try_from(prior).map_err(|_| "invalid residue")?;
+            *value = u16::try_from(prior).map_err(|_| "invalid residue")?;
+            if interval == 0 {
+                grid = literal_transform_grid(&grid, action, 32)?;
+            }
         }
         if values[0] == 0 {
             no_hit_masks[0] |= 1 << mask;
@@ -258,6 +330,25 @@ pub(super) fn measure(
     if engine.allocation_failed() || engine.arena_epoch != epoch {
         return Err("first-hit crop failed or source epoch changed".into());
     }
+    // The seam is applied after tick four. Life commutes with D4, so the
+    // ordinary centered eight-tick node paired with this authenticated frame
+    // represents the physically transported result. Materialize its crop in
+    // the timed path using the production action, independent of the oracle.
+    let physical = physical::admit_seam(demand.physical_seam).ok_or("invalid physical seam")?;
+    let mut transported = [[false; 16]; 16];
+    for y in 0..16 {
+        for x in 0..16 {
+            let alive = engine.node_cell_alive(
+                result,
+                0,
+                0,
+                i64::try_from(x).map_err(|_| "x")?,
+                i64::try_from(y).map_err(|_| "y")?,
+            );
+            let (tx, ty) = physical.action.transform_coords(x, y, 15);
+            transported[ty][tx] = alive;
+        }
+    }
     let elapsed = started.elapsed().as_nanos();
     let retained = engine.allocated_bytes() as u128;
     checkpoint(AllocationAuditCheckpoint::AfterSolver);
@@ -274,19 +365,25 @@ pub(super) fn measure(
             }
         }
     }
-    let expected = oracle::evolve(grid, 8)?;
+    let (action, _) = literal_seam(demand.physical_seam).ok_or("invalid physical seam")?;
+    let expected = oracle::evolve(
+        literal_transform_grid(&oracle::evolve(grid, 4)?, action, 32)?,
+        4,
+    )?;
     let source_mask =
         literal_authenticate(words, demand).ok_or("literal source or demand refused")?;
     if literal_reference(source_mask, demand)? != hit {
         return Err("first-hit literal differential".into());
     }
     let mut observed = Vec::new();
-    for y in 0..16 {
-        for x in 0..16 {
-            let x = i64::from(x);
-            let y = i64::from(y);
-            let actual = engine.node_cell_alive(result, 0, 0, x, y);
-            if actual != expected.get(x + 8, y + 8) {
+    for (y, row) in transported.iter().enumerate() {
+        for (x, &actual) in row.iter().enumerate() {
+            if actual
+                != expected.get(
+                    i64::try_from(x + 8).map_err(|_| "x")?,
+                    i64::try_from(y + 8).map_err(|_| "y")?,
+                )
+            {
                 return Err("first-hit crop scalar mismatch".into());
             }
             observed.push(u8::from(actual));
@@ -313,10 +410,10 @@ pub(super) fn measure(
         .work
         .as_object_mut()
         .ok_or("work receipt must be an object")?;
-    work.insert("throughFirstHit".into(), serde_json::json!({"sourceMask":hit.source_mask,"values":hit.values,"noHitMasks":hit.no_hit_masks,"firstHit":hit.first_hit,"firstHitTick":hit.first_hit.map(|i| (u16::from(i) + 1) * 4),"intervals":2,"physicalSeam":"identity","chartFrames":demand.frames,"encodedPowers":hit.encoded_powers,"covector":demand.covector,"modulus":demand.modulus,"prior":demand.prior}));
+    work.insert("throughFirstHit".into(), serde_json::json!({"sourceMask":hit.source_mask,"values":hit.values,"noHitMasks":hit.no_hit_masks,"firstHit":hit.first_hit,"firstHitTick":hit.first_hit.map(|i| (u16::from(i) + 1) * 4),"intervals":2,"physicalSeam":if demand.physical_seam == [0, 1, 2, 3] { "identity" } else { "d4" },"physicalSeamMap":demand.physical_seam,"chartFrames":demand.frames,"encodedPowers":hit.encoded_powers,"covector":demand.covector,"modulus":demand.modulus,"prior":demand.prior}));
     let no_hit_continuations = hit.no_hit_masks[0].count_ones();
     let demanded_second = u32::from(hit.values[0] != 0);
-    let mut timed_work = serde_json::json!({
+    let timed_work = serde_json::json!({
         "chartIntervalEvaluations": if sector_enabled && !mask_shortcut {
             16 + no_hit_continuations + demanded_second
         } else {
@@ -324,18 +421,19 @@ pub(super) fn measure(
         },
         "noHitContinuations": if sector_enabled { no_hit_continuations } else { 0 },
         "literalScalarTicks": if sector_enabled { 0 } else { 128 },
-        "candidateSector": sector_enabled
+        "candidateSector": sector_enabled,
+        "maskShortcut": mask_shortcut
     });
-    if mask_shortcut {
-        timed_work["maskShortcut"] = serde_json::json!(true);
-    }
     work.insert("throughFirstHitTimedWork".into(), timed_work);
     Ok((measurement, zero, retained))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{super::measure_request_json, GLIDER};
+    use super::{
+        super::measure_request_json, Demand, GLIDER, PORTS, literal_point, literal_reference,
+        literal_seam, physical,
+    };
     use crate::hashlife::future::{
         ARM_THROUGH_DEMAND_POISON, DEEP_TARGET_THROUGH, POISON_DEEP_KEY,
     };
@@ -565,6 +663,201 @@ mod tests {
         }
         Ok(())
     }
+    #[test]
+    fn physical_seam_accepts_exactly_the_square_actions() {
+        let mut admitted = 0;
+        for a in 0_u8..4 {
+            for b in 0_u8..4 {
+                for c in 0_u8..4 {
+                    for d in 0_u8..4 {
+                        let seam = [a, b, c, d];
+                        let oracle = literal_seam(seam);
+                        let actual = physical::admit_seam(seam);
+                        assert_eq!(actual.is_some(), oracle.is_some(), "seam {seam:?}");
+                        if let (Some(actual), Some((action, inverse))) = (actual, oracle) {
+                            admitted += 1;
+                            assert_eq!(actual.inverse, inverse);
+                            for (x, y) in [(0, 0), (31, 0), (31, 31), (0, 31), (10, 10), (21, 10)] {
+                                assert_eq!(
+                                    actual.action.transform_coords(x, y, 31),
+                                    literal_point(x, y, action, 31)
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(admitted, 8);
+        assert!(physical::admit_seam([4, 1, 2, 3]).is_none());
+    }
+
+    #[test]
+    fn public_physical_quarter_turn_matches_literal_fallback() -> Result<(), String> {
+        let mut words = [0_u64; 16];
+        for (dx, dy) in GLIDER {
+            let (x, y) = (8 + dx, 8 + dy);
+            words[(y / 8) * 4 + x / 8] |= 1_u64 << ((y % 8) * 8 + x % 8);
+        }
+        let mut request = serde_json::json!({
+            "schemaVersion":1,"profile":"interface8","warmPrefix":false,
+            "case":{"name":"physical-seam","family":"experimental","seed":0,"workload":{
+                "kind":"through-first-hit","words":words,
+                "frames":[[17,8,22,3],[0,20,13,17]],"covector":[1,-1,0,0],
+                "modulus":4,"prior":1,"physical_seam":[1,2,3,0]}},
+            "controls":{"warmHit":false,"packedParent":false,"separator":false,"separatorCandidate":false,
+                "directCanonical":false,"exhaustiveOrientations":false,"h2EmptyGuard":false,
+                "constraintSeparator":true,"throughSector":false}
+        });
+        let fallback: serde_json::Value =
+            serde_json::from_str(&measure_request_json(&request.to_string())?)
+                .map_err(|e| e.to_string())?;
+        let receipt = &fallback["measurement"]["work"]["throughFirstHit"];
+        assert_eq!(receipt["values"], serde_json::json!([0, 0]));
+        assert_eq!(receipt["noHitMasks"], serde_json::json!([170, 10]));
+        assert!(receipt["firstHitTick"].is_null());
+        assert_eq!(receipt["physicalSeamMap"], serde_json::json!([1, 2, 3, 0]));
+        request["controls"]["throughSector"] = serde_json::json!(true);
+        let candidate: serde_json::Value =
+            serde_json::from_str(&measure_request_json(&request.to_string())?)
+                .map_err(|e| e.to_string())?;
+        assert_eq!(
+            candidate["measurement"]["work"]["throughFirstHit"],
+            *receipt
+        );
+        assert_eq!(
+            candidate["measurement"]["exactDigest"],
+            fallback["measurement"]["exactDigest"]
+        );
+        assert_eq!(
+            candidate["measurement"]["exactDigest"],
+            "f99fc6cc4e9c5c8788506ec3c06b52d87cfa1f173e9a20aca9948d327a1efef7"
+        );
+        assert_eq!(
+            candidate["measurement"]["work"]["throughFirstHitTimedWork"]["maskShortcut"],
+            false
+        );
+        request["case"]["workload"]["physical_seam"] = serde_json::json!([0, 1, 2, 3]);
+        let identity: serde_json::Value =
+            serde_json::from_str(&measure_request_json(&request.to_string())?)
+                .map_err(|e| e.to_string())?;
+        assert_eq!(
+            identity["measurement"]["work"]["throughFirstHit"]["values"],
+            serde_json::json!([0, 3])
+        );
+        assert_eq!(
+            identity["measurement"]["work"]["throughFirstHit"]["noHitMasks"],
+            serde_json::json!([170, 0])
+        );
+        assert_eq!(
+            identity["measurement"]["work"]["throughFirstHit"]["firstHitTick"],
+            8
+        );
+        request["case"]["workload"]["physical_seam"] = serde_json::json!([1, 0, 2, 3]);
+        for enabled in [false, true] {
+            request["controls"]["throughSector"] = serde_json::json!(enabled);
+            assert!(measure_request_json(&request.to_string()).is_err());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn public_reflection_mod16_preserves_both_orders_and_complete_masks() -> Result<(), String> {
+        let mut words = [0_u64; 16];
+        for (dx, dy) in GLIDER {
+            let (x, y) = (8 + dx, 8 + dy);
+            words[(y / 8) * 4 + x / 8] |= 1_u64 << ((y % 8) * 8 + x % 8);
+        }
+        let frame_a = [17, 8, 22, 3];
+        let frame_b = [0, 20, 13, 17];
+        let mut request = serde_json::json!({
+            "schemaVersion":1,"profile":"interface8","warmPrefix":false,
+            "case":{"name":"reflection-mod16","family":"experimental","seed":0,"workload":{
+                "kind":"through-first-hit","words":words,"frames":[frame_a,frame_b],
+                "covector":[3,-3,0,0],"modulus":16,"prior":3,"physical_seam":[1,0,3,2]}},
+            "controls":{"warmHit":false,"packedParent":false,"separator":false,"separatorCandidate":false,
+                "directCanonical":false,"exhaustiveOrientations":false,"h2EmptyGuard":false,
+                "constraintSeparator":true,"throughSector":true}
+        });
+        // These expectations were computed by applying the reflection to the
+        // full board between literal Life intervals for all sixteen inlets.
+        for (prior, frames, values, masks, first_tick) in [
+            (3, [frame_a, frame_b], [0, 0], [170, 130], None),
+            (3, [frame_b, frame_a], [6, 6], [17476, 16448], Some(4)),
+            (5, [frame_a, frame_b], [2, 2], [0, 0], Some(4)),
+            (5, [frame_b, frame_a], [8, 8], [0, 0], Some(4)),
+        ] {
+            request["case"]["workload"]["prior"] = prior.into();
+            request["case"]["workload"]["frames"] = serde_json::json!(frames);
+            request["controls"]["throughSector"] = true.into();
+            let actual: serde_json::Value =
+                serde_json::from_str(&measure_request_json(&request.to_string())?)
+                    .map_err(|e| e.to_string())?;
+            let observed = &actual["measurement"]["work"]["throughFirstHit"];
+            assert_eq!(observed["values"], serde_json::json!(values));
+            assert_eq!(observed["noHitMasks"], serde_json::json!(masks));
+            assert_eq!(observed["firstHitTick"], serde_json::json!(first_tick));
+            assert_eq!(observed["physicalSeamMap"], serde_json::json!([1, 0, 3, 2]));
+            assert_eq!(
+                actual["measurement"]["work"]["throughFirstHitTimedWork"]["maskShortcut"],
+                false
+            );
+            request["controls"]["throughSector"] = false.into();
+            let literal: serde_json::Value =
+                serde_json::from_str(&measure_request_json(&request.to_string())?)
+                    .map_err(|e| e.to_string())?;
+            // The digest includes the full centered physical crop and the
+            // complete receipt; `measure` also checks it against scalar Life.
+            assert_eq!(
+                actual["measurement"]["exactDigest"],
+                literal["measurement"]["exactDigest"]
+            );
+            assert_eq!(observed, &literal["measurement"]["work"]["throughFirstHit"]);
+        }
+        request["case"]["workload"]["physical_seam"] = serde_json::json!([1, 0, 2, 3]);
+        for enabled in [false, true] {
+            request["controls"]["throughSector"] = enabled.into();
+            assert!(measure_request_json(&request.to_string()).is_err());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn all_physical_d4_seams_match_literal_forward_and_reverse() -> Result<(), String> {
+        let mut words = [0_u64; 16];
+        for (dx, dy) in GLIDER {
+            let (x, y) = (8 + dx, 8 + dy);
+            words[(y / 8) * 4 + x / 8] |= 1_u64 << ((y % 8) * 8 + x % 8);
+        }
+        let centers = PORTS.map(|(x, y)| (x + 2, y + 2));
+        for action in 0..8 {
+            let mut seam = [0_u8; 4];
+            for (source, &(x, y)) in centers.iter().enumerate() {
+                let destination = centers
+                    .iter()
+                    .position(|&p| p == literal_point(x, y, action, 31))
+                    .ok_or("missing physical destination")?;
+                seam[source] = u8::try_from(destination).map_err(|_| "destination")?;
+            }
+            for frames in [
+                [[17, 8, 22, 3], [0, 20, 13, 17]],
+                [[0, 20, 13, 17], [17, 8, 22, 3]],
+            ] {
+                let demand = Demand {
+                    frames,
+                    covector: [1, -1, 0, 0],
+                    modulus: 4,
+                    prior: 1,
+                    physical_seam: seam,
+                };
+                let optimized =
+                    physical::first_hit(words, demand).ok_or("physical source refused")?;
+                assert_eq!(optimized, literal_reference(1, demand)?, "action {action}");
+            }
+        }
+        Ok(())
+    }
+
     #[cfg(feature = "through-first-hit-masks")]
     #[test]
     fn public_mod8_mask_shortcut_preserves_the_complete_receipt() -> Result<(), String> {

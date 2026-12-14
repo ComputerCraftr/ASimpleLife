@@ -52,6 +52,10 @@ pub mod encoded_dispatch;
 pub mod encoded_interval;
 #[path = "encoded/encoded_masks.rs"]
 pub mod encoded_masks;
+#[path = "encoded/encoded_physical_seam.rs"]
+pub mod encoded_physical_seam;
+#[path = "encoded/encoded_physical_workload.rs"]
+pub mod encoded_physical_workload;
 #[path = "encoded/encoded_port.rs"]
 pub mod encoded_port;
 #[path = "encoded/encoded_shortcut_receipt.rs"]
