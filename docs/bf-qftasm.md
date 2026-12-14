@@ -196,6 +196,9 @@ ASL_QFT_DEVKIT="$QFT_DEVKIT" cargo test --release --locked --test bf_headless na
 The template test checks all 32 marker variants through the board writer and
 Macrocell reader. The [Isabelle proof](../proofs/TYPED_IMPORT_README.md)
 uses the sampled pixel values as a premise for reading back the initial byte.
+The native register sweep builds each of the 256 input bytes and checks the
+saved board for that byte, a zero program counter, zero output and clear READY
+and HALT flags before any ticks.
 
 The instruction-level tests exercise the loop example across all byte inputs,
 including wraparound, and check unsupported cases. They are not a proof of the

@@ -132,6 +132,62 @@ pub fn translate(layout: &str, otca: &str, read: &str) -> Result<String, String>
     if layer.len() != 1 {
         return Err("OTCA input traversal".into());
     }
+    let diagonal_init: Stmt = parse_quote!(let mut diagonal = 0_u32;);
+    let loop_index = layer[0]
+        .body
+        .stmts
+        .iter()
+        .position(|stmt| stmt == &diagonal_init)
+        .ok_or("OTCA missing diagonal accumulator")?
+        + 1;
+    let Some(Stmt::Expr(Expr::ForLoop(scan), None)) = layer[0].body.stmts.get(loop_index) else {
+        return Err("OTCA missing diagonal traversal".into());
+    };
+    let Expr::Array(offsets) = scan.expr.as_ref() else {
+        return Err("OTCA nonliteral diagonal offsets".into());
+    };
+    let traversal: Stmt = parse_quote!(for (dx, dy, bit) in #offsets {
+        if cells.contains_key(&(x + dx, y + dy)) {
+            diagonal += bit;
+        }
+    });
+    if layer[0].body.stmts[loop_index] != traversal || offsets.elems.len() != 4 {
+        return Err("OTCA diagonal traversal".into());
+    }
+    let mut terms = Vec::new();
+    for offset in &offsets.elems {
+        let Expr::Tuple(triple) = offset else {
+            return Err("OTCA diagonal triple".into());
+        };
+        let sign = |e: &Expr| -> Result<i32, String> {
+            if *e == parse_quote!(-1) {
+                Ok(-1)
+            } else if *e == parse_quote!(1) {
+                Ok(1)
+            } else {
+                Err("OTCA diagonal displacement".into())
+            }
+        };
+        if triple.elems.len() != 3 || !triple.attrs.is_empty() {
+            return Err("OTCA diagonal arity".into());
+        }
+        let dx = sign(&triple.elems[0])?;
+        let dy = sign(&triple.elems[1])?;
+        let Expr::Lit(syn::ExprLit {
+            lit: syn::Lit::Int(bit),
+            attrs,
+        }) = &triple.elems[2]
+        else {
+            return Err("OTCA diagonal weight".into());
+        };
+        if !attrs.is_empty() || !bit.suffix().is_empty() {
+            return Err("OTCA diagonal weight annotation".into());
+        }
+        let weight = bit.base10_parse::<u32>().map_err(|e| e.to_string())?;
+        terms.push(format!(
+            r"(if cells (x + ({dx}), y + ({dy})) = None then 0 else {weight})"
+        ));
+    }
     for expected in [
         parse_quote!(let node = 5598 + u32::from(state) * 16 + diagonal;),
         parse_quote!(let px = u32::try_from(x - left).map_err(|_| "invalid chart x")?;),
@@ -143,7 +199,9 @@ pub fn translate(layout: &str, otca: &str, read: &str) -> Result<String, String>
         }
     }
     Ok(
-        r#"definition rust_otca_slot :: "nat \<Rightarrow> nat \<Rightarrow> nat" where
+        r#"definition rust_otca_diagonal :: "(int \<times> int \<Rightarrow> nat option) \<Rightarrow> int \<Rightarrow> int \<Rightarrow> nat" where
+  "rust_otca_diagonal cells x y = @DIAGONAL@"
+definition rust_otca_slot :: "nat \<Rightarrow> nat \<Rightarrow> nat" where
   "rust_otca_slot x y = (y mod 2)*2 + (x mod 2)"
 fun rust_otca_path :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat list" where
   "rust_otca_path 0 x y = []"
@@ -171,6 +229,6 @@ definition rust_bf_chart_world_x :: "int \<Rightarrow> int" where
 definition rust_bf_chart_world_y :: "int \<Rightarrow> int" where
   "rust_bf_chart_world_y y = 1 - (2^22) + (y + 536) * 2048 + 104"
 "#
-        .into(),
+        .replace("@DIAGONAL@", &terms.join(" + ")),
     )
 }

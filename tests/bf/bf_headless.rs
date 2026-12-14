@@ -69,6 +69,32 @@ fn devkit() -> Option<PathBuf> {
     value.map(PathBuf::from)
 }
 
+fn check_initial_ram(snapshot: &Path, input: &str) {
+    let read = Command::new(env!("CARGO_BIN_EXE_bf_life"))
+        .arg("--read-qft-ram")
+        .arg(snapshot)
+        .output()
+        .or_invariant("native RAM read");
+    ok(&read);
+    assert_eq!(
+        String::from_utf8_lossy(&read.stdout).trim(),
+        format!("generation=0 cycles=0 pc=0 input={input} output=0 ready=0 halted=false")
+    );
+}
+
+#[test]
+#[ignore = "non-release exhaustive sweep: build and read all 256 input bytes with the pinned QFT devkit"]
+fn native_qft_initial_registers_cover_every_byte() {
+    let devkit = devkit().or_invariant("ASL_QFT_DEVKIT required");
+    let f = Fixture::new();
+    let snapshot = f.path("input.hldb");
+    for byte in u8::MIN..=u8::MAX {
+        let input = byte.to_string();
+        ok(&build(&devkit, &snapshot, &input, &[]));
+        check_initial_ram(&snapshot, &input);
+    }
+}
+
 #[test]
 fn malformed_qft_requests_keep_existing_output() {
     let f = Fixture::new();
@@ -124,17 +150,7 @@ fn native_qft_snapshot_reload_and_one_tick_match() {
     let bytes = fs::metadata(&initial)
         .or_invariant("size of CPU snapshot")
         .len();
-    let read = Command::new(env!("CARGO_BIN_EXE_bf_life"))
-        .arg("--read-qft-ram")
-        .arg(&initial)
-        .output()
-        .or_invariant("native RAM read");
-    ok(&read);
-    let text = String::from_utf8_lossy(&read.stdout);
-    assert!(
-        text.contains("generation=0") && text.contains("input=254") && text.contains("ready=0"),
-        "{text}"
-    );
+    check_initial_ram(&initial, "254");
     ok(&load_export(
         &initial,
         &roundtrip,

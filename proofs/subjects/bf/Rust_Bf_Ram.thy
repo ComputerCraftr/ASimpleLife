@@ -269,4 +269,94 @@ proof -
     using marker[of 5 _ 1] rust_bf_ram_coordinates(2,3) by simp
 qed
 
+lemma rust_bf_diagonal_bound:
+  "rust_otca_diagonal chart x y < 16"
+  by (simp add: rust_otca_diagonal_def split: if_splits)
+
+lemma rust_bf_input_pair_fold:
+  fixes i :: nat
+  assumes side: "dx \<in> {0,1}"
+  defines "point \<equiv> (rust_bf_writer_chart_x (int i) dx, rust_bf_writer_chart_y 3)"
+  shows "foldl (\<lambda>state j. rust_bf_write_input_pair state input j) cells indices point =
+    (if i \<in> set indices then Some (rust_bf_writer_state input i) else cells point)"
+proof -
+  have one: "rust_bf_write_input_pair state input j point =
+      (if i = j then Some (rust_bf_writer_state input i) else state point)" for state j
+    using side by (auto simp: point_def rust_bf_write_input_pair_def rust_bf_writer_chart_x_def
+      split: if_splits; presburger)
+  show ?thesis by (induction indices arbitrary: cells) (auto simp: one)
+qed
+
+theorem rust_bf_input_overlay:
+  assumes "i < 16" "dx \<in> {0,1}"
+  shows "rust_bf_write_input cells input
+    (rust_bf_writer_chart_x (int i) dx, rust_bf_writer_chart_y 3) =
+      Some (rust_bf_writer_state input i)"
+  unfolding rust_bf_write_input_def
+  by (simp add: rust_bf_input_pair_fold[OF assms(2)] assms(1))
+
+text \<open>The generic renderer premise describes any present chart tile in
+the selected rectangle. The input states and the diagonal masks now follow
+from the writer and the source offsets, including for an arbitrary initial
+chart meeting the three-register guard.\<close>
+
+theorem rust_bf_initialized_registers:
+  fixes input :: nat and pixel :: "nat \<Rightarrow> bool"
+  assumes byte: "input < 256" and guard: "rust_bf_initial_ram_guard cells"
+    and template: "\<And>t. 5694 \<le> t \<Longrightarrow> t \<le> 5725 \<Longrightarrow> pixel t = (t < 5710)"
+  defines "chart \<equiv> rust_bf_write_input cells input"
+  assumes rendered: "\<And>x y state p. -376 \<le> x \<Longrightarrow> x < 592 \<Longrightarrow>
+    -529 \<le> y \<Longrightarrow> y < 1785 \<Longrightarrow> chart (x,y) = Some state \<Longrightarrow>
+    state \<in> {6,7} \<Longrightarrow> p = rust_otca_path 12 (nat (x + 376)) (nat (y + 536)) \<Longrightarrow>
+    cell (-(2^22) + int (fst (bf_m2_offset p)) * 2048 + 530)
+      (1 - (2^22) + int (snd (bf_m2_offset p)) * 2048 + 104) =
+      Some (pixel (rust_otca_node state (rust_otca_diagonal chart x y)))"
+  shows "rust_bf_read_word cell 3 = Some input"
+    and "rust_bf_read_word cell 4 = Some 0"
+    and "rust_bf_read_word cell 5 = Some 0"
+proof -
+  have marker: "cell (rust_bf_chart_world_x (rust_bf_writer_chart_x (int i) dx))
+      (rust_bf_chart_world_y (rust_bf_writer_chart_y slot)) =
+      Some (chart (rust_bf_writer_chart_x (int i) dx, rust_bf_writer_chart_y slot) = Some 6)"
+    if slot: "slot \<in> {3,4,5}" and bit: "i < 16" and side: "dx \<in> {0,1}" for slot i dx
+  proof -
+    let ?x = "rust_bf_writer_chart_x (int i) dx"
+    let ?y = "rust_bf_writer_chart_y slot"
+    have valid: "-376 \<le> ?x" "?x < 592" "-529 \<le> ?y" "?y < 1785"
+      using bit side slot by (auto simp: rust_bf_writer_chart_x_def rust_bf_writer_chart_y_def)
+    obtain state where present: "chart (?x,?y) = Some state" and states: "state \<in> {6,7}"
+    proof (cases "slot = 3")
+      case True
+      show ?thesis by (rule that[of "rust_bf_writer_state input i"])
+        (simp_all add: True chart_def rust_bf_input_overlay[OF bit side] rust_bf_writer_state_def)
+    next
+      case False
+      have other: "slot \<in> {4,5}" using slot False by auto
+      show ?thesis by (rule that[of 6])
+        (simp_all add: chart_def rust_bf_input_preserves_output_and_ready[OF guard other bit side])
+    qed
+    let ?t = "rust_otca_node state (rust_otca_diagonal chart ?x ?y)"
+    have bounds: "5694 \<le> ?t" "?t \<le> 5725" "(?t < 5710) = (state = 6)"
+      using states rust_bf_diagonal_bound[of chart ?x ?y] by (auto simp: rust_otca_node_def)
+    show ?thesis using rendered[OF valid present states refl]
+      by (simp only: rust_bf_otca_placement(3,4)[OF valid] template[OF bounds(1,2)] bounds(3) present option.inject)
+  qed
+  have input_marker: "cell (rust_bf_chart_world_x (rust_bf_writer_chart_x (int i) dx))
+      (rust_bf_chart_world_y (rust_bf_writer_chart_y 3)) = Some (rust_bf_writer_state input i = 6)"
+    if bit: "i < 16" and side: "dx \<in> {0,1}" for i dx
+    using marker[of 3 i dx] bit side by (simp add: chart_def rust_bf_input_overlay[OF bit side])
+  show "rust_bf_read_word cell 3 = Some input"
+    by (rule rust_bf_ram_input_writer_reader_agreement[OF byte]) (use input_marker in auto)
+  have out_marker: "cell (rust_bf_chart_world_x (rust_bf_writer_chart_x (int i) dx))
+      (rust_bf_chart_world_y (rust_bf_writer_chart_y slot)) =
+      Some (rust_bf_write_input cells input
+        (rust_bf_writer_chart_x (int i) dx, rust_bf_writer_chart_y slot) = Some 6)"
+    if "slot \<in> {4,5}" "i < 16" "dx \<in> {0,1}" for slot i dx
+    using marker[of slot i dx] that by (auto simp: chart_def)
+  show "rust_bf_read_word cell 4 = Some 0"
+    by (rule rust_bf_initial_output_ready_read_zero(1)[OF guard out_marker])
+  show "rust_bf_read_word cell 5 = Some 0"
+    by (rule rust_bf_initial_output_ready_read_zero(2)[OF guard out_marker])
+qed
+
 end

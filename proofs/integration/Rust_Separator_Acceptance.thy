@@ -527,6 +527,10 @@ rust_checked rust_faq_binding_guard rust_faq_binding_exact_life rust_faq_rekey_p
     rust_encoded_tree_authentication_iff
     rust_bf_input_preserves_output_and_ready
     rust_bf_initial_output_ready_read_zero
+    rust_bf_diagonal_bound
+    rust_bf_input_pair_fold
+    rust_bf_input_overlay
+    rust_bf_initialized_registers
     rust_faq_sample_words_exact
     rust_faq_public_sample_same_snapshot
     rust_faq_literal_optimized_sampled_snapshot
