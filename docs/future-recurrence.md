@@ -599,3 +599,43 @@ uses a persistent session memo under `experimental-future`. It compares the
 same solver with literal evaluation and checks pressure on unrelated work.
 See the [proof scope](../proofs/TYPED_IMPORT_README.md) for the
 checked sampler, receiver and fallback obligations.
+
+### Experimental six-tick queries
+
+These library queries ask how changing particular input cells would affect
+two marked cells after two, four and six ticks. They leave the current board
+alone. Enable `experimental-future` to use them. Ordinary Life evolution
+does not request these observations.
+
+* [`marked_six_tick`](../src/hashlife/session/faq_six_demand.rs) works on one
+  24×24 chart. It can drop input bits only when they cannot affect any
+  reading. The result still indexes all 4,096 assignments. Both modes read
+  fixed source cells and reserve space for the worst case.
+* [`marked_parent`](../src/hashlife/session/marked_parent.rs) borrows the
+  current session. Bind each 15×13 chart once. A pair shares a boundary
+  column, including a single variable cell. A 2×2 join also checks the
+  supplied vertical boundary bits in physical order. A valid join reads the
+  bound responses without reopening the source. Handles expire with the
+  borrow. A mismatched placement, short budget or cancellation can return
+  `None`. Check that result before using any observation.
+* For a pair or grid, each time step contributes one reading per chart in
+  row-major order. A hit is a one-based event index in the requested
+  observation order. The receiver carries the supplied prior through every
+  event modulo 25, even after the first hit.
+
+The [polynomial query](../src/hashlife/session/parent_polynomial.rs) counts
+ways to select live tick-six marks over all private and shared inlet choices.
+It returns four coefficients modulo 65,537, one per outer bit pair.
+`repeated_pair_coefficient` explicitly constructs a periodic strip from a
+bound pair. Matching fixed outer columns are required. This says nothing
+about whether the rest of the loaded board repeats. Low orders use truncated
+convolution. With projection requested, large supported orders can use
+finite Cauchy extraction with more sample points than the polynomial degree.
+These residues cannot be substituted into the modulo-25 receiver.
+
+Run the [public checks](../tests/faq/faq_public_query.rs) with
+`cargo test --locked --release --features experimental-future --test faq_public_query`.
+The [pair oracle](../tests/faq/marked_parent_polynomial.rs) enumerates all
+2,048 assignments. The [grid oracle](../tests/faq/marked_grid.rs) checks
+physical placement and ordered readings. These tests do not establish an
+unrestricted equivalence between different source boards.
