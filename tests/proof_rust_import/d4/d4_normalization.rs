@@ -209,8 +209,13 @@ pub fn import_normalization(source: &str, symmetry: &str) -> Result<[[u8; 8]; 25
     let expected_use: syn::ItemUse = syn::parse_quote!(
         use super::Symmetry;
     );
-    use quote::ToTokens;
-    if file.items.iter().filter(|item| matches!(item, Item::Use(u) if u.to_token_stream().to_string() == expected_use.to_token_stream().to_string())).count() != 1 {
+    if file
+        .items
+        .iter()
+        .filter(|item| matches!(item, Item::Use(u) if *u == expected_use))
+        .count()
+        != 1
+    {
         return Err("missing unique occurrence symmetry import".into());
     }
     let constants: Vec<_> = file
@@ -250,7 +255,7 @@ pub fn import_normalization(source: &str, symmetry: &str) -> Result<[[u8; 8]; 25
     let signature: syn::Signature =
         syn::parse_quote!(const fn normalization_table() -> [[u8; 8]; 256]);
     if !function.attrs.is_empty()
-        || function.sig.to_token_stream().to_string() != signature.to_token_stream().to_string()
+        || function.sig != signature
         || !matches!(function.vis, syn::Visibility::Inherited)
     {
         return Err("unsupported normalization signature".into());
@@ -269,10 +274,7 @@ pub fn import_normalization(source: &str, symmetry: &str) -> Result<[[u8; 8]; 25
     };
     let expected_type: syn::Type = syn::parse_quote!([[u8; 8]; 256]);
     let expected_call: syn::Expr = syn::parse_quote!(normalization_table());
-    if !binding.attrs.is_empty()
-        || binding.ty.to_token_stream().to_string() != expected_type.to_token_stream().to_string()
-        || binding.expr.to_token_stream().to_string() != expected_call.to_token_stream().to_string()
-    {
+    if !binding.attrs.is_empty() || *binding.ty != expected_type || *binding.expr != expected_call {
         return Err("unsupported normalized-frame binding".into());
     }
     let Some(Stmt::Expr(Expr::Path(returned), None)) = function.block.stmts.last() else {
@@ -503,7 +505,6 @@ pub fn render_normalization(source: &str, symmetry: &str) -> Result<String, Stri
 
 /// Check the module chain which binds `super::Symmetry` to the pinned alias.
 pub fn verify_module_links(hashlife: &str, canonical: &str) -> Result<(), String> {
-    use quote::ToTokens;
     let top = syn::parse_file(hashlife).map_err(|e| e.to_string())?;
     // Also checks the unique pinned `D4Symmetry as Symmetry` import.
     super::d4_composition::import_fingerprint(hashlife)?;
@@ -543,7 +544,7 @@ pub fn verify_module_links(hashlife: &str, canonical: &str) -> Result<(), String
     let [only_use] = uses.as_slice() else {
         return Err("ambiguous canonical imports".into());
     };
-    if only_use.to_token_stream().to_string() != expected_use.to_token_stream().to_string() {
+    if **only_use != expected_use {
         return Err("unsupported canonical import".into());
     }
     if file
@@ -565,14 +566,9 @@ pub fn verify_module_links(hashlife: &str, canonical: &str) -> Result<(), String
         return Err("ambiguous occurrence module".into());
     };
     let cfg: syn::Attribute = syn::parse_quote!(#[cfg(feature = "authoritative-d4")]);
-    let attrs = occurrence
-        .attrs
-        .iter()
-        .map(|attr| attr.to_token_stream().to_string())
-        .collect::<Vec<_>>();
     if occurrence.content.is_some()
         || !matches!(occurrence.vis, syn::Visibility::Inherited)
-        || attrs != [cfg.to_token_stream().to_string()]
+        || occurrence.attrs != [cfg]
     {
         return Err("unsupported occurrence module declaration".into());
     }

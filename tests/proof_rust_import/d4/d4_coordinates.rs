@@ -1,5 +1,4 @@
 //! Narrow syntax-directed lowering of the Rust D4 coordinate method.
-use quote::ToTokens;
 use syn::{BinOp, Expr, ImplItem, Item, Stmt};
 
 const NAMES: [&str; 8] = [
@@ -12,10 +11,6 @@ const NAMES: [&str; 8] = [
     "MirrorXRotate180",
     "MirrorXRotate270",
 ];
-
-fn tokens<T: ToTokens>(value: &T) -> String {
-    value.to_token_stream().to_string()
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Coordinate {
@@ -55,7 +50,7 @@ pub fn import_coordinates(source: &str) -> Result<[[Coordinate; 2]; 8], String> 
     let mut methods = Vec::new();
     for item in &file.items {
         let Item::Impl(imp) = item else { continue };
-        if tokens(&imp.self_ty) != "D4Symmetry" || imp.trait_.is_some() {
+        if !super::d4_composition::named_type(&imp.self_ty, "D4Symmetry") || imp.trait_.is_some() {
             continue;
         }
         for member in &imp.items {
@@ -74,8 +69,8 @@ pub fn import_coordinates(source: &str) -> Result<[[Coordinate; 2]; 8], String> 
     };
     let signature: syn::Signature = syn::parse_quote!(fn transform_coords(self, x: usize, y: usize, max: usize) -> (usize, usize));
     if !method.attrs.is_empty()
-        || tokens(&method.sig) != tokens(&signature)
-        || tokens(&method.vis) != "pub (crate)"
+        || method.sig != signature
+        || !super::d4_composition::crate_visibility(&method.vis)
         || method.block.stmts.len() != 1
     {
         return Err("unsupported coordinate signature".into());

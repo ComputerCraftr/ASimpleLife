@@ -1,7 +1,6 @@
 //! Fail-closed extraction of the Rust D4 composition matrix.
 //!
 //! This is only an importer component, not an occurrence or Life proof.
-use quote::ToTokens;
 use syn::{Expr, ImplItem, Item, Stmt};
 
 const NAMES: [&str; 8] = [
@@ -15,8 +14,12 @@ const NAMES: [&str; 8] = [
     "MirrorXRotate270",
 ];
 
-fn tokens<T: ToTokens>(value: &T) -> String {
-    value.to_token_stream().to_string()
+pub(super) fn named_type(ty: &syn::Type, name: &str) -> bool {
+    matches!(ty, syn::Type::Path(path) if path.qself.is_none() && path.path.is_ident(name))
+}
+
+pub(super) fn crate_visibility(vis: &syn::Visibility) -> bool {
+    *vis == syn::parse_quote!(pub(crate))
 }
 
 /// Extract the actual 64 table entries after validating their Rust context.
@@ -43,7 +46,7 @@ pub fn import_composition(source: &str) -> Result<[[u8; 8]; 8], String> {
         return Err("unsupported symmetry enum".into());
     }
     let mut methods = file.items.iter().filter_map(|item| match item {
-        Item::Impl(imp) if tokens(&imp.self_ty) == "D4Symmetry" => Some(imp),
+        Item::Impl(imp) if named_type(&imp.self_ty, "D4Symmetry") => Some(imp),
         _ => None,
     });
     let imp = methods.next().ok_or("missing symmetry implementation")?;
@@ -59,8 +62,8 @@ pub fn import_composition(source: &str) -> Result<[[u8; 8]; 8], String> {
     let signature: syn::Signature = syn::parse_quote!(const fn then(self, next: Self) -> Self);
     if thens.next().is_some()
         || !method.attrs.is_empty()
-        || tokens(&method.sig) != tokens(&signature)
-        || tokens(&method.vis) != "pub (crate)"
+        || method.sig != signature
+        || !crate_visibility(&method.vis)
         || method.block.stmts.len() != 3
     {
         return Err("unsupported composition method".into());
@@ -69,8 +72,7 @@ pub fn import_composition(source: &str) -> Result<[[u8; 8]; 8], String> {
         return Err("missing composition table".into());
     };
     let table_ty: syn::Type = syn::parse_quote!([[D4Symmetry; 8]; 8]);
-    if table.ident != "COMPOSE" || !table.attrs.is_empty() || tokens(&table.ty) != tokens(&table_ty)
-    {
+    if table.ident != "COMPOSE" || !table.attrs.is_empty() || *table.ty != table_ty {
         return Err("unsupported composition table".into());
     }
     let expected_use: syn::ItemUse = syn::parse_quote!(
@@ -82,14 +84,14 @@ pub fn import_composition(source: &str) -> Result<[[u8; 8]; 8], String> {
     let Stmt::Item(Item::Use(use_item)) = &method.block.stmts[1] else {
         return Err("missing composition namespace".into());
     };
-    if tokens(use_item) != tokens(&expected_use) {
+    if *use_item != expected_use {
         return Err("unsupported composition namespace".into());
     }
     let expected_tail: Expr = syn::parse_quote!(COMPOSE[self as usize][next as usize]);
     let Stmt::Expr(tail, None) = &method.block.stmts[2] else {
         return Err("missing composition result".into());
     };
-    if tokens(tail) != tokens(&expected_tail) {
+    if *tail != expected_tail {
         return Err("unsupported composition indexing".into());
     }
     let Expr::Array(rows) = table.expr.as_ref() else {
@@ -151,7 +153,7 @@ pub fn import_all(source: &str) -> Result<[u8; 8], String> {
         .iter()
         .filter_map(|item| match item {
             Item::Impl(imp)
-                if tokens(&imp.self_ty) == "D4Symmetry"
+                if named_type(&imp.self_ty, "D4Symmetry")
                     && imp.attrs.is_empty()
                     && imp.trait_.is_none() =>
             {
@@ -169,10 +171,7 @@ pub fn import_all(source: &str) -> Result<[u8; 8], String> {
         return Err("ambiguous symmetry ALL".into());
     };
     let expected_type: syn::Type = syn::parse_quote!([Self; 8]);
-    if !item.attrs.is_empty()
-        || tokens(&item.ty) != tokens(&expected_type)
-        || tokens(&item.vis) != "pub (crate)"
-    {
+    if !item.attrs.is_empty() || item.ty != expected_type || !crate_visibility(&item.vis) {
         return Err("unsupported symmetry ALL declaration".into());
     }
     let Expr::Array(array) = &item.expr else {
@@ -219,9 +218,7 @@ pub fn import_fingerprint(source: &str) -> Result<[u64; 8], String> {
     if file
         .items
         .iter()
-        .filter(
-            |item| matches!(item, Item::Use(use_item) if tokens(use_item) == tokens(&expected_use)),
-        )
+        .filter(|item| matches!(item, Item::Use(use_item) if *use_item == expected_use))
         .count()
         != 1
     {
@@ -230,7 +227,7 @@ pub fn import_fingerprint(source: &str) -> Result<[u64; 8], String> {
     let mut found = Vec::new();
     for item in &file.items {
         let Item::Impl(imp) = item else { continue };
-        if tokens(&imp.self_ty) != "Symmetry" || imp.trait_.is_some() {
+        if !named_type(&imp.self_ty, "Symmetry") || imp.trait_.is_some() {
             continue;
         }
         for member in &imp.items {
@@ -249,7 +246,7 @@ pub fn import_fingerprint(source: &str) -> Result<[u64; 8], String> {
     };
     let signature: syn::Signature = syn::parse_quote!(const fn fingerprint_code(self) -> u64);
     if !method.attrs.is_empty()
-        || tokens(&method.sig) != tokens(&signature)
+        || method.sig != signature
         || !matches!(method.vis, syn::Visibility::Inherited)
         || method.block.stmts.len() != 1
     {
