@@ -17,7 +17,7 @@ locked cross-platform suite and binary checks.
 | Native kernels | AVX2 and NEON release configurations retain their distinct Rust flags and filtered tests |
 | Scalar fallback | Release kernel and correctness tests retain forced scalar dispatch |
 | Generated C | Debug-profile strict-template and sanitizer tests remain distinct from the cross-platform release suite |
-| Quality | Formatting, [Python checks and suites](../CONTRIBUTING.md#run-the-checks-that-cover-the-change), source policies and all-target/all-feature strict Clippy |
+| Quality | Formatting, [Python checks and suites](../CONTRIBUTING.md#run-the-checks-that-cover-the-change), source policies and strict Clippy on all targets with default and all features |
 | Miri | Nightly scalar storage/allocation/kernel checks retain their exact filters |
 
 Specialized jobs check their filters against the compiled library's test list
@@ -38,8 +38,8 @@ test invocations include integration tests and doctests.
 Generated-C polynomial semantic fixtures run on every platform, including
 Windows. ASan/UBSan variants run on Linux and macOS, matching the existing
 sanitizer platform contract: the Windows MinGW toolchain does not ship those
-runtime libraries. The Ubuntu generated-C gate also runs the polynomial suite
-in the debug profile; sanitizer flags are never silently dropped. Shared AVX2
+runtime libraries. The Ubuntu generated-C gate runs the two polynomial sanitizer checks
+in the debug profile and requires their sanitizer flags. Shared AVX2
 multiply helpers are forcibly inlined even at `-O0` to avoid MinGW's by-value
 vector stack ABI ([GCC PR54412 regression coverage](https://gcc.gnu.org/pipermail/gcc-patches/2026-June/719571.html)).
 Unoptimized native/scalar differential tests cover transfer,
@@ -105,7 +105,7 @@ docker exec asimplelife-colima-tests rustup component add clippy rustfmt
 docker exec asimplelife-colima-tests cargo test --locked --lib test_support::compiled_c
 docker exec asimplelife-colima-tests cargo test --locked --lib bf::tests
 docker exec asimplelife-colima-tests python3 .github/scripts/ci.py cross
-docker exec asimplelife-colima-tests cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+docker exec asimplelife-colima-tests python3 .github/scripts/ci.py lint
 docker exec asimplelife-colima-tests python3 .github/scripts/ci.py portable-smoke
 ```
 

@@ -1,5 +1,6 @@
 """One portable command plan for CI jobs and the FreeBSD guest."""
 
+import json
 import os
 from pathlib import Path
 import re
@@ -88,14 +89,76 @@ def commands(name: str) -> list[list[str]]:
         return [["cargo", "fmt", "--all", "--", "--check"],
                 [sys.executable, "-B", "-m", "benchmarks.drivers.check_evidence"],
                 [sys.executable, "-B", ".github/scripts/python_checks.py"],
-                ["cargo", "test", "--locked", "--lib", "--all-features", "source_shape", "--", "--nocapture"],
-                ["cargo", "clippy", "--locked", "--workspace", "--all-targets", "--all-features", "--", "-D", "warnings"]]
+                ["cargo", "test", "--locked", "--lib", "--all-features", "source_shape", "--", "--nocapture"]]
     if name == "miri":
         return [["cargo", "miri", "setup"]] + [
             ["cargo", "miri", "test", "--locked", "--lib", test, "--", *(["--exact"] if exact else []), "--test-threads=1"]
             for test, exact in MIRI_TESTS]
     raise ValueError(f"unknown CI plan: {name}")
 
+
+
+STRICT_FLAGS = [
+    "-D", "warnings", "-F", "dead_code", "-F", "unused_imports",
+    "-F", "clippy::undocumented_unsafe_blocks", "-F", "clippy::missing_safety_doc",
+    "-F", "unsafe_op_in_unsafe_fn",
+]
+
+
+def lint_command(*, all_features: bool = False, json_messages: bool = False) -> list[str]:
+    command = ["cargo", "clippy", "--locked", "--workspace", "--all-targets"]
+    if all_features:
+        command.append("--all-features")
+    if json_messages:
+        command.append("--message-format=json")
+    return [*command, "--", *STRICT_FLAGS]
+
+
+LINT_CONTROLS = (
+    ("positive", "pub fn value() -> u8 { 1 }\n", None),
+    ("dead_code", "fn hidden() {}\n", "dead_code"),
+    ("unused_imports", "use std::fmt::Debug;\npub fn value() {}\n", "unused_imports"),
+    ("undocumented_unsafe_blocks", "pub fn value() -> u8 { unsafe { core::ptr::read(&1) } }\n", "clippy::undocumented_unsafe_blocks"),
+    ("missing_safety_doc", "pub unsafe fn value() {}\n", "clippy::missing_safety_doc"),
+    ("unsafe_op_in_unsafe_fn", "/// # Safety\n/// Pointer must be valid.\npub unsafe fn value(p: *const u8) -> u8 { *p }\n", "E0133"),
+    ("inner_allow_dead_code", "#![allow(dead_code)]\npub fn value() {}\n", "E0453"),
+    ("inner_allow_unused_imports", "#![allow(unused_imports)]\npub fn value() {}\n", "E0453"),
+)
+
+
+def verify_lint_controls() -> None:
+    """Compile isolated controls through exactly the workspace lint command."""
+    with tempfile.TemporaryDirectory(prefix="asl-lint-controls-") as directory:
+        path = Path(directory)
+        (path / "src").mkdir()
+        (path / "Cargo.toml").write_text('[package]\nname = "lint-control"\nversion = "0.0.0"\nedition = "2024"\n', encoding="utf-8")
+        (path / "Cargo.lock").write_text('version = 4\n\n[[package]]\nname = "lint-control"\nversion = "0.0.0"\n', encoding="utf-8")
+        for name, source, expected in LINT_CONTROLS:
+            (path / "src" / "lib.rs").write_text(source, encoding="utf-8")
+            command = lint_command(json_messages=True)
+            result = subprocess.run(command, cwd=path, capture_output=True, text=True, check=False)
+            codes: set[str] = set()
+            for line in result.stdout.splitlines():
+                try:
+                    message = json.loads(line)
+                except json.JSONDecodeError as error:
+                    raise RuntimeError(f"Malformed lint-control output: {name}") from error
+                if message.get("reason") == "compiler-message":
+                    diagnostic = message.get("message", {})
+                    if diagnostic.get("level") == "error" and diagnostic.get("code"):
+                        codes.add(diagnostic["code"]["code"])
+            if expected is None:
+                valid = result.returncode == 0 and not codes
+            else:
+                valid = result.returncode != 0 and codes == {expected}
+            if not valid:
+                raise RuntimeError(f"Lint control {name} failed: exit={result.returncode}, codes={codes}, stderr={result.stderr}")
+
+
+def strict_lint() -> None:
+    verify_lint_controls()
+    run(lint_command())
+    run(lint_command(all_features=True))
 
 def selected_cases(plan: list[list[str]], inventory: set[str]) -> set[str]:
     """Resolve the positive libtest substring filters in one build configuration."""
@@ -169,12 +232,14 @@ def portable_smoke() -> None:
 
 def main(argv: list[str]) -> None:
     if len(argv) != 1:
-        raise ValueError("usage: ci.py cross|native|scalar|generated-c|quality|miri|musl|portable-smoke")
+        raise ValueError("usage: ci.py cross|native|scalar|generated-c|quality|lint|miri|musl|portable-smoke")
     name = argv[0]
     if name == "musl":
         musl()
     elif name == "portable-smoke":
         portable_smoke()
+    elif name == "lint":
+        strict_lint()
     else:
         plan = commands(name)
         if name in {"native", "scalar", "generated-c"}:
@@ -183,6 +248,8 @@ def main(argv: list[str]) -> None:
             run(command)
         if name == "cross":
             verify_ci_binaries.main()
+        if name == "quality":
+            strict_lint()
 
 
 if __name__ == "__main__":

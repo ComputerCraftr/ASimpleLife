@@ -32,9 +32,15 @@ Run these from the repository root for Rust changes.
 ```sh
 cargo fmt --all -- --check
 cargo check --locked --workspace --all-targets --all-features
-cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+python3 .github/scripts/ci.py lint
 cargo test --locked --workspace --all-features --release
 ```
+
+The lint command checks all targets with both default and all features.
+It forbids dead code, unused imports, undocumented unsafe blocks, missing
+safety contracts and implicit unsafe operations in unsafe functions. Small
+compiler fixtures verify that local lint overrides cannot silence the rules.
+Review the actual safety conditions as well.
 
 For the same quality checks as CI, use Python 3.12 in a virtual environment
 with Rustfmt and Clippy installed for the active Rust toolchain.

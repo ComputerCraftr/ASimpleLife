@@ -4,7 +4,16 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+from typing import Any
 
+
+
+def binary_targets(metadata: dict[str, Any]) -> set[tuple[str, str]]:
+    """Select binaries independently of members that provide only libraries."""
+    members = set(metadata["workspace_members"])
+    return {(package["id"], target["name"])
+            for package in metadata["packages"] if package["id"] in members
+            for target in package["targets"] if "bin" in target["kind"]}
 
 def main() -> None:
     if os.name == "nt":
@@ -13,10 +22,7 @@ def main() -> None:
             raise RuntimeError("merged MSVC gate requires the original x86_64 MSVC target")
     metadata = json.loads(subprocess.check_output(
         ["cargo", "metadata", "--locked", "--no-deps", "--format-version", "1"], text=True))
-    members = set(metadata["workspace_members"])
-    expected = {(package["id"], target["name"])
-                for package in metadata["packages"] if package["id"] in members
-                for target in package["targets"] if "bin" in target["kind"]}
+    expected = binary_targets(metadata)
     if not expected:
         raise RuntimeError("no ordinary binary targets discovered")
     artifacts: dict[tuple[str, str], tuple[str, list[str], dict[str, object]]] = {}

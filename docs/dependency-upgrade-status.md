@@ -29,7 +29,7 @@ dependency set.
 
 ```sh
 cargo test --locked --release --test tui_signals -- --test-threads=2
-cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+python3 .github/scripts/ci.py lint
 cargo check --locked --lib --all-features --target x86_64-pc-windows-msvc
 ```
 

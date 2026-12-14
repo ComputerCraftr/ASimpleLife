@@ -1,10 +1,12 @@
 """Small fail-closed controls for the shared CI plan."""
+import json
 import subprocess
 import sys
 import unittest
 from unittest.mock import patch
 
 import ci
+import verify_ci_binaries
 
 
 class PlanTests(unittest.TestCase):
@@ -13,6 +15,40 @@ class PlanTests(unittest.TestCase):
         self.assertIn([sys.executable, "-B", "-m", "benchmarks.drivers.check_evidence"], plan)
         self.assertEqual(plan.count([sys.executable, "-B", ".github/scripts/python_checks.py"]), 1)
         self.assertFalse(any("unittest" in argv for argv in plan))
+
+    def test_lint_profiles_enforce_all_flags(self) -> None:
+        default = ci.lint_command()
+        full = ci.lint_command(all_features=True)
+        self.assertEqual(default[:5], ["cargo", "clippy", "--locked", "--workspace", "--all-targets"])
+        self.assertEqual(full, default[:5] + ["--all-features"] + default[5:])
+        for lint in ("dead_code", "unused_imports", "clippy::undocumented_unsafe_blocks",
+                     "clippy::missing_safety_doc", "unsafe_op_in_unsafe_fn"):
+            self.assertIn(["-F", lint], [default[i:i + 2] for i in range(len(default) - 1)])
+        self.assertEqual(len(ci.LINT_CONTROLS), 8)
+
+    def test_lint_controls_require_expected_diagnostic(self) -> None:
+        def completed(code: str | None) -> subprocess.CompletedProcess[str]:
+            output = "" if code is None else json.dumps({
+                "reason": "compiler-message", "message": {"level": "error", "code": {"code": code}}
+            }) + "\n"
+            return subprocess.CompletedProcess([], 0 if code is None else 1, output, "")
+
+        expected = [completed(item[2]) for item in ci.LINT_CONTROLS]
+        with patch("ci.subprocess.run", side_effect=expected) as mock_run:
+            ci.verify_lint_controls()
+        self.assertEqual(mock_run.call_count, len(ci.LINT_CONTROLS))
+        wrong = [completed(None), completed("E0001")]
+        with patch("ci.subprocess.run", side_effect=wrong):
+            with self.assertRaisesRegex(RuntimeError, "Lint control dead_code failed"):
+                ci.verify_lint_controls()
+
+    def test_binary_inventory_ignores_library_only_members(self) -> None:
+        metadata = {"workspace_members": ["root", "importer"], "packages": [
+            {"id": "root", "targets": [{"name": "life", "kind": ["bin"]}]},
+            {"id": "importer", "targets": [{"name": "proof", "kind": ["lib"]}]},
+            {"id": "other", "targets": [{"name": "not-a-member", "kind": ["bin"]}]},
+        ]}
+        self.assertEqual(verify_ci_binaries.binary_targets(metadata), {("root", "life")})
 
     def test_cross_plan_keeps_locked_all_feature_check_and_release_suite(self) -> None:
         check, tests = ci.commands('cross')

@@ -28,6 +28,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/rust-setup
+        with:
+          components: clippy
+      - name: Run strict lint checks
+        if: runner.os != 'Linux'
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} .github/scripts/ci.py lint
       - name: Run shared locked checks, release tests, and artifact verification
         run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} .github/scripts/ci.py cross
 
