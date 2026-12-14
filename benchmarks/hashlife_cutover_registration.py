@@ -1,58 +1,11 @@
 #!/usr/bin/env python3
-"""Pin a local execution of a portable legacy cutover policy."""
-import argparse
-import json
+"""Compatibility CLI; the implementation lives in benchmarks/drivers."""
 from pathlib import Path
-import platform
-import subprocess
-
-import hashlife_cutover as cutover
-
-PINS = {
-    "baseline_binary": "baselineBinarySha256",
-    "binary": "binarySha256",
-    "baseline_memory_binary": "baselineMemoryBinarySha256",
-    "candidate_memory_binary": "candidateMemoryBinarySha256",
-    "supervisor": "supervisorSha256",
-}
-
-
-def register(policy_path, corpus_path, artifacts, output, selection_report=None):
-    policy = json.loads(policy_path.read_text())
-    if cutover.digest(corpus_path) != policy["corpusSha256"]:
-        raise ValueError("corpus does not match the portable policy")
-    overlap = set(policy) & set(PINS.values())
-    if overlap:
-        raise ValueError("start with a portable policy without executable pins")
-    policy.update({key: cutover.digest(artifacts[name]) for name, key in PINS.items()})
-    policy.update(
-        controllerSha256=cutover.digest(Path(cutover.__file__)),
-        preregisteredPlatform=platform.platform(),
-        machine=platform.machine(),
-        sourceRevision=subprocess.check_output(
-            ["git", "rev-parse", "HEAD"], cwd=cutover.ROOT, text=True
-        ).strip(),
-    )
-    if selection_report is not None:
-        policy["selectionReportSha256"] = cutover.digest(selection_report)
-    output.parent.mkdir(parents=True, exist_ok=True)
-    with output.open("x") as result:
-        json.dump(policy, result, indent=2)
-        result.write("\n")
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--policy", type=Path, required=True)
-    parser.add_argument("--corpus", type=Path, required=True)
-    parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--selection-report", type=Path)
-    for name in PINS:
-        parser.add_argument("--" + name.replace("_", "-"), type=Path, required=True)
-    args = parser.parse_args()
-    register(args.policy, args.corpus, {name: getattr(args, name) for name in PINS},
-             args.output, args.selection_report)
-
+import runpy
+import sys
 
 if __name__ == "__main__":
-    main()
+    directory = Path(__file__).resolve().parent
+    runpy.run_path(str(directory / "compat.py"))["rewrite_legacy_inputs"]()
+    sys.path.insert(0, str(directory.parent))
+    runpy.run_module("benchmarks.drivers." + Path('hashlife_cutover_registration.py').stem, run_name="__main__")

@@ -8,6 +8,11 @@ import ci
 
 
 class PlanTests(unittest.TestCase):
+    def test_quality_uses_grouped_benchmark_checks(self):
+        plan = ci.commands("quality")
+        self.assertIn([sys.executable, "-B", "-m", "benchmarks.drivers.check_evidence"], plan)
+        self.assertIn([sys.executable, "-B", "-m", "unittest", "discover", "-s", "benchmarks/tests"], plan)
+
     def test_cross_plan_keeps_locked_all_feature_check_and_release_suite(self):
         check, tests = ci.commands('cross')
         self.assertEqual(check, ['cargo', 'check', '--locked', '--workspace', '--all-targets', '--all-features'])

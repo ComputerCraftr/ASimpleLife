@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import hashlife_d4_cli_pressure as pressure
+from benchmarks.drivers import hashlife_d4_cli_pressure as pressure
 
 
 class PressureChecks(unittest.TestCase):

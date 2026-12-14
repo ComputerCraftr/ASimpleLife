@@ -1,6 +1,6 @@
 import unittest
 
-import hashlife_d4_split_qualify as split
+from benchmarks.drivers import hashlife_d4_split_qualify as split
 
 
 class PairedTimingTests(unittest.TestCase):

@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import hashlife_cutover as gate
+from benchmarks.drivers import hashlife_cutover as gate
 
 
 class QualificationTests(unittest.TestCase):
@@ -19,9 +19,9 @@ class QualificationTests(unittest.TestCase):
                 gate.artifact_workspace(path)
 
     def test_native_d4_pressure_profile_preserves_legacy_and_rejects_wrong_cap(self):
-        path = Path(__file__).resolve().parent
-        native = json.loads((path / 'hashlife_d4_native_v1.json').read_text())
-        legacy = json.loads((path / 'hashlife_d4_joint_v1.json').read_text())
+        path = Path(__file__).resolve().parents[1]
+        native = json.loads((path / 'fixtures' / 'hashlife_d4_native_v1.json').read_text())
+        legacy = json.loads((path / 'fixtures' / 'hashlife_d4_joint_v1.json').read_text())
         gate.validate_d4_corpus(legacy)
         gate.validate_d4_corpus(native, 'native-32mib-v1')
         with self.assertRaises(ValueError):
@@ -82,11 +82,11 @@ class QualificationTests(unittest.TestCase):
             0x810240000, 0x1008240000, 0x40810040000, 0x41008040000,
             0x200810200000, 0x201008200000, 0x240810000000, 0x241008000000,
         })
-        path = Path(__file__).resolve().parent
-        with (path / 'hashlife_h2_guard_v1.json').open() as handle:
+        path = Path(__file__).resolve().parents[1]
+        with (path / 'fixtures' / 'hashlife_h2_guard_v1.json').open() as handle:
             with self.assertRaises(ValueError):
                 gate.validate_h2_targets(json.load(handle))
-        with (path / 'hashlife_h2_guard_v2.json').open() as handle:
+        with (path / 'fixtures' / 'hashlife_h2_guard_v2.json').open() as handle:
             gate.validate_h2_targets(json.load(handle))
 
     def test_h2_preflight_rejects_uncertified_and_overlapping_words(self):
@@ -252,9 +252,9 @@ class QualificationTests(unittest.TestCase):
 
 class D4QualificationTests(unittest.TestCase):
     def setUp(self):
-        root = Path(__file__).resolve().parent
-        self.corpus = json.loads((root / 'hashlife_d4_joint_v1.json').read_text())
-        self.registration = json.loads((root / 'hashlife_d4_joint_registration_v1.json').read_text())
+        root = Path(__file__).resolve().parents[1]
+        self.corpus = json.loads((root / 'fixtures' / 'hashlife_d4_joint_v1.json').read_text())
+        self.registration = json.loads((root / 'policies' / 'hashlife_d4_joint_registration_v1.json').read_text())
         self.report = {'split': 'holdout', 'corpusSha256': self.registration['corpusSha256'],
                        'platform': 'macOS-27.2.1-arm64-arm-64bit-Mach-O', 'machine': 'arm64',
                        'warmups': 1, 'measuredPairs': 7, 'modes': ['d4-joint'],
@@ -301,11 +301,11 @@ class D4QualificationTests(unittest.TestCase):
         self.assertFalse(result['modes']['d4-joint']['lifetimeCoverageComplete'])
 
     def test_native_mib_gate_checks_every_pressure_arm_and_warmup(self):
-        root = Path(__file__).resolve().parent
+        root = Path(__file__).resolve().parents[1]
         old_report = self.report
         old_registration = self.registration
-        self.corpus = json.loads((root / 'hashlife_d4_native_v1.json').read_text())
-        self.registration = json.loads((root / 'hashlife_d4_native_registration_v2.json').read_text())
+        self.corpus = json.loads((root / 'fixtures' / 'hashlife_d4_native_v1.json').read_text())
+        self.registration = json.loads((root / 'policies' / 'hashlife_d4_native_registration_v2.json').read_text())
         self.report = copy.deepcopy(old_report)
         self.report['corpusSha256'] = self.registration['corpusSha256']
         for key in ('baselineBinarySha256', 'binarySha256', 'baselineMemoryBinarySha256',

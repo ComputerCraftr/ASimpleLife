@@ -38,7 +38,7 @@ mod tests {
     fn frozen_inventory_is_pinned_and_bounded() -> Result<(), String> {
         let manifest: ApprovalManifestV1 = serde_json::from_str(include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/benchmarks/future_promotion_v1.json"
+            "/benchmarks/policies/future_promotion_v1.json"
         )))
         .map_err(|error| format!("frozen manifest must parse: {error}"))?;
         assert_eq!(

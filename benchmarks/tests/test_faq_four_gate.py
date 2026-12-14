@@ -3,14 +3,14 @@ import json
 import unittest
 from pathlib import Path
 
-import hashlife_cutover as gate
+from benchmarks.drivers import hashlife_cutover as gate
 
 
 class FaqQualificationTests(unittest.TestCase):
     def setUp(self):
-        root = Path(__file__).resolve().parent
-        self.corpus = json.loads((root / 'hashlife_faq_four_v3.json').read_text())
-        self.registration = json.loads((root / 'hashlife_faq_four_registration_v3.json').read_text())
+        root = Path(__file__).resolve().parents[1]
+        self.corpus = json.loads((root / 'fixtures' / 'hashlife_faq_four_v3.json').read_text())
+        self.registration = json.loads((root / 'policies' / 'hashlife_faq_four_registration_v3.json').read_text())
         self.report = {'split': 'holdout', 'corpusSha256': self.registration['corpusSha256'],
             'platform': 'macOS-27.2.1-arm64-arm-64bit-Mach-O', 'machine': 'arm64',
             'warmups': 1, 'measuredPairs': 7, 'modes': ['faq-four'], 'defaultCandidateMode': None,
@@ -58,7 +58,7 @@ class FaqQualificationTests(unittest.TestCase):
 
     def test_frozen_corpus_and_valid_evidence(self):
         gate.validate_faq_corpus(self.corpus)
-        self.assertEqual(gate.digest(Path(__file__).resolve().parent / 'hashlife_faq_four_v3.json'),
+        self.assertEqual(gate.digest(Path(__file__).resolve().parents[1] / 'fixtures' / 'hashlife_faq_four_v3.json'),
                          self.registration['corpusSha256'])
         result = self.evaluate()
         self.assertTrue(result['qualified'], result)

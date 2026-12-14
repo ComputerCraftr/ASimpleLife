@@ -39,3 +39,11 @@ target/
 /benchmarks/hashlife_h2_guard_registration_v1.json
 /benchmarks/hashlife_h2_guard_registration_v2.json
 /docs/research/binary_snapshot_benchmark.md
+
+# Keep generated benchmark receipts ignored in all benchmark subdirectories.
+/benchmarks/**/*.local.json
+/benchmarks/**/*.receipt.json
+/benchmarks/**/*.log
+/benchmarks/**/evidence/
+/benchmarks/**/hashlife_h2_guard_registration_v1.json
+/benchmarks/**/hashlife_h2_guard_registration_v2.json

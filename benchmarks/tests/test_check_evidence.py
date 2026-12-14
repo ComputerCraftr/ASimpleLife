@@ -3,9 +3,9 @@ from pathlib import Path
 import tempfile
 import unittest
 
-import check_evidence as check
-import hashlife_cutover as cutover
-import hashlife_cutover_registration as registration
+from benchmarks.drivers import check_evidence as check
+from benchmarks.drivers import hashlife_cutover as cutover
+from benchmarks.drivers import hashlife_cutover_registration as registration
 
 
 class EvidenceHygieneTests(unittest.TestCase):

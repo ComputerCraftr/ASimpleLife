@@ -438,7 +438,7 @@ fn allocation_accounting_remains_separate() {
 fn checked_in_manifest_is_incomplete_and_empty() {
     let manifest: ApprovalManifestV1 = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/benchmarks/future_promotion_v1.json"
+        "/benchmarks/policies/future_promotion_v1.json"
     )))
     .or_invariant("versioned promotion manifest must parse");
     assert_eq!(manifest.evidence_status, EvidenceStatusV1::Incomplete);
@@ -470,7 +470,7 @@ fn checked_in_manifest_is_incomplete_and_empty() {
 fn frozen_selection_reuse_families_execute_exactly_and_fail_closed() -> Result<(), String> {
     let manifest: ApprovalManifestV1 = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/benchmarks/future_promotion_v1.json"
+        "/benchmarks/policies/future_promotion_v1.json"
     )))
     .map_err(|error| error.to_string())?;
     for case in manifest

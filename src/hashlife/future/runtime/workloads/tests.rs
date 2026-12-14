@@ -8,7 +8,7 @@ fn frozen_selection_pressure_applies_and_reaches_its_declared_limit() -> Result<
     let manifest: crate::hashlife::future::promotion::ApprovalManifestV1 =
         serde_json::from_str(include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/benchmarks/future_promotion_v1.json"
+            "/benchmarks/policies/future_promotion_v1.json"
         )))
         .map_err(|error| error.to_string())?;
     let mut checked = 0;

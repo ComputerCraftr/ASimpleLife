@@ -22,7 +22,7 @@ explanation. Link to the relevant command, source file, or recorded result.
   a named recovery ref. Keep Finder metadata, build outputs, and raw validation
   logs out of commits. Save local execution evidence under
   `evidence/` and keep portable policies and inputs in Git. Run
-  `python3 -B benchmarks/check_evidence.py` before sharing benchmark changes.
+  `python3 -B -m benchmarks.drivers.check_evidence` before sharing benchmark changes.
   See [.gitignore](.gitignore).
 
 ## Run the checks that cover the change

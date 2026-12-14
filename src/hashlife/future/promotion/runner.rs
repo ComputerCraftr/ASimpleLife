@@ -976,7 +976,7 @@ fn promotion_pipeline_controller() -> Result<(), String> {
         return Ok(());
     }
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let manifest_path = root.join("benchmarks/future_promotion_v1.json");
+    let manifest_path = root.join("benchmarks/policies/future_promotion_v1.json");
     let executables = Executables {
         audit: required_executable(AUDIT_EXE_ENV)?,
         timing: required_executable(TIMING_EXE_ENV)?,

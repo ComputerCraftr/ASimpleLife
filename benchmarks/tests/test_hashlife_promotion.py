@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 import unittest
 
-import hashlife_promotion as gate
+from benchmarks.drivers import hashlife_promotion as gate
 
 
 class RepeatableSpeedupTests(unittest.TestCase):
@@ -35,7 +35,7 @@ class RepeatableSpeedupTests(unittest.TestCase):
                 gate.audit_bounds(dict(sample, **{key: value}), True)
 
     def test_joint_requires_separate_attested_backoff_control(self):
-        campaign = json.loads(Path("benchmarks/hashlife_d4_split_equal_v3.json").read_text())
+        campaign = json.loads(Path("benchmarks/fixtures/hashlife_d4_split_equal_v3.json").read_text())
         campaign["comparisonKind"] = "d4-backoff-v1"
         campaign["baselinePath"]["pressureJumpBackoffEnabled"] = False
         campaign["candidatePath"]["pressureJumpBackoffEnabled"] = True
@@ -99,7 +99,7 @@ class RepeatableSpeedupTests(unittest.TestCase):
             self.evaluate()
 
     def test_spatial_registration_and_execution_evidence(self):
-        campaign = json.loads(Path(__file__).with_name("hashlife_spatial_jump_v2.json").read_text())
+        campaign = json.loads((Path(__file__).resolve().parents[1] / "fixtures" / "hashlife_spatial_jump_v2.json").read_text())
         gate.validate_campaign(campaign)
         wrong = copy.deepcopy(campaign)
         wrong["candidatePath"]["packedLeafEnabled"] = False
@@ -124,21 +124,21 @@ class RepeatableSpeedupTests(unittest.TestCase):
             gate.check_spatial_execution(sample, warm, True)
 
     def test_d4_owner_is_the_only_dispatch_change_and_uses_new_inputs(self):
-        campaign = json.loads(Path(__file__).with_name("hashlife_d4_unified_v2.json").read_text())
+        campaign = json.loads((Path(__file__).resolve().parents[1] / "fixtures" / "hashlife_d4_unified_v2.json").read_text())
         gate.validate_campaign(campaign)
         wrong = copy.deepcopy(campaign)
         wrong["candidatePath"]["packedLeafEnabled"] = False
         with self.assertRaises(ValueError):
             gate.validate_campaign(wrong)
-        old = json.loads(Path(__file__).with_name("hashlife_d4_native_v1.json").read_text())
+        old = json.loads((Path(__file__).resolve().parents[1] / "fixtures" / "hashlife_d4_native_v1.json").read_text())
         campaign["cases"][0]["case"] = old["holdout"][0]
         with self.assertRaises(ValueError):
             gate.validate_campaign(campaign)
 
     def test_d4_pressure40_scope_is_explicit_and_keeps_legacy_unchanged(self):
-        root = Path(__file__).parent
-        old = json.loads((root / "hashlife_d4_unified_v2.json").read_text())
-        fresh = json.loads((root / "hashlife_d4_framed_independent_v2.json").read_text())
+        root = Path(__file__).resolve().parents[1]
+        old = json.loads((root / "fixtures" / "hashlife_d4_unified_v2.json").read_text())
+        fresh = json.loads((root / "fixtures" / "hashlife_d4_framed_independent_v2.json").read_text())
         gate.validate_campaign(old)
         gate.validate_campaign(fresh)
         self.assertEqual(gate.PRESSURE_CAP, 32 * 1024 * 1024)
@@ -171,7 +171,7 @@ class RepeatableSpeedupTests(unittest.TestCase):
         gate.validate_campaign(broken)
 
     def test_task_reuse_campaign_requires_attested_d4_only_controls(self):
-        campaign = json.loads(Path(__file__).with_name("hashlife_d4_framed_independent_v2.json").read_text())
+        campaign = json.loads((Path(__file__).resolve().parents[1] / "fixtures" / "hashlife_d4_framed_independent_v2.json").read_text())
         campaign["comparisonKind"] = "d4-task-reuse-v1"
         campaign["baselinePath"]["pressureReuseTasksEnabled"] = False
         campaign["baselinePath"]["pressureJumpBackoffEnabled"] = False
@@ -186,7 +186,7 @@ class RepeatableSpeedupTests(unittest.TestCase):
         self.assertEqual(gate.PRESSURE_CAP, 32 * 1024 * 1024)
 
     def test_d4_only_requires_both_optional_controls_disabled(self):
-        campaign = json.loads(Path(__file__).with_name("hashlife_d4_framed_independent_v2.json").read_text())
+        campaign = json.loads((Path(__file__).resolve().parents[1] / "fixtures" / "hashlife_d4_framed_independent_v2.json").read_text())
         campaign["comparisonKind"] = "d4-only-v1"
         campaign["baselinePath"]["pressureReuseTasksEnabled"] = False
         campaign["baselinePath"]["pressureJumpBackoffEnabled"] = False
@@ -199,7 +199,7 @@ class RepeatableSpeedupTests(unittest.TestCase):
                 gate.validate_campaign(broken)
 
     def test_flat_profile_attests_every_transitive_feature(self):
-        campaign = json.loads(Path(__file__).with_name("hashlife_d4_framed_independent_v2.json").read_text())
+        campaign = json.loads((Path(__file__).resolve().parents[1] / "fixtures" / "hashlife_d4_framed_independent_v2.json").read_text())
         campaign["comparisonKind"] = "d4-task-flat-v1"
         baseline = campaign["baselinePath"]
         baseline["pressureReuseTasksEnabled"] = False
@@ -223,7 +223,7 @@ class RepeatableSpeedupTests(unittest.TestCase):
                 gate.validate_campaign(broken)
 
     def test_combined_task_and_retry_requires_three_exact_arms(self):
-        campaign = json.loads(Path(__file__).with_name("hashlife_d4_framed_independent_v2.json").read_text())
+        campaign = json.loads((Path(__file__).resolve().parents[1] / "fixtures" / "hashlife_d4_framed_independent_v2.json").read_text())
         campaign["comparisonKind"] = "d4-task-reuse-backoff-v1"
         campaign["baselinePath"]["pressureReuseTasksEnabled"] = False
         campaign["baselinePath"]["pressureJumpBackoffEnabled"] = False
@@ -257,7 +257,7 @@ class RepeatableSpeedupTests(unittest.TestCase):
             gate.check_d4_execution(sample, "near-pressure", False)
 
     def test_version_two_campaign_keeps_absolute_pressure_cap(self):
-        campaign = json.loads(Path(__file__).with_name("hashlife_packed_tile_v2.json").read_text())
+        campaign = json.loads((Path(__file__).resolve().parents[1] / "fixtures" / "hashlife_packed_tile_v2.json").read_text())
         gate.validate_campaign(campaign)
         pressure_case = next(item["case"] for item in campaign["cases"] if item["case"]["family"] == "near-pressure")
         pressure_case["allocationHardLimitBytes"] = gate.PRESSURE_CAP * 2

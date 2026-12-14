@@ -71,8 +71,8 @@ GC rebuilds the fact from the live shapes within its ordinary slice budget.
 
 The shortcut is enabled by default after independent checks confirmed that it
 returned the same results, avoided H2 table construction on admitted inputs,
-and passed the timing and memory gates. The [portable workload inputs](../benchmarks/hashlife_h2_guard_v2.json)
-and [registration policy](../benchmarks/hashlife_h2_guard_policy_v2.json) reproduce
+and passed the timing and memory gates. The [portable workload inputs](../benchmarks/fixtures/hashlife_h2_guard_v2.json)
+and [registration policy](../benchmarks/policies/hashlife_h2_guard_policy_v2.json) reproduce
 the comparison.
 
 ## Shared shape IDs for rotations and reflections
@@ -104,8 +104,8 @@ proof of identical placement. The revised default improved repeated queries
 and snapshot open and reload in paired trials. Both cold acquisition cases
 passed their regression checks. The compact build used less memory on the
 same inputs. A separate capped CLI run forced collection, advanced and
-matched the reference after reload. [Portable workload corpus](../benchmarks/hashlife_d4_native_v1.json) ·
-[Pressure policy](../benchmarks/hashlife_d4_native_registration_v2.json)
+matched the reference after reload. [Portable workload corpus](../benchmarks/fixtures/hashlife_d4_native_v1.json) ·
+[Pressure policy](../benchmarks/policies/hashlife_d4_native_registration_v2.json)
 
 ## Arena reclamation
 
@@ -160,7 +160,7 @@ matching results. The warm, ordinary and pressure controls passed the timing
 and memory limits. This evidence covers the guarded spatial path. See the [separate D4 qualification](#shared-shape-ids-for-rotations-and-reflections)
 for the independent orbit and memory checks.
 [Compare the schedulers](reserved-step.md#large-compressed-boards) or use
-the [portable confirmation cases](../benchmarks/hashlife_spatial_confirmation_v2.json).
+the [portable confirmation cases](../benchmarks/fixtures/hashlife_spatial_confirmation_v2.json).
 For the paired runner, build both binaries with `--no-default-features` and
 `packed-leaf`. Add `spatial-jump` only to the candidate. Use
 `experimental-future` for timing and `future-memory-audit` for allocation checks.
@@ -179,7 +179,7 @@ The packed tile handoff became default after the cold improvement repeated
 across three independently paired trials and exceeded the measured baseline
 noise. The workloads passed their timing, memory, correctness, and pressure
 gates. Public controls check that cold misses use native base lanes while a
-resident lookup skips tile acquisition. [Portable campaign](../benchmarks/hashlife_packed_tile_128_v2.json) ·
+resident lookup skips tile acquisition. [Portable campaign](../benchmarks/fixtures/hashlife_packed_tile_128_v2.json) ·
 [Packed acquisition and tests](../src/hashlife/node/packed_leaf.rs)
 
 ### Optional one-tick parent kernel
@@ -234,7 +234,7 @@ authorizes a chronological first-hit shortcut.
 ## Historical exact-join qualification
 
 The ordered separator and packed parent join became defaults after they
-qualified together on a [frozen corpus](../benchmarks/hashlife_cutover_pressure_v3.json)
+qualified together on a [frozen corpus](../benchmarks/fixtures/hashlife_cutover_pressure_v3.json)
 with matching outputs, real pressure and audited owned memory. Earlier
 campaigns exposed missing pressure cases and incomplete allocation coverage.
 
@@ -313,10 +313,10 @@ Freeze the workload inputs, target family, and checks for actual dispatch
 before collecting any version 2 timings. Use independent inputs for a new
 qualification. The controller pins the clean source revision, campaign,
 timing and memory-audit binaries, and shared Rust supervisor. The
-[packed-tile campaign](../benchmarks/hashlife_packed_tile_v2.json) is the
+[packed-tile campaign](../benchmarks/fixtures/hashlife_packed_tile_v2.json) is the
 first version 2 registration.
 
-The [D4 comparison](../benchmarks/hashlife_d4_unified_v2.json) measures the
+The [D4 comparison](../benchmarks/fixtures/hashlife_d4_unified_v2.json) measures the
 cost of sharing a shape across rotations and reflections. Both sides use
 packed leaves, the packed parent, the separator and the certified empty
 guard. Only the candidate uses the recursive D4 owner. Repeated queries must
@@ -345,7 +345,7 @@ the case order between trials. Memory-audit processes use the same requests.
   full-grid solver materialization, the absolute memory cap, and a
   conservative owned-memory ratio at most 1.05. The original pressure gate
   requires both builds to reach 24 MiB under a 32 MiB cap and collect.
-  The [split D4 gate](../benchmarks/hashlife_d4_split_qualify.py) keeps
+  The [split D4 gate](../benchmarks/drivers/hashlife_d4_split_qualify.py) keeps
   equal-work timing separate when the candidate avoids that pressure.
   A distinct registered CLI case must reach the floor, reclaim memory,
   finish within the cap and match the reference after reload. Correctness,
@@ -362,20 +362,20 @@ sampled retained bytes. The upper bound still counts the whole engine and
 the full process heap peak. Session workloads and `d4-joint-v1` receipts
 retain the earlier bounds.
 
-Use the [version 2 controller](../benchmarks/hashlife_promotion.py) to
+Use the [version 2 controller](../benchmarks/drivers/hashlife_promotion.py) to
 register the recorded executable paths before measurement. Keep registration,
 raw pairs and reports under `evidence/`. The original controller remains
 available for historical receipts.
 
 ```sh
-python3 -B benchmarks/hashlife_promotion.py register \
-  --campaign benchmarks/hashlife_packed_tile_v2.json \
+python3 -B -m benchmarks.drivers.hashlife_promotion register \
+  --campaign benchmarks/fixtures/hashlife_packed_tile_v2.json \
   --binary-source-revision COMPILED_REVISION \
   --baseline /path/to/baseline/future_measure --candidate /path/to/candidate/future_measure \
   --baseline-audit /path/to/audit/baseline/future_measure \
   --candidate-audit /path/to/audit/candidate/future_measure \
   --supervisor /path/to/isabelle_watchdog-test --output evidence/packed-tile-v2
-python3 -B benchmarks/hashlife_promotion.py run \
+python3 -B -m benchmarks.drivers.hashlife_promotion run \
   --registration evidence/packed-tile-v2/registration.json
 ```
 
@@ -384,11 +384,11 @@ python3 -B benchmarks/hashlife_promotion.py run \
 Build the baseline and candidate `future_measure` binaries with separate Cargo
 target directories. Build the shared Rust supervisor with
 `cargo test --locked --test isabelle_watchdog --no-run`.
-The [cutover controller](../benchmarks/hashlife_cutover.py) can run the
-[original registered corpus](../benchmarks/hashlife_cutover_v1.json).
+The [cutover controller](../benchmarks/drivers/hashlife_cutover.py) can run the
+[original registered corpus](../benchmarks/fixtures/hashlife_cutover_v1.json).
 
 ```sh
-python3 -B benchmarks/hashlife_cutover.py \
+python3 -B -m benchmarks.drivers.hashlife_cutover \
   --supervisor /absolute/path/to/isabelle_watchdog-test \
   --baseline-binary /absolute/path/to/baseline/future_measure \
   --binary /absolute/path/to/candidate/future_measure \
@@ -400,7 +400,7 @@ sample attests its request hash, process identity and result digest. The
 controller excludes one warmup pair and alternates execution order across
 seven measured pairs. Use a separate report path for the frozen holdout.
 
-The [legacy registration generator](../benchmarks/hashlife_cutover_registration.py)
+The [legacy registration generator](../benchmarks/drivers/hashlife_cutover_registration.py)
 adds local executable pins to a portable policy. Pass
 `--policy`, `--corpus`, the same timing and audit executables, and the
 supervisor. Write its `--output` below `evidence/`.
@@ -430,7 +430,7 @@ scope and the engine's modeled inline storage. The separate hard-cap bound
 also charges possible overlap inside the allocator during reallocation.
 These measures concern requested allocation bytes.
 
-The [third portable corpus](../benchmarks/hashlife_cutover_pressure_v3.json)
+The [third portable corpus](../benchmarks/fixtures/hashlife_cutover_pressure_v3.json)
 uses two seeded sessions with a 32,000,000-byte hard cap and a 75% pressure
 floor. New version 2 runs use their own registered workload, cap, and noise
 rules.
@@ -543,7 +543,7 @@ example and snapshot check. On an idle host, run
 `cargo test --locked --release --test faq_public_bench -- --ignored --nocapture`
 to compare the public query and scalar fallback with fresh sessions. The
 output separates setup from query time and reports retained bytes before
-and after reclamation. The [diagnostic benchmark](../benchmarks/hashlife_faq_v4.py)
+and after reclamation. The [diagnostic benchmark](../benchmarks/drivers/hashlife_faq_v4.py)
 uses a persistent session memo under `experimental-future`. It compares the
 same solver with literal evaluation and checks pressure on unrelated work.
 See the [proof scope](../proofs/packed_join/TYPED_IMPORT_README.md) for the

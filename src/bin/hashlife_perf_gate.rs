@@ -7,7 +7,7 @@ use a_simple_life::hashlife::{HashLifeLimits, HashLifeSession, PopulationCount};
 use a_simple_life::life::GameOfLife;
 use serde::Deserialize;
 
-const CORPUS: &str = include_str!("../../benchmarks/hashlife_corpus_v1.json");
+const CORPUS: &str = include_str!("../../benchmarks/fixtures/hashlife_corpus_v1.json");
 const REFERENCE_LIMIT: Duration = Duration::from_secs(5);
 const REFERENCE_RSS_LIMIT: usize = 1024 * 1024 * 1024;
 

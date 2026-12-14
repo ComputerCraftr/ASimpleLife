@@ -3,8 +3,8 @@ from pathlib import Path
 import tempfile
 import unittest
 
-import hashlife_faq_v4 as gate
-import hashlife_promotion as promotion
+from benchmarks.drivers import hashlife_faq_v4 as gate
+from benchmarks.drivers import hashlife_promotion as promotion
 
 
 def sample(case, candidate, audit=False):

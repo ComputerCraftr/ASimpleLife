@@ -80,8 +80,8 @@ def commands(name):
             "runtime_is_clean_under_asan_ubsan", "bf::tests::polynomial_backend")]
     if name == "quality":
         return [["cargo", "fmt", "--all", "--", "--check"],
-                [sys.executable, "-B", "benchmarks/check_evidence.py"],
-                [sys.executable, "-B", "-m", "unittest", "discover", "-s", "benchmarks"],
+                [sys.executable, "-B", "-m", "benchmarks.drivers.check_evidence"],
+                [sys.executable, "-B", "-m", "unittest", "discover", "-s", "benchmarks/tests"],
                 [sys.executable, "-B", "-m", "unittest", "discover", "-s", ".github/scripts", "-p", "test_ci.py"],
                 ["cargo", "test", "--locked", "--lib", "--all-features", "source_shape", "--", "--nocapture"],
                 ["cargo", "clippy", "--locked", "--workspace", "--all-targets", "--all-features", "--", "-D", "warnings"]]
