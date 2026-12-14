@@ -264,3 +264,23 @@ fn fixed_capacity_builder_fails_closed_on_truncation() {
     assert!(wrong.push(Gate::Const(false)).is_none());
     assert!(wrong.finish(0).is_none());
 }
+
+#[test]
+fn even_discrepancy_count_is_not_an_unsat_certificate() {
+    let nodes = [Gate::Const(true)];
+    let graph = CompactMiter {
+        input_count: 1,
+        nodes: &nodes,
+        discrepancy: 0,
+        scope: MARKED,
+    };
+    let mut proof_storage = [0_u8; 1];
+    let result = analyze(graph, 1, LIMITS, &mut proof_storage, || false);
+    assert_eq!(result.coefficients, Some([2, 1, 0, 0, 0]));
+    assert!(matches!(result.outcome, Outcome::Different { witness: 0 }));
+    let mut no_storage = [];
+    assert!(matches!(
+        analyze(graph, 1, LIMITS, &mut no_storage, || false).outcome,
+        Outcome::Unknown
+    ));
+}
