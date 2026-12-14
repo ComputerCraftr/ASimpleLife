@@ -30,6 +30,8 @@ pub use collection::{
 };
 mod conversion;
 mod faq_demand;
+#[cfg(feature = "experimental-future")]
+mod faq_six_demand;
 pub use faq_demand::MarkedFourTick;
 #[cfg(test)]
 pub(in crate::hashlife) use faq_demand::POISON_FAQ_SOURCE;

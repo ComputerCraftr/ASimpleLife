@@ -69,6 +69,11 @@ pub use population::PopulationCount;
 pub use scheduler::packed_parent::faq_four_tick::{
     Demand as MarkedFourTickDemand, Response as MarkedFourTickResponse,
 };
+#[cfg(feature = "experimental-future")]
+pub use scheduler::packed_parent::faq_six_tick::{
+    Demand as MarkedSixTickDemand, Outcome as MarkedSixTickOutcome,
+    Response as MarkedSixTickResponse,
+};
 #[cfg(feature = "resumable-gc")]
 pub use session::{
     HashLifeAdvancePoll, HashLifeOwnedAdvance, HashLifeOwnedTailReclamation, HashLifeShapeMarkPoll,

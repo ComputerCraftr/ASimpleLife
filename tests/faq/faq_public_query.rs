@@ -416,3 +416,251 @@ fn certified_placements_share_only_the_guarded_marked_action() -> Result<(), Str
     }
     Ok(())
 }
+
+#[cfg(feature = "experimental-future")]
+#[test]
+fn twelve_port_public_query_matches_full_packed_route_and_sparse_life() -> Result<(), String> {
+    use a_simple_life::hashlife::MarkedSixTickDemand;
+    use std::collections::HashSet;
+    let ports = [
+        (10_i64, 10_i64),
+        (11, 11),
+        (12, 12),
+        (10, 12),
+        (11, 10),
+        (12, 10),
+        (15, 10),
+        (15, 11),
+        (16, 10),
+        (16, 11),
+        (16, 12),
+        (17, 11),
+    ];
+    let marks = [(10_i64, 11_i64), (12, 11)];
+    let mut seed = 89127_u32;
+    let mut source = HashSet::new();
+    for _ in 0..2 {
+        source.clear();
+        for y in 0..24_i64 {
+            for x in 0..24_i64 {
+                let alive = if (14..=22).contains(&x) && (4..=19).contains(&y) {
+                    true
+                } else {
+                    seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    (seed >> 5) % 10 < 2
+                };
+                if alive {
+                    source.insert((x, y));
+                }
+            }
+        }
+    }
+    let grid = BitGrid::from_cells(&source.iter().copied().collect::<Vec<_>>());
+    let mut session = HashLifeSession::new();
+    session
+        .try_load_grid(&grid)
+        .map_err(|e| format!("load: {e:?}"))?;
+    let demand = MarkedSixTickDemand {
+        frame: 0,
+        seam: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+        marks: [(10, 11), (12, 11)],
+        weights: [3, 7],
+        prior: [1, 2],
+    };
+    let reduced = session
+        .marked_six_tick((0, 0), demand, 10_000_000, true)
+        .ok_or("reduced query")?;
+    let full = session
+        .marked_six_tick((0, 0), demand, 10_000_000, false)
+        .ok_or("full query")?;
+    assert!(reduced.outcomes().eq(full.outcomes()));
+    assert!((2..12).contains(&reduced.active_ports.count_ones()));
+    assert!(reduced.lane_gates < full.lane_gates);
+    assert_eq!(reduced.source_reads, full.source_reads);
+    for assignment in [0_usize, 1, 7, 37, 1023, 2047, 4095] {
+        let mut world = source.clone();
+        for (bit, &port) in ports.iter().enumerate() {
+            world.remove(&port);
+            if assignment & (1 << bit) != 0 {
+                world.insert(port);
+            }
+        }
+        let mut expected = [[false; 2]; 3];
+        for tick in 1..=6 {
+            world = scalar_tick(&world);
+            if tick % 2 == 0 {
+                expected[tick / 2 - 1] = marks.map(|mark| world.contains(&mark));
+            }
+        }
+        let observed = reduced.outcome(assignment).ok_or("missing assignment")?;
+        assert_eq!(observed.cells, expected);
+        let coefficients = expected.map(|row| {
+            let weight = u32::from(row[0]) * 3 + u32::from(row[1]) * 7;
+            u8::try_from((weight * weight.saturating_sub(1) / 2) % 25).unwrap_or(0)
+        });
+        assert_eq!(observed.coefficients, coefficients);
+        let first_hit = |reversed: bool| {
+            let (mut a, mut b) = (1_u16, 2_u16);
+            for i in 0..3 {
+                let coefficient = coefficients[if reversed { 2 - i } else { i }];
+                (a, b) = ((u16::from(coefficient) * a + b) % 25, a);
+                if a == 3 {
+                    return Some([2, 4, 6][i]);
+                }
+            }
+            None
+        };
+        assert_eq!(observed.forward, first_hit(false));
+        assert_eq!(observed.reverse, first_hit(true));
+    }
+    // Frame 4 is the engine's MirrorX, not the 16×16 chart's legacy order.
+    let mirrored_cells: Vec<_> = source.iter().map(|&(x, y)| (23 - x, y)).collect();
+    let mut mirrored = HashLifeSession::new();
+    mirrored
+        .try_load_grid(&BitGrid::from_cells(&mirrored_cells))
+        .map_err(|e| format!("mirrored load: {e:?}"))?;
+    let reflected = MarkedSixTickDemand {
+        frame: 4,
+        marks: [(13, 11), (11, 11)],
+        ..demand
+    };
+    let transported = mirrored
+        .marked_six_tick((0, 0), reflected, 10_000_000, true)
+        .ok_or("mirrored query")?;
+    assert!(transported.outcomes().eq(reduced.outcomes()));
+    let wrong_marks = MarkedSixTickDemand { frame: 4, ..demand };
+    assert!(
+        mirrored
+            .marked_six_tick((0, 0), wrong_marks, 10_000_000, true)
+            .is_none()
+    );
+    let mut bad = demand;
+    bad.seam.swap(0, 1);
+    assert!(
+        session
+            .marked_six_tick((0, 0), bad, 10_000_000, true)
+            .is_none()
+    );
+    assert!(session.marked_six_tick((0, 0), demand, 1, true).is_none());
+    assert_eq!(session.generation(), 0);
+    let low = session
+        .marked_six_tick((i64::MIN, i64::MIN), demand, 10_000_000, true)
+        .ok_or("minimum origin")?;
+    let high = session
+        .marked_six_tick((i64::MAX - 23, i64::MAX - 23), demand, 10_000_000, true)
+        .ok_or("maximum origin")?;
+    assert!(low.outcomes().eq(high.outcomes()));
+    assert!(
+        session
+            .marked_six_tick((i64::MAX - 22, 0), demand, 10_000_000, true)
+            .is_none()
+    );
+    let old_limits = session.limits();
+    let tight = session.allocated_bytes() + 1024;
+    session.set_limits(a_simple_life::hashlife::HashLifeLimits {
+        soft_memory_bytes: tight,
+        hard_memory_bytes: tight,
+    });
+    assert!(
+        session
+            .marked_six_tick((0, 0), demand, 10_000_000, true)
+            .is_none()
+    );
+    assert_eq!(session.generation(), 0);
+    session.set_limits(old_limits);
+    let recovered = session
+        .marked_six_tick((0, 0), demand, 10_000_000, true)
+        .ok_or("retry after memory refusal")?;
+    assert!(recovered.outcomes().eq(reduced.outcomes()));
+    Ok(())
+}
+
+/// Diagnostic only: run in fresh processes with ASL_MARKED12_CASE and
+/// ASL_MARKED12_REDUCE set before registration. It is not a promotion gate.
+#[cfg(feature = "experimental-future")]
+#[test]
+#[ignore = "non-release benchmark: fresh-process marked query diagnostic"]
+fn twelve_port_public_measurement() -> Result<(), String> {
+    use a_simple_life::hashlife::MarkedSixTickDemand;
+    use std::time::Instant;
+    let case = std::env::var("ASL_MARKED12_CASE").map_err(|e| e.to_string())?;
+    let reduced = match std::env::var("ASL_MARKED12_REDUCE").as_deref() {
+        Ok("0") => false,
+        Ok("1") => true,
+        _ => return Err("ASL_MARKED12_REDUCE must be 0 or 1".into()),
+    };
+    let (initial_seed, density, wall) = match case.as_str() {
+        "mixed-a" => (89127_u32, 2_u32, true),
+        "mixed-b" => (54127_u32, 2_u32, true),
+        "dense" => (98127_u32, 4_u32, false),
+        "saturated" => (0_u32, 10_u32, false),
+        _ => return Err("unknown frozen case".into()),
+    };
+    let started = Instant::now();
+    let mut seed = initial_seed;
+    let mut cells = Vec::new();
+    for _ in 0..2 {
+        cells.clear();
+        for y in 0..24_i64 {
+            for x in 0..24_i64 {
+                let occupied = if wall && (14..=22).contains(&x) && (4..=19).contains(&y) {
+                    true
+                } else {
+                    seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    (seed >> 5) % 10 < density
+                };
+                if occupied {
+                    cells.push((x, y));
+                }
+            }
+        }
+    }
+    let grid = BitGrid::from_cells(&cells);
+    let mut session = HashLifeSession::new();
+    session
+        .try_load_grid(&grid)
+        .map_err(|e| format!("load: {e:?}"))?;
+    let demand = MarkedSixTickDemand {
+        frame: 0,
+        seam: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+        marks: [(10, 11), (12, 11)],
+        weights: [3, 7],
+        prior: [1, 2],
+    };
+    let answer = session
+        .marked_six_tick((0, 0), demand, 10_000_000, reduced)
+        .ok_or("query refused")?;
+    let elapsed = started.elapsed().as_nanos();
+    let mut digest = 0xcbf2_9ce4_8422_2325_u64;
+    for outcome in answer.outcomes() {
+        for byte in outcome
+            .cells
+            .into_iter()
+            .flatten()
+            .map(u8::from)
+            .chain(outcome.coefficients)
+            .chain([
+                outcome.forward.unwrap_or(255),
+                outcome.reverse.unwrap_or(255),
+            ])
+        {
+            digest = (digest ^ u64::from(byte)).wrapping_mul(0x100_0000_01b3);
+        }
+    }
+    let consumed_elapsed = started.elapsed().as_nanos();
+    let warm_started = Instant::now();
+    let repeat = session
+        .marked_six_tick((0, 0), demand, 10_000_000, reduced)
+        .ok_or("repeat refused")?;
+    let repeat_elapsed = warm_started.elapsed().as_nanos();
+    assert!(answer.outcomes().eq(repeat.outcomes()));
+    println!(
+        "MARKED12 {}",
+        serde_json::json!({"case":case,"reduced":reduced,
+        "elapsedNanos":elapsed,"consumedNanos":consumed_elapsed,"repeatNanos":repeat_elapsed,"digest":digest,"sourceReads":answer.source_reads,
+        "activePorts":answer.active_ports.count_ones(),"abstractUpdates":answer.abstract_updates,
+        "laneGates":answer.lane_gates,"bufferBytes":answer.buffer_bytes,
+        "retainedBytes":session.allocated_bytes(),"workBound":answer.work_bound})
+    );
+    Ok(())
+}

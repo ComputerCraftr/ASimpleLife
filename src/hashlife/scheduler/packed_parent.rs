@@ -11,6 +11,8 @@ pub(in crate::hashlife) mod deep_constraint;
 #[cfg(feature = "packed-eight-crop")]
 pub(super) mod eight_crop;
 pub(in crate::hashlife) mod faq_four_tick;
+#[cfg(feature = "experimental-future")]
+pub(in crate::hashlife) mod faq_six_tick;
 
 // The explicit marked-query API needs only these existing shared donors.
 // The experimental parent is used unchanged when that feature is enabled.
