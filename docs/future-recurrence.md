@@ -569,7 +569,17 @@ in each order. Values 1 and 2 identify the first and second reading, 0
 means no hit, and 255 marks an excluded assignment. Reversing the readings
 does not run Life backwards.
 
-Keep the query alive to reuse its last matching result. Dropping it frees
+Keep the query alive to reuse its last matching result. For two placements
+that you expect to query repeatedly, call
+`query.bind_equivalent(other_origin, other_demand, budget)` after a packed
+result. It computes the other chart once, charges 256 extra comparison
+units and returns the total work on success. Both placements must use the
+same weights. Each can have its own checked orientation. Only an exact
+match across both coefficients and both hit orders for every assignment
+lets subsequent calls to `query.query` reuse the same response. A refusal
+leaves the old binding in place. An ordinary cold packed result replaces it.
+
+Dropping the query frees
 the memo and lets the session advance again. A marked answer cannot replace
 a complete successor crop. The separate one-tick mixed-seam experiment
 still requires explicit activation.

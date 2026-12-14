@@ -217,6 +217,7 @@ impl HashLifeSession {
 pub struct MarkedFourTick<'a> {
     session: &'a mut HashLifeSession,
     memo: Option<Memo>,
+    alias: Option<((Coord, Coord), Demand)>,
 }
 
 impl HashLifeSession {
@@ -225,11 +226,50 @@ impl HashLifeSession {
         MarkedFourTick {
             session: self,
             memo: None,
+            alias: None,
         }
     }
 }
 
 impl MarkedFourTick<'_> {
+    /// Certify a second placement for this context's current packed response.
+    /// First call [Self::query] on the primary placement with sufficient budget.
+    /// This checks every guarded inlet, coefficient and ordered hit on the
+    /// second source. The two placements can use different physical frames.
+    /// On success returns the work charged for certification. A refusal leaves
+    /// the previous binding intact. A fresh packed query replaces both keys.
+    /// No relation between later generations or unmarked cells is implied.
+    pub fn bind_equivalent(
+        &mut self,
+        origin: (Coord, Coord),
+        demand: Demand,
+        budget: usize,
+    ) -> Option<usize> {
+        let primary = self.memo.as_ref()?;
+        if primary.demand.weights != demand.weights || !faq_four_tick::valid_chart(demand) {
+            return None;
+        }
+        // Two coefficients and two chronological witnesses per lane.
+        let comparison = 4 * primary.response.coefficients.len();
+        let candidate = self.session.try_faq_four_tick_core(
+            origin,
+            demand,
+            budget.checked_sub(comparison)?,
+            &mut None,
+            true,
+            usize::MAX,
+        )?;
+        if primary.response.coefficients != candidate.coefficients
+            || primary.response.forward != candidate.forward
+            || primary.response.reverse != candidate.reverse
+            || self.session.engine.poll_advance_cancellation()
+        {
+            return None;
+        }
+        self.alias = Some((origin, demand));
+        Some(candidate.work_bound + comparison)
+    }
+
     /// Compute both ordered traces and coefficients for all 64 inlet lanes.
     /// Invalid geometry, missing input, overflow and cancellation return None.
     /// A rejected fast-path work budget uses the exact scalar chart fallback;
@@ -246,6 +286,13 @@ impl MarkedFourTick<'_> {
             return None;
         }
         let epoch = self.session.engine.arena_epoch;
+        if self.alias == Some((origin, demand))
+            && let Some(memo) = &mut self.memo
+        {
+            self.alias = Some((memo.chart_origin, memo.demand));
+            memo.chart_origin = origin;
+            memo.demand = demand;
+        }
         if let Some(result) = self.session.try_faq_four_tick_core(
             origin,
             demand,
@@ -254,6 +301,9 @@ impl MarkedFourTick<'_> {
             true,
             usize::MAX,
         ) {
+            if !result.cache_hit {
+                self.alias = None;
+            }
             return Some(result);
         }
         if self.session.engine.arena_epoch != epoch
@@ -451,6 +501,7 @@ mod tests {
                 POISON_DEPENDENCY_EXPANSION.with(|v| v.set(false));
                 POISON_FAQ_PACKED.with(|v| v.set(false));
                 POISON_DEEP_OPEN.with(|v| v.set(false));
+                POISON_FAQ_SOURCE.with(|v| v.set(false));
             }
         }
         let live = [0, 8, 13, 21, 22, 23, 27, 31, 35, 37, 43, 56, 60, 76];
@@ -480,6 +531,17 @@ mod tests {
         POISON_DEPENDENCY_EXPANSION.with(|v| v.set(true));
         POISON_FAQ_PACKED.with(|v| v.set(true));
         POISON_DEEP_OPEN.with(|v| v.set(true));
+        {
+            let mut q = session.marked_four_tick();
+            q.query((32, 0), demand, 20_000).ok_or("empty primary")?;
+            q.bind_equivalent((64, 0), demand, 20_000)
+                .ok_or("empty alias")?;
+            POISON_FAQ_SOURCE.with(|flag| flag.set(true));
+            for x in [64, 32, 64] {
+                assert!(q.query((x, 0), demand, 1).is_some_and(|r| r.cache_hit));
+            }
+            POISON_FAQ_SOURCE.with(|flag| flag.set(false));
+        }
         let result = session
             .try_faq_four_tick((0, 0), demand, 10_000)
             .ok_or("four tick refused")?;

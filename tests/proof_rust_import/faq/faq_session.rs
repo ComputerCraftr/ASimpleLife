@@ -172,7 +172,7 @@ pub fn translate(source: &str) -> Result<String, String> {
         })
         .collect();
     let expected_context: syn::ItemStruct = syn::parse_quote! {
-        pub struct MarkedFourTick<'a> { session: &'a mut HashLifeSession, memo: Option<Memo>, }
+        pub struct MarkedFourTick<'a> { session: &'a mut HashLifeSession, memo: Option<Memo>, alias: Option<((Coord, Coord), Demand)>, }
     };
     let [context] = contexts.as_slice() else {
         return Err("FAQ query context namespace".into());
@@ -190,7 +190,7 @@ pub fn translate(source: &str) -> Result<String, String> {
     let constructor = constructors.next().ok_or("FAQ query constructor")?;
     let expected_constructor: syn::ImplItemFn = syn::parse_quote! {
         pub fn marked_four_tick(&mut self) -> MarkedFourTick<'_> {
-            MarkedFourTick { session: self, memo: None, }
+            MarkedFourTick { session: self, memo: None, alias: None, }
         }
     };
     if constructors.next().is_some()
@@ -204,17 +204,69 @@ pub fn translate(source: &str) -> Result<String, String> {
     // The public context borrows the session and uses the same checked core.
     // Verify all branches so invalid geometry, cancellation and epoch change
     // cannot be mistaken for a successful scalar fallback.
-    let mut queries = file.items.iter().filter_map(|item| match item {
+    let methods = |name: &'static str| {
+        file.items.iter().filter_map(|item| match item {
         Item::Impl(x) if x.trait_.is_none() && matches!(x.self_ty.as_ref(),syn::Type::Path(p) if p.qself.is_none() && p.path.segments.last().is_some_and(|s| s.ident == "MarkedFourTick")) => Some(&x.items), _ => None,
-    }).flatten().filter_map(|item| match item { ImplItem::Fn(m) if m.sig.ident == "query" => Some(m), _ => None });
+    }).flatten().filter_map(move |item| match item { ImplItem::Fn(m) if m.sig.ident == name => Some(m), _ => None })
+    };
+    let mut queries = methods("query");
     let query = queries.next().ok_or("FAQ public query")?;
+    let mut bindings = methods("bind_equivalent");
+    let binding = bindings.next().ok_or("missing FAQ placement certificate")?;
+    let expected_binding: syn::ImplItemFn = syn::parse_quote! {
+        pub fn bind_equivalent(
+            &mut self,
+            origin: (Coord, Coord),
+            demand: Demand,
+            budget: usize,
+        ) -> Option<usize> {
+            let primary = self.memo.as_ref()?;
+            if primary.demand.weights != demand.weights || !faq_four_tick::valid_chart(demand) {
+                return None;
+            }
+            let comparison = 4 * primary.response.coefficients.len();
+            let candidate = self.session.try_faq_four_tick_core(
+                origin,
+                demand,
+                budget.checked_sub(comparison)?,
+                &mut None,
+                true,
+                usize::MAX,
+            )?;
+            if primary.response.coefficients != candidate.coefficients
+                || primary.response.forward != candidate.forward
+                || primary.response.reverse != candidate.reverse
+                || self.session.engine.poll_advance_cancellation()
+            {
+                return None;
+            }
+            self.alias = Some((origin, demand));
+            Some(candidate.work_bound + comparison)
+        }
+
+    };
+    if bindings.next().is_some()
+        || binding.attrs.iter().any(|a| !a.path().is_ident("doc"))
+        || binding.vis != expected_binding.vis
+        || binding.sig != expected_binding.sig
+        || binding.block != expected_binding.block
+    {
+        return Err("FAQ placement certification changed".into());
+    }
     let expected_query: syn::ImplItemFn = syn::parse_quote! {
         pub fn query(&mut self, origin: (Coord, Coord), demand: Demand, budget: usize,) -> Option<Response> {
             origin.0.checked_add(15)?;
             origin.1.checked_add(15)?;
             if !faq_four_tick::valid_chart(demand) { return None; }
             let epoch = self.session.engine.arena_epoch;
-            if let Some(result) = self.session.try_faq_four_tick_core(origin, demand, budget, &mut self.memo, true, usize::MAX,) { return Some(result); }
+            if self.alias == Some((origin, demand))
+                && let Some(memo) = &mut self.memo
+            {
+                self.alias = Some((memo.chart_origin, memo.demand));
+                memo.chart_origin = origin;
+                memo.demand = demand;
+            }
+            if let Some(result) = self.session.try_faq_four_tick_core(origin, demand, budget, &mut self.memo, true, usize::MAX,) { if !result.cache_hit { self.alias = None; } return Some(result); }
             if self.session.engine.arena_epoch != epoch || self.session.engine.poll_advance_cancellation() { return None; }
             let words = sample_chart(self.session, origin).ok()?;
             let result = literal(words, demand)?;
@@ -314,7 +366,23 @@ pub fn translate(source: &str) -> Result<String, String> {
     {
         return Err("FAQ session guard, budget, reader or publication changed".into());
     }
-    Ok(r#"definition rust_faq_public_query :: "bool \<Rightarrow> bool \<Rightarrow> 'a option \<Rightarrow> bool \<Rightarrow> 'a option \<Rightarrow> bool \<Rightarrow> 'a option" where
+    // The response arrays are projected together in lane order, as in
+    // rust_faq_response_arrays. The checked core supplies the second payload
+    // only after debiting its complete source and factor work.
+    Ok(r#"definition rust_faq_bind :: "bool \<Rightarrow> bool \<Rightarrow> nat \<Rightarrow> ('a \<times> nat) option \<Rightarrow> bool \<Rightarrow> 'a \<Rightarrow> nat option" where
+  "rust_faq_bind same_weights valid budget candidate cancelled payload =
+    (if \<not> same_weights \<or> \<not> valid \<or> budget < 4 * 64 then None else
+      case candidate of None \<Rightarrow> None | Some (other,used) \<Rightarrow>
+        if payload \<noteq> other \<or> cancelled then None else Some (used + 4 * 64))"
+
+definition rust_faq_rekey :: "'k \<Rightarrow> 'k option \<Rightarrow> 'k \<Rightarrow> 'k \<times> 'k option" where
+  "rust_faq_rekey primary alias requested =
+    (if alias = Some requested then (requested,Some primary) else (primary,alias))"
+
+definition rust_faq_keep_alias :: "bool \<Rightarrow> 'k option \<Rightarrow> 'k option" where
+  "rust_faq_keep_alias hit alias = (if hit then alias else None)"
+
+definition rust_faq_public_query :: "bool \<Rightarrow> bool \<Rightarrow> 'a option \<Rightarrow> bool \<Rightarrow> 'a option \<Rightarrow> bool \<Rightarrow> 'a option" where
   "rust_faq_public_query origin_ok valid fast before_ok literal after_ok =
     (if \<not> origin_ok \<or> \<not> valid then None else case fast of
       Some r \<Rightarrow> Some r | None \<Rightarrow>

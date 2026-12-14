@@ -318,3 +318,84 @@ fn nonisometric_six_port_sources_match_without_reusing_an_unchecked_owner() -> R
     );
     Ok(())
 }
+
+#[test]
+fn certified_placements_share_only_the_guarded_marked_action() -> Result<(), String> {
+    let demand = MarkedFourTickDemand {
+        frame: 0,
+        seam: [0, 1, 2, 3, 4, 5],
+        marks: [(6, 7), (8, 7)],
+        weights: [3, 3],
+    };
+    for frame in 0..8 {
+        let rotated = MarkedFourTickDemand {
+            frame,
+            marks: demand.marks.map(|p| physical_point(frame, p)),
+            ..demand
+        };
+        let mut grid = BitGrid::empty();
+        let mut second = std::collections::HashSet::new();
+        for i in [13_u8, 21, 22, 23, 27, 31, 35, 37, 43, 56, 60, 76] {
+            let p = (3 + i % 9, 3 + i / 9);
+            let (x, y) = physical_point(frame, p);
+            second.insert((i64::from(x), i64::from(y)));
+            grid.set(32 + i64::from(x), i64::from(y), true);
+            for offset in [0, 64] {
+                grid.set(offset + i64::from(p.0), i64::from(p.1), true);
+            }
+        }
+        for x in [3, 11, 67, 68, 74, 75] {
+            grid.set(x, 3, true);
+        }
+        let mut session = HashLifeSession::new();
+        session
+            .try_load_grid(&grid)
+            .map_err(|e| format!("load: {e:?}"))?;
+        let mut q = session.marked_four_tick();
+        assert!(q.bind_equivalent((32, 0), rotated, 20_000).is_none());
+        let first = q.query((0, 0), demand, 20_000).ok_or("first")?;
+        assert!(q.bind_equivalent((32, 0), rotated, 256).is_none());
+        let cost = q
+            .bind_equivalent((32, 0), rotated, 20_000)
+            .ok_or("matching placement")?;
+        assert_eq!(cost, first.work_bound + 256);
+        let mut wrong = rotated;
+        wrong.seam.swap(0, 1);
+        assert!(q.bind_equivalent((32, 0), wrong, 20_000).is_none());
+        assert!(
+            q.bind_equivalent(
+                (32, 0),
+                MarkedFourTickDemand {
+                    weights: [2, 5],
+                    ..rotated
+                },
+                20_000
+            )
+            .is_none()
+        );
+        assert!(q.bind_equivalent((64, 0), demand, 20_000).is_none());
+        let alias = q.query((32, 0), rotated, 1).ok_or("alias")?;
+        for lane in 0_u8..64 {
+            let i = usize::from(lane);
+            assert_eq!(
+                (alias.coefficients[i], alias.forward[i], alias.reverse[i]),
+                scalar_marked_lane(&second, frame, demand.weights, lane)
+            );
+        }
+        for r in [alias, q.query((0, 0), demand, 1).ok_or("primary")?] {
+            assert!(r.cache_hit);
+            assert_eq!((r.source_reads, r.factors, r.work_bound), (0, 0, 1));
+        }
+        let fallback = q.query((32, 0), rotated, 0).ok_or("literal")?;
+        assert!(!fallback.cache_hit);
+        assert_eq!(fallback.coefficients, alias.coefficients);
+        let different = q.query((64, 0), demand, 20_000).ok_or("different")?;
+        assert_ne!(different.coefficients, alias.coefficients);
+        for (origin, request) in [((0, 0), demand), ((32, 0), rotated)] {
+            let reread = q.query(origin, request, 20_000).ok_or("invalidated")?;
+            assert!(!reread.cache_hit);
+            assert_eq!(reread.coefficients, first.coefficients);
+        }
+    }
+    Ok(())
+}
