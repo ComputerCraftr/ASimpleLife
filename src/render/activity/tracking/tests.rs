@@ -20,24 +20,135 @@ fn group(name: &str, x: Coord, generation: u64) -> ActiveGroup {
 }
 
 #[test]
-fn paired_history_requires_four_samples_and_three_full_window_wins() {
+fn paired_history_requires_six_distinct_consecutive_wins() {
     let mut history = PairedHistory::new(7);
+    let mut selected = Track::new(1, group("blinker", 0, 0));
+    let mut challenger = Track::new(7, group("glider", 100, 0));
     for generation in 0..6 {
-        let selected = group("blinker", 0, generation);
-        let challenger = group("glider", 100, generation);
-        assert_eq!(
-            history.observe(&selected, &challenger),
-            generation == 5,
-            "generation={generation}: incomplete warm-up or early qualification"
+        selected.observe(group("blinker", 0, generation));
+        challenger.observe(group("glider", 100, generation));
+        assert_eq!(history.observe(&selected, &challenger), generation == 5);
+        assert!(
+            !history.observe(&selected, &challenger),
+            "duplicate generation counted"
+        );
+    }
+    challenger.observe(group("glider", 100, 7));
+    assert!(
+        !history.observe(&selected, &challenger),
+        "mismatched generations counted"
+    );
+}
+
+fn populated(name: &str, x: Coord, generation: u64, population: u32) -> ActiveGroup {
+    let mut result = group(name, x, generation);
+    result.population = population;
+    result
+}
+
+#[test]
+fn ewma_rejects_six_aliased_phases_and_single_spike() {
+    let mut selected = Track::new(1, populated("glider", 0, 0, 56));
+    let mut challenger = Track::new(2, populated("glider", 100, 0, 48));
+    let mut history = PairedHistory::new(2);
+    for generation in 1..=6 {
+        selected.observe(populated("glider", 0, generation, 48));
+        challenger.observe(populated("glider", 100, generation, 72));
+        assert!(
+            !history.observe(&selected, &challenger),
+            "sparse oscillator phase won"
         );
         assert!(
             !history.observe(&selected, &challenger),
-            "same generation counted twice"
+            "duplicate counted"
         );
     }
-    assert!(
-        !history.observe(&group("blinker", 0, 6), &group("glider", 100, 7)),
-        "mixed-generation evidence entered paired history"
+    let mut selected = Track::new(1, populated("glider", 0, 0, 48));
+    let mut challenger = Track::new(2, populated("glider", 100, 0, 48));
+    let mut history = PairedHistory::new(2);
+    for generation in 1..=12 {
+        selected.observe(populated("glider", 0, generation, 48));
+        challenger.observe(populated(
+            "glider",
+            100,
+            generation,
+            if generation == 1 { 200 } else { 48 },
+        ));
+        assert!(
+            !history.observe(&selected, &challenger),
+            "one spike qualified"
+        );
+    }
+}
+
+#[test]
+fn sustained_fresh_advantage_qualifies_and_stale_estimates_cannot_win() {
+    let mut selected = Track::new(1, populated("glider", 0, 0, 48));
+    let mut challenger = Track::new(2, populated("glider", 100, 0, 48));
+    let mut history = PairedHistory::new(2);
+    for generation in 1..=6 {
+        selected.observe(populated("glider", 0, generation, 48));
+        challenger.observe(populated("glider", 100, generation, 100));
+        assert_eq!(history.observe(&selected, &challenger), generation == 6);
+    }
+    let mut focus = ActiveFocus::default();
+    focus.tracks = vec![selected, challenger];
+    focus.selected = Some(1);
+    focus.evidence = FocusEvidence::Active;
+    assert_eq!(
+        focus.choose(Some(1), 7, Instant::now()),
+        None,
+        "stale challenger won"
+    );
+}
+
+#[test]
+fn stale_or_smaller_challenger_does_not_monopolize_fresh_ranking() {
+    let mut focus = ActiveFocus::default();
+    focus
+        .tracks
+        .push(Track::new(1, populated("glider", 0, 3, 48)));
+    focus
+        .tracks
+        .push(Track::new(2, populated("glider", 100, 3, 60)));
+    focus
+        .tracks
+        .push(Track::new(3, populated("glider", 200, 3, 100)));
+    focus.selected = Some(1);
+    focus.challenger = Some(PairedHistory::new(2));
+    assert_eq!(focus.best_candidate(3, true), Some(2));
+    focus.tracks[2].group.generation = 2;
+    assert_eq!(
+        focus.best_candidate(3, false),
+        Some(1),
+        "fresh track loses to stale estimate"
+    );
+}
+
+#[test]
+fn automatic_loss_retarget_waits_for_true_monotonic_expiry() {
+    let now = Instant::now();
+    let mut focus = ActiveFocus::default();
+    focus.tracks.push(Track::new(1, group("glider", 0, 0)));
+    focus.tracks.push(Track::new(2, group("glider", 100, 2)));
+    focus.selected = Some(1);
+    focus.last_auto_retarget = Some(now);
+    focus.missing = 2;
+    for evidence in [FocusEvidence::Stable, FocusEvidence::Absent] {
+        focus.evidence = evidence;
+        assert_eq!(
+            focus.choose(Some(1), 2, now + Duration::from_millis(1999)),
+            None
+        );
+        assert_eq!(
+            focus.choose(Some(1), 2, now + Duration::from_secs(2)),
+            Some(1)
+        );
+    }
+    focus.evidence = FocusEvidence::Reacquiring;
+    assert_eq!(
+        focus.choose(Some(1), 2, now + Duration::from_secs(10)),
+        None
     );
 }
 

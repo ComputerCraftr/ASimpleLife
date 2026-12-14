@@ -27,7 +27,7 @@ pub(crate) struct ActiveFocus {
     selected: Option<u64>,
     next_id: u64,
     pinned: bool,
-    selected_at: Option<Instant>,
+    last_auto_retarget: Option<Instant>,
     challenger: Option<PairedHistory>,
     missing: usize,
     negative_generation: Option<u64>,
@@ -134,7 +134,7 @@ impl ActiveFocus {
         let best = self.best_candidate(generation, true);
         let choice = self.choose(best, generation, now);
         if let Some(index) = choice {
-            self.select(index, viewport, now, false, false, session)?;
+            self.select(index, viewport, false, false, true, session)?;
         } else if let Some(index) = self.selected_index()
             && self.tracks[index].group.generation == generation
             && matches!(self.evidence, FocusEvidence::Active | FocusEvidence::Stable)
@@ -188,6 +188,7 @@ impl ActiveFocus {
         match observation {
             GroupObservation::Complete(group) => {
                 if !self.can_retain(index, &group) {
+                    self.challenger = None;
                     self.evidence = FocusEvidence::Reacquiring;
                     return;
                 }
@@ -197,6 +198,7 @@ impl ActiveFocus {
                 self.negative_generation = None;
             }
             GroupObservation::Inactive(group) => {
+                self.challenger = None;
                 if !self.can_retain(index, &group) {
                     self.evidence = FocusEvidence::Reacquiring;
                     return;
@@ -206,10 +208,12 @@ impl ActiveFocus {
                 self.record_negative(generation);
             }
             GroupObservation::Absent => {
+                self.challenger = None;
                 self.evidence = FocusEvidence::Absent;
                 self.record_negative(generation);
             }
             GroupObservation::Incomplete | GroupObservation::Failed => {
+                self.challenger = None;
                 self.evidence = FocusEvidence::Reacquiring;
             }
         }
@@ -234,15 +238,6 @@ impl ActiveFocus {
     }
 
     fn best_candidate(&self, generation: u64, current_only: bool) -> Option<usize> {
-        if let Some(history) = &self.challenger
-            && let Some(index) = self.tracks.iter().position(|track| {
-                track.id == history.id
-                    && track.group.active
-                    && (!current_only || track.group.generation == generation)
-            })
-        {
-            return Some(index);
-        }
         self.tracks
             .iter()
             .enumerate()
@@ -252,9 +247,9 @@ impl ActiveFocus {
                     && (!current_only || track.group.generation == generation)
             })
             .max_by(|(_, a), (_, b)| {
-                a.group
-                    .population
-                    .cmp(&b.group.population)
+                (a.group.generation == generation)
+                    .cmp(&(b.group.generation == generation))
+                    .then_with(|| a.population_ewma.cmp(&b.population_ewma))
                     .then_with(|| b.anchor.cmp(&a.anchor))
             })
             .map(|(index, _)| index)

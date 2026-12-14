@@ -3,7 +3,7 @@ use super::*;
 pub(crate) struct SelectionCheckpoint {
     selected: Option<u64>,
     pinned: bool,
-    selected_at: Option<Instant>,
+    last_auto_retarget: Option<Instant>,
     challenger: Option<PairedHistory>,
     missing: usize,
     negative_generation: Option<u64>,
@@ -19,7 +19,7 @@ impl ActiveFocus {
         SelectionCheckpoint {
             selected: self.selected,
             pinned: self.pinned,
-            selected_at: self.selected_at,
+            last_auto_retarget: self.last_auto_retarget,
             challenger: self.challenger.clone(),
             missing: self.missing,
             negative_generation: self.negative_generation,
@@ -34,7 +34,7 @@ impl ActiveFocus {
     pub(crate) fn restore_selection(&mut self, checkpoint: SelectionCheckpoint) {
         self.selected = checkpoint.selected;
         self.pinned = checkpoint.pinned;
-        self.selected_at = checkpoint.selected_at;
+        self.last_auto_retarget = checkpoint.last_auto_retarget;
         self.challenger = checkpoint.challenger;
         self.missing = checkpoint.missing;
         self.negative_generation = checkpoint.negative_generation;
@@ -51,7 +51,14 @@ impl ActiveFocus {
         generation: u64,
         now: Instant,
     ) -> Option<usize> {
-        let best = best?;
+        let Some(best) = best else {
+            self.challenger = None;
+            return None;
+        };
+        if !self.tracks[best].group.active || self.tracks[best].group.generation != generation {
+            self.challenger = None;
+            return None;
+        }
         let Some(current) = self.selected_index() else {
             // A paused initial scan can finish before choosing; it must not
             // lock onto page one's group and then require future generations
@@ -64,15 +71,19 @@ impl ActiveFocus {
         if self.tracks[current].id == self.tracks[best].id {
             return None;
         }
+        let cooldown_elapsed = self
+            .last_auto_retarget
+            .is_none_or(|at| now.saturating_duration_since(at) >= Duration::from_secs(2));
         if self.missing >= 2
             && matches!(self.evidence, FocusEvidence::Stable | FocusEvidence::Absent)
         {
-            return Some(best);
+            return cooldown_elapsed.then_some(best);
         }
         if self.pinned
             || self.evidence != FocusEvidence::Active
             || self.tracks[current].group.generation != generation
         {
+            self.challenger = None;
             return None;
         }
         let id = self.tracks[best].id;
@@ -83,14 +94,11 @@ impl ActiveFocus {
         {
             self.challenger = Some(PairedHistory::new(id));
         }
-        let qualified = self.challenger.as_mut().is_some_and(|history| {
-            history.observe(&self.tracks[current].group, &self.tracks[best].group)
-        });
-        (qualified
-            && self
-                .selected_at
-                .is_some_and(|at| now.saturating_duration_since(at) >= Duration::from_secs(2)))
-        .then_some(best)
+        let qualified = self
+            .challenger
+            .as_mut()
+            .is_some_and(|history| history.observe(&self.tracks[current], &self.tracks[best]));
+        (qualified && cooldown_elapsed).then_some(best)
     }
 
     pub fn navigate(
@@ -154,9 +162,9 @@ impl ActiveFocus {
                 return self.select(
                     index,
                     viewport,
-                    now,
                     viewport.mode() == ViewportMode::Auto,
                     true,
+                    false,
                     session,
                 );
             }
@@ -168,17 +176,22 @@ impl ActiveFocus {
         &mut self,
         index: usize,
         viewport: &mut ViewportController,
-        now: Instant,
         pinned: bool,
         force_camera: bool,
+        automatic: bool,
         session: &mut SimulationSession,
     ) -> Result<bool, ViewportError> {
         if !self.follow(index, viewport, force_camera, session)? {
             return Ok(false);
         }
-        self.selected = Some(self.tracks[index].id);
+        let destination = self.tracks[index].id;
+        let retargeted = self.selected != Some(destination);
+        self.selected = Some(destination);
+        if automatic && retargeted {
+            // Anchor at the successful camera commit, not at scan start.
+            self.last_auto_retarget = Some(Instant::now());
+        }
         self.pinned = pinned;
-        self.selected_at = Some(now);
         self.missing = 0;
         self.negative_generation = None;
         self.challenger = None;
