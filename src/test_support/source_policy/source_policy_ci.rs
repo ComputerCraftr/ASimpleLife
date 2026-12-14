@@ -79,13 +79,26 @@ fn cargo_targets_force_static_crt_for_musl_and_msvc() {
             assert!(guest_runs.next().is_none());
             assert!(execution.get("if").is_none());
             let plan = execution["run"].as_str().or_invariant("guest script");
-            assert!(plan.starts_with("set -eu"));
-            for command in [
-                "python3 .github/scripts/ci.py cross",
-                "python3 .github/scripts/ci.py portable-smoke",
-            ] {
-                assert!(plan.lines().any(|line| line == command));
-            }
+            assert_eq!(
+                plan,
+                "python3 -B /tmp/asl-ci/source/.github/scripts/freebsd_ci.py run \"${{ steps.deps.outputs.cache-hit == 'true' }}\""
+            );
+            let vm_index = steps
+                .iter()
+                .position(|step| step["uses"] == guest["uses"])
+                .or_invariant("FreeBSD VM position");
+            let checkout_index = steps
+                .iter()
+                .position(|step| {
+                    step["uses"]
+                        .as_str()
+                        .is_some_and(|action| action.starts_with("actions/checkout@"))
+                })
+                .or_invariant("FreeBSD checkout position");
+            assert!(
+                vm_index < checkout_index,
+                "guest preparation must precede checkout"
+            );
         } else {
             assert!(
                 actions.contains(&"./.github/actions/rust-setup"),

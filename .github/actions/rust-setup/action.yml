@@ -13,9 +13,14 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Keep executable test artifacts within this CI job
+    - name: Validate toolchain and isolate job outputs
+      id: lists
       shell: bash
-      run: echo "ASIMPLELIFE_C_TEST_CACHE_DIR=$RUNNER_TEMP/asimplelife-c-tests-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB" >> "$GITHUB_ENV"
+      env:
+        REQUESTED_TOOLCHAIN: ${{ inputs.toolchain }}
+        TARGETS: ${{ inputs.targets }}
+        COMPONENTS: ${{ inputs.components }}
+      run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} .github/scripts/ci.py rust-setup
     - name: Install stable Rust
       if: ${{ inputs.toolchain == 'stable' }}
       uses: dtolnay/rust-toolchain@stable
@@ -28,26 +33,6 @@ runs:
       with:
         targets: ${{ inputs.targets }}
         components: ${{ inputs.components }}
-    - name: Reject unsupported Rust channel
-      if: ${{ inputs.toolchain != 'stable' && inputs.toolchain != 'nightly' }}
-      shell: bash
-      env:
-        REQUESTED_TOOLCHAIN: ${{ inputs.toolchain }}
-      run: |
-        echo "unsupported Rust toolchain: $REQUESTED_TOOLCHAIN" >&2
-        exit 1
-    # Commas are valid rustup list separators but invalid in Actions cache keys.
-    - name: Encode Rust target and component lists
-      id: lists
-      shell: bash
-      env:
-        TARGETS: ${{ inputs.targets }}
-        COMPONENTS: ${{ inputs.components }}
-      run: |
-        targets=${TARGETS//[[:space:]]/}
-        components=${COMPONENTS//[[:space:]]/}
-        echo "targets=${targets//,/+}" >> "$GITHUB_OUTPUT"
-        echo "components=${components//,/+}" >> "$GITHUB_OUTPUT"
     # The action retains dependency builds and removes workspace artifacts on save.
     - name: Restore Rust dependencies
       id: cargo-cache
@@ -64,5 +49,4 @@ runs:
       shell: bash
       env:
         CACHE_HIT: ${{ steps.cargo-cache.outputs.cache-hit }}
-      run: |
-        echo "Rust dependency cache exact hit: ${CACHE_HIT:-false}" | tee -a "$GITHUB_STEP_SUMMARY"
+      run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} .github/scripts/ci.py cache-report

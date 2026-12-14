@@ -315,11 +315,52 @@ def portable_smoke() -> None:
     run(cargo_test("bf::coefficient_kernels::tests", "--nocapture"))
 
 
+def append_action_file(key: str, line: str) -> None:
+    if any(char in line for char in "\r\n"):
+        raise ValueError(f"Unexpected newline for {key}")
+    with Path(os.environ[key]).open("a", encoding="utf-8") as output:
+        print(line, file=output)
+
+
+def rust_setup() -> None:
+    if os.environ["REQUESTED_TOOLCHAIN"] not in {"stable", "nightly"}:
+        raise ValueError("Unsupported Rust toolchain")
+    # Rustup accepts comma-separated lists. Actions cache keys cannot contain commas.
+    for key in ("TARGETS", "COMPONENTS"):
+        value = "".join(os.environ[key].split()).replace(",", "+")
+        append_action_file("GITHUB_OUTPUT", f"{key.lower()}={value}")
+    job = "-".join(os.environ[key] for key in ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_JOB"))
+    directory = Path(os.environ["RUNNER_TEMP"]) / f"asimplelife-c-tests-{job}"
+    append_action_file("GITHUB_ENV", f"ASIMPLELIFE_C_TEST_CACHE_DIR={directory}")
+
+
+def report_cache() -> None:
+    hit = os.environ.get("CACHE_HIT") or "false"
+    if hit not in {"true", "false"}:
+        raise ValueError("Invalid cache status")
+    message = f"Rust dependency cache exact hit: {hit}"
+    append_action_file("GITHUB_STEP_SUMMARY", message)
+    print(message)
+
+
+def quality_setup() -> None:
+    run([sys.executable, "-m", "pip", "install", "-r", "requirements-python-ci.txt",
+         "-r", "requirements-c-format-ci.txt"])
+    run(["docker", "run", "--rm", "-v", f"{Path.cwd()}:/repo:ro", "-w", "/repo",
+         "rhysd/actionlint:1.7.12"])
+
+
 def main(argv: list[str]) -> None:
     if len(argv) != 1:
-        raise ValueError("usage: ci.py cross|native|scalar|generated-c|quality|lint|rustdoc|miri|musl|portable-smoke")
+        raise ValueError("usage: ci.py rust-setup|cache-report|quality-setup|cross|native|scalar|generated-c|quality|lint|rustdoc|miri|musl|portable-smoke")
     name = argv[0]
-    if name == "musl":
+    if name == "rust-setup":
+        rust_setup()
+    elif name == "cache-report":
+        report_cache()
+    elif name == "quality-setup":
+        quality_setup()
+    elif name == "musl":
         musl()
     elif name == "portable-smoke":
         portable_smoke()
