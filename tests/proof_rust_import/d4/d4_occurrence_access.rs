@@ -1,11 +1,7 @@
 //! Typed lowering for checked occurrence orbit and frame accessors.
-use quote::ToTokens;
 use syn::{BinOp, Expr, ImplItem, Item, Stmt};
-fn tokens<T: ToTokens>(value: &T) -> String {
-    value.to_token_stream().to_string()
-}
 
-fn invariant_argument<'a>(expr: &'a Expr, target: &str) -> Result<&'a Expr, String> {
+fn invariant_argument<'a>(expr: &'a Expr, target: &[&str]) -> Result<&'a Expr, String> {
     let Expr::MethodCall(method) = expr else {
         return Err("unsupported checked accessor".into());
     };
@@ -22,7 +18,7 @@ fn invariant_argument<'a>(expr: &'a Expr, target: &str) -> Result<&'a Expr, Stri
     };
     if !call.attrs.is_empty()
         || call.args.len() != 1
-        || !matches!(call.func.as_ref(), Expr::Path(path) if path.attrs.is_empty() && path.qself.is_none() && tokens(&path.path) == target)
+        || !matches!(call.func.as_ref(), Expr::Path(path) if path.attrs.is_empty() && path.qself.is_none() && super::syntax_path::plain_path(&path.path, target))
     {
         return Err("unsupported accessor conversion".into());
     }
@@ -71,7 +67,10 @@ pub fn render_accessors(source: &str) -> Result<String, String> {
         .items
         .iter()
         .filter_map(|item| match item {
-            Item::Impl(item) if item.trait_.is_none() && tokens(&item.self_ty) == "Occurrence" => {
+            Item::Impl(item)
+                if item.trait_.is_none()
+                    && super::d4_composition::named_type(&item.self_ty, "Occurrence") =>
+            {
                 Some(item)
             }
             _ => None,
@@ -105,8 +104,8 @@ pub fn render_accessors(source: &str) -> Result<String, String> {
     let frame_signature: syn::Signature = syn::parse_quote!(fn frame(self) -> Symmetry);
     for (method, signature) in [(orbit, orbit_signature), (frame, frame_signature)] {
         if !method.attrs.is_empty()
-            || tokens(&method.vis) != "pub (super)"
-            || tokens(&method.sig) != tokens(&signature)
+            || method.vis != syn::parse_quote!(pub(super))
+            || method.sig != signature
             || method.block.stmts.len() != 1
         {
             return Err("unsupported accessor signature".into());
@@ -115,17 +114,17 @@ pub fn render_accessors(source: &str) -> Result<String, String> {
     let Stmt::Expr(orbit_body, None) = &orbit.block.stmts[0] else {
         return Err("unsupported orbit body".into());
     };
-    let shift = raw_binary(invariant_argument(orbit_body, "u32 :: try_from")?, "shr")?;
+    let shift = raw_binary(invariant_argument(orbit_body, &["u32", "try_from"])?, "shr")?;
     let Stmt::Expr(Expr::Index(index), None) = &frame.block.stmts[0] else {
         return Err("unsupported frame body".into());
     };
     if !index.attrs.is_empty()
-        || !matches!(index.expr.as_ref(), Expr::Path(path) if path.attrs.is_empty() && path.qself.is_none() && tokens(&path.path) == "Symmetry :: ALL")
+        || !matches!(index.expr.as_ref(), Expr::Path(path) if path.attrs.is_empty() && path.qself.is_none() && super::syntax_path::plain_path(&path.path, &["Symmetry", "ALL"]))
     {
         return Err("unsupported frame array".into());
     }
     let mask = raw_binary(
-        invariant_argument(&index.index, "usize :: try_from")?,
+        invariant_argument(&index.index, &["usize", "try_from"])?,
         "and",
     )?;
     Ok(format!(

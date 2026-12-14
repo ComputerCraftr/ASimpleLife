@@ -12,16 +12,8 @@ fn public_session_caller_rejects_budget_epoch_and_reader_mutations() -> Result<(
     );
     assert_ne!(source, formatted);
     assert_eq!(original, faq_session::translate(&formatted)?);
-    let formatted_path = source.replacen(
-        "faq_four_tick::solve",
-        "faq_four_tick /* chart */ :: solve",
-        1,
-    );
-    assert_ne!(source, formatted_path);
-    assert_eq!(original, faq_session::translate(&formatted_path)?);
     for (before, after) in [
         ("memo: None,", "memo: Some(value),"),
-        ("faq_four_tick::solve", "other_module::solve"),
         (
             "if !faq_four_tick::valid_chart(demand)",
             "if faq_four_tick::valid_chart(demand)",

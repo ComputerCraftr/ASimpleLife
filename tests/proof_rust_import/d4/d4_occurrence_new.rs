@@ -1,10 +1,5 @@
 //! Typed lowering of the Rust occurrence constructor, separate from its table.
-use quote::ToTokens;
 use syn::{BinOp, Expr, ImplItem, Item, Stmt};
-
-fn tokens<T: ToTokens>(value: &T) -> String {
-    value.to_token_stream().to_string()
-}
 
 #[derive(Clone)]
 enum Term {
@@ -21,7 +16,7 @@ fn operand_shape(expr: &Expr) -> Result<Vec<&Expr>, String> {
         Expr::Call(c)
             if c.attrs.is_empty()
                 && c.args.len() == 1
-                && matches!(c.func.as_ref(), Expr::Path(p) if p.attrs.is_empty() && p.qself.is_none() && tokens(&p.path) == "u64 :: from") =>
+                && matches!(c.func.as_ref(), Expr::Path(p) if p.attrs.is_empty() && p.qself.is_none() && super::syntax_path::plain_path(&p.path, &["u64", "from"])) =>
         {
             Ok(vec![&c.args[0]])
         }
@@ -48,7 +43,10 @@ fn lower(expr: &Expr) -> Result<Term, String> {
             Expr::Path(path) if path.qself.is_none() && path.path.is_ident("orbit") => {
                 Ok(Term::Word32("orbit".into()))
             }
-            Expr::Path(path) if path.qself.is_none() && tokens(&path.path) == "u32 :: MAX" => {
+            Expr::Path(path)
+                if path.qself.is_none()
+                    && super::syntax_path::plain_path(&path.path, &["u32", "MAX"]) =>
+            {
                 Ok(Term::Word32("(4294967295 :: 32 word)".into()))
             }
             Expr::Path(path) if path.qself.is_none() && path.path.is_ident("frame") => {
@@ -112,7 +110,7 @@ pub fn render_new(source: &str) -> Result<String, String> {
         return Err("unsupported occurrence layout".into());
     };
     if !structure.attrs.iter().all(|a| a.path().is_ident("derive"))
-        || tokens(&structure.vis) != "pub (super)"
+        || structure.vis != syn::parse_quote!(pub(super))
         || !structure.generics.params.is_empty()
         || structure.generics.where_clause.is_some()
         || fields.unnamed.len() != 1
@@ -125,7 +123,7 @@ pub fn render_new(source: &str) -> Result<String, String> {
     let mut methods = Vec::new();
     for item in &file.items {
         let Item::Impl(imp) = item else { continue };
-        if tokens(&imp.self_ty) != "Occurrence" || imp.trait_.is_some() {
+        if !super::d4_composition::named_type(&imp.self_ty, "Occurrence") || imp.trait_.is_some() {
             continue;
         }
         for member in &imp.items {
@@ -145,8 +143,8 @@ pub fn render_new(source: &str) -> Result<String, String> {
     let signature: syn::Signature =
         syn::parse_quote!(fn new(orbit: u32, frame: Symmetry) -> Option<Self>);
     if !method.attrs.is_empty()
-        || tokens(&method.sig) != tokens(&signature)
-        || tokens(&method.vis) != "pub (super)"
+        || method.sig != signature
+        || method.vis != syn::parse_quote!(pub(super))
         || method.block.stmts.len() != 1
     {
         return Err("unsupported occurrence constructor signature".into());
@@ -215,17 +213,22 @@ pub fn verify_namespace(source: &str) -> Result<(), String> {
     let mut seen = [0_u8; 11];
     for item in &file.items {
         let slot = match item {
-            Item::Use(item) if tokens(item) == tokens(&expected_symmetry) => 0,
-            Item::Use(item) if tokens(item) == tokens(&expected_required) => 1,
+            Item::Use(item) if *item == expected_symmetry => 0,
+            Item::Use(item) if *item == expected_required => 1,
             Item::Const(item) if item.ident == "INVALID_FRAME" => 2,
             Item::Const(item) if item.ident == "NORMALIZED_FRAME" => 3,
             Item::Fn(item) if item.sig.ident == "normalization_table" => 4,
             Item::Struct(item) if item.ident == "Occurrence" => 5,
-            Item::Impl(item) if item.trait_.is_none() && tokens(&item.self_ty) == "Occurrence" => 6,
+            Item::Impl(item)
+                if item.trait_.is_none()
+                    && super::d4_composition::named_type(&item.self_ty, "Occurrence") =>
+            {
+                6
+            }
             Item::Mod(item)
                 if item.ident == "tests"
                     && item.attrs.len() == 1
-                    && tokens(&item.attrs[0]) == tokens(&expected_test) =>
+                    && item.attrs[0] == expected_test =>
             {
                 7
             }

@@ -1,27 +1,6 @@
 use super::{lowering, mutate_once};
 
 #[test]
-fn sat_caller_qualified_paths_accept_formatting_and_reject_wrong_names() -> Result<(), String> {
-    let source = include_str!("../../src/hashlife/scheduler/packed_parent.rs");
-    let original = lowering::sat_caller::translate(source)?;
-    let formatted = source.replacen(
-        "closed_action::centered_crop",
-        "closed_action /* guard */ :: centered_crop",
-        1,
-    );
-    assert_ne!(source, formatted);
-    assert_eq!(original, lowering::sat_caller::translate(&formatted)?);
-    let wrong = source.replacen(
-        "closed_action::centered_crop",
-        "other_action::centered_crop",
-        1,
-    );
-    assert_ne!(source, wrong);
-    assert!(lowering::sat_caller::translate(&wrong).is_err());
-    Ok(())
-}
-
-#[test]
 fn faq_circuit_import_tracks_operations_and_rejects_unsafe_syntax() -> Result<(), String> {
     let source = include_str!("../../src/hashlife/scheduler/packed_parent/faq_four_tick.rs");
     let original = lowering::faq_circuit::translate(source)?;

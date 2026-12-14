@@ -1,10 +1,6 @@
 //! Narrow syntax-directed lowering of occurrence `normalized` and `transform`.
 //! Checked accessor failures use `None` in HOL, corresponding to Rust panics.
-use quote::ToTokens;
 use syn::{BinOp, Expr, ImplItem, Item, Pat, Stmt};
-fn tokens<T: ToTokens>(value: &T) -> String {
-    value.to_token_stream().to_string()
-}
 fn guard(branch: &syn::ExprIf) -> Result<String, String> {
     if !branch.attrs.is_empty()
         || branch.else_branch.is_some()
@@ -24,7 +20,7 @@ fn guard(branch: &syn::ExprIf) -> Result<String, String> {
         Expr::Path(path)
             if path.attrs.is_empty()
                 && path.qself.is_none()
-                && tokens(&path.path) == "u8 :: MAX" =>
+                && super::syntax_path::plain_path(&path.path, &["u8", "MAX"]) =>
         {
             255_u64
         }
@@ -61,7 +57,7 @@ fn returned(branch: &syn::ExprIf) -> Result<&Expr, String> {
 
 fn call_args<'a>(
     expr: &'a Expr,
-    name: &str,
+    name: &[&str],
     count: usize,
 ) -> Result<&'a syn::punctuated::Punctuated<Expr, syn::token::Comma>, String> {
     let Expr::Call(call) = expr else {
@@ -69,7 +65,7 @@ fn call_args<'a>(
     };
     if !call.attrs.is_empty()
         || call.args.len() != count
-        || !matches!(call.func.as_ref(), Expr::Path(path) if path.attrs.is_empty() && path.qself.is_none() && tokens(&path.path) == name)
+        || !matches!(call.func.as_ref(), Expr::Path(path) if path.attrs.is_empty() && path.qself.is_none() && super::syntax_path::plain_path(&path.path, name))
     {
         return Err("unsupported occurrence call target".into());
     }
@@ -110,7 +106,7 @@ fn cast_frame(expr: &Expr) -> bool {
         && matches!(c.ty.as_ref(), syn::Type::Path(t) if t.qself.is_none() && t.path.is_ident("usize")))
 }
 fn usize_from(expr: &Expr, name: &str) -> bool {
-    call_args(expr, "usize :: from", 1).is_ok_and(|args| matches!(&args[0], Expr::Path(path) if path.attrs.is_empty() && path.qself.is_none() && path.path.is_ident(name)))
+    call_args(expr, &["usize", "from"], 1).is_ok_and(|args| matches!(&args[0], Expr::Path(path) if path.attrs.is_empty() && path.qself.is_none() && path.path.is_ident(name)))
 }
 fn path(expr: &Expr, name: &str) -> bool {
     matches!(expr, Expr::Path(p) if p.attrs.is_empty() && p.qself.is_none() && p.path.is_ident(name))
@@ -123,7 +119,10 @@ pub fn render_methods(source: &str) -> Result<String, String> {
         .items
         .iter()
         .filter_map(|item| match item {
-            Item::Impl(imp) if imp.trait_.is_none() && tokens(&imp.self_ty) == "Occurrence" => {
+            Item::Impl(imp)
+                if imp.trait_.is_none()
+                    && super::d4_composition::named_type(&imp.self_ty, "Occurrence") =>
+            {
                 Some(imp)
             }
             _ => None,
@@ -159,8 +158,8 @@ pub fn render_methods(source: &str) -> Result<String, String> {
         syn::parse_quote!(fn transform(self, action: Symmetry, stabilizer: u8) -> Option<Self>);
     for (method, sig) in [(normalized, norm_sig), (transform, trans_sig)] {
         if !method.attrs.is_empty()
-            || tokens(&method.vis) != "pub (super)"
-            || tokens(&method.sig) != tokens(&sig)
+            || method.vis != syn::parse_quote!(pub(super))
+            || method.sig != sig
         {
             return Err("unsupported occurrence method signature".into());
         }
@@ -176,11 +175,11 @@ pub fn render_methods(source: &str) -> Result<String, String> {
     };
     let first_guard = guard(first)?;
     let second_guard = guard(second)?;
-    let first_args = call_args(returned(first)?, "Some", 1)?;
+    let first_args = call_args(returned(first)?, &["Some"], 1)?;
     if !path(&first_args[0], "self") {
         return Err("unsupported first normalization return".into());
     }
-    let second_args = call_args(returned(second)?, "Self :: new", 2)?;
+    let second_args = call_args(returned(second)?, &["Self", "new"], 2)?;
     if !self_method(&second_args[0], "orbit") {
         return Err("unsupported second normalization orbit".into());
     }
@@ -277,7 +276,7 @@ pub fn render_methods(source: &str) -> Result<String, String> {
         || get.method != "get"
         || get.turbofish.is_some()
         || get.args.len() != 1
-        || !matches!(get.receiver.as_ref(), Expr::Path(p) if p.attrs.is_empty() && p.qself.is_none() && tokens(&p.path) == "Symmetry :: ALL")
+        || !matches!(get.receiver.as_ref(), Expr::Path(p) if p.attrs.is_empty() && p.qself.is_none() && super::syntax_path::plain_path(&p.path, &["Symmetry", "ALL"]))
         || !usize_from(&get.args[0], &code_name)
     {
         return Err("unsupported frame lookup".into());
@@ -285,7 +284,7 @@ pub fn render_methods(source: &str) -> Result<String, String> {
     let Stmt::Expr(last, None) = &normalized.block.stmts[4] else {
         return Err("unsupported normalization tail".into());
     };
-    let last_args = call_args(last, "Self :: new", 2)?;
+    let last_args = call_args(last, &["Self", "new"], 2)?;
     if !self_method(&last_args[0], "orbit") || !path(&last_args[1], &frame_name) {
         return Err("unsupported normalization result".into());
     }
@@ -309,7 +308,7 @@ pub fn render_methods(source: &str) -> Result<String, String> {
     if !try_new.attrs.is_empty() {
         return Err("configured transform propagation".into());
     }
-    let args = call_args(&try_new.expr, "Self :: new", 2)?;
+    let args = call_args(&try_new.expr, &["Self", "new"], 2)?;
     if !self_method(&args[0], "orbit") {
         return Err("unsupported transform orbit".into());
     }
