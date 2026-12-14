@@ -253,7 +253,7 @@ pub fn translate(source: &str, session: &str) -> Result<String, String> {
     let file = syn::parse_file(source).map_err(|e| e.to_string())?;
     let shared = syn::parse_file(session).map_err(|e| e.to_string())?;
     let linked: syn::ItemUse = syn::parse_quote! {
-        pub(super) use crate::hashlife::session::{faq_literal as literal, faq_sample_chart as sample_chart};
+        pub(super) use crate::hashlife::session::{faq_literal as literal, faq_sample_chart as sample_chart,};
     };
     if file
         .items

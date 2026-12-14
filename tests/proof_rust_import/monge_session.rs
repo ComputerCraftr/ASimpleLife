@@ -58,9 +58,15 @@ pub fn translate(source: &str) -> Result<String, String> {
         Item::Impl(i) if i.trait_.is_none() && matches!(i.self_ty.as_ref(),syn::Type::Path(p) if p.qself.is_none() && p.path.is_ident("HashLifeSession")) => Some(i), _=>None,
     }).flat_map(|i| i.items.iter().filter_map(move |item|match item {ImplItem::Fn(f) if f.sig.ident=="try_monge_four_tick" =>Some((i,f)), _=>None}));
     let (owner, actual) = methods.next().ok_or("Monge session missing")?;
+    let required: syn::Attribute =
+        syn::parse_quote!(#[cfg(any(test, feature = "experimental-future"))]);
     if methods.next().is_some()
         || !owner.attrs.is_empty()
-        || actual.attrs.iter().any(|a| !a.path().is_ident("doc"))
+        || actual
+            .attrs
+            .iter()
+            .filter(|a| !a.path().is_ident("doc"))
+            .ne([&required])
     {
         return Err("configured or ambiguous Monge session".into());
     }
