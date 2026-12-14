@@ -34,6 +34,7 @@ fn print_help() {
     println!("  --read-life-slots read a settled two-slot physical register");
     println!("  --emit-life-register compile up to three increments and one output to XRLE");
     println!("  --read-life-register read evolved XRLE in the generation 3–5 window");
+    println!("source: program files are limited to 16 MiB; use -- before literal code");
     println!("opts: --cell-bits N  --io char|number  --signed-cells true|false");
     println!("ir opts: --emit-ir-format text|json  --emit-ir-section parsed|optimized|both");
     println!("         --emit-ir-max-lines N  --emit-ir-max-depth N  --emit-ir-no-elide");
@@ -256,62 +257,87 @@ pub(super) fn read_input(
         return Ok((mode, opts, ir_opts, read_register_input(rest)?));
     }
 
-    if rest.is_empty() {
-        let mut buf = String::new();
-        io::stdin()
-            .read_to_string(&mut buf)
-            .map_err(|e| format!("failed to read stdin: {e}"))?;
-        return Ok((mode, opts, ir_opts, buf));
-    }
-    if rest[0] == "--" {
-        return Ok((mode, opts, ir_opts, rest[1..].join(" ")));
-    }
-    if rest.len() == 1 {
-        let arg = &rest[0];
-        if std::path::Path::new(arg).exists() {
-            let src =
-                std::fs::read_to_string(arg).map_err(|e| format!("failed to read '{arg}': {e}"))?;
-            return Ok((mode, opts, ir_opts, src));
-        }
-        return Ok((mode, opts, ir_opts, arg.clone()));
-    }
-    Ok((mode, opts, ir_opts, rest.join(" ")))
+    let src = read_source(rest, MAX_PROGRAM_INPUT_BYTES, "BF program")?;
+    Ok((mode, opts, ir_opts, src))
 }
 
+const MAX_PROGRAM_INPUT_BYTES: usize = 16 * 1024 * 1024;
 const MAX_REGISTER_INPUT_BYTES: usize = 16 * 1024;
 
-fn read_bounded_register_source(reader: impl Read) -> Result<String, String> {
-    let mut input = String::new();
-    reader
-        .take(16_385)
-        .read_to_string(&mut input)
-        .map_err(|error| format!("failed to read Life register input: {error}"))?;
-    if input.len() > MAX_REGISTER_INPUT_BYTES {
-        return Err("Life register input exceeds 16384 bytes".into());
+fn read_bounded_source(mut reader: impl Read, limit: usize, label: &str) -> Result<String, String> {
+    let mut bytes = Vec::new();
+    let mut chunk = [0_u8; 8192];
+    loop {
+        let remaining = limit.saturating_sub(bytes.len());
+        let to_read = remaining.saturating_add(1).min(chunk.len());
+        let count = reader
+            .read(&mut chunk[..to_read])
+            .map_err(|error| format!("failed to read {label}: {error}"))?;
+        if count == 0 {
+            break;
+        }
+        if count > remaining {
+            return Err(format!("{label} input exceeds {limit} bytes"));
+        }
+        bytes
+            .try_reserve(count)
+            .map_err(|_| format!("unable to allocate {label} input"))?;
+        bytes.extend_from_slice(&chunk[..count]);
     }
-    Ok(input)
+    String::from_utf8(bytes).map_err(|error| format!("{label} input is not UTF-8: {error}"))
+}
+
+fn path_shaped(argument: &str) -> bool {
+    let path = std::path::Path::new(argument);
+    (argument.contains('/') || argument.contains('\\'))
+        || path.extension().is_some_and(|extension| {
+            extension.as_encoded_bytes().eq_ignore_ascii_case(b"bf")
+                || extension.as_encoded_bytes().eq_ignore_ascii_case(b"b")
+        })
+}
+
+fn join_source(words: &[String], limit: usize, label: &str) -> Result<String, String> {
+    let size = words
+        .iter()
+        .try_fold(0_usize, |total, word| total.checked_add(word.len()))
+        .and_then(|size| size.checked_add(words.len().saturating_sub(1)))
+        .ok_or_else(|| format!("{label} input exceeds {limit} bytes"))?;
+    if size > limit {
+        return Err(format!("{label} input exceeds {limit} bytes"));
+    }
+    let mut text = String::new();
+    text.try_reserve_exact(size)
+        .map_err(|_| format!("unable to allocate {label} input"))?;
+    for (index, word) in words.iter().enumerate() {
+        if index != 0 {
+            text.push(' ');
+        }
+        text.push_str(word);
+    }
+    Ok(text)
+}
+
+fn read_source(args: &[String], limit: usize, label: &str) -> Result<String, String> {
+    if args.is_empty() {
+        return read_bounded_source(io::stdin().lock(), limit, label);
+    }
+    if args[0] == "--" {
+        return join_source(&args[1..], limit, label);
+    }
+    if let [arg] = args {
+        let path = std::path::Path::new(arg);
+        if path.exists() || (!arg.contains(['\n', '\r']) && path_shaped(arg)) {
+            let file = std::fs::File::open(path).map_err(|error| {
+                format!("failed to open {arg:?}: {error}; use -- before literal code")
+            })?;
+            return read_bounded_source(file, limit, label);
+        }
+    }
+    join_source(args, limit, label)
 }
 
 fn read_register_input(args: &[String]) -> Result<String, String> {
-    if args.is_empty() {
-        return read_bounded_register_source(io::stdin().lock());
-    }
-    if args.len() == 1 && args[0] != "--" && std::path::Path::new(&args[0]).exists() {
-        let file = std::fs::File::open(&args[0])
-            .map_err(|error| format!("failed to open '{}': {error}", args[0]))?;
-        return read_bounded_register_source(file);
-    }
-    let words = if args[0] == "--" { &args[1..] } else { args };
-    let bytes = words
-        .iter()
-        .try_fold(0_usize, |total, word| {
-            total.checked_add(word.len())?.checked_add(1)
-        })
-        .ok_or("Life register input exceeds 16384 bytes")?;
-    if bytes.saturating_sub(1) > MAX_REGISTER_INPUT_BYTES {
-        return Err("Life register input exceeds 16384 bytes".into());
-    }
-    Ok(words.join(" "))
+    read_source(args, MAX_REGISTER_INPUT_BYTES, "Life register")
 }
 
 #[cfg(test)]
@@ -485,12 +511,33 @@ fn life_register_stream_limits_cover_standard_input() {
     let limit = MAX_REGISTER_INPUT_BYTES;
     let allowed = vec![b'+'; limit];
     assert_eq!(
-        read_bounded_register_source(allowed.as_slice()).map(|source| source.len()),
+        read_bounded_source(allowed.as_slice(), limit, "Life register").map(|source| source.len()),
         Ok(limit)
     );
     let oversized = vec![b'+'; limit + 1];
     assert_eq!(
-        read_bounded_register_source(oversized.as_slice()),
+        read_bounded_source(oversized.as_slice(), limit, "Life register"),
         Err("Life register input exceeds 16384 bytes".into())
+    );
+}
+
+#[cfg(test)]
+#[test]
+fn bounded_source_and_explicit_literal_handle_limits() {
+    assert_eq!(
+        read_bounded_source(&b"abcd"[..], 4, "BF program"),
+        Ok("abcd".into())
+    );
+    assert!(read_bounded_source(&b"abcde"[..], 4, "BF program").is_err());
+    assert!(read_bounded_source(&[0xff][..], 4, "BF program").is_err());
+    assert_eq!(
+        read_source(&["--".into(), "x/y.bf".into()], 32, "BF program"),
+        Ok("x/y.bf".into())
+    );
+    assert!(read_source(&["--".into(), "abcde".into()], 4, "BF program").is_err());
+    assert!(read_source(&["definitely_missing_source.bf".into()], 100, "BF program").is_err());
+    assert_eq!(
+        read_source(&["+++.".into()], 100, "BF program"),
+        Ok("+++.".into())
     );
 }

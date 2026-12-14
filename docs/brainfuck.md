@@ -17,6 +17,12 @@ cc -O3 bf-program.c -o bf-program
 ./bf-program
 ```
 
+BF program input is limited to 16 MiB, including standard input and files.
+A single-line argument containing a path separator or ending in `.bf` or `.b`
+is treated as a file. An unreadable file reports an error. Use `--` before
+literal code, including literals that look like paths. Life register input
+retains its separate 16 KiB limit.
+
 - Text IR is the default: summary, selected sections, and bounded elision
   (80 lines and depth 8 by default). `--emit-ir-no-elide` requests the full tree.
 - JSON IR uses `bf-ir-report/v3`, structured nodes, section counts, and truncation

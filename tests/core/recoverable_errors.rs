@@ -81,3 +81,58 @@ fn public_cli_rejects_bad_seed_and_invalid_backend_options()
     }
     Ok(())
 }
+
+#[test]
+fn public_bf_source_reads_are_bounded_and_missing_files_fail()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::fs::{self, OpenOptions};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    let name = format!(
+        "asl-bf-source-{}-{}.bf",
+        std::process::id(),
+        SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos()
+    );
+    let path = std::env::temp_dir().join(name);
+    let missing = Command::new(env!("CARGO_BIN_EXE_bf_life"))
+        .arg("--emit-c")
+        .arg(&path)
+        .output()?;
+    assert!(!missing.status.success());
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("failed to open"));
+    assert!(missing.stdout.is_empty());
+    let file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)?;
+    file.set_len(16 * 1024 * 1024 + 1)?;
+    drop(file);
+    let oversized = Command::new(env!("CARGO_BIN_EXE_bf_life"))
+        .arg("--emit-c")
+        .arg(&path)
+        .output()?;
+    let input = fs::File::open(&path)?;
+    let oversized_stdin = Command::new(env!("CARGO_BIN_EXE_bf_life"))
+        .arg("--emit-c")
+        .stdin(input)
+        .output()?;
+    assert!(!oversized_stdin.status.success());
+    assert!(String::from_utf8_lossy(&oversized_stdin.stderr).contains("exceeds 16777216 bytes"));
+    fs::write(&path, b"+++.")?;
+    let valid_file = Command::new(env!("CARGO_BIN_EXE_bf_life"))
+        .arg("--emit-c")
+        .arg(&path)
+        .output()?;
+    fs::remove_file(&path)?;
+    assert!(valid_file.status.success());
+    assert!(String::from_utf8_lossy(&valid_file.stdout).contains("main("));
+    assert!(!oversized.status.success());
+    assert!(String::from_utf8_lossy(&oversized.stderr).contains("exceeds 16777216 bytes"));
+    assert!(oversized.stdout.is_empty());
+    let literal = Command::new(env!("CARGO_BIN_EXE_bf_life"))
+        .args(["--emit-c", "--", "comment/path.bf +++."])
+        .output()?;
+    assert!(literal.status.success());
+    assert!(String::from_utf8_lossy(&literal.stdout).contains("main("));
+    Ok(())
+}
