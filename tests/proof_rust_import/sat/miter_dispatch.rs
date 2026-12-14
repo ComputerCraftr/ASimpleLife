@@ -37,7 +37,7 @@ pub fn check(source: &str) -> Result<(), String> {
         (&dispatch.arms[5], "And", "tri_and", 2),
         (&dispatch.arms[6], "Xor", "tri_xor", 2),
     ] {
-        if !arm.attrs.is_empty() {
+        if !arm.attrs.is_empty() || arm.guard.is_some() {
             return Err("configured evaluator arm".into());
         }
         let Pat::TupleStruct(p) = &arm.pat else {
@@ -78,4 +78,78 @@ pub fn check(source: &str) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Extract the two accepted token/value pairs. Only the split case may
+/// have an extra guard. Dropping that guard in the HOL relation is a
+/// conservative overapproximation for the zero-soundness argument.
+pub fn replay_rules(source: &str) -> Result<String, String> {
+    let file = syn::parse_file(source).map_err(|e| e.to_string())?;
+    let mut functions = file.items.iter().filter_map(|item| match item {
+        Item::Fn(f) if f.sig.ident == "verify_inner" => Some(f),
+        _ => None,
+    });
+    let f = functions.next().ok_or("missing certificate verifier")?;
+    if functions.next().is_some() || !f.attrs.is_empty() {
+        return Err("ambiguous certificate verifier".into());
+    }
+    let mut loops = f.block.stmts.iter().filter_map(|stmt| match stmt {
+        Stmt::Expr(Expr::While(w), None) => Some(w),
+        _ => None,
+    });
+    let w = loops.next().ok_or("missing certificate loop")?;
+    if loops.next().is_some() || !w.attrs.is_empty() {
+        return Err("ambiguous certificate loop".into());
+    }
+    let Some(Stmt::Expr(Expr::Match(m), None)) = w.body.stmts.last() else {
+        return Err("missing certificate decision".into());
+    };
+    let [leaf, split, refuse] = m.arms.as_slice() else {
+        return Err("unsupported certificate cases".into());
+    };
+    let pair: Expr = syn::parse_quote!((token, value));
+    let reject: Expr = syn::parse_quote!(return Verification::Rejected);
+    let unit: Expr = syn::parse_quote!(());
+    if !m.attrs.is_empty()
+        || *m.expr != pair
+        || m.arms.iter().any(|a| !a.attrs.is_empty())
+        || leaf.guard.is_some()
+        || *leaf.body != unit
+        || split.guard.is_none()
+        || !matches!(split.body.as_ref(), Expr::Block(_))
+        || refuse.guard.is_some()
+        || !matches!(&refuse.pat,Pat::Wild(w) if w.attrs.is_empty())
+        || *refuse.body != reject
+    {
+        return Err("unsupported certificate dispatch".into());
+    }
+    let mut definitions = String::new();
+    for (name, arm) in [("leaf", leaf), ("split", split)] {
+        let Pat::Tuple(pat) = &arm.pat else {
+            return Err("token and tri required".into());
+        };
+        let [Pat::Lit(token), Pat::Path(value)] = pat.elems.iter().collect::<Vec<_>>()[..] else {
+            return Err("literal certificate cases required".into());
+        };
+        let syn::Lit::Int(token_id) = &token.lit else {
+            return Err("numeric token required".into());
+        };
+        if !pat.attrs.is_empty()
+            || !token.attrs.is_empty()
+            || !value.attrs.is_empty()
+            || value.qself.is_some()
+            || !token_id.suffix().is_empty()
+        {
+            return Err("unsupported proof pattern".into());
+        }
+        let number = token_id.base10_parse::<u8>().map_err(|e| e.to_string())?;
+        let tri = super::miter_tri::variant(&value.path).ok_or("unknown verification value")?;
+        let symbol = super::miter_tri::SYMBOLS[tri];
+        definitions.push_str(&format!(
+            r#"definition rust_miter_{name} where
+  "rust_miter_{name} (token::nat) v = (token = {number} \<and> v = {symbol})"
+"#
+        ));
+    }
+    Ok(definitions)
 }

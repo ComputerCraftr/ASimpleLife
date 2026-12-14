@@ -487,6 +487,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
     let candidate_geometry = rust_import::candidate_geometry::translate(candidate)?;
     let candidate_fold = rust_import::candidate_fold::translate(candidate)?;
     let candidate_center = rust_import::candidate_center::translate(candidate)?;
+    rust_import::miter_dispatch::check(compact_miter)?;
     let sector_definitions = [
         rust_import::encoded_port::render_decoder(ports, parent)?,
         rust_import::encoded_port::render_glider_positions(glider, parent)?,
@@ -500,6 +501,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::encoded_physical_workload::render(physical_workload)?,
         rust_import::encoded_session::render(through_session, bitgrid)?,
         rust_import::miter_tri::translate(compact_miter)?,
+        rust_import::miter_dispatch::replay_rules(compact_miter)?,
         rust_import::encoded_interval::translate_nohit(glider)?,
         rust_import::encoded_interval::admission::translate_seam(glider)?,
         rust_import::encoded_interval::admission::translate_first_hit(glider)?,

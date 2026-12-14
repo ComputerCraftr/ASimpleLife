@@ -1,7 +1,9 @@
 //! Lower the actual bounded miter's three-valued Boolean gate functions.
 use syn::{Expr, FnArg, Item, Pat};
 
-fn variant(path: &syn::Path) -> Option<usize> {
+pub(super) const SYMBOLS: [&str; 3] = ["Miter_Zero", "Miter_One", "Miter_Maybe"];
+
+pub(super) fn variant(path: &syn::Path) -> Option<usize> {
     ["False", "True", "Unknown"]
         .iter()
         .position(|name| super::syntax_path::plain_path(path, &["Tri", name]))
@@ -122,7 +124,7 @@ fn table(file: &syn::File, name: &str, arity: usize) -> Result<Vec<usize>, Strin
         for right in 0..if arity == 1 { 1 } else { 3 } {
             let mut value = None;
             for arm in &expr.arms {
-                if !arm.attrs.is_empty() {
+                if !arm.attrs.is_empty() || arm.guard.is_some() {
                     return Err("configured tri arm".into());
                 }
                 let matched = matches_pattern(&arm.pat, left, (arity == 2).then_some(right))?;
@@ -171,7 +173,7 @@ pub fn translate(source: &str) -> Result<String, String> {
     let unary = table(&file, "tri_not", 1)?;
     let and = table(&file, "tri_and", 2)?;
     let xor = table(&file, "tri_xor", 2)?;
-    let symbols = ["Miter_Zero", "Miter_One", "Miter_Maybe"];
+    let symbols = SYMBOLS;
     let mut output =
         String::from("datatype rust_miter_tri = Miter_Zero | Miter_One | Miter_Maybe\n");
     output.push_str(
