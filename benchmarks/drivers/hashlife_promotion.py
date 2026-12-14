@@ -271,7 +271,10 @@ def validate_campaign(campaign: Campaign) -> None:
                 or not any(item["case"]["workload"].get("operation") == "wide-soup-warm"
                            for item in campaign["cases"])):
             raise ValueError("spatial comparison requires distinct wide targets, warm control, and only the spatial feature changed")
-    elif campaign["candidatePath"].get("authoritativeD4Enabled") or campaign["targetFamily"] == "d4-repeat":
+    elif (campaign["targetFamily"] == "d4-repeat"
+          or (campaign["candidatePath"].get("authoritativeD4Enabled")
+              and (campaign["schemaVersion"] == 2
+                   or campaign["baselinePath"].get("authoritativeD4Enabled") is not True))):
         baseline = campaign["baselinePath"]
         profile = d4_profile(campaign)
         joint = profile.backoff

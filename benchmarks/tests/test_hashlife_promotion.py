@@ -79,6 +79,21 @@ class RepeatableSpeedupTests(unittest.TestCase):
                                                          gcEngineSliceMaxUnits=4096)
         self.assertFalse(gate.validate_pair(samples, item, campaign, None)[2])
 
+    def test_v3_gc_comparison_keeps_d4_enabled_in_both_arms(self) -> None:
+        campaign = json.loads(Path("benchmarks/fixtures/hashlife_packed_tile_v2.json").read_text())
+        campaign["schemaVersion"] = 3
+        campaign["qualificationKind"] = "performance"
+        campaign["baselinePath"]["authoritativeD4Enabled"] = True
+        campaign["candidatePath"] = dict(campaign["baselinePath"],
+                                         segmentedTransformStorageEnabled=True)
+        campaign["baselinePath"]["segmentedTransformStorageEnabled"] = False
+        gate.validate_campaign(campaign)
+        # Version 2 retains its original D4-specific acceptance rules.
+        campaign["schemaVersion"] = 2
+        del campaign["qualificationKind"]
+        with self.assertRaises(ValueError):
+            gate.validate_campaign(campaign)
+
     def test_joint_requires_separate_attested_backoff_control(self) -> None:
         campaign = json.loads(Path("benchmarks/fixtures/hashlife_d4_split_equal_v3.json").read_text())
         campaign["comparisonKind"] = "d4-backoff-v1"
