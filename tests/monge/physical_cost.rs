@@ -172,7 +172,7 @@ fn compare_bound(session: &mut HashLifeSession, chart: CostChart) -> Result<(), 
 }
 
 #[test]
-#[ignore = "paired release timing for direct acquisition, retained exact and guarded parent costs"]
+#[ignore = "non-release benchmark: paired release timing for direct acquisition, retained exact and guarded parent costs"]
 fn parent_cost_pairs() -> Result<(), String> {
     use std::{hint::black_box, time::Instant};
     let live = [0, 8, 13, 21, 22, 23, 27, 31, 35, 37, 43, 56, 60, 76];

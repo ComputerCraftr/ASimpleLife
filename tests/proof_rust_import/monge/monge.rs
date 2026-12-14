@@ -444,7 +444,7 @@ pub fn fallback_definition(source: &str) -> Result<String, String> {
     Ok(format!(
         r#"definition rust_monge_attempt :: "bool \<Rightarrow> (bool \<Rightarrow> 'a option) \<Rightarrow> 'a option" where
   "rust_monge_attempt carry solve = (if carry then {} else {})"
-definition rust_monge_direct :: "bool \Rightarrow> (bool \Rightarrow> 'a option) \Rightarrow> 'a option" where
+definition rust_monge_direct :: "bool \<Rightarrow> (bool \<Rightarrow> 'a option) \<Rightarrow> 'a option" where
   "rust_monge_direct carry solve = (if carry then {} else {})"
 "#,
         mode_pair(&branch.then_branch.stmts, "summarize_carry", true)?,
