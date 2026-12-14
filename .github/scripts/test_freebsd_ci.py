@@ -29,23 +29,99 @@ class FreeBsdPlanTests(unittest.TestCase):
     def test_stage_identifies_before_transfer_and_keys_exact_bytes(self) -> None:
         identity = b"FreeBSD 15.1\nrustc version\n"
         with patch("freebsd_ci.identify", return_value=identity) as identify, \
+                patch("freebsd_ci.cache_key", return_value="validated-key") as key, \
                 patch("freebsd_ci.ci.run") as run, \
                 patch("freebsd_ci.Path.write_bytes") as write, \
                 patch("freebsd_ci.ci.append_action_file") as append, \
+                patch.dict(os.environ, {"ASL_CACHE_SCOPE": "main"}), \
                 patch("freebsd_ci.sys.stdout"):
             freebsd_ci.stage()
         identify.assert_called_once_with()
+        self.assertEqual(key.call_args_list, [call(Path("source"), identity, "main")] * 2)
         self.assertEqual(run.call_args_list, [
             call(["ssh", "freebsd", "mkdir", "-m", "700", freebsd_ci.GUEST]),
             call(["rsync", freebsd_ci.RSYNC, "-rtp", "source/", f"freebsd:{freebsd_ci.SOURCE}/"]),
         ])
         write.assert_called_once_with(identity)
-        append.assert_called_once_with("GITHUB_OUTPUT", "abi=" + hashlib.sha256(identity).hexdigest())
+        self.assertEqual(append.call_args_list, [
+            call("GITHUB_OUTPUT", "abi=" + hashlib.sha256(identity).hexdigest()),
+            call("GITHUB_OUTPUT", "cache-key=validated-key"),
+        ])
         with patch("freebsd_ci.identify", side_effect=RuntimeError("bad guest")), \
                 patch("freebsd_ci.ci.run") as run:
             with self.assertRaisesRegex(RuntimeError, "bad guest"):
                 freebsd_ci.stage()
         run.assert_not_called()
+        with patch("freebsd_ci.identify", return_value=identity), \
+                patch("freebsd_ci.cache_key", side_effect=["before", "after"]), \
+                patch("freebsd_ci.ci.run"), patch("freebsd_ci.ci.append_action_file") as append, \
+                patch.dict(os.environ, {"ASL_CACHE_SCOPE": "main"}):
+            with self.assertRaisesRegex(RuntimeError, "changed during staging"):
+                freebsd_ci.stage()
+        append.assert_not_called()
+        with patch("freebsd_ci.identify", return_value=identity), \
+                patch("freebsd_ci.cache_key", side_effect=ValueError("bad input")), \
+                patch("freebsd_ci.ci.run") as run, patch.dict(os.environ, {"ASL_CACHE_SCOPE": "main"}):
+            with self.assertRaisesRegex(ValueError, "bad input"):
+                freebsd_ci.stage()
+        run.assert_not_called()
+
+    def test_cache_key_tracks_real_git_inputs_scope_and_abi(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            subprocess.run(["git", "init", "-q", str(root)], check=True)
+            inputs = {
+                "Cargo.lock": b"locked", "Cargo.toml": b"workspace",
+                "member/Cargo.toml": b"member", ".cargo/config.toml": b"config",
+                ".github/scripts/ci.py": b"ci", ".github/scripts/freebsd_ci.py": b"freebsd",
+                ".github/scripts/guest_cache.py": b"cache", ".github/workflows/ci.yml": b"workflow",
+            }
+            for name, value in inputs.items():
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(value)
+            subprocess.run(["git", "-C", str(root), "add", "--all"], check=True)
+            key = freebsd_ci.cache_key(root, b"FreeBSD ABI", "main")
+            self.assertTrue(key.startswith("main-freebsd-15.1-amd64-cross-release-all-v2-"))
+            self.assertNotEqual(key, freebsd_ci.cache_key(root, b"different ABI", "main"))
+            self.assertNotEqual(key, freebsd_ci.cache_key(root, b"FreeBSD ABI", "validation"))
+            for name, value in inputs.items():
+                with self.subTest(name=name):
+                    (root / name).write_bytes(value + b" changed")
+                    self.assertNotEqual(key, freebsd_ci.cache_key(root, b"FreeBSD ABI", "main"))
+                    (root / name).write_bytes(value)
+            extra = root / ".github/scripts/extra.py"
+            extra.write_bytes(b"new")
+            self.assertEqual(key, freebsd_ci.cache_key(root, b"FreeBSD ABI", "main"))
+            subprocess.run(["git", "-C", str(root), "add", str(extra)], check=True)
+            with_script = freebsd_ci.cache_key(root, b"FreeBSD ABI", "main")
+            self.assertNotEqual(key, with_script)
+            new_manifest = root / "another/crate/Cargo.toml"
+            new_manifest.parent.mkdir(parents=True)
+            new_manifest.write_bytes(b"new crate")
+            subprocess.run(["git", "-C", str(root), "add", str(new_manifest)], check=True)
+            self.assertNotEqual(with_script, freebsd_ci.cache_key(root, b"FreeBSD ABI", "main"))
+            for scope, identity in (("other", b"ABI"), ("main", b"")):
+                with self.assertRaises(ValueError):
+                    freebsd_ci.cache_key(root, identity, scope)
+            (root / "Cargo.lock").unlink()
+            with self.assertRaises(ValueError):
+                freebsd_ci.cache_key(root, b"ABI", "main")
+
+    @unittest.skipIf(os.name == "nt", "symlink creation may require privileges")
+    def test_cache_key_refuses_symlinked_input(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            subprocess.run(["git", "init", "-q", str(root)], check=True)
+            for name in freebsd_ci.REQUIRED_KEY_INPUTS:
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("x")
+            subprocess.run(["git", "-C", str(root), "add", "--all"], check=True)
+            (root / "Cargo.lock").unlink()
+            (root / "Cargo.lock").symlink_to(root / "Cargo.toml")
+            with self.assertRaises(ValueError):
+                freebsd_ci.cache_key(root, b"ABI", "main")
 
     def test_guest_plan_reuses_shared_profiles_and_exact_cache(self) -> None:
         for hit in ("true", "false"):

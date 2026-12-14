@@ -13,6 +13,39 @@ GUEST = "/tmp/asl-ci"
 SOURCE = f"{GUEST}/source"
 HELPER = f"{SOURCE}/.github/scripts/freebsd_ci.py"
 RSYNC = "--rsync-path=/usr/local/bin/rsync"
+KEY_INPUTS = ("Cargo.lock", ":(glob)**/Cargo.toml", ".cargo/config.toml",
+              ":(glob).github/scripts/*.py", ".github/workflows/ci.yml")
+REQUIRED_KEY_INPUTS = {"Cargo.lock", "Cargo.toml", ".cargo/config.toml",
+                       ".github/scripts/ci.py", ".github/scripts/freebsd_ci.py",
+                       ".github/scripts/guest_cache.py", ".github/workflows/ci.yml"}
+
+
+def cache_key(source: Path, identity: bytes, scope: str) -> str:
+    """Pin guest ABI and actual tracked dependency inputs in a fresh key namespace."""
+    if scope not in {"main", "validation"} or not identity:
+        raise ValueError("invalid FreeBSD cache scope or toolchain identity")
+    root = source.resolve(strict=True)
+    raw = subprocess.check_output(["git", "-C", str(root), "ls-files", "-z", "--", *KEY_INPUTS])
+    if not raw.endswith(b"\0"):
+        raise ValueError("missing FreeBSD cache input inventory")
+    names = raw[:-1].split(b"\0")
+    if len(names) != len(set(names)):
+        raise ValueError("ambiguous FreeBSD cache input inventory")
+    if not REQUIRED_KEY_INPUTS.issubset({os.fsdecode(name) for name in names}):
+        raise ValueError("missing required FreeBSD cache input")
+    digest = hashlib.sha256()
+    for raw_name in sorted(names):
+        relative = Path(os.fsdecode(raw_name))
+        path = root / relative
+        if relative.is_absolute() or ".." in relative.parts or not guest_cache.regular(root, path):
+            raise ValueError("invalid FreeBSD cache input")
+        with path.open("rb") as stream:
+            content = hashlib.file_digest(stream, "sha256").digest()
+        digest.update(len(raw_name).to_bytes(8, "big"))
+        digest.update(raw_name)
+        digest.update(content)
+    abi = hashlib.sha256(identity).hexdigest()
+    return f"{scope}-freebsd-15.1-amd64-cross-release-all-v2-{abi}-{digest.hexdigest()}"
 
 
 def report() -> None:
@@ -28,12 +61,16 @@ def report() -> None:
 def stage() -> None:
     # This runs after the prepared image is saved and after a credential-free checkout.
     identity = identify()
+    key = cache_key(Path("source"), identity, os.environ["ASL_CACHE_SCOPE"])
     ci.run(["ssh", "freebsd", "mkdir", "-m", "700", GUEST])
     ci.run(["rsync", RSYNC, "-rtp", "source/", f"freebsd:{SOURCE}/"])
+    if cache_key(Path("source"), identity, os.environ["ASL_CACHE_SCOPE"]) != key:
+        raise RuntimeError("FreeBSD cache inputs changed during staging")
     Path("toolchain.txt").write_bytes(identity)
     sys.stdout.buffer.write(identity)
     sys.stdout.buffer.flush()
     ci.append_action_file("GITHUB_OUTPUT", "abi=" + hashlib.sha256(identity).hexdigest())
+    ci.append_action_file("GITHUB_OUTPUT", "cache-key=" + key)
 
 
 def send_cache() -> None:

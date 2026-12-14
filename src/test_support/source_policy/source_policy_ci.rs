@@ -111,10 +111,10 @@ fn cargo_targets_force_static_crt_for_musl_and_msvc() {
             );
             assert_eq!(steps[checkout_index]["with"]["path"], "source");
             assert_eq!(steps[checkout_index]["with"]["persist-credentials"], false);
-            let restore = steps
-                .iter()
-                .find(|step| step["id"] == "deps")
-                .or_invariant("guest cache restore");
+            let restores: Vec<_> = steps.iter().filter(|step| step["id"] == "deps").collect();
+            let [restore] = restores.as_slice() else {
+                crate::invariant_failure!("one guest cache restore required")
+            };
             let saves: Vec<_> = steps
                 .iter()
                 .filter(|step| {
@@ -146,16 +146,30 @@ fn cargo_targets_force_static_crt_for_musl_and_msvc() {
             let key = restore["with"]["key"]
                 .as_str()
                 .or_invariant("guest cache key");
-            assert!(
-                key.contains("env.ASL_CACHE_SCOPE")
-                    && key.contains("steps.guest.outputs.abi")
-                    && key.contains("hashFiles(")
-                    && key.contains("source/Cargo.lock")
-                    && key.contains("source/**/Cargo.toml")
-                    && key.contains("source/.cargo/config.toml")
-                    && key.contains("source/.github/scripts/*.py")
-                    && key.contains("source/.github/workflows/ci.yml")
-            );
+            assert_eq!(key, "${{ steps.guest.outputs.cache-key }}");
+            let stages: Vec<_> = steps.iter().filter(|step| step["id"] == "guest").collect();
+            let [stage] = stages.as_slice() else {
+                crate::invariant_failure!("one guest stage required")
+            };
+            assert!(workflow_argv(
+                stage["run"].as_str().or_invariant("guest staging command"),
+                None,
+                &[
+                    "python3",
+                    "-B",
+                    "source/.github/scripts/freebsd_ci.py",
+                    "stage"
+                ]
+            ));
+            let stage_index = steps
+                .iter()
+                .position(|step| step["id"] == "guest")
+                .or_invariant("guest stage position");
+            let restore_index = steps
+                .iter()
+                .position(|step| step["id"] == "deps")
+                .or_invariant("guest restore position");
+            assert!(checkout_index < stage_index && stage_index < restore_index);
         } else {
             assert!(
                 actions.contains(&"./.github/actions/rust-setup"),
