@@ -76,6 +76,8 @@ pub struct StoragePathReceipt {
     pub compact_shape_index_enabled: bool,
     pub compact_node_index_enabled: bool,
     pub compact_transform_index_enabled: bool,
+    pub segmented_transform_storage_enabled: bool,
+    pub reserved_gc_step_enabled: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
@@ -229,6 +231,10 @@ pub(in crate::hashlife) fn report(
                     compact_shape_index_enabled: cfg!(feature = "compact-shape-index"),
                     compact_node_index_enabled: cfg!(feature = "compact-node-index"),
                     compact_transform_index_enabled: cfg!(feature = "compact-transform-index"),
+                    segmented_transform_storage_enabled: cfg!(
+                        feature = "segmented-transform-storage"
+                    ),
+                    reserved_gc_step_enabled: cfg!(feature = "reserved-gc-step"),
                 },
                 spatial_jump_enabled: cfg!(feature = "spatial-jump"),
                 spatial_projected_lanes: engine.stats.scheduler.frames.projected_lanes,
