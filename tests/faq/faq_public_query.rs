@@ -243,3 +243,78 @@ fn public_marked_queries_match_independent_life_for_all_frames_and_budgets() -> 
     }
     Ok(())
 }
+
+#[test]
+fn nonisometric_six_port_sources_match_without_reusing_an_unchecked_owner() -> Result<(), String> {
+    // A and B have different populations, so no rotation or reflection maps
+    // them. The third source is a checked distinguishing control.
+    let sources: [&[i64]; 3] = [
+        &[0, 8, 13, 21, 22, 23, 27, 31, 35, 37, 43, 56, 60, 76],
+        &[13, 21, 22, 23, 27, 31, 35, 37, 43, 56, 60, 76],
+        &[0, 1, 7, 8, 13, 21, 22, 23, 27, 31, 35, 37, 43, 56, 60, 76],
+    ];
+    let demand = MarkedFourTickDemand {
+        frame: 0,
+        seam: [0, 1, 2, 3, 4, 5],
+        marks: [(6, 7), (8, 7)],
+        weights: [3, 3],
+    };
+    let mut results = Vec::new();
+    for source in sources {
+        let mut grid = BitGrid::empty();
+        for &i in source {
+            grid.set(3 + i % 9, 3 + i / 9, true);
+        }
+        let mut session = HashLifeSession::new();
+        session
+            .try_load_grid(&grid)
+            .map_err(|e| format!("load: {e:?}"))?;
+        let mut query = session.marked_four_tick();
+        let cold = query.query((0, 0), demand, 10_000).ok_or("cold response")?;
+        assert!(
+            !cold.cache_hit,
+            "a different session must not reuse an unchecked owner"
+        );
+        let repeat = query
+            .query((0, 0), demand, 10_000)
+            .ok_or("repeat response")?;
+        assert!(repeat.cache_hit);
+        assert_eq!(
+            (repeat.source_reads, repeat.factors, repeat.work_bound),
+            (0, 0, 1)
+        );
+        assert_eq!(
+            (cold.coefficients, cold.forward, cold.reverse),
+            (repeat.coefficients, repeat.forward, repeat.reverse)
+        );
+        let mut wrong = demand;
+        wrong.marks.swap(0, 1);
+        assert!(query.query((0, 0), wrong, 10_000).is_none());
+        results.push(cold);
+    }
+    assert_eq!(
+        (
+            results[0].coefficients,
+            results[0].forward,
+            results[0].reverse
+        ),
+        (
+            results[1].coefficients,
+            results[1].forward,
+            results[1].reverse
+        )
+    );
+    assert_ne!(
+        (
+            results[0].coefficients,
+            results[0].forward,
+            results[0].reverse
+        ),
+        (
+            results[2].coefficients,
+            results[2].forward,
+            results[2].reverse
+        )
+    );
+    Ok(())
+}
