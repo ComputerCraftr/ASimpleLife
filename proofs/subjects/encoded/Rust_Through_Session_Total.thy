@@ -132,6 +132,7 @@ theorem rust_through_sample_words_total:
   by (simp add: rust_through_sample_words_def through_sample_points_def through_sample_fold_option)
 
 theorem rust_through_sample_words_exact:
+  fixes reader :: "nat \Rightarrow> nat \Rightarrow> bool"
   assumes "x < 32" "y < 32"
   defines "words \<equiv> foldl (through_sample_write reader) (replicate 16 0) through_sample_points"
   shows "rust_through_sample_words (\<lambda>x y. Some (reader x y)) = Some words \<and>
@@ -149,7 +150,9 @@ proof -
       through_sample_slot q = through_sample_slot ?p \<and>
       through_sample_bit q = through_sample_bit ?p) = reader x y"
     using member through_sample_address_injective by auto
-  show ?thesis using folded bounds unique
+  have recovered: "bit (words ! through_sample_slot ?p) (through_sample_bit ?p) = reader x y"
+    using folded bounds unique by (simp add: words_def)
+  show ?thesis using recovered
     by (simp add: words_def rust_through_sample_words_total through_sample_fold_length
       through_sample_slot_def through_sample_bit_def)
 qed
