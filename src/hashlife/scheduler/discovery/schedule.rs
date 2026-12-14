@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    DiscoveredJumpTask, HashLifeEngine, NodeId, RecursiveSchedulerState, RequiredExt,
+    Step0SchedulerState, push_dependent,
+};
 
 impl HashLifeEngine {
     pub(in crate::hashlife::scheduler) fn schedule_recursive_children(

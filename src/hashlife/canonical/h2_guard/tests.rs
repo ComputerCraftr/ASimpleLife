@@ -1,4 +1,5 @@
-use super::*;
+use super::{H2_EMPTY_MASK, h2_leaf_empty};
+use crate::hashlife::{HashLifeEngine, NodeId, Symmetry};
 use std::collections::HashSet;
 
 fn row_to_morton(bits: u64) -> u64 {

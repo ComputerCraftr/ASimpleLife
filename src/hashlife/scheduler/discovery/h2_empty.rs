@@ -1,6 +1,12 @@
 //! A bounded-horizon result certified by the immutable shape metadata.
 
-use super::*;
+use super::{
+    CanonicalJumpKey, DiscoveredJumpTask, HashLifeEngine, NodeId, PackedSymmetryKey, ProbeKey,
+    ProbeTable,
+};
+#[cfg(test)]
+use super::{EngineAllocationFailure, ProbeMode, RequiredExt};
+use crate::hashlife::Symmetry;
 
 /// Every three horizontally consecutive cells in each periodic row contain
 /// at least two live cells. Every 3x3 neighborhood therefore has at least
@@ -135,7 +141,13 @@ impl HashLifeEngine {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    #[cfg(all(feature = "authoritative-d4", feature = "packed-leaf"))]
+    use super::periodic_dense_extinction;
+    use super::{
+        DiscoveredJumpTask, EngineAllocationFailure, HashLifeEngine, ProbeMode, ProbeTable,
+        RequiredExt,
+    };
+    use crate::hashlife::Symmetry;
     use crate::hashlife::scheduler::packed_parent::tile_node;
     use std::sync::{Arc, atomic::AtomicBool};
 

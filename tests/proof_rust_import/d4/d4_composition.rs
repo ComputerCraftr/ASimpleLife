@@ -74,7 +74,10 @@ pub fn import_composition(source: &str) -> Result<[[u8; 8]; 8], String> {
         return Err("unsupported composition table".into());
     }
     let expected_use: syn::ItemUse = syn::parse_quote!(
-        use D4Symmetry::*;
+        use D4Symmetry::{
+            Identity, MirrorX, MirrorXRotate90, MirrorXRotate180, MirrorXRotate270, Rotate90,
+            Rotate180, Rotate270,
+        };
     );
     let Stmt::Item(Item::Use(use_item)) = &method.block.stmts[1] else {
         return Err("missing composition namespace".into());

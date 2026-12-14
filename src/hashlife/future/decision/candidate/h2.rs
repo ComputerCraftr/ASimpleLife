@@ -281,7 +281,7 @@ impl fmt::Debug for H2LeafCandidate {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{CandidateError, DecisionManager, H2LeafCandidate};
     use crate::RequiredExt;
     use crate::hashlife::future::decision::manager::HARD_MAX_SCRATCH_BYTES;
 

@@ -108,7 +108,11 @@ fn benchmark_run_status(
 
 #[cfg(test)]
 mod status_tests {
-    use super::*;
+    use super::{
+        BenchmarkOptions, BenchmarkReport, BenchmarkRunStatus, ClassificationLimits, Memo,
+        RequiredExt, benchmark_run_status, pattern_by_name, predict_seed_with_checkpoint,
+        reference_classify_from_seed,
+    };
 
     #[test]
     fn exact_predictions_are_checked_from_the_seed() {

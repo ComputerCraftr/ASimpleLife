@@ -1,4 +1,7 @@
-use super::*;
+#[cfg(all(feature = "authoritative-d4", feature = "future-memory-audit"))]
+use super::reference_interior_life;
+use super::{OracleGrid, grid_from_node, node_from_grid, random_grid, reference_centered_life};
+use crate::hashlife::{HashLifeEngine, ProbeKey, RequiredExt, Symmetry};
 
 #[test]
 fn physical_step0_tasks_publish_correct_owner_frame_in_all_orientations() {

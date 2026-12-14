@@ -1,5 +1,5 @@
 use super::batches::{seq_add_batch_end, seq_clear_batch_end};
-use super::*;
+use super::{EmitterEngine, ExecPlan, NodeId, NodeKind, RequiredExt};
 
 pub(super) fn executable_nodes(engine: &mut EmitterEngine, root: NodeId) -> Vec<bool> {
     let mut required = vec![false; engine.interner.len()];

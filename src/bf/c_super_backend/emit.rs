@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    BfIr, EmitterEngine, ExactMemoSpec, ExecPlan, LoopAnalysis, NodeId, NodeKind, SUPER_C_TAPE_LEN,
+    SUPER_MEMO_CAPACITY, SUPER_MEMO_WINDOW_MAX,
+};
 use crate::RequiredExt;
 use crate::bf::c_support::{
     expand_runtime_fragments, mask_literal, normalized_c_offset, push_c_line, signed_cells_flag,
@@ -834,7 +837,7 @@ pub fn emit_c_super(program: &[BfIr], opts: CodegenOpts) -> Result<String, Strin
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{EmitterEngine, NodeKind, RequiredExt, lower_dynamic_loop_ops};
 
     #[test]
     fn dynamic_loop_op_count_honors_both_sides_of_the_u16_limit() {

@@ -134,7 +134,7 @@ pub(super) fn exit() -> TuiExit {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{Arc, AtomicBool, Ordering, TerminationState, TuiExit};
 
     #[test]
     fn each_termination_cause_stops_the_worker_and_survives_later_requests() {

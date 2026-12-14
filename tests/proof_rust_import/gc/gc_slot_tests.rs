@@ -1,7 +1,5 @@
-use crate::lowering::gc_slot::*;
-
 mod tests {
-    use super::translate_window;
+    use crate::lowering::gc_slot::translate_window;
 
     #[test]
     fn bounded_window_rejects_source_and_geometry_mutations() -> Result<(), String> {

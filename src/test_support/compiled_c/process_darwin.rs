@@ -1,5 +1,5 @@
 //! Authenticated Isabelle Bash.Process registration and anchored group cleanup.
-use super::*;
+use super::{Arc, AtomicBool, Command, Duration, Instant, Ordering, Path, Read, Write, io, thread};
 use std::collections::{BTreeMap, BTreeSet};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::PermissionsExt;
@@ -780,7 +780,10 @@ impl Drop for Session {
 
 #[cfg(test)]
 mod cleanup_tests {
-    use super::*;
+    use super::{
+        Duration, UnixStream, Write, check_retired_groups_with_deadline, io,
+        read_registration_request, thread,
+    };
 
     #[test]
     fn registration_reads_a_split_request_on_a_nonblocking_socket() -> io::Result<()> {

@@ -1,4 +1,9 @@
-use super::*;
+#[cfg(test)]
+use super::{BitGrid, HashLifeSession};
+use super::{
+    Coord, HashLifeEngine, HashLifeSnapshotError, MAX_COORD_ROOT_LEVEL, NodeId, PackedNodeKey,
+    PopulationCount, RequiredExt, Write,
+};
 
 const TILE_LEVEL: u32 = 3;
 
@@ -184,7 +189,7 @@ impl HashLifeEngine {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{BitGrid, HashLifeSession, PopulationCount, RequiredExt};
 
     #[test]
     fn centered_and_aligned_negative_roots_roundtrip() {

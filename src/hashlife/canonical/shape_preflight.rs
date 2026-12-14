@@ -1,5 +1,9 @@
 //! Read-only, versioned shape-index preflight for an exclusive join.
-use super::*;
+use crate::RequiredExt;
+use crate::hashlife::{
+    CanonicalNodeRef, CanonicalShapeMeta, CanonicalStructKey, HashLifeEngine, ProbeKey,
+    fixed_key_equality,
+};
 use crate::probe_table::{PreparedLookup, PreparedVacancy, ShapeHandleCursor};
 
 const VALIDATION_UNITS: usize = 64;
@@ -143,7 +147,8 @@ impl HashLifeEngine {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{ShapePreflight, ShapePreflightPoll, VALIDATION_UNITS};
+    use crate::hashlife::{HashLifeEngine, RequiredExt};
 
     #[cfg(not(feature = "authoritative-d4"))]
     #[test]

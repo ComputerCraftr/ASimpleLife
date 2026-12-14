@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    CandidateTrace, Deserialize, ExecutionProfile, HashLifeEngine, HashLifeSession, NodeId,
+    Serialize, workloads,
+};
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -439,7 +442,9 @@ pub(super) fn scalar_center(bits: u64) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        CutoverCounters, CutoverPathReceipt, ExecutionProfile, HashLifeEngine, Measurement, report,
+    };
 
     #[test]
     fn cutover_counters_keep_flat_json_and_accept_older_receipts() -> Result<(), String> {

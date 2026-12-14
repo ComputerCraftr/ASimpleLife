@@ -1,4 +1,8 @@
-use super::*;
+use super::{
+    BfOffset, EMIT_SNAPSHOT_CELL_MAX, EMIT_SOURCE_BYTE_MAX, PolynomialCBackend,
+    PolynomialEmissionBudget, RequiredExt, SymbolicTransfer, can_emit_transfer,
+    emit_symbolic_transfer, evaluation_cost_breakdown,
+};
 use crate::bf::symbolic::{SymbolicMonomial, SymbolicPolynomial};
 use std::collections::{BTreeMap, BTreeSet};
 

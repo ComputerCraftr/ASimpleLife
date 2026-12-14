@@ -1,5 +1,5 @@
 //! Bounded, observational marking of canonical rows reachable from live nodes.
-use super::*;
+use super::{GC_SLICE_UNITS, HashLifeEngine, MarkSnapshot, NodeId};
 use crate::hashlife::work::WorkPhase;
 use std::mem::size_of;
 

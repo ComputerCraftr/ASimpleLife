@@ -1,5 +1,8 @@
 //! Private Linux subreaper for a single test command and its descendants.
-use super::*;
+use super::{
+    Arc, AtomicBool, Command, Duration, Instant, Ordering, Output, Path, ProcessFailure, Read,
+    Stdio, Write, command_description, io, spool, thread, tree,
+};
 use nix::fcntl::{FcntlArg, FdFlag, fcntl};
 use nix::sys::signal::{Signal, kill};
 use nix::sys::wait::{WaitPidFlag, WaitStatus, waitpid};

@@ -1,5 +1,7 @@
 //! Safepoint-only cleanup after a rolled-back, memory-limited large jump.
-use super::*;
+#[cfg(test)]
+use super::{BitGrid, HashLifeEngine, RequiredExt};
+use super::{HashLifeAdvanceError, HashLifeSession};
 
 impl HashLifeSession {
     pub(super) fn pressure_retry_next_cap(&mut self, previous: u32) -> u32 {
@@ -65,7 +67,9 @@ impl HashLifeSession {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{BitGrid, HashLifeAdvanceError, HashLifeEngine, HashLifeSession, RequiredExt};
+    #[cfg(all(feature = "pressure-dense-active", feature = "pressure-shape-trim"))]
+    use crate::hashlife::HashLifeLimits;
     use crate::hashlife::{HashLifeAllocationClass, HashLifeAllocationFailure};
     use std::sync::{Arc, atomic::AtomicBool};
 

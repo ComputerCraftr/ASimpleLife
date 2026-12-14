@@ -1,4 +1,4 @@
-use super::*;
+use super::{EmitterEngine, NodeId, NodeKind, normalized_c_offset, push_c_line};
 
 pub(super) fn seq_add_batch_end(
     engine: &EmitterEngine,

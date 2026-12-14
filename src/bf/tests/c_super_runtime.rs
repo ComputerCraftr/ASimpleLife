@@ -1,4 +1,12 @@
-use super::*;
+use super::{
+    BfIr, CSource, CellSign, CodegenOpts, GeneratedCOutcome, IoMode, RequiredExt, TestCBackend,
+    assert_super_c_does_less_work_than_plain_c, assert_super_c_matches_plain_c,
+    assert_super_payload_matches_plain, compile_and_run_c_source, compile_and_run_c_source_capture,
+    compile_and_run_c_source_with_args, compile_and_run_emitted_backend,
+    compile_and_run_ir_backend, default_c_opts, emit_backend_ir, emit_c_super, generated_c_outcome,
+    memo_hits, memo_stat, plain_stat, split_plain_c_payload, split_super_c_payload,
+    super_work_stat,
+};
 
 mod emitted_simd;
 mod safety;
@@ -639,6 +647,8 @@ fn emit_c_backends_accept_extreme_scan_stride_without_host_overflow() {
 #[test]
 #[cfg(not(target_os = "windows"))]
 fn emit_c_super_signed_minimum_guard_power_is_ubsan_clean() {
+    use super::{ShiftDir, compile_and_run_c_source_sanitized};
+
     let program = vec![
         BfIr::Add(1),
         BfIr::Shift {

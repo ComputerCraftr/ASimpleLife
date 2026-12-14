@@ -1,5 +1,9 @@
 //! Explicit experimental two-interval observation on the guarded sector.
-use super::*;
+use super::{
+    AllocationAuditCheckpoint, BitGrid, HashLifeEngine, Measurement, NodeId, Request,
+    allocation_limit, digest, oracle, pristine_engine, report, tile_node,
+};
+
 use crate::hashlife::scheduler::packed_parent::through_glider::{Demand, FirstHit};
 
 // Independent literal specification; do not reuse the optimized source masks.
@@ -331,7 +335,7 @@ pub(super) fn measure(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{super::measure_request_json, GLIDER};
     use crate::hashlife::future::{
         ARM_THROUGH_DEMAND_POISON, DEEP_TARGET_THROUGH, POISON_DEEP_KEY,
     };

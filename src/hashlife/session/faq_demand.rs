@@ -387,7 +387,7 @@ pub(in crate::hashlife) fn sample_chart(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{Demand, HashLifeSession, POISON_FAQ_SOURCE, Response};
     use crate::RequiredExt;
     use crate::bitgrid::BitGrid;
     use crate::hashlife::future::POISON_FUTURE_ACQUISITION;

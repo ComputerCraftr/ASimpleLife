@@ -26,7 +26,10 @@ fn mirror_x(bits: u64) -> u64 {
 }
 
 pub(super) fn transform(bits: u64, symmetry: Symmetry) -> u64 {
-    use Symmetry::*;
+    use Symmetry::{
+        Identity, MirrorX, MirrorXRotate90, MirrorXRotate180, MirrorXRotate270, Rotate90,
+        Rotate180, Rotate270,
+    };
     match symmetry {
         Identity => bits,
         Rotate90 => transpose(bits).swap_bytes(),
@@ -45,7 +48,7 @@ pub(super) fn orient(input: Words, symmetry: Symmetry) -> Words {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{Symmetry, transform};
     use crate::hashlife::future::orientation::transform_square;
 
     #[test]

@@ -1,4 +1,4 @@
-use super::*;
+use super::{HashLifeEngine, size_of, vector_growth, wide_allocated_bytes};
 use crate::RequiredExt;
 use crate::hashlife::future::promotion::WorkPhaseV1;
 

@@ -1,5 +1,5 @@
 //! Guarded exact parent joins. No exterior is needed for the admitted crops.
-use super::*;
+use crate::hashlife::{HashLifeEngine, NodeId};
 
 mod closed_action;
 #[cfg(test)]
@@ -612,6 +612,7 @@ impl HashLifeEngine {
         // optional storage simply leaves the exact lookup fallback in place.
         #[cfg(all(feature = "authoritative-d4", feature = "compact-node-index"))]
         if self.shape_stabilizer(self.node_columns.identity_ref(result)) != 1 {
+            use crate::probe_table::ProbeKey;
             let packed = self.node_columns.packed_key(result);
             let _published = self.publish_optional_cache(
                 |engine| &engine.result_caches.materialized_packed,
@@ -705,7 +706,7 @@ mod tile_batch_tests;
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{HashLifeEngine, packed_parent_h1, packed_parent_h1_observation};
     use crate::hashlife::future::runtime::tile_node;
 
     pub(super) fn fixture_engine(packed: bool) -> HashLifeEngine {

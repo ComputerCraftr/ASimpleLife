@@ -1,4 +1,5 @@
-use super::*;
+use super::{AtomicBool, CaptureError, CaptureLimits, Duration, HashLifeSession};
+use crate::RequiredExt;
 use crate::bitgrid::BitGrid;
 use crate::hashlife::GridExtractionPolicy;
 

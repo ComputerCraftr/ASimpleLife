@@ -71,7 +71,7 @@ impl<T: Copy + Eq> MortonCompare<T> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{CompareError, CompareVisit, MortonCompare, Ordering};
 
     #[test]
     fn resumes_at_the_first_differing_child_and_rejects_bad_identity() {

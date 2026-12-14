@@ -1,4 +1,4 @@
-use super::*;
+use super::{BfIr, CodegenOpts, RequiredExt, default_c_opts, parse_and_opt};
 use crate::bf::c_super_backend::{EmitterEngine, ExecPlan, NodeId};
 
 pub(super) fn program_plans(program: &[BfIr], opts: CodegenOpts) -> Vec<ExecPlan> {

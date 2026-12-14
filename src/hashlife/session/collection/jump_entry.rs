@@ -1,4 +1,4 @@
-use super::*;
+use super::{HashLifeOwnedAdvance, HashLifeSession, tail_advance};
 
 impl HashLifeSession {
     /// Opt into reclamation polls between committed power-of-two jumps. Each

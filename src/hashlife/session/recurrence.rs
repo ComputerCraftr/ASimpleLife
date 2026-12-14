@@ -1,6 +1,8 @@
 //! Recurrence evidence capture and transactional session skipping.
 
-use super::*;
+#[cfg(test)]
+use super::{BitGrid, EngineAllocationFailure, HashLifeEngine, HashLifeLimits, PopulationCount};
+use super::{Coord, HashLifeSession, RequiredExt, RootGeometry, SessionAdvanceStats};
 use crate::recurrence::{DagWitness, Lineage, Observation, RecurrenceSkip, RecurrenceUnavailable};
 use normalization::{
     BoundsMemo, ReblockFrame, ReblockMemo, bounded_relative_bounds, reblock_square,

@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    CELLS, GuardedPlacement, NodeId, SIDE, SOURCE_BIT, SourceBinding, VALUE_READ_BOUND, local,
+    normalize_guarded_corners, normalize_isolated_pair, solve, solve_with_memo, transpose_words,
+};
 use crate::RequiredExt;
 
 pub(in crate::hashlife::scheduler::packed_parent) const BLINKER_WORDS: [u64; 16] = [

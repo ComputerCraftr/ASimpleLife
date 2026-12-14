@@ -1,5 +1,5 @@
 //! Common control-group traversal for inline keys and exact arena handles.
-use super::*;
+use super::{ControlGroup, EMPTY, GROUP_WIDTH, RequiredExt, group_index, tag};
 
 pub(super) fn lookup<K: Eq, V: Copy, const N: usize>(
     groups_data: &[ControlGroup],

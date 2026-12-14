@@ -1,6 +1,18 @@
 use super::deps::{notify_dependents, notify_step0_dependents, push_dependent};
-use super::*;
+use super::{
+    CanonicalJumpKey, DISCOVER_BATCH, DependentEdge, DiscoveredJumpTask, HashLifeEngine, NodeId,
+    PendingTask, Phase1ReadyLane, Phase2ReadyLane, RecursiveParentBatchRecord,
+    RecursiveParentChildRef, RecursiveSchedulerState, SIMD_BATCH_LANES, SimdProvisionalRecord,
+    Step0SchedulerState, Step0TaskRecord, TaskRecord,
+};
+use super::{
+    CanonicalNodeIdentity, CanonicalStructKey, ChunkChildState, CompactedDiscoveredTask, JumpQuery,
+    PackedNodeKey, PackedSymmetryKey, ProbeKey, ProbeTable, SimdProvisionalPayload,
+};
+#[cfg(test)]
+use super::{EngineAllocationFailure, ProbeMode};
 use crate::RequiredExt;
+use crate::hashlife::Symmetry;
 
 mod arena;
 #[cfg(any(test, feature = "experimental-future"))]

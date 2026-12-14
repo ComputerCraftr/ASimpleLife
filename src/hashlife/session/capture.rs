@@ -1,5 +1,5 @@
 //! Bounded exact occurrence copies. No live arena handles escape a capture.
-use super::*;
+use super::{Coord, HashLifeLimits, HashLifeSession, NodeId, RootGeometry};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};

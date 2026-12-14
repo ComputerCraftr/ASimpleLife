@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    Classification, ConfirmedEmitterCycle, EmitterCycleCandidate, OracleAdvanceOutcome,
+    OracleSession, build_emitter_macro_model,
+};
 
 impl<'a> OracleSession<'a> {
     pub(super) fn classify_hashlife_checkpoint(&mut self) -> Option<Classification> {

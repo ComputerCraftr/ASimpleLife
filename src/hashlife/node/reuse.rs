@@ -1,4 +1,4 @@
-use super::*;
+use super::HashLifeEngine;
 
 impl HashLifeEngine {
     pub(super) fn record_reusable_slot_search(&mut self, examined: usize) {

@@ -285,7 +285,9 @@ impl OrdinaryWorkLedger {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        OrdinaryWorkLedger, PrimitiveWorkV1, WorkCostV1, WorkPhase, WorkPhaseOwner, WorkPhaseV1,
+    };
 
     #[test]
     fn phase_detail_preserves_compact_ordinary_credit_counter() {

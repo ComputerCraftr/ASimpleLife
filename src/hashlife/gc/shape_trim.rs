@@ -1,5 +1,5 @@
 //! Release spare shape segments only after compaction has published live rows.
-use super::*;
+use super::{GC_SLICE_UNITS, HashLifeEngine};
 
 impl HashLifeEngine {
     pub(super) fn trim_rebuilt_shape_tail(&mut self) {

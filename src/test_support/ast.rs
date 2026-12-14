@@ -43,6 +43,7 @@ pub(crate) struct DeclaredType<'a> {
 
 #[derive(Default)]
 pub(crate) struct RustIndex<'a> {
+    pub(crate) imports: Vec<&'a syn::ItemUse>,
     pub(crate) callables: Vec<Callable<'a>>,
     pub(crate) structs: Vec<Structure<'a>>,
     pub(crate) implementations: Vec<Implementation<'a>>,
@@ -127,6 +128,11 @@ impl<'ast> Collector<'ast> {
 }
 
 impl<'ast> Visit<'ast> for Collector<'ast> {
+    fn visit_item_use(&mut self, item: &'ast syn::ItemUse) {
+        self.index.imports.push(item);
+        visit::visit_item_use(self, item);
+    }
+
     fn visit_block(&mut self, block: &'ast syn::Block) {
         self.block_depth += 1;
         visit::visit_block(self, block);
@@ -218,7 +224,7 @@ impl<'ast> Visit<'ast> for Collector<'ast> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{CallableKind, RustIndex};
     use crate::RequiredExt;
 
     #[test]

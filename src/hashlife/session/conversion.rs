@@ -1,6 +1,12 @@
 use super::super::memory::{AllocationBoundaryError, HashLifeAllocationFailure, checked_capacity};
 use super::super::{EngineAllocationFailure, EngineIdCapacity};
-use super::*;
+#[cfg(test)]
+use super::HashLifeAdvanceError;
+use super::{
+    BitGrid, Coord, Cursor, GridExtractionPolicy, HashLifeAllocationClass, HashLifeConversionError,
+    HashLifeEngine, HashLifeLimits, HashLifeMaterializationError, HashLifeSession, NodeId,
+    PopulationCount, Read, RequiredExt, wide_allocated_bytes,
+};
 
 impl HashLifeSession {
     /// Reads one universe cell directly from the current DAG without materialization.
@@ -461,7 +467,10 @@ fn conversion_engine_failure(failure: EngineAllocationFailure) -> HashLifeConver
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        BitGrid, Coord, HashLifeAdvanceError, HashLifeAllocationClass, HashLifeAllocationFailure,
+        HashLifeConversionError, HashLifeSession, NodeId, RequiredExt,
+    };
     use crate::RequiredErrorExt;
 
     #[test]

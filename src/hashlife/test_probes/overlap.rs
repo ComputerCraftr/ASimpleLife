@@ -1,4 +1,4 @@
-use super::*;
+use super::{BitGrid, EmbedGridProbeExt, HashLifeEngine, ProbeKey};
 
 #[cfg(test)]
 impl HashLifeEngine {

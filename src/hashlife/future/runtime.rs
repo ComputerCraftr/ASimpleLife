@@ -1,6 +1,15 @@
 //! Experimental result reuse. No runtime policy can enable this in default builds.
+#[cfg(test)]
+use super::SIMD_BATCH_LANES;
 use super::ticket_key::{TicketJumpKey, TicketShapeKey};
-use super::*;
+use super::{
+    Admission, CanonicalJumpKey, CanonicalShapeId, CanonicalStructKey, DEFAULT_H2_EMPTY_GUARD,
+    FUTURE_OPTIONAL_MAX_BYTES, FUTURE_RETAINED_SOFT_BYTES, FUTURE_TRANSIENT_MAX_BYTES, FutureClass,
+    FutureProofBudget, FutureState, HashLifeEngine, KnownFutureAction, KnownFutureActionKey,
+    NodeId, PackedSymmetryKey, PositiveJump, ProbeKey, ProbeMode, ProbeTable, Symmetry, Tickets,
+    hash_words, kernels, packed_h2,
+};
+use crate::hashlife::HashLifeSession;
 use crate::hashlife::work::{PrimitiveWorkV1, WorkPhase};
 use serde::{Deserialize, Serialize};
 

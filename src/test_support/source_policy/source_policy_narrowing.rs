@@ -216,7 +216,7 @@ fn collect_pat_bindings(pattern: &Pat, bindings: &mut HashSet<String>) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{Path, rust_wide_narrowing_violations};
 
     #[test]
     fn nested_functions_do_not_reset_outer_wide_bindings() {

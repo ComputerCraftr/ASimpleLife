@@ -1,6 +1,6 @@
 //! Native GNU GCC/ld + glibc provider. Discovery runs metadata queries only;
 //! publication additionally verifies actual assembler, linker and loader inputs.
-use super::*;
+use super::{Command, Path, PathBuf, Result, Toolchain, ToolchainFingerprint, fs};
 mod catalog;
 #[cfg(test)]
 mod tests;

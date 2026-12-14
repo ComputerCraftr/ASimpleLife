@@ -1,4 +1,4 @@
-use super::*;
+use super::{HashLifeEngine, InternCursor, NodeId, RequiredExt, WorkPhase};
 #[cfg(feature = "compact-node-index")]
 use crate::probe_table::ProbeKey;
 

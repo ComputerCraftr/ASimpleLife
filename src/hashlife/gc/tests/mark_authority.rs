@@ -1,4 +1,4 @@
-use super::*;
+use super::{CanonicalNodeRef, HashLifeEngine, NodeId, RequiredExt};
 
 #[test]
 fn dead_tail_candidate_tracks_completed_marks_and_root_changes() {

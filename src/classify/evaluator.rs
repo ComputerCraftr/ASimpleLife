@@ -1,5 +1,10 @@
 //! Shared evidence decisions; adapters own stepping and capture resources.
-use super::*;
+use super::{
+    BitGrid, Classification, ClassificationLimits, ClassificationReport, Coord,
+    ExactRecurrenceTracker, Observation, ObserveOutcome, PERSISTENT_EXPANSION_WINDOW,
+    bounds_dimensions, detect_persistent_expansion, effective_generation_limit,
+    settling_extension_limit,
+};
 
 pub(crate) struct EvidenceEvaluator {
     pub(crate) recurrence: ExactRecurrenceTracker,
@@ -126,7 +131,10 @@ impl EvidenceEvaluator {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::super::{ClassificationEvidence, ClassificationOutcome, Lineage};
+    use super::{
+        BitGrid, ClassificationLimits, EvidenceEvaluator, ExactRecurrenceTracker, Observation,
+    };
     use crate::RequiredExt;
     #[test]
     fn split_evidence_matches_complete_evaluation_for_exact_recurrence() {

@@ -100,7 +100,7 @@ pub(super) fn emit(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{BTreeMap, TEMPLATE_SHA256, VERIFIED_SELECTION, emit};
     use crate::{RequiredExt, hashlife::HashLifeSession};
 
     #[test]

@@ -1,4 +1,11 @@
-use super::*;
+#[cfg(feature = "future-memory-audit")]
+use super::FutureState;
+use super::{
+    CanonicalStructKey, FUTURE_MISS_COOLDOWN, FUTURE_MISS_SAMPLE, FUTURE_PROOF_MAX_VISITS,
+    FutureClass, FutureJumpResult, FutureKey, FutureProofBudget, FutureResultKey, FutureRule,
+    HashLifeEngine, NodeId, PackedNodeKey, PackedSymmetryKey, PositiveJump, ProbeKey, ProbeMode,
+    ProbeTable, RequiredExt, Symmetry, exact_8x8_signature,
+};
 
 #[cfg(feature = "future-memory-audit")]
 #[test]

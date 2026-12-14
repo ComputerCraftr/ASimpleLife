@@ -1,4 +1,8 @@
-use super::*;
+use crate::hashlife::{
+    CanonicalNodeIdentity, CanonicalNodeProbe, CanonicalNodeRef, CanonicalStructKey,
+    HashLifeEngine, JUMP_SYMMETRY_MAX_LEVEL, JUMP_SYMMETRY_MAX_POPULATION, NodeId, PackedNodeKey,
+    PackedSymmetryKey, ProbeKey, Symmetry,
+};
 
 impl HashLifeEngine {
     pub(in crate::hashlife) fn canonicalize_packed_direct(

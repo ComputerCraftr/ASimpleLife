@@ -1,4 +1,6 @@
-use super::*;
+#[cfg(test)]
+use super::{BitGrid, Coord, RequiredExt};
+use super::{HashLifeEngine, HashLifeStats, NodeId, should_run_active_hashlife_gc};
 use crate::cache_policy::hashlife_gc_reason;
 
 impl HashLifeEngine {
@@ -274,7 +276,7 @@ pub(super) fn required_root_size_for_jump(span: u128, jump: u128) -> u128 {
 
 #[cfg(test)]
 mod mandatory_failure_tests {
-    use super::*;
+    use super::{BitGrid, HashLifeEngine, NodeId, RequiredExt};
 
     fn node_from_4x4_bits(engine: &mut HashLifeEngine, bits: u16) -> NodeId {
         let quadrants: [NodeId; 4] = std::array::from_fn(|quadrant| {

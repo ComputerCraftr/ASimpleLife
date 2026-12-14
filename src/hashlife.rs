@@ -89,7 +89,15 @@ pub use snapshot::{
     deserialize_to_grid as deserialize_snapshot_to_grid, serialize_grid as serialize_grid_snapshot,
     serialize_grid_to_writer as serialize_grid_snapshot_to_writer,
 };
-use stats::*;
+use stats::{
+    DISCOVER_BATCH, DependentEdge, DiscoveredJumpTask, EmbeddedCell, HashLifeStats,
+    JUMP_SYMMETRY_MAX_LEVEL, JUMP_SYMMETRY_MAX_POPULATION, JoinIntent, NO_DEPENDENT, PendingTask,
+    Phase1CommitLane, Phase1ReadyLane, Phase2CommitLane, Phase2ReadyLane,
+    RecursiveParentBatchRecord, RecursiveParentChildRef, SimdBatchResult, SimdLaneResult,
+    SimdPackedBatch, SimdProvisionalInputs, SimdProvisionalPayload, SimdProvisionalRecord,
+    Step0LaneDispatch, Step0TaskRecord, TaskRecord, UniqueJumpQueryRecord,
+    UniqueOrientedResultRecord,
+};
 #[cfg(test)]
 pub(crate) use stats::{
     DiagnosticCacheRates, DiagnosticCacheSizes, DiagnosticFallbacks, DiagnosticGc,

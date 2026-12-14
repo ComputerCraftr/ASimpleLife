@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    Arc, EmitterEngine, LoopAnalysis, NodeId, PoweredLoopAnalysis, RequiredExt,
+    SUPER_LOOP_POWER_MAX, SymbolicTransfer,
+};
 
 const POWER_EMISSION_BUDGET: usize = 512;
 
@@ -174,7 +177,13 @@ impl EmitterEngine {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::super::{
+        BfIr, ExecPlan, PolynomialSemantics, SUPER_C_TAPE_LEN, SymbolicMonomial, emit_c_super,
+    };
+    use super::{
+        EmitterEngine, LoopAnalysis, POWER_EMISSION_BUDGET, RequiredExt, maximum_proven_iterations,
+        transfer_cost,
+    };
 
     fn engine(bits: u32) -> EmitterEngine {
         EmitterEngine::with_opts(crate::bf::CodegenOpts {

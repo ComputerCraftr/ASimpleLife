@@ -1,4 +1,4 @@
-use super::*;
+use super::HashLifeAdvanceError;
 
 pub(super) fn rebase_error(
     error: HashLifeAdvanceError,

@@ -1,4 +1,4 @@
-use super::*;
+use super::{Candidate, CandidateError, SymbolicCandidate, SymbolicCandidateMode};
 use crate::RequiredExt;
 
 #[test]

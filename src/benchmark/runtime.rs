@@ -1,5 +1,11 @@
 use super::suite::{canonical_small_box_mask, estimate_density_percent, seeded_case};
-use super::*;
+use super::{
+    BTreeMap, BenchmarkFamily, BenchmarkReport, BitGrid, Classification, ClassificationLimits,
+    DEFAULT_BENCHMARK_ORACLE_MAX_GENERATIONS, Duration, Instant, Memo, OracleRuntimeCaseReport,
+    OracleSession, OracleStateMetrics, OracleStepPlan, SimulationBackend, bitmask_pattern,
+    grid_bounds_span, oracle_representative_seed_grid_for_tests, pattern_by_name,
+    predict_seed_with_checkpoint, reference_classify_for_prediction, select_backend,
+};
 use crate::RequiredExt;
 
 pub(super) fn run_exhaustive_5x5(

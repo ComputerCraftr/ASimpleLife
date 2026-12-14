@@ -1,5 +1,7 @@
 #[cfg(target_arch = "x86_64")]
-use std::arch::x86_64::*;
+use std::arch::x86_64::{
+    _mm256_and_si256, _mm256_loadu_si256, _mm256_set1_epi64x, _mm256_storeu_si256,
+};
 
 #[cfg(target_arch = "x86_64")]
 use crate::simd_arithmetic::mullo_u64;

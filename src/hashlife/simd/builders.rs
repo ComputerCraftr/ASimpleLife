@@ -1,4 +1,11 @@
-use super::*;
+use super::{
+    AlignedU64LaneWords9, AlignedU64WordBatch9, CanonicalJumpKey, CanonicalJumpProbe,
+    CanonicalNodeIdentity, CanonicalStructKey, DiscoveredJumpTask, HashLifeEngine, JoinIntent,
+    JumpQuery, NodeId, PackedNodeKey, PackedSymmetryKey, Phase1ReadyLane, Phase2ReadyLane,
+    ProbeKey, SIMD_BATCH_LANES, SimdLaneResult, SimdProvisionalInputs, SimdProvisionalPayload,
+    SimdProvisionalRecord, Step0LaneDispatch, UniqueJumpQueryRecord, UniqueOrientedResultRecord,
+};
+use crate::hashlife::Symmetry;
 
 impl HashLifeEngine {
     pub(super) fn write_population_lane<const N: usize>(
@@ -549,7 +556,12 @@ impl HashLifeEngine {
 
 #[cfg(test)]
 mod failure_tests {
-    use super::*;
+    #[cfg(feature = "authoritative-d4")]
+    use super::JumpQuery;
+    use super::{HashLifeEngine, NodeId, Phase1ReadyLane, Phase2ReadyLane, SIMD_BATCH_LANES};
+    #[cfg(feature = "authoritative-d4")]
+    use crate::RequiredExt;
+    use crate::hashlife::Symmetry;
 
     #[test]
     #[cfg(feature = "authoritative-d4")]

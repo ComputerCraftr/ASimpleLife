@@ -22,7 +22,7 @@ fn groups_for_capacity(capacity: usize) -> Option<u128> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::lookup_envelope;
 
     #[test]
     fn initial_collision_envelopes_fit_a_small_ticket() {

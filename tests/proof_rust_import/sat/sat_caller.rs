@@ -419,6 +419,7 @@ fn check_symmetric_publication(file: &syn::File) -> Result<(), String> {
         }
         #[cfg(all(feature = "authoritative-d4", feature = "compact-node-index"))]
         if self.shape_stabilizer(self.node_columns.identity_ref(result)) != 1 {
+            use crate::probe_table::ProbeKey;
             let packed = self.node_columns.packed_key(result);
             let _published = self.publish_optional_cache(
                 |engine| &engine.result_caches.materialized_packed,

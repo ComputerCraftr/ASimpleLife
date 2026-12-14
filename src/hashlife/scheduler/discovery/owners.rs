@@ -1,5 +1,11 @@
 //! Request-local ownership of certified actions.
-use super::*;
+#[cfg(test)]
+use super::NodeId;
+use super::{
+    CanonicalJumpKey, HashLifeEngine, ProbeKey, RecursiveSchedulerState, RequiredExt,
+    Step0SchedulerState, notify_dependents, notify_step0_dependents,
+};
+use crate::hashlife::Symmetry;
 use crate::hashlife::future::KnownFutureAction;
 
 const SLOTS: usize = 128;
@@ -207,7 +213,10 @@ impl ActionOwners {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    #[cfg(feature = "pressure-result-reclaim")]
+    use super::ProbeKey;
+    use super::{ActionOwners, Alias, HashLifeEngine, NodeId, RequiredExt};
+    use crate::hashlife::Symmetry;
 
     fn tile(engine: &mut HashLifeEngine, bits: u64) -> NodeId {
         let quadrants: [NodeId; 4] = std::array::from_fn(|q| {

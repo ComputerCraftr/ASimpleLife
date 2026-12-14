@@ -1,4 +1,4 @@
-use super::*;
+use super::{Duration, Sender, WorkerEvent, thread};
 
 /// An opt-in diagnostic trace, disabled in ordinary worker execution.
 pub(super) struct GcTrace {

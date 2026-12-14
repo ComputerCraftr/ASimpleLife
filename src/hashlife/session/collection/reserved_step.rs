@@ -1,6 +1,12 @@
 //! Prepared, opt-in packed ticks for a committed, unshared root. The owned
 //! advance may select this traversal when both reservations remain current.
-use super::*;
+#[cfg(test)]
+use super::{BitGrid, HashLifeLimits};
+use super::{
+    HashLifeAdvanceError, HashLifeEngine, HashLifeOwnedAdvance, HashLifeSession, NodeId,
+    RequiredExt, RootGeometry, SessionAdvanceStats,
+};
+
 use crate::hashlife::node::join_preflight::JoinWorkspace;
 use std::sync::{Arc, atomic::AtomicBool};
 
@@ -604,7 +610,11 @@ pub(super) fn cleanup_failed_stream(session: &mut HashLifeSession) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        super::HashLifeAdvancePoll, super::HashLifeTailPoll, Arc, AtomicBool, BitGrid,
+        HashLifeAdvanceError, HashLifeEngine, HashLifeLimits, HashLifeSession, RequiredExt, Stream,
+        crop_nibbles,
+    };
     use crate::generators::random_soup;
     use crate::life::step_grid;
     use std::sync::atomic::Ordering;

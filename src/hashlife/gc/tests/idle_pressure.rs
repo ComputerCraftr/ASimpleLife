@@ -1,4 +1,4 @@
-use super::*;
+use super::{GC_SLICE_UNITS, HashLifeEngine, NodeId, RequiredExt};
 use crate::hashlife::{CanonicalJumpKey, PackedSymmetryKey};
 use crate::probe_table::ProbeKey;
 

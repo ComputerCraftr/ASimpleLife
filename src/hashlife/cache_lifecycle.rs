@@ -310,7 +310,7 @@ impl TransformState {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::CacheStorageLifecycle;
     use crate::RequiredExt;
     use crate::hashlife::{
         CanonicalNodeIdentity, CanonicalStructKey, HashLifeEngine, NodeId, PackedNodeKey,

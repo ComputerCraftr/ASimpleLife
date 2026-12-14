@@ -120,7 +120,7 @@ impl SymbolicBudget {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{SymbolicBudget, SymbolicLimits, SymbolicTransfer};
     use crate::bf::symbolic::SymbolicPolynomial;
     use std::collections::{BTreeMap, BTreeSet};
 

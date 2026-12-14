@@ -3,7 +3,10 @@ use super::manager::{
     ScratchBudget,
 };
 use super::template::SymbolicContract;
-use super::*;
+use super::{
+    ContractTemplate, CountRepresentation, DecisionLimits, ExperimentCase, VariableOrder,
+    run_8x8_experiment,
+};
 use crate::RequiredExt;
 
 const BLOCK: u64 = (1_u64 << 18) | (1_u64 << 19) | (1_u64 << 26) | (1_u64 << 27);

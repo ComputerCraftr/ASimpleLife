@@ -1,6 +1,12 @@
-use super::*;
 use crate::RequiredExt;
+#[cfg(test)]
+use crate::hashlife::TransformCacheKey;
 use crate::hashlife::cache_lifecycle::CacheStorageLifecycle;
+use crate::hashlife::{
+    CanonicalJumpKey, CanonicalJumpProbe, CanonicalShapeId, HashLifeEngine, NodeId, PackedNodeKey,
+    PackedSymmetryKey, PackedTransformId, PackedTransformNode, PackedTransformShapeKey, ProbeKey,
+    Symmetry, TransformNodes, TransformRoots,
+};
 
 impl PackedTransformNode {
     fn is_live_leaf(self) -> bool {
@@ -769,7 +775,8 @@ impl HashLifeEngine {
 
 #[cfg(test)]
 mod allocation_tests {
-    use super::*;
+    use super::{TEST_TRANSFORM_DESCENTS, TEST_TRANSFORM_LIMIT};
+    use crate::hashlife::{EngineAllocationFailure, HashLifeEngine, Symmetry};
 
     #[test]
     fn packed_transform_reset_preflights_all_mandatory_columns() {
@@ -907,7 +914,7 @@ impl HashLifeEngine {
 
 #[cfg(all(test, feature = "compact-transform-roots"))]
 mod compact_root_tests {
-    use super::*;
+    use crate::hashlife::{HashLifeEngine, PackedTransformId};
 
     #[test]
     fn requested_root_remains_a_key_and_children_are_memoized() {

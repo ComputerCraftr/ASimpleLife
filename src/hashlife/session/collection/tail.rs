@@ -1,4 +1,10 @@
-use super::*;
+#[cfg(test)]
+use super::BitGrid;
+use super::HashLifeSession;
+#[cfg(any(test, feature = "compact-node-index"))]
+use super::NodeId;
+#[cfg(feature = "compact-node-index")]
+use super::{HashLifeEngine, RequiredExt};
 use crate::hashlife::gc::{GC_SLICE_UNITS, packed_node_is_live_for_cache};
 use crate::hashlife::work::WorkPhase;
 use crate::probe_table::{ProbeRetainCursor, ProbeWorkReceipt};
@@ -257,7 +263,9 @@ impl TailCursor {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        BitGrid, GC_SLICE_UNITS, HashLifeSession, HashLifeTailPoll, NodeId, begin_scattered_owned,
+    };
     use crate::RequiredExt;
     use crate::generators::random_soup;
 

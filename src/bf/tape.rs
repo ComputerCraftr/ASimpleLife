@@ -30,7 +30,7 @@ pub(crate) fn offsets_alias(lhs: BfOffset, rhs: BfOffset, tape_len: usize) -> bo
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{centered_offset, offsets_alias, wrapped_index};
 
     #[test]
     fn circular_addressing_handles_full_wraps_and_boundary_neighbors() {

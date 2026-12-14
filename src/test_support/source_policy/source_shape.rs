@@ -9,6 +9,8 @@ mod source_policy_ast;
 mod source_policy_ci;
 #[path = "source_policy_duplicates.rs"]
 mod source_policy_duplicates;
+#[path = "source_policy_globs.rs"]
+mod source_policy_globs;
 #[path = "source_policy_mixers.rs"]
 mod source_policy_mixers;
 #[path = "source_policy_modules.rs"]
@@ -53,6 +55,7 @@ struct SourceInventory {
     mixers: Vec<InlineHashMixer>,
     narrowing: Vec<NarrowingViolation>,
     duplicates: Vec<String>,
+    glob_imports: Vec<String>,
 }
 
 impl SourceInventory {
@@ -112,6 +115,11 @@ impl SourceInventory {
     }
 
     fn inspect_rust(&mut self, path: &Path, syntax: &syn::File, index: &RustIndex<'_>) {
+        self.glob_imports.extend(
+            source_policy_globs::imports(index)
+                .into_iter()
+                .map(|item| format!("{}: {item}", path.display())),
+        );
         self.functions
             .extend(rust_source_functions_indexed(path, index));
         self.structs
@@ -697,6 +705,16 @@ fn line_limit_covers_all_owned_files_including_custom_target_modules() {
         oversized
             .iter()
             .any(|item| item.ends_with("internal.h has 1001 lines"))
+    );
+}
+
+#[test]
+fn source_files_do_not_use_wildcard_imports() {
+    let found = &inventory().glob_imports;
+    assert!(
+        found.is_empty(),
+        "wildcard imports must be explicit:\n{}",
+        found.join("\n")
     );
 }
 

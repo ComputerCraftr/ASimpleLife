@@ -1,4 +1,6 @@
-use super::*;
+#[cfg(test)]
+use super::{BitGrid, RequiredExt};
+use super::{HashLifeAdvanceError, HashLifeSession, Ordering, SessionAdvanceStats};
 
 impl HashLifeSession {
     pub(crate) fn advance_root_cancellable(
@@ -54,7 +56,7 @@ impl HashLifeSession {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{BitGrid, HashLifeAdvanceError, HashLifeSession, Ordering, RequiredExt};
     use crate::invariant::RequiredErrorExt;
     use std::sync::{Arc, atomic::AtomicBool};
     #[test]

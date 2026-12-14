@@ -1,4 +1,4 @@
-use super::*;
+use super::{Advance, Arc, AtomicBool, BitGrid, Ordering, SimulationSession};
 use crate::RequiredExt;
 use crate::generators::random_soup;
 use crate::hashlife::{GridExtractionPolicy, HashLifeLimits};

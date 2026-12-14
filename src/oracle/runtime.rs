@@ -1,4 +1,14 @@
-use super::*;
+use super::{
+    BitGrid, Classification, ConfirmedCycle, ConfirmedEmitterCycle, Coord, GridExtractionPolicy,
+    HashLifeAdvanceError, HashLifeConversionError, ORACLE_CONSTELLATION_MAX_CHUNKS,
+    ORACLE_CONSTELLATION_MAX_POPULATION, ORACLE_CONSTELLATION_MAX_SPAN,
+    ORACLE_HASHLIFE_CHECKPOINT_PROBE_COUNT, ORACLE_HASHLIFE_CHECKPOINT_PROBE_STEP,
+    ORACLE_RUNTIME_EMITTER_EXACT_METRICS_MAX_GENERATION, OracleAdvanceOutcome, OraclePhase,
+    OracleRuntimeOutcome, OracleRuntimeState, OracleSession, OracleStateMetrics,
+    OracleStepCallback, OracleStepPlan, PopulationCount, SimulationBackend, bounds_dimensions,
+    constellation, cycle_probe_prefix_window, emitter_runtime_bounds_span,
+    emitter_runtime_population, step_grid_with_changes_and_memo,
+};
 use crate::recurrence::PeriodicCertificate;
 
 impl<'a> OracleSession<'a> {
@@ -817,7 +827,11 @@ fn conversion_failure_at(error: HashLifeConversionError, generation: u64) -> Has
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::super::{Memo, SimulationSession, pattern_by_name};
+    use super::{
+        BitGrid, Classification, ConfirmedCycle, GridExtractionPolicy, HashLifeAdvanceError,
+        OracleSession, step_grid_with_changes_and_memo,
+    };
     use crate::recurrence::{ExactRecurrenceTracker, Lineage, Observation, ObserveOutcome};
 
     #[test]

@@ -1,4 +1,6 @@
-use super::*;
+use super::{
+    BinOp, Expr, FnArg, Item, Pat, Stmt, is_path, local, name, tokens, translate, translate_nohit,
+};
 
 /// Import the rejecting physical-seam clause of the caller's admission guard.
 /// Check the surrounding guards and the return of the source authenticator.

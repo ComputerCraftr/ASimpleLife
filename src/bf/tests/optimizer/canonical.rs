@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    BfIr, RequiredExt, ShiftDir, canonicalize_loop, interpret_unsigned_for_tests, life_opts,
+    optimize_with_opts, parse_and_opt,
+};
 
 #[test]
 fn nonzero_self_affine_clear_preserves_destination_offset() {

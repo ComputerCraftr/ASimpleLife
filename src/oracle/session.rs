@@ -1,4 +1,10 @@
-use super::*;
+use super::{
+    BitGrid, ORACLE_HASHLIFE_CHECKPOINT_PROBE_COUNT, ORACLE_HASHLIFE_CHECKPOINT_PROBE_STEP,
+    OraclePhase, OracleSession, OracleStateMetrics, OracleStepPlan, SimulationBackend,
+    bounds_dimensions, confirmation_full_grid_policy, continuation_step_span,
+    hybrid_target_prefix_generations, largest_power_of_two_leq, max_hashlife_safe_jump_from_span,
+    target_exact_suffix_window,
+};
 use crate::RequiredExt;
 
 impl<'a> OracleSession<'a> {

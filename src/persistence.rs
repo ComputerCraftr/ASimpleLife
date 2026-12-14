@@ -380,7 +380,12 @@ fn detect_format_bytes(bytes: &[u8]) -> Result<PersistenceFormat, PersistenceErr
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        Cursor, HASHLIFE_BINARY_MAGIC, LIFE_GRID_MAGIC, LifeGridLimits, MAX_LIFE_GRID_RECORD_BYTES,
+        PersistenceFormat, RequiredErrorExt, RequiredExt, deserialize_grid,
+        deserialize_grid_from_reader, deserialize_life_grid, detect_format, read_life_grid_bounded,
+        serialize_grid, serialize_grid_to_writer, serialize_life_grid,
+    };
     use crate::bitgrid::BitGrid;
     use crate::generators::pattern_by_name;
 

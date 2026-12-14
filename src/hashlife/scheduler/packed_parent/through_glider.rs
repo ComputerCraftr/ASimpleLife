@@ -200,7 +200,7 @@ pub(super) fn solve(words: [u64; 16], ticks: u8) -> Option<([u64; 4], u8)> {
 #[cfg(test)]
 mod tests {
     use super::super::{HashLifeEngine, NodeId, tile_node};
-    use super::*;
+    use super::{Continuation, Demand, GLIDER, PORTS, apply_interval, first_hit, put, solve};
     use crate::RequiredExt;
     use crate::bitgrid::BitGrid;
 
@@ -705,7 +705,7 @@ mod tests {
         assert!(engine.try_through_first_hit(root, demand).is_none());
         assert_eq!(
             engine.take_allocation_failure(),
-            Some(super::super::EngineAllocationFailure::Cancelled)
+            Some(crate::hashlife::EngineAllocationFailure::Cancelled)
         );
         engine.advance_cancellation = None;
         engine.begin_allocation_transaction(u128::MAX);

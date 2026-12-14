@@ -1,4 +1,4 @@
-use super::*;
+use super::{Rect, UiState, ViewportRequest, WorkerHandle};
 use crate::render::ViewportController;
 
 pub(super) fn request_viewport(worker: &WorkerHandle, state: &mut UiState, content: Rect) -> bool {
@@ -90,7 +90,8 @@ fn next_request(state: &mut UiState, content: Rect) -> Option<ViewportRequest> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::super::{Config, accept_frame};
+    use super::{Rect, UiState, next_request};
     use crate::RequiredExt;
 
     #[test]

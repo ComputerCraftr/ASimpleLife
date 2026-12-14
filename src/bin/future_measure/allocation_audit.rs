@@ -279,7 +279,10 @@ unsafe impl GlobalAlloc for AllocationAudit {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        ATTEMPT_ARMED, ATTEMPT_COUNT, AllocationAudit, Cell, GlobalAlloc, Layout, Relaxed,
+        SOLVER_ATTEMPTS, SOLVER_THREAD, SeqCst,
+    };
     use a_simple_life::RequiredExt;
 
     struct ShutdownProbe(std::sync::Arc<AllocationAudit>);

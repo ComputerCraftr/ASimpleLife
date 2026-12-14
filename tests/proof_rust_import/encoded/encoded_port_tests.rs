@@ -1,7 +1,5 @@
-use crate::lowering::encoded_port::*;
-
 mod tests {
-    use super::{render_decoder, render_glider_positions};
+    use crate::lowering::encoded_port::{render_decoder, render_glider_positions};
 
     const SOURCE: &str =
         include_str!("../../../src/hashlife/scheduler/packed_parent/port_transport.rs");

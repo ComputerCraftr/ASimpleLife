@@ -1,4 +1,6 @@
-use super::*;
+use super::{HashLifeEngine, NodeId, PackedNodeKey};
+#[cfg(feature = "compact-node-index")]
+use super::{ProbeKey, RequiredExt, fixed_key_equality};
 use crate::probe_table::ProbeReserveError;
 
 #[cfg(not(feature = "compact-node-index"))]
@@ -269,7 +271,9 @@ impl HashLifeEngine {
 
 #[cfg(all(test, feature = "compact-node-index"))]
 mod tests {
-    use super::*;
+    use super::HashLifeEngine;
+    #[cfg(feature = "reserved-gc-step")]
+    use super::{DetachedLookupPoll, DetachedPhysicalLookup, RequiredExt};
 
     #[test]
     fn physical_lookup_yields_without_mutating_index() {

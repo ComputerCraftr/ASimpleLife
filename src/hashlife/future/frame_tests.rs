@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    FutureProofBudget, HashLifeEngine, RequiredExt, node_from_4x4_bits, node_from_8x8_bits,
+};
+use crate::hashlife::Symmetry;
 
 #[test]
 fn nonstructural_reuse_crosses_different_structural_canonical_frames() {

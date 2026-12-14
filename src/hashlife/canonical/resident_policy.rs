@@ -1,5 +1,7 @@
 //! Active answers remain authoritative until the scheduler completes.
-use super::*;
+#[cfg(feature = "pressure-root-resident")]
+use crate::hashlife::NodeId;
+use crate::hashlife::{CanonicalJumpKey, HashLifeEngine};
 
 impl HashLifeEngine {
     #[cfg(feature = "pressure-root-resident")]
@@ -59,7 +61,10 @@ impl HashLifeEngine {
 
 #[cfg(all(test, feature = "pressure-root-resident"))]
 mod tests {
-    use super::*;
+    use crate::hashlife::{
+        CanonicalJumpKey, CanonicalShapeId, CanonicalStructKey, HashLifeEngine, NodeId,
+        PackedNodeKey, PackedSymmetryKey, ProbeKey, Symmetry,
+    };
 
     #[test]
     fn capture_only_accepts_the_requested_root_after_a_successful_probe() {

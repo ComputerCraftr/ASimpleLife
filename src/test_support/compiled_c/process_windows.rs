@@ -1,9 +1,16 @@
 //! Spawn suspended, attach to a kill-on-close Job Object, then resume.
-use super::*;
+use super::{Child, Command, io};
 use std::os::windows::{io::AsRawHandle, process::CommandExt};
 use windows_sys::Win32::{
-    Foundation::*,
-    System::{JobObjects::*, Threading::*},
+    Foundation::{CloseHandle, HANDLE},
+    System::{
+        JobObjects::{
+            AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+            JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+            SetInformationJobObject, TerminateJobObject,
+        },
+        Threading::CREATE_SUSPENDED,
+    },
 };
 
 pub struct Tree {

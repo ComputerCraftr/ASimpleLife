@@ -6,7 +6,7 @@ mod import;
 #[path = "proof_rust_import/sector_tests.rs"]
 mod sector_tests;
 
-use import::{Contract, translate, verify_geometry};
+use lowering::{Contract, translate, verify_geometry};
 
 #[path = "support/donor_mutation.rs"]
 mod donor_mutation;
@@ -38,7 +38,7 @@ fn export_h2_sat_input_when_requested() -> Result<(), Box<dyn std::error::Error>
     let Some(path) = std::env::var_os("ASL_H2_SAT_INPUT") else {
         return Ok(());
     };
-    let masks = import::h2_guard::import_masks(H2_SOURCE)?;
+    let masks = lowering::h2_guard::import_masks(H2_SOURCE)?;
     let mut source_sha256 = String::with_capacity(64);
     for byte in Sha256::digest(H2_SOURCE) {
         write!(source_sha256, "{byte:02x}")?;
@@ -57,10 +57,10 @@ fn export_h2_sat_input_when_requested() -> Result<(), Box<dyn std::error::Error>
 
 #[test]
 fn h2_guard_import_tracks_mask_actions_and_closure() -> Result<(), String> {
-    let original = import::h2_guard::translate(H2_SOURCE)?;
+    let original = lowering::h2_guard::translate(H2_SOURCE)?;
     assert!(original.contains("rust_h2_leaf_empty"));
     let formatting = H2_SOURCE.replacen("bits & !mask == 0", "bits /* guard */ & !mask == 0", 1);
-    assert_eq!(original, import::h2_guard::translate(&formatting)?);
+    assert_eq!(original, lowering::h2_guard::translate(&formatting)?);
     let renamed = H2_SOURCE
         .replacen(
             "fn h2_leaf_empty(bits: u64)",
@@ -72,36 +72,36 @@ fn h2_guard_import_tracks_mask_actions_and_closure() -> Result<(), String> {
             "|candidate| word & !candidate == 0",
             1,
         );
-    assert_eq!(original, import::h2_guard::translate(&renamed)?);
+    assert_eq!(original, lowering::h2_guard::translate(&renamed)?);
     let mask = H2_SOURCE.replacen("0x10_0824_0000", "0x10_082c_0000", 1);
-    assert_ne!(original, import::h2_guard::translate(&mask)?);
+    assert_ne!(original, lowering::h2_guard::translate(&mask)?);
     let coordinate = H2_SOURCE.replacen("1 => (7 - y, x)", "1 => (6 - y, x)", 1);
-    let changed = import::h2_guard::translate(&coordinate);
+    let changed = lowering::h2_guard::translate(&coordinate);
     assert!(changed.is_err() || changed? != original);
     let closure = H2_SOURCE.replacen("bits & !mask == 0", "bits | !mask == 0", 1);
-    assert!(import::h2_guard::translate(&closure).is_err());
+    assert!(lowering::h2_guard::translate(&closure).is_err());
     let morton = H2_SOURCE.replacen("(y >> 2) & 1", "(y >> 1) & 1", 1);
-    let changed = import::h2_guard::translate(&morton);
+    let changed = lowering::h2_guard::translate(&morton);
     assert!(changed.is_err() || changed? != original);
     let unsafe_guard =
         H2_SOURCE.replacen("fn h2_leaf_empty(bits:", "unsafe fn h2_leaf_empty(bits:", 1);
-    assert!(import::h2_guard::translate(&unsafe_guard).is_err());
+    assert!(lowering::h2_guard::translate(&unsafe_guard).is_err());
     let moving_closure = H2_SOURCE.replacen(".any(|mask|", ".any(move |mask|", 1);
-    assert!(import::h2_guard::translate(&moving_closure).is_err());
+    assert!(lowering::h2_guard::translate(&moving_closure).is_err());
     let duplicate = format!("{H2_SOURCE}\nfn h2_leaf_empty(_: u64) -> bool {{ false }}");
-    assert!(import::h2_guard::translate(&duplicate).is_err());
+    assert!(lowering::h2_guard::translate(&duplicate).is_err());
     let configured = H2_SOURCE.replacen(
         "const fn morton_index",
         "#[cfg(target_arch = \"x86_64\")]\nconst fn morton_index",
         1,
     );
-    assert!(import::h2_guard::translate(&configured).is_err());
+    assert!(lowering::h2_guard::translate(&configured).is_err());
     Ok(())
 }
 
 #[test]
 fn separator_boundary_expression_import_tracks_source() -> Result<(), String> {
-    let original = import::separator::translate(SOURCE)?;
+    let original = lowering::separator::translate(SOURCE)?;
     assert!(original.contains("definition rust_separator_boundary_result"));
     assert!(original.contains("definition rust_separator_add_planes"));
     assert!(original.contains("rust_separator_add_planes a b c lane ="));
@@ -111,136 +111,136 @@ fn separator_boundary_expression_import_tracks_source() -> Result<(), String> {
         "h1.interior | (BORDER",
         "h1.interior | /* comment */ (BORDER",
     );
-    assert_eq!(original, import::separator::translate(&renamed)?);
+    assert_eq!(original, lowering::separator::translate(&renamed)?);
     let changed = SOURCE.replace("(a | h1.outer)", "(a | h1.interior)");
-    assert_ne!(original, import::separator::translate(&changed)?);
+    assert_ne!(original, lowering::separator::translate(&changed)?);
     let shifted = SOURCE.replace("(a | h1.outer)", "(a << h1.outer)");
-    assert!(import::separator::translate(&shifted).is_err());
+    assert!(lowering::separator::translate(&shifted).is_err());
     let shadowed = SOURCE.replacen(
         "let h1 = scalar_h1(tile);",
         "let BORDER = 0_u64; let h1 = scalar_h1(tile);",
         1,
     );
-    assert!(import::separator::translate(&shadowed).is_err());
+    assert!(lowering::separator::translate(&shadowed).is_err());
     let imported = format!("use injected::BORDER;\n{SOURCE}");
-    assert!(import::separator::translate(&imported).is_err());
+    assert!(lowering::separator::translate(&imported).is_err());
     let changed_mask = SOURCE.replacen("0xff81_8181_8181_81ff", "0xff81_8181_8181_81fe", 1);
-    assert_ne!(original, import::separator::translate(&changed_mask)?);
+    assert_ne!(original, lowering::separator::translate(&changed_mask)?);
     let changed_counter = SOURCE.replacen("a ^= mask;", "a |= mask;", 1);
-    assert_ne!(original, import::separator::translate(&changed_counter)?);
+    assert_ne!(original, lowering::separator::translate(&changed_counter)?);
     let invalid_counter = SOURCE.replacen("a ^= mask;", "a += mask;", 1);
-    assert!(import::separator::translate(&invalid_counter).is_err());
+    assert!(lowering::separator::translate(&invalid_counter).is_err());
     let invalid_loop = SOURCE.replacen("for n in 0..8", "for n in 0..9", 1);
-    assert!(import::separator::translate(&invalid_loop).is_err());
+    assert!(lowering::separator::translate(&invalid_loop).is_err());
     let invalid_guard = SOURCE.replacen("if n < count", "if n <= count", 1);
-    assert!(import::separator::translate(&invalid_guard).is_err());
+    assert!(lowering::separator::translate(&invalid_guard).is_err());
     Ok(())
 }
 
 #[test]
 fn separator_crop_import_tracks_source() -> Result<(), String> {
-    let original = import::crop::translate(SOURCE)?;
+    let original = lowering::crop::translate(SOURCE)?;
     assert!(original.contains("definition rust_separator_crop"));
     let renamed = SOURCE.replace(
         "let quadrant = (y / 4)",
         "let /* comment */ quadrant = (y / 4)",
     );
-    assert_eq!(original, import::crop::translate(&renamed)?);
+    assert_eq!(original, lowering::crop::translate(&renamed)?);
     let wrong_nibble = SOURCE.replace("(row * 8 + 4)) & 15", "(row * 8 + 3)) & 15");
-    assert_ne!(original, import::crop::translate(&wrong_nibble)?);
+    assert_ne!(original, lowering::crop::translate(&wrong_nibble)?);
     let out_of_bounds = SOURCE.replace("children[quadrant + 1]", "children[quadrant + 4]");
-    assert!(import::crop::translate(&out_of_bounds).is_err());
+    assert!(lowering::crop::translate(&out_of_bounds).is_err());
     let lf = SOURCE.replace("\r\n", "\n");
     let crlf = lf.replace('\n', "\r\n");
     const CROP_FUNCTION: &str = "fn separator_center_16(";
     for source in [&lf, &crlf] {
-        assert_eq!(original, import::crop::translate(source)?);
+        assert_eq!(original, lowering::crop::translate(source)?);
         let (before, crop) = source
             .split_once(CROP_FUNCTION)
             .ok_or("missing crop donor")?;
         let wrong_loop = crop.replacen("for y in 0..8 {", "for y in 0..9 {", 1);
         assert_ne!(crop, wrong_loop);
         let mutant = format!("{before}{CROP_FUNCTION}{wrong_loop}");
-        assert!(import::crop::translate(&mutant).is_err());
+        assert!(lowering::crop::translate(&mutant).is_err());
     }
     Ok(())
 }
 
 #[test]
 fn separator_port_assignment_import_tracks_source() -> Result<(), String> {
-    let original = import::join::translate(SOURCE)?;
+    let original = lowering::join::translate(SOURCE)?;
     assert!(original.contains("definition rust_separator_port_value"));
     let formatted = SOURCE.replace(
         "*port = ((children[source]",
         "*port = /* comment */ ((children[source]",
     );
-    assert_eq!(original, import::join::translate(&formatted)?);
+    assert_eq!(original, lowering::join::translate(&formatted)?);
     let mask = SOURCE.replacen("& 1) as u8;", "& 3) as u8;", 1);
-    assert_ne!(original, import::join::translate(&mask)?);
+    assert_ne!(original, lowering::join::translate(&mask)?);
     let shifted = SOURCE.replacen("children[source] >>", "children[source] <<", 1);
-    assert!(import::join::translate(&shifted).is_err());
+    assert!(lowering::join::translate(&shifted).is_err());
     let wrong_divisor = SOURCE.replacen("(y % 8) * 8", "(y % 0) * 8", 1);
-    assert!(import::join::translate(&wrong_divisor).is_err());
+    assert!(lowering::join::translate(&wrong_divisor).is_err());
     Ok(())
 }
 
 #[test]
 fn separator_count_step_import_tracks_source() -> Result<(), String> {
-    let original = import::counts_full::translate(SOURCE)?;
+    let original = lowering::counts_full::translate(SOURCE)?;
     assert!(original.contains("definition rust_separator_step_counts"));
     let comment = SOURCE.replacen(
         "let count = counts[y * 8 + x];",
         "let count = /* comment */ counts[y * 8 + x];",
         1,
     );
-    assert_eq!(original, import::counts_full::translate(&comment)?);
+    assert_eq!(original, lowering::counts_full::translate(&comment)?);
     let guard = SOURCE.replacen("if count > 8", "if count > 7", 1);
-    assert_ne!(original, import::counts_full::translate(&guard)?);
+    assert_ne!(original, lowering::counts_full::translate(&guard)?);
     let index = SOURCE.replacen("counts[y * 8 + x]", "counts[y * 8 + x + 1]", 1);
-    assert!(import::counts_full::translate(&index).is_err());
+    assert!(lowering::counts_full::translate(&index).is_err());
     let shift = SOURCE.replacen("1_u64 << (y * 8 + x)", "1_u64 << (y * 8 + x + 1)", 1);
-    assert!(import::counts_full::translate(&shift).is_err());
+    assert!(lowering::counts_full::translate(&shift).is_err());
     let extra = SOURCE.replacen(
         "let mask = 1_u64",
         "let unexpected = 0; let mask = 1_u64",
         1,
     );
-    assert!(import::counts_full::translate(&extra).is_err());
+    assert!(lowering::counts_full::translate(&extra).is_err());
     Ok(())
 }
 
 #[test]
 fn separator_joined_step_import_tracks_source() -> Result<(), String> {
-    let original = import::joined_full::translate(SOURCE)?;
+    let original = lowering::joined_full::translate(SOURCE)?;
     assert!(original.contains("definition rust_separator_step_8"));
     assert!(original.contains("definition rust_joined_step"));
     let seam = SOURCE.replacen("let gx = ox + px;", "let gx = ox + py;", 1);
-    if let Ok(changed) = import::joined_full::translate(&seam) {
+    if let Ok(changed) = lowering::joined_full::translate(&seam) {
         assert_ne!(original, changed);
     }
     let diagonal = SOURCE.replacen("if dx == 1 && dy == 1", "if dx == 1 && dy == 2", 1);
-    if let Ok(changed) = import::joined_full::translate(&diagonal) {
+    if let Ok(changed) = lowering::joined_full::translate(&diagonal) {
         assert_ne!(original, changed);
     }
     let invalid_loop = SOURCE.replacen("for dx in 0..3", "for dx in 0..4", 1);
-    assert!(import::joined_full::translate(&invalid_loop).is_err());
+    assert!(lowering::joined_full::translate(&invalid_loop).is_err());
     Ok(())
 }
 
 #[test]
 fn separator_center_import_tracks_source() -> Result<(), String> {
-    let original = import::center_full::translate(SOURCE)?;
+    let original = lowering::center_full::translate(SOURCE)?;
     assert!(original.contains("definition rust_separator_center"));
     let changed = SOURCE.replacen("ticks != 1 && ticks != 2", "ticks != 1 && ticks != 3", 1);
-    assert_ne!(original, import::center_full::translate(&changed)?);
+    assert_ne!(original, lowering::center_full::translate(&changed)?);
     let bad_loop = SOURCE.replacen("for _ in 0..ticks", "for _ in 1..ticks", 1);
-    assert!(import::center_full::translate(&bad_loop).is_err());
+    assert!(lowering::center_full::translate(&bad_loop).is_err());
     let missing_try = SOURCE.replacen(
         "children = joined_step(children)?;",
         "children = joined_step(children);",
         1,
     );
-    assert!(import::center_full::translate(&missing_try).is_err());
+    assert!(lowering::center_full::translate(&missing_try).is_err());
     Ok(())
 }
 
@@ -260,15 +260,15 @@ fn separator_center_accepts_crop_loop_alpha_renaming() -> Result<(), String> {
         .replacen("<< (y * 8)", "<< (row_index * 8)", 1);
     let renamed_source = format!("{}{}{}", &SOURCE[..start], renamed, &SOURCE[end..]);
     assert_eq!(
-        import::render_theory(SOURCE, H1_SOURCE, PARENT_SOURCE)?,
-        import::render_theory(&renamed_source, H1_SOURCE, PARENT_SOURCE)?
+        lowering::render_theory(SOURCE, H1_SOURCE, PARENT_SOURCE)?,
+        lowering::render_theory(&renamed_source, H1_SOURCE, PARENT_SOURCE)?
     );
     Ok(())
 }
 
 #[test]
 fn separator_step_and_join_accept_lexical_alpha_renaming() -> Result<(), String> {
-    let original = import::render_theory(SOURCE, H1_SOURCE, PARENT_SOURCE)?;
+    let original = lowering::render_theory(SOURCE, H1_SOURCE, PARENT_SOURCE)?;
     let step_start = SOURCE
         .find("pub(super) fn separator_step_8")
         .ok_or("step missing")?;
@@ -285,7 +285,7 @@ fn separator_step_and_join_accept_lexical_alpha_renaming() -> Result<(), String>
     );
     assert_eq!(
         original,
-        import::render_theory(&step_source, H1_SOURCE, PARENT_SOURCE)?
+        lowering::render_theory(&step_source, H1_SOURCE, PARENT_SOURCE)?
     );
 
     let join_start = SOURCE.find("fn joined_step").ok_or("joined step missing")?;
@@ -302,30 +302,30 @@ fn separator_step_and_join_accept_lexical_alpha_renaming() -> Result<(), String>
     );
     assert_eq!(
         original,
-        import::render_theory(&join_source, H1_SOURCE, PARENT_SOURCE)?
+        lowering::render_theory(&join_source, H1_SOURCE, PARENT_SOURCE)?
     );
     Ok(())
 }
 
 #[test]
 fn parent_import_lowers_checked_out_functions() -> Result<(), String> {
-    let theory = import::parent::translate(PARENT_SOURCE)?;
+    let theory = lowering::parent::translate(PARENT_SOURCE)?;
     assert!(theory.contains("definition rust_parent_tile"));
     assert!(theory.contains("definition rust_parent_observation"));
     assert!(theory.contains("definition rust_parent ::"));
     let renamed = PARENT_SOURCE.replace("let shift =", "let /* comment */ shift =");
-    assert_eq!(theory, import::parent::translate(&renamed)?);
+    assert_eq!(theory, lowering::parent::translate(&renamed)?);
     let seam_mutant = PARENT_SOURCE.replacen("children[1] >> shift", "children[2] >> shift", 1);
-    assert_ne!(theory, import::parent::translate(&seam_mutant)?);
+    assert_ne!(theory, lowering::parent::translate(&seam_mutant)?);
     let crop_mutant = PARENT_SOURCE.replacen("(y + 2) * 8 + 2", "(y + 2) * 8 + 3", 1);
-    assert_ne!(theory, import::parent::translate(&crop_mutant)?);
+    assert_ne!(theory, lowering::parent::translate(&crop_mutant)?);
     for invalid in [
         PARENT_SOURCE.replacen("children[0] >> shift", "children[4] >> shift", 1),
         PARENT_SOURCE.replacen("for y in 0..4", "for y in 0..65", 1),
         PARENT_SOURCE.replacen("(children[0] >> shift)", "(children[0] >> 16)", 1),
         PARENT_SOURCE.replacen("let mut tile =", "#[cfg(any())] let mut tile =", 1),
     ] {
-        assert!(import::parent::translate(&invalid).is_err());
+        assert!(lowering::parent::translate(&invalid).is_err());
     }
     Ok(())
 }
@@ -370,7 +370,7 @@ fn reference_h1(bits: u64) -> Result<[u64; 5], String> {
 
 #[test]
 fn scalar_h1_parses_and_matches_independent_cell_reference() -> Result<(), String> {
-    let program = import::h1::parse(H1_SOURCE)?;
+    let program = lowering::h1::parse(H1_SOURCE)?;
     assert!(program.theory().contains("definition rust_scalar_h1"));
     let mut state = 0x1234_5678_9abc_def0_u64;
     for bits in [0, u64::MAX, 1, 0x8040_2010_0804_0201]
@@ -389,19 +389,19 @@ fn scalar_h1_parses_and_matches_independent_cell_reference() -> Result<(), Strin
 
 #[test]
 fn scalar_h1_alpha_renaming_and_semantic_mutants() -> Result<(), String> {
-    let original = import::h1::parse(H1_SOURCE)?;
+    let original = lowering::h1::parse(H1_SOURCE)?;
     let renamed = H1_SOURCE
         .replace("bits", "cells")
         .replace("let left =", "let /*comment*/ left =");
-    assert_eq!(original.theory(), import::h1::parse(&renamed)?.theory());
+    assert_eq!(original.theory(), lowering::h1::parse(&renamed)?.theory());
     let equivalent = H1_SOURCE.replacen("a ^= n;", "a ^= n | 0_u64;", 1);
-    let equivalent_program = import::h1::parse(&equivalent)?;
+    let equivalent_program = lowering::h1::parse(&equivalent)?;
     assert_ne!(original.theory(), equivalent_program.theory());
     for bits in [0, u64::MAX, 0x1234_5678_9abc_def0] {
         assert_eq!(original.evaluate(bits)?, equivalent_program.evaluate(bits)?);
     }
     let mutant = H1_SOURCE.replacen("a ^= n;", "a |= n;", 1);
-    let changed = import::h1::parse(&mutant)?;
+    let changed = lowering::h1::parse(&mutant)?;
     assert_ne!(original.theory(), changed.theory());
     let probes = [u64::MAX, 0x1234_5678_9abc_def0, 0x8181_8181_8181_8181];
     let mut rejected = false;
@@ -419,18 +419,18 @@ fn scalar_h1_alpha_renaming_and_semantic_mutants() -> Result<(), String> {
         format!("#![allow(unused)]\n{H1_SOURCE}"),
         format!("type u64 = u32;\n{H1_SOURCE}"),
     ] {
-        assert!(import::h1::parse(&mutant).is_err());
+        assert!(lowering::h1::parse(&mutant).is_err());
     }
     Ok(())
 }
 
 #[test]
 fn scalar_h1_cfg_imports_remain_namespace_safe() -> Result<(), String> {
-    let original = import::h1::parse(H1_SOURCE)?.theory();
+    let original = lowering::h1::parse(H1_SOURCE)?.theory();
     let harmless = format!(
         "#[cfg(any(test, feature = \"experimental-future\"))]\nuse unrelated::SimdSupport;\n{H1_SOURCE}"
     );
-    assert_eq!(original, import::h1::parse(&harmless)?.theory());
+    assert_eq!(original, lowering::h1::parse(&harmless)?.theory());
 
     for declaration in [
         "#[cfg(test)] use unrelated::H1Signature;",
@@ -443,7 +443,7 @@ fn scalar_h1_cfg_imports_remain_namespace_safe() -> Result<(), String> {
         "#[cfg()] use unrelated::Value;",
     ] {
         let mutant = format!("{declaration}\n{H1_SOURCE}");
-        assert!(import::h1::parse(&mutant).is_err(), "{declaration}");
+        assert!(lowering::h1::parse(&mutant).is_err(), "{declaration}");
     }
     for (before, after) in [
         ("const BORDER:", "#[cfg(test)] const BORDER:"),
@@ -457,7 +457,7 @@ fn scalar_h1_cfg_imports_remain_namespace_safe() -> Result<(), String> {
         ),
     ] {
         assert!(H1_SOURCE.contains(before));
-        assert!(import::h1::parse(&H1_SOURCE.replacen(before, after, 1)).is_err());
+        assert!(lowering::h1::parse(&H1_SOURCE.replacen(before, after, 1)).is_err());
     }
     Ok(())
 }
@@ -556,7 +556,7 @@ fn emit_checked_out_theory_when_requested() -> Result<(), String> {
     let parent_source =
         std::fs::read_to_string(root.join("src/hashlife/scheduler/packed_parent.rs"))
             .map_err(|e| e.to_string())?;
-    let theory = import::render_theory(&source, &h1_source, &parent_source)?;
+    let theory = lowering::render_theory(&source, &h1_source, &parent_source)?;
     std::fs::write(output, theory).map_err(|e| e.to_string())?;
     Ok(())
 }
@@ -564,9 +564,9 @@ fn emit_checked_out_theory_when_requested() -> Result<(), String> {
 #[test]
 fn d4_composition_import_tracks_rust_entries_and_rejects_changed_indexing() -> Result<(), String> {
     let source = include_str!("../src/symmetry.rs");
-    let table = import::d4_composition::import_composition(source)?;
+    let table = lowering::d4_composition::import_composition(source)?;
     assert_eq!(table[0], [0, 1, 2, 3, 4, 5, 6, 7]);
-    let rendered = import::d4_composition::render_composition(source)?;
+    let rendered = lowering::d4_composition::render_composition(source)?;
     assert!(rendered.contains("rust_d4_composition_table ::"));
     let changed = mutate_once(
         source,
@@ -574,26 +574,29 @@ fn d4_composition_import_tracks_rust_entries_and_rejects_changed_indexing() -> R
         "                Rotate90,\n                Rotate270,\n                Identity,",
     );
     assert_ne!(changed, source);
-    assert_ne!(import::d4_composition::import_composition(&changed)?, table);
+    assert_ne!(
+        lowering::d4_composition::import_composition(&changed)?,
+        table
+    );
     let changed_index = source.replace(
         "COMPOSE[self as usize][next as usize]",
         "COMPOSE[next as usize][self as usize]",
     );
-    assert!(import::d4_composition::import_composition(&changed_index).is_err());
+    assert!(lowering::d4_composition::import_composition(&changed_index).is_err());
     let cfg_method = source.replacen(
         "    pub(crate) const fn then(",
         "    #[cfg(test)]\n    pub(crate) const fn then(",
         1,
     );
     assert_ne!(cfg_method, source);
-    assert!(import::d4_composition::import_composition(&cfg_method).is_err());
+    assert!(lowering::d4_composition::import_composition(&cfg_method).is_err());
     let reordered = mutate_once(
         source,
         "    Identity,\n    Rotate90,",
         "    Rotate90,\n    Identity,",
     );
     assert_ne!(reordered, source);
-    assert!(import::d4_composition::import_composition(&reordered).is_err());
+    assert!(lowering::d4_composition::import_composition(&reordered).is_err());
     Ok(())
 }
 
@@ -601,14 +604,14 @@ fn d4_composition_import_tracks_rust_entries_and_rejects_changed_indexing() -> R
 fn d4_all_and_fingerprint_import_track_source_and_reject_configuration() -> Result<(), String> {
     let symmetry = include_str!("../src/symmetry.rs");
     let hashlife = include_str!("../src/hashlife.rs");
-    let rendered = import::d4_composition::render_codes(symmetry, hashlife)?;
+    let rendered = lowering::d4_composition::render_codes(symmetry, hashlife)?;
     assert!(rendered.contains("rust_d4_fingerprints ::"));
     assert_eq!(
-        import::d4_composition::import_all(symmetry)?,
+        lowering::d4_composition::import_all(symmetry)?,
         [0, 1, 2, 3, 4, 5, 6, 7]
     );
     assert_eq!(
-        import::d4_composition::import_fingerprint(hashlife)?,
+        lowering::d4_composition::import_fingerprint(hashlife)?,
         [0, 1, 2, 3, 4, 5, 6, 7]
     );
     let changed_all = mutate_once(
@@ -618,14 +621,14 @@ fn d4_all_and_fingerprint_import_track_source_and_reject_configuration() -> Resu
     );
     assert_ne!(changed_all, symmetry);
     assert_ne!(
-        import::d4_composition::import_all(&changed_all)?,
-        import::d4_composition::import_all(symmetry)?
+        lowering::d4_composition::import_all(&changed_all)?,
+        lowering::d4_composition::import_all(symmetry)?
     );
     let changed_code = hashlife.replacen("Self::Rotate90 => 1,", "Self::Rotate90 => 7,", 1);
     assert_ne!(changed_code, hashlife);
     assert_ne!(
-        import::d4_composition::import_fingerprint(&changed_code)?,
-        import::d4_composition::import_fingerprint(hashlife)?
+        lowering::d4_composition::import_fingerprint(&changed_code)?,
+        lowering::d4_composition::import_fingerprint(hashlife)?
     );
     let configured = hashlife.replacen(
         "    const fn fingerprint_code(self)",
@@ -633,15 +636,15 @@ fn d4_all_and_fingerprint_import_track_source_and_reject_configuration() -> Resu
         1,
     );
     assert_ne!(configured, hashlife);
-    assert!(import::d4_composition::import_fingerprint(&configured).is_err());
+    assert!(lowering::d4_composition::import_fingerprint(&configured).is_err());
     Ok(())
 }
 
 #[test]
 fn d4_coordinate_import_tracks_arms_and_rejects_unsupported_arithmetic() -> Result<(), String> {
     let source = include_str!("../src/symmetry.rs");
-    let original = import::d4_coordinates::import_coordinates(source)?;
-    let rendered = import::d4_coordinates::render_coordinates(source)?;
+    let original = lowering::d4_coordinates::import_coordinates(source)?;
+    let rendered = lowering::d4_coordinates::render_coordinates(source)?;
     assert!(rendered.contains("rust_d4_coordinate"));
     let changed = source.replacen(
         "Self::Rotate90 => (max - y, x)",
@@ -651,7 +654,7 @@ fn d4_coordinate_import_tracks_arms_and_rejects_unsupported_arithmetic() -> Resu
     assert_ne!(changed, source);
     assert_ne!(
         original,
-        import::d4_coordinates::import_coordinates(&changed)?
+        lowering::d4_coordinates::import_coordinates(&changed)?
     );
     let invalid = source.replacen(
         "Self::Rotate90 => (max - y, x)",
@@ -659,7 +662,7 @@ fn d4_coordinate_import_tracks_arms_and_rejects_unsupported_arithmetic() -> Resu
         1,
     );
     assert_ne!(invalid, source);
-    assert!(import::d4_coordinates::import_coordinates(&invalid).is_err());
+    assert!(lowering::d4_coordinates::import_coordinates(&invalid).is_err());
     Ok(())
 }
 
@@ -669,19 +672,19 @@ fn d4_normalization_interprets_actual_bounded_source() -> Result<(), String> {
     let symmetry = include_str!("../src/symmetry.rs");
     let hashlife = include_str!("../src/hashlife.rs");
     let canonical = include_str!("../src/hashlife/canonical/mod.rs");
-    import::d4_normalization::verify_module_links(hashlife, canonical)?;
+    lowering::d4_normalization::verify_module_links(hashlife, canonical)?;
     let disabled = mutate_once(
         canonical,
         "#[cfg(feature = \"authoritative-d4\")]\nmod d4_occurrence;",
         "mod d4_occurrence;",
     );
     assert_ne!(disabled, canonical);
-    assert!(import::d4_normalization::verify_module_links(hashlife, &disabled).is_err());
-    let all = import::d4_composition::import_all(symmetry)?;
-    let composition = import::d4_composition::import_composition(symmetry)?;
-    let table = import::d4_normalization::import_normalization(source, symmetry)?;
+    assert!(lowering::d4_normalization::verify_module_links(hashlife, &disabled).is_err());
+    let all = lowering::d4_composition::import_all(symmetry)?;
+    let composition = lowering::d4_composition::import_composition(symmetry)?;
+    let table = lowering::d4_normalization::import_normalization(source, symmetry)?;
     assert!(
-        import::d4_normalization::render_normalization(source, symmetry)?
+        lowering::d4_normalization::render_normalization(source, symmetry)?
             .contains("rust_d4_normalized_table")
     );
     for (mask, row) in table.iter().enumerate() {
@@ -710,80 +713,80 @@ fn d4_normalization_interprets_actual_bounded_source() -> Result<(), String> {
     assert_ne!(changed, source);
     assert_ne!(
         table,
-        import::d4_normalization::import_normalization(&changed, symmetry)?
+        lowering::d4_normalization::import_normalization(&changed, symmetry)?
     );
     let renamed = source.replace("mask", "renamed_mask");
     assert_eq!(
         table,
-        import::d4_normalization::import_normalization(&renamed, symmetry)?
+        lowering::d4_normalization::import_normalization(&renamed, symmetry)?
     );
     let changed_bound = source.replacen("while mask < 256", "while mask < 255", 1);
     assert_ne!(changed_bound, source);
     assert_ne!(
         table,
-        import::d4_normalization::import_normalization(&changed_bound, symmetry)?
+        lowering::d4_normalization::import_normalization(&changed_bound, symmetry)?
     );
     let unsupported = source.replacen("b += 1;", "b *= 1;", 1);
     assert_ne!(unsupported, source);
-    assert!(import::d4_normalization::import_normalization(&unsupported, symmetry).is_err());
+    assert!(lowering::d4_normalization::import_normalization(&unsupported, symmetry).is_err());
     Ok(())
 }
 
 #[test]
 fn d4_occurrence_constructor_lowering_tracks_operations() -> Result<(), String> {
     let source = include_str!("../src/hashlife/canonical/d4_occurrence.rs");
-    let rendered = import::d4_occurrence_new::render_new(source)?;
+    let rendered = lowering::d4_occurrence_new::render_new(source)?;
     let shadowed = format!("{source}\ntype u64 = u32;\n");
-    assert!(import::d4_occurrence_new::render_new(&shadowed).is_err());
+    assert!(lowering::d4_occurrence_new::render_new(&shadowed).is_err());
     let changed = source.replacen("u64::from(orbit) << 3", "u64::from(orbit) << 4", 1);
     assert_ne!(changed, source);
-    assert_ne!(rendered, import::d4_occurrence_new::render_new(&changed)?);
+    assert_ne!(rendered, lowering::d4_occurrence_new::render_new(&changed)?);
     let guard = source.replacen("orbit != u32::MAX", "orbit == u32::MAX", 1);
     assert_ne!(guard, source);
-    assert_ne!(rendered, import::d4_occurrence_new::render_new(&guard)?);
+    assert_ne!(rendered, lowering::d4_occurrence_new::render_new(&guard)?);
     let unsupported = source.replacen("u64::from(orbit) << 3", "u64::from(orbit) + 3", 1);
     assert_ne!(unsupported, source);
-    assert!(import::d4_occurrence_new::render_new(&unsupported).is_err());
+    assert!(lowering::d4_occurrence_new::render_new(&unsupported).is_err());
     Ok(())
 }
 
 #[test]
 fn d4_occurrence_accessor_lowering_tracks_masks_and_shifts() -> Result<(), String> {
     let source = include_str!("../src/hashlife/canonical/d4_occurrence.rs");
-    let original = import::d4_occurrence_access::render_accessors(source)?;
+    let original = lowering::d4_occurrence_access::render_accessors(source)?;
     let shift = source.replacen("self.0 >> 3", "self.0 >> 4", 1);
     assert_ne!(shift, source);
     assert_ne!(
         original,
-        import::d4_occurrence_access::render_accessors(&shift)?
+        lowering::d4_occurrence_access::render_accessors(&shift)?
     );
     let mask = source.replacen("self.0 & 7", "self.0 & 3", 1);
     assert_ne!(mask, source);
     assert_ne!(
         original,
-        import::d4_occurrence_access::render_accessors(&mask)?
+        lowering::d4_occurrence_access::render_accessors(&mask)?
     );
     let unsupported = source.replacen("self.0 >> 3", "self.0 + 3", 1);
     assert_ne!(unsupported, source);
-    assert!(import::d4_occurrence_access::render_accessors(&unsupported).is_err());
+    assert!(lowering::d4_occurrence_access::render_accessors(&unsupported).is_err());
     Ok(())
 }
 
 #[test]
 fn d4_occurrence_method_lowering_tracks_guards_and_composition() -> Result<(), String> {
     let source = include_str!("../src/hashlife/canonical/d4_occurrence.rs");
-    let original = import::d4_occurrence_methods::render_methods(source)?;
+    let original = lowering::d4_occurrence_methods::render_methods(source)?;
     let guard = source.replacen("stabilizer == 1", "stabilizer != 1", 1);
     assert_ne!(guard, source);
     assert_ne!(
         original,
-        import::d4_occurrence_methods::render_methods(&guard)?
+        lowering::d4_occurrence_methods::render_methods(&guard)?
     );
     let changed = source.replacen("action.then(self.frame())", "self.frame().then(action)", 1);
     assert_ne!(changed, source);
     assert_ne!(
         original,
-        import::d4_occurrence_methods::render_methods(&changed)?
+        lowering::d4_occurrence_methods::render_methods(&changed)?
     );
     let unsupported = source.replacen(
         "NORMALIZED_FRAME[usize::from(stabilizer)]",
@@ -791,23 +794,26 @@ fn d4_occurrence_method_lowering_tracks_guards_and_composition() -> Result<(), S
         1,
     );
     assert_ne!(unsupported, source);
-    assert!(import::d4_occurrence_methods::render_methods(&unsupported).is_err());
+    assert!(lowering::d4_occurrence_methods::render_methods(&unsupported).is_err());
     Ok(())
 }
 
 #[test]
 fn seven_mask_candidate_wiring_lowering_tracks_diagonal_and_shift() -> Result<(), String> {
     let source = include_str!("../src/hashlife/scheduler/packed_parent/separator_candidate.rs");
-    let original = import::candidate_geometry::translate(source)?;
+    let original = lowering::candidate_geometry::translate(source)?;
     let diagonal = source.replacen("se << 63", "se << 62", 1);
     assert_ne!(diagonal, source);
-    assert_ne!(original, import::candidate_geometry::translate(&diagonal)?);
+    assert_ne!(
+        original,
+        lowering::candidate_geometry::translate(&diagonal)?
+    );
     let shift = source.replacen("horizontal << 8", "horizontal << 9", 1);
     assert_ne!(shift, source);
-    assert_ne!(original, import::candidate_geometry::translate(&shift)?);
+    assert_ne!(original, lowering::candidate_geometry::translate(&shift)?);
     let invalid = source.replacen("horizontal << 8", "horizontal << 64", 1);
     assert_ne!(invalid, source);
-    assert!(import::candidate_geometry::translate(&invalid).is_err());
+    assert!(lowering::candidate_geometry::translate(&invalid).is_err());
     for (old, new) in [
         ("mut a, mut b, mut c", "mut horizontal, mut b, mut c"),
         ("horizontal << 8", "!horizontal"),
@@ -816,7 +822,7 @@ fn seven_mask_candidate_wiring_lowering_tracks_diagonal_and_shift() -> Result<()
     ] {
         let mutant = source.replacen(old, new, 1);
         assert_ne!(mutant, source);
-        assert!(import::candidate_geometry::translate(&mutant).is_err());
+        assert!(lowering::candidate_geometry::translate(&mutant).is_err());
     }
     Ok(())
 }
@@ -824,7 +830,7 @@ fn seven_mask_candidate_wiring_lowering_tracks_diagonal_and_shift() -> Result<()
 #[test]
 fn seven_mask_fold_lowering_tracks_semantic_mutations() -> Result<(), String> {
     let source = include_str!("../src/hashlife/scheduler/packed_parent/separator_candidate.rs");
-    let original = import::candidate_fold::translate(source)?;
+    let original = lowering::candidate_fold::translate(source)?;
     for (old, new) in [
         ("a ^= contribution", "a |= contribution"),
         ("c |= carry2", "c ^= carry2"),
@@ -832,10 +838,10 @@ fn seven_mask_fold_lowering_tracks_semantic_mutations() -> Result<(), String> {
     ] {
         let mutant = source.replacen(old, new, 1);
         assert_ne!(mutant, source);
-        assert_ne!(original, import::candidate_fold::translate(&mutant)?);
+        assert_ne!(original, lowering::candidate_fold::translate(&mutant)?);
     }
     let mutant = source.replacen("let carry =", "let h1 =", 1);
-    assert!(import::candidate_fold::translate(&mutant).is_err());
+    assert!(lowering::candidate_fold::translate(&mutant).is_err());
     Ok(())
 }
 
@@ -853,31 +859,31 @@ fn seven_mask_geometry_rejects_conditional_and_qualified_inputs() {
     ] {
         let mutant = source.replacen(old, new, 1);
         assert_ne!(mutant, source);
-        assert!(import::candidate_geometry::translate(&mutant).is_err());
+        assert!(lowering::candidate_geometry::translate(&mutant).is_err());
     }
 }
 
 #[test]
 fn seven_mask_center_import_tracks_guard_and_crop() -> Result<(), String> {
     let source = include_str!("../src/hashlife/scheduler/packed_parent/separator_candidate.rs");
-    let original = import::candidate_center::translate(source)?;
+    let original = lowering::candidate_center::translate(source)?;
     for (old, new) in [("ticks != 2", "ticks != 3"), ("row * 8 + 4", "row * 8 + 3")] {
         let mutant = source.replacen(old, new, 1);
         assert_ne!(mutant, source);
-        assert_ne!(original, import::candidate_center::translate(&mutant)?);
+        assert_ne!(original, lowering::candidate_center::translate(&mutant)?);
     }
     let mutant = source.replacen(
         "children = joined_step(children);",
         "children = joined_step(children)?;",
         1,
     );
-    assert!(import::candidate_center::translate(&mutant).is_err());
+    assert!(lowering::candidate_center::translate(&mutant).is_err());
     Ok(())
 }
 
 #[test]
 fn periodic_dense_import_checks_every_route_and_fallback() -> Result<(), String> {
-    use import::dense_extinction::translate;
+    use lowering::dense_extinction::translate;
     let source = include_str!("../src/hashlife/scheduler/discovery/h2_empty.rs");
     let hol = translate(source)?;
     assert!(hol.contains("rust_dense_result"));
@@ -924,7 +930,7 @@ fn periodic_dense_import_checks_every_route_and_fallback() -> Result<(), String>
 fn physical_cost_literal_pins_observations_and_inlet_bits() -> Result<(), String> {
     let source = include_str!("../src/hashlife/future/runtime/workloads/monge_four_tick.rs");
     let faq = include_str!("../src/hashlife/session/faq_demand.rs");
-    let lower = |s: &str| import::monge_literal::translate(s, faq);
+    let lower = |s: &str| lowering::monge_literal::translate(s, faq);
     let original = lower(source)?;
     assert_eq!(
         original,

@@ -1,6 +1,6 @@
 use super::tests::{fixture_engine, reference};
-use super::*;
 use crate::hashlife::future::runtime::tile_node;
+use crate::{RequiredExt, hashlife::EngineAllocationFailure};
 use std::sync::{Arc, atomic::AtomicBool};
 use std::time::Instant;
 

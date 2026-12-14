@@ -1,4 +1,9 @@
-use super::*;
+use super::{
+    BfEvalError, BfIr, CellSign, CodegenOpts, RequiredExt, ShiftDir,
+    assert_optimized_matches_unoptimized_unsigned, assert_optimized_matches_unoptimized_with_opts,
+    interpret_for_tests, interpret_unsigned_for_tests, life_opts, optimize_with_opts,
+    parse_and_opt, parse_and_opt_with_opts, parse_only, signed_test_opts,
+};
 
 #[test]
 fn overflowing_scale_coefficients_fold_using_shared_modular_arithmetic() {

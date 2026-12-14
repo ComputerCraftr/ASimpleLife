@@ -525,7 +525,7 @@ fn split_quadrants<T: EmbeddedItem>(
 
 #[cfg(all(test, any(feature = "authoritative-d4", feature = "reserved-gc-step")))]
 mod packed_tests {
-    use super::*;
+    use super::{BitGrid, HashLifeEngine, RequiredExt, translated_embedded_cells};
 
     #[test]
     fn packed_embedding_matches_cell_builder_at_aligned_and_unaligned_origins() {

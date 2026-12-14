@@ -1,5 +1,10 @@
-use super::*;
+use super::{
+    DependentEdge, EngineAllocationFailure, HashLifeEngine, NO_DEPENDENT, PendingTask, ProbeKey,
+    ProbeMode, ProbeTable, RecursiveSchedulerState, SimdProvisionalInputs, SimdProvisionalPayload,
+    SimdProvisionalRecord, TaskRecord,
+};
 use crate::RequiredExt;
+use crate::hashlife::Symmetry;
 
 #[test]
 fn mandatory_jump_publication_failure_does_not_notify_dependents() {

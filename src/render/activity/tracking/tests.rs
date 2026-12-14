@@ -1,4 +1,8 @@
-use super::*;
+use super::super::{Coord, Duration, MAX_EVALUATIONS, MAX_VISITS, cell_bounds};
+use super::{
+    ActiveFocus, ActiveGroup, FocusEvidence, GroupObservation, Instant, MAX_RETAINED_CELLS,
+    PairedHistory, SimulationSession, Track, ViewportController, ViewportMode,
+};
 use crate::RequiredExt;
 use crate::bitgrid::BitGrid;
 

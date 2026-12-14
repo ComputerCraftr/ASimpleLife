@@ -1,5 +1,7 @@
 //! Resumable least-eligible free-slot search for exclusive reserved joins.
-use super::*;
+#[cfg(test)]
+use super::{CanonicalNodeRef, PopulationStat};
+use super::{NODE_SEGMENT_LEN, NodeColumns, NodeId, RequiredExt, node_id};
 
 const VALIDATION_UNITS: usize = 32;
 const SEGMENT_UNITS: usize = 64;
@@ -157,7 +159,10 @@ impl ReusableSlotCursor {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        CanonicalNodeRef, NODE_SEGMENT_LEN, NodeColumns, PopulationStat, RequiredExt,
+        ReusableSlotCursor, SEGMENT_UNITS, SlotSearchPoll, VALIDATION_UNITS, node_id,
+    };
 
     #[test]
     fn successor_yields_at_segment_boundary_and_rejects_reuse() {

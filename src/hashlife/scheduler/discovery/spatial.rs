@@ -1,4 +1,14 @@
-use super::*;
+use super::{
+    DiscoveredJumpTask, HashLifeEngine, RecursiveSchedulerState, SimdProvisionalPayload,
+    SimdProvisionalRecord,
+};
+#[cfg(any(feature = "future-memory-audit", all(test, feature = "spatial-jump")))]
+use crate::hashlife::Symmetry;
+#[cfg(all(test, feature = "spatial-jump"))]
+use crate::{
+    RequiredExt,
+    hashlife::{GridExtractionPolicy, HashLifeSession},
+};
 
 impl HashLifeEngine {
     // With side S, the four S/2 inputs start at S/8 and 3S/8 along each axis.

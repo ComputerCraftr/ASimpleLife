@@ -148,7 +148,9 @@ fn write_atomic_with_sequence(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    #[cfg(unix)]
+    use super::write_atomic_with_sequence;
+    use super::{NEXT_TEMPORARY, Ordering, PathBuf, fs, write_atomic, write_atomic_cancellable};
     use crate::RequiredExt;
 
     fn directory() -> PathBuf {

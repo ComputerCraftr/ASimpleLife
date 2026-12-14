@@ -1,4 +1,9 @@
-use super::*;
+use super::super::{try_emit_c, try_emit_c_super};
+use super::{
+    BfIr, CSource, CellSign, CodegenOpts, GeneratedCOutcome, IoMode, RequiredErrorExt, RequiredExt,
+    TestCBackend, compile_and_run_c_source_capture, emit_backend_ir, generated_c_outcome,
+    interpret_for_tests, memo_stat, numeric_opts, run_observed,
+};
 
 fn assert_full_state_matches(program: &[BfIr], opts: CodegenOpts, cc_args: &[&str]) {
     let (expected_tape, expected_pointer) =

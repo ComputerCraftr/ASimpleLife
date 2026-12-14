@@ -1,4 +1,12 @@
-use super::*;
+use super::{
+    BfIr, CSource, CellSign, CodegenOpts, IoMode, RequiredExt, TestCBackend,
+    assert_super_c_does_less_work_than_plain_c, assert_super_c_matches_plain_c,
+    assert_super_c_matches_plain_c_and_has_memo_hits, assert_super_c_matches_plain_c_ir,
+    assert_super_payload_matches_plain, compile_and_run_c_source, compile_and_run_emitted_backend,
+    compile_and_run_ir_backend, default_c_opts, emit_c_super, memo_hits, memo_stat, parse_and_opt,
+    split_super_c_payload,
+};
+use super::{try_emit_c, try_emit_c_super};
 use crate::bf::ShiftDir;
 
 #[test]

@@ -1,5 +1,11 @@
 use super::bundle::PublishedRoots;
-use super::*;
+use super::{
+    ApplyKey, BinaryOp, BranchKey, ContractScope, DecisionLimits, DecisionManager,
+    DecisionWorkReceipt, Exhaustion, Frame, HARD_MAX_NODES, HARD_MAX_OPERATIONS,
+    HARD_MAX_SCRATCH_BYTES, ImportEntry, ImportKey, ManagerToken, Node, NodeId, OperationAllowance,
+    ProbeKey, Row, ScratchBudget, SlotId, accounting, new_template_token, next_scope_token,
+    size_of, storage,
+};
 use crate::RequiredExt;
 
 struct RootSlice<'a> {
@@ -393,7 +399,11 @@ impl DecisionManager {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        ApplyKey, BranchKey, ContractScope, DecisionLimits, DecisionManager, Exhaustion, Frame,
+        HARD_MAX_OPERATIONS, HARD_MAX_SCRATCH_BYTES, ManagerToken, Node, NodeId,
+        OperationAllowance, ProbeKey, RequiredExt, Row, ScratchBudget, SlotId, new_template_token,
+    };
 
     fn manager(budget: &mut ScratchBudget) -> (DecisionManager, ContractScope) {
         let mut manager = DecisionManager::new(DecisionLimits::DIAGNOSTIC, budget)

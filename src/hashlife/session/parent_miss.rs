@@ -81,7 +81,7 @@ impl HashLifeSession {
 
 #[cfg(all(test, not(feature = "authoritative-d4")))]
 mod tests {
-    use super::*;
+    use super::HashLifeSession;
     use crate::RequiredExt;
     use crate::bitgrid::BitGrid;
     use std::sync::{Arc, atomic::AtomicBool};

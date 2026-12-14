@@ -1,4 +1,5 @@
-use super::*;
+use super::orientations;
+use crate::hashlife::{CanonicalShapeId, HashLifeEngine, RequiredExt, Symmetry};
 #[cfg(not(feature = "authoritative-d4"))]
 use crate::hashlife::{EngineAllocationFailure, EngineIdCapacity};
 

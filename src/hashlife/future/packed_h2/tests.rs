@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    D4Symmetry, Error, INPUTS, OUTPUTS, Ordering, PACKED_WORDS, PackedH2, RING, TOPOLOGY, bounds,
+    map_input, map_output,
+};
 
 // Independent padded-grid simulation; ring indexing is rebuilt here.
 fn oracle(bits: u64, inputs: &[bool; INPUTS]) -> [u8; OUTPUTS] {

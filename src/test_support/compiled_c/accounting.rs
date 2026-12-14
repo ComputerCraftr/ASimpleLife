@@ -1,4 +1,4 @@
-use super::*;
+use super::{Duration, Serialize};
 use std::collections::BTreeMap;
 
 #[derive(Default, Serialize)]

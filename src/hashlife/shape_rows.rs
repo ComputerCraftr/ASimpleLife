@@ -268,7 +268,10 @@ impl<T: Copy, const PAGE: usize, const FIRST: usize> IndexMut<usize>
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        COMPACT_FIRST_ROWS, COMPACT_ROWS_PER_SEGMENT, CanonicalShapeMeta, ROWS_PER_SEGMENT,
+        RequiredExt, SegmentedRows, ShapeRows,
+    };
     use crate::hashlife::{CanonicalStructKey, SemanticPrefix};
 
     fn row(alive: bool) -> CanonicalShapeMeta {

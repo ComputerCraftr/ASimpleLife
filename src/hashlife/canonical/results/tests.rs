@@ -1,4 +1,10 @@
-use super::*;
+use super::Phase2CommitLane;
+use crate::hashlife::{
+    CanonicalJumpKey, CanonicalStructKey, HashLifeEngine, NodeId, PackedNodeKey, PackedSymmetryKey,
+    Symmetry,
+};
+#[cfg(feature = "authoritative-d4")]
+use crate::hashlife::{ProbeKey, RequiredExt};
 
 #[cfg(feature = "authoritative-d4")]
 #[test]

@@ -1,4 +1,11 @@
-use super::*;
+#[cfg(any(feature = "authoritative-d4", feature = "resumable-gc"))]
+use super::NodeId;
+#[cfg(feature = "resumable-gc")]
+use super::NodeSegment;
+use super::{
+    CanonicalNodeRef, NODE_SEGMENT_LEN, NodeAllocationReceipt, NodeColumns, PopulationStat,
+    RequiredExt, node_id, size_of, zeroed_boxed_len,
+};
 
 #[test]
 fn partial_segment_receipt_survives_a_later_allocation_failure() {

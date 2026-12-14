@@ -1,4 +1,6 @@
-use super::*;
+#[cfg(test)]
+use super::BitGrid;
+use super::{HashLifeEngine, NodeId, RequiredExt};
 
 impl HashLifeEngine {
     pub(super) fn packed_level_two_mask(&self, node: NodeId) -> u16 {
@@ -61,7 +63,10 @@ pub(super) fn assert_coordinate_unpacking_allowed() {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        BitGrid, HashLifeEngine, NodeId, PACKED_ACQUISITIONS, REJECT_COORDINATE_UNPACKING,
+        REJECT_PACKED_ACQUISITION, RequiredExt,
+    };
     use crate::hashlife::future::runtime::ExecutionProfile;
     use crate::hashlife::session::HashLifeSession;
 

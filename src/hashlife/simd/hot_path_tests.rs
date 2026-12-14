@@ -1,4 +1,8 @@
-use super::*;
+use super::{
+    CanonicalNodeIdentity, HashLifeEngine, JoinIntent, JumpQuery, PackedSymmetryKey, ProbeKey,
+    ProbeTable, RequiredExt, SIMD_BATCH_LANES,
+};
+use crate::hashlife::Symmetry;
 
 #[test]
 fn cached_overlap_batches_need_no_temporary_heap_budget() {

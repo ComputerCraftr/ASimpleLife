@@ -1,7 +1,5 @@
-use crate::lowering::gc_shape_tail::*;
-
 mod tests {
-    use super::translate;
+    use crate::lowering::gc_shape_tail::translate;
     const ROWS: &str = include_str!("../../../src/hashlife/shape_rows.rs");
     const TRIM: &str = include_str!("../../../src/hashlife/gc/shape_trim.rs");
     const GC: &str = include_str!("../../../src/hashlife/gc.rs");

@@ -101,7 +101,7 @@ fn centered_origin(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{Coord, HashLifeGeometryError, MAX_COORD_ROOT_LEVEL, RootGeometry};
     use crate::RequiredExt as _;
 
     #[test]

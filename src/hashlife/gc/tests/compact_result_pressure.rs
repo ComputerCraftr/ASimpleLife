@@ -1,5 +1,5 @@
 //! Regression for the compact D4 result fast path across cancellation and reuse.
-use super::*;
+use super::HashLifeEngine;
 use crate::hashlife::EngineAllocationFailure;
 use crate::symmetry::D4Symmetry as Symmetry;
 use std::sync::{Arc, atomic::AtomicBool};

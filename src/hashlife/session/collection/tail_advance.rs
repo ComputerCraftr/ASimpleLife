@@ -1,4 +1,9 @@
-use super::*;
+#[cfg(test)]
+use super::{BitGrid, HashLifeLimits};
+use super::{
+    HashLifeAdvanceError, HashLifeOwnedTailReclamation, HashLifeSession, HashLifeShapeMarkPoll,
+    HashLifeShapeReclaimPoll, HashLifeTailPoll, SessionAdvanceStats,
+};
 use crate::RequiredExt;
 use std::sync::{
     Arc,
@@ -573,7 +578,12 @@ impl HashLifeOwnedAdvance {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    #[cfg(feature = "gc-between-jumps")]
+    use super::Owner;
+    use super::{
+        Arc, AtomicBool, BitGrid, HashLifeAdvanceError, HashLifeAdvancePoll, HashLifeLimits,
+        HashLifeSession, Ordering, Phase, RequiredExt,
+    };
     use crate::generators::random_soup;
 
     #[cfg(feature = "gc-between-jumps")]

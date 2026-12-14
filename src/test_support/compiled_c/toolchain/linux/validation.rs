@@ -1,4 +1,4 @@
-use super::*;
+use super::{Path, PathBuf, Result, Toolchain, catalog, fs, output};
 
 pub(super) fn no_private_search(
     tool: &Toolchain,

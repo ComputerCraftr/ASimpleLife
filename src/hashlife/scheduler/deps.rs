@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    CanonicalJumpKey, DependentEdge, HashLifeEngine, NO_DEPENDENT, ProbeTable, Step0TaskRecord,
+    TaskRecord,
+};
 use crate::hashlife::work::{PrimitiveWorkV1, WorkPhase};
 
 const MEASURE_DEPENDENCY_WORK: bool = cfg!(any(test, feature = "experimental-future"));
@@ -157,7 +160,8 @@ pub(super) fn push_dependent(
 
 #[cfg(all(test, feature = "pressure-reuse-edges"))]
 mod tests {
-    use super::*;
+    use super::{HashLifeEngine, ProbeTable, TaskRecord, notify_dependents, push_dependent};
+    use crate::hashlife::{PendingTask, ProbeMode};
 
     #[test]
     fn notified_edges_reuse_storage_without_losing_other_waiters() {

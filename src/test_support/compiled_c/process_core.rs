@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 #[cfg(unix)]
 mod tree {
-    use super::*;
+    use super::{Child, Command, io};
     use std::os::unix::process::CommandExt;
     pub struct Tree {
         pub child: Child,

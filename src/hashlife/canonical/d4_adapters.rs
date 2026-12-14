@@ -1,5 +1,7 @@
 //! Frame-aware access to the single authoritative orbit records.
-use super::*;
+use crate::hashlife::{CanonicalNodeRef, CanonicalStructKey, HashLifeEngine};
+#[cfg(feature = "authoritative-d4")]
+use crate::hashlife::{RequiredExt, Symmetry};
 
 impl HashLifeEngine {
     /// Apply an engine pullback action to an occurrence in the current epoch.

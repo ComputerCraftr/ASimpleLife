@@ -1,5 +1,9 @@
-use super::*;
+use super::{tile_node_impl, tile_nodes_8x8};
 use crate::hashlife::{EngineIdCapacity, Symmetry};
+use crate::{
+    RequiredExt,
+    hashlife::{HashLifeEngine, NodeId},
+};
 
 fn assert_cells(engine: &HashLifeEngine, node: NodeId, bits: u64) {
     for y in 0..8 {

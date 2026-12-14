@@ -1,4 +1,4 @@
-use super::*;
+use super::{CanonicalNodeRef, HashLifeEngine, NodeId};
 use crate::RequiredExt;
 use crate::simd_layout::SIMD_BATCH_LANES;
 

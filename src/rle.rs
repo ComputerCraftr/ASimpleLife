@@ -356,7 +356,7 @@ impl<'a> Stream<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{encode, parse_rle};
     use crate::RequiredExt;
     #[test]
     fn xrle_position_generation_and_aliases() {

@@ -1,4 +1,5 @@
-use super::*;
+use super::super::{BTreeMap, digest, digest_file, record};
+use super::{Path, PathBuf, Result, fs};
 use std::collections::{BTreeSet, VecDeque};
 
 /// Watch every symlink hop and missing search-directory ancestor. A new shadow

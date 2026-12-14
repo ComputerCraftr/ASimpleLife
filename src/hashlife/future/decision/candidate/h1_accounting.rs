@@ -179,7 +179,10 @@ fn conway(alive: bool, neighbors: u32, work: &mut PrimitiveWorkV1) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        MAX_SIGNATURE_BUILD_WORK, MAX_SIGNATURE_COMPARISON_WORK, build_signature,
+        compare_signatures,
+    };
 
     #[test]
     fn signature_receipt_is_branch_sensitive_and_bounded() {

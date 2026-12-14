@@ -1,7 +1,13 @@
 use super::geometry::{RootGeometry, ValidatedLevel};
-use super::*;
+#[cfg(test)]
+use super::{HashLifeAllocationClass, HashLifeAllocationFailure, HashLifeLimits};
+use super::{
+    HashLifeConversionError, HashLifeEngine, HashLifeSession, MAX_COORD_ROOT_LEVEL, NodeId,
+    PackedNodeKey, PopulationCount,
+};
 use crate::RequiredExt;
 use crate::bitgrid::{BitGrid, Coord};
+use crate::hashlife::Symmetry;
 use crate::persistence::HASHLIFE_SNAPSHOT_MAGIC;
 use std::error::Error;
 use std::fmt;
@@ -746,7 +752,12 @@ fn snapshot_conversion_error(error: HashLifeConversionError) -> HashLifeSnapshot
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        BitGrid, Coord, Cursor, HASHLIFE_SNAPSHOT_MAGIC, HashLifeAllocationClass,
+        HashLifeAllocationFailure, HashLifeConversionError, HashLifeEngine, HashLifeSession,
+        MAX_SNAPSHOT_LINE_BYTES, RequiredExt, SnapshotNodeRef, deserialize_snapshot,
+        deserialize_to_grid, read_snapshot, write_legacy_snapshot_fixture,
+    };
     use crate::RequiredErrorExt;
 
     fn legacy_fixture(grid: &BitGrid) -> String {

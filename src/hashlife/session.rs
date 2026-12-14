@@ -2,7 +2,12 @@ use super::geometry::{HashLifeGeometryError, MAX_COORD_ROOT_LEVEL, RootGeometry}
 use super::memory::{
     AllocationGate, HashLifeAllocationClass, HashLifeMemoryBudget, wide_allocated_bytes,
 };
-use super::session_types::*;
+#[cfg(test)]
+use super::session_types::HashLifeCheckpointProfile;
+use super::session_types::{
+    DEFAULT_HARD_MEMORY_BYTES, HashLifeAdvanceError, HashLifeConversionError,
+    HashLifeExecutionStats, HashLifeLimits, HashLifeMaterializationError, SessionAdvanceStats,
+};
 use super::{
     EngineAllocationFailure, GridExtractionError, GridExtractionPolicy,
     HASHLIFE_FULL_GRID_MAX_CHUNKS, HASHLIFE_FULL_GRID_MAX_POPULATION, HashLifeEngine,

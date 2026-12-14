@@ -1,6 +1,13 @@
 use super::deps::notify_dependents;
-use super::*;
+use super::{
+    CanonicalJumpKey, DiscoveredJumpTask, HashLifeEngine, JoinIntent, NodeId, PackedNodeKey,
+    PackedSymmetryKey, PendingTask, Phase1CommitLane, Phase2CommitLane, ProbeKey,
+    RecursiveSchedulerState, SIMD_BATCH_LANES, SimdBatchResult, SimdLaneResult,
+    SimdProvisionalInputs, SimdProvisionalPayload, SimdProvisionalRecord, Step0LaneDispatch,
+    Step0SchedulerState, Step0TaskRecord, TaskRecord,
+};
 use crate::RequiredExt;
+use crate::hashlife::Symmetry;
 
 impl HashLifeEngine {
     const PHASE1_JOIN_QUADS: [[usize; 4]; 4] =
@@ -445,7 +452,8 @@ impl HashLifeEngine {
 
 #[cfg(all(test, feature = "authoritative-d4"))]
 mod framed_publication_tests {
-    use super::*;
+    use super::HashLifeEngine;
+    use crate::hashlife::Symmetry;
     use crate::hashlife::scheduler::packed_parent::tile_node;
 
     #[test]

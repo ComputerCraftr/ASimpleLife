@@ -2,7 +2,17 @@
 mod advance_error;
 #[cfg(feature = "reserved-gc-step")]
 pub(super) mod reserved_step;
-use super::*;
+#[cfg(any(all(test, feature = "resumable-gc"), feature = "compact-node-index"))]
+use super::NodeId;
+#[cfg(feature = "reserved-gc-step")]
+use super::RootGeometry;
+#[cfg(test)]
+use super::{BitGrid, HashLifeLimits, PopulationCount};
+#[cfg(feature = "resumable-gc")]
+use super::{HashLifeAdvanceError, SessionAdvanceStats};
+#[cfg(any(test, feature = "compact-node-index"))]
+use super::{HashLifeEngine, RequiredExt};
+use super::{HashLifeExecutionStats, HashLifeSession, wide_allocated_bytes};
 
 #[cfg(feature = "resumable-gc")]
 mod shape_reclaim;
@@ -228,7 +238,9 @@ impl HashLifeSession {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        BitGrid, HashLifeEngine, HashLifeLimits, HashLifeSession, PopulationCount, RequiredExt,
+    };
 
     #[cfg(feature = "resumable-gc")]
     #[test]

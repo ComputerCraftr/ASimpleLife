@@ -1,4 +1,6 @@
-use super::*;
+use super::{
+    Block, Borders, FRAME_INTERVALS_MS, Paragraph, PromptKind, Rect, UiState, draw_universe,
+};
 use ratatui::widgets::Wrap;
 
 const HELP: &str = "Space: pause/resume\n.: exact single step\n+/-: change pace\n[/]: halve/double generation quantum\nf: advance by generations\ng: go to absolute generation\nArrows: manual pan\nShift+Arrows: pan ten cells\nTab / Shift+Tab: next / previous active group\nAuto navigation pins the selected group; manual navigation moves once.\na: toggle auto tracking (off/on releases pin)\nHome: recenter once\nc: classify/cancel classification\nn: named seed (glider, block, random, ...)\no: open Life pattern or snapshot\nCtrl-S: save (.rle XRLE; .mc Macrocell; .lif Life 1.06; .cells plaintext; .hldb native)\nPgUp/PgDn: scroll status/help\nq / Ctrl-C: quit\nEsc: close dialog/help, otherwise quit";
@@ -155,7 +157,8 @@ fn draw_footer(frame: &mut ratatui::Frame<'_>, area: Rect, state: &UiState) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::super::{Config, Coord, Prompt, Terminal};
+    use super::{PromptKind, Rect, UiState, draw_ui, panels, universe_content};
     use crate::RequiredExt;
     use ratatui::backend::TestBackend;
 

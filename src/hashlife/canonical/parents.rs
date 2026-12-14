@@ -1,4 +1,9 @@
-use super::*;
+use super::orientations;
+use crate::hashlife::{
+    CanonicalNodeIdentity, CanonicalNodeProbe, CanonicalNodeRef, CanonicalShapeId,
+    CanonicalStructKey, HashLifeEngine, NodeId, PackedNodeKey, PackedSymmetryKey,
+    PackedTransformOrderEntry, ProbeKey, RequiredExt, Symmetry,
+};
 
 impl HashLifeEngine {
     pub(super) fn canonicalize_blocked_jump_node(&mut self, node: NodeId) -> CanonicalNodeProbe {
@@ -745,7 +750,9 @@ impl HashLifeEngine {
 
 #[cfg(test)]
 mod quotient_collision_tests {
-    use super::*;
+    use crate::hashlife::{CanonicalShapeId, HashLifeEngine};
+    #[cfg(feature = "authoritative-d4")]
+    use crate::hashlife::{RequiredExt, Symmetry};
 
     #[cfg(feature = "authoritative-d4")]
     #[test]

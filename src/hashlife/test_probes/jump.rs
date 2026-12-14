@@ -1,6 +1,7 @@
-use super::*;
+use super::{BitGrid, EmbedGridProbeExt, HashLifeEngine};
 use crate::RequiredExt;
 use crate::hashlife::GridExtractionPolicy;
+use crate::hashlife::Symmetry;
 
 #[cfg(test)]
 impl HashLifeEngine {

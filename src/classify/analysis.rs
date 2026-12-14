@@ -1,5 +1,8 @@
 //! Cancellable analysis of an independent, exact DAG occurrence.
-use super::*;
+use super::{
+    ClassificationEvidence, ClassificationLimits, ClassificationReport, ExactRecurrenceTracker,
+    Lineage,
+};
 use crate::hashlife::session::capture::{CaptureError, OwnedDag};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};

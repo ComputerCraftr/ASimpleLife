@@ -855,7 +855,7 @@ fn is_call_named(expression: &Expr, expected: &str) -> bool {
 
 #[cfg(test)]
 mod indexed_tests {
-    use super::*;
+    use super::{Path, rust_source_functions, rust_test_blocks};
 
     #[test]
     fn conditional_test_and_all_nested_ignore_reasons_are_reported() {

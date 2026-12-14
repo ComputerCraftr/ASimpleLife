@@ -1,4 +1,8 @@
-use super::*;
+use super::{
+    ActiveGroup, ActivityCatalog, Bounds, Cell, Coord, MAX_EVALUATIONS, MAX_TILES, MAX_VISITS,
+    SimulationSession, append_tile_cells, cell_bounds, checked_cell_offset, evolve_cells,
+    expand_bounds, first_difference,
+};
 
 const DIRECT_GENERATIONS: u64 = 16;
 const MAX_PREDICTION_CELLS: usize = 1024;

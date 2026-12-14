@@ -1,4 +1,7 @@
-use super::*;
+use crate::hashlife::{
+    EngineAllocationFailure, EngineIdCapacity, HashLifeEngine, NodeId, ProbeKey, RequiredExt,
+    Symmetry,
+};
 
 fn assert_orientation_accounting(engine: &HashLifeEngine) {
     let stats = engine.stats.transform;

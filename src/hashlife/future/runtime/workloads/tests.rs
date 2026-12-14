@@ -1,4 +1,6 @@
-use super::*;
+use super::measure_request_json;
+#[cfg(not(feature = "authoritative-d4"))]
+use crate::hashlife::future::promotion::CorpusCaseV1;
 
 // This frozen future-profile corpus is for the production shape owner.
 // Authoritative D4 has a separate paired workload and pressure gate.

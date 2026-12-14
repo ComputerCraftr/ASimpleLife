@@ -1,7 +1,7 @@
 //! Exact sufficient guard for the source-proved H2 action family.
 //! The base mask uses row-major bits with bit zero at the northwest corner;
 //! predicate inputs use the canonical semantic prefix's MSB-first Morton bits.
-use super::*;
+use crate::hashlife::{CanonicalStructKey, HashLifeEngine, NodeId, SemanticPrefix};
 
 pub(in crate::hashlife) const H2_EMPTY_MASK: u64 = 0x10_0824_0000;
 

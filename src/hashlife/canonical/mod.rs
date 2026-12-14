@@ -1,4 +1,5 @@
-use super::*;
+#[cfg(feature = "authoritative-d4")]
+use super::Symmetry;
 
 mod d4_adapters;
 #[cfg(feature = "authoritative-d4")]

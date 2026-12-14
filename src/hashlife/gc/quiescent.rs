@@ -1,4 +1,4 @@
-use super::*;
+use super::{GC_SLICE_UNITS, HashLifeEngine, MarkSnapshot, SliceReport, WorkPhase};
 use crate::probe_table::ProbeRetainCursor;
 
 /// Exclusive, cancellable reclamation of optional result-cache entries.

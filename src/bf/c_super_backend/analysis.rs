@@ -1,7 +1,11 @@
 use crate::RequiredExt;
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::*;
+use super::{
+    CompileWork, EmitterEngine, ExactMemoSpec, LoopAnalysis, MemoWindow, NodeId, NodeKind,
+    PolynomialSemantics, SUPER_MEMO_WINDOW_MAX, ShiftDir, SubstitutionBudget, SymbolicPolynomial,
+    SymbolicTransfer, normalized_c_offset,
+};
 
 impl EmitterEngine {
     pub(super) fn exact_memo_spec(&mut self, id: NodeId) -> Option<ExactMemoSpec> {
@@ -627,7 +631,11 @@ pub(super) fn compose_transfer_owned(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::super::SymbolicMonomial;
+    use super::{
+        BTreeMap, EmitterEngine, ExactMemoSpec, MemoWindow, NodeKind, RequiredExt,
+        SymbolicPolynomial, SymbolicTransfer, compose_transfer, polynomial_transfer,
+    };
 
     #[test]
     fn exact_loop_window_includes_guard_and_stays_within_capacity() {

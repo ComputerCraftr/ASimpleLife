@@ -1,5 +1,9 @@
 //! Source-bound minimum over four physical seam inputs.
-use super::*;
+use super::{
+    AllocationAuditCheckpoint, BitGrid, HashLifeSession, Measurement, Request, allocation_limit,
+    corpus_v1_soft_limit, digest,
+};
+
 use crate::hashlife::scheduler::packed_parent::deep_constraint::faq_ai::Demand;
 
 fn literal(words: [u64; 4], demand: Demand) -> Option<(u16, u16)> {
@@ -217,7 +221,7 @@ pub(super) fn measure(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{super::measure_request_json, Demand, literal};
     use crate::RequiredExt;
     use crate::hashlife::scheduler::packed_parent::deep_constraint::POISON_DEEP_OPEN;
     use crate::hashlife::scheduler::packed_parent::deep_constraint::{faq_ai, monge};

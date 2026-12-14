@@ -1,4 +1,8 @@
-use super::*;
+#[cfg(feature = "pressure-short-prefix")]
+use crate::hashlife::CanonicalShapeMeta;
+#[cfg(feature = "authoritative-d4")]
+use crate::hashlife::{CanonicalNodeRef, CanonicalShapeId, EngineAllocationFailure};
+use crate::hashlife::{HashLifeEngine, NodeId, RequiredExt, Symmetry};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct OracleGrid {

@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    BTreeMap, Offset, PolynomialSemantics, RequiredExt, SYMBOLIC_DEGREE_MAX,
+    SYMBOLIC_PRODUCT_BUDGET, SubstitutionBudget, SymbolicMonomial, SymbolicPolynomial,
+};
 
 fn required<T>(value: Option<T>) -> T {
     value.or_invariant("required symbolic test value")

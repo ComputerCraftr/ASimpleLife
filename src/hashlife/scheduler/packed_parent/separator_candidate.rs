@@ -73,7 +73,9 @@ pub(super) fn four_tick_center(words: [u64; 4]) -> Option<u64> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    #[cfg(feature = "spatial-jump")]
+    use super::four_tick_center;
+    use super::{joined_tile, separator_center_16_candidate};
 
     fn get(tiles: [u64; 4], x: usize, y: usize) -> u64 {
         (tiles[(y / 8) * 2 + x / 8] >> ((y % 8) * 8 + x % 8)) & 1

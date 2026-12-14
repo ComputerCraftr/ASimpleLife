@@ -154,7 +154,7 @@ pub(in crate::hashlife) fn solve<F: FnMut(u8, u8) -> bool>(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{Demand, certify, cost, faq_ai, solve, source_factors};
     use crate::RequiredExt;
 
     #[test]

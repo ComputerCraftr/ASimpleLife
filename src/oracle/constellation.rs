@@ -1,4 +1,4 @@
-use super::*;
+use super::{BitGrid, Cell, Coord, Memo, step_grid_with_changes_and_memo};
 #[cfg(test)]
 use crate::RequiredExt;
 use crate::recurrence::{ExactRecurrenceTracker, Lineage, Observation, ObserveOutcome};
@@ -293,7 +293,14 @@ fn component_bounds(cells: &[Cell]) -> Option<(Coord, Coord, Coord, Coord)> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::super::{
+        GridExtractionPolicy, ORACLE_CONSTELLATION_MAX_CHUNKS, ORACLE_CONSTELLATION_MAX_POPULATION,
+        ORACLE_CONSTELLATION_MAX_SPAN, SimulationSession, normalize,
+    };
+    use super::{
+        BitGrid, Memo, RequiredExt, components_stay_independent, connected_components,
+        project_periodic_constellation, solve_periodic_component, step_grid_with_changes_and_memo,
+    };
     use crate::generators::{pattern_by_name, random_soup};
 
     #[test]

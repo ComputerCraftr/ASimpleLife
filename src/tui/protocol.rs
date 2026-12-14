@@ -147,7 +147,7 @@ pub type SharedLatest<T> = Arc<LatestValue<T>>;
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{LatestValue, MAX_CONTINUOUS_QUANTUM};
 
     #[test]
     fn latest_value_replaces_stale_presentation_state() {

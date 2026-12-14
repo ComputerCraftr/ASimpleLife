@@ -1,5 +1,7 @@
 //! Constraint-first handling of exact-miss recursive discovery lanes.
-use super::*;
+#[cfg(test)]
+use super::ProbeMode;
+use super::{CanonicalJumpKey, DiscoveredJumpTask, HashLifeEngine, ProbeTable};
 
 impl HashLifeEngine {
     pub(super) fn complete_constraint_wave(
@@ -43,8 +45,9 @@ impl HashLifeEngine {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{HashLifeEngine, ProbeMode, ProbeTable};
     use crate::RequiredExt;
+    use crate::hashlife::Symmetry;
     use crate::hashlife::future::POISON_FUTURE_ACQUISITION;
     use crate::hashlife::scheduler::packed_parent::tile_node;
 

@@ -1,14 +1,14 @@
-use crate::lowering::gc_pages::*;
-
 mod tests {
-    use super::translate;
+    use crate::lowering::gc_pages::{
+        translate, translate_idle, translate_owned, verify_result_owners,
+    };
 
     #[test]
     fn owned_scatter_import_rejects_root_epoch_phase_and_cancellation_mutations()
     -> Result<(), String> {
         let tail = include_str!("../../../src/hashlife/session/collection/tail.rs");
         let walk = include_str!("../../../src/hashlife/gc/root_walk.rs");
-        super::translate_owned(tail, walk)?;
+        translate_owned(tail, walk)?;
         for (from, to) in [
             ("engine.arena_epoch += 1;", "engine.arena_epoch += 2;"),
             (
@@ -23,12 +23,12 @@ mod tests {
         ] {
             let changed = tail.replacen(from, to, 1);
             assert_ne!(changed, tail);
-            assert!(super::translate_owned(&changed, walk).is_err());
+            assert!(translate_owned(&changed, walk).is_err());
         }
         let lf = tail.replace("\r\n", "\n");
         for newline in ["\n", "\r\n"] {
             let source = lf.replace('\n', newline);
-            super::translate_owned(&source, walk)?;
+            translate_owned(&source, walk)?;
             let signature =
                 format!("pub fn into_session(self) -> HashLifeSession {{{newline}        ");
             let changed = source.replacen(
@@ -37,11 +37,11 @@ mod tests {
                 1,
             );
             assert_ne!(changed, source);
-            assert!(super::translate_owned(&changed, walk).is_err());
+            assert!(translate_owned(&changed, walk).is_err());
         }
         let changed = walk.replace("pending.snapshot != self.mark_snapshot()", "false");
         assert_ne!(changed, walk);
-        assert!(super::translate_owned(tail, &changed).is_err());
+        assert!(translate_owned(tail, &changed).is_err());
         Ok(())
     }
 
@@ -49,7 +49,7 @@ mod tests {
     fn idle_trim_rejects_live_release_and_unmetered_directory() -> Result<(), String> {
         let active = include_str!("../../../src/hashlife/active_index.rs");
         let dense = include_str!("../../../src/hashlife/active_index/dense.rs");
-        super::translate_idle(active, dense)?;
+        translate_idle(active, dense)?;
         for (from, to) in [
             ("if !self.rows.is_empty()", "if self.rows.is_empty()"),
             ("budget >= FINAL_RELEASE", "budget > 0"),
@@ -58,7 +58,7 @@ mod tests {
         ] {
             let changed = dense.replace(from, to);
             assert_ne!(changed, dense);
-            assert!(super::translate_idle(active, &changed).is_err());
+            assert!(translate_idle(active, &changed).is_err());
         }
         Ok(())
     }
@@ -70,7 +70,7 @@ mod tests {
             source.replace("\r\n", "\n"),
             source.replace("\r\n", "\n").replace('\n', "\r\n"),
         ] {
-            let imported = super::verify_result_owners(&line_endings)?;
+            let imported = verify_result_owners(&line_endings)?;
             assert!(imported.contains("rust_result_owner_order"));
             assert!(imported.contains("rust_result_owner_poll"));
             for (before, after) in [
@@ -81,7 +81,7 @@ mod tests {
             ] {
                 let changed = line_endings.replacen(before, after, 1);
                 assert_ne!(changed, line_endings);
-                assert!(super::verify_result_owners(&changed).is_err());
+                assert!(verify_result_owners(&changed).is_err());
             }
         }
         Ok(())

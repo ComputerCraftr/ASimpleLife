@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    DELETED, EMPTY, Entry, GROUP_WIDTH, ProbeKey, ProbeMode, ProbeReserveError, ProbeTable,
+    SliceReport, group_index, is_full, tag, words_for_bytes,
+};
 
 /// Resume an exclusively owned retaining scan at a control-group boundary or
 /// within the occupied lanes of a group. Optional callers must additionally

@@ -1,4 +1,4 @@
-use super::*;
+use super::{Coord, EngineAllocationFailure, HashLifeAdvanceError, HashLifeSession, NodeId};
 
 impl HashLifeSession {
     pub(super) fn coordinate_error(

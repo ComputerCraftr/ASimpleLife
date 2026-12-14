@@ -1,4 +1,5 @@
-use super::*;
+use super::super::{PoweredLoopAnalysis, SymbolicTransfer};
+use super::{NodeId, PolynomialEmissionBudget, cell_expr, push_c_line, wrap_ptr_expr};
 use crate::bf::polynomial_emit::{PolynomialCBackend, emit_symbolic_transfer};
 
 struct SuperPolynomialBackend;
@@ -207,7 +208,11 @@ pub(super) fn emit_powered_loop_apply(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        NodeId, PolynomialEmissionBudget, PoweredLoopAnalysis, SymbolicTransfer,
+        emit_powered_loop_apply,
+    };
+    use crate::RequiredExt;
     use crate::bf::symbolic::SymbolicPolynomial;
     use std::collections::{BTreeMap, BTreeSet};
     use std::sync::Arc;

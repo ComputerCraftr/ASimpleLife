@@ -1,4 +1,14 @@
-use super::*;
+use super::{
+    CanonicalJumpKey, CanonicalNodeIdentity, CanonicalStructKey, ChunkChildState,
+    CompactedDiscoveredTask, DISCOVER_BATCH, DependentEdge, DiscoveredJumpTask, HashLifeEngine,
+    JoinIntent, JumpQuery, NO_DEPENDENT, NodeId, PackedNodeKey, PackedSymmetryKey, PendingTask,
+    Phase1CommitLane, Phase1ReadyLane, Phase2CommitLane, Phase2ReadyLane, ProbeKey, ProbeTable,
+    RecursiveParentBatchRecord, RecursiveParentChildRef, SIMD_BATCH_LANES, SimdBatchResult,
+    SimdLaneResult, SimdProvisionalInputs, SimdProvisionalPayload, SimdProvisionalRecord,
+    Step0LaneDispatch, Step0TaskRecord, TaskRecord,
+};
+#[cfg(test)]
+use super::{CanonicalShapeId, EngineAllocationFailure, ProbeMode};
 
 mod deps;
 mod discovery;
@@ -54,7 +64,10 @@ pub(in crate::hashlife) fn pressure_crop(input: [u16; 4]) -> u16 {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        CanonicalJumpKey, CanonicalShapeId, CanonicalStructKey, EngineAllocationFailure,
+        HashLifeEngine, NO_DEPENDENT, ProbeMode, ProbeTable, deps,
+    };
     use crate::RequiredExt;
 
     #[test]

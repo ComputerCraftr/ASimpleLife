@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    AnalysisScope, AnalysisUpdate, Config, UiState, ViewportRequest, WorkerEvent, WorkerStatus,
+    accept_frame, accept_status, drain_worker_events, mpsc, tests,
+};
 use crate::RequiredExt;
 use crate::tui::analysis::{AnalysisStatus, CaptureDescriptor};
 

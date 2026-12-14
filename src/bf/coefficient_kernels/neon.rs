@@ -1,5 +1,5 @@
 #[cfg(target_arch = "aarch64")]
-use std::arch::aarch64::*;
+use std::arch::aarch64::{vandq_u64, vdupq_n_u64, vld1q_u64, vst1q_u64};
 
 #[cfg(target_arch = "aarch64")]
 use crate::simd_arithmetic::mullo_u64;

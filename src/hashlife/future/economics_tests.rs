@@ -1,4 +1,6 @@
-use super::*;
+use super::{FutureProofBudget, HashLifeEngine, ProbeKey, RequiredExt, node_from_8x8_bits};
+use crate::hashlife::Symmetry;
+use crate::hashlife::{future::orientation, kernels};
 
 #[test]
 fn ticket_collisions_lose_only_optional_publication() {

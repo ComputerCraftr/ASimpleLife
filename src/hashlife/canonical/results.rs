@@ -1,5 +1,10 @@
-use super::*;
+#[cfg(feature = "authoritative-d4")]
+use crate::RequiredExt;
 use crate::hashlife::work::{PrimitiveWorkV1, WorkPhase};
+use crate::hashlife::{
+    CanonicalJumpKey, CanonicalNodeProbe, CanonicalNodeRef, CanonicalShapeId, HashLifeEngine,
+    NodeId, PackedNodeKey, PackedSymmetryKey, Phase2CommitLane, ProbeKey, Symmetry,
+};
 
 #[derive(Clone, Copy)]
 struct PackedCanonicalInputRecord {

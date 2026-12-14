@@ -320,7 +320,7 @@ impl fmt::Debug for ParentCandidate {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{CandidateError, CandidateHorizon, HARD_MAX_NODES, ParentCandidate};
     use crate::RequiredExt;
 
     #[test]

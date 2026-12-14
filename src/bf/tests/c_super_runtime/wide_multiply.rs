@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    TestCBackend, assert_kernel_lane_conservation, backend_kernel_stat,
+    compile_and_run_c_source_with_args, split_plain_c_payload, split_super_c_payload,
+};
 
 fn payload(output: &str, backend: TestCBackend) -> &str {
     match backend {

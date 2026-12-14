@@ -864,7 +864,7 @@ fn component_bounds(component: &[Cell]) -> (Coord, Coord, Coord, Coord) {
 
 #[cfg(test)]
 mod component_tests {
-    use super::*;
+    use super::{BitGrid, FrontierDirections, connected_components, has_detached_emitter_signal};
 
     #[test]
     fn shared_component_evidence_respects_guards_and_stable_ties() {

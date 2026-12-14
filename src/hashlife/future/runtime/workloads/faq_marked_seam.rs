@@ -1,5 +1,8 @@
 //! Explicit one-tick marked seam response and independent literal baseline.
-use super::*;
+use super::{
+    AllocationAuditCheckpoint, HashLifeEngine, Measurement, Request, allocation_limit, digest,
+    pristine_engine, report, tile_node,
+};
 use crate::hashlife::scheduler::packed_parent::deep_constraint::faq_ai::Demand;
 
 fn literal(words: [u64; 4], demand: Demand) -> Option<([u16; 4], u64)> {
@@ -134,7 +137,7 @@ pub(super) fn measure(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{super::measure_request_json, Demand, HashLifeEngine, literal, tile_node};
     use crate::hashlife::scheduler::packed_parent::deep_constraint::POISON_DEEP_OPEN;
     use crate::hashlife::scheduler::packed_parent::faq_four_tick::POISON_FAQ_PACKED;
 

@@ -1,4 +1,4 @@
-use super::*;
+use super::{GC_SLICE_UNITS, HashLifeEngine, InternCursor, PrimitiveWorkV1};
 
 #[test]
 fn compact_node_rebuild_yields_at_group_boundary_and_resumes() {

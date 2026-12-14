@@ -1,4 +1,4 @@
-use super::*;
+use super::{BitGrid, Cursor, HashLifeEngine, HashLifeSession, RequiredExt};
 
 // Opt-in comparison; measures actual text DAG and binary DAG codecs, not RLE.
 #[test]

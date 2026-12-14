@@ -1,7 +1,10 @@
 //! Active answers live in append-only pages for the duration of a jump.
 //! Growing a shard moves only handles. Its source fingerprint is preserved,
 //! including when a caller deliberately supplies colliding fingerprints.
-use super::*;
+use super::{
+    ActiveKey, CanonicalJumpKey, PackedSymmetryKey, ProbeKey, ProbeMode, ProbeReserveError,
+    ProbeWorkReceipt, SHARDS, SliceReport, active_key,
+};
 use crate::hashlife::gc::GC_SLICE_UNITS;
 use crate::hashlife::shape_rows::{COMPACT_FIRST_ROWS, COMPACT_ROWS_PER_SEGMENT, SegmentedRows};
 use crate::probe_table::ShapeHandleTable;

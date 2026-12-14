@@ -15,8 +15,17 @@
 //! composed packed-result metadata restores the caller's frame. Its packed level
 //! records the normal one-level centered crop explicitly.
 
+#[cfg(feature = "authoritative-d4")]
+use super::CanonicalNodeRef;
 use super::cache_lifecycle::clear_reclamation_table;
-use super::*;
+use super::{
+    CanonicalJumpKey, CanonicalShapeId, CanonicalStructKey, HashLifeEngine, PackedSymmetryKey,
+    ProbeKey, ProbeMode, ProbeTable, RequiredExt, SemanticPrefix, Symmetry, hash_words, kernels,
+};
+#[cfg(test)]
+use super::{HashLifeStats, PackedNodeKey, SIMD_BATCH_LANES};
+#[cfg(any(test, feature = "experimental-future"))]
+use super::{NodeId, snapshot};
 
 mod admission;
 #[cfg(test)]

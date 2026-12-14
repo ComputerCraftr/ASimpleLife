@@ -1,5 +1,12 @@
 //! Behavioral frames are independent of the structural canonical frame.
-use super::*;
+#[cfg(test)]
+use super::{CanonicalJumpKey, runtime};
+use super::{
+    CanonicalShapeId, CanonicalStructKey, FUTURE_TRANSIENT_MAX_BYTES, FutureClass, FutureKey,
+    FutureProofBudget, FutureRule, HashLifeEngine, ProbeKey, RequiredExt, SemanticPrefix, Symmetry,
+    exact_8x8_signature, hash_words, kernels,
+};
+
 use std::cmp::Ordering;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,7 +87,10 @@ impl KnownFutureAction {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        CanonicalJumpKey, FutureKey, FutureProofBudget, FutureRule, HashLifeEngine, Ordering,
+        RequiredExt, SemanticPrefix, Symmetry, runtime,
+    };
 
     #[test]
     fn shallow_known_children_compose_without_descendant_resolution() {

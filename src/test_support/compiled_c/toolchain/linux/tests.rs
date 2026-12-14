@@ -1,5 +1,6 @@
-use super::*;
+use super::{PathBuf, catalog, fs, is_glibc_loader, linker_search_dirs, loader_inputs, validation};
 use crate::RequiredExt;
+use crate::test_support::compiled_c::{accounting, run_in};
 
 #[test]
 fn loader_identity_accepts_upstream_and_distribution_glibc_banners() {

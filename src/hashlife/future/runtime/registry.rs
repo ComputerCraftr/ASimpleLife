@@ -1,4 +1,8 @@
-use super::*;
+use super::{
+    CanonicalShapeId, CanonicalStructKey, ExperimentalState, FutureClass, PackedSymmetryKey,
+    ProbeMode, ProbeTable, h1, hash_words, packed_h2,
+};
+use crate::hashlife::Symmetry;
 use std::cmp::Ordering;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

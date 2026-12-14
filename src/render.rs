@@ -543,7 +543,7 @@ fn write_cursor_move<W: Write>(out: &mut W, row: usize, col: usize) -> io::Resul
 
 #[cfg(test)]
 mod wide_geometry_tests {
-    use super::*;
+    use super::{centroid, centroid_distance_sq};
 
     #[test]
     fn centroid_handles_opposite_coordinate_extremes_without_narrowing() {

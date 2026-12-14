@@ -1,9 +1,11 @@
 //! Shared lane-wise wrapping arithmetic for runtime-gated SIMD kernels.
 
 #[cfg(target_arch = "aarch64")]
-use std::arch::aarch64::*;
+use std::arch::aarch64::{uint64x2_t, vaddq_u64, vmovn_u64, vmull_u32, vshlq_n_u64, vshrn_n_u64};
 #[cfg(target_arch = "x86_64")]
-use std::arch::x86_64::*;
+use std::arch::x86_64::{
+    __m256i, _mm256_add_epi64, _mm256_mul_epu32, _mm256_slli_epi64, _mm256_srli_epi64,
+};
 
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2")]

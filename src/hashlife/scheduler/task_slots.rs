@@ -1,8 +1,12 @@
 //! Request-local recursive task slots. Phase-one lanes retain their slots until
 //! phase two finishes; only a fully drained phase-two slot enters the free list.
-use super::*;
+use super::{CanonicalJumpKey, HashLifeEngine, ProbeTable, TaskRecord};
+#[cfg(feature = "pressure-reuse-tasks")]
+use super::{NodeId, PendingTask};
 #[cfg(feature = "pressure-reuse-tasks")]
 use crate::RequiredExt;
+#[cfg(feature = "pressure-reuse-tasks")]
+use crate::hashlife::Symmetry;
 
 #[cfg(feature = "pressure-reuse-tasks")]
 const END: u32 = u32::MAX;
@@ -135,7 +139,7 @@ impl HashLifeEngine {
 
 #[cfg(all(test, feature = "pressure-reuse-tasks"))]
 mod tests {
-    use super::*;
+    use super::{HashLifeEngine, RequiredExt};
 
     #[test]
     fn only_released_slots_are_reused() {

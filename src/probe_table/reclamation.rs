@@ -1,4 +1,9 @@
-use super::*;
+use super::{ControlGroup, GROUP_WIDTH, ProbeTable};
+#[cfg(any(test, not(feature = "compact-node-index")))]
+use super::{
+    DELETED, EMPTY, Entry, ProbeKey, ProbeReserveError, ProbeWorkReceipt, arithmetic, boolean,
+    compare, control_compare, group_index, init_word, load64, tag, words_for_bytes,
+};
 
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct SliceReport {

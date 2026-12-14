@@ -790,7 +790,7 @@ fn extraction_limits(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{GridExtractionPolicy, HashLifeEngine, NodeId, RelativeBounds, RequiredExt};
     use crate::hashlife::{EngineAllocationFailure, EngineIdCapacity};
 
     #[test]

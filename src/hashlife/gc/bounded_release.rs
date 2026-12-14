@@ -1,5 +1,5 @@
 //! Exclusive weak-owner invalidation followed by bounded segmented-page release.
-use super::*;
+use super::{CacheStorageLifecycle, HashLifeEngine};
 
 impl HashLifeEngine {
     /// Release at most one bounded slice of drained active-answer storage.
@@ -70,7 +70,7 @@ impl HashLifeEngine {
 
 #[cfg(all(test, feature = "segmented-transform-storage"))]
 mod tests {
-    use super::*;
+    use super::HashLifeEngine;
     use crate::RequiredExt;
 
     #[test]

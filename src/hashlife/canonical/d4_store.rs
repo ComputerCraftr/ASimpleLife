@@ -2,9 +2,12 @@
 use super::d4_compare::{CompareError, CompareVisit, Expanded};
 use super::d4_intern::{Children, OrbitStore, ParentCursor};
 use super::d4_occurrence::Occurrence;
-use super::*;
 use crate::hashlife::gc::GC_SLICE_UNITS;
 use crate::hashlife::work::WorkPhase;
+use crate::hashlife::{
+    CanonicalNodeRef, CanonicalShapeMeta, CanonicalStructKey, HashLifeEngine, RequiredExt,
+    SemanticPrefix, ShapeInsertCursor, Symmetry,
+};
 
 fn to_occurrence(shape: CanonicalNodeRef) -> Occurrence {
     Occurrence::new(shape.raw(), shape.frame().inverse()).or_invariant("valid shape")
@@ -469,7 +472,14 @@ impl HashLifeEngine {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        CompareVisit, EngineStore, Expanded, GC_SLICE_UNITS, OrbitStore, ParentCursor,
+        from_occurrence, to_occurrence,
+    };
+    use crate::hashlife::{
+        CanonicalNodeRef, EngineAllocationFailure, EngineIdCapacity, HashLifeEngine, RequiredExt,
+        Symmetry,
+    };
 
     #[test]
     fn uniform_parent_fast_path_matches_complete_orbit_and_frame() {

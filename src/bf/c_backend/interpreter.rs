@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    BF_TEST_STEP_BUDGET, BfEvalError, BfIr, C_TAPE_LEN, CellSign, CodegenOpts, RequiredExt,
+    ShiftDir,
+};
 
 pub(crate) fn interpret_for_tests(
     program: &[BfIr],

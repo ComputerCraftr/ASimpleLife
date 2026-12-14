@@ -1,4 +1,6 @@
-use super::*;
+use super::{
+    EmitterEngine, ExecPlan, LoopAnalysis, NodeId, NodeKind, PlanDecision, PoweredLoopAnalysis,
+};
 use crate::RequiredExt;
 
 impl EmitterEngine {

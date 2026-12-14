@@ -55,7 +55,7 @@ pub(super) fn read(path: &str) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{PERIOD, PITCH, X, Y, decode};
     #[test]
     fn paired_markers_are_msb_first_and_phase_specific() {
         let cell = |x: i64, y: i64| {

@@ -1,4 +1,8 @@
-use super::*;
+use super::{
+    ActiveFocus, FocusEvidence, GroupObservation, Instant, PairedHistory, SimulationSession,
+    ViewportController, ViewportError, ViewportMode,
+};
+use std::time::Duration;
 
 pub(crate) struct SelectionCheckpoint {
     selected: Option<u64>,

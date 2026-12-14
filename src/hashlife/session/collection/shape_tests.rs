@@ -1,4 +1,4 @@
-use super::*;
+use super::{BitGrid, HashLifeLimits, HashLifeSession, HashLifeShapeMarkPoll, NodeId};
 use crate::RequiredExt;
 use crate::generators::random_soup;
 use std::collections::HashSet;

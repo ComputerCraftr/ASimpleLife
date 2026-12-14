@@ -1,5 +1,9 @@
-use super::*;
+use super::{
+    Children, CompareError, Expanded, MortonCompare, NormalizeError, Occurrence, OrbitStore,
+    Ordering, ParentCursor, fingerprint,
+};
 use crate::RequiredExt;
+use crate::hashlife::Symmetry;
 use std::collections::HashMap;
 
 #[derive(Clone, Copy)]

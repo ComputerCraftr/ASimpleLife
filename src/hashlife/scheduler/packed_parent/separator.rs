@@ -151,7 +151,9 @@ pub(super) fn separator_center_16(mut children: [u64; 4], ticks: u8) -> Option<u
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        port_index, port_position, separator_center_16, separator_step_8, separator_step_counts_8,
+    };
 
     fn get(tiles: [u64; 4], x: usize, y: usize) -> u64 {
         (tiles[(y / 8) * 2 + x / 8] >> ((y % 8) * 8 + x % 8)) & 1

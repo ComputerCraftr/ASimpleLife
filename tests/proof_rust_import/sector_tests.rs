@@ -1,16 +1,16 @@
-use super::{import, mutate_once};
+use super::{lowering, mutate_once};
 
 #[test]
 fn faq_circuit_import_tracks_operations_and_rejects_unsafe_syntax() -> Result<(), String> {
     let source = include_str!("../../src/hashlife/scheduler/packed_parent/faq_four_tick.rs");
-    let original = import::faq_circuit::translate(source)?;
+    let original = lowering::faq_circuit::translate(source)?;
     for (before, after) in [
         ("eight ^= carry3;", "eight |= carry3;"),
         ("two & !four & !eight", "two | !four & !eight"),
     ] {
         let mutant = source.replacen(before, after, 1);
         assert_ne!(source, mutant);
-        assert_ne!(original, import::faq_circuit::translate(&mutant)?);
+        assert_ne!(original, lowering::faq_circuit::translate(&mutant)?);
     }
     for (before, after) in [
         ("neighbours: [u64; 8]", "neighbours: [u64; 9]"),
@@ -20,20 +20,20 @@ fn faq_circuit_import_tracks_operations_and_rejects_unsafe_syntax() -> Result<()
     ] {
         let mutant = source.replacen(before, after, 1);
         assert_ne!(source, mutant);
-        assert!(import::faq_circuit::translate(&mutant).is_err());
+        assert!(lowering::faq_circuit::translate(&mutant).is_err());
     }
     let renamed = source
         .replacen("for n in neighbours {", "for input_bit in neighbours {", 1)
         .replacen("let carry1 = one & n;", "let carry1 = one & input_bit;", 1)
         .replacen("one ^= n;", "one ^= input_bit;", 1);
-    assert_eq!(original, import::faq_circuit::translate(&renamed)?);
+    assert_eq!(original, lowering::faq_circuit::translate(&renamed)?);
     Ok(())
 }
 
 #[test]
 fn sat_phase_import_evaluates_the_actual_constant_and_mutants() -> Result<(), String> {
     let source = include_str!("../../src/hashlife/scheduler/packed_parent/closed_action.rs");
-    let original = import::sat_phases::translate(source)?;
+    let original = lowering::sat_phases::translate(source)?;
     for (before, after) in [
         ("1 << 27", "1 << 26"),
         ("27 + i % 2", "26 + i % 2"),
@@ -41,7 +41,7 @@ fn sat_phase_import_evaluates_the_actual_constant_and_mutants() -> Result<(), St
     ] {
         let mutant = source.replacen(before, after, 1);
         assert_ne!(source, mutant);
-        assert_ne!(original, import::sat_phases::translate(&mutant)?);
+        assert_ne!(original, lowering::sat_phases::translate(&mutant)?);
     }
     for (before, after) in [
         ("while i < 4", "while i < 99"),
@@ -51,7 +51,7 @@ fn sat_phase_import_evaluates_the_actual_constant_and_mutants() -> Result<(), St
     ] {
         let mutant = source.replacen(before, after, 1);
         assert_ne!(source, mutant);
-        assert!(import::sat_phases::translate(&mutant).is_err());
+        assert!(lowering::sat_phases::translate(&mutant).is_err());
     }
     Ok(())
 }
@@ -59,7 +59,7 @@ fn sat_phase_import_evaluates_the_actual_constant_and_mutants() -> Result<(), St
 #[test]
 fn sat_scalar_import_checks_source_lookup_and_guard() -> Result<(), String> {
     let source = include_str!("../../src/hashlife/scheduler/packed_parent/closed_action.rs");
-    let original = import::sat_scalar::translate(source)?;
+    let original = lowering::sat_scalar::translate(source)?;
     assert!(original.contains("rust_sat_advance_scalar"));
     for shadow in [
         "type Option<T> = T;",
@@ -67,7 +67,7 @@ fn sat_scalar_import_checks_source_lookup_and_guard() -> Result<(), String> {
         "type bool = u8;",
         "mod u64 {}",
     ] {
-        assert!(import::sat_scalar::translate(&format!("{source}\n{shadow}\n")).is_err());
+        assert!(lowering::sat_scalar::translate(&format!("{source}\n{shadow}\n")).is_err());
     }
     for (before, after) in [
         ("current == tile", "current != tile"),
@@ -80,7 +80,7 @@ fn sat_scalar_import_checks_source_lookup_and_guard() -> Result<(), String> {
     ] {
         let mutant = mutate_once(source, before, after);
         assert_ne!(source, mutant);
-        assert!(import::sat_scalar::translate(&mutant).is_err());
+        assert!(lowering::sat_scalar::translate(&mutant).is_err());
     }
     Ok(())
 }
@@ -88,14 +88,14 @@ fn sat_scalar_import_checks_source_lookup_and_guard() -> Result<(), String> {
 #[test]
 fn sat_crop_import_tracks_actual_guard_and_shift() -> Result<(), String> {
     let source = include_str!("../../src/hashlife/scheduler/packed_parent/closed_action.rs");
-    let original = import::sat_crop::translate(source)?;
+    let original = lowering::sat_crop::translate(source)?;
     for (before, after) in [
         ("!(1..=4).contains", "!(1..=3).contains"),
         ("right << 4", "right << 5"),
     ] {
         let mutant = source.replacen(before, after, 1);
         assert_ne!(source, mutant);
-        assert_ne!(original, import::sat_crop::translate(&mutant)?);
+        assert_ne!(original, lowering::sat_crop::translate(&mutant)?);
     }
     for (before, after) in [
         ("row_shift + 4", "row_shift + 68"),
@@ -104,7 +104,7 @@ fn sat_crop_import_tracks_actual_guard_and_shift() -> Result<(), String> {
     ] {
         let mutant = source.replacen(before, after, 1);
         assert_ne!(source, mutant);
-        assert!(import::sat_crop::translate(&mutant).is_err());
+        assert!(lowering::sat_crop::translate(&mutant).is_err());
     }
     Ok(())
 }
@@ -112,7 +112,7 @@ fn sat_crop_import_tracks_actual_guard_and_shift() -> Result<(), String> {
 #[test]
 fn faq_trace_import_checks_order_and_u16_bounds() -> Result<(), String> {
     let source = include_str!("../../src/hashlife/scheduler/packed_parent/faq_four_tick.rs");
-    let original = import::faq_trace::translate(source)?;
+    let original = lowering::faq_trace::translate(source)?;
     for (before, after) in [
         ("(1_u16, 2_u16)", "(2_u16, 2_u16)"),
         ("% 25, a)", "% 26, a)"),
@@ -120,7 +120,7 @@ fn faq_trace_import_checks_order_and_u16_bounds() -> Result<(), String> {
     ] {
         let mutant = source.replacen(before, after, 1);
         assert_ne!(source, mutant);
-        assert_ne!(original, import::faq_trace::translate(&mutant)?);
+        assert_ne!(original, lowering::faq_trace::translate(&mutant)?);
     }
     for (before, after) in [
         ("% 25, a)", "% 300, a)"),
@@ -129,16 +129,16 @@ fn faq_trace_import_checks_order_and_u16_bounds() -> Result<(), String> {
     ] {
         let mutant = source.replacen(before, after, 1);
         assert_ne!(source, mutant);
-        assert!(import::faq_trace::translate(&mutant).is_err());
+        assert!(lowering::faq_trace::translate(&mutant).is_err());
     }
-    assert!(import::faq_trace::translate(&format!("{source}\ntype u16 = u64;")).is_err());
+    assert!(lowering::faq_trace::translate(&format!("{source}\ntype u16 = u64;")).is_err());
     Ok(())
 }
 
 #[test]
 fn encoded_interval_import_tracks_rust_control_and_types() -> Result<(), String> {
     let source = include_str!("../../src/hashlife/scheduler/packed_parent/through_glider.rs");
-    let original = import::encoded_interval::translate(source)?;
+    let original = lowering::encoded_interval::translate(source)?;
     assert!(original.contains("definition rust_interval_step"));
     assert!(original.contains("definition rust_apply_interval"));
     assert!(original.contains(r"\<Rightarrow>"));
@@ -147,7 +147,7 @@ fn encoded_interval_import_tracks_rust_control_and_types() -> Result<(), String>
         "let value = /* independent formatting */ (state.channels >> source) & 1;",
         1,
     );
-    assert_eq!(original, import::encoded_interval::translate(&formatted)?);
+    assert_eq!(original, lowering::encoded_interval::translate(&formatted)?);
     let renamed = source
         .replace(
             "state: Continuation, frame: [u8; 4], demand: Demand",
@@ -155,7 +155,7 @@ fn encoded_interval_import_tracks_rust_control_and_types() -> Result<(), String>
         )
         .replace("state.channels", "input.channels")
         .replace("state.prior", "input.prior");
-    assert_eq!(original, import::encoded_interval::translate(&renamed)?);
+    assert_eq!(original, lowering::encoded_interval::translate(&renamed)?);
     for (from, to) in [
         ("state.channels >> source", "state.channels << source"),
         ("& 1;", "& 3;"),
@@ -179,7 +179,7 @@ fn encoded_interval_import_tracks_rust_control_and_types() -> Result<(), String>
         ),
     ] {
         let mutant = source.replacen(from, to, 1);
-        if mutant == source || import::encoded_interval::translate(&mutant).is_ok() {
+        if mutant == source || lowering::encoded_interval::translate(&mutant).is_ok() {
             return Err(format!("interval mutant unexpectedly admitted: {from}"));
         }
     }
@@ -189,7 +189,7 @@ fn encoded_interval_import_tracks_rust_control_and_types() -> Result<(), String>
 #[test]
 fn encoded_nohit_import_rejects_changed_branch_semantics() -> Result<(), String> {
     let source = include_str!("../../src/hashlife/scheduler/packed_parent/through_glider.rs");
-    let original = import::encoded_interval::translate_nohit(source)?;
+    let original = lowering::encoded_interval::translate_nohit(source)?;
     assert!(original.contains("definition rust_nohit_branch"));
     assert!(original.contains(r"\<Rightarrow>"));
     let formatted = source.replacen(
@@ -199,7 +199,7 @@ fn encoded_nohit_import_rejects_changed_branch_semantics() -> Result<(), String>
     );
     assert_eq!(
         original,
-        import::encoded_interval::translate_nohit(&formatted)?
+        lowering::encoded_interval::translate_nohit(&formatted)?
     );
     for (from, to) in [
         (
@@ -229,7 +229,7 @@ fn encoded_nohit_import_rejects_changed_branch_semantics() -> Result<(), String>
         ("Some(next.prior)", "Some(first.prior)"),
     ] {
         let mutant = source.replacen(from, to, 1);
-        if mutant == source || import::encoded_interval::translate_nohit(&mutant).is_ok() {
+        if mutant == source || lowering::encoded_interval::translate_nohit(&mutant).is_ok() {
             return Err(format!("no-hit mutant unexpectedly admitted: {from}"));
         }
     }
@@ -246,7 +246,7 @@ fn encoded_seam_import_rejects_incompatible_mutations() -> Result<(), String> {
 }
 
 fn check_encoded_seam(source: &str) -> Result<String, String> {
-    let original = import::encoded_interval::admission::translate_seam(source)?;
+    let original = lowering::encoded_interval::admission::translate_seam(source)?;
     assert!(original.contains("rust_encoded_seam_refuses"));
     assert!(original.contains("rust_encoded_scalar_admission"));
     let formatted = source.replacen(
@@ -256,7 +256,7 @@ fn check_encoded_seam(source: &str) -> Result<String, String> {
     );
     assert_eq!(
         original,
-        import::encoded_interval::admission::translate_seam(&formatted)?
+        lowering::encoded_interval::admission::translate_seam(&formatted)?
     );
     for (before, after) in [
         (
@@ -284,7 +284,7 @@ fn check_encoded_seam(source: &str) -> Result<String, String> {
         ),
     ] {
         let mutant = mutate_once(source, before, after);
-        assert!(import::encoded_interval::admission::translate_seam(&mutant).is_err());
+        assert!(lowering::encoded_interval::admission::translate_seam(&mutant).is_err());
     }
     Ok(original)
 }
@@ -292,7 +292,7 @@ fn check_encoded_seam(source: &str) -> Result<String, String> {
 #[test]
 fn encoded_first_hit_selection_rejects_mutants() -> Result<(), String> {
     let source = include_str!("../../src/hashlife/scheduler/packed_parent/through_glider.rs");
-    let original = import::encoded_interval::admission::translate_first_hit(source)?;
+    let original = lowering::encoded_interval::admission::translate_first_hit(source)?;
     assert!(original.contains("rust_two_value_first_hit"));
     let formatted = source.replacen(
         ".position(|&v| v != 0)",
@@ -301,7 +301,7 @@ fn encoded_first_hit_selection_rejects_mutants() -> Result<(), String> {
     );
     assert_eq!(
         original,
-        import::encoded_interval::admission::translate_first_hit(&formatted)?
+        lowering::encoded_interval::admission::translate_first_hit(&formatted)?
     );
     for (before, after) in [
         (".position(|&v| v != 0)", ".position(|&v| v == 0)"),
@@ -313,7 +313,7 @@ fn encoded_first_hit_selection_rejects_mutants() -> Result<(), String> {
     ] {
         let mutant = source.replacen(before, after, 1);
         assert_ne!(source, mutant);
-        assert!(import::encoded_interval::admission::translate_first_hit(&mutant).is_err());
+        assert!(lowering::encoded_interval::admission::translate_first_hit(&mutant).is_err());
     }
     Ok(())
 }
@@ -321,7 +321,7 @@ fn encoded_first_hit_selection_rejects_mutants() -> Result<(), String> {
 #[test]
 fn sat_packed_import_tracks_masks_and_rejects_altered_primitives() -> Result<(), String> {
     let source = include_str!("../../src/hashlife/scheduler/packed_parent/closed_action.rs");
-    let original = import::sat_packed::translate(source)?;
+    let original = lowering::sat_packed::translate(source)?;
     for (before, after) in [
         ("admitted |= matches;", "admitted ^= matches;"),
         (
@@ -331,7 +331,7 @@ fn sat_packed_import_tracks_masks_and_rejects_altered_primitives() -> Result<(),
     ] {
         let mutant = mutate_once(source, before, after);
         assert_ne!(mutant, source);
-        assert_ne!(original, import::sat_packed::translate(&mutant)?);
+        assert_ne!(original, lowering::sat_packed::translate(&mutant)?);
     }
     for (before, after) in [
         ("lanes.simd_eq(", "lanes.simd_ne("),
@@ -344,16 +344,16 @@ fn sat_packed_import_tracks_masks_and_rejects_altered_primitives() -> Result<(),
     ] {
         let mutant = mutate_once(source, before, after);
         assert_ne!(mutant, source);
-        assert!(import::sat_packed::translate(&mutant).is_err());
+        assert!(lowering::sat_packed::translate(&mutant).is_err());
     }
-    assert!(import::sat_packed::translate(&format!("{source}\nmod wide {{}}\n")).is_err());
+    assert!(lowering::sat_packed::translate(&format!("{source}\nmod wide {{}}\n")).is_err());
     Ok(())
 }
 
 #[test]
 fn encoded_caller_receipt_rejects_composition_and_carry_mutants() -> Result<(), String> {
     let source = include_str!("../../src/hashlife/scheduler/packed_parent/through_glider.rs");
-    let original = import::encoded_interval::caller::translate(source)?;
+    let original = lowering::encoded_interval::caller::translate(source)?;
     assert!(original.contains("rust_caller_values"));
     assert!(original.contains("rust_mask_fold"));
     for (before, after) in [
@@ -379,7 +379,7 @@ fn encoded_caller_receipt_rejects_composition_and_carry_mutants() -> Result<(), 
     ] {
         let mutant = mutate_once(source, before, after);
         assert_ne!(source, mutant);
-        assert!(import::encoded_interval::caller::translate(&mutant).is_err());
+        assert!(lowering::encoded_interval::caller::translate(&mutant).is_err());
     }
     Ok(())
 }
@@ -387,8 +387,8 @@ fn encoded_caller_receipt_rejects_composition_and_carry_mutants() -> Result<(), 
 #[test]
 fn faq_support_import_tracks_loops_and_rejects_unsupported_bounds() -> Result<(), String> {
     let source = include_str!("../../src/hashlife/scheduler/packed_parent/faq_four_tick.rs");
-    let original = import::faq_cone::translate(source)?;
-    let support = import::faq_cone::import_support(source)?;
+    let original = lowering::faq_cone::translate(source)?;
+    let support = lowering::faq_cone::import_support(source)?;
     for (tick, row) in support.iter().enumerate() {
         for (lane, &present) in row.iter().enumerate() {
             let x = lane % 16;
@@ -406,7 +406,7 @@ fn faq_support_import_tracks_loops_and_rejects_unsupported_bounds() -> Result<()
     ] {
         let mutant = source.replacen(before, after, 1);
         assert_ne!(source, mutant);
-        assert_ne!(original, import::faq_cone::translate(&mutant)?);
+        assert_ne!(original, lowering::faq_cone::translate(&mutant)?);
     }
     for (before, after) in [
         ("tick - 1][", "tick - 6]["),
@@ -415,17 +415,17 @@ fn faq_support_import_tracks_loops_and_rejects_unsupported_bounds() -> Result<()
     ] {
         let mutant = source.replacen(before, after, 1);
         assert_ne!(source, mutant);
-        assert!(import::faq_cone::translate(&mutant).is_err());
+        assert!(lowering::faq_cone::translate(&mutant).is_err());
     }
-    assert!(import::faq_cone::translate(&format!("{source}\ntype usize = u8;")).is_err());
+    assert!(lowering::faq_cone::translate(&format!("{source}\ntype usize = u8;")).is_err());
     Ok(())
 }
 
 #[test]
 fn faq_forward_import_tracks_every_factor_and_source_mutations() -> Result<(), String> {
     let source = include_str!("../../src/hashlife/scheduler/packed_parent/faq_four_tick.rs");
-    let support = import::faq_cone::import_support(source)?;
-    let factors = import::faq_forward::import_factors(source)?;
+    let support = lowering::faq_cone::import_support(source)?;
+    let factors = lowering::faq_forward::import_factors(source)?;
     assert_eq!(factors.len(), 5);
     assert!(factors[0].is_empty());
     for tick in 1..5 {
@@ -455,7 +455,7 @@ fn faq_forward_import_tracks_every_factor_and_source_mutations() -> Result<(), S
             }
         }
     }
-    let original = import::faq_forward::translate(source)?;
+    let original = lowering::faq_forward::translate(source)?;
     for (before, after) in [
         ("if (dx, dy) != (1, 1)", "if (dx, dy) != (0, 0)"),
         (
@@ -465,7 +465,7 @@ fn faq_forward_import_tracks_every_factor_and_source_mutations() -> Result<(), S
     ] {
         let mutant = source.replacen(before, after, 1);
         assert_ne!(source, mutant);
-        assert_ne!(original, import::faq_forward::translate(&mutant)?);
+        assert_ne!(original, lowering::faq_forward::translate(&mutant)?);
     }
     for (before, after) in [
         ("neighbours[n] =", "neighbours[9] ="),
@@ -476,7 +476,7 @@ fn faq_forward_import_tracks_every_factor_and_source_mutations() -> Result<(), S
     ] {
         let mutant = source.replacen(before, after, 1);
         assert_ne!(source, mutant);
-        assert!(import::faq_forward::translate(&mutant).is_err());
+        assert!(lowering::faq_forward::translate(&mutant).is_err());
     }
     Ok(())
 }
@@ -484,7 +484,7 @@ fn faq_forward_import_tracks_every_factor_and_source_mutations() -> Result<(), S
 #[test]
 fn coefficient_preserves_widening_and_exact_division() -> Result<(), String> {
     let source = include_str!("../../src/hashlife/scheduler/packed_parent/faq_four_tick.rs");
-    let lower = import::faq_coefficient::translate;
+    let lower = lowering::faq_coefficient::translate;
     let expected = lower(source)?;
     assert_eq!(expected, lower(&source.replace("weight", "total"))?);
     for (before, after) in [
@@ -504,8 +504,8 @@ fn coefficient_preserves_widening_and_exact_division() -> Result<(), String> {
 #[test]
 fn faq_observation_import_tracks_source_selection_and_guards() -> Result<(), String> {
     let source = include_str!("../../src/hashlife/scheduler/packed_parent/faq_four_tick.rs");
-    let original = import::faq_observations::translate(source)?;
-    let selections = import::faq_observations::import_selections(source)?;
+    let original = lowering::faq_observations::translate(source)?;
+    let selections = lowering::faq_observations::import_selections(source)?;
     assert_eq!(selections[2], vec![(0, 0, 118), (0, 1, 120)]);
     assert_eq!(selections[4], vec![(1, 0, 118), (1, 1, 120)]);
     assert!(selections[0].is_empty() && selections[1].is_empty() && selections[3].is_empty());
@@ -519,7 +519,7 @@ fn faq_observation_import_tracks_source_selection_and_guards() -> Result<(), Str
     ] {
         let mutant = source.replacen(before, after, 1);
         assert_ne!(source, mutant);
-        assert_ne!(original, import::faq_observations::translate(&mutant)?);
+        assert_ne!(original, lowering::faq_observations::translate(&mutant)?);
     }
     for (before, after) in [
         ("observations[tick / 2 - 1][i]", "observations[9][i]"),
@@ -527,7 +527,7 @@ fn faq_observation_import_tracks_source_selection_and_guards() -> Result<(), Str
     ] {
         let mutant = source.replacen(before, after, 1);
         assert_ne!(source, mutant);
-        assert!(import::faq_observations::translate(&mutant).is_err());
+        assert!(lowering::faq_observations::translate(&mutant).is_err());
     }
     Ok(())
 }
@@ -535,8 +535,8 @@ fn faq_observation_import_tracks_source_selection_and_guards() -> Result<(), Str
 #[test]
 fn faq_initialization_import_tracks_port_lookup_and_checked_coordinates() -> Result<(), String> {
     let source = include_str!("../../src/hashlife/scheduler/packed_parent/faq_four_tick.rs");
-    let original = import::faq_initialization::translate(source)?;
-    let layout = import::faq_initialization::import_layout(source)?;
+    let original = lowering::faq_initialization::translate(source)?;
+    let layout = lowering::faq_initialization::import_layout(source)?;
     assert_eq!(layout.len(), 99);
     assert_eq!(
         layout
@@ -560,7 +560,7 @@ fn faq_initialization_import_tracks_port_lookup_and_checked_coordinates() -> Res
     ] {
         let mutant = source.replacen(before, after, 1);
         assert_ne!(source, mutant);
-        assert_ne!(original, import::faq_initialization::translate(&mutant)?);
+        assert_ne!(original, lowering::faq_initialization::translate(&mutant)?);
     }
     for (before, after) in [
         ("*p == (x, y)", "*p != (x, y)"),
@@ -575,7 +575,7 @@ fn faq_initialization_import_tracks_port_lookup_and_checked_coordinates() -> Res
     ] {
         let mutant = source.replacen(before, after, 1);
         assert_ne!(source, mutant);
-        assert!(import::faq_initialization::translate(&mutant).is_err());
+        assert!(lowering::faq_initialization::translate(&mutant).is_err());
     }
     Ok(())
 }
@@ -583,17 +583,17 @@ fn faq_initialization_import_tracks_port_lookup_and_checked_coordinates() -> Res
 #[test]
 fn faq_source_masks_track_bit_and_guard_mutations() -> Result<(), String> {
     let source = include_str!("../../src/hashlife/scheduler/packed_parent/faq_four_tick.rs");
-    let original = import::faq_masks::translate(source)?;
+    let original = lowering::faq_masks::translate(source)?;
     let formatted = source.replacen(
         "assignment & (1 << port)",
         "assignment /* bit */ & (1 << port)",
         1,
     );
-    assert_eq!(original, import::faq_masks::translate(&formatted)?);
+    assert_eq!(original, lowering::faq_masks::translate(&formatted)?);
     for (before, after) in [("1 << port", "2 << port"), ("2..=4", "1..=4")] {
         let changed = source.replacen(before, after, 1);
         assert_ne!(changed, source);
-        assert_ne!(original, import::faq_masks::translate(&changed)?);
+        assert_ne!(original, lowering::faq_masks::translate(&changed)?);
     }
     for (before, after) in [
         ("0_u8..64).fold", "0_u8..63).fold"),
@@ -602,7 +602,7 @@ fn faq_source_masks_track_bit_and_guard_mutations() -> Result<(), String> {
     ] {
         let changed = source.replacen(before, after, 1);
         assert_ne!(changed, source);
-        assert!(import::faq_masks::translate(&changed).is_err());
+        assert!(lowering::faq_masks::translate(&changed).is_err());
     }
     Ok(())
 }
@@ -610,15 +610,15 @@ fn faq_source_masks_track_bit_and_guard_mutations() -> Result<(), String> {
 #[test]
 fn imported_masks_follow_source_truth_and_routing() -> Result<(), String> {
     const SOURCE: &str = include_str!("../../src/hashlife/scheduler/packed_parent/through_mask.rs");
-    let original = import::encoded_masks::render(SOURCE)?;
+    let original = lowering::encoded_masks::render(SOURCE)?;
     assert!(original.contains("definition rust_shortcut_truth"));
     assert!(original.contains("definition rust_shortcut_masks"));
     let formatted = SOURCE.replacen("let first_no_hit =", "let first_no_hit /* mask */ =", 1);
-    assert_eq!(original, import::encoded_masks::render(&formatted)?);
+    assert_eq!(original, lowering::encoded_masks::render(&formatted)?);
     let renamed = SOURCE.replace("first_no_hit", "initial_mask");
-    assert_eq!(original, import::encoded_masks::render(&renamed)?);
+    assert_eq!(original, lowering::encoded_masks::render(&renamed)?);
     let changed_truth = SOURCE.replacen("0xaaaa", "0xaaab", 1);
-    assert_ne!(original, import::encoded_masks::render(&changed_truth)?);
+    assert_ne!(original, lowering::encoded_masks::render(&changed_truth)?);
     for (before, after) in [
         ("demand.modulus != 8", "demand.modulus != 4"),
         (
@@ -642,7 +642,7 @@ fn imported_masks_follow_source_truth_and_routing() -> Result<(), String> {
         let mutant = SOURCE.replacen(before, after, 1);
         assert_ne!(mutant, SOURCE);
         assert!(
-            import::encoded_masks::render(&mutant).is_err(),
+            lowering::encoded_masks::render(&mutant).is_err(),
             "mutant admitted: {before}"
         );
     }
@@ -655,15 +655,15 @@ fn one_tick_receiver_rejects_guard_geometry_and_factor_mutations() -> Result<(),
         include_str!("../../src/hashlife/scheduler/packed_parent/deep_constraint/faq_ai.rs");
     let factors =
         include_str!("../../src/hashlife/scheduler/packed_parent/deep_constraint/monge.rs");
-    let original = import::monge_receiver::translate(binding, factors)?;
+    let original = lowering::monge_receiver::translate(binding, factors)?;
     assert!(original.contains("rust_one_tick_port_masks = [61680,43690,52428,0,0,65280]"));
     assert_eq!(
         original,
-        import::monge_receiver::translate(&binding.replace("\r\n", "\n"), factors)?
+        lowering::monge_receiver::translate(&binding.replace("\r\n", "\n"), factors)?
     );
     assert_eq!(
         original,
-        import::monge_receiver::translate(
+        lowering::monge_receiver::translate(
             &binding.replace("\r\n", "\n").replace('\n', "\r\n"),
             &factors.replace("\r\n", "\n").replace('\n', "\r\n"),
         )?
@@ -680,7 +680,7 @@ fn one_tick_receiver_rejects_guard_geometry_and_factor_mutations() -> Result<(),
     ] {
         let mutant = binding.replacen(before, after, 1);
         assert_ne!(mutant, binding);
-        assert!(import::monge_receiver::translate(&mutant, factors).is_err());
+        assert!(lowering::monge_receiver::translate(&mutant, factors).is_err());
     }
     for (before, after) in [
         ("let next = *plane & carry;", "let next = *plane | carry;"),
@@ -691,7 +691,7 @@ fn one_tick_receiver_rejects_guard_geometry_and_factor_mutations() -> Result<(),
     ] {
         let mutant = factors.replacen(before, after, 1);
         assert_ne!(mutant, factors);
-        assert!(import::monge_receiver::translate(binding, &mutant).is_err());
+        assert!(lowering::monge_receiver::translate(binding, &mutant).is_err());
     }
     for (before, after) in [
         ("(6, 6), (7, 6), (7, 8)", "(6, 6), (8, 6), (7, 8)"),
@@ -705,9 +705,9 @@ fn one_tick_receiver_rejects_guard_geometry_and_factor_mutations() -> Result<(),
         let mutant = source.replacen(before, after, 1);
         assert_ne!(mutant, source);
         let projected = if before.starts_with('(') {
-            import::monge_receiver::translate(&mutant, factors)?
+            lowering::monge_receiver::translate(&mutant, factors)?
         } else {
-            import::monge_receiver::translate(binding, &mutant)?
+            lowering::monge_receiver::translate(binding, &mutant)?
         };
         assert_ne!(original, projected);
     }

@@ -1,4 +1,11 @@
-use super::*;
+#[cfg(feature = "compact-node-index")]
+use super::InternCursor;
+#[cfg(feature = "resumable-gc")]
+use super::root_walk;
+use super::{
+    CanonicalNodeRef, GC_SLICE_UNITS, HashLifeEngine, MarkCursor, NodeId, PrimitiveWorkV1,
+    RequiredExt,
+};
 use crate::hashlife::PopulationStat;
 
 #[cfg(feature = "compact-node-index")]

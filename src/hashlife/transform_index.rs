@@ -1,4 +1,10 @@
-use super::*;
+#[cfg(all(test, feature = "compact-transform-index"))]
+use super::CanonicalNodeRef;
+#[cfg(not(feature = "compact-transform-index"))]
+use super::ProbeTable;
+use super::{HashLifeEngine, PackedTransformId, PackedTransformShapeKey};
+#[cfg(feature = "compact-transform-index")]
+use super::{PackedTransformNode, ProbeKey, RequiredExt};
 use crate::probe_table::ProbeReserveError;
 
 #[cfg(not(feature = "compact-transform-index"))]
@@ -113,7 +119,10 @@ impl HashLifeEngine {
 
 #[cfg(all(test, feature = "compact-transform-index"))]
 mod tests {
-    use super::*;
+    use super::{
+        CanonicalNodeRef, HashLifeEngine, PackedTransformId, PackedTransformNode, RequiredExt,
+        node_key,
+    };
     use std::sync::{Arc, atomic::AtomicBool};
 
     #[test]

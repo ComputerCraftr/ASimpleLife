@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    CanonicalJumpKey, JumpQuery, NodeId, PackedNodeKey, PackedSymmetryKey, SIMD_BATCH_LANES, u64x8,
+};
+use crate::hashlife::Symmetry;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ResultCacheStats {

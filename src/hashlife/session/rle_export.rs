@@ -1,4 +1,8 @@
-use super::*;
+#[cfg(test)]
+use super::{BitGrid, HashLifeLimits};
+use super::{
+    Coord, HashLifeEngine, HashLifeSession, MAX_COORD_ROOT_LEVEL, NodeId, RequiredExt, Write,
+};
 
 const SPARSE_CELLS_MAX: usize = 8_192;
 
@@ -315,7 +319,7 @@ impl RleRows<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{BitGrid, HashLifeLimits, HashLifeSession, RequiredExt, Write};
 
     #[test]
     fn legacy_export_preserves_coordinates_and_rejects_metadata_loss() {

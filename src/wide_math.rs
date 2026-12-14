@@ -34,7 +34,7 @@ pub(crate) fn squared_i64_distance(lhs: (i64, i64), rhs: (i64, i64)) -> U129 {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{add_u128_carry, squared_i64_distance};
 
     #[test]
     fn exact_u129_orders_values_across_u128_overflow() {

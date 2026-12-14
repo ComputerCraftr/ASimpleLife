@@ -1,4 +1,6 @@
-use super::*;
+use crate::hashlife::{
+    CanonicalStructKey, HashLifeEngine, NodeId, PackedNodeKey, RequiredExt, Symmetry,
+};
 
 const EXHAUSTIVE_BATCH_SIZE: u32 = 4_096;
 const MORTON_4X4: [usize; 16] = [0, 1, 4, 5, 2, 3, 6, 7, 8, 9, 12, 13, 10, 11, 14, 15];

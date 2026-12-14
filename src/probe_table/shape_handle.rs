@@ -1,7 +1,17 @@
 //! Single exact shape index storing only a control byte and a 32-bit handle.
 //! There is intentionally no implicit Clone: relocation requires the owning
 //! metadata to recover every handle's fingerprint.
-use super::*;
+#[cfg(feature = "compact-node-index")]
+use super::grouped;
+use super::{
+    ControlGroup, DELETED, EMPTY, GROUP_WIDTH, INDIRECT_GROUP_UNITS, MAX_LOAD_DENOMINATOR,
+    MAX_LOAD_NUMERATOR, ProbeKeyEqualityReceipt, ProbeReserveError, ProbeWorkReceipt, arithmetic,
+    boolean, compare, control_compare, group_index, init_word, is_full, slots_for_capacity_checked,
+    tag, validate_owned_capacity,
+};
+#[cfg(feature = "resumable-gc")]
+use super::{ProbeRetainCursor, load64};
+use crate::RequiredExt;
 
 #[derive(Default)]
 pub(crate) struct ShapeHandleTable {
@@ -59,16 +69,6 @@ impl ShapeHandleCursor {
     #[cfg(feature = "authoritative-d4")]
     pub(crate) fn is_read_only(&self) -> bool {
         self.read_only
-    }
-}
-
-#[cfg(feature = "reserved-gc-step")]
-#[cfg(all(test, feature = "reserved-gc-step"))]
-fn fixed_absent() -> ProbeKeyEqualityReceipt {
-    ProbeKeyEqualityReceipt {
-        equal: false,
-        primitives: ProbePrimitiveReceipt::default(),
-        complete: false,
     }
 }
 
@@ -610,7 +610,24 @@ impl ShapeHandleTable {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        DELETED, INDIRECT_GROUP_UNITS, ProbeKeyEqualityReceipt, ProbeReserveError, ShapeHandleTable,
+    };
+    #[cfg(feature = "reserved-gc-step")]
+    use super::{GROUP_WIDTH, PreparedLookup};
+    #[cfg(feature = "resumable-gc")]
+    use super::{ProbeRetainCursor, ProbeWorkReceipt};
+    use crate::RequiredExt;
+    use crate::probe_table::ProbePrimitiveReceipt;
+
+    #[cfg(feature = "reserved-gc-step")]
+    fn fixed_absent() -> ProbeKeyEqualityReceipt {
+        ProbeKeyEqualityReceipt {
+            equal: false,
+            primitives: ProbePrimitiveReceipt::default(),
+            complete: false,
+        }
+    }
 
     #[test]
     fn handle_table_preserves_exact_collisions_and_transactional_rehash() {

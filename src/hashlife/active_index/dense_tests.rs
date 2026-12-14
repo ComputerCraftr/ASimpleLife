@@ -1,5 +1,11 @@
 //! Independent cross-page active-result and epoch-clear controls.
-use super::*;
+#[cfg(feature = "pressure-shape-trim")]
+use super::GC_SLICE_UNITS;
+use super::{
+    ActiveKey, Answer, COMPACT_FIRST_ROWS, CanonicalJumpKey, DenseActive, PackedSymmetryKey,
+    ProbeKey, ProbeMode, ProbeReserveError, SHARDS, ShapeHandleTable, StoredFingerprint,
+    active_key, load_fingerprint, store_fingerprint,
+};
 use crate::RequiredExt;
 use crate::hashlife::{CanonicalShapeId, CanonicalStructKey, NodeId, PackedNodeKey, Symmetry};
 

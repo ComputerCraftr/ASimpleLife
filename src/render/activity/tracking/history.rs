@@ -1,4 +1,5 @@
-use super::*;
+use super::ActiveGroup;
+use crate::bitgrid::{Bounds, Cell, Coord};
 
 #[derive(Debug)]
 pub(super) struct Track {

@@ -1,4 +1,8 @@
-use super::*;
+use super::{
+    BF_PLAIN_STATS_SENTINEL, CSource, CellSign, CodegenOpts, IoMode, TestCBackend,
+    compile_and_run_c_template, compile_and_run_emitted_backend, default_c_opts, emit_backend_ir,
+    emit_c, emit_c_super, parse_and_opt, split_plain_c_payload,
+};
 
 #[test]
 fn generated_backends_parse_as_c_syntax_without_recovery() {

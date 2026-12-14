@@ -288,7 +288,8 @@ pub(super) fn degree_two(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{Demand, InletBag, MarkedSeam, Readout, bind, degree_two, point};
+    use crate::RequiredExt;
 
     #[test]
     fn faq_source_binding_reads_only_fixed_cells_in_transported_chart() {

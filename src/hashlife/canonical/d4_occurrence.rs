@@ -121,7 +121,8 @@ impl Occurrence {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{Occurrence, normalized_pullback};
+    use crate::hashlife::{RequiredExt, Symmetry};
 
     fn transformed(bits: u64, symmetry: Symmetry) -> u64 {
         let mut result = 0_u64;

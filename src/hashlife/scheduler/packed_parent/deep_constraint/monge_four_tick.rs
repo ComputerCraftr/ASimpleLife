@@ -225,7 +225,7 @@ fn summarize(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{CostDemand, Demand, completion_audit, completion_cost, eliminate, lane, solve};
     use crate::RequiredExt;
 
     #[test]
@@ -406,7 +406,9 @@ mod tests {
 
 #[cfg(test)]
 mod carry_projection {
-    use super::*;
+    use super::{
+        CostDemand, Demand, completion_cost, exact_result, faq_four_tick, lane, summarize,
+    };
     use crate::hashlife::scheduler::packed_parent::deep_constraint::faq_ai::point;
 
     #[test]
@@ -476,7 +478,7 @@ mod carry_projection {
 
 #[cfg(test)]
 mod packed_witness_controls {
-    use super::*;
+    use super::completion_cost;
 
     // Diagnostic only: rank equal weighted costs equally, then compare both
     // latent lanes in each physical row/column pair in parallel.

@@ -114,7 +114,9 @@ pub fn read_life_register(grid: &BitGrid, generation: u64) -> Result<Option<u8>,
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        BfIr, CellSign, CodegenOpts, GATE_OFFSETS, INPUTS, READY_ORIGIN, compile_life_register,
+    };
     use crate::RequiredExt;
     use crate::bf::{IoMode, Parser};
 

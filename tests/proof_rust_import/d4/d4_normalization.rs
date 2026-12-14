@@ -529,7 +529,8 @@ pub fn verify_module_links(hashlife: &str, canonical: &str) -> Result<(), String
         return Err("unsupported canonical file attributes".into());
     }
     let expected_use: syn::ItemUse = syn::parse_quote!(
-        use super::*;
+        #[cfg(feature = "authoritative-d4")]
+        use super::Symmetry;
     );
     let uses: Vec<_> = file
         .items

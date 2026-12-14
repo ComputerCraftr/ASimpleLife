@@ -118,7 +118,10 @@ impl D4Symmetry {
                 Identity,
             ],
         ];
-        use D4Symmetry::*;
+        use D4Symmetry::{
+            Identity, MirrorX, MirrorXRotate90, MirrorXRotate180, MirrorXRotate270, Rotate90,
+            Rotate180, Rotate270,
+        };
         COMPOSE[self as usize][next as usize]
     }
 

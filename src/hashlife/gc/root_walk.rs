@@ -1,4 +1,6 @@
-use super::*;
+#[cfg(not(feature = "pressure-sharded-active"))]
+use super::clear_reclamation_table;
+use super::{GC_SLICE_UNITS, HashLifeEngine, MarkCursor, NodeId, PendingMark};
 
 #[derive(Clone, Copy, Debug)]
 struct Frame {
@@ -223,7 +225,7 @@ impl HashLifeEngine {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::HashLifeEngine;
 
     #[test]
     fn full_stack_falls_back_to_dense_marking() {

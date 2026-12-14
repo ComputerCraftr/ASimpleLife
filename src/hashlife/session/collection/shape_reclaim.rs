@@ -1,5 +1,13 @@
 //! Exclusive, allocation-free filtering and publication of dead shape rows.
-use super::*;
+#[cfg(test)]
+use super::BitGrid;
+#[cfg(all(test, feature = "pressure-dense-active"))]
+use super::HashLifeLimits;
+use super::HashLifeSession;
+#[cfg(any(test, feature = "compact-node-index"))]
+use super::NodeId;
+#[cfg(feature = "compact-node-index")]
+use super::{HashLifeEngine, RequiredExt};
 use crate::hashlife::gc::{GC_SLICE_UNITS, packed_node_is_live_for_cache};
 use crate::hashlife::work::WorkPhase;
 use crate::probe_table::{ProbeRetainCursor, ProbeWorkReceipt};
@@ -263,7 +271,12 @@ pub(super) fn clear_mark(session: &mut HashLifeSession) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    #[cfg(feature = "pressure-dense-active")]
+    use super::HashLifeLimits;
+    use super::{
+        super::HashLifeShapeMarkPoll, BitGrid, GC_SLICE_UNITS, HashLifeSession,
+        HashLifeShapeReclaimPoll, NodeId, ShapeReclaimCursor, begin,
+    };
     use crate::RequiredExt;
     use crate::generators::random_soup;
 

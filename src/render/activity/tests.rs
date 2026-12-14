@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    ActiveFocus, ActiveGroup, ActivityCatalog, Cell, Coord, DISCOVERY_VISITS, Duration,
+    GroupObservation, Instant, MAX_EVALUATIONS, MAX_TILES, MAX_VISITS, SimulationSession,
+};
 use crate::RequiredExt;
 use crate::bitgrid::BitGrid;
 use crate::generators::pattern_by_name;

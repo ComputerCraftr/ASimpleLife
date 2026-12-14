@@ -1,5 +1,11 @@
 use super::measurement::{scalar_center, tile_bits, tile_node};
-use super::*;
+use super::{
+    CandidateTicket, CandidateTrace, CanonicalJumpKey, ClassSignature, ExecutionProfile,
+    FUTURE_OPTIONAL_MAX_BYTES, Frame, FutureClass, FutureProofBudget, HashLifeEngine, MAX_LANES,
+    Measurement, ProbeKey, RESULT_SLOTS, SIMD_BATCH_LANES, h1, kernels, measure,
+    measure_request_json, registry,
+};
+use crate::hashlife::Symmetry;
 const CANDIDATE_ALLOWANCE: usize = FUTURE_OPTIONAL_MAX_BYTES;
 use crate::RequiredExt;
 use crate::hashlife::future::promotion::WorkPhaseV1;

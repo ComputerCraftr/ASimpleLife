@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    BitGrid, Cell, Coord, EmitterMacroModel, Memo, NormalizedGridSignature, OnceLock, normalize,
+    pattern_by_name, step_grid_with_changes_and_memo,
+};
 use crate::RequiredExt;
 use crate::recurrence::{ExactRecurrenceTracker, Lineage, Observation, ObserveOutcome};
 

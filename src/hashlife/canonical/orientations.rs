@@ -2,7 +2,10 @@
 //! and four equal labelled child classes prove exact equality by induction.
 //! This quotients construction work, never Life's future behavior or ordering.
 
-use super::*;
+use crate::hashlife::{
+    CanonicalNodeRef, CanonicalShapeId, HashLifeEngine, ProbeKey, ProbeMode, ProbeTable,
+    RequiredExt, Symmetry,
+};
 
 /// Exact oriented identities; representative masks are derived from equality,
 /// not stored as a second, potentially inconsistent partition.

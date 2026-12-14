@@ -430,7 +430,7 @@ fn candidate_score(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{BitGrid, Coord, ViewportController, ViewportError, ViewportMode, ViewportSource};
     use crate::RequiredExt;
     use crate::life::GameOfLife;
 

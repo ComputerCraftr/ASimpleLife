@@ -1,4 +1,4 @@
-use super::*;
+use super::{BfIr, ShiftDir, default_c_opts, optimize_with_opts, parse_and_opt};
 
 #[test]
 fn optimizer_combines_parsed_runs() {

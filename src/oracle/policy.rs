@@ -1,4 +1,12 @@
-use super::*;
+use super::{
+    Coord, GridExtractionPolicy, HASHLIFE_FULL_GRID_MAX_CHUNKS, HASHLIFE_FULL_GRID_MAX_POPULATION,
+    ORACLE_HASHLIFE_MIN_JUMP_BUDGET, ORACLE_HYBRID_SEGMENT_MAX_STEP, ORACLE_LARGE_EXACT_POPULATION,
+    ORACLE_LARGE_EXACT_SPAN, ORACLE_LARGE_EXACT_WINDOW, ORACLE_MEDIUM_EXACT_POPULATION,
+    ORACLE_MEDIUM_EXACT_SPAN, ORACLE_MEDIUM_EXACT_WINDOW, ORACLE_METHUSELAH_EXACT_WINDOW,
+    ORACLE_MIN_EXACT_WINDOW, ORACLE_SMALL_EXACT_POPULATION, ORACLE_SMALL_EXACT_SPAN,
+    ORACLE_SMALL_EXACT_WINDOW, ORACLE_TARGET_SUFFIX_MAX_POPULATION, ORACLE_TARGET_SUFFIX_MAX_SPAN,
+    OracleStateMetrics, SimulationBackend, SimulationSession,
+};
 use crate::RequiredExt;
 
 pub(super) fn confirmation_full_grid_policy() -> GridExtractionPolicy {
@@ -149,7 +157,7 @@ pub(super) fn required_root_size_for_jump(span: u128, jump: u128) -> u128 {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{Coord, max_hashlife_safe_jump_from_span, required_root_size_for_jump};
 
     #[test]
     fn root_size_planning_keeps_wide_intermediates_exact() {

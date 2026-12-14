@@ -1,4 +1,12 @@
-use super::*;
+use super::{
+    AssignmentIdentity, BoundaryCellContract, CellTopology, ContractAssignment, ContractScope,
+    ContractVersion, CountRepresentation, D4Permutation, D4Symmetry, DecisionManager, Exhaustion,
+    FutureContract, MAX_LIMBS, MAX_WIDTH, Neighbor, NodeId, ObservationTopology, ScratchBudget,
+    ScratchCharge, SpatialOrder, TemplateToken, V2_MAX_BOUNDARY, V2_MAX_CELLS, V2_MAX_INPUTS,
+    V2_MAX_OUTGOING, V2_MAX_PORTS, V2_MAX_RING, V2CountRoots, VariableOrder, boolean_count,
+    boolean_equals, integer_count, limb_bit, new_template_token, reject_unused_bits, size_of,
+    spatial_key, transform_cell, transform_exterior, v2_count,
+};
 
 pub(in crate::hashlife::future::decision) struct ComposableTemplate {
     _scratch_charge: ScratchCharge,
@@ -511,7 +519,7 @@ impl ComposableTemplate {
 
 #[cfg(test)]
 mod topology_tests {
-    use super::*;
+    use super::{ComposableTemplate, MAX_WIDTH, ScratchBudget, SpatialOrder, VariableOrder};
     use crate::RequiredExt;
     use crate::hashlife::future::decision::manager::HARD_MAX_SCRATCH_BYTES;
 

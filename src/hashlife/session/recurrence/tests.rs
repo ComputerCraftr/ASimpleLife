@@ -1,5 +1,9 @@
 use super::normalization::{RECURRENCE_REBLOCK_WORK_LIMIT, charge_work};
-use super::*;
+use super::{
+    BitGrid, BoundsMemo, Coord, DagWitness, EngineAllocationFailure, HashLifeEngine,
+    HashLifeLimits, HashLifeSession, Lineage, Observation, PopulationCount, RecurrenceUnavailable,
+    RequiredExt, bounded_relative_bounds,
+};
 use crate::recurrence::{ExactRecurrenceTracker, ExactWitness, ObserveOutcome};
 
 fn dag_witness(observation: &Observation) -> DagWitness {

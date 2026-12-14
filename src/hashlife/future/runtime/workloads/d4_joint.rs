@@ -1,5 +1,8 @@
 //! Frozen, paired D4 workloads. Both binaries execute this identical harness.
-use super::*;
+use super::{
+    AllocationAuditCheckpoint, HashLifeSession, Measurement, Request, TileBatch, allocation_limit,
+    corpus_v1_soft_limit, measure_tiles, oracle,
+};
 
 fn oriented_tile(bits: u64, rotations: usize, reflected: bool) -> u64 {
     let mut out = 0;

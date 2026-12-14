@@ -228,13 +228,13 @@ fn one(case: Case, candidate: bool) -> Result<Value, String> {
         Some(stats_before.last_gc_reason),
     );
     #[cfg(not(feature = "resumable-gc"))]
-    let (reuse, released, before_mark, after_mark, reason): (
-        Option<u64>,
-        Option<usize>,
-        Option<usize>,
-        Option<usize>,
-        Option<&str>,
-    ) = (None, None, None, None, None);
+    let (reuse, released, before_mark, after_mark, reason) = (
+        None::<u64>,
+        None::<usize>,
+        None::<usize>,
+        None::<usize>,
+        None::<&str>,
+    );
     #[cfg(feature = "resumable-gc")]
     let (before_gc, after_gc) = session.reclamation_stats().largest_active_reclaim;
     #[cfg(not(feature = "resumable-gc"))]

@@ -1,5 +1,13 @@
+#[cfg(all(target_arch = "aarch64", any(test, feature = "experimental-future")))]
+use std::arch::aarch64::{vbicq_u64, vshlq_n_u64};
+
 #[cfg(target_arch = "aarch64")]
-use std::arch::aarch64::*;
+use std::arch::aarch64::{
+    uint64x2_t, vaddq_u16, vaddq_u64, vandq_u16, vandq_u64, vbslq_u64, vceqq_u8, vceqq_u16,
+    vceqq_u64, vcgtq_u16, vcgtq_u64, vcltq_u64, vdupq_n_s16, vdupq_n_u8, vdupq_n_u16, vdupq_n_u64,
+    veorq_u64, vgetq_lane_u64, vld1q_u8, vld1q_u16, vld1q_u64, vorrq_u16, vorrq_u64, vqtbl1q_u8,
+    vshlq_u16, vshrq_n_u64, vst1q_u8, vst1q_u16, vst1q_u64,
+};
 
 #[cfg(target_arch = "aarch64")]
 use crate::simd_arithmetic::mullo_u64;

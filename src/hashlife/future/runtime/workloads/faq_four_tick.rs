@@ -1,5 +1,9 @@
 //! Explicit source-bound four-tick marked continuation measurement.
-use super::*;
+use super::{
+    AllocationAuditCheckpoint, BitGrid, HashLifeSession, Measurement, Request, allocation_limit,
+    corpus_v1_soft_limit, digest,
+};
+
 use crate::hashlife::scheduler::packed_parent::faq_four_tick::Demand;
 
 #[cfg(test)]
@@ -164,7 +168,12 @@ pub(super) fn measure(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    #[cfg(feature = "future-memory-audit")]
+    use super::{
+        super::AllocationAuditPeaks, super::measure_request_json_with_allocation_bound,
+        AllocationAuditCheckpoint,
+    };
+    use super::{super::measure_request_json, ARM_FAQ_WARM_POISON};
     use crate::hashlife::future::POISON_FUTURE_ACQUISITION;
     use crate::hashlife::scheduler::POISON_DEPENDENCY_EXPANSION;
     use crate::hashlife::scheduler::packed_parent::deep_constraint::POISON_DEEP_OPEN;

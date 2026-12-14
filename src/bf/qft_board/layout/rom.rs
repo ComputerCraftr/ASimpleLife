@@ -118,7 +118,7 @@ pub(super) fn encode(rom: &str) -> Result<Tables, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::encode;
     #[test]
     fn rom_has_41_physical_columns_and_noop_padding() -> Result<(), String> {
         let rom = encode("0. MNZ 128 65534 0\n1. MNZ 0 0 0\n")?;

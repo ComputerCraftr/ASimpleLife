@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    CanonicalJumpKey, ClassSignature, FUTURE_TRANSIENT_MAX_BYTES, Frame, FutureProofBudget,
+    HashLifeEngine, hash_words, packed_h2, registry,
+};
 
 // Covers four children across seven exact orientation comparisons. Charge this
 // before searching, and keep the charge separate from measured primitives.

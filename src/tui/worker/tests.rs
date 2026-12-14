@@ -1,4 +1,8 @@
-use super::*;
+use super::{
+    Arc, AtomicBool, BitGrid, CommandClient, ControlCommand, Duration, File, Instant, LatestValue,
+    MAX_CONTINUOUS_QUANTUM, SimulationSession, ViewportRequest, WORKER_IDLE_WAIT, WorkerEvent,
+    WorkerHandle, fs, mpsc, start_worker, thread,
+};
 use crate::RequiredExt;
 use crate::generators::pattern_by_name;
 use crate::tui::protocol::PreparedSource;

@@ -595,7 +595,10 @@ mod tests {
         DecisionLimits, DecisionManager, HARD_MAX_NODES, HARD_MAX_SCRATCH_BYTES, ScratchBudget,
     };
     use super::super::template::{ComposableTemplate, CountRepresentation, VariableOrder};
-    use super::*;
+    use super::{
+        Candidate, CandidateError, H1Signature, HARD_MAX_OPERATIONS, RECORD_LIMIT,
+        SymbolicCandidate, SymbolicCandidateMode, SymbolicInput, WIDTH, h1_accounting,
+    };
     use crate::RequiredExt;
 
     const BLOCK: u64 = (1_u64 << 18) | (1_u64 << 19) | (1_u64 << 26) | (1_u64 << 27);

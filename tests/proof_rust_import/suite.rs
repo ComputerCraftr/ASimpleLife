@@ -1,5 +1,4 @@
 //! Register donor regressions once, even when other targets share the lowering code.
-pub(super) use crate::lowering::*;
 
 #[path = "encoded/encoded_port_tests.rs"]
 pub(super) mod encoded_port;

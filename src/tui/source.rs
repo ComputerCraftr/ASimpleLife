@@ -185,7 +185,12 @@ fn prepare_grid(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    #[cfg(unix)]
+    use super::prepare_file_source;
+    use super::{
+        BufReader, Config, HashLifeLimits, initial_grid, prepare_config_source,
+        prepare_file_reader, prepare_named_source,
+    };
     use crate::RequiredExt;
     use std::fs::{self, File};
 

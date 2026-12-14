@@ -1,4 +1,4 @@
-use super::*;
+use super::{CellSign, CodegenOpts, IoMode, TestCBackend, compile_and_run_emitted_backend};
 
 #[test]
 fn emit_c_super_signed_runtime_outputs_negative_value() {

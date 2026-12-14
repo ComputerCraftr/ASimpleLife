@@ -1,4 +1,4 @@
-use super::*;
+use super::{memo_stat, plain_stat, split_plain_c_payload, split_super_c_payload, super_work_stat};
 
 #[test]
 fn super_c_payload_split_uses_explicit_stats_sentinel() {

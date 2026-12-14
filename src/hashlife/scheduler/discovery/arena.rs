@@ -1,4 +1,10 @@
-use super::*;
+use super::{
+    CanonicalJumpKey, CanonicalNodeIdentity, CanonicalStructKey, ChunkChildState,
+    CompactedDiscoveredTask, DISCOVER_BATCH, DependentEdge, DiscoveredJumpTask, HashLifeEngine,
+    JumpQuery, NodeId, PackedNodeKey, ProbeKey, ProbeTable, RecursiveParentBatchRecord,
+    RecursiveParentChildRef, RequiredExt, TaskRecord, notify_dependents,
+};
+use crate::hashlife::Symmetry;
 
 impl HashLifeEngine {
     pub(super) fn drain_discover_batch<const N: usize>(

@@ -236,7 +236,10 @@ fn detect_flavor() -> KernelFlavor {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        CoefficientKernelError, KernelFlavor, NATIVE_BREAK_EVEN_LEN, modulo_mask,
+        multiply_low64_mod, scale_low64_mod, selected_flavor,
+    };
     use crate::RequiredExt as _;
 
     const LENGTHS: [usize; 5] = [1, 4, 8, 9, 17];

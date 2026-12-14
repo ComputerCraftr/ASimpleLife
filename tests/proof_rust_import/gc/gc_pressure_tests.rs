@@ -1,7 +1,5 @@
-use crate::lowering::gc_pressure::*;
-
 mod tests {
-    use super::translate;
+    use crate::lowering::gc_pressure::translate;
 
     #[test]
     fn rejects_secondary_accounting_release_and_guard_mutations() -> Result<(), String> {

@@ -1,5 +1,7 @@
 //! Cargo target roots, independent of repository-specific directory names.
-use super::*;
+use super::{
+    Path, PathBuf, fs, normalized_path, owned_directory, owned_source_path, repository_root,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CargoTargetKind {
@@ -189,7 +191,7 @@ pub(crate) fn cargo_target_roots(root: &Path) -> Result<Vec<CargoTarget>, String
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{CargoTargetKind, cargo_target_roots, fs, repository_root};
     use crate::RequiredExt;
 
     #[test]

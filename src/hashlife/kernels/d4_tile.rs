@@ -162,7 +162,11 @@ pub(super) fn normalize_neon(input: &[u64], output: &mut [TileMinimum]) {
 /// The CPU must support NEON; `input` supplies both initialized vector lanes.
 unsafe fn neon_pair(input: [u64; 2]) -> [TileMinimum; 2] {
     use crate::RequiredExt;
-    use std::arch::aarch64::*;
+    use std::arch::aarch64::{
+        vandq_u64, vbslq_u64, vceqq_u64, vcgtq_u64, vdupq_n_u64, veorq_u64, vgetq_lane_u64,
+        vld1q_u64, vorrq_u64, vrbitq_u8, vreinterpretq_u8_u64, vreinterpretq_u64_u8, vrev64q_u8,
+        vshlq_n_u64, vshrq_n_u64,
+    };
     macro_rules! sw {
         ($x:expr, $s:literal, $m:expr) => {{
             let t = vandq_u64(veorq_u64($x, vshrq_n_u64::<$s>($x)), vdupq_n_u64($m));
@@ -233,7 +237,11 @@ unsafe fn neon_pair(input: [u64; 2]) -> [TileMinimum; 2] {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    #[cfg(target_arch = "aarch64")]
+    use super::normalize_neon;
+    use super::{
+        TileMinimum, expand_shallow_morton, normalize_scalar, row_major_to_morton, scalar,
+    };
     use crate::hashlife::Symmetry;
 
     fn index(x: usize, y: usize) -> usize {

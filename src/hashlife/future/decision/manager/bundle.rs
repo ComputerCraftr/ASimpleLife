@@ -120,7 +120,9 @@ impl<R: PublishedRoots> ManagerBundle<R> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        ContractScope, DecisionManager, Exhaustion, ManagerBundle, NodeId, PublishedRoots,
+    };
     use crate::RequiredExt;
     use crate::hashlife::future::decision::manager::{
         DecisionLimits, HARD_MAX_SCRATCH_BYTES, ScratchBudget, new_template_token,

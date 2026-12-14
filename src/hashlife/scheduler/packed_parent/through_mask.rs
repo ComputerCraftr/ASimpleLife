@@ -77,8 +77,8 @@ pub(super) fn first_hit_or_fallback(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::hashlife::scheduler::packed_parent::through_glider::{GLIDER, PORTS};
+    use super::{first_hit, first_hit_or_fallback};
+    use crate::hashlife::scheduler::packed_parent::through_glider::{self, GLIDER, PORTS};
 
     const CYCLE: [u8; 12] = [0, 20, 13, 17, 8, 22, 3, 19, 16, 15, 23, 1];
 

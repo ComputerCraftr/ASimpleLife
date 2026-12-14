@@ -25,7 +25,7 @@ pub fn run(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::spool;
     use crate::RequiredExt;
     use std::io::{self, Read};
     use std::sync::atomic::{AtomicBool, Ordering};

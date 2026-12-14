@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    IrOutputFormat, IrRenderOpts, IrSectionSelection, RequiredExt, build_ir_report, format_ir,
+    life_opts, optimize_with_opts, parse_only, render_ir_json, render_ir_text,
+};
 
 #[test]
 fn emit_ir_default_text_report_is_summary_aware() {

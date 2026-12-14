@@ -758,7 +758,12 @@ fn draw_universe(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        Cell, Config, Coord, KeyCode, KeyEvent, KeyModifiers, Prompt, PromptKind, RenderSnapshot,
+        RunMode, SourcePreparation, Terminal, UiState, WorkerEvent, accept_frame,
+        drain_worker_events, draw_universe, is_termination_key, mpsc, poll_source_preparation,
+        prepare_named_source, prompt_value, should_run_tui, start_worker,
+    };
     use crate::RequiredExt;
     use ratatui::backend::TestBackend;
 

@@ -1,4 +1,4 @@
-use super::*;
+use super::{Coord, HashLifeSession, NodeId};
 
 impl HashLifeSession {
     pub(crate) fn viewport_root_bounds(&self) -> Option<crate::bitgrid::Bounds> {

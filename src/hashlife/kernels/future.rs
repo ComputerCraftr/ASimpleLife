@@ -134,7 +134,7 @@ impl KernelSet {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{H1Signature, KernelFlavor, KernelSet, PrimitiveWorkV1, scalar_h1};
 
     fn reference(bits: u64) -> H1Signature {
         let mut result = H1Signature::default();

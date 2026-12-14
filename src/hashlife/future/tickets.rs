@@ -48,7 +48,7 @@ impl<T, const N: usize> IndexMut<usize> for Tickets<T, N> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::Tickets;
 
     #[test]
     fn every_mutable_slot_is_cleared_even_after_an_abandoned_write() {

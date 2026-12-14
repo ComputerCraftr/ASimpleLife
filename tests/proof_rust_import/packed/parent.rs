@@ -1,5 +1,6 @@
 //! Bounded symbolic import of the checked-out scalar packed-parent functions.
 
+use quote::ToTokens;
 use std::collections::BTreeMap;
 use syn::{BinOp, Expr, FnArg, Item, ItemFn, Lit, Pat, ReturnType, Stmt, Type};
 
@@ -390,13 +391,13 @@ pub fn translate(source: &str) -> Result<String, String> {
     if file.attrs.iter().any(|a| !a.path().is_ident("doc")) {
         return Err("unsupported file attribute".into());
     }
+    let imports: syn::ItemUse = syn::parse_quote!(
+        use crate::hashlife::{HashLifeEngine, NodeId};
+    );
     for item in &file.items {
         match item {
             Item::Use(u)
-                if u.attrs.is_empty()
-                    && u.leading_colon.is_none()
-                    && matches!(&u.tree, syn::UseTree::Path(p) if p.ident == "super" && matches!(&*p.tree, syn::UseTree::Glob(_))) =>
-                {}
+                if u.to_token_stream().to_string() == imports.to_token_stream().to_string() => {}
             Item::Use(_)
             | Item::ExternCrate(_)
             | Item::Macro(_)

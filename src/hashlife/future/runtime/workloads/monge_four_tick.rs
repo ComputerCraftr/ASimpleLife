@@ -1,5 +1,9 @@
 //! Public source-bound four-tick minimum demand and independent scalar check.
-use super::*;
+use super::{
+    AllocationAuditCheckpoint, BitGrid, HashLifeSession, Measurement, Request, allocation_limit,
+    corpus_v1_soft_limit, digest,
+};
+
 use crate::hashlife::scheduler::packed_parent::deep_constraint::monge_four_tick::{
     self, CostDemand,
 };
@@ -281,7 +285,7 @@ pub(super) fn measure(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::super::measure_request_json;
     use crate::hashlife::future::POISON_FUTURE_ACQUISITION;
     use crate::hashlife::scheduler::POISON_DEPENDENCY_EXPANSION;
     use crate::hashlife::scheduler::packed_parent::deep_constraint::POISON_DEEP_OPEN;

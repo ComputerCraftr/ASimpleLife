@@ -1,4 +1,12 @@
-use super::*;
+#[cfg(test)]
+use super::{
+    BitGrid, Cursor, HashLifeLimits, HashLifeSession, RequiredExt, framed_binary_snapshot_fixture,
+};
+use super::{
+    Coord, HashLifeEngine, HashLifeSnapshotError, NodeId, Read, RootGeometry, SnapshotChildRef,
+    SnapshotIndices, SnapshotNode, SnapshotNodeRef, ValidatedLevel, Write,
+};
+use crate::hashlife::Symmetry;
 use crate::persistence::HASHLIFE_BINARY_MAGIC;
 
 // Binary v1 uses a newline-terminated magic, fixed little-endian metadata,
@@ -244,7 +252,10 @@ impl HashLifeEngine {
 
 #[cfg(test)]
 mod binary_tests {
-    use super::*;
+    use super::{
+        BitGrid, Cursor, HashLifeEngine, HashLifeLimits, HashLifeSession, RequiredExt,
+        framed_binary_snapshot_fixture,
+    };
 
     #[test]
     fn binary_export_uses_only_existing_dag_nodes_under_a_tight_budget() {

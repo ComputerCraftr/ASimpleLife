@@ -1,6 +1,12 @@
 //! Constant-space admission hints. Nothing in this module proves equivalence.
 use super::ticket_key::TicketJumpKey;
-use super::*;
+use super::{
+    CanonicalJumpKey, FUTURE_PROOF_MAX_VISITS, FUTURE_RETAINED_SOFT_BYTES, FutureLookup,
+    FutureOrientation, FutureProofBudget, HashLifeEngine, KnownFutureAction, KnownFutureActionKey,
+    PackedSymmetryKey, PositiveJump, ProbeKey,
+};
+#[cfg(test)]
+use super::{HashLifeStats, SIMD_BATCH_LANES, kernels};
 
 const BOOTSTRAP: u128 = 4_096;
 const SAMPLE_MASK: usize = 255;
@@ -527,7 +533,10 @@ impl HashLifeEngine {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        Admission, BOOTSTRAP, CanonicalJumpKey, HashLifeEngine, HashLifeStats, SIMD_BATCH_LANES,
+        kernels,
+    };
     use crate::hashlife::future::promotion::WorkPhaseV1;
 
     #[test]

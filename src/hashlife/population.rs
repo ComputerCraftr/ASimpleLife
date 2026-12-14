@@ -86,7 +86,7 @@ impl PopulationStat {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{PopulationCount, PopulationStat};
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     struct U192 {

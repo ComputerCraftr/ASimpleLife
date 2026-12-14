@@ -185,7 +185,7 @@ pub(super) fn alpha_pair(signature: &Signature, block: &Block) -> Option<(String
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::alpha_pair;
     use crate::RequiredExt;
 
     fn key(source: &str) -> Option<(String, String)> {

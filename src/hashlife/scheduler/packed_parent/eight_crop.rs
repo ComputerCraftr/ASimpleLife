@@ -1,6 +1,10 @@
 //! A level-five cache miss with the maximum legal horizon. Only the center
 //! 16×16 can be observed after eight ticks, so no exterior bits are needed.
-use super::*;
+#[cfg(not(feature = "authoritative-d4"))]
+use super::tile_node;
+#[cfg(feature = "authoritative-d4")]
+use super::tile_nodes_8x8;
+use super::{HashLifeEngine, NodeId};
 
 // For each column, return the low bit and the carry of a three-bit sum.
 #[inline]
@@ -83,7 +87,9 @@ impl HashLifeEngine {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::super::separator_candidate;
+    use super::{crop, next_row};
+    use crate::RequiredExt;
 
     #[test]
     fn every_neighbourhood_matches_life_at_each_interior_column() {

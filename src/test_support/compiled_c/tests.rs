@@ -1,4 +1,12 @@
-use super::*;
+#[cfg(unix)]
+use super::Instant;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+use super::compile_and_run;
+use super::digest;
+use super::{
+    Command, CompileSpec, Duration, PathBuf, accounting, fs, process, run_controlled, run_in,
+    storage, toolchain,
+};
 use crate::RequiredExt;
 
 pub(super) struct TestRoot(pub(super) PathBuf);

@@ -1,4 +1,4 @@
-use super::*;
+use super::{PHASES, centered_crop, powered_tiles};
 use crate::bitgrid::BitGrid;
 use crate::life::GameOfLife;
 use std::fmt::Write as _;

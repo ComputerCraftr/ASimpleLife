@@ -1,5 +1,15 @@
+#[cfg(all(target_arch = "x86_64", any(test, feature = "experimental-future")))]
+use std::arch::x86_64::{_mm256_andnot_si256, _mm256_slli_epi64};
+
 #[cfg(target_arch = "x86_64")]
-use std::arch::x86_64::*;
+use std::arch::x86_64::{
+    _mm_cmpeq_epi8, _mm_i32gather_epi32, _mm_loadu_si128, _mm_movemask_epi8, _mm_set1_epi8,
+    _mm_storeu_si128, _mm256_add_epi32, _mm256_add_epi64, _mm256_and_si256, _mm256_castsi256_pd,
+    _mm256_cmpeq_epi32, _mm256_cmpeq_epi64, _mm256_cmpgt_epi64, _mm256_cvtepu16_epi32,
+    _mm256_loadu_si256, _mm256_movemask_pd, _mm256_or_si256, _mm256_set1_epi32, _mm256_set1_epi64x,
+    _mm256_setzero_si256, _mm256_srli_epi64, _mm256_srlv_epi32, _mm256_storeu_si256,
+    _mm256_sub_epi64, _mm256_xor_si256,
+};
 
 #[cfg(target_arch = "x86_64")]
 use crate::simd_arithmetic::mullo_u64 as mullo_epi64;

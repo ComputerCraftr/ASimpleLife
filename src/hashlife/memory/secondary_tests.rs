@@ -1,4 +1,4 @@
-use super::*;
+use super::{EngineAllocationFailure, HashLifeEngine, wide_allocated_bytes};
 use crate::RequiredExt;
 use crate::hashlife::{PackedSymmetryKey, RelativeBounds, Symmetry};
 

@@ -1,4 +1,9 @@
-use super::*;
+use super::{
+    BufRead, BufReader, Coord, HashLifeEngine, HashLifeSnapshotError, NodeId, Read,
+    SNAPSHOT_PARSE_SCRATCH_BYTES, ValidatedLevel, read_bounded_line,
+};
+#[cfg(test)]
+use super::{HashLifeLimits, HashLifeSession, PopulationCount, RequiredExt};
 
 const TILE_LEVEL: u32 = 3;
 
@@ -171,7 +176,7 @@ impl HashLifeEngine {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{HashLifeLimits, HashLifeSession, PopulationCount, RequiredExt};
 
     #[test]
     fn macrocell_import_keeps_a_repeated_dag_compact_and_rejects_invalid_input() {

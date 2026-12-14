@@ -1,5 +1,5 @@
 //! Bounded, mutation-free prerequisite for an exclusive parent join.
-use super::*;
+use super::{HashLifeEngine, NodeId, PackedNodeKey, ProbeKey, RequiredExt};
 use crate::hashlife::arena::{ReusableSlotCursor, SlotSearchPoll};
 use crate::hashlife::{CanonicalNodeRef, CanonicalStructKey};
 use crate::probe_table::{PreparedLookup, PreparedVacancy, ShapeHandleCursor};
@@ -433,7 +433,10 @@ impl HashLifeEngine {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        HashLifeEngine, JoinPreflight, JoinPreflightPoll, PackedNodeKey, RequiredExt, ReservedJoin,
+        VALIDATION_UNITS,
+    };
 
     #[test]
     fn preflight_yields_without_mutating_and_rejects_intervening_join() {

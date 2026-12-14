@@ -1,4 +1,8 @@
-use super::*;
+use super::{
+    BenchmarkCase, BenchmarkFamily, BenchmarkOptions, BenchmarkRunMode, BitGrid, Cell, Coord,
+    DEFAULT_BENCHMARK_RUN_SEED, HashSet, SPLITMIX64_GAMMA, SystemTime, UNIX_EPOCH, bitmask_pattern,
+    derive_seed, mix64, pattern_by_name, random_soup,
+};
 use crate::RequiredExt;
 
 pub(super) fn benchmark_family_filter(
@@ -537,7 +541,7 @@ fn transform_small_box_coord(
 
 #[cfg(test)]
 mod wide_density_tests {
-    use super::*;
+    use super::{BitGrid, Coord, estimate_density_percent};
 
     #[test]
     fn density_estimate_handles_full_coordinate_width_without_overflow() {

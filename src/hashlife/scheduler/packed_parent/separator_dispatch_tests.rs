@@ -1,6 +1,6 @@
-use super::*;
 use crate::RequiredExt;
 use crate::hashlife::future::runtime::{ExecutionProfile, tile_node};
+use crate::hashlife::{EngineAllocationFailure, HashLifeEngine, NodeId, Symmetry};
 use std::time::Instant;
 
 pub(super) const CHILDREN: [u64; 4] = [

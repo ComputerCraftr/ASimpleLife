@@ -207,7 +207,7 @@ impl ActiveIndexStorage {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{ActiveIndex, ActiveKey, CanonicalJumpKey, PackedSymmetryKey, ProbeKey, ProbeMode};
     use crate::RequiredExt;
     use crate::hashlife::{CanonicalShapeId, CanonicalStructKey, NodeId, PackedNodeKey, Symmetry};
 

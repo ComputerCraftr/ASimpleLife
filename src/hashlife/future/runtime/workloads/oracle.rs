@@ -1,6 +1,6 @@
 //! Bounded independent cell oracle, deliberately outside measured engine work.
 
-use super::*;
+use super::BitGrid;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 
@@ -74,7 +74,7 @@ pub(super) fn exact_digest(grid: &BitGrid) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{BitGrid, evolve};
 
     #[test]
     fn independent_step_has_infinite_dead_exterior_and_no_wrapping() -> Result<(), String> {

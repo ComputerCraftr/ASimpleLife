@@ -1,5 +1,18 @@
-use super::*;
+use super::{
+    AlignedU32Batch, AlignedU64WordBatch4, AlignedU64WordBatch9, CanonicalNodeIdentity,
+    CanonicalStructKey, HashLifeEngine, JoinIntent, NodeId, OverlapMissRecord, PackedNodeKey,
+    PopulationStat, ProbeKey, SIMD_BATCH_LANES, SimdBatchResult, SimdPackedBatch,
+    SimdProvisionalInputs, SimdProvisionalRecord, hash_u64_words_with_level_batch, must_cast,
+};
+use super::{
+    CanonicalJumpKey, CanonicalJumpProbe, DiscoveredJumpTask, JumpQuery, PackedSymmetryKey,
+    Phase1ReadyLane, Phase2ReadyLane, SimdLaneResult, SimdProvisionalPayload, Step0LaneDispatch,
+    UniqueJumpQueryRecord, UniqueOrientedResultRecord,
+};
+#[cfg(test)]
+use super::{EngineAllocationFailure, u64x8};
 use crate::RequiredExt;
+use crate::hashlife::Symmetry;
 use crate::probe_table::ProbeTable;
 #[cfg(test)]
 use crate::simd_layout::AlignedLaneIndexBatch;
@@ -759,7 +772,11 @@ impl HashLifeEngine {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        CanonicalNodeIdentity, EngineAllocationFailure, HashLifeEngine, JoinIntent, ProbeKey,
+        RequiredExt, SIMD_BATCH_LANES, SimdPackedBatch, must_cast, u64x8,
+    };
+    use crate::hashlife::Symmetry;
 
     #[test]
     fn simd_active_mask_accepts_only_contiguous_low_lanes() {

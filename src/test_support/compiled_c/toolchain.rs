@@ -1,5 +1,5 @@
 //! Conservative identities for the closed generated-C compile surface.
-use super::*;
+use super::{Command, Duration, Path, PathBuf, Result, Serialize, digest, fs, process, storage};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::sync::{Mutex, OnceLock};

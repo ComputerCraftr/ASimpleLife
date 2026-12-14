@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    Arc, AtomicBool, ControlCommand, Ordering, Receiver, RenderSnapshot, Sender, ViewportRequest,
+    WorkerEvent, WorkerHandle, WorkerStatus, WorkerTuning,
+};
 use crate::tui::protocol::ProtocolError;
 use std::sync::Mutex;
 
@@ -130,8 +133,9 @@ impl WorkerHandle {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{Arc, AtomicBool, CommandClient, ControlCommand, Ordering};
     use crate::RequiredExt;
+    use std::sync::mpsc;
     #[test]
     fn unrelated_acknowledgments_cannot_consume_newer_interruptions() {
         let (tx, _rx) = mpsc::channel();

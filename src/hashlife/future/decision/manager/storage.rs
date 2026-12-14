@@ -453,7 +453,7 @@ impl Drop for Reservation {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{CapacityUsage, Exhaustion, Mutex, ScratchBudget, ScratchCharge, Usage, size_of};
     use crate::RequiredExt;
 
     fn assert_send<T: Send>() {}

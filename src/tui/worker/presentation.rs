@@ -1,5 +1,5 @@
 //! Camera intent and samples are separate from simulation and analysis state.
-use super::*;
+use super::{ActiveFocus, SimulationSession, ViewportController, ViewportMode, ViewportRequest};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct ObservationToken {
@@ -199,7 +199,10 @@ impl Presentation {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::super::BitGrid;
+    use super::{
+        ObservationToken, Presentation, SimulationSession, ViewportController, ViewportRequest,
+    };
     use crate::RequiredExt;
 
     fn loaded_session() -> SimulationSession {

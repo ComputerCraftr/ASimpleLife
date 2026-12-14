@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    AdvanceStats, HashLifeAdvanceError, HashLifeSession, SimulationAuthority, SimulationBackend,
+    SimulationSession,
+};
 use crate::hashlife::{HashLifeAdvancePoll, HashLifeOwnedAdvance};
 use std::ops::{Deref, DerefMut};
 use std::sync::{Arc, atomic::AtomicBool};
@@ -176,7 +179,7 @@ impl SimulationSession {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{HashLifeSession, HashLifeSlot};
 
     #[test]
     fn parked_slot_does_not_reserve_a_second_session() {
@@ -188,8 +191,12 @@ mod tests {
     #[cfg(feature = "gc-between-jumps")]
     #[test]
     fn committed_segment_pause_and_retry_preserves_board_and_revision() {
+        use super::{HashLifeAdvanceError, SimulationSession};
         use crate::RequiredExt;
-        use std::sync::atomic::Ordering;
+        use std::sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        };
 
         let grid = crate::generators::random_soup(24, 24, 37, 0x7183);
         let mut expected = HashLifeSession::new();

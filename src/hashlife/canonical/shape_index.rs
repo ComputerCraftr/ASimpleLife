@@ -1,4 +1,10 @@
-use super::*;
+#[cfg(feature = "resumable-gc")]
+use crate::hashlife::CanonicalShapeMeta;
+use crate::hashlife::{
+    CanonicalNodeRef, CanonicalStructKey, HashLifeEngine, ProbeKey, ShapeInsertCursor,
+};
+#[cfg(feature = "compact-shape-index")]
+use crate::hashlife::{ProbeKeyEqualityReceipt, RequiredExt, fixed_key_equality};
 
 #[cfg(feature = "compact-shape-index")]
 fn indirect_key_equality(
@@ -249,7 +255,10 @@ impl HashLifeEngine {
 
 #[cfg(all(test, feature = "compact-shape-index", feature = "resumable-gc"))]
 mod tests {
-    use super::*;
+    use crate::hashlife::{
+        CanonicalNodeRef, CanonicalShapeMeta, CanonicalStructKey, EngineAllocationFailure,
+        HashLifeEngine, RequiredExt, SemanticPrefix,
+    };
 
     #[test]
     fn failed_publication_restores_the_free_row_and_head() {

@@ -1,4 +1,7 @@
-use super::*;
+use super::{
+    KernelFlavor, KernelOperation, KernelSet, SIMD_BATCH_LANES, SimdPackedBatch,
+    VECTOR_BREAK_EVEN_LANES, accounting, contracts, must_cast, u64x8,
+};
 use crate::RequiredExt as _;
 use contracts::{D4CandidateBatch, D4PrefixBatch, DedupBatch, FingerprintBatch, PopulationBatch};
 
