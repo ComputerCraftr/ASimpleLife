@@ -158,3 +158,43 @@ fn mark_only_pressure_does_not_trim_live_answer_storage() {
     assert_eq!(engine.retained_roots, [root]);
     engine.canonical_caches.shape_intern = shape_index;
 }
+
+#[test]
+fn pending_live_trim_yields_to_optional_cache_reclamation() {
+    let (mut engine, root, key, value) = fixture(true);
+    let hard = 2 * engine.allocated_bytes() as u128;
+    let active = engine.active_jump_results.allocated_bytes();
+    let epoch = engine.arena_epoch;
+    assert!(engine.result_caches.bounds.allocated_bytes() > 0);
+    engine.trim_idle_active_storage();
+    for _ in 0..128 {
+        assert!(engine.active_jump_results.idle_trim_pending());
+        let slices = engine.stats.gc.gc_cache_slice_count;
+        assert_eq!(
+            engine.maybe_collect_active_run(Some(root), 1, hard),
+            Some(root)
+        );
+        assert!(engine.stats.gc.gc_cache_slice_count <= slices + 1);
+        assert_eq!(engine.active_jump_results.get(&key), Some(value));
+        assert_eq!(engine.active_jump_results.allocated_bytes(), active);
+        if engine.result_caches.bounds.allocated_bytes() == 0 {
+            break;
+        }
+    }
+    assert_eq!(engine.result_caches.bounds.allocated_bytes(), 0);
+    engine.active_jump_results.reset();
+    for _ in 0..128 {
+        if !engine.active_jump_results.idle_trim_pending() {
+            break;
+        }
+        assert_eq!(
+            engine.maybe_collect_active_run(Some(root), u128::MAX, hard),
+            Some(root)
+        );
+    }
+    assert!(!engine.active_jump_results.idle_trim_pending());
+    assert!(engine.active_jump_results.allocated_bytes() < active);
+    assert_eq!(engine.arena_epoch, epoch);
+    assert_eq!(engine.retained_roots, [root]);
+    assert!(engine.stats.gc.gc_cache_slice_max_units <= GC_SLICE_UNITS);
+}

@@ -3,9 +3,11 @@ use super::{CacheStorageLifecycle, HashLifeEngine};
 
 impl HashLifeEngine {
     /// Release at most one bounded slice of drained active-answer storage.
+    /// Return whether the slice consumed work, even if it freed no bytes.
+    /// A live answer defers trimming without using the scheduler's budget.
     /// Call only after a pressure decision at a GC safepoint.
     #[cfg(all(feature = "pressure-dense-active", feature = "pressure-shape-trim"))]
-    pub(in crate::hashlife) fn trim_idle_active_storage(&mut self) {
+    pub(in crate::hashlife) fn trim_idle_active_storage(&mut self) -> bool {
         debug_assert!(self.at_gc_safepoint());
         let before = self.active_jump_results.allocated_bytes();
         let report = self.active_jump_results.trim_idle_storage();
@@ -13,6 +15,7 @@ impl HashLifeEngine {
         let freed = before.saturating_sub(self.active_jump_results.allocated_bytes());
         self.stats.gc.gc_cache_bytes_released =
             self.stats.gc.gc_cache_bytes_released.saturating_add(freed);
+        report.count != 0
     }
 
     /// The caller owns the session and has not started mandatory filtering.
