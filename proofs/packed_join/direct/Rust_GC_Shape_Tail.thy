@@ -139,6 +139,81 @@ proof -
     using pages unfolding rust_optional_pages_exact by (auto; presburger)
 qed
 
+text \<open>The importer checks the complete nine-owner Rust match, the
+  allocation guard, cursor increment, budget debit and early return. The
+  list model below represents the ordered suffix beginning at the cursor:
+  None is a table with no allocated storage and Some is an allocated owner.
+  It assumes each checked release changes only that table, preserves the
+  other owners, does not panic, and that no external mutation occurs during
+  the exclusive poll. It is not a refinement proof of ProbeTable allocation,
+  process memory accounting or allocator/OS latency.\<close>
+
+lemma rust_result_owner_checked_order:
+  "rust_result_owner_names = [''jump'', ''root'', ''overlap'', ''oriented'', ''materialized_packed'',
+    ''structural_fast_path'', ''packed_structural_fast_path'', ''shells'', ''bounds'']"
+  "length rust_result_owner_names = length rust_result_owner_order"
+  by (simp_all add: rust_result_owner_names_def rust_result_owner_order_def)
+
+lemma rust_result_owner_poll_invariants:
+  assumes poll: "rust_result_owner_poll xs budget = (ys, left, visited, done)"
+  shows "length ys = length xs \<and> left + visited = budget \<and>
+    visited \<le> length xs \<and> drop visited ys = drop visited xs \<and>
+    rust_result_owner_changes xs ys \<le> 1 \<and>
+    (\<forall>i<length xs. xs ! i \<noteq> ys ! i \<longrightarrow> xs ! i \<noteq> None \<and> ys ! i = None) \<and>
+    (done \<longrightarrow> visited = length xs \<and> ys = xs) \<and>
+    (xs \<noteq> [] \<and> 0 < budget \<longrightarrow> 0 < visited)"
+  using poll
+proof (induction xs arbitrary: budget ys left visited done)
+  case Nil
+  then show ?case by simp
+next
+  case (Cons x xs)
+  show ?case
+  proof (cases budget)
+    case 0
+    then show ?thesis using Cons.prems by simp
+  next
+    case (Suc b)
+    show ?thesis
+    proof (cases x)
+      case None
+      obtain zs remaining count finished where inner:
+        "rust_result_owner_poll xs b = (zs, remaining, count, finished)"
+        by (metis prod.exhaust)
+      have ih: "length zs = length xs \<and> remaining + count = b \<and>
+        count \<le> length xs \<and> drop count zs = drop count xs \<and>
+        rust_result_owner_changes xs zs \<le> 1 \<and>
+        (\<forall>i<length xs. xs ! i \<noteq> zs ! i \<longrightarrow> xs ! i \<noteq> None \<and> zs ! i = None) \<and>
+        (finished \<longrightarrow> count = length xs \<and> zs = xs) \<and>
+        (xs \<noteq> [] \<and> 0 < b \<longrightarrow> 0 < count)"
+        by (rule Cons.IH[OF inner])
+      show ?thesis using Cons.prems Suc None inner ih
+        by (auto simp: nth_Cons split: nat.splits)
+    next
+      case (Some a)
+      then show ?thesis using Cons.prems Suc
+        by (auto simp: nth_Cons split: nat.splits)
+    qed
+  qed
+qed
+
+theorem rust_result_owner_poll_budget_suffix_and_single_release:
+  assumes poll: "rust_result_owner_poll xs budget = (ys, left, visited, done)"
+  shows "left + visited = budget" "visited \<le> length xs"
+    "drop visited ys = drop visited xs" "rust_result_owner_changes xs ys \<le> 1"
+    "\<And>i. i < length xs \<Longrightarrow> xs ! i \<noteq> ys ! i \<Longrightarrow> xs ! i \<noteq> None \<and> ys ! i = None"
+    "done \<Longrightarrow> visited = length xs \<and> ys = xs"
+    "xs \<noteq> [] \<Longrightarrow> 0 < budget \<Longrightarrow> 0 < visited"
+  using rust_result_owner_poll_invariants[OF poll] by blast+
+
+theorem rust_result_owner_cursor_bound:
+  assumes "cursor \<le> length rust_result_owner_order"
+    "length xs = length rust_result_owner_order - cursor"
+    "rust_result_owner_poll xs budget = (ys,left,visited,done)"
+  shows "cursor + visited \<le> 9" "left + visited = budget"
+  using assms rust_result_owner_poll_invariants[OF assms(3)]
+  by (auto simp: rust_result_owner_order_def; arith)
+
 text \<open>After all active shards are invalidated, both owned cursors use the
 smaller page quota. For a nonterminal page poll every charged unit
 corresponds to one discarded page, and the count decreases strictly.\<close>

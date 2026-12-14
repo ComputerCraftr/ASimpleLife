@@ -501,6 +501,7 @@ rust_checked rust_retry_injected_gate_exits_before_transaction rust_retry_reset_
     rust_owned_shard_release_progress
     rust_owned_shard_page_budget
     rust_owned_shape_page_progress
+    rust_result_owner_checked_order rust_result_owner_poll_budget_suffix_and_single_release rust_result_owner_cursor_bound
     rust_owned_scatter_cancel_after_publication rust_owned_scatter_cancel_after_poll rust_owned_scatter_live_root_not_claimable
     rust_gc_owned_partial_publication_preserves_board
     rust_idle_trim_live rust_idle_trim_budget rust_idle_trim_complete

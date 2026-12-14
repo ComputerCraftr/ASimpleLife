@@ -105,6 +105,46 @@ impl ResultCaches {
             + bounds.allocated_bytes()
     }
 
+    /// Release at most one allocated result-table owner per owned GC poll.
+    /// Remaining tables still refer to the unchanged arena until filtering begins.
+    #[cfg(feature = "resumable-gc")]
+    pub(super) fn release_owned_result_slice(
+        &mut self,
+        cursor: &mut u8,
+        budget: &mut usize,
+    ) -> bool {
+        macro_rules! release {
+            ($field:ident) => {{
+                if self.$field.allocated_bytes() != 0 {
+                    self.$field.release_storage();
+                    true
+                } else {
+                    false
+                }
+            }};
+        }
+        while *cursor < 9 && *budget > 0 {
+            let released = match *cursor {
+                0 => release!(jump),
+                1 => release!(root),
+                2 => release!(overlap),
+                3 => release!(oriented),
+                4 => release!(materialized_packed),
+                5 => release!(structural_fast_path),
+                6 => release!(packed_structural_fast_path),
+                7 => release!(shells),
+                8 => release!(bounds),
+                _ => false,
+            };
+            *cursor += 1;
+            *budget -= 1;
+            if released {
+                return false;
+            }
+        }
+        *cursor >= 9
+    }
+
     pub(super) fn apply_lifecycle(&mut self, lifecycle: CacheStorageLifecycle) -> SliceReport {
         let Self {
             #[cfg(feature = "pressure-result-reclaim")]

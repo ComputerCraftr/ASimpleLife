@@ -34,6 +34,7 @@ struct TailCursor {
     cursor: ProbeRetainCursor,
     slot_cursor: usize,
     shard_cursor: usize,
+    result_cursor: u8,
     phase: u8,
     released_bytes: usize,
 }
@@ -52,6 +53,7 @@ pub(super) fn begin(session: &mut HashLifeSession) -> Option<HashLifeTailReclama
             cursor: ProbeRetainCursor::default(),
             slot_cursor: 0,
             shard_cursor: 0,
+            result_cursor: 0,
             phase: 0,
             released_bytes: 0,
         },
@@ -74,6 +76,7 @@ pub(super) fn begin_scattered_owned(session: HashLifeSession) -> HashLifeOwnedTa
         cursor: ProbeRetainCursor::default(),
         slot_cursor: 0,
         shard_cursor: 0,
+        result_cursor: 0,
         phase: 0,
         released_bytes: 0,
     });
@@ -143,9 +146,11 @@ impl TailCursor {
             }
             6 => {
                 let mut budget = OPTIONAL_PAGE_RELEASE_UNITS;
-                let done = session
-                    .engine
-                    .release_optional_pages_slice(&mut budget, &mut self.shard_cursor);
+                let done = session.engine.release_optional_pages_slice(
+                    &mut budget,
+                    &mut self.result_cursor,
+                    &mut self.shard_cursor,
+                );
                 session
                     .engine
                     .record_gc_engine_slice(OPTIONAL_PAGE_RELEASE_UNITS, budget);
@@ -284,7 +289,12 @@ mod tests {
         let mut reclaim = begin_scattered_owned(session);
         assert_eq!(reclaim.poll(), HashLifeTailPoll::Pending);
         assert_eq!(reclaim.state.or_invariant("guard").phase, 6);
-        assert_eq!(reclaim.poll(), HashLifeTailPoll::Pending);
+        let mut owner_polls = 0;
+        while reclaim.state.or_invariant("guard").shard_cursor == 0 {
+            assert_eq!(reclaim.poll(), HashLifeTailPoll::Pending);
+            owner_polls += 1;
+            assert!(owner_polls < 128);
+        }
         assert_eq!(reclaim.state.or_invariant("guard").shard_cursor, 1);
         assert_eq!(reclaim.poll(), HashLifeTailPoll::Pending);
         assert_eq!(reclaim.state.or_invariant("guard").shard_cursor, 64);
@@ -375,7 +385,12 @@ mod tests {
         }
         let mut reclaim = begin_scattered_owned(session);
         assert_eq!(reclaim.poll(), HashLifeTailPoll::Pending);
-        assert_eq!(reclaim.poll(), HashLifeTailPoll::Pending);
+        let mut owner_polls = 0;
+        while reclaim.state.or_invariant("guard").shard_cursor == 0 {
+            assert_eq!(reclaim.poll(), HashLifeTailPoll::Pending);
+            owner_polls += 1;
+            assert!(owner_polls < 128);
+        }
         assert_eq!(reclaim.state.or_invariant("guard").shard_cursor, 1);
         let mut session = reclaim.into_session();
         assert_eq!(
@@ -396,6 +411,72 @@ mod tests {
         session.advance_root(1).or_invariant("resume");
         assert_eq!(
             session.sample_grid().or_invariant("evolved root"),
+            crate::life::step_grid(&grid)
+        );
+    }
+
+    #[test]
+    fn cancelled_result_owner_release_preserves_remaining_cache_and_root() {
+        let mut session = HashLifeSession::new();
+        let old = random_soup(128, 128, 37, 0x28a3_7681_4376_b519);
+        let grid = random_soup(128, 128, 37, 0x7b15_217c_3451_29ad);
+        session.try_load_grid(&old).or_invariant("old root");
+        session.try_load_grid(&grid).or_invariant("current root");
+        let root = session.current_root.or_invariant("root");
+        session.engine.release_optional_cache_storage();
+        session
+            .engine
+            .result_caches
+            .root
+            .try_reserve(256)
+            .or_invariant("first result owner");
+        // A retained cache must contain the real bounds, including after cancellation.
+        session
+            .engine
+            .node_bounds(root, 0, 0)
+            .or_invariant("nonempty root");
+        let bounds_bytes = session.engine.result_caches.bounds.allocated_bytes();
+        assert!(bounds_bytes > 0);
+        let mut no_budget = 0;
+        let mut owner_cursor = 0;
+        assert!(
+            !session
+                .engine
+                .result_caches
+                .release_owned_result_slice(&mut owner_cursor, &mut no_budget)
+        );
+        assert_eq!(owner_cursor, 0);
+        assert!(session.engine.result_caches.bounds.get(&root).is_some());
+        let mut marks = 0;
+        while session.poll_gc_mark().is_none() {
+            marks += 1;
+            assert!(marks < 100_000);
+        }
+        let mut reclaim = begin_scattered_owned(session);
+        assert_eq!(reclaim.poll(), HashLifeTailPoll::Pending);
+        assert_eq!(reclaim.poll(), HashLifeTailPoll::Pending);
+        assert_eq!(reclaim.state.or_invariant("guard").result_cursor, 2);
+        assert_eq!(
+            reclaim.session.engine.result_caches.root.allocated_bytes(),
+            0
+        );
+        assert_eq!(
+            reclaim
+                .session
+                .engine
+                .result_caches
+                .bounds
+                .allocated_bytes(),
+            bounds_bytes
+        );
+        let mut session = reclaim.into_session();
+        assert!(session.engine.result_caches.bounds.get(&root).is_some());
+        assert_eq!(session.sample_grid().or_invariant("cancelled root"), grid);
+        session
+            .advance_root(1)
+            .or_invariant("advance after cancellation");
+        assert_eq!(
+            session.sample_grid().or_invariant("advanced root"),
             crate::life::step_grid(&grid)
         );
     }

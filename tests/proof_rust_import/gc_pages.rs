@@ -76,6 +76,7 @@ pub fn translate(
                 cursor: ProbeRetainCursor::default(),
                 slot_cursor: 0,
                 shard_cursor: 0,
+                result_cursor: 0,
                 phase: 0,
                 released_bytes: 0,
             },
@@ -94,6 +95,7 @@ pub fn translate(
             cursor: ProbeRetainCursor::default(),
             row: 0,
             shard_cursor: 0,
+            result_cursor: 0,
             head: None,
             count: 0,
             next_epoch,
@@ -107,6 +109,8 @@ pub fn translate(
         return Err("changed owned shard cursor initialization".into());
     }
     let expected: syn::Block = parse_quote!({
+        self.result_caches
+            .apply_lifecycle(CacheStorageLifecycle::ReleaseStorage);
         self.begin_owned_optional_release();
         #[cfg(feature = "pressure-dense-active")]
         self.active_jump_results.begin_bounded_release();
@@ -124,8 +128,6 @@ pub fn translate(
         return Err("changed begin_bounded_optional_release".into());
     }
     let expected_owned: syn::Block = parse_quote!({
-        self.result_caches
-            .apply_lifecycle(CacheStorageLifecycle::ReleaseStorage);
         self.canonical_caches
             .apply_lifecycle(CacheStorageLifecycle::ReleaseStorage, false);
         self.embed_layout_cache = std::collections::HashMap::new();
@@ -144,6 +146,12 @@ pub fn translate(
         return Err("changed owned optional release".into());
     }
     let expected: syn::Block = parse_quote!({
+        if !self
+            .result_caches
+            .release_owned_result_slice(result_cursor, budget)
+        {
+            return false;
+        }
         #[cfg(feature = "pressure-dense-active")]
         {
             self.active_jump_results
@@ -272,9 +280,11 @@ pub fn translate(
         }
         6 => {
             let mut budget = OPTIONAL_PAGE_RELEASE_UNITS;
-            let done = session
-                .engine
-                .release_optional_pages_slice(&mut budget, &mut self.shard_cursor);
+            let done = session.engine.release_optional_pages_slice(
+                &mut budget,
+                &mut self.result_cursor,
+                &mut self.shard_cursor,
+            );
             session
                 .engine
                 .record_gc_engine_slice(OPTIONAL_PAGE_RELEASE_UNITS, budget);
@@ -308,7 +318,11 @@ pub fn translate(
         7 => {
             let page_limit = budget.min(super::tail::OPTIONAL_PAGE_RELEASE_UNITS);
             let mut page_budget = page_limit;
-            if engine.release_optional_pages_slice(&mut page_budget, &mut self.shard_cursor) {
+            if engine.release_optional_pages_slice(
+                &mut page_budget,
+                &mut self.result_cursor,
+                &mut self.shard_cursor,
+            ) {
                 self.phase = 1;
             }
             budget -= page_limit - page_budget;
@@ -367,6 +381,7 @@ pub fn translate_owned(tail: &str, walk: &str) -> Result<String, String> {
             cursor: ProbeRetainCursor::default(),
             slot_cursor: 0,
             shard_cursor: 0,
+            result_cursor: 0,
             phase: 0,
             released_bytes: 0,
         });
@@ -523,6 +538,68 @@ definition rust_owned_scatter_poll :: "bool \<Rightarrow> nat \<times> nat \<tim
 "#.into())
 }
 
+/// Pin each owned result-table release and its budget/cursor control.
+pub fn verify_result_owners(source: &str) -> Result<String, String> {
+    let file = syn::parse_file(source).map_err(|e| e.to_string())?;
+    let expected: syn::Block = syn::parse_str(
+        r#"{
+        macro_rules! release {
+            ($field:ident) => {{
+                if self.$field.allocated_bytes() != 0 {
+                    self.$field.release_storage();
+                    true
+                } else {
+                    false
+                }
+            }};
+        }
+        while *cursor < 9 && *budget > 0 {
+            let released = match *cursor {
+                0 => release!(jump),
+                1 => release!(root),
+                2 => release!(overlap),
+                3 => release!(oriented),
+                4 => release!(materialized_packed),
+                5 => release!(structural_fast_path),
+                6 => release!(packed_structural_fast_path),
+                7 => release!(shells),
+                8 => release!(bounds),
+                _ => false,
+            };
+            *cursor += 1;
+            *budget -= 1;
+            if released {
+                return false;
+            }
+        }
+        *cursor >= 9
+    }"#,
+    )
+    .map_err(|e| e.to_string())?;
+    if method_with_cfg(&file, "ResultCaches", "release_owned_result_slice", true)? != expected.stmts
+    {
+        return Err("changed owned result release".into());
+    }
+    Ok(r#"definition rust_result_owner_order :: "nat list" where
+  "rust_result_owner_order = [0,1,2,3,4,5,6,7,8]"
+definition rust_result_owner_names :: "string list" where
+  "rust_result_owner_names = [''jump'', ''root'', ''overlap'', ''oriented'', ''materialized_packed'',
+    ''structural_fast_path'', ''packed_structural_fast_path'', ''shells'', ''bounds'']"
+fun rust_result_owner_poll :: "'a option list \<Rightarrow> nat \<Rightarrow> ('a option list \<times> nat \<times> nat \<times> bool)" where
+  "rust_result_owner_poll [] budget = ([],budget,0,True)" |
+  "rust_result_owner_poll (x # xs) 0 = (x # xs,0,0,False)" |
+  "rust_result_owner_poll (None # xs) (Suc budget) =
+     (case rust_result_owner_poll xs budget of (ys,left,visited,done) \<Rightarrow>
+       (None # ys,left,Suc visited,done))" |
+  "rust_result_owner_poll (Some x # xs) (Suc budget) = (None # xs,budget,1,False)"
+fun rust_result_owner_changes :: "'a option list \<Rightarrow> 'a option list \<Rightarrow> nat" where
+  "rust_result_owner_changes [] ys = 0" |
+  "rust_result_owner_changes (x # xs) [] = 0" |
+  "rust_result_owner_changes (x # xs) (y # ys) =
+    (if x = y then 0 else 1) + rust_result_owner_changes xs ys"
+"#.into())
+}
+
 /// Verify the live-row early exit and the shared budget for page and
 /// directory release. Derive the final owner count from the shard constant.
 pub fn translate_idle(active: &str, dense: &str) -> Result<String, String> {
@@ -643,6 +720,30 @@ mod tests {
     }
 
     #[test]
+    fn owned_result_release_rejects_order_budget_and_cursor_mutations() -> Result<(), String> {
+        let source = include_str!("../../src/hashlife/cache_lifecycle.rs");
+        for line_endings in [
+            source.replace("\r\n", "\n"),
+            source.replace("\r\n", "\n").replace('\n', "\r\n"),
+        ] {
+            let imported = super::verify_result_owners(&line_endings)?;
+            assert!(imported.contains("rust_result_owner_order"));
+            assert!(imported.contains("rust_result_owner_poll"));
+            for (before, after) in [
+                ("0 => release!(jump)", "0 => release!(root)"),
+                ("*cursor += 1;", "*cursor += 2;"),
+                ("*budget -= 1;", "*budget -= 0;"),
+                ("if released {", "if !released {"),
+            ] {
+                let changed = line_endings.replacen(before, after, 1);
+                assert_ne!(changed, line_endings);
+                assert!(super::verify_result_owners(&changed).is_err());
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn rejects_page_order_budget_and_invalidation_changes() -> Result<(), String> {
         let driver = include_str!("../../src/hashlife/gc/bounded_release.rs");
         let transform = include_str!("../../src/hashlife/canonical/transform.rs");
@@ -650,6 +751,12 @@ mod tests {
         let tail = include_str!("../../src/hashlife/session/collection/tail.rs");
         let shape = include_str!("../../src/hashlife/session/collection/shape_reclaim.rs");
         translate(driver, transform, dense, tail, shape)?;
+        let bad_result_tail = tail.replacen("result_cursor: 0", "result_cursor: 1", 1);
+        assert_ne!(bad_result_tail, tail);
+        assert!(translate(driver, transform, dense, &bad_result_tail, shape).is_err());
+        let bad_result_shape = shape.replacen("result_cursor: 0", "result_cursor: 1", 1);
+        assert_ne!(bad_result_shape, shape);
+        assert!(translate(driver, transform, dense, tail, &bad_result_shape).is_err());
         let bad_tail = tail.replacen("shard_cursor: 0", "shard_cursor: 1", 1);
         assert_ne!(bad_tail, tail);
         assert!(translate(driver, transform, dense, &bad_tail, shape).is_err());

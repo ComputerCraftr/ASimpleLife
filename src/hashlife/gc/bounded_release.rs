@@ -22,6 +22,8 @@ impl HashLifeEngine {
         all(test, feature = "segmented-transform-storage")
     ))]
     pub(in crate::hashlife) fn begin_bounded_optional_release(&mut self) {
+        self.result_caches
+            .apply_lifecycle(CacheStorageLifecycle::ReleaseStorage);
         self.begin_owned_optional_release();
         #[cfg(feature = "pressure-dense-active")]
         self.active_jump_results.begin_bounded_release();
@@ -30,8 +32,6 @@ impl HashLifeEngine {
     /// Owned cursor only: active shards are released by later polls before
     /// mandatory indexes can be filtered. Cancellation leaves their rows live.
     pub(in crate::hashlife) fn begin_owned_optional_release(&mut self) {
-        self.result_caches
-            .apply_lifecycle(CacheStorageLifecycle::ReleaseStorage);
         self.canonical_caches
             .apply_lifecycle(CacheStorageLifecycle::ReleaseStorage, false);
         self.embed_layout_cache = std::collections::HashMap::new();
@@ -44,8 +44,15 @@ impl HashLifeEngine {
     pub(in crate::hashlife) fn release_optional_pages_slice(
         &mut self,
         budget: &mut usize,
+        result_cursor: &mut u8,
         shard_cursor: &mut usize,
     ) -> bool {
+        if !self
+            .result_caches
+            .release_owned_result_slice(result_cursor, budget)
+        {
+            return false;
+        }
         #[cfg(feature = "pressure-dense-active")]
         {
             self.active_jump_results
@@ -93,8 +100,13 @@ mod tests {
         engine.begin_bounded_optional_release();
         assert_eq!(engine.transform_state.nodes.len(), 0);
         let mut one = 1;
+        let mut result_cursor = 9;
         let mut shard_cursor = usize::MAX;
-        assert!(!engine.release_optional_pages_slice(&mut one, &mut shard_cursor));
+        assert!(!engine.release_optional_pages_slice(
+            &mut one,
+            &mut result_cursor,
+            &mut shard_cursor
+        ));
         assert_eq!(one, 0);
         assert!(engine.allocated_bytes() < before);
         // Dropping the cursor here models cancellation before publication.
