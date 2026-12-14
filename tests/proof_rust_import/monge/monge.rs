@@ -332,7 +332,7 @@ pub fn cost_definition(source: &str) -> Result<String, String> {
     ))
 }
 
-fn mode(expr: &Expr, callee: &str, factors: &syn::Ident) -> Result<bool, String> {
+fn mode(expr: &Expr, callee: &str, factors: &syn::Ident, guarded: bool) -> Result<bool, String> {
     let Expr::Call(c) = expr else {
         return Err("expected solver call".into());
     };
@@ -345,6 +345,9 @@ fn mode(expr: &Expr, callee: &str, factors: &syn::Ident) -> Result<bool, String>
     {
         return Err("changed fallback source or demand".into());
     }
+    if name(&c.args[2], "guarded") {
+        return Ok(guarded);
+    }
     if let Expr::Lit(l) = &c.args[2]
         && l.attrs.is_empty()
         && let syn::Lit::Bool(value) = &l.lit
@@ -354,7 +357,7 @@ fn mode(expr: &Expr, callee: &str, factors: &syn::Ident) -> Result<bool, String>
     Err("unknown solver mode".into())
 }
 
-fn mode_pair(stmts: &[Stmt], callee: &str) -> Result<String, String> {
+fn mode_pair(stmts: &[Stmt], callee: &str, guarded: bool) -> Result<String, String> {
     let [
         ..,
         Stmt::Local(factors),
@@ -406,7 +409,9 @@ fn mode_pair(stmts: &[Stmt], callee: &str) -> Result<String, String> {
     {
         return Err("unsupported fallback closure".into());
     }
-    let flag = |e: &Expr| mode(e, callee, &binding.ident).map(|v| if v { "True" } else { "False" });
+    let flag = |e: &Expr| {
+        mode(e, callee, &binding.ident, guarded).map(|v| if v { "True" } else { "False" })
+    };
     Ok(format!(
         r"(case solve {} of None \<Rightarrow> solve {} | Some result \<Rightarrow> Some result)",
         flag(&call.receiver)?,
@@ -421,6 +426,9 @@ pub fn fallback_definition(source: &str) -> Result<String, String> {
         _ => None,
     });
     let f = functions.next().ok_or("missing solve")?;
+    if f.sig.inputs.iter().nth(1) != Some(&syn::parse_quote!(guarded: bool)) {
+        return Err("missing schedule selector".into());
+    }
     let [_, Stmt::Expr(Expr::If(branch), _), ..] = f.block.stmts.as_slice() else {
         return Err("missing carry sector".into());
     };
@@ -436,9 +444,13 @@ pub fn fallback_definition(source: &str) -> Result<String, String> {
     Ok(format!(
         r#"definition rust_monge_attempt :: "bool \<Rightarrow> (bool \<Rightarrow> 'a option) \<Rightarrow> 'a option" where
   "rust_monge_attempt carry solve = (if carry then {} else {})"
+definition rust_monge_direct :: "bool \Rightarrow> (bool \Rightarrow> 'a option) \Rightarrow> 'a option" where
+  "rust_monge_direct carry solve = (if carry then {} else {})"
 "#,
-        mode_pair(&branch.then_branch.stmts, "summarize_carry")?,
-        mode_pair(&f.block.stmts, "summarize")?
+        mode_pair(&branch.then_branch.stmts, "summarize_carry", true)?,
+        mode_pair(&f.block.stmts, "summarize", true)?,
+        mode_pair(&branch.then_branch.stmts, "summarize_carry", false)?,
+        mode_pair(&f.block.stmts, "summarize", false)?
     ))
 }
 

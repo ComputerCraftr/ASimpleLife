@@ -4,6 +4,7 @@ use syn::{ImplItem, Item};
 const EXPECTED: &str = r###"    pub(in crate::hashlife) fn try_monge_four_tick(
         &mut self,
         enabled: bool,
+        guarded: bool,
         origin: (Coord, Coord),
         demand: crate::hashlife::scheduler::packed_parent::deep_constraint::monge_four_tick::CostDemand,
         budget: usize,
@@ -32,6 +33,7 @@ const EXPECTED: &str = r###"    pub(in crate::hashlife) fn try_monge_four_tick(
         let mut result =
             crate::hashlife::scheduler::packed_parent::deep_constraint::monge_four_tick::solve(
                 demand,
+                guarded,
                 remaining,
                 |x, y| {
                     self.engine.node_cell_alive(

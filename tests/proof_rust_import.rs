@@ -963,8 +963,8 @@ fn physical_cost_literal_pins_observations_and_inlet_bits() -> Result<(), String
         ("if chart.is_none()", "if chart.is_some()"),
         ("result = Some(value);", "result = None;"),
         (
-            "try_monge_four_tick(requested, origin, demand, budget)",
-            "try_monge_four_tick(requested, origin, demand, 0)",
+            "try_monge_four_tick(requested, true, origin, demand, budget)",
+            "try_monge_four_tick(requested, true, origin, demand, 0)",
         ),
     ] {
         let mutant = source.replacen(before, after, 1);

@@ -222,7 +222,7 @@ pub(super) fn measure(
     let (mut reads, mut factors, mut probes, mut work) = (0, 0, 0, 0);
     for _ in 0..repetitions.max(1) {
         let admitted = requested
-            .then(|| session.try_monge_four_tick(requested, origin, demand, budget))
+            .then(|| session.try_monge_four_tick(requested, true, origin, demand, budget))
             .flatten();
         let value = match admitted {
             Some(value) => {

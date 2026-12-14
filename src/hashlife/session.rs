@@ -36,7 +36,7 @@ mod marked_parent;
 #[cfg(feature = "experimental-future")]
 mod monge_cost;
 #[cfg(feature = "experimental-future")]
-pub use monge_cost::{CostChart, CostSector, FourTickCost};
+pub use monge_cost::{CostChart, CostParent, CostSector, FourTickCost};
 #[cfg(feature = "experimental-future")]
 mod parent_polynomial;
 #[cfg(feature = "experimental-future")]

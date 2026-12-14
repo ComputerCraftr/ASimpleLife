@@ -46,13 +46,13 @@ fn lane(row: usize, column: usize, latent: usize) -> usize {
 }
 
 #[cfg(test)]
-mod completion_audit {
+pub(in crate::hashlife) mod completion_audit {
     use std::cell::Cell;
     std::thread_local! { static CALLS: Cell<usize> = const { Cell::new(0) }; }
     pub(super) fn count() {
         CALLS.with(|n| n.set(n.get() + 1));
     }
-    pub(super) fn take() -> usize {
+    pub(in crate::hashlife) fn take() -> usize {
         CALLS.with(|n| n.replace(0))
     }
 }
@@ -71,6 +71,7 @@ pub(in crate::hashlife::scheduler::packed_parent) fn completion_cost(
 #[cfg(any(test, feature = "experimental-future"))]
 pub(in crate::hashlife) fn solve<F: FnMut(u8, u8) -> bool>(
     demand: CostDemand,
+    guarded: bool,
     budget: usize,
     read: F,
 ) -> Option<CostResult> {
@@ -84,7 +85,7 @@ pub(in crate::hashlife) fn solve<F: FnMut(u8, u8) -> bool>(
         let ports = [u64::MAX, 0, 0b1100, 0b1010, 0, u64::MAX];
         let observation = faq_four_tick::observe(demand.chart, budget, ports, None, read)?;
         let values = observation.values.map(|row| row.map(|mask| mask & 0xf));
-        let mut result = summarize_carry(demand, values, true)
+        let mut result = summarize_carry(demand, values, guarded)
             .or_else(|| summarize_carry(demand, values, false))?;
         result.source_reads = observation.source_reads;
         result.life_factors = observation.factors;
@@ -101,7 +102,7 @@ pub(in crate::hashlife) fn solve<F: FnMut(u8, u8) -> bool>(
         .values
         .map(|row| row.map(|mask| mask & u64::from(u32::MAX)));
     let mut result =
-        summarize(demand, values, true).or_else(|| summarize(demand, values, false))?;
+        summarize(demand, values, guarded).or_else(|| summarize(demand, values, false))?;
     result.source_reads = observation.source_reads;
     result.life_factors = observation.factors;
     result.work_bound = observation.work_bound;
@@ -121,7 +122,7 @@ pub(in crate::hashlife) fn exact_result(
 }
 
 #[cfg(any(test, feature = "experimental-future"))]
-fn summarize_carry(
+pub(in crate::hashlife) fn summarize_carry(
     demand: CostDemand,
     factors: [[u64; 2]; 2],
     require_monge: bool,
@@ -166,7 +167,7 @@ fn eliminate(first: u16, second: u16) -> (u16, bool, bool) {
 }
 
 #[cfg(any(test, feature = "experimental-future"))]
-fn summarize(
+pub(in crate::hashlife) fn summarize(
     demand: CostDemand,
     factors: [[u64; 2]; 2],
     require_monge: bool,
@@ -261,7 +262,7 @@ mod tests {
             };
             let mut reads = 0;
             completion_audit::take();
-            let result = solve(demand, 10_000, |x, y| {
+            let result = solve(demand, true, 10_000, |x, y| {
                 reads += 1;
                 source[usize::from(y)][usize::from(x)]
             })
@@ -317,7 +318,7 @@ mod tests {
         let mut reads = 0;
         completion_audit::take();
         assert!(
-            solve(invalid, 10_000, |_, _| {
+            solve(invalid, true, 10_000, |_, _| {
                 reads += 1;
                 false
             })
@@ -344,7 +345,7 @@ mod tests {
             columns: [1, 3, 2, 0],
             carry_sector: false,
         };
-        let result = solve(demand, 10_000, |x, y| {
+        let result = solve(demand, true, 10_000, |x, y| {
             source[usize::from(y)][usize::from(x)]
         })
         .or_invariant("the relabeled fixture is Monge");
@@ -384,7 +385,7 @@ mod tests {
             ..demand
         };
         assert!(
-            solve(natural, 10_000, |x, y| source[usize::from(y)]
+            solve(natural, true, 10_000, |x, y| source[usize::from(y)]
                 [usize::from(x)])
             .is_some_and(|result| !result.certified)
         );
@@ -394,7 +395,7 @@ mod tests {
         };
         let mut reads = 0;
         assert!(
-            solve(wrong, 10_000, |_, _| {
+            solve(wrong, true, 10_000, |_, _| {
                 reads += 1;
                 false
             })

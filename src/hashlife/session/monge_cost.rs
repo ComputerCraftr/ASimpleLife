@@ -85,8 +85,37 @@ impl HashLifeSession {
     /// returns None without advancing or changing the board.
     pub fn four_tick_cost(&mut self, chart: CostChart, budget: usize) -> Option<FourTickCost> {
         let demand = chart.bind()?;
-        let value = self.try_monge_four_tick(true, chart.origin, demand, budget)?;
-        Some(FourTickCost {
+        let value = self.try_monge_four_tick(true, true, chart.origin, demand, budget)?;
+        Some(FourTickCost::report(value, demand))
+    }
+
+    /// Acquire fresh source factors and scan every inlet pair directly.
+    pub fn four_tick_cost_direct(
+        &mut self,
+        chart: CostChart,
+        budget: usize,
+    ) -> Option<FourTickCost> {
+        let demand = chart.bind()?;
+        let value = self.try_monge_four_tick(true, false, chart.origin, demand, budget)?;
+        Some(FourTickCost::report(value, demand))
+    }
+
+    /// Borrow this board for repeated cost queries. Only the first query
+    /// opens the source. Drop the binding before editing or advancing.
+    pub fn cost_parent(&mut self) -> CostParent<'_> {
+        CostParent {
+            session: self,
+            bound: None,
+        }
+    }
+}
+
+impl FourTickCost {
+    fn report(
+        value: crate::hashlife::scheduler::packed_parent::deep_constraint::monge_four_tick::CostResult,
+        demand: CostDemand,
+    ) -> Self {
+        Self {
             minimum: value.min_cost,
             witnesses: value.witnesses,
             row_minima: (!demand.carry_sector).then_some(value.row_minima),
@@ -94,6 +123,139 @@ impl HashLifeSession {
             certified: value.certified,
             source_reads: value.source_reads,
             work_bound: value.work_bound,
-        })
+        }
     }
+}
+
+/// A single authenticated response bound to an exclusive session borrow.
+/// Each lane keeps both marked bits so new weights and orders are legal.
+pub struct CostParent<'a> {
+    session: &'a mut HashLifeSession,
+    bound: Option<BoundResponse>,
+}
+
+struct BoundResponse {
+    root: super::NodeId,
+    epoch: u64,
+    origin: (Coord, Coord),
+    frame: u8,
+    carry: bool,
+    factors: [[u64; 2]; 2],
+}
+
+impl CostParent<'_> {
+    /// Read a chart with a source-acquisition budget. A hit consumes no
+    /// acquisition work. A different frame, placement or sector is refused.
+    /// Set `guarded` to attempt a Monge scan with exact fallback.
+    pub fn query(
+        &mut self,
+        chart: CostChart,
+        budget: usize,
+        guarded: bool,
+    ) -> Option<FourTickCost> {
+        use crate::hashlife::scheduler::packed_parent::deep_constraint::monge_four_tick as cost;
+        let demand = chart.bind()?;
+        let root = self.session.current_root?;
+        let epoch = self.session.engine.arena_epoch;
+        if self.session.engine.poll_advance_cancellation() {
+            return None;
+        }
+        let value = if let Some(b) = &self.bound {
+            if b.root != root
+                || b.epoch != epoch
+                || b.origin != chart.origin
+                || b.frame != demand.chart.frame
+                || b.carry != demand.carry_sector
+            {
+                return None;
+            }
+            if guarded {
+                let scan = if b.carry {
+                    cost::summarize_carry
+                } else {
+                    cost::summarize
+                };
+                scan(demand, b.factors, true).or_else(|| cost::exact_result(demand, b.factors))?
+            } else {
+                cost::exact_result(demand, b.factors)?
+            }
+        } else {
+            self.session
+                .try_monge_four_tick(true, guarded, chart.origin, demand, budget)?
+        };
+        if self.session.engine.poll_advance_cancellation()
+            || self.session.engine.arena_epoch != epoch
+            || self.session.current_root != Some(root)
+        {
+            return None;
+        }
+        if self.bound.is_none() {
+            self.bound = Some(BoundResponse {
+                root,
+                epoch,
+                origin: chart.origin,
+                frame: demand.chart.frame,
+                carry: demand.carry_sector,
+                factors: value.factors,
+            });
+        }
+        Some(FourTickCost::report(value, demand))
+    }
+}
+
+#[cfg(all(test, feature = "packed-leaf"))]
+#[test]
+fn retained_cost_does_not_reopen_source_or_accept_stale_binding() -> Result<(), String> {
+    use crate::hashlife::{
+        node::CELL_READS,
+        scheduler::packed_parent::deep_constraint::monge_four_tick::completion_audit,
+    };
+    let live = [0, 8, 13, 21, 22, 23, 27, 31, 35, 37, 43, 56, 60, 76];
+    let board = crate::bitgrid::BitGrid::from_cells(&live.map(|i| (3 + i % 9, 3 + i / 9)));
+    let mut session = HashLifeSession::new();
+    session
+        .try_load_grid(&board)
+        .map_err(|e| format!("{e:?}"))?;
+    let mut parent = session.cost_parent();
+    let mut chart = CostChart {
+        origin: (0, 0),
+        ports: [(5, 4), (9, 4), (5, 7), (9, 7), (5, 10), (9, 10)],
+        marks: [(6, 7), (8, 7)],
+        weights: [3, 5],
+        sector: CostSector::Latent {
+            rows: [1, 0, 2, 3],
+            columns: [1, 3, 2, 0],
+        },
+    };
+    CELL_READS.set(0);
+    completion_audit::take();
+    for (guarded, reads, costs) in [
+        (false, 92, 72),
+        (false, 0, 72),
+        (true, 0, 132),
+        (false, 0, 72),
+    ] {
+        let result = parent.query(chart, 10000, guarded).ok_or("valid parent")?;
+        assert_eq!(result.witnesses, 0x9eed_beba);
+        assert_eq!(
+            (CELL_READS.replace(0), completion_audit::take()),
+            (reads, costs)
+        );
+    }
+    chart.sector = CostSector::Latent {
+        rows: [0, 1, 2, 3],
+        columns: [0, 1, 2, 3],
+    };
+    let fallback = parent.query(chart, 0, true).ok_or("exact fallback")?;
+    assert!(!fallback.certified);
+    assert_eq!((CELL_READS.replace(0), completion_audit::take()), (0, 104));
+    let b = parent.bound.as_mut().ok_or("binding")?;
+    b.epoch = b.epoch.wrapping_add(1);
+    assert!(parent.query(chart, 10000, false).is_none());
+    let b = parent.bound.as_mut().ok_or("binding")?;
+    b.epoch = parent.session.engine.arena_epoch;
+    b.root = super::NodeId::ZERO;
+    assert!(parent.query(chart, 10000, false).is_none());
+    assert_eq!(CELL_READS.get(), 0);
+    Ok(())
 }

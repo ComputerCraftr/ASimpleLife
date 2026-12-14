@@ -10,6 +10,8 @@ use crate::probe_table::ProbeKey;
 pub(in crate::hashlife) mod join_preflight;
 #[cfg(feature = "packed-leaf")]
 mod packed_leaf;
+#[cfg(all(test, feature = "packed-leaf", feature = "experimental-future"))]
+pub(super) use packed_leaf::CELL_READS;
 #[cfg(feature = "resumable-gc")]
 mod reuse;
 

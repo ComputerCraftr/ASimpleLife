@@ -160,11 +160,11 @@ pub fn translate(source: &str) -> Result<String, String> {
             }
         || *result
             != parse_quote! {
-                let mut result = summarize(demand, values, true).or_else(|| summarize(demand, values, false))?;
+                let mut result = summarize(demand, values, guarded).or_else(|| summarize(demand, values, false))?;
             }
         || *carry_result
             != parse_quote! {
-                let mut result = summarize_carry(demand, values, true).or_else(|| summarize_carry(demand, values, false))?;
+                let mut result = summarize_carry(demand, values, guarded).or_else(|| summarize_carry(demand, values, false))?;
             }
         || *reads != parse_quote!(result.source_reads = observation.source_reads;)
         || *factors != parse_quote!(result.life_factors = observation.factors;)
