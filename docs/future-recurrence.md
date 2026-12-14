@@ -634,6 +634,10 @@ bound pair. Matching fixed outer columns are required. This says nothing
 about whether the rest of the loaded board repeats. Low orders use truncated
 convolution. With projection requested, large supported orders can use
 finite Cauchy extraction with more sample points than the polynomial degree.
+The [coefficient proof](../proofs/subjects/faq/Rust_Parent_Coefficient.thy)
+starts with the two supplied child polynomials. It checks that repeating
+their ordered product and projecting a coefficient agree for every admitted
+order. The physical board tests below check how those inputs are built.
 These residues cannot be substituted into the modulo-25 receiver.
 
 Run the [public checks](../tests/faq/faq_public_query.rs) with
