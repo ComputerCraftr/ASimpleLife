@@ -585,7 +585,12 @@ a complete successor crop. The separate one-tick mixed-seam experiment
 still requires explicit activation.
 
 Run `cargo test --locked --release --test faq_public_query` for the public
-example and snapshot check. On an idle host, run
+example and snapshot check. To measure the cost of binding two placements,
+run `cargo test --locked --release --test faq_public_bench faq_paired_placements -- --exact --ignored --nocapture`.
+It times the initial query, certification and subsequent reads, with separate
+unbound and baseline control samples. The pressure case requires at least
+24 MiB retained under a 32 MiB engine limit when the query begins. Session
+setup is outside the timing window. For the full set of benchmarks, run
 `cargo test --locked --release --test faq_public_bench -- --ignored --nocapture`
 to compare the public query and scalar fallback with fresh sessions. The
 output separates setup from query time and reports retained bytes before

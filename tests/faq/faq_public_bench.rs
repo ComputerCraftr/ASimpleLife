@@ -344,3 +344,105 @@ fn faq_public_marked_benchmark() -> Result<(), String> {
     println!("FAQ_PUBLIC_BENCH_JSON={output}");
     Ok(())
 }
+
+// Compare repeated public calls with and without an explicit certificate on
+// one fixed session. Cold certification is included in each timed batch.
+// Session setup and the independent scalar check are deliberately excluded.
+#[test]
+#[ignore = "non-release benchmark: repeated marked placements under the shared validation lease"]
+fn faq_paired_placements() -> Result<(), String> {
+    let demand = MarkedFourTickDemand {
+        frame: 0,
+        seam: [0, 1, 2, 3, 4, 5],
+        marks: [(6, 7), (8, 7)],
+        weights: [3, 3],
+    };
+    let mut grid = BitGrid::empty();
+    for i in [0, 8, 13, 21, 22, 23, 27, 31, 35, 37, 43, 56, 60, 76] {
+        grid.set(3 + i % 9, 3 + i / 9, true);
+        if i > 8 {
+            grid.set(35 + i % 9, 3 + i / 9, true);
+        }
+    }
+    for pressure in [false, true] {
+        let mut session = HashLifeSession::with_limits(HashLifeLimits {
+            soft_memory_bytes: FLOOR,
+            hard_memory_bytes: CAP,
+        });
+        // Keep the two nonisometric charts on the current board. Vary only
+        // unrelated cells, loading until the configured pressure floor is
+        // actually reached. A previously busy but now empty arena cannot pass.
+        for index in 0..256 {
+            let mut input = grid.clone();
+            if pressure {
+                let noise = random_soup(192, 192, 35, 0x5345_414d_1201 + index);
+                for (x, y) in noise.live_cells() {
+                    input.set(x + 64, y, true);
+                }
+            }
+            session
+                .try_load_grid(&input)
+                .map_err(|e| format!("load: {e:?}"))?;
+            if !pressure || session.allocated_bytes() >= FLOOR {
+                break;
+            }
+        }
+        let before = snapshot(&mut session)?;
+        let retained = session.allocated_bytes();
+        assert!(retained <= CAP);
+        assert!(
+            !pressure || retained >= FLOOR,
+            "pressure floor missed at {retained} bytes"
+        );
+        let expected = session
+            .marked_four_tick()
+            .query((0, 0), demand, 0)
+            .ok_or("reference")?;
+        let other = session
+            .marked_four_tick()
+            .query((32, 0), demand, 0)
+            .ok_or("reference")?;
+        assert!(same_response(&expected, &other));
+        let mut sample = |bind: bool, reps: usize| -> Result<u128, String> {
+            let start = Instant::now();
+            for _ in 0..32 {
+                let mut q = session.marked_four_tick();
+                let first = q.query((0, 0), demand, FAST_BUDGET).ok_or("primary")?;
+                assert!(!first.cache_hit && same_response(&first, &expected));
+                if bind {
+                    std::hint::black_box(
+                        q.bind_equivalent((32, 0), demand, FAST_BUDGET)
+                            .ok_or("certification")?,
+                    );
+                }
+                for i in 1..reps {
+                    let origin = if i % 2 == 0 { (0, 0) } else { (32, 0) };
+                    let answer = q.query(origin, demand, FAST_BUDGET).ok_or("query")?;
+                    assert_eq!(answer.cache_hit, bind);
+                    assert!(same_response(&answer, &expected));
+                }
+            }
+            Ok(start.elapsed().as_nanos())
+        };
+        for reps in [2, 32] {
+            for trial in 0..TRIALS {
+                for pair in 0..(WARMUPS + PAIRS) {
+                    let mut order = [0, 1, 2, 3];
+                    if (pair + trial) % 2 != 0 {
+                        order.reverse();
+                    }
+                    let mut times = [0_u128; 4];
+                    for i in order {
+                        times[i] = sample(i == 1, reps)?;
+                    }
+                    println!(
+                        "FAQ_PLACEMENTS pressure={pressure} retained={retained} reps={reps} trial={trial} pair={pair} nanos={times:?}"
+                    );
+                }
+            }
+        }
+        assert_eq!(before, snapshot(&mut session)?);
+        assert_eq!(retained, session.allocated_bytes());
+    }
+    Ok(())
+}
