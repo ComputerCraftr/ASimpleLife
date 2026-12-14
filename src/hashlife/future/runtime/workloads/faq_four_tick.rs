@@ -1,122 +1,13 @@
 //! Explicit source-bound four-tick marked continuation measurement.
 use super::*;
-use crate::hashlife::scheduler::packed_parent::faq_four_tick::{Demand, Response};
+use crate::hashlife::scheduler::packed_parent::faq_four_tick::Demand;
 
 #[cfg(test)]
 thread_local! { static ARM_FAQ_WARM_POISON: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
 
-// Independent scalar baseline over the complete local board for each legal
-// assignment. It does not use the cone evaluator or its intermediate masks.
-fn literal(words: [u64; 4], demand: Demand) -> Option<Response> {
-    if demand.frame >= 8 || demand.seam != [0, 1, 2, 3, 4, 5] {
-        return None;
-    }
-    let transform = |(mut x, mut y): (usize, usize)| {
-        if demand.frame & 1 != 0 {
-            x = 15 - x;
-        }
-        for _ in 0..demand.frame / 2 {
-            (x, y) = (15 - y, x);
-        }
-        (x, y)
-    };
-    let marks = [(6, 7), (8, 7)].map(transform);
-    if demand.marks
-        != marks.map(|(x, y)| {
-            (
-                u8::try_from(x).unwrap_or(255),
-                u8::try_from(y).unwrap_or(255),
-            )
-        })
-    {
-        return None;
-    }
-    let ports = [(5, 4), (9, 4), (5, 7), (9, 7), (5, 10), (9, 10)].map(transform);
-    let mut output = Response {
-        forward: [255; 64],
-        reverse: [255; 64],
-        coefficients: [[0; 2]; 64],
-        source_reads: 0,
-        factors: 0,
-        work_bound: 0,
-        cache_hit: false,
-    };
-    for assignment in 0_u8..64 {
-        if !(2..=4).contains(&assignment.count_ones()) {
-            continue;
-        }
-        let mut board = [[false; 16]; 16];
-        for (y, row) in board.iter_mut().enumerate() {
-            for (x, cell) in row.iter_mut().enumerate() {
-                *cell = words[(y / 8) * 2 + x / 8] & (1_u64 << ((y % 8) * 8 + x % 8)) != 0;
-            }
-        }
-        for (i, (x, y)) in ports.into_iter().enumerate() {
-            board[y][x] = assignment & (1 << i) != 0;
-        }
-        let mut pair = [0_u8; 2];
-        for tick in 1..=4 {
-            let mut next = [[false; 16]; 16];
-            for y in 1..15 {
-                for x in 1..15 {
-                    let mut n = 0;
-                    for dy in 0..3 {
-                        for dx in 0..3 {
-                            if (dx, dy) != (1, 1) {
-                                n += u8::from(board[y + dy - 1][x + dx - 1]);
-                            }
-                        }
-                    }
-                    next[y][x] = n == 3 || (n == 2 && board[y][x]);
-                }
-            }
-            board = next;
-            if tick == 2 || tick == 4 {
-                let weight: u32 = marks
-                    .into_iter()
-                    .zip(demand.weights)
-                    .map(|((x, y), w)| u32::from(board[y][x]) * u32::from(w))
-                    .sum();
-                pair[tick / 2 - 1] =
-                    u8::try_from((weight * weight.saturating_sub(1) / 2) % 25).ok()?;
-            }
-        }
-        let run = |cs: [u8; 2]| {
-            let mut row = [1_u16, 2_u16];
-            for (i, c) in cs.into_iter().enumerate() {
-                row = [(row[0] * u16::from(c) + row[1]) % 25, row[0]];
-                if row[0] == 3 {
-                    return u8::try_from(i + 1).unwrap_or(0);
-                }
-            }
-            0
-        };
-        output.coefficients[usize::from(assignment)] = pair;
-        output.forward[usize::from(assignment)] = run(pair);
-        output.reverse[usize::from(assignment)] = run([pair[1], pair[0]]);
-    }
-    Some(output)
-}
-
-pub(super) fn sample_chart(
-    session: &HashLifeSession,
-    origin: (i64, i64),
-) -> Result<[u64; 4], String> {
-    let mut words = [0_u64; 4];
-    for y in 0..16_usize {
-        for x in 0..16_usize {
-            let px = origin.0 + i64::try_from(x).map_err(|_| "chart x")?;
-            let py = origin.1 + i64::try_from(y).map_err(|_| "chart y")?;
-            if session
-                .sample_cell(px, py)
-                .ok_or("chart source unavailable")?
-            {
-                words[(y / 8) * 2 + x / 8] |= 1_u64 << ((y % 8) * 8 + x % 8);
-            }
-        }
-    }
-    Ok(words)
-}
+pub(super) use crate::hashlife::session::{
+    faq_literal as literal, faq_sample_chart as sample_chart,
+};
 
 pub(super) fn measure(
     request: &Request,
@@ -177,7 +68,7 @@ pub(super) fn measure(
     let enabled = request
         .controls
         .and_then(|controls| controls.faq_marked)
-        .unwrap_or(false);
+        .unwrap_or(true);
     if let Some(controls) = request.controls {
         if let Some(enabled) = controls.constraint_separator {
             session.set_constraint_separator(enabled);

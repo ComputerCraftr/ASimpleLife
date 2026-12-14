@@ -1,13 +1,13 @@
 //! Reuse the FAQ scalar stencil and packing checks for the physical cost oracle.
 use syn::{Expr, Item, Stmt, parse_quote, visit_mut::VisitMut};
 
-fn literal(file: &syn::File) -> Result<&syn::ItemFn, String> {
+fn literal(file: &syn::File, visibility: syn::Visibility) -> Result<&syn::ItemFn, String> {
     let mut functions = file.items.iter().filter_map(|item| match item {
         Item::Fn(f) if f.sig.ident == "literal" => Some(f),
         _ => None,
     });
     let f = functions.next().ok_or("missing literal")?;
-    if functions.next().is_some() || !f.attrs.is_empty() || f.vis != syn::Visibility::Inherited {
+    if functions.next().is_some() || !f.attrs.is_empty() || f.vis != visibility {
         return Err("ambiguous or conditional literal".into());
     }
     Ok(f)
@@ -71,8 +71,8 @@ pub fn translate(source: &str, faq: &str) -> Result<String, String> {
     let file = syn::parse_file(source).map_err(|e| e.to_string())?;
     let other = syn::parse_file(faq).map_err(|e| e.to_string())?;
     check_selection(&file)?;
-    let f = literal(&file)?;
-    let reference = literal(&other)?;
+    let f = literal(&file, syn::Visibility::Inherited)?;
+    let reference = literal(&other, parse_quote!(pub(in crate::hashlife)))?;
     // Reject even common changes to the stencil unless the shared importer
     // supports them. Its HOL definitions are installed before this projection.
     super::faq_fallback::literal_counts(reference)?;

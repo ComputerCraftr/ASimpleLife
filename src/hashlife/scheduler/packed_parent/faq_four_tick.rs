@@ -14,22 +14,22 @@ thread_local! {
 pub(in crate::hashlife) const FIXED_SOURCE_READS: usize = 93;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::hashlife) struct Demand {
-    pub(in crate::hashlife) frame: u8,
-    pub(in crate::hashlife) seam: [u8; 6],
-    pub(in crate::hashlife) marks: [(u8, u8); 2],
-    pub(in crate::hashlife) weights: [u8; 2],
+pub struct Demand {
+    pub frame: u8,
+    pub seam: [u8; 6],
+    pub marks: [(u8, u8); 2],
+    pub weights: [u8; 2],
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::hashlife) struct Response {
-    pub(in crate::hashlife) forward: [u8; 64],
-    pub(in crate::hashlife) reverse: [u8; 64],
-    pub(in crate::hashlife) coefficients: [[u8; 2]; 64],
-    pub(in crate::hashlife) source_reads: usize,
-    pub(in crate::hashlife) factors: usize,
-    pub(in crate::hashlife) work_bound: usize,
-    pub(in crate::hashlife) cache_hit: bool,
+pub struct Response {
+    pub forward: [u8; 64],
+    pub reverse: [u8; 64],
+    pub coefficients: [[u8; 2]; 64],
+    pub source_reads: usize,
+    pub factors: usize,
+    pub work_bound: usize,
+    pub cache_hit: bool,
 }
 
 /// One exact immutable source and demand. The epoch tracks compaction.
@@ -77,7 +77,7 @@ fn trace(coefficients: [u8; 2]) -> u8 {
     0
 }
 
-fn valid_chart(demand: Demand) -> bool {
+pub(in crate::hashlife) fn valid_chart(demand: Demand) -> bool {
     demand.seam == [0, 1, 2, 3, 4, 5]
         && point(demand.frame, (6, 7)) == Some(demand.marks[0])
         && point(demand.frame, (8, 7)) == Some(demand.marks[1])

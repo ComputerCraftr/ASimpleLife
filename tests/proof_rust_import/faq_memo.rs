@@ -22,11 +22,11 @@ pub fn translate(session: &str, donor: &str, runtime: &str) -> Result<String, St
     let demand = find_struct("Demand")?;
     let demand_expected: syn::ItemStruct = parse_quote! {
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-        pub(in crate::hashlife) struct Demand {
-            pub(in crate::hashlife) frame: u8,
-            pub(in crate::hashlife) seam: [u8; 6],
-            pub(in crate::hashlife) marks: [(u8, u8); 2],
-            pub(in crate::hashlife) weights: [u8; 2],
+        pub struct Demand {
+            pub frame: u8,
+            pub seam: [u8; 6],
+            pub marks: [(u8, u8); 2],
+            pub weights: [u8; 2],
         }
     };
     if demand.fields != demand_expected.fields || demand.attrs != demand_expected.attrs {
@@ -36,7 +36,7 @@ pub fn translate(session: &str, donor: &str, runtime: &str) -> Result<String, St
     let expected: syn::ItemStruct = parse_quote! {
         pub(in crate::hashlife) struct Memo {
             pub(in crate::hashlife) owner: NodeId,
-    pub(in crate::hashlife) owner_generation: u32,
+            pub(in crate::hashlife) owner_generation: u32,
             pub(in crate::hashlife) epoch: u64,
             pub(in crate::hashlife) generation: u64,
             pub(in crate::hashlife) source_origin: (Coord, Coord),

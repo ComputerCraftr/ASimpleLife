@@ -921,7 +921,7 @@ fn periodic_dense_import_checks_every_route_and_fallback() -> Result<(), String>
 #[test]
 fn physical_cost_literal_pins_observations_and_inlet_bits() -> Result<(), String> {
     let source = include_str!("../src/hashlife/future/runtime/workloads/monge_four_tick.rs");
-    let faq = include_str!("../src/hashlife/future/runtime/workloads/faq_four_tick.rs");
+    let faq = include_str!("../src/hashlife/session/faq_demand.rs");
     let lower = |s: &str| import::monge_literal::translate(s, faq);
     let original = lower(source)?;
     assert_eq!(

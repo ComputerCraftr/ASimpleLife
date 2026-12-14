@@ -66,12 +66,15 @@ pub use gc::quiescent::HashLifeReclamation;
 pub use geometry::{HashLifeGeometryError, MAX_COORD_ROOT_LEVEL};
 pub use memory::{HashLifeAllocationClass, HashLifeAllocationFailure};
 pub use population::PopulationCount;
-pub use session::HashLifeSession;
+pub use scheduler::packed_parent::faq_four_tick::{
+    Demand as MarkedFourTickDemand, Response as MarkedFourTickResponse,
+};
 #[cfg(feature = "resumable-gc")]
 pub use session::{
     HashLifeAdvancePoll, HashLifeOwnedAdvance, HashLifeOwnedTailReclamation, HashLifeShapeMarkPoll,
     HashLifeShapeReclaimPoll, HashLifeShapeReclamation, HashLifeTailPoll, HashLifeTailReclamation,
 };
+pub use session::{HashLifeSession, MarkedFourTick};
 pub(crate) use session_types::HashLifeMaterializationError;
 #[cfg(feature = "resumable-gc")]
 pub use session_types::HashLifeReclamationStats;

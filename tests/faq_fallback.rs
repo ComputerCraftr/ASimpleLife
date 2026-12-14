@@ -5,14 +5,23 @@ mod import;
 #[test]
 fn faq_fallback_import_rejects_changed_selection_and_cache() -> Result<(), String> {
     let source = include_str!("../src/hashlife/future/runtime/workloads/faq_four_tick.rs");
-    let original = import::faq_fallback::translate(source)?;
+    let session = include_str!("../src/hashlife/session/faq_demand.rs");
+    let original = import::faq_fallback::translate(source, session)?;
     assert!(original.contains("definition rust_literal_board"));
     assert!(original.contains("definition rust_literal_response_arrays"));
     let formatted = source.replacen("if chart.is_none()", "if /* cache */ chart.is_none()", 1);
-    assert_eq!(original, import::faq_fallback::translate(&formatted)?);
-    let mutated = source.replacen("n == 3 ||", "n == 4 ||", 1);
-    assert_ne!(original, import::faq_fallback::translate(&mutated)?);
+    assert_eq!(
+        original,
+        import::faq_fallback::translate(&formatted, session)?
+    );
+    let mutated = session.replacen("n == 3 ||", "n == 4 ||", 1);
+    assert_ne!(original, import::faq_fallback::translate(source, &mutated)?);
     for (before, after) in [
+        ("faq_literal as literal", "other_literal as literal"),
+        (
+            ".and_then(|controls| controls.faq_marked)\n        .unwrap_or(true)",
+            ".and_then(|controls| controls.faq_marked)\n        .unwrap_or(false)",
+        ),
         ("for dy in 0..3", "for dy in 0..2"),
         ("board = next;", "next = board;"),
         ("if tick == 2 || tick == 4", "if tick == 1 || tick == 4"),
@@ -50,9 +59,10 @@ fn faq_fallback_import_rejects_changed_selection_and_cache() -> Result<(), Strin
             "literal(chart.ok_or(\"chart unavailable\")?, other)",
         ),
     ] {
-        let changed = source.replacen(before, after, 1);
-        assert_ne!(changed, source);
-        assert!(import::faq_fallback::translate(&changed).is_err());
+        let workload_changed = source.replacen(before, after, 1);
+        let session_changed = session.replacen(before, after, 1);
+        assert!(workload_changed != source || session_changed != session);
+        assert!(import::faq_fallback::translate(&workload_changed, &session_changed).is_err());
     }
     Ok(())
 }

@@ -249,9 +249,26 @@ pub(super) fn literal_counts(literal: &syn::ItemFn) -> Result<(u8, u8), String> 
     ))
 }
 
-pub fn translate(source: &str) -> Result<String, String> {
+pub fn translate(source: &str, session: &str) -> Result<String, String> {
     let file = syn::parse_file(source).map_err(|e| e.to_string())?;
-    let samples: Vec<_> = file
+    let shared = syn::parse_file(session).map_err(|e| e.to_string())?;
+    let linked: syn::ItemUse = syn::parse_quote! {
+        pub(super) use crate::hashlife::session::{faq_literal as literal, faq_sample_chart as sample_chart};
+    };
+    if file
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Use(u) => Some(u),
+            _ => None,
+        })
+        .filter(|u| **u == linked)
+        .count()
+        != 1
+    {
+        return Err("FAQ shared literal/sample link changed".into());
+    }
+    let samples: Vec<_> = shared
         .items
         .iter()
         .filter_map(|i| match i {
@@ -260,7 +277,7 @@ pub fn translate(source: &str) -> Result<String, String> {
         })
         .collect();
     let expected_sample: syn::ItemFn = syn::parse_quote! {
-        pub(super) fn sample_chart(session: &HashLifeSession, origin: (i64,i64),) -> Result<[u64;4],String> {
+        pub(in crate::hashlife) fn sample_chart(session: &HashLifeSession, origin: (i64,i64),) -> Result<[u64;4],String> {
             let mut words = [0_u64;4];
             for y in 0..16_usize {
                 for x in 0..16_usize {
@@ -287,7 +304,7 @@ pub fn translate(source: &str) -> Result<String, String> {
     }
     let expected_literal: syn::Signature =
         syn::parse_quote!(fn literal(words: [u64; 4], demand: Demand) -> Option<Response>);
-    let literals: Vec<_> = file
+    let literals: Vec<_> = shared
         .items
         .iter()
         .filter_map(|i| match i {
@@ -300,6 +317,21 @@ pub fn translate(source: &str) -> Result<String, String> {
         return Err("FAQ literal value type".into());
     }
     let (birth, survival) = literal_counts(literals[0])?;
+    let enabled: Vec<_> = f
+        .block
+        .stmts
+        .iter()
+        .filter_map(|stmt| local(stmt, "enabled"))
+        .collect();
+    let expected_enabled: Expr = syn::parse_quote!(
+        request
+            .controls
+            .and_then(|controls| controls.faq_marked)
+            .unwrap_or(true)
+    );
+    if !matches!(enabled.as_slice(), [value] if **value == expected_enabled) {
+        return Err("FAQ automatic request default changed".into());
+    }
     let position = f.block.stmts.iter().position(|s| matches!(s,Stmt::Expr(Expr::ForLoop(l),None) if matches!(l.pat.as_ref(),Pat::Ident(i) if i.ident=="iteration"))).ok_or("FAQ loop location")?;
     let Some(Stmt::Local(chart)) = position.checked_sub(1).and_then(|i| f.block.stmts.get(i))
     else {

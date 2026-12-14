@@ -24,10 +24,14 @@ pub use collection::{
     HashLifeShapeReclaimPoll, HashLifeShapeReclamation, HashLifeTailPoll, HashLifeTailReclamation,
 };
 mod conversion;
-#[cfg(any(test, feature = "experimental-future"))]
 mod faq_demand;
+pub use faq_demand::MarkedFourTick;
 #[cfg(test)]
 pub(in crate::hashlife) use faq_demand::POISON_FAQ_SOURCE;
+#[cfg(any(test, feature = "experimental-future"))]
+pub(in crate::hashlife) use faq_demand::{
+    literal as faq_literal, sample_chart as faq_sample_chart,
+};
 mod inspection;
 mod macrocell;
 mod measurement;

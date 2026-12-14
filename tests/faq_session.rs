@@ -14,6 +14,15 @@ fn public_session_caller_rejects_budget_epoch_and_reader_mutations() -> Result<(
     assert_ne!(source, formatted);
     assert_eq!(original, faq_session::translate(&formatted)?);
     for (before, after) in [
+        ("memo: None,", "memo: Some(value),"),
+        (
+            "if !faq_four_tick::valid_chart(demand)",
+            "if faq_four_tick::valid_chart(demand)",
+        ),
+        (
+            "sample_chart(self.session, origin).ok()?",
+            "sample_chart(self.session, (0,0)).ok()?",
+        ),
         (
             "checked_sub(node_visit_bound)?",
             "checked_add(node_visit_bound)?",

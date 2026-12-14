@@ -58,10 +58,7 @@ fn memo_key_publication_and_default_reject_mutation() -> Result<(), String> {
             "pub(in crate::hashlife) epoch: u64,",
             "pub(in crate::hashlife) epoch: u32,",
         ),
-        (
-            "pub(in crate::hashlife) weights: [u8; 2],",
-            "pub(in crate::hashlife) weights: [u8; 3],",
-        ),
+        ("pub weights: [u8; 2],", "pub weights: [u8; 3],"),
         (
             "#[derive(Clone, Copy, Debug, PartialEq, Eq)]",
             "#[derive(Clone, Copy, Debug)]",
