@@ -88,15 +88,41 @@ fn public_emission_evolves_through_life_and_public_decoder_reads_the_byte() {
         for _ in 0..3 {
             scalar = scalar_tick(&scalar);
         }
-        let expected_board = BitGrid::from_cells(&scalar.into_iter().collect::<Vec<_>>());
+        let expected_board = BitGrid::from_cells(&scalar.iter().copied().collect::<Vec<_>>());
         assert_eq!(actual, expected_board);
         assert_eq!(read_life_register(&actual, 3), Ok(Some(expected)));
         let output_path = directory.join(format!("generation-{expected}.rle"));
-        std::fs::write(
-            &output_path,
-            a_simple_life::rle::encode(&actual, 3).or_invariant("XRLE"),
-        )
-        .or_invariant("save evolved state");
+        let initial_path = directory.join(format!("initial-{expected}.rle"));
+        std::fs::write(&initial_path, xrle).or_invariant("write emitted board");
+        let waiting = run_project_cli(&directory, env!("CARGO_BIN_EXE_bf_life"), |command| {
+            command.arg("--read-life-register").arg(&initial_path);
+        });
+        assert!(waiting.status.success());
+        assert_eq!(String::from_utf8_lossy(&waiting.stdout).trim(), "waiting");
+
+        let advanced =
+            run_project_cli(&directory, env!("CARGO_BIN_EXE_a_simple_life"), |command| {
+                command
+                    .args(["--headless", "--load"])
+                    .arg(&initial_path)
+                    .args([
+                        "--hashlife-memory-mib",
+                        "64",
+                        "--target-generation",
+                        "3",
+                        "--export-rle",
+                    ])
+                    .arg(&output_path);
+            });
+        assert!(
+            advanced.status.success(),
+            "{}",
+            String::from_utf8_lossy(&advanced.stderr)
+        );
+        let actual_text = std::fs::read_to_string(&output_path).or_invariant("evolved XRLE");
+        let actual = a_simple_life::rle::parse_rle(&actual_text).or_invariant("parse evolved XRLE");
+        assert_eq!(actual.generation, 3);
+        assert_eq!(actual.cells.into_iter().collect::<HashSet<_>>(), scalar);
         let decoded = run_project_cli(&directory, env!("CARGO_BIN_EXE_bf_life"), |command| {
             command.arg("--read-life-register").arg(&output_path);
         });
