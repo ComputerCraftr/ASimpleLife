@@ -23,7 +23,13 @@ diagnostics. Stable libtest has no stable structured listing or result stream,
 so `ci.py` keeps a narrow compatibility reader and rejects missing, duplicate,
 or zero-pass results. The pressure benchmark likewise has a legacy CLI trace
 adapter; it rejects duplicate and empty fields, but the trace is not yet a
-versioned typed receipt.
+versioned typed receipt. The current Rust CLI emits separate target memory,
+reclamation, reuse and dispatch diagnostics, plus ordered denial and recovery
+events. A replacement must encode all of those observations, preserve their
+ordering and the candidate/reference distinctions, and avoid allocating in
+the pressure audit hook. Existing registrations pin the old driver, so the
+typed receipt also needs a new version and actual CLI compatibility tests before
+it can replace the explicitly recognized legacy format.
 
 Other textual readers are not Rust source parsers. The compiled-C toolchain
 checks inspect platform linker scripts and dependency files; Cargo metadata,

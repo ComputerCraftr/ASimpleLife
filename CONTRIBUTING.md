@@ -79,6 +79,8 @@ for backend selection and differential tests. The [generated-C test guide](docs/
 explains compilation caching and its controls. Dependency changes should carry the manifest and lockfile
 updates together when the resolution changes.
 
+The [source-check boundaries](docs/source-check-boundaries.md) explain which
+checks parse syntax, which consume tool output, and what their results establish.
 The [source policies](src/test_support/source_policy/source_shape.rs) discover Rust and C files
 across the repository, including nested Cargo packages and custom target and
 module paths. One inventory applies the fewer-than-1,000-lines limit to each
