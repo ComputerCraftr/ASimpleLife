@@ -179,6 +179,7 @@ jobs:
           freebsd-version -ku
           rustc -vV
           cargo -V
+          cargo clippy --version
           cc --version
           python3 -V
           python3 -c 'import tomllib'
@@ -200,15 +201,21 @@ jobs:
         run: |
           set -eu
           cd /tmp/asl-ci/source
+          phase=checkout
+          trap 'status=$?; if [ "$status" -ne 0 ]; then echo "::error title=FreeBSD::$phase failed ($status)"; fi' EXIT
           git ls-files --error-unmatch Cargo.lock
           export CARGO_HOME=/tmp/asl-ci/cargo
           export CARGO_TARGET_DIR=/tmp/asl-ci/target
           echo "FreeBSD exact dependency hit: ${{ steps.deps.outputs.cache-hit == 'true' }}"
           if [ -d ../incoming ]; then
+            phase=restore
             python3 .github/scripts/guest_cache.py restore
           fi
+          phase=lint
           python3 .github/scripts/ci.py lint
+          phase=cross
           python3 .github/scripts/ci.py cross
+          phase=smoke
           python3 .github/scripts/ci.py portable-smoke
       - name: Collect only locked guest dependencies
         if: env.ASL_CACHE_WRITE == 'true' && steps.deps.outputs.cache-hit != 'true'

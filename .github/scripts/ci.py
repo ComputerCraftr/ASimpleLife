@@ -69,20 +69,28 @@ def run(command: list[str], *, stdout: int | None = None) -> subprocess.Complete
 
 def _run(command: list[str], *, stdout: int | None = None) -> subprocess.CompletedProcess[str]:
     print("+", " ".join(map(str, command)), flush=True)
-    if "--lib" in command and "test" in command:
+    lint = command[:2] == ["cargo", "clippy"]
+    if lint or ("--lib" in command and "test" in command):
         # Cargo reports success even when a renamed filter selects nothing.
         # Stream diagnostics and require a positive libtest summary as well.
         passed = False
-        with subprocess.Popen(command, stdout=subprocess.PIPE, text=True, errors="replace") as child:
+        diagnostics: list[str] = []
+        with subprocess.Popen(command, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT if lint else None,
+                              text=True, errors="replace") as child:
             if child.stdout is None:
-                raise RuntimeError("libtest stdout pipe is missing")
+                raise RuntimeError("Cargo output pipe is missing")
             for line in child.stdout:
                 print(line, end="", flush=True)
+                if lint and len(diagnostics) < 5 and "error:" in line:
+                    diagnostics.append(line.strip()[:160])
                 if re.match(r"^test result: ok\. [1-9][0-9]* passed; 0 failed;", line):
                     passed = True
             if status := child.wait():
+                if lint and diagnostics:
+                    raise RuntimeError(f"Clippy failed ({status}): {' | '.join(diagnostics)}")
                 raise subprocess.CalledProcessError(status, command)
-        if not passed:
+        if not lint and not passed:
             raise RuntimeError(f"No passing library tests reported by {command}")
         return subprocess.CompletedProcess[str](command, 0)
     return subprocess.run(command, check=True, stdout=stdout, text=True)
@@ -140,8 +148,7 @@ def lint_command(*, all_features: bool = False, json_messages: bool = False) -> 
     command = ["cargo", "clippy", "--locked", "--workspace", "--all-targets"]
     if all_features:
         command.append("--all-features")
-    if json_messages:
-        command.append("--message-format=json")
+    command.append("--message-format=json" if json_messages else "--message-format=short")
     return [*command, "--", "-D", "warnings"]
 
 
@@ -164,8 +171,12 @@ def verify_lint_controls() -> None:
         control_crate(path)
         for name, source, expected in LINT_CONTROLS:
             (path / "src" / "lib.rs").write_text(source, encoding="utf-8")
+            print(f"Checking lint control {name}", flush=True)
             command = lint_command(json_messages=True)
-            result = subprocess.run(command, cwd=path, capture_output=True, text=True, check=False)
+            # Controls replace the same source file repeatedly. Isolate fingerprints
+            # even on coarse clocks and when CI exports a shared target directory.
+            env = os.environ | {"CARGO_TARGET_DIR": str(path / "target" / name)}
+            result = subprocess.run(command, cwd=path, env=env, capture_output=True, text=True, check=False)
             codes: set[str] = set()
             for line in result.stdout.splitlines():
                 try:
@@ -221,7 +232,9 @@ def strict_lint() -> None:
         # Match the guest's packaged compiler and driver before checking code.
         def package(tool: str) -> str:
             binary = subprocess.check_output(["which", tool], text=True).strip()
-            return subprocess.check_output(["pkg", "which", "-q", binary], text=True).strip()
+            owner = subprocess.check_output(["pkg", "which", "-q", binary], text=True).strip()
+            print(f"{binary} provided by {owner}", flush=True)
+            return owner
 
         rust = package("rustc")
         if not rust or rust != package("clippy-driver"):
@@ -333,5 +346,8 @@ if __name__ == "__main__":
         with phase("CI plan"):
             main(sys.argv[1:])
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+        if sys.argv[1:] == ["lint"]:
+            summary = str(error).splitlines()[0][:500].replace("%", "%25")
+            print(f"::error title=Rust lint::{summary}", flush=True)
         print(f"CI failed: {error}", file=sys.stderr)
         sys.exit(1)

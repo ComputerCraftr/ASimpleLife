@@ -45,7 +45,7 @@ class PlanTests(unittest.TestCase):
         full = ci.lint_command(all_features=True)
         self.assertEqual(default[:5], ["cargo", "clippy", "--locked", "--workspace", "--all-targets"])
         self.assertEqual(full, default[:5] + ["--all-features"] + default[5:])
-        self.assertEqual(default[5:], ["--", "-D", "warnings"])
+        self.assertEqual(default[5:], ["--message-format=short", "--", "-D", "warnings"])
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)
             ci.control_crate(path)
@@ -70,6 +70,8 @@ class PlanTests(unittest.TestCase):
         with patch("ci.subprocess.run", side_effect=expected) as mock_run:
             ci.verify_lint_controls()
         self.assertEqual(mock_run.call_count, len(ci.LINT_CONTROLS))
+        targets = {call.kwargs["env"]["CARGO_TARGET_DIR"] for call in mock_run.call_args_list}
+        self.assertEqual(len(targets), len(ci.LINT_CONTROLS))
         wrong = [completed(None), completed("E0001")]
         with patch("ci.subprocess.run", side_effect=wrong):
             with self.assertRaisesRegex(RuntimeError, "Lint control dead_code failed"):
