@@ -117,13 +117,26 @@ text \<open>The owned cursor skips empty shards within its charged budget
 
 lemma rust_owned_shard_release_progress:
   "cursor < shards \<Longrightarrow> 0 < budget \<Longrightarrow>
-    rust_owned_shard_release True shards cursor budget empty = (shards,budget - 1,True)"
+    rust_owned_shard_release True shards cursor budget empty_count = (shards,budget - 1,True)"
   "cursor < shards \<Longrightarrow> 0 < budget \<Longrightarrow>
     rust_owned_shard_release False shards cursor budget 0 = (cursor + 1, budget - 1, False)"
   "budget = 0 \<Longrightarrow> cursor < shards \<Longrightarrow>
-    rust_owned_shard_release vacant shards cursor budget empty = (cursor, budget, False)"
-  "shards = cursor \<Longrightarrow> rust_owned_shard_release vacant shards cursor budget empty = (cursor,budget,True)"
+    rust_owned_shard_release vacant shards cursor budget empty_count = (cursor, budget, False)"
+  "shards = cursor \<Longrightarrow> rust_owned_shard_release vacant shards cursor budget empty_count = (cursor,budget,True)"
   by (simp_all add: rust_owned_shard_release_def Let_def)
+
+lemma rust_owned_shard_page_budget:
+  assumes shard: "rust_owned_shard_release vacant shards cursor budget empty_count = (next,rest,True)"
+      and pages: "rust_optional_pages n r a rest = (pending,left,done)"
+  shows "rest \<le> budget" "budget - rest + (n + r + a - pending) + left = budget"
+    "pending \<noteq> 0 \<Longrightarrow> pending + rest = n + r + a"
+proof -
+  show bound: "rest \<le> budget"
+    using shard by (auto simp: rust_owned_shard_release_def Let_def split: if_splits)
+  show "budget - rest + (n + r + a - pending) + left = budget"
+    "pending \<noteq> 0 \<Longrightarrow> pending + rest = n + r + a"
+    using bound pages unfolding rust_optional_pages_exact by (auto; presburger)
+qed
 
 text \<open>After all active shards are invalidated, both owned cursors use the
 smaller page quota. For a nonterminal page poll every charged unit

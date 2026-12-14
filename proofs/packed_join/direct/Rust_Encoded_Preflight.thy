@@ -20,21 +20,21 @@ lemma rust_encoded_preflight_scalar_admission_refusal:
   shows "rust_encoded_scalar_admission seam prior modulus mixed power_ok bad_chart bad_observer source = None"
   using assms by (auto simp: rust_encoded_preflight_refuses_def rust_encoded_scalar_admission_def)
 
-lemma rust_encoded_preflight_scalar_dispatch:
-  "(if rust_encoded_preflight_refuses seam prior modulus then None else
-      rust_encoded_dispatch enabled sector limit level before epoch epoch' after
-        (rust_encoded_scalar_admission seam prior modulus mixed power_ok bad_chart bad_observer source)) =
-    rust_encoded_dispatch enabled sector limit level before epoch epoch' after
-        (rust_encoded_scalar_admission seam prior modulus mixed power_ok bad_chart bad_observer source)"
-  using rust_encoded_preflight_scalar_admission_refusal
-  by (auto simp: rust_encoded_dispatch_def split: option.splits)
-
 lemma rust_encoded_preflight_preserves_dispatch:
   assumes "rust_encoded_preflight_refuses seam prior modulus \<Longrightarrow> selected = None"
   shows "(if rust_encoded_preflight_refuses seam prior modulus then None else
       rust_encoded_dispatch enabled sector limit level before epoch epoch' after selected) =
     rust_encoded_dispatch enabled sector limit level before epoch epoch' after selected"
   using assms by (auto simp: rust_encoded_dispatch_def split: option.splits)
+
+lemma rust_encoded_preflight_scalar_dispatch:
+  "(if rust_encoded_preflight_refuses seam prior modulus then None else
+      rust_encoded_dispatch enabled sector limit level before epoch epoch' after
+        (rust_encoded_scalar_admission seam prior modulus mixed power_ok bad_chart bad_observer source)) =
+    rust_encoded_dispatch enabled sector limit level before epoch epoch' after
+        (rust_encoded_scalar_admission seam prior modulus mixed power_ok bad_chart bad_observer source)"
+  by (rule rust_encoded_preflight_preserves_dispatch)
+     (use rust_encoded_preflight_scalar_admission_refusal in blast)
 
 lemma rust_encoded_preflight_fixed_sector_dispatch:
   "(if rust_encoded_preflight_refuses seam prior 8 then None else

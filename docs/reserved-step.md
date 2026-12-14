@@ -213,8 +213,11 @@ as two 32-bit words to avoid padding each answer. Both halves participate
 in lookup. With both `pressure-dense-active` and `pressure-shape-trim`, the engine
 can release idle answer pages even when pressure collection only clears
 caches or cannot rebuild the mandatory indexes. Live answers prevent
-this trim. The owned tail and shape collectors each release at most 64 optional
-pages per poll. That limits page counts, not allocator latency.
+this trim. The owned tail and shape collectors spend at most 64 units per poll
+on the active answer index and optional pages. They release at most one
+allocated shard per poll and keep its answer rows until the last shard
+is gone. This lets a cancelled session use the remaining entries safely.
+An empty index costs one unit, leaving 63 for pages. Allocator latency can vary.
 
 ### Smaller rows for long jumps
 
