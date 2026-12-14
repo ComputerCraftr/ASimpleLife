@@ -193,6 +193,7 @@ class Campaign(TypedDict):
     fixtureScope: NotRequired[str]
     comparisonKind: NotRequired[str]
     cases: list[Entry]
+    qualificationKind: NotRequired[str]
 
 
 class Artifact(TypedDict):
@@ -229,6 +230,7 @@ class Sample(TypedDict):
     observedRetainedHighWaterBytes: int
     trackedMemoryLimitBytes: int
     allocationAuditScope: str
+    observedChildPeakRssBytes: NotRequired[int]
 
 
 class RegisteredTiming(TimingCampaign):
@@ -246,9 +248,13 @@ def timing_campaign(campaign: Campaign) -> RegisteredTiming:
 
 
 def validate_campaign(campaign: Campaign) -> None:
-    if (campaign["schemaVersion"] != 2 or campaign["trials"] != TRIALS
+    if (type(campaign["schemaVersion"]) is not int or campaign["schemaVersion"] not in (2, 3)
+            or campaign["trials"] != TRIALS
             or campaign["warmups"] != WARMUPS or campaign["measuredPairs"] != PAIRS):
-        raise ValueError("invalid version 2 trial counts")
+        raise ValueError("invalid promotion version or trial counts")
+    if ((campaign["schemaVersion"] == 3 and campaign.get("qualificationKind") != "performance")
+            or (campaign["schemaVersion"] == 2 and "qualificationKind" in campaign)):
+        raise ValueError("invalid promotion qualification kind")
     if (type(campaign["requireNativeBaseTarget"]) is not bool
             or any(not path or not all(type(value) is bool for value in path.values())
                    for path in (campaign["baselinePath"], campaign["candidatePath"]))):
@@ -307,12 +313,13 @@ def validate_campaign(campaign: Campaign) -> None:
             raise ValueError("duplicate case name or unrecognized base dispatch check")
         names.add(case["name"])
         if case["family"] == "near-pressure":
-            if case.get("allocationHardLimitBytes") != PRESSURE_CAP:
+            if campaign["schemaVersion"] == 2 and case.get("allocationHardLimitBytes") != PRESSURE_CAP:
                 raise ValueError("near-pressure workloads must use the registered 32 MiB cap")
             pressure += 1
         if case["family"] == campaign["targetFamily"] and item["baseDispatch"] == "native":
             native_targets += 1
-    if not pressure or (campaign["requireNativeBaseTarget"] and native_targets < 2):
+    if ((campaign["schemaVersion"] == 2 and not pressure)
+            or (campaign["requireNativeBaseTarget"] and native_targets < 2)):
         raise ValueError("required pressure or native target controls are missing")
 
 
@@ -332,7 +339,7 @@ def register(args: argparse.Namespace) -> None:
         raise ValueError("register distinct baseline and candidate executables")
     args.output.mkdir()
     registration = {
-        "schemaVersion": 2,
+        "schemaVersion": campaign["schemaVersion"],
         "revision": candidate_source,
         "binarySourceRevision": validate_binary_source(args.binary_source_revision),
         "platform": platform.platform(),
@@ -348,7 +355,8 @@ def register(args: argparse.Namespace) -> None:
 
 
 def validate_registration(registration: Registration) -> tuple[Campaign, dict[str, Path]]:
-    if (registration["schemaVersion"] != 2 or registration["machine"] != "arm64"
+    if (type(registration["schemaVersion"]) is not int or registration["schemaVersion"] not in (2, 3)
+            or registration["machine"] != "arm64"
             or platform.system() != "Darwin" or platform.platform() != registration["platform"]
             or source_revision() != registration["revision"]):
         raise ValueError("registered source or platform differs")
@@ -360,6 +368,8 @@ def validate_registration(registration: Registration) -> tuple[Campaign, dict[st
         raise ValueError("registered campaign or runner differs")
     campaign: Campaign = json.loads(manifest.read_text())
     validate_campaign(campaign)
+    if campaign["schemaVersion"] != registration["schemaVersion"]:
+        raise ValueError("campaign and registration versions differ")
     artifacts = {key: Path(registration["artifacts"][key]["path"]) for key in artifact_names(campaign)}
     if any(cutover.digest(path) != registration["artifacts"][key]["sha256"] for key, path in artifacts.items()):
         raise ValueError("registered executable differs")
@@ -372,6 +382,14 @@ def measured_ratio(left: TimingSample | Sample, right: TimingSample | Sample) ->
     if not (positive(a) and positive(b)):
         raise ValueError("missing positive elapsed time")
     return b / a
+
+
+def paired_rss_ratio(samples: Mapping[str, Sample]) -> float:
+    baseline = samples["baseline"].get("observedChildPeakRssBytes")
+    candidate = samples["candidate"].get("observedChildPeakRssBytes")
+    if type(baseline) is not int or type(candidate) is not int or baseline <= 0 or candidate <= 0:
+        raise ValueError("missing comparable process peak RSS")
+    return candidate / baseline
 
 
 def orbit_overlap_lower(sample: Mapping[str, object], logical: int, inline: int, solver: int) -> int:
@@ -415,12 +433,13 @@ def audit_bounds(sample: Mapping[str, object], orbit: bool = False) -> tuple[int
     return logical + inline, lower
 
 
-def check_d4_execution(sample: Mapping[str, object], family: str, candidate: bool, scope: str = "d4-joint-v1") -> None:
+def check_d4_execution(sample: Mapping[str, object], family: str, candidate: bool,
+                       scope: str = "d4-joint-v1", require_pressure: bool = True) -> None:
     measurement = cast(Measurement, sample["measurement"])
     path = measurement["pathReceipt"]
     if sample.get("allocationAuditScope") != scope or measurement.get("profile") != "interface8":
         raise ValueError("D4 measurement lacks the registered acquisition scope")
-    if family == "near-pressure":
+    if family == "near-pressure" and require_pressure:
         count = path.get("gcEngineSliceCount")
         maximum = path.get("gcEngineSliceMaxUnits")
         if type(count) is not int or count <= 0 or type(maximum) is not int or not 0 < maximum <= 4096:
@@ -452,12 +471,16 @@ def validate_pair(samples: Mapping[str, Sample], item: Entry, campaign: Campaign
                   previous_digest: str | None) -> tuple[str, float, bool, bool]:
     case = item["case"]
     cap = case.get("allocationHardLimitBytes", 896 * 1024 * 1024)
+    if campaign["schemaVersion"] == 3 and (type(cap) is not int or cap <= 0):
+        raise ValueError("invalid allocation cap")
     digests = {sample["measurement"]["exactDigest"] for sample in samples.values()}
     if len(digests) != 1 or not all(digests) or (previous_digest is not None and previous_digest not in digests):
         raise ValueError("exact outputs differ across the registered workload")
     request_pins = {sample["requestSha256"] for sample in samples.values()}
     if len(request_pins) != 1:
         raise ValueError("timing, control and memory requests differ")
+    if campaign["schemaVersion"] == 3:
+        paired_rss_ratio(samples)
     pressure_passes = True
     dispatch_passes = True
     for role, sample in samples.items():
@@ -480,7 +503,8 @@ def validate_pair(samples: Mapping[str, Sample], item: Entry, campaign: Campaign
         if any(path.get(key) is not value for key, value in expected_path.items()):
             raise ValueError("compiled path did not match registration")
         if campaign["targetFamily"] in ("d4-repeat", "spatial-wide"):
-            check_d4_execution(sample, case["family"], role.startswith("candidate"), campaign["auditScope"])
+            check_d4_execution(sample, case["family"], role.startswith("candidate"), campaign["auditScope"],
+                               campaign["schemaVersion"] == 2)
         if campaign["targetFamily"] == "spatial-wide":
             dispatch_passes &= check_spatial_execution(sample, case, role.startswith("candidate"))
         peak = measurement["memoryEvidence"]["sampledOwnedPeakBytes"]
@@ -490,7 +514,8 @@ def validate_pair(samples: Mapping[str, Sample], item: Entry, campaign: Campaign
             raise ValueError("engine-owned allocation exceeds registration")
         if measurement["fullGridMaterializations"] != 0:
             raise ValueError("advancement materialized a full grid")
-        if case["family"] == "near-pressure" and (peak < PRESSURE_FLOOR or path["gcRuns"] <= 0):
+        if (campaign["schemaVersion"] == 2 and case["family"] == "near-pressure"
+                and (peak < PRESSURE_FLOOR or path["gcRuns"] <= 0)):
             pressure_passes = False
     orbit = case["workload"]["kind"] == "d4-orbit"
     candidate_upper, _ = audit_bounds(samples["candidate_audit"], orbit)
@@ -515,6 +540,7 @@ def run(args: argparse.Namespace) -> None:
     raw.mkdir()
     digests: dict[str, str] = {}
     max_owned_ratio: float = 0
+    rss_ratios: dict[str, list[float]] = {item["case"]["name"]: [] for item in tasks}
     pressure_failures: set[str] = set()
     dispatch_failures: set[str] = set()
     trials: list[dict[str, dict[str, list[float]]]] = []
@@ -565,9 +591,12 @@ def run(args: argparse.Namespace) -> None:
                     max_owned_ratio = max(max_owned_ratio, owned_ratio)
                     control = measured_ratio(samples["control_left"], samples["control_right"])
                     candidate = measured_ratio(samples["baseline"], samples["candidate"])
+                    rss_ratio = paired_rss_ratio(samples) if campaign["schemaVersion"] == 3 else None
                     if pair >= WARMUPS:
                         ratios[name]["control"].append(control)
                         ratios[name]["candidate"].append(candidate)
+                        if rss_ratio is not None:
+                            rss_ratios[name].append(rss_ratio)
                         if joint_comparison(campaign):
                             ratios[name]["backoff"].append(measured_ratio(samples["baseline"], samples["backoff_only"]))
                 print(f"trial {trial + 1} {name}: {statistics.median(ratios[name]['candidate']):.5f}"
@@ -581,8 +610,8 @@ def run(args: argparse.Namespace) -> None:
         backoff_trials = [{name: {"candidate": values["backoff"], "control": values["control"]}
                            for name, values in trial.items()} for trial in trials]
         backoff_timing = qualify_timing(timing_campaign(campaign), backoff_trials)
-    report = {
-        "schemaVersion": 2, "registrationSha256": registration_hash,
+    report: dict[str, object] = {
+        "schemaVersion": campaign["schemaVersion"], "registrationSha256": registration_hash,
         "revision": registration["revision"], "timing": timing, "trials": trials,
         "exactDigests": digests, "maxConservativeOwnedRatio": max_owned_ratio,
         "memoryGatePassed": max_owned_ratio <= MAX_OWNED_RATIO,
@@ -594,6 +623,14 @@ def run(args: argparse.Namespace) -> None:
         and not pressure_failures and not dispatch_failures
         and (backoff_timing is None or all(w["regressionGatePassed"] for w in backoff_timing["workloads"].values())),
     }
+    if campaign["schemaVersion"] == 3:
+        rss_medians = {name: statistics.median(values) for name, values in rss_ratios.items()}
+        report.pop("pressureGatePassed")
+        report.pop("pressureFailures")
+        report["qualificationKind"] = "performance"
+        report["rssMedianRatios"] = rss_medians
+        report["rssGatePassed"] = all(ratio <= MAX_OWNED_RATIO for ratio in rss_medians.values())
+        report["qualified"] = bool(report["qualified"] and report["rssGatePassed"])
     if backoff_timing is not None:
         report["backoffControlTiming"] = backoff_timing
     write_json(out / "report.json", report)

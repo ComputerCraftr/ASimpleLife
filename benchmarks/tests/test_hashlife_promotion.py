@@ -34,6 +34,32 @@ class RepeatableSpeedupTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 gate.audit_bounds(dict(sample, **{key: value}), True)
 
+    def test_low_footprint_performance_does_not_require_gc(self) -> None:
+        cap = 33554432
+        sample = {
+            "measurement": {"exactDigest": "same", "pathReceipt": {
+                "baseTransitionLanes": 0, "nativeBaseTransitionLanes": 0, "gcRuns": 0},
+                "memoryEvidence": {"sampledOwnedPeakBytes": 100}, "fullGridMaterializations": 0},
+            "requestSha256": "same", "observedRetainedHighWaterBytes": 95,
+            "trackedMemoryLimitBytes": cap, "observedChildPeakRssBytes": 200,
+            "processRustAllocationPeakUpperBoundBytes": 110,
+            "processRustLogicalPeakUpperBoundBytes": 100,
+            "engineAccountedInlineUpperBoundBytes": 10,
+            "solverLogicalAllocationPeakLowerBoundBytes": 90,
+        }
+        samples = {role: copy.deepcopy(sample) for role in
+                   ("baseline", "candidate", "baseline_audit", "candidate_audit")}
+        item = {"case": {"family": "near-pressure", "allocationHardLimitBytes": cap,
+                         "workload": {"kind": "other"}}, "baseDispatch": "none"}
+        campaign = {"schemaVersion": 3, "targetFamily": "cold", "baselinePath": {},
+                    "candidatePath": {}}
+        self.assertTrue(gate.validate_pair(samples, item, campaign, None)[2])
+        campaign["schemaVersion"] = 2
+        self.assertFalse(gate.validate_pair(samples, item, campaign, None)[2])
+        samples["candidate"]["measurement"]["exactDigest"] = "different"
+        with self.assertRaises(ValueError):
+            gate.validate_pair(samples, item, campaign, None)
+
     def test_joint_requires_separate_attested_backoff_control(self) -> None:
         campaign = json.loads(Path("benchmarks/fixtures/hashlife_d4_split_equal_v3.json").read_text())
         campaign["comparisonKind"] = "d4-backoff-v1"

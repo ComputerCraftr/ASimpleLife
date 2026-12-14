@@ -379,6 +379,28 @@ python3 -B -m benchmarks.drivers.hashlife_promotion run \
   --registration evidence/packed-tile-v2/registration.json
 ```
 
+A new version 3 performance registration uses `schemaVersion: 3` and
+`qualificationKind: "performance"`. It compares exact outputs, paired elapsed
+time, owned memory and observed child peak RSS for each workload. Ordinary
+workloads do not need to fill a particular fraction of their memory cap.
+Version 2 registrations retain their original pressure requirements.
+
+GC changes also need a separate pressure check. Register the audited candidate
+and the shared Rust supervisor before running the fixed wide-soup fixture:
+
+```sh
+python3 -B -m benchmarks.drivers.hashlife_gc_qualification register \
+  --candidate /path/to/future_measure --supervisor /path/to/isabelle_watchdog-test \
+  --binary-source-revision COMPILED_REVISION --output evidence/gc-pressure
+python3 -B -m benchmarks.drivers.hashlife_gc_qualification run \
+  --registration evidence/gc-pressure/registration.json
+```
+
+The controller runs the pinned candidate itself and requires successful
+advancement twice at the same cap, exact board and snapshot checks, reuse in
+both advances, bounded slices and no allocation attempts. The GC report is a
+separate correctness result; it does not replace the paired performance gate.
+
 ## Exact Join Cutover Measurements
 
 Build the baseline and candidate `future_measure` binaries with separate Cargo
