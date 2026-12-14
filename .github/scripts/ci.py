@@ -7,10 +7,10 @@ import subprocess
 import sys
 import tempfile
 
-import verify_ci_binaries
+import verify_ci_binaries as verify_ci_binaries
 
 
-def cargo_test(filter_name, *arguments):
+def cargo_test(filter_name: str, *arguments: str) -> list[str]:
     return ["cargo", "test", "--locked", "--lib", "--release", filter_name,
             "--", *arguments]
 
@@ -47,26 +47,28 @@ MIRI_TESTS = [
 ]
 
 
-def run(command, **kwargs):
+def run(command: list[str], *, stdout: int | None = None) -> subprocess.CompletedProcess[str]:
     print("+", " ".join(map(str, command)), flush=True)
     if "--lib" in command and "test" in command:
         # Cargo reports success even when a renamed filter selects nothing.
         # Stream diagnostics and require a positive libtest summary as well.
         passed = False
         with subprocess.Popen(command, stdout=subprocess.PIPE, text=True, errors="replace") as child:
+            if child.stdout is None:
+                raise RuntimeError("libtest stdout pipe is missing")
             for line in child.stdout:
                 print(line, end="", flush=True)
                 if re.match(r"^test result: ok\. [1-9][0-9]* passed; 0 failed;", line):
                     passed = True
-            if child.wait():
-                raise subprocess.CalledProcessError(child.returncode, command)
+            if status := child.wait():
+                raise subprocess.CalledProcessError(status, command)
         if not passed:
             raise RuntimeError(f"No passing library tests reported by {command}")
-        return subprocess.CompletedProcess(command, 0)
-    return subprocess.run(command, check=True, **kwargs)
+        return subprocess.CompletedProcess[str](command, 0)
+    return subprocess.run(command, check=True, stdout=stdout, text=True)
 
 
-def commands(name):
+def commands(name: str) -> list[list[str]]:
     if name == "cross":
         return [["cargo", "check", "--locked", "--workspace", "--all-targets", "--all-features"],
                 ["cargo", "test", "--locked", "--workspace", "--all-features", "--release", "--", "--nocapture"]]
@@ -81,8 +83,7 @@ def commands(name):
     if name == "quality":
         return [["cargo", "fmt", "--all", "--", "--check"],
                 [sys.executable, "-B", "-m", "benchmarks.drivers.check_evidence"],
-                [sys.executable, "-B", "-m", "unittest", "discover", "-s", "benchmarks/tests"],
-                [sys.executable, "-B", "-m", "unittest", "discover", "-s", ".github/scripts", "-p", "test_ci.py"],
+                [sys.executable, "-B", ".github/scripts/python_checks.py"],
                 ["cargo", "test", "--locked", "--lib", "--all-features", "source_shape", "--", "--nocapture"],
                 ["cargo", "clippy", "--locked", "--workspace", "--all-targets", "--all-features", "--", "-D", "warnings"]]
     if name == "miri":
@@ -92,28 +93,28 @@ def commands(name):
     raise ValueError(f"unknown CI plan: {name}")
 
 
-def musl():
+def musl() -> None:
     target = "x86_64-unknown-linux-musl"
     cfg = run(["cargo", "rustc", "--locked", "--lib", "--target", target, "--", "--print", "cfg"],
-              stdout=subprocess.PIPE, text=True).stdout
+              stdout=subprocess.PIPE).stdout
     if 'target_feature="crt-static"' not in cfg.splitlines():
         raise RuntimeError("musl static CRT is not enabled")
     run(["cargo", "build", "--locked", "--workspace", "--all-features", "--release", "--target", target])
     # Cargo's actual target directory may be overridden by the environment.
     import json
     metadata = json.loads(run(["cargo", "metadata", "--locked", "--no-deps", "--format-version", "1"],
-                              stdout=subprocess.PIPE, text=True).stdout)
+                              stdout=subprocess.PIPE).stdout)
     release = Path(metadata["target_directory"]) / target / "release"
     executables = [p for p in release.iterdir() if p.is_file() and os.access(p, os.X_OK)]
     if not executables:
         raise RuntimeError("no musl executables found")
     for executable in executables:
-        result = run(["readelf", "-d", str(executable)], stdout=subprocess.PIPE, text=True)
+        result = run(["readelf", "-d", str(executable)], stdout=subprocess.PIPE)
         if "(NEEDED)" in result.stdout:
             raise RuntimeError(f"musl executable contains a dynamic dependency: {executable}")
 
 
-def portable_smoke():
+def portable_smoke() -> None:
     """Exercise the release CLI and native DAG snapshot with portable kernels."""
     metadata = subprocess.check_output(["cargo", "metadata", "--locked", "--no-deps", "--format-version", "1"], text=True)
     import json
@@ -132,7 +133,7 @@ def portable_smoke():
     run(cargo_test("bf::coefficient_kernels::tests", "--nocapture"))
 
 
-def main(argv):
+def main(argv: list[str]) -> None:
     if len(argv) != 1:
         raise ValueError("usage: ci.py cross|native|scalar|generated-c|quality|miri|musl|portable-smoke")
     name = argv[0]

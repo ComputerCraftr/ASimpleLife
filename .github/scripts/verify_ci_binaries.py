@@ -6,7 +6,7 @@ import subprocess
 import sys
 
 
-def main():
+def main() -> None:
     if os.name == "nt":
         rustc = subprocess.check_output(["rustc", "-vV"], text=True)
         if "host: x86_64-pc-windows-msvc" not in rustc.splitlines():
@@ -19,26 +19,29 @@ def main():
                 for target in package["targets"] if "bin" in target["kind"]}
     if not expected:
         raise RuntimeError("no ordinary binary targets discovered")
-    artifacts = {}
+    artifacts: dict[tuple[str, str], tuple[str, list[str], dict[str, object]]] = {}
     command = ["cargo", "build", "--locked", "--workspace", "--bins", "--all-features",
                "--release", "--message-format=json"]
     with subprocess.Popen(command, stdout=subprocess.PIPE, text=True) as child:
+        if child.stdout is None:
+            raise RuntimeError("Cargo JSON output pipe is missing")
         for line in child.stdout:
             message = json.loads(line)
             if message.get("reason") == "compiler-artifact" and message.get("executable"):
-                artifacts[(message["package_id"], message["target"]["name"])] = message
+                artifacts[(message["package_id"], message["target"]["name"])] = (
+                    message["executable"], message["features"], message["profile"])
         if child.wait() != 0:
             raise RuntimeError("ordinary release binary build failed")
     missing = expected - artifacts.keys()
     if missing:
         raise RuntimeError(f"missing compiled binary targets: {sorted(missing)}")
     for key in sorted(expected):
-        artifact = artifacts[key]
-        path = Path(artifact["executable"])
-        if not path.is_file() or artifact["profile"]["test"]:
-            raise RuntimeError(f"not an ordinary executable: {artifact}")
+        executable, features, profile = artifacts[key]
+        path = Path(executable)
+        if not path.is_file() or profile["test"]:
+            raise RuntimeError(f"not an ordinary executable: {key} {path}")
         print(json.dumps({"target": key[1], "executable": str(path),
-                          "features": artifact["features"], "profile": artifact["profile"]}))
+                          "features": features, "profile": profile}))
         if os.name == "nt":
             imports = subprocess.check_output(
                 ["llvm-readobj", "--coff-imports", str(path)], text=True).lower()

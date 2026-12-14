@@ -17,7 +17,7 @@ locked cross-platform suite and binary checks.
 | Native kernels | AVX2 and NEON release configurations retain their distinct Rust flags and filtered tests |
 | Scalar fallback | Release kernel and correctness tests retain forced scalar dispatch |
 | Generated C | Debug-profile strict-template and sanitizer tests remain distinct from the cross-platform release suite |
-| Quality | Formatting, structured CI policy checks, source policies and all-target/all-feature strict Clippy |
+| Quality | Formatting, [Python checks and suites](../CONTRIBUTING.md#run-the-checks-that-cover-the-change), source policies and all-target/all-feature strict Clippy |
 | Miri | Nightly scalar storage/allocation/kernel checks retain their exact filters |
 
 The Windows job inspects the MSVC artifacts from its ordinary release build.

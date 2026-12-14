@@ -5,6 +5,8 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+from collections.abc import Callable
+from typing import cast
 
 ROOT = Path(__file__).resolve().parents[2]
 LOCAL_JSON_KEYS = {
@@ -23,23 +25,23 @@ LOCAL_DOC_PATH = re.compile(
 ARTIFACT_SUFFIXES = {".log", ".jsonl", ".db", ".sqlite", ".zip", ".whl", ".exe", ".bin"}
 
 
-def execution_key(value):
+def execution_key(value: object) -> str | None:
     if isinstance(value, dict):
-        for key, child in value.items():
+        for key, child in cast(dict[str, object], value).items():
             if key.casefold().replace("_", "") in LOCAL_KEYS:
                 return key
             found = execution_key(child)
             if found is not None:
                 return found
     elif isinstance(value, list):
-        for child in value:
+        for child in cast(list[object], value):
             found = execution_key(child)
             if found is not None:
                 return found
     return None
 
 
-def leak(path, read_text):
+def leak(path: Path, read_text: Callable[[], str]) -> str | None:
     under_checks = path.parts[0] in {"benchmarks", "proofs"}
     if (path.parts[0] in {"target", "evidence"}
             or under_checks and "evidence" in path.parts[1:]
@@ -58,9 +60,9 @@ def leak(path, read_text):
     return None
 
 
-def main():
+def main() -> int:
     tracked = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT)
-    failures = []
+    failures: list[str] = []
     for raw in tracked.split(b"\0"):
         if raw:
             path = Path(raw.decode())

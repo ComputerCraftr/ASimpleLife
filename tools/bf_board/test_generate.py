@@ -10,7 +10,7 @@ import generate
 
 
 class FakeGolly:
-    def __init__(self):
+    def __init__(self) -> None:
         self.cells = {
             (337 + 16 * bit + dx, 239 + 16 * slot): 6
             for bit in range(16)
@@ -18,42 +18,50 @@ class FakeGolly:
             for slot in (3, 4, 5)
         }
 
-    def getcell(self, x, y):
+    def getcell(self, x: int, y: int) -> int:
         return self.cells.get((x, y), 0)
 
-    def setcell(self, x, y, value):
+    def setcell(self, x: int, y: int, value: int) -> None:
         self.cells[(x, y)] = value
 
 
 class FakeLayers:
-    def __init__(self):
+    def __init__(self) -> None:
         self.layers = ["first original", "second original"]
         self.current = 0
         self.rules = "scratch"
-        self.deletion_rules = []
+        self.deletion_rules: list[str] = []
 
-    def setdir(self, name, path):
+    def getlayer(self) -> int:
+        return self.current
+
+    def getdir(self, name: str) -> str:
+        assert name == "rules"
+        return self.rules
+
+    def setdir(self, name: str, path: str) -> None:
         assert name == "rules"
         self.rules = path
 
-    def setlayer(self, index):
+    def setlayer(self, index: int) -> None:
         self.current = index
 
-    def numlayers(self):
+    def numlayers(self) -> int:
         return len(self.layers)
 
-    def addlayer(self):
+    def addlayer(self) -> int:
         self.current += 1
         self.layers.insert(self.current, "private")
+        return self.current
 
-    def dellayer(self):
+    def dellayer(self) -> None:
         self.deletion_rules.append(self.rules)
         self.layers.pop(self.current)
         self.current = min(self.current, len(self.layers) - 1)
 
 
 class LayoutTests(unittest.TestCase):
-    def test_only_pad_after_halt(self):
+    def test_only_pad_after_halt(self) -> None:
         source = b"0. MNZ 128 65534 0\n1. MNZ 0 0 0\n"
         padded = generate.layout_rom(source)
         self.assertTrue(padded.startswith(source))
@@ -66,7 +74,7 @@ class LayoutTests(unittest.TestCase):
 
 
 class BoardToolTests(unittest.TestCase):
-    def test_reference_dependencies_are_checked_at_runtime(self):
+    def test_reference_dependencies_are_checked_at_runtime(self) -> None:
         with patch.object(generate, "import_module") as load:
             generate.load_devkit_dependencies()
             self.assertEqual(load.call_args_list, [call("numpy"), call("pyparsing")])
@@ -74,15 +82,15 @@ class BoardToolTests(unittest.TestCase):
             with self.assertRaises(ModuleNotFoundError):
                 generate.load_devkit_dependencies()
 
-    def test_metafier_opens_only_the_temporary_board(self):
-        opened = []
+    def test_metafier_opens_only_the_temporary_board(self) -> None:
+        opened: list[str] = []
         root = Path('/private/scratch')
         generate.open_metafied(opened.append, root, 'output.mc')
         self.assertEqual(opened, ['/private/scratch/output.mc'])
         with self.assertRaises(ValueError):
             generate.open_metafied(opened.append, root, '../other.mc')
 
-    def test_cleanup_keeps_later_original_layer_on_success_and_failure(self):
+    def test_cleanup_keeps_later_original_layer_on_success_and_failure(self) -> None:
         for fail in (False, True):
             with self.subTest(fail=fail):
                 g = FakeLayers()
@@ -100,7 +108,7 @@ class BoardToolTests(unittest.TestCase):
                 self.assertEqual(g.current, 0)
                 self.assertEqual(g.deletion_rules, ["scratch", "original"])
 
-    def test_assembler_is_bounded_and_fully_parsed(self):
+    def test_assembler_is_bounded_and_fully_parsed(self) -> None:
         source = b"0. MNZ 128 A3 A1\n1. MNZ 0 0 0\n"
         self.assertEqual(generate.validate_rom(source), source.decode("ascii"))
         for invalid in (
@@ -120,7 +128,7 @@ class BoardToolTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             generate.validate_rom(distinct)
 
-    def test_input_is_injected_without_prefilling_outputs(self):
+    def test_input_is_injected_without_prefilling_outputs(self) -> None:
         for byte in (0, 3, 254, 255):
             g = FakeGolly()
             generate.set_input(g, byte)
@@ -134,7 +142,7 @@ class BoardToolTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             generate.set_input(FakeGolly(), 256)
 
-    def test_devkit_copy_checks_bytes_before_use(self):
+    def test_devkit_copy_checks_bytes_before_use(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             source, destination = root / "source", root / "destination"

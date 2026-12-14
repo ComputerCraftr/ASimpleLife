@@ -11,6 +11,8 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+from collections.abc import Mapping, Sequence
+from typing import NotRequired, TypedDict, cast
 
 from . import hashlife_cutover as cutover
 from . import hashlife_promotion as promotion
@@ -18,7 +20,43 @@ from . import hashlife_promotion as promotion
 FLAT_TRACE = ("pressure_flat_answer", "pressure_compact_answer", "pressure_dense_active", "pressure_compact_active", "pressure_sharded_active", "pressure_result_reclaim", "resumable_gc", "compact_shape_index")
 
 
-def validate_plan(plan):
+class PressurePlan(TypedDict):
+    schemaVersion: int
+    name: str
+    seed: int
+    width: int
+    height: int
+    targetGeneration: int
+    candidateLimitMiB: int
+    referenceLimitMiB: int
+    minimumSampledOwnedBytes: int
+    comparisonKind: NotRequired[str]
+
+
+class Artifact(TypedDict):
+    path: str
+    sha256: str
+
+
+class Registration(TypedDict):
+    schemaVersion: int
+    revision: str
+    binarySourceRevision: str
+    plan: str
+    planSha256: str
+    driverSha256: str
+    artifacts: dict[str, Artifact]
+
+
+class PressureResult(TypedDict):
+    sampledOwnedPeakBytes: int
+    gcRuns: int
+    compacted: bool
+    segmentCompacted: bool
+    reused: bool
+
+
+def validate_plan(plan: Mapping[str, object]) -> None:
     keys = {
         "schemaVersion",
         "name",
@@ -34,25 +72,28 @@ def validate_plan(plan):
         raise ValueError("invalid split pressure plan")
     if "comparisonKind" in plan and plan["comparisonKind"] not in tuple(promotion.D4_PROFILES):
         raise ValueError("invalid joint comparison kind")
+    seed = plan["seed"]
+    reference_limit = plan["referenceLimitMiB"]
     if (
-        type(plan["seed"]) is not int
-        or not 0 <= plan["seed"] < 2**64
+        type(seed) is not int
+        or not 0 <= seed < 2**64
         or any(
-            type(plan[k]) is not int or plan[k] <= 0
+            type(plan[k]) is not int or not isinstance(plan[k], int) or cast(int, plan[k]) <= 0
             for k in ("width", "height", "targetGeneration", "referenceLimitMiB")
         )
         or plan["candidateLimitMiB"] != 32
-        or plan["referenceLimitMiB"] <= 32
+        or not isinstance(reference_limit, int)
+        or reference_limit <= 32
         or plan["minimumSampledOwnedBytes"] != 24 * 1024 * 1024
     ):
         raise ValueError("invalid split pressure limits or fixture")
 
 
-def trace_fields(line):
+def trace_fields(line: str) -> dict[str, str]:
     return dict(re.findall(r"([a-z_]+)=([^ ]+)", line.strip()))
 
 
-def segment_compacted(lines):
+def segment_compacted(lines: Sequence[str]) -> bool:
     denied = None
     for line in lines:
         if not line.startswith("hashlife_segment "):
@@ -76,7 +117,7 @@ def segment_compacted(lines):
     return False
 
 
-def check_candidate(stderr, generation):
+def check_candidate(stderr: str, generation: int) -> PressureResult:
     lines = stderr.splitlines()
     memory = [
         trace_fields(line)
@@ -117,7 +158,9 @@ def check_candidate(stderr, generation):
     }
 
 
-def check_profile(stderr, enabled, backoff=None, task_reuse=None, flat=None, compact_node=False):
+def check_profile(stderr: str, enabled: bool, backoff: bool | None = None,
+                  task_reuse: bool | None = None, flat: bool | None = None,
+                  compact_node: bool = False) -> None:
     lines = [
         trace_fields(line)
         for line in stderr.splitlines()
@@ -138,7 +181,7 @@ def check_profile(stderr, enabled, backoff=None, task_reuse=None, flat=None, com
         raise ValueError("public CLI did not use the registered flat-answer profile")
 
 
-def check_registered_profile(stderr, plan, candidate):
+def check_registered_profile(stderr: str, plan: PressurePlan, candidate: bool) -> None:
     profile = promotion.d4_profile(plan)
     check_profile(
         stderr,
@@ -150,7 +193,7 @@ def check_registered_profile(stderr, plan, candidate):
     )
 
 
-def staged_variant(expected, revision, kind):
+def staged_variant(expected: Path, revision: str, kind: str) -> Path:
     if kind not in promotion.STAGED_VARIANTS:
         raise ValueError("unsupported separately staged candidate")
     path = expected / revision / "candidate" / kind / "a_simple_life"
@@ -159,7 +202,7 @@ def staged_variant(expected, revision, kind):
     return path
 
 
-def supervise(supervisor, binary, argv, directory):
+def supervise(supervisor: Path, binary: Path, argv: list[str], directory: Path) -> str:
     directory.mkdir()
     request = directory / "launch.json"
     request.write_text(
@@ -198,12 +241,12 @@ def supervise(supervisor, binary, argv, directory):
     return (directory / "supervised.stderr").read_text()
 
 
-def register(args):
+def register(args: argparse.Namespace) -> None:
     plan_path = args.plan.resolve(strict=True)
-    plan = json.loads(plan_path.read_text())
+    plan = cast(PressurePlan, json.loads(plan_path.read_text()))
     validate_plan(plan)
     artifacts = {
-        name: getattr(args, name).resolve(strict=True)
+        name: cast(Path, getattr(args, name)).resolve(strict=True)
         for name in ("candidate", "reference", "supervisor")
     }
     revision = promotion.source_revision()
@@ -214,8 +257,8 @@ def register(args):
             (expected / name / "a_simple_life").resolve(),
             (expected / binary_revision / name / "a_simple_life").resolve(),
         }
-        if name == "candidate" and plan.get("comparisonKind") in promotion.STAGED_VARIANTS:
-            allowed.add(staged_variant(expected, binary_revision, plan["comparisonKind"]))
+        if name == "candidate" and (kind := plan.get("comparisonKind")) in promotion.STAGED_VARIANTS:
+            allowed.add(staged_variant(expected, binary_revision, kind))
         if artifacts[name] not in allowed:
             raise ValueError(
                 "public CLI executable is outside its approved staged path"
@@ -240,9 +283,9 @@ def register(args):
     )
 
 
-def run(args):
+def run(args: argparse.Namespace) -> None:
     reg_path = args.registration.resolve(strict=True)
-    reg = json.loads(reg_path.read_text())
+    reg = cast(Registration, json.loads(reg_path.read_text()))
     reg_hash = cutover.digest(reg_path)
     if reg["schemaVersion"] != 3 or promotion.source_revision() != reg["revision"]:
         raise ValueError("registered source differs")
@@ -253,7 +296,7 @@ def run(args):
         or cutover.digest(Path(__file__)) != reg["driverSha256"]
     ):
         raise ValueError("registered pressure plan or driver changed")
-    plan = json.loads(plan_path.read_text())
+    plan = cast(PressurePlan, json.loads(plan_path.read_text()))
     validate_plan(plan)
     paths = {k: Path(v["path"]) for k, v in reg["artifacts"].items()}
     if any(cutover.digest(paths[k]) != reg["artifacts"][k]["sha256"] for k in paths):
@@ -347,7 +390,7 @@ def run(args):
     )
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(required=True)
     create = commands.add_parser("register")

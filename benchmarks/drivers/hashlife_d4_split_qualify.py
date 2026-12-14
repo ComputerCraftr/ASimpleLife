@@ -5,7 +5,11 @@ Only the v2 both-arm pressure-floor result is replaced. All other v2 gates and
 all public-CLI pressure evidence remain mandatory. Historical v2 output is kept.
 """
 
+from __future__ import annotations
+
 import argparse
+from collections.abc import Mapping, Sequence
+from typing import TypedDict
 import json
 from pathlib import Path
 
@@ -14,9 +18,17 @@ from . import hashlife_d4_cli_pressure as pressure
 from . import hashlife_promotion as promotion
 
 
-def timing_from_pairs(campaign, pairs, role="candidate"):
+class TimingPair(TypedDict):
+    trial: int
+    case: str
+    excluded: bool
+    samples: dict[str, promotion.TimingSample]
+
+
+def timing_from_pairs(campaign: promotion.TimingCampaign, pairs: Sequence[TimingPair],
+                      role: str = "candidate") -> promotion.TimingResult:
     """Recompute the paired timing gate from authenticated raw measurements."""
-    trials = [
+    trials: list[dict[str, dict[str, list[float]]]] = [
         {item["case"]["name"]: {"candidate": [], "control": []}
          for item in campaign["cases"]}
         for _ in range(promotion.TRIALS)
@@ -31,7 +43,8 @@ def timing_from_pairs(campaign, pairs, role="candidate"):
     return promotion.qualify_timing(campaign, trials)
 
 
-def verify_backoff(campaign, pairs, report):
+def verify_backoff(campaign: promotion.TimingCampaign, pairs: Sequence[TimingPair],
+                   report: Mapping[str, object]) -> bool:
     if not promotion.joint_comparison(campaign):
         return True
     timing = timing_from_pairs(campaign, pairs, "backoff_only")
@@ -42,14 +55,14 @@ def verify_backoff(campaign, pairs, report):
     return all(w["regressionGatePassed"] for w in timing["workloads"].values())
 
 
-def qualify(equal_registration, pressure_registration, output):
+def qualify(equal_registration: Path, pressure_registration: Path, output: Path) -> None:
     equal_path = equal_registration.resolve(strict=True)
     press_path = pressure_registration.resolve(strict=True)
     equal_reg = json.loads(equal_path.read_text())
     campaign, _ = promotion.validate_registration(equal_reg)
     equal = json.loads((equal_path.parent / "report.json").read_text())
     items = {item["case"]["name"]: item for item in campaign["cases"]}
-    seen = set()
+    seen: set[tuple[int, str, int]] = set()
     pairs = [json.loads(line) for line in (equal_path.parent / "pairs.jsonl").read_text().splitlines()]
     for pair in pairs:
         key = (pair["trial"], pair["case"], pair["pair"])
@@ -89,7 +102,8 @@ def qualify(equal_registration, pressure_registration, output):
         promotion.WARMUPS + promotion.PAIRS
     ):
         raise ValueError("equal-work sample inventory is incomplete")
-    timing = timing_from_pairs(campaign, pairs)
+    timing_plan = promotion.timing_campaign(campaign)
+    timing = timing_from_pairs(timing_plan, pairs)
     if timing != equal["timing"]:
         raise ValueError("reported timing differs from raw paired measurements")
     p_reg = json.loads(press_path.read_text())
@@ -155,7 +169,7 @@ def qualify(equal_registration, pressure_registration, output):
         or p_report["checkpointSha256"] not in digests
     ):
         raise ValueError("pressure checkpoint evidence differs")
-    backoff_ok = verify_backoff(campaign, pairs, equal)
+    backoff_ok = verify_backoff(timing_plan, pairs, equal)
     passed = (
         timing["qualified"]
         and equal["memoryGatePassed"]
@@ -175,7 +189,7 @@ def qualify(equal_registration, pressure_registration, output):
     )
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--equal-registration", type=Path, required=True)
     parser.add_argument("--pressure-registration", type=Path, required=True)

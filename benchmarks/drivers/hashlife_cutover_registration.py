@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Pin a local execution of a portable legacy cutover policy."""
 import argparse
+from collections.abc import Mapping
 import json
 from pathlib import Path
 import platform
@@ -17,8 +18,9 @@ PINS = {
 }
 
 
-def register(policy_path, corpus_path, artifacts, output, selection_report=None):
-    policy = json.loads(policy_path.read_text())
+def register(policy_path: Path, corpus_path: Path, artifacts: Mapping[str, Path],
+             output: Path, selection_report: Path | None = None) -> None:
+    policy: dict[str, object] = json.loads(policy_path.read_text())
     if cutover.digest(corpus_path) != policy["corpusSha256"]:
         raise ValueError("corpus does not match the portable policy")
     overlap = set(policy) & set(PINS.values())
@@ -41,7 +43,7 @@ def register(policy_path, corpus_path, artifacts, output, selection_report=None)
         result.write("\n")
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--policy", type=Path, required=True)
     parser.add_argument("--corpus", type=Path, required=True)

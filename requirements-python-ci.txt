@@ -1,0 +1,10 @@
+ast_serialize==0.13.1
+librt==0.17.0
+mypy==2.3.0
+mypy_extensions==1.2.0
+nodeenv==1.12.0
+pathspec==1.1.1
+pyright==1.1.408
+ruff==0.15.22
+typing_extensions==4.16.0
+z3-solver==4.15.4.0

@@ -36,6 +36,19 @@ cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 cargo test --locked --workspace --all-features --release
 ```
 
+For the same quality checks as CI, use Python 3.12 in a virtual environment
+with Rustfmt and Clippy installed for the active Rust toolchain.
+
+```sh
+python -m pip install -r requirements-python-ci.txt
+python .github/scripts/ci.py quality
+```
+
+The [Python runner](.github/scripts/python_checks.py) checks every tracked
+Python source with Ruff, strict mypy and strict Pyright. It runs the CI,
+benchmark and BF board tests together and rejects missing suites or duplicate
+test IDs. Stage new Python files before running it so Git includes them.
+
 The [CI workflow](.github/workflows/ci.yml) covers macOS, Linux, Windows, and
 a FreeBSD 15.1 guest.
 Use the [test build inventory](docs/test-build-inventory.md) to find checks for

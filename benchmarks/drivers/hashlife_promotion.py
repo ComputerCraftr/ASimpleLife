@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Register and run version 2 paired HashLife default qualification."""
 import argparse
+from collections.abc import Mapping
 import json
 import math
 from pathlib import Path
 import platform
 import statistics
 import subprocess
-from typing import NamedTuple
+from typing import NamedTuple, NotRequired, TypedDict, cast
 
 from . import hashlife_cutover as cutover
 
@@ -45,7 +46,47 @@ JOINT_VARIANTS = tuple(k for k, v in D4_PROFILES.items() if v.backoff)
 STAGED_VARIANTS = tuple(k for k, v in D4_PROFILES.items() if v.backoff is False)
 
 
-def d4_profile(plan):
+class TimingMeasurement(TypedDict):
+    elapsedNanos: int
+
+
+class TimingSample(TypedDict):
+    measurement: TimingMeasurement
+
+
+class TimingCase(TypedDict):
+    name: str
+    family: str
+
+
+class TimingEntry(TypedDict):
+    case: TimingCase
+
+
+class TimingCampaign(TypedDict):
+    cases: list[TimingEntry]
+    targetFamily: str
+
+
+class TimingWorkload(TypedDict):
+    trialRatios: list[float]
+    controlRatios: list[float]
+    observedNoiseRatio: float
+    medianRatio: float
+    maxAllowedRatio: float
+    regressionGatePassed: bool
+
+
+class TimingResult(TypedDict):
+    targetTrialRatios: list[float]
+    targetControlRatios: list[float]
+    targetNoiseRatio: float
+    repeatableTargetWin: bool
+    workloads: dict[str, TimingWorkload]
+    qualified: bool
+
+
+def d4_profile(plan: Mapping[str, object]) -> D4Profile:
     kind = plan.get("comparisonKind")
     if kind is None:
         return D4Profile()
@@ -54,26 +95,27 @@ def d4_profile(plan):
     return D4_PROFILES[kind]
 
 
-def joint_comparison(campaign):
+def joint_comparison(campaign: Mapping[str, object]) -> bool:
     return campaign.get("comparisonKind") in JOINT_VARIANTS
 
 
-def artifact_names(campaign):
+def artifact_names(campaign: Mapping[str, object]) -> tuple[str, ...]:
     return JOINT_ARTIFACTS if joint_comparison(campaign) else ARTIFACTS
 
 
-def positive(value):
-    return type(value) in (int, float) and math.isfinite(value) and value > 0
+def positive(value: object) -> bool:
+    return (isinstance(value, (int, float)) and type(value) in (int, float)
+            and math.isfinite(value) and value > 0)
 
 
-def qualify_timing(campaign, trials):
+def qualify_timing(campaign: TimingCampaign, trials: list[dict[str, dict[str, list[float]]]]) -> TimingResult:
     """Compare paired median log changes against the preregistered A/A control."""
     families = {item["case"]["name"]: item["case"]["family"] for item in campaign["cases"]}
     targets = [name for name, family in families.items() if family == campaign["targetFamily"]]
     if len(targets) < 2 or len(trials) != TRIALS:
         raise ValueError("promotion requires independent trials and multiple target cases")
-    candidate = {name: [] for name in families}
-    control = {name: [] for name in families}
+    candidate: dict[str, list[float]] = {name: [] for name in families}
+    control: dict[str, list[float]] = {name: [] for name in families}
     for trial in trials:
         if set(trial) != set(families):
             raise ValueError("trial cases differ from registration")
@@ -87,7 +129,7 @@ def qualify_timing(campaign, trials):
     target_changes = [statistics.median(candidate[name][i] for name in targets) for i in range(TRIALS)]
     target_controls = [statistics.median(control[name][i] for name in targets) for i in range(TRIALS)]
     target_noise = max(math.log(MIN_TARGET_SIGNAL), *map(abs, target_controls))
-    workloads = {}
+    workloads: dict[str, TimingWorkload] = {}
     for name in families:
         noise = max(map(abs, control[name]))
         tolerance = min(math.log(MAX_REGRESSION), max(math.log(NEGLIGIBLE_REGRESSION), noise))
@@ -111,7 +153,7 @@ def qualify_timing(campaign, trials):
     }
 
 
-def source_revision():
+def source_revision() -> str:
     if subprocess.check_output(["git", "status", "--porcelain"], cwd=cutover.ROOT):
         raise ValueError("register and measure from a clean checkout")
     return subprocess.check_output(
@@ -119,7 +161,7 @@ def source_revision():
     ).strip()
 
 
-def validate_binary_source(revision):
+def validate_binary_source(revision: str) -> str:
     source = subprocess.check_output(
         ["git", "rev-parse", "--verify", f"{revision}^{{commit}}"], cwd=cutover.ROOT, text=True
     ).strip()
@@ -128,7 +170,82 @@ def validate_binary_source(revision):
     return source
 
 
-def validate_campaign(campaign):
+WorkloadCase = cutover.D4Case
+
+
+class Entry(TypedDict):
+    case: WorkloadCase
+    baseDispatch: str
+
+
+class Campaign(TypedDict):
+    schemaVersion: int
+    name: str
+    trials: int
+    warmups: int
+    measuredPairs: int
+    requireNativeBaseTarget: bool
+    baselinePath: dict[str, bool]
+    candidatePath: dict[str, bool]
+    backoffPath: NotRequired[dict[str, bool]]
+    targetFamily: str
+    auditScope: str
+    fixtureScope: NotRequired[str]
+    comparisonKind: NotRequired[str]
+    cases: list[Entry]
+
+
+class Artifact(TypedDict):
+    path: str
+    sha256: str
+
+
+class Registration(TypedDict):
+    schemaVersion: int
+    machine: str
+    platform: str
+    revision: str
+    binarySourceRevision: str
+    campaign: str
+    campaignSha256: str
+    driverSha256: str
+    controllerSha256: str
+    artifacts: dict[str, Artifact]
+
+
+class Measurement(TimingMeasurement):
+    profile: str
+    pathReceipt: dict[str, int]
+    exactDigest: str
+    memoryEvidence: dict[str, int]
+    fullGridMaterializations: int
+
+
+class Sample(TypedDict):
+    processId: int
+    processNonce: str
+    measurement: Measurement
+    requestSha256: str
+    observedRetainedHighWaterBytes: int
+    trackedMemoryLimitBytes: int
+    allocationAuditScope: str
+
+
+class RegisteredTiming(TimingCampaign):
+    comparisonKind: NotRequired[str]
+
+
+def timing_campaign(campaign: Campaign) -> RegisteredTiming:
+    timing: RegisteredTiming = {
+        "cases": [{"case": entry["case"]} for entry in campaign["cases"]],
+        "targetFamily": campaign["targetFamily"],
+    }
+    if "comparisonKind" in campaign:
+        timing["comparisonKind"] = campaign["comparisonKind"]
+    return timing
+
+
+def validate_campaign(campaign: Campaign) -> None:
     if (campaign["schemaVersion"] != 2 or campaign["trials"] != TRIALS
             or campaign["warmups"] != WARMUPS or campaign["measuredPairs"] != PAIRS):
         raise ValueError("invalid version 2 trial counts")
@@ -181,7 +298,7 @@ def validate_campaign(campaign):
             raise ValueError("unrecognized D4 fixture scope")
         for previous in ("selection", "holdout"):
             cutover.validate_d4_corpus({"selection": earlier[previous], "holdout": cases}, scope)
-    names = set()
+    names: set[str] = set()
     pressure = 0
     native_targets = 0
     for item in campaign["cases"]:
@@ -199,15 +316,15 @@ def validate_campaign(campaign):
         raise ValueError("required pressure or native target controls are missing")
 
 
-def write_json(path, data):
+def write_json(path: Path, data: object) -> None:
     with path.open("x") as output:
         json.dump(data, output, indent=2, allow_nan=False)
         output.write("\n")
 
 
-def register(args):
+def register(args: argparse.Namespace) -> None:
     manifest = args.campaign.resolve(strict=True)
-    campaign = json.loads(manifest.read_text())
+    campaign: Campaign = json.loads(manifest.read_text())
     validate_campaign(campaign)
     artifacts = {key: getattr(args, key).resolve(strict=True) for key in artifact_names(campaign)}
     candidate_source = source_revision()
@@ -230,7 +347,7 @@ def register(args):
     write_json(args.output / "registration.json", registration)
 
 
-def validate_registration(registration):
+def validate_registration(registration: Registration) -> tuple[Campaign, dict[str, Path]]:
     if (registration["schemaVersion"] != 2 or registration["machine"] != "arm64"
             or platform.system() != "Darwin" or platform.platform() != registration["platform"]
             or source_revision() != registration["revision"]):
@@ -241,17 +358,15 @@ def validate_registration(registration):
             or cutover.digest(Path(__file__)) != registration["driverSha256"]
             or cutover.digest(Path(cutover.__file__)) != registration["controllerSha256"]):
         raise ValueError("registered campaign or runner differs")
-    campaign = json.loads(manifest.read_text())
+    campaign: Campaign = json.loads(manifest.read_text())
     validate_campaign(campaign)
     artifacts = {key: Path(registration["artifacts"][key]["path"]) for key in artifact_names(campaign)}
     if any(cutover.digest(path) != registration["artifacts"][key]["sha256"] for key, path in artifacts.items()):
         raise ValueError("registered executable differs")
-    campaign = json.loads(manifest.read_text())
-    validate_campaign(campaign)
     return campaign, artifacts
 
 
-def measured_ratio(left, right):
+def measured_ratio(left: TimingSample | Sample, right: TimingSample | Sample) -> float:
     a = left["measurement"]["elapsedNanos"]
     b = right["measurement"]["elapsedNanos"]
     if not (positive(a) and positive(b)):
@@ -259,31 +374,40 @@ def measured_ratio(left, right):
     return b / a
 
 
-def orbit_overlap_lower(sample, logical, inline, solver):
+def orbit_overlap_lower(sample: Mapping[str, object], logical: int, inline: int, solver: int) -> int:
     """Use only heap observed while the same engine lives through the report."""
-    peaks = sample.get("allocationPhaseRequestedPeakBytes")
-    live = sample.get("allocationPhaseRequestedLiveBytes")
+    def series(key: str) -> list[int]:
+        raw = sample.get(key)
+        if type(raw) is not list:
+            raise ValueError("invalid D4 engine lifetime evidence")
+        values = cast(list[object], raw)
+        if (len(values) != 9 or any(type(x) is not int or not 0 < x <= logical for x in values[:3])
+                or any(values[3:])):
+            raise ValueError("invalid D4 engine lifetime evidence")
+        return cast(list[int], values[:3])
+
+    peaks = series("allocationPhaseRequestedPeakBytes")
+    live = series("allocationPhaseRequestedLiveBytes")
     charged = sample.get("engineAccountedInlineLowerBoundBytes")
     if (type(charged) is not int or not 0 < charged <= inline
-            or any(type(series) is not list or len(series) != 9
-                   or any(type(x) is not int or not 0 < x <= logical for x in series[:3])
-                   or any(series[3:]) for series in (peaks, live))
             or any(peaks[i] < max(live[max(0, i - 1)], live[i]) for i in range(3))
             or logical - live[0] != solver):
         raise ValueError("invalid D4 engine lifetime evidence")
     return max(0, peaks[2] - live[0]) + charged
 
 
-def audit_bounds(sample, orbit=False):
+def audit_bounds(sample: Mapping[str, object], orbit: bool = False) -> tuple[int, int]:
     upper = sample["processRustAllocationPeakUpperBoundBytes"]
     logical = sample["processRustLogicalPeakUpperBoundBytes"]
     inline = sample["engineAccountedInlineUpperBoundBytes"]
     solver = sample["solverLogicalAllocationPeakLowerBoundBytes"]
     retained = sample["observedRetainedHighWaterBytes"]
-    if (any(type(value) is not int for value in (upper, logical, inline, solver, retained))
+    limit = sample["trackedMemoryLimitBytes"]
+    if (type(upper) is not int or type(logical) is not int or type(inline) is not int
+            or type(solver) is not int or type(retained) is not int or type(limit) is not int
             or not 0 < solver <= logical <= upper or not 0 < inline
             or not 0 < retained <= logical + inline
-            or upper + inline > sample["trackedMemoryLimitBytes"]):
+            or upper + inline > limit):
         raise ValueError("invalid allocation audit bounds")
     lower = max(solver, retained)
     if orbit and sample.get("allocationAuditScope") == "d4-joint-v2":
@@ -291,8 +415,8 @@ def audit_bounds(sample, orbit=False):
     return logical + inline, lower
 
 
-def check_d4_execution(sample, family, candidate, scope="d4-joint-v1"):
-    measurement = sample["measurement"]
+def check_d4_execution(sample: Mapping[str, object], family: str, candidate: bool, scope: str = "d4-joint-v1") -> None:
+    measurement = cast(Measurement, sample["measurement"])
     path = measurement["pathReceipt"]
     if sample.get("allocationAuditScope") != scope or measurement.get("profile") != "interface8":
         raise ValueError("D4 measurement lacks the registered acquisition scope")
@@ -304,12 +428,13 @@ def check_d4_execution(sample, family, candidate, scope="d4-joint-v1"):
     if candidate and family == "d4-repeat":
         for key in ("authoritativeD4OrbitRecords", "authoritativeD4Transforms",
                     "authoritativeD4SharedNonidentityRoots"):
-            if type(path.get(key)) is not int or path[key] <= 0:
+            value = path.get(key)
+            if type(value) is not int or value <= 0:
                 raise ValueError(f"missing D4 execution witness {key}")
 
 
-def check_spatial_execution(sample, case, candidate):
-    path = sample["measurement"]["pathReceipt"]
+def check_spatial_execution(sample: Mapping[str, object], case: WorkloadCase, candidate: bool) -> bool:
+    path = cast(Measurement, sample["measurement"])["pathReceipt"]
     lanes = path.get("spatialProjectedLanes")
     warm = path.get("spatialWarmHitDelta")
     warm_projected = path.get("spatialWarmProjectedDelta")
@@ -323,7 +448,8 @@ def check_spatial_execution(sample, case, candidate):
     return case["family"] != "spatial-wide" or not candidate or lanes > 0
 
 
-def validate_pair(samples, item, campaign, previous_digest):
+def validate_pair(samples: Mapping[str, Sample], item: Entry, campaign: Campaign,
+                  previous_digest: str | None) -> tuple[str, float, bool, bool]:
     case = item["case"]
     cap = case.get("allocationHardLimitBytes", 896 * 1024 * 1024)
     digests = {sample["measurement"]["exactDigest"] for sample in samples.values()}
@@ -345,8 +471,12 @@ def validate_pair(samples, item, campaign, previous_digest):
             dispatch_passes = False
         if item["baseDispatch"] == "none" and base:
             dispatch_passes = False
-        expected_path = (campaign["candidatePath"] if role.startswith("candidate") else
-                         campaign["backoffPath"] if role.startswith("backoff") else campaign["baselinePath"])
+        if role.startswith("backoff"):
+            if "backoffPath" not in campaign:
+                raise ValueError("backoff sample lacks a registered control")
+            expected_path = campaign["backoffPath"]
+        else:
+            expected_path = campaign["candidatePath"] if role.startswith("candidate") else campaign["baselinePath"]
         if any(path.get(key) is not value for key, value in expected_path.items()):
             raise ValueError("compiled path did not match registration")
         if campaign["targetFamily"] in ("d4-repeat", "spatial-wide"):
@@ -372,7 +502,7 @@ def validate_pair(samples, item, campaign, previous_digest):
     return digests.pop(), owned_ratio, pressure_passes, dispatch_passes
 
 
-def run(args):
+def run(args: argparse.Namespace) -> None:
     registration_file = args.registration.resolve(strict=True)
     registration_hash = cutover.digest(registration_file)
     registration = json.loads(registration_file.read_text())
@@ -380,17 +510,17 @@ def run(args):
     out = registration_file.parent
     tasks = campaign["cases"]
     ordinal = 0
-    seen = set()
+    seen: set[tuple[int, str]] = set()
     raw = out / "children"
     raw.mkdir()
-    digests = {}
-    max_owned_ratio = 0
-    pressure_failures = set()
-    dispatch_failures = set()
-    trials = []
+    digests: dict[str, str] = {}
+    max_owned_ratio: float = 0
+    pressure_failures: set[str] = set()
+    dispatch_failures: set[str] = set()
+    trials: list[dict[str, dict[str, list[float]]]] = []
     with (out / "pairs.jsonl").open("x") as pair_log:
         for trial in range(TRIALS):
-            ratios = {}
+            ratios: dict[str, dict[str, list[float]]] = {}
             trials.append(ratios)
             for item in tasks[trial:] + tasks[:trial]:
                 case = item["case"]
@@ -409,13 +539,13 @@ def run(args):
                     reverse = (pair + trial) % 2
                     if reverse:
                         groups[0], groups[1] = groups[1], groups[0]
-                    samples = {}
+                    samples: dict[str, Sample] = {}
                     for group in groups:
                         for role, binary in (reversed(group) if reverse else group):
                             ordinal += 1
-                            sample = cutover.run(artifacts["supervisor"], artifacts[binary], case,
+                            sample = cast(Sample, cutover.run(artifacts["supervisor"], artifacts[binary], dict(case),
                                                  "baseline", raw, ordinal, omit_controls=True,
-                                                 audit_scope=campaign["auditScope"])
+                                                 audit_scope=campaign["auditScope"]))
                             identity = (sample["processId"], sample["processNonce"])
                             if identity in seen:
                                 raise ValueError("process identity reused")
@@ -445,12 +575,12 @@ def run(args):
     if cutover.digest(registration_file) != registration_hash:
         raise ValueError("registration changed during measurement")
     validate_registration(registration)
-    timing = qualify_timing(campaign, trials)
+    timing = qualify_timing(timing_campaign(campaign), trials)
     backoff_timing = None
     if joint_comparison(campaign):
         backoff_trials = [{name: {"candidate": values["backoff"], "control": values["control"]}
                            for name, values in trial.items()} for trial in trials]
-        backoff_timing = qualify_timing(campaign, backoff_trials)
+        backoff_timing = qualify_timing(timing_campaign(campaign), backoff_trials)
     report = {
         "schemaVersion": 2, "registrationSha256": registration_hash,
         "revision": registration["revision"], "timing": timing, "trials": trials,
@@ -470,7 +600,7 @@ def run(args):
     print(json.dumps({key: val for key, val in report.items() if key != "trials"}, indent=2))
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(required=True)
     create = commands.add_parser("register")

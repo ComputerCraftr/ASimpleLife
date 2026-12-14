@@ -7,10 +7,10 @@ from benchmarks.drivers import hashlife_faq_v4 as gate
 from benchmarks.drivers import hashlife_promotion as promotion
 
 
-def sample(case, candidate, audit=False):
+def sample(case: gate.Case, candidate: bool, audit: bool = False) -> gate.Sample:
     repetitions = case["workload"].get("repetitions", 1)
     admitted = candidate and case["family"] != "faq-refusal"
-    receipt = {
+    receipt: gate.FaqFourTick = {
         "optimized": admitted,
         "repetitions": repetitions,
         "cacheHits": repetitions - 1 if admitted else 0,
@@ -51,7 +51,7 @@ def sample(case, candidate, audit=False):
     }
 
 
-def pair(case):
+def pair(case: gate.Case) -> dict[str, gate.Sample]:
     return {
         r: sample(case, r in ("candidate", "candidate_audit"), r.endswith("_audit"))
         for r in (
@@ -66,16 +66,16 @@ def pair(case):
 
 
 class FaqV4Tests(unittest.TestCase):
-    def setUp(self):
+    def setUp(self) -> None:
         self.corpus = gate.frozen_corpus()
         self.cases = self.corpus["selection"]
 
-    def test_frozen_independent_and_mutation_rejected(self):
+    def test_frozen_independent_and_mutation_rejected(self) -> None:
         gate.validate_corpus(self.corpus)
         broken = copy.deepcopy(self.corpus)
-        broken["holdout"][0]["workload"]["words"] = broken["selection"][0]["workload"][
-            "words"
-        ]
+        selection_workload = broken["selection"][0]["workload"]
+        assert "words" in selection_workload
+        broken["holdout"][0]["workload"]["words"] = selection_workload["words"]
         with self.assertRaises(ValueError):
             gate.validate_corpus(broken)
         broken = copy.deepcopy(self.corpus)
@@ -85,7 +85,7 @@ class FaqV4Tests(unittest.TestCase):
         with self.assertRaises(ValueError):
             gate.validate_corpus(broken)
 
-    def test_soup_inline_accounting_requires_live_phase_and_fresh_split(self):
+    def test_soup_inline_accounting_requires_live_phase_and_fresh_split(self) -> None:
         fresh = gate.frozen_corpus(5)
         gate.validate_corpus(fresh, 5)
         with self.assertRaises(ValueError):
@@ -95,17 +95,22 @@ class FaqV4Tests(unittest.TestCase):
         gate.validate_samples(values, case)
         for role in ("candidate_audit", "baseline_audit"):
             broken = copy.deepcopy(values)
-            broken[role]["allocationPhaseRequestedPeakBytes"][1] = 0
+            audit_sample = broken[role]
+            assert "allocationPhaseRequestedPeakBytes" in audit_sample
+            audit_sample["allocationPhaseRequestedPeakBytes"][1] = 0
             with self.assertRaisesRegex(ValueError, "live soup"):
                 gate.validate_samples(broken, case)
 
-    def test_request_roles_dispatch_and_refusal(self):
+    def test_request_roles_dispatch_and_refusal(self) -> None:
         case = self.cases[0]
         values = pair(case)
         gate.validate_samples(values, case)
-        for field, bad in [("requestSha256", "b" * 64), ("zeroStartState", False)]:
+        for field in ("requestSha256", "zeroStartState"):
             altered = copy.deepcopy(values)
-            altered["candidate"][field] = bad
+            if field == "requestSha256":
+                altered["candidate"]["requestSha256"] = "b" * 64
+            else:
+                altered["candidate"]["zeroStartState"] = False
             with self.assertRaises(ValueError):
                 gate.validate_samples(altered, case)
         altered = copy.deepcopy(values)
@@ -121,7 +126,7 @@ class FaqV4Tests(unittest.TestCase):
         with self.assertRaises(ValueError):
             gate.validate_samples(fallback, refusal)
 
-    def test_pressure_digest_and_memory_fail_closed(self):
+    def test_pressure_digest_and_memory_fail_closed(self) -> None:
         case = next(c for c in self.cases if c["family"] == "near-pressure")
         values = pair(case)
         gate.validate_samples(values, case)
@@ -147,7 +152,7 @@ class FaqV4Tests(unittest.TestCase):
         with self.assertRaises(ValueError):
             gate.validate_samples(altered, case)
 
-    def test_binary_role_matching(self):
+    def test_binary_role_matching(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             paths = {role: root / role for role in gate.ROLES}
@@ -168,13 +173,13 @@ class FaqV4Tests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 gate.verify_artifacts(paths)
 
-    def test_repeatable_gain_noise_and_regression_controls(self):
-        campaign = {
+    def test_repeatable_gain_noise_and_regression_controls(self) -> None:
+        campaign: promotion.TimingCampaign = {
             "targetFamily": "faq-warm",
-            "cases": [{"case": c} for c in self.cases],
+            "cases": [{"case": {"name": c["name"], "family": c["family"]}} for c in self.cases],
         }
 
-        def trials(win, noise, other):
+        def trials(win: float, noise: float, other: float) -> list[dict[str, dict[str, list[float]]]]:
             return [
                 {
                     c["name"]: {

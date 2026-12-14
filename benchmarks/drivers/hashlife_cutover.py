@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Run preregistered paired cutover workloads with a fresh child per measurement."""
 import argparse
+from collections.abc import Mapping
 import contextlib
 import copy
 import hashlib
 import json
-import math
 import os
 import platform
 import re
@@ -13,6 +13,9 @@ import statistics
 import subprocess
 import tempfile
 from pathlib import Path
+from typing import NotRequired, TypedDict, cast
+
+from .hashlife_cutover_pairs import HoldoutPair
 
 ROOT = Path(__file__).resolve().parents[2]
 CORPUS = ROOT / 'benchmarks/fixtures/hashlife_cutover_v1.json'
@@ -41,9 +44,100 @@ KEYS = ('warmHit', 'packedParent', 'separator', 'separatorCandidate', 'directCan
 H2_BASE_MASK = 0x1008240000
 
 
-def h2_guard_masks():
+
+class HoldoutModeResult(TypedDict):
+    qualified: bool
+    targetFamily: str
+    familyMedianRatios: dict[str, float]
+    sampledOwnedPeakRatioMax: float | None
+    lifetimeCoverageComplete: bool
+    rustPlusInlineUpperOverBaselineOwnedLowerMax: float | None
+    errors: list[str]
+
+
+class HoldoutResult(TypedDict):
+    qualified: bool
+    modes: dict[str, HoldoutModeResult]
+    errors: list[str]
+    limits: NotRequired[dict[str, float]]
+
+
+class HoldoutCase(TypedDict):
+    name: str
+    family: str
+    allocationHardLimitBytes: NotRequired[int]
+    workload: NotRequired[dict[str, object]]
+
+
+class HoldoutCorpus(TypedDict):
+    warmups: int
+    measuredPairs: int
+    holdout: list[HoldoutCase]
+    selection: NotRequired[list[HoldoutCase]]
+
+
+class HoldoutRecord(TypedDict):
+    name: str
+    family: str
+    mode: str
+    pairs: list[HoldoutPair]
+
+
+class HoldoutReport(TypedDict):
+    split: str
+    corpusSha256: str
+    measuredPairs: int
+    warmups: int
+    modes: list[str]
+    cases: list[HoldoutRecord]
+    complete: bool
+    unavailableCases: list[object]
+    machine: NotRequired[str]
+    platform: NotRequired[str]
+    defaultCandidateMode: NotRequired[str | None]
+
+
+class HoldoutRegistration(TypedDict):
+    corpusSha256: str
+    familyRatio: str
+    targetTimingLimit: float
+    otherTimingLimit: float
+    ownedPeakLimit: float
+    excludedWarmups: int
+    measuredPairs: int
+    targetFamily: dict[str, str]
+    ownedPeakBoundScope: NotRequired[str]
+    pressurePredicate: NotRequired[str]
+    pressureHardLimitBytes: NotRequired[int]
+    pressureFloorBytes: NotRequired[int]
+    fixtureScope: NotRequired[str]
+    defaultCandidateMode: NotRequired[str | None]
+    defaultDispatchCounters: NotRequired[dict[str, str]]
+    d4CorpusProfile: NotRequired[str]
+    modes: NotRequired[list[str]]
+
+
+class H2Workload(TypedDict):
+    kind: str
+    tiles: NotRequired[list[int]]
+    bits_a: NotRequired[int]
+    bits_b: NotRequired[int]
+    level: NotRequired[int]
+
+
+class H2Case(TypedDict):
+    family: str
+    name: str
+    workload: H2Workload
+
+
+class H2Corpus(TypedDict):
+    selection: list[H2Case]
+    holdout: list[H2Case]
+
+def h2_guard_masks() -> set[int]:
     """Independent row-major D4 images of the preregistered sufficient mask."""
-    masks = set()
+    masks: set[int] = set()
     for reflected in (False, True):
         for rotations in range(4):
             transformed = 0
@@ -59,23 +153,26 @@ def h2_guard_masks():
     return masks
 
 
-def validate_h2_targets(corpus):
+def validate_h2_targets(corpus: H2Corpus) -> None:
     masks = h2_guard_masks()
     if len(masks) != 8:
         raise ValueError('invalid H2 D4 mask orbit')
-    split_words = []
-    for split in ('selection', 'holdout'):
-        words = set()
-        cases = [case for case in corpus[split] if case['family'] == 'h2-empty']
+    split_words: list[set[int]] = []
+    for split, all_cases in (('selection', corpus['selection']), ('holdout', corpus['holdout'])):
+        words: set[int] = set()
+        cases = [case for case in all_cases if case['family'] == 'h2-empty']
         if not cases:
             raise ValueError(f'missing H2 target cases in {split}')
         for case in cases:
             workload = case['workload']
             if workload['kind'] == 'h2-empty-quadrants':
-                current = workload['tiles']
+                current = workload.get('tiles', [])
             elif workload['kind'] == 'tile-pair':
-                current = [workload['bits_a'], workload['bits_b']]
-                if workload['level'] < 5:
+                a, b = workload.get('bits_a'), workload.get('bits_b')
+                if a is None or b is None:
+                    raise ValueError('missing H2 periodic tile')
+                current = [a, b]
+                if workload.get('level', 0) < 5:
                     raise ValueError('H2 periodic target must be level at least 5')
             else:
                 raise ValueError('unsupported H2 target workload')
@@ -90,8 +187,8 @@ def validate_h2_targets(corpus):
         raise ValueError('H2 target words overlap selection and holdout')
 
 
-def d4_tile_orbit(bits):
-    result = set()
+def d4_tile_orbit(bits: int) -> set[int]:
+    result: set[int] = set()
     for reflected in (False, True):
         for rotations in range(4):
             word = 0
@@ -106,7 +203,20 @@ def d4_tile_orbit(bits):
     return result
 
 
-def validate_d4_corpus(corpus, profile='legacy'):
+class D4Case(TypedDict):
+    name: str
+    family: str
+    seed: int
+    workload: dict[str, object]
+    allocationHardLimitBytes: NotRequired[int]
+
+
+class D4Corpus(TypedDict):
+    selection: list[D4Case]
+    holdout: list[D4Case]
+
+
+def validate_d4_corpus(corpus: D4Corpus, profile: str = 'legacy') -> None:
     if profile == 'legacy':
         families = {'d4-acquire': 4, 'd4-repeat': 4, 'snapshot-open': 2,
                     'snapshot-round-trip': 2, 'near-pressure': 2, 'soup': 2}
@@ -117,16 +227,16 @@ def validate_d4_corpus(corpus, profile='legacy'):
         pressure_limit = 33_554_432
     else:
         raise ValueError('unknown D4 corpus profile')
-    split_orbits = []
-    split_seeds = []
-    for split in ('selection', 'holdout'):
-        cases = corpus[split]
+    split_orbits: list[set[int]] = []
+    split_seeds: list[set[int]] = []
+    for split, cases in (('selection', corpus['selection']), ('holdout', corpus['holdout'])):
         if len(cases) != sum(families.values()) or any(sum(c['family'] == name for c in cases) != count
                                    for name, count in families.items()):
             raise ValueError(f'invalid D4 family inventory: {split}')
         if len({c['name'] for c in cases}) != len(cases):
             raise ValueError('duplicate D4 case name')
-        seeds, orbits = set(), set()
+        seeds: set[int] = set()
+        orbits: set[int] = set()
         for case in cases:
             family = case['family']
             work = case['workload']
@@ -164,25 +274,38 @@ def validate_d4_corpus(corpus, profile='legacy'):
         raise ValueError('D4 selection and holdout overlap')
 
 
-def d4_receipt(measurement):
+def d4_receipt(measurement: Mapping[str, object]) -> Mapping[str, int | bool]:
     value = measurement.get('pathReceipt')
-    return value if isinstance(value, dict) else {}
+    return cast(Mapping[str, int | bool], value) if isinstance(value, dict) else {}
 
 
-def validate_faq_corpus(corpus):
+class FaqDemand(TypedDict):
+    kind: str
+    words: list[int] | None
+    frame: int
+    marks: list[list[int]]
+    seam: list[int]
+    weights: list[int]
+    work_budget: int
+    repetitions: int
+    background_side: NotRequired[int]
+    prelude_generations: NotRequired[int]
+
+
+def validate_faq_corpus(corpus: D4Corpus) -> None:
     """Keep the independently frozen marked-demand and real-root pressure scope."""
-    splits = []
-    for split in ('selection', 'holdout'):
-        cases = corpus[split]
+    splits: list[tuple[set[int], set[tuple[int, ...]], set[str]]] = []
+    for cases in (corpus['selection'], corpus['holdout']):
         expected = {'faq-cold': 2, 'faq-warm': 2, 'near-pressure': 2,
                     'soups': 1, 'snapshot-round-trip': 1}
         if {family: sum(c['family'] == family for c in cases) for family in expected} != expected or len(cases) != 8:
             raise ValueError('invalid FAQ family inventory')
         if len({c['name'] for c in cases}) != len(cases):
             raise ValueError('duplicate FAQ case name')
-        seeds, sources = set(), set()
+        seeds: set[int] = set()
+        sources: set[tuple[int, ...]] = set()
         for case in cases:
-            seed, work = case['seed'], case['workload']
+            seed = case['seed']
             if type(seed) is not int or not 0 <= seed < 2**64 or seed in seeds:
                 raise ValueError('invalid or reused FAQ seed')
             seeds.add(seed)
@@ -190,6 +313,7 @@ def validate_faq_corpus(corpus):
                 raise ValueError('FAQ cap must be 32 MiB')
             family = case['family']
             if family in ('faq-cold', 'faq-warm', 'near-pressure'):
+                work = cast(FaqDemand, case['workload'])
                 words, frame = work['words'], work['frame']
                 marks = [[6, 7], [8, 7]] if frame == 0 else [[9, 7], [7, 7]]
                 if (work['kind'] != 'faq-four-tick' or frame not in (0, 1)
@@ -212,19 +336,30 @@ def validate_faq_corpus(corpus):
                 elif work.get('background_side', 0) != 0 or work.get('prelude_generations', 0) != 0:
                     raise ValueError('unexpected FAQ prelude')
             elif family == 'soups':
-                if work != {'kind': 'seeded-soup', 'side': 16, 'generations': 32}:
+                if case['workload'] != {'kind': 'seeded-soup', 'side': 16, 'generations': 32}:
                     raise ValueError('invalid FAQ soup control')
-            elif work != {'kind': 'd4-session', 'operation': 'snapshot-round-trip', 'side': 8, 'generations': 8}:
+            elif case['workload'] != {'kind': 'd4-session', 'operation': 'snapshot-round-trip', 'side': 8, 'generations': 8}:
                 raise ValueError('invalid FAQ snapshot control')
         splits.append((seeds, sources, {c['name'] for c in cases}))
     if any(splits[0][i] & splits[1][i] for i in range(3)):
         raise ValueError('FAQ selection and holdout overlap')
 
 
-def faq_activity(sample, case, candidate):
-    measurement = sample.get('measurement', {})
-    receipt = measurement.get('work', {}).get('faqFourTick', {})
-    repetitions = case['workload']['repetitions']
+def _object_map(value: object) -> Mapping[str, object]:
+    if isinstance(value, dict):
+        return cast(dict[str, object], value)
+    return {}
+
+
+def faq_activity(sample: Mapping[str, object], case: Mapping[str, object], candidate: bool) -> bool:
+    measurement = _object_map(sample.get('measurement'))
+    receipt = _object_map(_object_map(measurement.get('work')).get('faqFourTick'))
+    workload = _object_map(case.get('workload'))
+    repetitions, budget = workload.get('repetitions'), workload.get('work_budget', 0)
+    bound = receipt.get('workBound')
+    if type(repetitions) is not int or type(budget) is not int or type(bound) is not int:
+        return False
+    assert isinstance(repetitions, int) and isinstance(budget, int) and isinstance(bound, int)
     return (sample.get('allocationAuditScope') == 'faq-four-v1'
             and measurement.get('profile') == 'interface8'
             and receipt.get('optimized') is candidate
@@ -237,13 +372,11 @@ def faq_activity(sample, case, candidate):
             and receipt['literalChartReads'] == (0 if candidate else 256)
             and type(receipt.get('factors')) is int
             and receipt['factors'] == (115 if candidate else 0)
-            and type(receipt.get('workBound')) is int
-            and (0 < receipt['workBound'] <= repetitions * case['workload']['work_budget']
-                 if candidate else receipt['workBound'] == 0)
+            and (0 < bound <= repetitions * budget if candidate else bound == 0)
             and receipt.get('contextLanes') == 64 and receipt.get('legalContexts') == 50)
 
 
-def aligned_session_lower(audit, case):
+def aligned_session_lower(audit: Mapping[str, object], case: Mapping[str, object]) -> int | None:
     """Lower bound at a phase whose entire interval owns the stack session.
 
     BeforeSolver records preexisting requested heap P. The audited scoped
@@ -251,11 +384,11 @@ def aligned_session_lower(audit, case):
     include at most P preexisting bytes; its remainder and explicitly charged
     inline fields are disjoint and coexist at that phase's peak.
     """
-    work = case['workload']
-    if (work['kind'] == 'faq-four-tick' or
-            (work['kind'] == 'seeded-soup' and audit.get('allocationAuditScope') == 'faq-soup-v1')):
-        indices = (1,)
-    elif work['kind'] == 'd4-session' and work['operation'] == 'snapshot-round-trip':
+    work = _object_map(case.get('workload'))
+    if (work.get('kind') == 'faq-four-tick' or
+            (work.get('kind') == 'seeded-soup' and audit.get('allocationAuditScope') == 'faq-soup-v1')):
+        indices: tuple[int, ...] = (1,)
+    elif work.get('kind') == 'd4-session' and work.get('operation') == 'snapshot-round-trip':
         indices = (3, 4, 5, 6, 7)
     else:
         return None
@@ -264,12 +397,16 @@ def aligned_session_lower(audit, case):
     inline = audit.get('engineAccountedInlineLowerBoundBytes')
     inline_upper = audit.get('engineAccountedInlineUpperBoundBytes')
     phases = audit.get('allocationPhaseRequestedPeakBytes')
-    if (type(g) is not int or type(lower) is not int or not 0 < lower <= g
-            or type(inline) is not int or type(inline_upper) is not int
-            or not 0 < inline <= inline_upper or not isinstance(phases, list)
-            or len(phases) != 9 or any(type(q) is not int or not 0 <= q <= g for q in phases)):
+    if (type(g) is not int or type(lower) is not int or type(inline) is not int
+            or type(inline_upper) is not int or not isinstance(phases, list)):
         return None
-    q = max(phases[i] for i in indices)
+    assert isinstance(g, int) and isinstance(lower, int)
+    assert isinstance(inline, int) and isinstance(inline_upper, int)
+    values = cast(list[object], phases)
+    if (not 0 < lower <= g or not 0 < inline <= inline_upper or len(values) != 9
+            or any(type(q) is not int or not 0 <= q <= g for q in values)):
+        return None
+    q = max(cast(int, values[i]) for i in indices)
     if q == 0:
         return None
     return max(0, q - (g - lower)) + inline
@@ -279,7 +416,7 @@ class ProcessBenchmarkError(ValueError):
     pass
 
 
-def artifact_workspace(path):
+def artifact_workspace(path: Path | None) -> contextlib.AbstractContextManager[str]:
     if path is None:
         return tempfile.TemporaryDirectory(prefix='hashlife-cutover-')
     artifact_path = path.resolve()
@@ -287,11 +424,12 @@ def artifact_workspace(path):
     return contextlib.nullcontext(str(artifact_path))
 
 
-def digest(path):
+def digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def evaluate_holdout(report, registration, corpus, corpus_sha256):
+def evaluate_holdout(report: HoldoutReport, registration: HoldoutRegistration,
+                     corpus: HoldoutCorpus, corpus_sha256: str) -> HoldoutResult:
     """Evaluate collected pairs without modifying their preregistered thresholds.
 
     Timing is from ordinary binaries. Separate instrumented runs supply a
@@ -299,7 +437,7 @@ def evaluate_holdout(report, registration, corpus, corpus_sha256):
     bound, compared with the larger of the baseline's retained and
     solver-scoped confirmed allocation lower bounds from that audit.
     """
-    result = {'qualified': False, 'modes': {}, 'errors': []}
+    result: HoldoutResult = {'qualified': False, 'modes': {}, 'errors': []}
     errors = result['errors']
     try:
         if report['split'] != 'holdout':
@@ -366,11 +504,11 @@ def evaluate_holdout(report, registration, corpus, corpus_sha256):
         if aligned_scope and modes != ['faq-four']:
             errors.append('aligned session bound is restricted to the registered FAQ scope')
         if 'h2-guard' in modes:
-            validate_h2_targets(corpus)
+            validate_h2_targets(cast(H2Corpus, corpus))
         if 'd4-joint' in modes:
-            validate_d4_corpus(corpus, d4_profile)
+            validate_d4_corpus(cast(D4Corpus, corpus), d4_profile)
         if 'faq-four' in modes:
-            validate_faq_corpus(corpus)
+            validate_faq_corpus(cast(D4Corpus, corpus))
             fixture_scope = registration.get('fixtureScope')
             scope_matches = fixture_scope == 'faq-four-v3' and aligned_scope
             if (modes != ['faq-four'] or not scope_matches
@@ -396,14 +534,14 @@ def evaluate_holdout(report, registration, corpus, corpus_sha256):
         if default_mode is not None and (not dispatch_checks
                 or any(name not in expected for name in dispatch_checks)):
             errors.append('missing or invalid default dispatch checks')
-        records = {}
+        records: dict[tuple[str, str], HoldoutRecord] = {}
         for case in report['cases']:
-            key = (case['mode'], case['name'])
-            if key in records or case['mode'] not in modes or case['name'] not in expected:
+            case_key = (case['mode'], case['name'])
+            if case_key in records or case['mode'] not in modes or case['name'] not in expected:
                 raise ValueError('duplicate or unexpected case')
             if case['family'] != expected[case['name']]:
                 raise ValueError('case family mismatch')
-            records[key] = case
+            records[case_key] = case
         targets = {mode: ('warm' if mode in ('warm', 'direct-canonical', 'exhaustive-orientations') else 'cold')
                    for mode in MODES if mode != 'baseline'}
         targets['h2-guard'] = 'h2-empty'
@@ -412,217 +550,31 @@ def evaluate_holdout(report, registration, corpus, corpus_sha256):
         for mode in modes:
             if mode not in targets or registration['targetFamily'][mode] != targets[mode]:
                 raise ValueError('missing or changed preregistered target family')
-            mode_result = {'qualified': False, 'targetFamily': registration['targetFamily'][mode],
+            mode_result: HoldoutModeResult = {'qualified': False, 'targetFamily': registration['targetFamily'][mode],
                            'familyMedianRatios': {}, 'sampledOwnedPeakRatioMax': None,
                            'lifetimeCoverageComplete': True,
                            'rustPlusInlineUpperOverBaselineOwnedLowerMax': None, 'errors': []}
             result['modes'][mode] = mode_result
             problems = mode_result['errors']
-            families = {}
-            peaks = []
-            conservative_bounds = []
+            families: dict[str, list[float]] = {}
+            peaks: list[float] = []
+            conservative_bounds: list[float] = []
             for name, family in expected.items():
-                case = records.get((mode, name))
-                if case is None:
+                held_case = records.get((mode, name))
+                if held_case is None:
                     problems.append(f'missing case: {name}')
                     continue
-                pairs = case['pairs']
+                pairs = held_case['pairs']
                 if len(pairs) != warmups + measured:
                     problems.append(f'missing pairs: {name}')
                     continue
-                ratios = []
-                for index, pair in enumerate(pairs):
-                    if (type(pair['excluded']) is not bool or type(pair['baselineFirst']) is not bool
-                            or pair['excluded'] != (index < warmups)
-                            or pair['baselineFirst'] != (index % 2 == 0)):
-                        raise ValueError(f'bad pair order/exclusion: {name}')
-                    left, right = pair['baseline'], pair['candidate']
-                    lm, rm = left['measurement'], right['measurement']
-                    if not lm['exactDigest'] or lm['exactDigest'] != rm['exactDigest']:
-                        raise ValueError(f'digest mismatch: {name}')
-                    if mode == 'faq-four' and any(
-                            sample.get('allocationAuditScope') != 'faq-four-v1'
-                            or sample.get('measurement', {}).get('profile') != 'interface8'
-                            or any(d4_receipt(sample.get('measurement', {})).get(key) is not True
-                                   for key in ('h2EmptyGuardEnabled', 'packedParentEnabled', 'separatorEnabled'))
-                            for sample in (left, right)):
-                        problems.append(f'FAQ timing scope not attested: {name}')
-                    if mode == 'faq-four' and family in ('faq-cold', 'faq-warm', 'near-pressure'):
-                        if not faq_activity(left, expected_cases[name], False) or not faq_activity(right, expected_cases[name], True):
-                            problems.append(f'FAQ execution or memo activity not attested: {name}')
-                    if mode == 'd4-joint':
-                        for sample, enabled in ((left, False), (right, True)):
-                            measurement = sample.get('measurement', {})
-                            dm = d4_receipt(measurement)
-                            if (sample.get('allocationAuditScope') != 'd4-joint-v1'
-                                    or measurement.get('profile') != 'interface8'
-                                    or any(dm.get(key) is not True for key in
-                                           ('h2EmptyGuardEnabled', 'packedParentEnabled', 'separatorEnabled'))
-                                    or dm.get('authoritativeD4Enabled') is not enabled):
-                                problems.append(f'D4 mode or production defaults not attested: {name}')
-                            if family == 'near-pressure':
-                                runs = dm.get('gcRuns')
-                                slices = dm.get('gcEngineSliceCount')
-                                maximum = dm.get('gcEngineSliceMaxUnits')
-                                if (type(runs) is not int or runs <= 0 or type(slices) is not int
-                                        or slices <= 0 or type(maximum) is not int or not 0 < maximum <= 4096):
-                                    problems.append(f'sliced GC not attested: {name}')
-                        if family == 'd4-repeat':
-                            for key in ('authoritativeD4OrbitRecords', 'authoritativeD4Transforms'):
-                                if type(d4_receipt(rm).get(key)) is not int or d4_receipt(rm)[key] <= 0:
-                                    problems.append(f'D4 target activity missing: {name}: {key}')
-                    if mode == 'h2-guard' and family == 'h2-empty':
-                        for counter in ('h2EmptyGuardAttempts', 'h2EmptyGuardHits',
-                                        'h2EmptyGuardShapeChecks'):
-                            value = rm.get(counter)
-                            if type(value) is not int or value <= 0:
-                                problems.append(f'H2 guard activity missing: {name}: {counter}')
-                        for counter in ('h2EmptyGuardWaveHits', 'h2TableBuilds'):
-                            value = rm.get(counter)
-                            if type(value) is not int or value < 0:
-                                problems.append(f'H2 guard counter missing: {name}: {counter}')
-                        if rm.get('h2TableBuilds') != 0:
-                            problems.append(f'H2 target built a table: {name}')
-                    if mode == default_mode and name in dispatch_checks:
-                        dispatches = (d4_receipt(rm).get(dispatch_checks[name]) if mode == 'd4-joint'
-                                      else rm.get(dispatch_checks[name]))
-                        if type(dispatches) is not int or dispatches <= 0:
-                            problems.append(f'default dispatch not observed: {name}')
-                    for sample in (left, right):
-                        limit = sample['trackedMemoryLimitBytes']
-                        retained = sample['observedRetainedHighWaterBytes']
-                        if (type(limit) is not int or type(retained) is not int
-                                or type(expected_limits[name]) is not int
-                                or limit != expected_limits[name]
-                                or retained < 0 or retained > limit):
-                            problems.append(f'unproved tracked memory limit: {name}')
-                    left_memory, right_memory = lm['memoryEvidence'], rm['memoryEvidence']
-                    if (left_memory['lifetimeCoverageComplete'] is not True
-                            or right_memory['lifetimeCoverageComplete'] is not True):
-                        mode_result['lifetimeCoverageComplete'] = False
-                    lp, rp = left_memory['sampledOwnedPeakBytes'], right_memory['sampledOwnedPeakBytes']
-                    if type(lp) is not int or type(rp) is not int or lp <= 0 or rp <= 0:
-                        problems.append(f'unproved owned peak: {name}')
-                    else:
-                        peaks.append(rp / lp)
-                    if mode in ('d4-joint', 'faq-four'):
-                        for sample in (left, right):
-                            peak = sample.get('measurement', {}).get('memoryEvidence', {}).get('sampledOwnedPeakBytes')
-                            limit = sample.get('trackedMemoryLimitBytes')
-                            if type(peak) is not int or type(limit) is not int or not 0 < peak <= limit:
-                                problems.append(f'invalid D4 engine owned sample: {name}')
-                    if family == 'near-pressure' and not solver_pressure:
-                        for sample in (left, right):
-                            retained = sample['observedRetainedHighWaterBytes']
-                            cap = expected_limits[name]
-                            peak = sample['measurement']['memoryEvidence']['sampledOwnedPeakBytes']
-                            lower = max(retained, peak) if engine_pressure and type(peak) is int else retained
-                            if (type(lower) is not int or type(cap) is not int
-                                    or cap <= 0 or lower * 4 < cap * 3):
-                                problems.append(f'pressure predicate failed: {name}')
-                    audit_left = pair.get('baselineMemory')
-                    audit_right = pair.get('candidateMemory')
-                    if not isinstance(audit_left, dict) or not isinstance(audit_right, dict):
-                        problems.append(f'missing separate memory audit: {name}')
-                    else:
-                        for audit, timed in ((audit_left, left), (audit_right, right)):
-                            sampled = audit.get('measurement', {}).get('memoryEvidence', {}).get('sampledOwnedPeakBytes')
-                            if mode == 'faq-four' and (audit.get('allocationAuditScope') != 'faq-four-v1'
-                                    or audit.get('measurement', {}).get('profile') != 'interface8'
-                                    or any(d4_receipt(audit.get('measurement', {})).get(key) is not True
-                                           for key in ('h2EmptyGuardEnabled', 'packedParentEnabled', 'separatorEnabled'))):
-                                problems.append(f'FAQ audit scope not attested: {name}')
-                            if mode == 'faq-four' and family in ('faq-cold', 'faq-warm', 'near-pressure'):
-                                if not faq_activity(audit, expected_cases[name], timed is right):
-                                    problems.append(f'FAQ audit execution or memo activity not attested: {name}')
-                            if mode == 'd4-joint':
-                                audit_measurement = audit.get('measurement', {})
-                                am = d4_receipt(audit_measurement)
-                                expected_enabled = timed is right
-                                if (audit.get('allocationAuditScope') != 'd4-joint-v1'
-                                        or audit_measurement.get('profile') != 'interface8'
-                                        or am.get('authoritativeD4Enabled') is not expected_enabled
-                                        or any(am.get(key) is not True for key in
-                                               ('h2EmptyGuardEnabled', 'packedParentEnabled', 'separatorEnabled'))):
-                                    problems.append(f'D4 audit mode not attested: {name}')
-                                if expected_enabled and family == 'd4-repeat':
-                                    for key in ('authoritativeD4OrbitRecords', 'authoritativeD4Transforms'):
-                                        if type(am.get(key)) is not int or am[key] <= 0:
-                                            problems.append(f'D4 audit activity missing: {name}: {key}')
-                                if family == 'near-pressure':
-                                    runs = am.get('gcRuns')
-                                    slices = am.get('gcEngineSliceCount')
-                                    maximum = am.get('gcEngineSliceMaxUnits')
-                                    if (type(runs) is not int or runs <= 0 or type(slices) is not int
-                                            or slices <= 0 or type(maximum) is not int or not 0 < maximum <= 4096):
-                                        problems.append(f'D4 audit sliced GC missing: {name}')
-                            request_hash = timed.get('requestSha256')
-                            if (not isinstance(request_hash, str)
-                                    or not re.fullmatch(r'[0-9a-f]{64}', request_hash)
-                                    or audit.get('requestSha256') != request_hash
-                                    or audit.get('measurement', {}).get('exactDigest')
-                                    != timed['measurement']['exactDigest']):
-                                problems.append(f'memory audit request or digest mismatch: {name}')
-                            alimit = audit.get('trackedMemoryLimitBytes')
-                            aretained = audit.get('observedRetainedHighWaterBytes')
-                            upper = audit.get('processRustAllocationPeakUpperBoundBytes')
-                            inline = audit.get('engineAccountedInlineUpperBoundBytes')
-                            solver_lower = audit.get('solverLogicalAllocationPeakLowerBoundBytes')
-                            logical_upper = audit.get('processRustLogicalPeakUpperBoundBytes')
-                            if (type(alimit) is not int or alimit != expected_limits[name]
-                                    or type(aretained) is not int or aretained <= 0
-                                    or aretained > alimit or type(upper) is not int
-                                    or upper <= 0 or type(inline) is not int or inline <= 0
-                                    or type(solver_lower) is not int or not 0 < solver_lower <= upper
-                                    or upper + inline < aretained
-                                    or upper + inline > alimit):
-                                problems.append(f'invalid memory audit bounds or cap: {name}')
-                            if logical_owned and (type(logical_upper) is not int or type(upper) is not int
-                                    or type(solver_lower) is not int or type(inline) is not int
-                                    or type(aretained) is not int
-                                    or not solver_lower <= logical_upper <= upper
-                                    or logical_upper + inline < aretained):
-                                problems.append(f'invalid logical memory audit bounds: {name}')
-                            if mode in ('d4-joint', 'faq-four'):
-                                sampled = audit.get('measurement', {}).get('memoryEvidence', {}).get('sampledOwnedPeakBytes')
-                                timed_sampled = timed.get('measurement', {}).get('memoryEvidence', {}).get('sampledOwnedPeakBytes')
-                                if (type(sampled) is not int or type(alimit) is not int or not 0 < sampled <= alimit
-                                        or type(logical_upper) is not int or type(inline) is not int
-                                        or sampled > logical_upper + inline or type(timed_sampled) is not int
-                                        or timed_sampled > logical_upper + inline):
-                                    problems.append(f'invalid D4 audit owned sample: {name}')
-                            if family == 'near-pressure':
-                                lower = max(aretained, sampled) if engine_pressure and type(aretained) is int and type(sampled) is int else aretained
-                                if solver_pressure and type(aretained) is int and type(solver_lower) is int:
-                                    lower = max(aretained, solver_lower)
-                                if type(lower) is not int or type(alimit) is not int or lower * 4 < alimit * 3:
-                                    problems.append(f'memory audit pressure predicate failed: {name}')
-                        upper_field = ('processRustLogicalPeakUpperBoundBytes' if logical_owned
-                                       else 'processRustAllocationPeakUpperBoundBytes')
-                        upper = audit_right.get(upper_field)
-                        inline = audit_right.get('engineAccountedInlineUpperBoundBytes')
-                        retained_lower = audit_left.get('observedRetainedHighWaterBytes')
-                        solver_lower = audit_left.get('solverLogicalAllocationPeakLowerBoundBytes')
-                        if (type(upper) is int and upper > 0 and type(inline) is int and inline > 0
-                                and type(retained_lower) is int and retained_lower > 0
-                                and type(solver_lower) is int and solver_lower > 0):
-                            lower = max(retained_lower, solver_lower)
-                            if aligned_scope:
-                                aligned = aligned_session_lower(audit_left, expected_cases[name])
-                                needs_aligned = expected_cases[name]['workload']['kind'] in ('faq-four-tick', 'd4-session')
-                                if needs_aligned and aligned is None:
-                                    problems.append(f'missing aligned session lower bound: {name}')
-                                if aligned is not None:
-                                    lower = max(lower, aligned)
-                            conservative_bounds.append((upper + inline) / lower)
-                    if index < warmups:
-                        continue
-                    lt, rt = lm['elapsedNanos'], rm['elapsedNanos']
-                    if (type(lt) not in (int, float) or type(rt) not in (int, float)
-                            or not math.isfinite(lt) or not math.isfinite(rt)
-                            or lt <= 0 or rt <= 0):
-                        raise ValueError(f'invalid timing: {name}')
-                    ratios.append(rt / lt)
+                from .hashlife_cutover_pairs import evaluate_case_pairs
+                ratios = evaluate_case_pairs(
+                    pairs, name, mode, family, warmups, default_mode, dispatch_checks,
+                    expected_cases[name], expected_limits[name], solver_pressure,
+                    engine_pressure, logical_owned, aligned_scope, mode_result,
+                    problems, peaks, conservative_bounds,
+                )
                 families.setdefault(family, []).append(statistics.median(ratios))
             for family, values in families.items():
                 result_ratio = statistics.median(values)
@@ -654,9 +606,12 @@ def evaluate_holdout(report, registration, corpus, corpus_sha256):
     return result
 
 
-def evaluate_d4_selection(report, registration, corpus, corpus_sha256):
+def evaluate_d4_selection(report: HoldoutReport, registration: HoldoutRegistration,
+                          corpus: HoldoutCorpus, corpus_sha256: str) -> HoldoutResult:
     if report.get('split') != 'selection':
         return {'qualified': False, 'modes': {}, 'errors': ['selection report split mismatch']}
+    if 'selection' not in corpus:
+        raise ValueError('selection corpus is missing')
     selection = copy.deepcopy(report)
     selection['split'] = 'holdout'
     selected_corpus = copy.deepcopy(corpus)
@@ -669,9 +624,12 @@ def evaluate_d4_selection(report, registration, corpus, corpus_sha256):
     return evaluate_holdout(selection, selected_registration, selected_corpus, corpus_sha256)
 
 
-def evaluate_faq_selection(report, registration, corpus, corpus_sha256):
+def evaluate_faq_selection(report: HoldoutReport, registration: HoldoutRegistration,
+                           corpus: HoldoutCorpus, corpus_sha256: str) -> HoldoutResult:
     if report.get('split') != 'selection':
         return {'qualified': False, 'modes': {}, 'errors': ['selection report split mismatch']}
+    if 'selection' not in corpus:
+        raise ValueError('selection corpus is missing')
     selection = copy.deepcopy(report)
     selection['split'] = 'holdout'
     selected_corpus = copy.deepcopy(corpus)
@@ -679,11 +637,11 @@ def evaluate_faq_selection(report, registration, corpus, corpus_sha256):
     return evaluate_holdout(selection, registration, selected_corpus, corpus_sha256)
 
 
-def control_overlay(mode, faq_baseline=False):
+def control_overlay(mode: str, faq_baseline: bool = False) -> dict[str, bool]:
     if mode == 'faq-automatic' and not faq_baseline:
         return dict(zip(KEYS, MODES['faq-four']))
     selected = 'faq-four' if faq_baseline else mode
-    controls = dict(zip(KEYS, MODES[selected]))
+    controls: dict[str, bool] = dict(zip(KEYS, MODES[selected]))
     if selected == 'h2-guard':
         controls['h2EmptyGuard'] = True
     if selected == 'faq-four':
@@ -691,9 +649,10 @@ def control_overlay(mode, faq_baseline=False):
     return controls
 
 
-def run(supervisor, binary, case, mode, directory, ordinal, omit_controls=False, audit_scope=None,
-        faq_baseline=False):
-    request = {'schemaVersion': 1, 'profile': 'interface8', 'case': case,
+def run(supervisor: Path, binary: Path, case: Mapping[str, object], mode: str, directory: Path, ordinal: int,
+        omit_controls: bool = False, audit_scope: str | None = None,
+        faq_baseline: bool = False) -> dict[str, object]:
+    request: dict[str, object] = {'schemaVersion': 1, 'profile': 'interface8', 'case': dict(case),
                'warmPrefix': False}
     if audit_scope is not None:
         request['allocationAuditScope'] = audit_scope
@@ -724,7 +683,7 @@ def run(supervisor, binary, case, mode, directory, ordinal, omit_controls=False,
         raise ProcessBenchmarkError(f'supervised benchmark failed for {case["name"]} ({mode}): {stderr}')
     if report_path.is_symlink() or not report_path.is_file() or report_path.stat().st_size > 1024 * 1024:
         raise ValueError('benchmark report is missing, non-regular or oversized')
-    result = json.loads(report_path.read_text())
+    result = cast(dict[str, object], json.loads(report_path.read_text()))
     if result['requestSha256'] != digest(request_path):
         raise ValueError('child did not attest its request')
     if not result['zeroStartState'] or result['warmPrefixComplete']:
@@ -733,7 +692,28 @@ def run(supervisor, binary, case, mode, directory, ordinal, omit_controls=False,
     return result
 
 
-def main():
+class CliMeasurement(TypedDict):
+    elapsedNanos: int
+    exactDigest: str
+
+
+class CliReading(TypedDict):
+    measurement: CliMeasurement
+    processId: int
+    processNonce: str
+    requestSha256: str
+
+
+class CliPair(TypedDict):
+    excluded: bool
+    baselineFirst: bool
+    baseline: CliReading
+    candidate: CliReading
+    baselineMemory: NotRequired[CliReading]
+    candidateMemory: NotRequired[CliReading]
+
+
+def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument('--binary', type=Path, required=True)
     parser.add_argument('--corpus', type=Path, default=CORPUS)
@@ -781,24 +761,27 @@ def main():
                                if args.candidate_memory_binary else None)
     baseline_memory_binary = (args.baseline_memory_binary.resolve(strict=True)
                               if args.baseline_memory_binary else None)
-    if 'faq-four' in args.modes and (digest(binary) != digest(baseline_binary)
+    if 'faq-four' in args.modes and (candidate_memory_binary is None or baseline_memory_binary is None
+            or digest(binary) != digest(baseline_binary)
             or digest(candidate_memory_binary) != digest(baseline_memory_binary)):
         parser.error('faq-four baseline and candidate binaries must match within each build')
-    artifacts = {
+    artifacts: dict[str, Path] = {
         'corpusSha256': corpus_path,
         'controllerSha256': Path(__file__).resolve(),
         'supervisorSha256': supervisor,
         'binarySha256': binary,
         'baselineBinarySha256': baseline_binary,
     }
-    if baseline_memory_binary:
+    if baseline_memory_binary is not None and candidate_memory_binary is not None:
         artifacts['baselineMemoryBinarySha256'] = baseline_memory_binary
         artifacts['candidateMemoryBinarySha256'] = candidate_memory_binary
     pins = {key: digest(path) for key, path in artifacts.items()}
-    report = {'schemaVersion': 1, **pins, 'split': args.split, 'platform': platform.platform(), 'machine': platform.machine(),
+    completed: list[dict[str, object]] = []
+    unavailable: list[dict[str, str]] = []
+    report: dict[str, object] = {'schemaVersion': 1, **pins, 'split': args.split, 'platform': platform.platform(), 'machine': platform.machine(),
               'warmups': corpus['warmups'], 'measuredPairs': corpus['measuredPairs'],
               'modes': args.modes, 'defaultCandidateMode': args.default_mode,
-              'cases': [], 'unavailableCases': []}
+              'cases': completed, 'unavailableCases': unavailable}
     registration_sha = digest(args.registration) if args.registration is not None else None
     if registration_sha is not None:
         report['registrationSha256'] = registration_sha
@@ -824,29 +807,29 @@ def main():
             parser.error('D4 selection report changed during validation')
         report['selectionReportSha256'] = selection_digest
         report['selectionQualification'] = selection_result
-    seen_processes = set()
+    seen_processes: set[tuple[int, str]] = set()
     with artifact_workspace(args.artifacts_dir) as temp:
         directory = Path(temp)
         ordinal = 0
         for case in corpus[args.split]:
             for mode in args.modes:
-                pairs = []
+                pairs: list[CliPair] = []
                 planned = corpus['warmups'] + corpus['measuredPairs']
                 for iteration in range(planned):
                     order = ('baseline', mode) if iteration % 2 == 0 else (mode, 'baseline')
-                    measurements = {}
+                    measurements: dict[str, CliReading] = {}
                     for current in order:
                         ordinal += 1
                         executable = baseline_binary if current == 'baseline' else binary
                         try:
-                            measurements[current] = run(
+                            measurements[current] = cast(CliReading, run(
                                 supervisor, executable, case, current, directory, ordinal,
                                 (current == 'baseline' and (args.baseline_binary is not None or mode == 'faq-four'))
                                 or current == args.default_mode,
                                 'd4-joint-v1' if mode == 'd4-joint' else ('faq-four-v1' if mode == 'faq-four' else None),
-                                faq_baseline=(mode == 'faq-four' and current == 'baseline'))
+                                faq_baseline=(mode == 'faq-four' and current == 'baseline')))
                         except ProcessBenchmarkError as error:
-                            report['unavailableCases'].append({
+                            unavailable.append({
                                 'name': case['name'], 'family': case['family'], 'mode': mode,
                                 'failedProcess': current, 'reason': str(error),
                             })
@@ -863,20 +846,20 @@ def main():
                     right = measurements[mode]['measurement']
                     if left['exactDigest'] != right['exactDigest']:
                         raise ValueError(f"digest mismatch for {case['name']} {mode}")
-                    memory_measurements = {}
-                    if baseline_memory_binary:
+                    memory_measurements: dict[str, CliReading] = {}
+                    if baseline_memory_binary is not None and candidate_memory_binary is not None:
                         for current in order:
                             ordinal += 1
                             executable = baseline_memory_binary if current == 'baseline' else candidate_memory_binary
                             try:
-                                memory_measurements[current] = run(
+                                memory_measurements[current] = cast(CliReading, run(
                                     supervisor, executable, case, current, directory, ordinal,
                                     (current == 'baseline' and (args.baseline_binary is not None or mode == 'faq-four'))
                                     or current == args.default_mode,
                                     'd4-joint-v1' if mode == 'd4-joint' else ('faq-four-v1' if mode == 'faq-four' else None),
-                                    faq_baseline=(mode == 'faq-four' and current == 'baseline'))
+                                    faq_baseline=(mode == 'faq-four' and current == 'baseline')))
                             except ProcessBenchmarkError as error:
-                                report['unavailableCases'].append({
+                                unavailable.append({
                                     'name': case['name'], 'family': case['family'], 'mode': mode,
                                     'failedProcess': f'{current}-memory', 'reason': str(error),
                                 })
@@ -892,22 +875,26 @@ def main():
                                     or audit['measurement']['exactDigest']
                                     != measurements[current]['measurement']['exactDigest']):
                                 raise ValueError(f'memory audit mismatch for {case["name"]} {current}')
-                    pairs.append({'excluded': iteration < corpus['warmups'],
-                                  'baselineFirst': order[0] == 'baseline',
-                                  'baseline': measurements['baseline'], 'candidate': measurements[mode],
-                                  **({'baselineMemory': memory_measurements['baseline'],
-                                      'candidateMemory': memory_measurements[mode]}
-                                     if memory_measurements else {})})
+                    pair: CliPair = {
+                        'excluded': iteration < corpus['warmups'],
+                        'baselineFirst': order[0] == 'baseline',
+                        'baseline': measurements['baseline'],
+                        'candidate': measurements[mode],
+                    }
+                    if memory_measurements:
+                        pair['baselineMemory'] = memory_measurements['baseline']
+                        pair['candidateMemory'] = memory_measurements[mode]
+                    pairs.append(pair)
                 if len(pairs) != planned:
                     continue
-                measured = [p for p in pairs if not p['excluded']]
+                included = [p for p in pairs if not p['excluded']]
                 ratios = [p['candidate']['measurement']['elapsedNanos'] /
-                          p['baseline']['measurement']['elapsedNanos'] for p in measured]
-                report['cases'].append({'name': case['name'], 'family': case['family'],
+                          p['baseline']['measurement']['elapsedNanos'] for p in included]
+                completed.append({'name': case['name'], 'family': case['family'],
                                         'mode': mode, 'medianRatio': statistics.median(ratios),
                                         'pairs': pairs})
                 print(f"{case['name']} {mode} median={statistics.median(ratios):.4f}", flush=True)
-    report['complete'] = not report['unavailableCases']
+    report['complete'] = not unavailable
     for key, path in artifacts.items():
         report[key + 'After'] = digest(path)
     report['holdoutQualification'] = None
@@ -915,10 +902,11 @@ def main():
         if digest(args.registration) != registration_sha:
             raise ValueError('preregistration changed during collection')
         registration = json.loads(args.registration.read_text())
+        collected = cast(HoldoutReport, report)
         if args.split == 'selection' and args.modes == ['faq-four']:
-            report['selectionQualification'] = evaluate_faq_selection(report, registration, corpus, digest(corpus_path))
+            report['selectionQualification'] = evaluate_faq_selection(collected, registration, corpus, digest(corpus_path))
         else:
-            report['holdoutQualification'] = evaluate_holdout(report, registration, corpus, digest(corpus_path))
+            report['holdoutQualification'] = evaluate_holdout(collected, registration, corpus, digest(corpus_path))
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open('x') as output:
         json.dump(report, output, indent=2)

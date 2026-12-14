@@ -64,7 +64,7 @@ def validate_rom(raw: bytes) -> str:
     lines = text.splitlines()
     if not lines or len(lines) > ROM_MAX_INSTRUCTIONS:
         raise ValueError("QFTASM must contain 1 to 4094 instructions")
-    distinct = set()
+    distinct: set[tuple[str, str, int, str, int, str, int]] = set()
     for index, line in enumerate(lines):
         match = LINE.fullmatch(line)
         if match is None or int(match[1]) != index:
@@ -110,7 +110,7 @@ def copy_pinned_devkit(devkit: Path, scratch: Path) -> None:
 
 
 def ram_word(g: GollyCells, slot: int) -> int:
-    bits = []
+    bits: list[str] = []
     for index in range(16):
         x, y = 337 + 16 * index, 239 + 16 * slot
         pair = (g.getcell(x, y), g.getcell(x + 1, y))

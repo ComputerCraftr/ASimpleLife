@@ -12,6 +12,7 @@ from pathlib import Path
 import platform
 import re
 import statistics
+from typing import NotRequired, TypedDict, cast
 
 from . import hashlife_cutover as cutover
 from . import hashlife_promotion as promotion
@@ -30,11 +31,108 @@ FAMILIES = (
 ROLES = ("baseline", "candidate", "baseline_audit", "candidate_audit", "supervisor")
 
 
-def frozen_corpus(version=4):
+class Workload(TypedDict, total=False):
+    kind: str
+    words: list[int]
+    frame: int
+    seam: list[int]
+    marks: list[list[int]]
+    weights: list[int]
+    work_budget: int
+    repetitions: int
+    background_side: int
+    prelude_generations: int
+    side: int
+    generations: int
+    operation: str
+
+
+class Case(TypedDict):
+    name: str
+    family: str
+    seed: int
+    allocationHardLimitBytes: int
+    workload: Workload
+
+
+Corpus = dict[str, list[Case]]
+
+
+class MemoryEvidence(TypedDict):
+    sampledOwnedPeakBytes: int
+
+
+class FaqFourTick(TypedDict):
+    optimized: bool
+    repetitions: int
+    cacheHits: int
+    guardedSourceReads: int
+    literalChartReads: int
+    factors: int
+    workBound: int
+    contextLanes: int
+    legalContexts: int
+
+
+class Work(TypedDict):
+    faqFourTick: FaqFourTick
+
+
+class Measurement(TypedDict):
+    exactDigest: str
+    profile: str
+    pathReceipt: dict[str, object]
+    fullGridMaterializations: int
+    memoryEvidence: MemoryEvidence
+    elapsedNanos: NotRequired[int]
+    work: Work
+
+
+class Sample(TypedDict):
+    requestSha256: str
+    zeroStartState: bool
+    warmPrefixComplete: bool
+    allocationAuditScope: str
+    measurement: Measurement
+    observedRetainedHighWaterBytes: int
+    trackedMemoryLimitBytes: int
+    processId: NotRequired[int]
+    processNonce: NotRequired[str]
+    processRustAllocationPeakUpperBoundBytes: NotRequired[int]
+    processRustLogicalPeakUpperBoundBytes: NotRequired[int]
+    engineAccountedInlineUpperBoundBytes: NotRequired[int]
+    engineAccountedInlineLowerBoundBytes: NotRequired[int]
+    solverLogicalAllocationPeakLowerBoundBytes: NotRequired[int]
+    allocationPhaseRequestedPeakBytes: NotRequired[list[int]]
+
+
+class Artifact(TypedDict):
+    path: str
+    sha256: str
+
+
+class Registration(TypedDict):
+    schemaVersion: int
+    split: str
+    revision: str
+    binarySourceRevision: str
+    platform: str
+    corpus: str
+    corpusSha256: str
+    driverSha256: str
+    cutoverSha256: str
+    promotionSha256: str
+    artifacts: dict[str, Artifact]
+    trials: int
+    warmups: int
+    measuredPairs: int
+
+
+def frozen_corpus(version: int = 4) -> Corpus:
     """Immutable independent source words/seeds, determined before timing."""
-    corpus = {}
+    corpus: Corpus = {}
     for split in ("selection", "holdout"):
-        cases = []
+        cases: list[Case] = []
         for family in FAMILIES:
             for index in range(2):
                 label = f"asimplelife-faq-v{version}:{split}:{family}:{index}".encode()
@@ -43,7 +141,7 @@ def frozen_corpus(version=4):
                 name = f"faq-v{version}-{split}-{family}-{index}"
                 if family in ("faq-cold", "faq-warm", "near-pressure", "faq-refusal"):
                     frame = index
-                    work = {
+                    work: Workload = {
                         "kind": "faq-four-tick",
                         "words": [
                             int.from_bytes(raw[i : i + 8], "little")
@@ -61,7 +159,8 @@ def frozen_corpus(version=4):
                         else 1,
                     }
                     if family == "near-pressure":
-                        work.update(background_side=72, prelude_generations=224)
+                        work["background_side"] = 72
+                        work["prelude_generations"] = 224
                 elif family == "soups":
                     work = {"kind": "seeded-soup", "side": 16, "generations": 32}
                 else:
@@ -84,27 +183,27 @@ def frozen_corpus(version=4):
     return corpus
 
 
-def validate_corpus(corpus, version=4):
+def validate_corpus(corpus: Corpus, version: int = 4) -> None:
     if version not in (4, 5) or corpus != frozen_corpus(version):
         raise ValueError("FAQ frozen fixtures changed")
     seeds = [c["seed"] for split in corpus.values() for c in split]
     words = [
-        tuple(c["workload"]["words"])
+        tuple(cast(list[int], c["workload"].get("words")))
         for split in corpus.values()
         for c in split
-        if c["workload"]["kind"] == "faq-four-tick"
+        if c["workload"].get("kind") == "faq-four-tick"
     ]
     if len(seeds) != len(set(seeds)) or len(words) != len(set(words)):
         raise ValueError("overlapping independently frozen fixtures")
 
 
-def scope(case):
+def scope(case: Case) -> str:
     if case["family"] == "soups" and case["name"].startswith("faq-v5-"):
         return "faq-soup-v1"
     return SCOPE
 
 
-def expected_request_hash(case, candidate):
+def expected_request_hash(case: Case, candidate: bool) -> str:
     request = {
         "schemaVersion": 1,
         "profile": "interface8",
@@ -120,14 +219,18 @@ def expected_request_hash(case, candidate):
     ).hexdigest()
 
 
-def faq_witness(sample, case, candidate):
+def faq_witness(sample: Sample, case: Case, candidate: bool) -> bool:
     # A zero budget is a deliberately refused candidate, which must reach the
     # exact literal fallback just like the disabled baseline.
     expected = candidate and case["family"] != "faq-refusal"
     return cutover.faq_activity(sample, case, expected)
 
 
-def validate_samples(samples, case, previous=None):
+def is_sha256(value: object) -> bool:
+    return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None
+
+
+def validate_samples(samples: dict[str, Sample], case: Case, previous: str | None = None) -> tuple[str, float]:
     expected_roles = {
         "baseline",
         "candidate",
@@ -138,7 +241,7 @@ def validate_samples(samples, case, previous=None):
     }
     if set(samples) != expected_roles:
         raise ValueError("missing timed, A/A or audit role")
-    digests = set()
+    digests: set[str] = set()
     for role, sample in samples.items():
         candidate = role in ("candidate", "candidate_audit")
         if sample.get("requestSha256") != expected_request_hash(case, candidate):
@@ -150,7 +253,7 @@ def validate_samples(samples, case, previous=None):
             raise ValueError("not a fresh process/session")
         m = sample["measurement"]
         digest = m["exactDigest"]
-        if not isinstance(digest, str) or re.fullmatch(r"[0-9a-f]{64}", digest) is None:
+        if not is_sha256(digest):
             raise ValueError("missing exact response digest")
         digests.add(digest)
         if (
@@ -166,7 +269,7 @@ def validate_samples(samples, case, previous=None):
             for k in ("h2EmptyGuardEnabled", "packedParentEnabled", "separatorEnabled")
         ):
             raise ValueError("production baseline dispatch changed")
-        if case["workload"]["kind"] == "faq-four-tick" and not faq_witness(
+        if case["workload"].get("kind") == "faq-four-tick" and not faq_witness(
             sample, case, candidate
         ):
             raise ValueError("FAQ execution, refusal or memo counters mismatch")
@@ -200,7 +303,7 @@ def validate_samples(samples, case, previous=None):
     return digests.pop(), upper / lower
 
 
-def verify_artifacts(paths):
+def verify_artifacts(paths: dict[str, Path]) -> dict[str, str]:
     if set(paths) != set(ROLES):
         raise ValueError("wrong artifact roles")
     hashes = {role: cutover.digest(path) for role, path in paths.items()}
@@ -214,10 +317,10 @@ def verify_artifacts(paths):
     return hashes
 
 
-def register(args):
-    corpus = json.loads(args.corpus.read_text())
+def register(args: argparse.Namespace) -> None:
+    corpus = cast(Corpus, json.loads(args.corpus.read_text()))
     validate_corpus(corpus, args.version)
-    paths = {name: getattr(args, name).resolve(strict=True) for name in ROLES}
+    paths = {name: cast(Path, getattr(args, name)).resolve(strict=True) for name in ROLES}
     hashes = verify_artifacts(paths)
     revision = promotion.source_revision()
     source = promotion.validate_binary_source(args.binary_source_revision)
@@ -243,8 +346,8 @@ def register(args):
     promotion.write_json(args.output / "registration.json", registration)
 
 
-def registered(path):
-    reg = json.loads(path.read_text())
+def registered(path: Path) -> tuple[Registration, Corpus, dict[str, Path]]:
+    reg = cast(Registration, json.loads(path.read_text()))
     if (
         reg.get("schemaVersion") not in (4, 5)
         or reg.get("split") not in ("selection", "holdout")
@@ -258,15 +361,15 @@ def registered(path):
         != (promotion.TRIALS, promotion.WARMUPS, promotion.PAIRS)
     ):
         raise ValueError("registration source, platform or policy changed")
-    for name, source in [
-        ("corpusSha256", Path(reg["corpus"])),
-        ("driverSha256", Path(__file__)),
-        ("cutoverSha256", Path(cutover.__file__)),
-        ("promotionSha256", Path(promotion.__file__)),
+    for expected, source in [
+        (reg["corpusSha256"], Path(reg["corpus"])),
+        (reg["driverSha256"], Path(__file__)),
+        (reg["cutoverSha256"], Path(cutover.__file__)),
+        (reg["promotionSha256"], Path(promotion.__file__)),
     ]:
-        if cutover.digest(source) != reg[name]:
+        if cutover.digest(source) != expected:
             raise ValueError("registered input changed")
-    corpus = json.loads(Path(reg["corpus"]).read_text())
+    corpus = cast(Corpus, json.loads(Path(reg["corpus"]).read_text()))
     validate_corpus(corpus, reg["schemaVersion"])
     paths = {k: Path(reg["artifacts"][k]["path"]) for k in ROLES}
     hashes = verify_artifacts(paths)
@@ -275,19 +378,23 @@ def registered(path):
     return reg, corpus, paths
 
 
-def run(args):
+def run(args: argparse.Namespace) -> None:
     regpath = args.registration.resolve(strict=True)
     reg, corpus, paths = registered(regpath)
     pin = cutover.digest(regpath)
     cases = corpus[reg["split"]]
-    campaign = {"targetFamily": "faq-warm", "cases": [{"case": c} for c in cases]}
+    campaign = cast(promotion.TimingCampaign, {"targetFamily": "faq-warm", "cases": [{"case": c} for c in cases]})
     root = regpath.parent
     raw = root / "children"
     raw.mkdir()
-    trials, previous, max_ratio, seen, ordinal = [], {}, 0.0, set(), 0
+    trials: list[dict[str, dict[str, list[float]]]] = []
+    previous: dict[str, str] = {}
+    max_ratio = 0.0
+    seen: set[tuple[int, str]] = set()
+    ordinal = 0
     with (root / "pairs.jsonl").open("x") as log:
         for trial in range(promotion.TRIALS):
-            ratios = {c["name"]: {"candidate": [], "control": []} for c in cases}
+            ratios: dict[str, dict[str, list[float]]] = {c["name"]: {"candidate": [], "control": []} for c in cases}
             trials.append(ratios)
             for case in cases[trial:] + cases[:trial]:
                 for pair in range(promotion.WARMUPS + promotion.PAIRS):
@@ -308,13 +415,13 @@ def run(args):
                     reverse = (trial + pair) % 2
                     if reverse:
                         groups[0], groups[1] = groups[1], groups[0]
-                    samples = {}
+                    samples: dict[str, Sample] = {}
                     for group in groups:
                         for role, artifact, candidate in (
                             reversed(group) if reverse else group
                         ):
                             ordinal += 1
-                            sample = cutover.run(
+                            sample = cast(Sample, cutover.run(
                                 paths["supervisor"],
                                 paths[artifact],
                                 case,
@@ -323,8 +430,11 @@ def run(args):
                                 ordinal,
                                 audit_scope=scope(case),
                                 faq_baseline=not candidate,
-                            )
-                            identity = (sample["processId"], sample["processNonce"])
+                            ))
+                            pid, nonce = sample.get("processId"), sample.get("processNonce")
+                            if type(pid) is not int or not isinstance(nonce, str):
+                                raise ValueError("missing process identity")
+                            identity = (pid, nonce)
                             if identity in seen:
                                 raise ValueError("fresh process identity reused")
                             seen.add(identity)
@@ -350,12 +460,12 @@ def run(args):
                     if pair >= promotion.WARMUPS:
                         ratios[case["name"]]["candidate"].append(
                             promotion.measured_ratio(
-                                samples["baseline"], samples["candidate"]
+                                cast(promotion.TimingSample, samples["baseline"]), cast(promotion.TimingSample, samples["candidate"])
                             )
                         )
                         ratios[case["name"]]["control"].append(
                             promotion.measured_ratio(
-                                samples["control_left"], samples["control_right"]
+                                cast(promotion.TimingSample, samples["control_left"]), cast(promotion.TimingSample, samples["control_right"])
                             )
                         )
                 print(
@@ -380,14 +490,16 @@ def run(args):
     promotion.write_json(root / "report.json", report)
 
 
-def main():
+def freeze(args: argparse.Namespace) -> None:
+    promotion.write_json(cast(Path, args.output), frozen_corpus(cast(int, args.version)))
+
+
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(required=True)
     generate = sub.add_parser("freeze")
     generate.add_argument("--output", type=Path, required=True)
-    generate.set_defaults(
-        action=lambda a: promotion.write_json(a.output, frozen_corpus(a.version))
-    )
+    generate.set_defaults(action=freeze)
     reg = sub.add_parser("register")
     for command in (generate, reg):
         command.add_argument("--version", type=int, choices=(4, 5), default=4)

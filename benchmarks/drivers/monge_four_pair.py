@@ -16,11 +16,24 @@ import statistics
 import subprocess
 import tempfile
 import time
+from typing import Any, TypedDict
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def request_for(certified):
+class Result(TypedDict):
+    elapsedNanos: int
+    wallNanos: int
+    digest: str
+    receipt: dict[str, Any]
+
+
+class Record(Result):
+    pair: int
+    certified: bool
+
+
+def request_for(certified: bool) -> dict[str, object]:
     live = [0, 8, 13, 21, 22, 23, 27, 31, 35, 37, 43, 56, 60, 76]
     words = [0] * 4
     for index in live:
@@ -52,7 +65,7 @@ def request_for(certified):
     }
 
 
-def run_one(binary, supervisor, directory, ordinal, certified):
+def run_one(binary: Path, supervisor: Path, directory: Path, ordinal: int, certified: bool) -> Result:
     work = directory / str(ordinal)
     work.mkdir()
     request = work / 'request.json'
@@ -90,7 +103,7 @@ def run_one(binary, supervisor, directory, ordinal, certified):
     }
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--binary', type=Path, required=True)
     parser.add_argument('--supervisor', type=Path, required=True)
@@ -104,7 +117,7 @@ def main():
         parser.error('--binary must be the uninstrumented future_measure release binary')
     target = ROOT / 'target'
     target.mkdir(exist_ok=True)
-    records = []
+    records: list[Record] = []
     with tempfile.TemporaryDirectory(prefix='monge-four-pair-', dir=target) as temp:
         workspace = Path(temp).resolve()
         ordinal = 0

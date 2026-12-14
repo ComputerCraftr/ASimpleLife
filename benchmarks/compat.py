@@ -3,7 +3,7 @@ from pathlib import Path
 import sys
 
 
-def rewrite_legacy_inputs():
+def rewrite_legacy_inputs() -> None:
     options = {"--campaign", "--corpus", "--policy", "--registration"}
     root = Path(__file__).resolve().parent
     for i in range(1, len(sys.argv)):
