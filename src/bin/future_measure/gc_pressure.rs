@@ -77,6 +77,7 @@ struct Window {
     polls: usize,
     advance_polls: usize,
     worst_ns: u128,
+    p99_upper_ns: u128,
     elapsed_ns: u128,
     reserved_stream: bool,
 }
@@ -97,12 +98,18 @@ fn advance(
     let mut polls = 0;
     let mut advance_polls = 0;
     let mut worst_ns = 0;
+    // Fixed storage keeps the allocation audit armed across all polls. Each
+    // bin records an inclusive power-of-two upper bound.
+    let mut poll_histogram = [0_usize; 128];
     let result = loop {
         let phase = op.audit_phase();
         let previous = attempts();
         let at = Instant::now();
         let r = op.poll();
-        worst_ns = worst_ns.max(at.elapsed().as_nanos());
+        let poll_ns = at.elapsed().as_nanos();
+        worst_ns = worst_ns.max(poll_ns);
+        let bucket = (u128::BITS - poll_ns.leading_zeros()).min(127) as usize;
+        poll_histogram[bucket] += 1;
         for (i, call) in attempts().into_iter().enumerate() {
             by_phase[phase][i] += call.wrapping_sub(previous[i]);
         }
@@ -119,6 +126,20 @@ fn advance(
             break r;
         }
     };
+    let p99_rank = polls - polls / 100;
+    let mut seen = 0;
+    let mut p99_upper_ns = u128::MAX;
+    for (bucket, count) in poll_histogram.into_iter().enumerate() {
+        seen += count;
+        if seen >= p99_rank {
+            p99_upper_ns = if bucket == 127 {
+                u128::MAX
+            } else {
+                (1_u128 << bucket) - 1
+            };
+            break;
+        }
+    }
     let reserved_stream = reserved_stream && op.audit_reserved_stream();
     let session = op.into_session();
     let elapsed_ns = start.elapsed().as_nanos();
@@ -133,6 +154,7 @@ fn advance(
             polls,
             advance_polls,
             worst_ns,
+            p99_upper_ns,
             elapsed_ns,
             reserved_stream,
         },
@@ -161,13 +183,14 @@ impl Window {
             self.by_phase
         );
         println!(
-            "result={:?} alloc={} zeroed={} realloc={} polls={} advance_polls={} max_ns={} elapsed_ns={} reserved_stream={}",
+            "result={:?} alloc={} zeroed={} realloc={} polls={} advance_polls={} p99_upper_ns={} max_ns={} elapsed_ns={} reserved_stream={}",
             self.result,
             self.calls[0],
             self.calls[1],
             self.calls[2],
             self.polls,
             self.advance_polls,
+            self.p99_upper_ns,
             self.worst_ns,
             self.elapsed_ns,
             self.reserved_stream
