@@ -45,7 +45,7 @@ next
   show ?case
   proof (cases "?next = 3")
     case True
-    have "i + 1 = h" using Cons.prems by (simp only: parent_first_reference.simps Let_def True if_True option.inject)
+    have "i + 1 = h" using Cons.prems by (simp only: parent_first_reference.simps Let_def True; simp)
     then show ?thesis by simp
   next
     case False

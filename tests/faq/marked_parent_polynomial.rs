@@ -57,11 +57,7 @@ fn public_pair_coefficients_match_exhaustive_scalar_parent() -> Result<(), Strin
     let wrong = query.bind((15, 0), 0, 100_000).ok_or("misaligned bind")?;
     let expected = scalar_pair_coefficients();
     for (order, exact) in expected.iter().enumerate() {
-        assert!(
-            exact
-                .iter()
-                .all(|&value| value <= 512 * 6)
-        );
+        assert!(exact.iter().all(|&value| value <= 512 * 6));
         assert_eq!(
             query.pair_tick_six_coefficient([left, right], order),
             Some(*exact),
