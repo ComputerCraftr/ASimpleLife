@@ -37,7 +37,7 @@ pub fn check(source: &str) -> Result<(), String> {
         (&dispatch.arms[5], "And", "tri_and", 2),
         (&dispatch.arms[6], "Xor", "tri_xor", 2),
     ] {
-        if !arm.attrs.is_empty() || arm.guard.is_some() {
+        if !arm.attrs.is_empty() {
             return Err("configured evaluator arm".into());
         }
         let Pat::TupleStruct(p) = &arm.pat else {
@@ -113,19 +113,22 @@ pub fn replay_rules(source: &str) -> Result<String, String> {
     if !m.attrs.is_empty()
         || *m.expr != pair
         || m.arms.iter().any(|a| !a.attrs.is_empty())
-        || leaf.guard.is_some()
         || *leaf.body != unit
-        || split.guard.is_none()
         || !matches!(split.body.as_ref(), Expr::Block(_))
-        || refuse.guard.is_some()
         || !matches!(&refuse.pat,Pat::Wild(w) if w.attrs.is_empty())
         || *refuse.body != reject
     {
         return Err("unsupported certificate dispatch".into());
     }
     let mut definitions = String::new();
-    for (name, arm) in [("leaf", leaf), ("split", split)] {
-        let Pat::Tuple(pat) = &arm.pat else {
+    let Pat::Guard(branch) = &split.pat else {
+        return Err("missing split guard".into());
+    };
+    if !branch.attrs.is_empty() {
+        return Err("configured split guard".into());
+    }
+    for (name, pattern) in [("leaf", &leaf.pat), ("split", branch.pat.as_ref())] {
+        let Pat::Tuple(pat) = pattern else {
             return Err("token and tri required".into());
         };
         let [Pat::Lit(token), Pat::Path(value)] = pat.elems.iter().collect::<Vec<_>>()[..] else {

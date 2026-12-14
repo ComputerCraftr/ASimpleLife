@@ -124,7 +124,7 @@ fn table(file: &syn::File, name: &str, arity: usize) -> Result<Vec<usize>, Strin
         for right in 0..if arity == 1 { 1 } else { 3 } {
             let mut value = None;
             for arm in &expr.arms {
-                if !arm.attrs.is_empty() || arm.guard.is_some() {
+                if !arm.attrs.is_empty() {
                     return Err("configured tri arm".into());
                 }
                 let matched = matches_pattern(&arm.pat, left, (arity == 2).then_some(right))?;
