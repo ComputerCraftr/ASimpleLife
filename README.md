@@ -147,6 +147,9 @@ snapshot loads faster while preserving the physical layout at tile boundaries.
 Native and scalar paths have separate work counters.
 [HashLife defaults and qualification](docs/future-recurrence.md)
 
+Rust callers can [query two marked cells](docs/future-recurrence.md#marked-seam-queries)
+under several possible input patterns at once. Ordinary simulation skips this work.
+
 On very large boards, the default scheduler can advance four overlapping
 regions for the whole jump. It does this only when every region contains
 all the cells that could affect its result. Short jumps on wide boards

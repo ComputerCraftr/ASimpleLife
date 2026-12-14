@@ -498,23 +498,49 @@ does not qualify a general simulator speedup, a pressure limit, a physical
 seam transport, or an XOR-complement quotient at higher moduli. The sector
 and the separate packed-parity experiment remain disabled by default.
 
-## Experimental marked seam demands
+## Marked seam queries
 
-The opt-in `faqMarked` control enables an explicitly requested, bounded
-marked observation; ordinary Life advances do not request it. The one-tick
-mixed-seam request binds two ordered receivers and six inlet labels to one
-physical chart, reads the six remaining fixed cells, and uses bounded
-three-coordinate count ranges. The four-tick request evaluates only the
-backward cones of those receivers at ticks two and four across 64 Boolean
-lanes, retaining the 50 inlet assignments with population two through four.
-It records both chronological first-hit directions and never substitutes a
-marked observation for a complete successor crop. A common D4 frame carries
-the chart and ordered marks together; the admitted physical seam has identity
-inlet labels. Other seams, mismatched marks, cancellation and insufficient
-work budget refuse or use the exact literal fallback. A one-slot memo is keyed
-by source root, arena epoch, generation, source and chart origins, and the
-complete demand. The option remains disabled by default.
+A marked query asks what happens at two chosen cells if six nearby inputs
+change. Ordinary Life advances skip this work. Rust callers with a loaded
+session can ask for both tick two and tick four in one call.
 
-The explicit marked-demand workloads passed their scoped repeat and memory
-gates, including actual pressure. Testing this observer says nothing about
-speedups for ordinary simulation. [Portable marked-demand corpus](../benchmarks/hashlife_faq_four_v3.json)
+```rust
+use a_simple_life::hashlife::MarkedFourTickDemand;
+
+let demand = MarkedFourTickDemand {
+    frame: 0,
+    seam: [0, 1, 2, 3, 4, 5],
+    marks: [(6, 7), (8, 7)],
+    weights: [2, 5],
+};
+let mut query = session.marked_four_tick();
+let result = query.query((0, 0), demand, 10_000);
+```
+
+The origin locates a 16×16 square. Carry both marks through the same rotation
+or reflection as the chart and keep the inlet labels in order. Unsupported
+seams, mismatched marks, missing input, coordinate overflow and cancellation
+return `None`. An insufficient fast-path budget selects the exact scalar
+calculation. Its cost can exceed that budget.
+
+The default build computes only the cells that can affect the two readings.
+It packs 64 possible input assignments together. The 50 assignments with
+two to four live inputs are valid. For each reading the coefficient is the
+number of pairs in the weighted live count, reduced modulo 25. Starting
+from (1, 2), a coefficient c updates (a, b) to (ca + b mod 25, a).
+The forward and reverse arrays report which reading first reaches a = 3
+in each order. Values 1 and 2 identify the first and second reading, 0
+means no hit, and 255 marks an excluded assignment. Reversing the readings
+does not run Life backwards.
+
+Keep the query alive to reuse its last matching result. Dropping it frees
+the memo and lets the session advance again. A marked answer cannot replace
+a complete successor crop. The separate one-tick mixed-seam experiment
+still requires explicit activation.
+
+Run `cargo test --locked --release --test faq_public_query` for the public
+example and snapshot check. The [diagnostic benchmark](../benchmarks/hashlife_faq_v4.py)
+uses a persistent session memo under `experimental-future`. It compares the
+same solver with literal evaluation and checks pressure on unrelated work.
+See the [proof scope](../proofs/packed_join/TYPED_IMPORT_README.md) for the
+checked sampler, receiver and fallback obligations.

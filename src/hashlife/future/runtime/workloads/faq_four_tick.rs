@@ -212,28 +212,38 @@ mod tests {
     #[test]
     fn faq_memory_phase_is_bracketed_by_a_live_session() -> Result<(), String> {
         use std::sync::atomic::Ordering;
-        PHASE_SEQUENCE.store(0, Ordering::SeqCst);
         let request = serde_json::json!({"schemaVersion":1,"profile":"interface8","warmPrefix":false,
             "allocationAuditScope":"faq-four-v1", "case":{"name":"phase", "family":"experimental", "seed":0,
             "workload":{"kind":"faq-four-tick", "words":[1,0,0,0], "frame":0,
                 "seam":[0,1,2,3,4,5], "marks":[[6,7],[8,7]], "weights":[2,5], "work_budget":10000}},
             "controls":{"warmHit":false,"packedParent":false,"separator":false,"separatorCandidate":false,
                 "directCanonical":false,"exhaustiveOrientations":false,"h2EmptyGuard":false,"faqMarked":true}});
-        let response: serde_json::Value =
-            serde_json::from_str(&measure_request_json_with_allocation_bound(
-                &request.to_string(),
-                observe_session_phase,
-            )?)
-            .map_err(|e| e.to_string())?;
-        assert_eq!(PHASE_SEQUENCE.load(Ordering::SeqCst), 4);
-        let lower = response["engineAccountedInlineLowerBoundBytes"]
-            .as_u64()
-            .ok_or("inline lower")?;
-        let upper = response["engineAccountedInlineUpperBoundBytes"]
-            .as_u64()
-            .ok_or("inline upper")?;
-        assert!(0 < lower && lower <= upper);
-        assert_eq!(response["allocationPhaseRequestedPeakBytes"][1], 200_000);
+        let mut soup = request.clone();
+        soup["allocationAuditScope"] = serde_json::json!("faq-soup-v1");
+        assert!(
+            measure_request_json_with_allocation_bound(&soup.to_string(), observe_session_phase)
+                .is_err()
+        );
+        soup["case"]["workload"] =
+            serde_json::json!({"kind":"seeded-soup","side":16,"generations":32});
+        for input in [request, soup] {
+            PHASE_SEQUENCE.store(0, Ordering::SeqCst);
+            let response: serde_json::Value =
+                serde_json::from_str(&measure_request_json_with_allocation_bound(
+                    &input.to_string(),
+                    observe_session_phase,
+                )?)
+                .map_err(|e| e.to_string())?;
+            assert_eq!(PHASE_SEQUENCE.load(Ordering::SeqCst), 4);
+            let lower = response["engineAccountedInlineLowerBoundBytes"]
+                .as_u64()
+                .ok_or("inline lower")?;
+            let upper = response["engineAccountedInlineUpperBoundBytes"]
+                .as_u64()
+                .ok_or("inline upper")?;
+            assert!(0 < lower && lower <= upper);
+            assert_eq!(response["allocationPhaseRequestedPeakBytes"][1], 200_000);
+        }
         Ok(())
     }
 
