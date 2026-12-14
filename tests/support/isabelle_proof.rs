@@ -181,7 +181,10 @@ const DONORS: &[(&str, &str)] = &[
         "src/hashlife/scheduler/discovery/h2_empty.rs",
     ),
     ("marked_parent.rs", "src/hashlife/session/marked_parent.rs"),
-    ("parent_polynomial.rs", "src/hashlife/session/parent_polynomial.rs"),
+    (
+        "parent_polynomial.rs",
+        "src/hashlife/session/parent_polynomial.rs",
+    ),
 ];
 
 pub(super) fn run() -> Result<()> {
