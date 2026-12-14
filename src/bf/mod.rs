@@ -25,7 +25,7 @@ pub(super) const BF_LIFE_TAPE_LEN: usize = 64;
 
 pub use c_backend::emit_c;
 pub use c_super_backend::emit_c_super;
-pub use cli::run;
+pub use cli::{CliError, run};
 pub use ir::{BfIr, BfOffset, Parser, ShiftDir};
 pub use ir_format::format_ir;
 pub use life_register::{

@@ -168,3 +168,30 @@ fn public_bf_source_reads_are_bounded_and_missing_files_fail()
     assert!(String::from_utf8_lossy(&literal.stdout).contains("main("));
     Ok(())
 }
+
+#[test]
+fn bf_cli_reports_closed_stdout_without_panicking() -> Result<(), Box<dyn std::error::Error>> {
+    use std::process::Stdio;
+    let usage = Command::new(env!("CARGO_BIN_EXE_bf_life"))
+        .arg("--read-qft-ram")
+        .output()?;
+    assert_eq!(usage.status.code(), Some(2));
+    for mode in ["--emit-c", "--emit-c-super", "--emit-ir"] {
+        let good = Command::new(env!("CARGO_BIN_EXE_bf_life"))
+            .args([mode, "--", "+."])
+            .output()?;
+        assert!(good.status.success());
+        assert!(!good.stdout.is_empty());
+        let (reader, writer) = std::io::pipe()?;
+        drop(reader);
+        let bad = Command::new(env!("CARGO_BIN_EXE_bf_life"))
+            .args([mode, "--", "+."])
+            .stdout(Stdio::from(writer))
+            .output()?;
+        assert!(!bad.status.success());
+        let stderr = String::from_utf8_lossy(&bad.stderr);
+        assert!(stderr.contains("output error:"), "{stderr}");
+        assert!(!stderr.contains("panicked"), "{stderr}");
+    }
+    Ok(())
+}

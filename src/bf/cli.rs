@@ -1,4 +1,4 @@
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 
 use super::c_backend::emit_c;
 use super::c_super_backend::emit_c_super;
@@ -21,126 +21,164 @@ pub(super) enum OutputMode {
     ReadLifeSlots,
 }
 
-fn print_help() {
-    println!(
+fn print_help(out: &mut impl Write) -> io::Result<()> {
+    writeln!(
+        out,
         "usage: bf_life [--read-qft-ram|--emit-qftasm|--emit-ir|--emit-c|--emit-c-super|--emit-life-register|--read-life-register|--emit-life-slots|--read-life-slots] [opts] [-- <src>|<file>]"
-    );
-    println!("  --read-qft-ram <file.mc|file.hldb>  probe the fixed QFT metapixel register layout");
-    println!("  --emit-qftasm experimental bounded QFTASM (not a Life board)");
-    println!("  --emit-ir      print parsed and optimized IR (default)");
-    println!("  --emit-c       emit a C translation");
-    println!("  --emit-c-super emit the symbolic-memo C backend");
-    println!("  --emit-life-slots compile the bounded two-slot physical sector to XRLE");
-    println!("  --read-life-slots read a settled two-slot physical register");
-    println!("  --emit-life-register compile up to three increments and one output to XRLE");
-    println!("  --read-life-register read evolved XRLE in the generation 3–5 window");
-    println!("source: program files are limited to 16 MiB; use -- before literal code");
-    println!("opts: --cell-bits N  --io char|number  --signed-cells true|false");
-    println!("ir opts: --emit-ir-format text|json  --emit-ir-section parsed|optimized|both");
-    println!("         --emit-ir-max-lines N  --emit-ir-max-depth N  --emit-ir-no-elide");
+    )?;
+    writeln!(
+        out,
+        "  --read-qft-ram <file.mc|file.hldb>  probe the fixed QFT metapixel register layout"
+    )?;
+    writeln!(
+        out,
+        "  --emit-qftasm experimental bounded QFTASM (not a Life board)"
+    )?;
+    writeln!(
+        out,
+        "  --emit-ir      print parsed and optimized IR (default)"
+    )?;
+    writeln!(out, "  --emit-c       emit a C translation")?;
+    writeln!(out, "  --emit-c-super emit the symbolic-memo C backend")?;
+    writeln!(
+        out,
+        "  --emit-life-slots compile the bounded two-slot physical sector to XRLE"
+    )?;
+    writeln!(
+        out,
+        "  --read-life-slots read a settled two-slot physical register"
+    )?;
+    writeln!(
+        out,
+        "  --emit-life-register compile up to three increments and one output to XRLE"
+    )?;
+    writeln!(
+        out,
+        "  --read-life-register read evolved XRLE in the generation 3–5 window"
+    )?;
+    writeln!(
+        out,
+        "source: program files are limited to 16 MiB; use -- before literal code"
+    )?;
+    writeln!(
+        out,
+        "opts: --cell-bits N  --io char|number  --signed-cells true|false"
+    )?;
+    writeln!(
+        out,
+        "ir opts: --emit-ir-format text|json  --emit-ir-section parsed|optimized|both"
+    )?;
+    writeln!(
+        out,
+        "         --emit-ir-max-lines N  --emit-ir-max-depth N  --emit-ir-no-elide"
+    )
 }
 
-pub fn run() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+fn bounded_error(mut message: String) -> String {
+    const MAX_ERROR_BYTES: usize = 1024;
+    if message.len() > MAX_ERROR_BYTES {
+        let mut end = MAX_ERROR_BYTES;
+        while !message.is_char_boundary(end) {
+            end -= 1;
+        }
+        message.truncate(end);
+        message.push_str("...");
+    }
+    message
+}
+
+#[derive(Debug)]
+pub enum CliError {
+    Usage(&'static str),
+    Failure(String),
+}
+
+impl From<String> for CliError {
+    fn from(message: String) -> Self {
+        Self::Failure(bounded_error(message))
+    }
+}
+
+/// Run the BF CLI and report input, compilation and output failures to the caller.
+pub fn run() -> Result<(), CliError> {
+    let args = std::env::args_os()
+        .skip(1)
+        .map(|arg| {
+            arg.into_string()
+                .map_err(|_| "error: arguments must be UTF-8".to_string())
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let stdout = io::stdout();
+    let mut out = stdout.lock();
+    run_with(&args, &mut out)?;
+    out.flush()
+        .map_err(|error| format!("output error: {error}"))?;
+    Ok(())
+}
+
+fn run_with(args: &[String], out: &mut impl Write) -> Result<(), CliError> {
     if args.iter().any(|a| a == "--help" || a == "-h") {
-        print_help();
-        std::process::exit(0);
+        print_help(out).map_err(|error| format!("output error: {error}"))?;
+        return Ok(());
     }
-
     if args.first().is_some_and(|flag| flag == "--read-qft-ram") {
-        let [_, path] = args.as_slice() else {
-            eprintln!("error: --read-qft-ram requires one Macrocell or native binary file");
-            std::process::exit(2);
+        let [_, path] = args else {
+            return Err(CliError::Usage(
+                "error: --read-qft-ram requires one Macrocell or native binary file",
+            ));
         };
-        match super::qft_read::read(path) {
-            Ok(registers) => println!("{registers}"),
-            Err(error) => {
-                eprintln!("error: {error}");
-                std::process::exit(1);
-            }
-        }
-        return;
+        let registers = super::qft_read::read(path).map_err(|error| format!("error: {error}"))?;
+        writeln!(out, "{registers}").map_err(|error| format!("output error: {error}"))?;
+        return Ok(());
     }
-    let (mode, opts, ir_opts, src) = match read_input(&args) {
-        Ok(v) => v,
-        Err(e) => {
-            eprintln!("error: {e}");
-            std::process::exit(1);
-        }
-    };
+    emit(args, out).map_err(CliError::from)
+}
 
-    if matches!(mode, OutputMode::ReadLifeSlots) {
-        let result = crate::rle::parse_rle_with_cell_limit(&src, 4096).and_then(|pattern| {
-            let grid = crate::bitgrid::BitGrid::from_cells(&pattern.cells);
-            super::read_life_slots(&grid)
-        });
-        match result {
-            Ok(Some(readout)) => println!("{}", readout.output),
-            Ok(None) => println!("waiting"),
-            Err(error) => {
-                eprintln!("error: {error}");
-                std::process::exit(1);
-            }
-        }
-        return;
-    }
-
-    if matches!(mode, OutputMode::ReadLifeRegister) {
-        let result = crate::rle::parse_rle_with_cell_limit(&src, 4096).and_then(|pattern| {
-            let grid = crate::bitgrid::BitGrid::from_cells(&pattern.cells);
+fn emit(args: &[String], out: &mut impl Write) -> Result<(), String> {
+    let (mode, opts, ir_opts, src) = read_input(args).map_err(|error| format!("error: {error}"))?;
+    if matches!(
+        mode,
+        OutputMode::ReadLifeSlots | OutputMode::ReadLifeRegister
+    ) {
+        let pattern = crate::rle::parse_rle_with_cell_limit(&src, 4096)
+            .map_err(|error| format!("error: {error}"))?;
+        let grid = crate::bitgrid::BitGrid::from_cells(&pattern.cells);
+        let value = if matches!(mode, OutputMode::ReadLifeSlots) {
+            super::read_life_slots(&grid).map(|value| value.map(|readout| readout.output))
+        } else {
             super::read_life_register(&grid, pattern.generation)
-        });
-        match result {
-            Ok(Some(value)) => println!("{value}"),
-            Ok(None) => println!("waiting"),
-            Err(error) => {
-                eprintln!("error: {error}");
-                std::process::exit(1);
-            }
         }
-        return;
+        .map_err(|error| format!("error: {error}"))?;
+        return match value {
+            Some(value) => writeln!(out, "{value}"),
+            None => writeln!(out, "waiting"),
+        }
+        .map_err(|error| format!("output error: {error}"));
     }
-
-    let parsed = match Parser::new(&src).parse() {
-        Ok(p) => p,
-        Err(e) => {
-            eprintln!("parse error: {e}");
-            std::process::exit(1);
-        }
-    };
-
-    if matches!(mode, OutputMode::EmitLifeSlots) {
-        let emitted =
-            super::compile_life_slots(&parsed, opts).and_then(|grid| crate::rle::encode(&grid, 0));
-        match emitted {
-            Ok(output) => {
-                println!("#C {}", super::LIFE_SLOTS_SCHEMA);
-                print!("{output}");
-            }
-            Err(error) => {
-                eprintln!("error: {error}");
-                std::process::exit(1);
-            }
-        }
-        return;
+    let parsed = Parser::new(&src)
+        .parse()
+        .map_err(|error| format!("parse error: {error}"))?;
+    if matches!(
+        mode,
+        OutputMode::EmitLifeSlots | OutputMode::EmitLifeRegister
+    ) {
+        let (schema, grid) = if matches!(mode, OutputMode::EmitLifeSlots) {
+            (
+                super::LIFE_SLOTS_SCHEMA.to_string(),
+                super::compile_life_slots(&parsed, opts),
+            )
+        } else {
+            (
+                format!("{} ready=3..5", super::LIFE_REGISTER_SCHEMA),
+                super::compile_life_register(&parsed, opts),
+            )
+        };
+        let output = grid
+            .and_then(|grid| crate::rle::encode(&grid, 0))
+            .map_err(|error| format!("error: {error}"))?;
+        write!(out, "#C {schema}\n{output}").map_err(|error| format!("output error: {error}"))?;
+        return Ok(());
     }
-
-    if matches!(mode, OutputMode::EmitLifeRegister) {
-        let emitted = super::compile_life_register(&parsed, opts)
-            .and_then(|grid| crate::rle::encode(&grid, 0));
-        match emitted {
-            Ok(output) => {
-                println!("#C {} ready=3..5", super::LIFE_REGISTER_SCHEMA);
-                print!("{output}");
-            }
-            Err(error) => {
-                eprintln!("error: {error}");
-                std::process::exit(1);
-            }
-        }
-        return;
-    }
-
     if matches!(mode, OutputMode::EmitQftasm) {
         if opts.cell_bits != 8
             || opts.cell_sign != CellSign::Unsigned
@@ -148,54 +186,29 @@ pub fn run() {
             || opts.input_bits.is_some()
             || opts.output_bits.is_some()
         {
-            eprintln!("error: QFTASM supports unsigned 8-bit character I/O only");
-            std::process::exit(1);
+            return Err("error: QFTASM supports unsigned 8-bit character I/O only".into());
         }
-        match super::emit_qftasm(&parsed) {
-            Ok(code) => print!("{code}"),
-            Err(error) => {
-                eprintln!("error: {error}");
-                std::process::exit(1);
-            }
-        }
-        return;
+        let code = super::emit_qftasm(&parsed).map_err(|error| format!("error: {error}"))?;
+        return write!(out, "{code}").map_err(|error| format!("output error: {error}"));
     }
-
     if matches!(mode, OutputMode::EmitIr) {
         let optimized = optimize_with_opts(parsed.clone(), opts);
         let report = build_ir_report(&src, &parsed, &optimized, opts, ir_opts);
-        match ir_opts.format {
-            IrOutputFormat::Text => print!("{}", render_ir_text(&report)),
-            IrOutputFormat::Json => print!("{}", render_ir_json(&report)),
-        }
-        return;
+        let code = match ir_opts.format {
+            IrOutputFormat::Text => render_ir_text(&report),
+            IrOutputFormat::Json => render_ir_json(&report),
+        };
+        return write!(out, "{code}").map_err(|error| format!("output error: {error}"));
     }
-
     let optimized = optimize_with_opts(parsed, opts);
-    match mode {
-        OutputMode::EmitQftasm
-        | OutputMode::EmitIr
-        | OutputMode::EmitLifeRegister
-        | OutputMode::ReadLifeRegister
-        | OutputMode::EmitLifeSlots
-        | OutputMode::ReadLifeSlots => {
-            crate::invariant_failure!()
+    let code = match mode {
+        OutputMode::EmitC => emit_c(&optimized, opts).map_err(|error| format!("error: {error}"))?,
+        OutputMode::EmitCSuper => {
+            emit_c_super(&optimized, opts).map_err(|error| format!("error: {error}"))?
         }
-        OutputMode::EmitC | OutputMode::EmitCSuper => {
-            let result = if matches!(mode, OutputMode::EmitC) {
-                emit_c(&optimized, opts)
-            } else {
-                emit_c_super(&optimized, opts)
-            };
-            match result {
-                Ok(code) => print!("{code}"),
-                Err(error) => {
-                    eprintln!("error: {error}");
-                    std::process::exit(1);
-                }
-            }
-        }
-    }
+        _ => return Err("error: unsupported output mode".into()),
+    };
+    write!(out, "{code}").map_err(|error| format!("output error: {error}"))
 }
 
 pub(super) fn read_input(
@@ -540,4 +553,28 @@ fn bounded_source_and_explicit_literal_handle_limits() {
         read_source(&["+++.".into()], 100, "BF program"),
         Ok("+++.".into())
     );
+}
+
+#[cfg(test)]
+#[test]
+fn output_errors_are_returned_and_bounded() {
+    struct Closed;
+    impl Write for Closed {
+        fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+            Err(io::ErrorKind::BrokenPipe.into())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Err(io::ErrorKind::BrokenPipe.into())
+        }
+    }
+    for args in [
+        vec!["--help".into()],
+        vec!["--emit-c".into(), "--".into(), "+.".into()],
+        vec!["--emit-ir".into(), "--".into(), "+.".into()],
+    ] {
+        assert!(run_with(&args, &mut Closed).is_err());
+    }
+    let error = bounded_error("é".repeat(2000));
+    assert!(error.len() <= 1027);
+    assert!(error.ends_with("..."));
 }
