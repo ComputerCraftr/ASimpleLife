@@ -346,6 +346,30 @@ next
   then show ?case using more.IH more.prems by auto
 qed
 
+text \<open>A 2x2 result is observed through its immutable row payload.
+A poll may claim any number of other holes without losing the row or
+changing the answer. The cache uses physical slot IDs only within this
+exclusive claim window. No assertion is made across a new publication.\<close>
+
+theorem rust_gc_crop_hit_after_claims:
+  assumes claims: "gc_claims g rows g' rows'"
+    and valid: "gc_crop_valid (\<lambda>n. g n < 2147483648) (\<lambda>n. read (rows n)) cache"
+    and hit: "(q,node) \<in> set (rust_crop_hits cache bits qs)"
+    and bounds: "q < 4" "i < 4"
+  shows "g' node = g node \<and> rows' node = rows node \<and>
+    rust_claim_slot (g' node) = None \<and>
+    read (rows' node) i =
+      bit bits (4 * (2 * (q div 2) + i div 2) + 2 * (q mod 2) + i mod 2)"
+proof -
+  have current: "g node < 2147483648 \<and> read (rows node) i =
+      bit bits (4 * (2 * (q div 2) + i div 2) + 2 * (q mod 2) + i mod 2)"
+    by (rule rust_crop_hit_physical[OF valid hit bounds])
+  have occupied: "g node < 2147483648" using current by simp
+  have same: "g' node = g node \<and> rows' node = rows node"
+    by (rule gc_claims_preserve_occupied[OF claims occupied])
+  show ?thesis using same current by (simp add: rust_claim_slot_def)
+qed
+
 theorem rust_gc_inflight_claim_stable:
   assumes issued: "rust_gc_claim_write g rows i row = Some (g1,rows1)"
     and later: "gc_claims g1 rows1 g2 rows2"

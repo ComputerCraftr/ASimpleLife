@@ -234,6 +234,7 @@ rust_checked rust_faq_binding_guard rust_faq_binding_exact_life rust_faq_rekey_p
     rust_walk_live_not_claimable
     rust_gc_inflight_claim_stable
     rust_gc_reserved_rollback_board rust_gc_pending_workspace_rows_stable
+    rust_gc_crop_hit_after_claims
     rust_gc_claim_fresh_generation
     rust_encoded_physical_both_order_first_hit
     rust_monge_failed_guard_exact
