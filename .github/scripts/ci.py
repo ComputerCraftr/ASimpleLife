@@ -73,24 +73,62 @@ def _run(command: list[str], *, stdout: int | None = None) -> subprocess.Complet
     if lint or ("--lib" in command and "test" in command):
         # Cargo reports success even when a renamed filter selects nothing.
         # Stream diagnostics and require a positive libtest summary as well.
+        summaries = 0
         passed = False
+        finished = 0
+        cargo_ok = False
+        malformed = False
         diagnostics: list[str] = []
         with subprocess.Popen(command, stdout=subprocess.PIPE,
-                              stderr=subprocess.STDOUT if lint else None,
                               text=True, errors="replace") as child:
             if child.stdout is None:
                 raise RuntimeError("Cargo output pipe is missing")
             for line in child.stdout:
-                print(line, end="", flush=True)
-                if lint and len(diagnostics) < 5 and "error:" in line:
-                    diagnostics.append(line.strip()[:160])
-                if re.match(r"^test result: ok\. [1-9][0-9]* passed; 0 failed;", line):
-                    passed = True
+                if lint:
+                    try:
+                        event = json.loads(line)
+                    except json.JSONDecodeError:
+                        malformed = True
+                        continue
+                    if not isinstance(event, dict) or not isinstance(event.get("reason"), str):
+                        malformed = True
+                        continue
+                    if event["reason"] == "compiler-message":
+                        message = event.get("message")
+                        if not isinstance(message, dict):
+                            malformed = True
+                            continue
+                        rendered = message.get("rendered")
+                        if isinstance(rendered, str):
+                            print(rendered, end="", flush=True)
+                        if message.get("level") == "error" and len(diagnostics) < 5:
+                            location = ""
+                            spans = message.get("spans")
+                            if isinstance(spans, list):
+                                primary = next((span for span in spans if isinstance(span, dict)
+                                                and span.get("is_primary")), None)
+                                if primary:
+                                    location = (f'{primary.get("file_name", "?")}:'
+                                                f'{primary.get("line_start", "?")}:'
+                                                f'{primary.get("column_start", "?")}: ')
+                            diagnostics.append(location + str(message.get("message", "error"))[:160])
+                    elif event["reason"] == "build-finished":
+                        finished += 1
+                        cargo_ok = event.get("success") is True
+                else:
+                    print(line, end="", flush=True)
+                    if line.startswith("test result:"):
+                        summaries += 1
+                        passed = bool(re.match(r"^test result: ok\. [1-9][0-9]* passed; 0 failed;", line))
             if status := child.wait():
                 if lint and diagnostics:
                     raise RuntimeError(f"Clippy failed ({status}): {' | '.join(diagnostics)}")
                 raise subprocess.CalledProcessError(status, command)
-        if not lint and not passed:
+        if lint and malformed:
+            raise RuntimeError("Malformed Cargo diagnostic event")
+        if lint and (finished != 1 or not cargo_ok):
+            raise RuntimeError("Missing or ambiguous successful Cargo completion event")
+        if not lint and (summaries != 1 or not passed):
             raise RuntimeError(f"No passing library tests reported by {command}")
         return subprocess.CompletedProcess[str](command, 0)
     return subprocess.run(command, check=True, stdout=stdout, text=True)
@@ -144,11 +182,11 @@ def control_crate(path: Path) -> None:
     (path / "Cargo.lock").write_text('version = 4\n\n[[package]]\nname = "ci-control"\nversion = "0.0.0"\n', encoding="utf-8")
 
 
-def lint_command(*, all_features: bool = False, json_messages: bool = False) -> list[str]:
+def lint_command(*, all_features: bool = False) -> list[str]:
     command = ["cargo", "clippy", "--locked", "--workspace", "--all-targets"]
     if all_features:
         command.append("--all-features")
-    command.append("--message-format=json" if json_messages else "--message-format=short")
+    command.append("--message-format=json")
     return [*command, "--", "-D", "warnings"]
 
 
@@ -172,7 +210,7 @@ def verify_lint_controls() -> None:
         for name, source, expected in LINT_CONTROLS:
             (path / "src" / "lib.rs").write_text(source, encoding="utf-8")
             print(f"Checking lint control {name}", flush=True)
-            command = lint_command(json_messages=True)
+            command = lint_command()
             # Controls replace the same source file repeatedly. Isolate fingerprints
             # even on coarse clocks and when CI exports a shared target directory.
             env = os.environ | {"CARGO_TARGET_DIR": str(path / "target" / name)}
@@ -270,7 +308,15 @@ def verify_focused_plan(plan: list[list[str]]) -> None:
     if len(builds) != 1:
         raise ValueError("Expected one build configuration per focused job")
     listing = subprocess.check_output([*builds.pop(), "--", "--list"], text=True)
-    inventory = {line.removesuffix(": test") for line in listing.splitlines() if line.endswith(": test")}
+    inventory: set[str] = set()
+    # Stable libtest has no machine-readable listing on stable Rust. Keep this
+    # compatibility adapter narrow and reject ambiguous duplicate names.
+    for line in listing.splitlines():
+        if line.endswith(": test"):
+            name = line.removesuffix(": test")
+            if not name or name in inventory:
+                raise ValueError("Empty or duplicate libtest name")
+            inventory.add(name)
     cases = selected_cases(plan, inventory)
     print(f"Selected {len(cases)} distinct library tests from {len(inventory)}", flush=True)
 

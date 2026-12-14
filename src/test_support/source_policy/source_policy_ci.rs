@@ -7,16 +7,9 @@ use std::path::Path;
 #[test]
 fn cargo_targets_force_static_crt_for_musl_and_msvc() {
     let repo_root = repository_root(Path::new(env!("CARGO_MANIFEST_DIR")));
-    let config: toml::Table = read_repo_file(&repo_root, ".cargo/config.toml")
-        .parse()
-        .or_invariant("valid Cargo configuration");
-    assert!(
-        cargo_target_flags(&config, "cfg(target_env = \"msvc\")")
-            .or_invariant("MSVC target flags")
-            .contains(&"target-feature=+crt-static"),
-        "the MSVC target must enable the static CRT explicitly"
-    );
-
+    // The crate guard below checks the effective compiler cfg, including flags
+    // from Cargo and the environment. Cross-platform CI compiles it on MSVC;
+    // musl() separately verifies rustc's effective cfg and the built binaries.
     let repository = RustRepository::discover(&repo_root).or_invariant("parsed repository sources");
     let lib = repository
         .source_containing_macro("compile_error")
@@ -163,50 +156,6 @@ fn cargo_targets_force_static_crt_for_musl_and_msvc() {
     assert!(
         ecosystems.contains(&"github-actions") && ecosystems.contains(&"cargo"),
         "Dependabot must keep both GitHub actions and Cargo dependencies current"
-    );
-}
-
-fn cargo_target_flags<'a>(config: &'a toml::Table, target: &str) -> Option<Vec<&'a str>> {
-    let flags = config.get("target")?.get(target)?.get("rustflags")?;
-    let words: Vec<_> = if let Some(flags) = flags.as_str() {
-        flags.split_ascii_whitespace().collect()
-    } else {
-        flags
-            .as_array()?
-            .iter()
-            .map(toml::Value::as_str)
-            .collect::<Option<_>>()?
-    };
-    let mut flags = words.into_iter();
-    let mut codegen = Vec::new();
-    while let Some(flag) = flags.next() {
-        if flag == "-C" {
-            codegen.push(flags.next()?);
-        } else if let Some(value) = flag.strip_prefix("-C") {
-            codegen.push(value);
-        }
-    }
-    Some(codegen)
-}
-
-#[test]
-fn cargo_target_flags_follow_structured_keys_and_values() {
-    let config: toml::Table = r#"
-        [target.'cfg(target_env = "msvc")']
-        rustflags = ['-C', 'opt-level=1', '-Ctarget-feature=+crt-static']
-        # rustflags = ['-C', 'forged=1']
-        [target.'cfg(target_env = "gnu")']
-        rustflags = '-C target-feature=-crt-static'
-    "#
-    .parse()
-    .or_invariant("valid Cargo fixture");
-    assert_eq!(
-        cargo_target_flags(&config, "cfg(target_env = \"msvc\")"),
-        Some(vec!["opt-level=1", "target-feature=+crt-static"])
-    );
-    assert_eq!(
-        cargo_target_flags(&config, "cfg(target_env = \"gnu\")"),
-        Some(vec!["target-feature=-crt-static"])
     );
 }
 

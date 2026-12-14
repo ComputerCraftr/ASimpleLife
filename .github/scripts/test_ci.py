@@ -45,7 +45,7 @@ class PlanTests(unittest.TestCase):
         full = ci.lint_command(all_features=True)
         self.assertEqual(default[:5], ["cargo", "clippy", "--locked", "--workspace", "--all-targets"])
         self.assertEqual(full, default[:5] + ["--all-features"] + default[5:])
-        self.assertEqual(default[5:], ["--message-format=short", "--", "-D", "warnings"])
+        self.assertEqual(default[5:], ["--message-format=json", "--", "-D", "warnings"])
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)
             ci.control_crate(path)
@@ -137,7 +137,7 @@ class PlanTests(unittest.TestCase):
             ci.verify_focused_plan(plan)
             listing.assert_called_once_with(["cargo", "test", "--locked", "--lib", "--release",
                                              "--", "--list"], text=True)
-        for output in ("", "one: test\ntwo: benchmark\n", "one_two: test\n"):
+        for output in ("", "one: test\ntwo: benchmark\n", "one_two: test\n", "one: test\none: test\ntwo: test\n"):
             with patch.object(subprocess, "check_output", return_value=output):
                 with self.assertRaises(ValueError):
                     ci.verify_focused_plan(plan)
@@ -153,8 +153,26 @@ class PlanTests(unittest.TestCase):
             for output in ('', 'running 1 test', 'test result: ok. 0 passed; 0 failed; 1 ignored'):
                 with self.assertRaisesRegex(RuntimeError, 'No passing'):
                     fixture(output)
+            with self.assertRaisesRegex(RuntimeError, 'No passing'):
+                fixture(success + '\n' + success)
             with self.assertRaises(subprocess.CalledProcessError):
                 fixture(success, 1)
+
+    @unittest.skipIf(os.name == "nt", "fixture uses a POSIX executable")
+    def test_cargo_json_requires_one_successful_well_formed_completion(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            executable = Path(directory) / "cargo"
+            executable.write_text("#!/bin/sh\nprintf '%s\\n' \"$ASL_FAKE_CARGO_OUTPUT\"\n")
+            executable.chmod(0o700)
+            path = directory + os.pathsep + os.environ.get("PATH", "")
+            good = json.dumps({"reason": "build-finished", "success": True})
+            with patch.dict(os.environ, {"PATH": path, "ASL_FAKE_CARGO_OUTPUT": good}):
+                ci.run(["cargo", "clippy"])
+                for output in ("", "not json", good + "\n" + good,
+                               json.dumps({"reason": "build-finished", "success": False})):
+                    with self.subTest(output=output), patch.dict(os.environ, {"ASL_FAKE_CARGO_OUTPUT": output}):
+                        with self.assertRaises(RuntimeError):
+                            ci.run(["cargo", "clippy"])
 
     def test_musl_fails_closed_when_static_cfg_is_absent(self) -> None:
         with patch.object(ci, 'run', return_value=subprocess.CompletedProcess([], 0, stdout='')) as run:
