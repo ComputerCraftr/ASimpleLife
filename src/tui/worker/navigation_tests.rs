@@ -380,3 +380,88 @@ fn auto_reset_is_ordered_even_when_presentation_toggles_coalesce() {
     assert_eq!(result.generation, 0);
     worker.shutdown().or_invariant("shutdown");
 }
+
+#[test]
+fn sparse_pulsar_phases_do_not_steal_auto_focus() {
+    let seed = crate::generators::pattern_by_name("pulsar").or_invariant("pulsar");
+    let mut left = crate::life::GameOfLife::new(seed.clone());
+    let mut right = crate::life::GameOfLife::new(seed);
+    left.step();
+    let mut cells = left.grid().live_cells();
+    cells.extend(
+        right
+            .grid()
+            .live_cells()
+            .into_iter()
+            .map(|(x, y)| (x + 1000, y)),
+    );
+    let worker = worker_with_cells(&cells);
+    let mut simulation = SimulationSession::new();
+    simulation
+        .try_load_hashlife_state(&BitGrid::from_cells(&cells))
+        .or_invariant("source");
+    let mut viewport = ViewportController::new(80, 20).or_invariant("viewport");
+    let mut focus = ActiveFocus::default();
+    let start = Instant::now();
+    for _ in 0..20 {
+        focus
+            .refresh(&mut simulation, &mut viewport, start, true)
+            .or_invariant("discover");
+    }
+    let mut previous = 0;
+    for (schedule, populations) in [
+        ([2, 5, 8, 11, 14, 17], (48, 72)),
+        ([19, 22, 25, 28, 31, 34], (72, 56)),
+    ] {
+        for generation in schedule {
+            for _ in previous..generation {
+                left.step();
+                right.step();
+            }
+            assert_eq!(
+                (left.grid().population(), right.grid().population()),
+                populations
+            );
+            simulation
+                .advance_hashlife_root(generation - previous)
+                .or_invariant("advance");
+            for _ in 0..10 {
+                focus
+                    .refresh(
+                        &mut simulation,
+                        &mut viewport,
+                        start + Duration::from_millis(500 * generation),
+                        true,
+                    )
+                    .or_invariant("observe");
+                assert!(
+                    viewport.origin().is_some_and(|(x, _)| x < 500),
+                    "focus jumped at generation {generation}: {:?}",
+                    viewport.origin()
+                );
+            }
+            worker
+                .submit(ControlCommand::AdvanceBy(generation - previous))
+                .or_invariant("sparse step");
+            let update = frame(&worker, |f| f.generation == generation);
+            assert!(
+                update.origin.0 < 500,
+                "generation {generation}: {:?} {}",
+                update.origin,
+                update.status
+            );
+            assert_eq!(
+                update.population,
+                u128::try_from(populations.0 + populations.1).or_invariant("population")
+            );
+            previous = generation;
+        }
+    }
+    worker
+        .submit(ControlCommand::FocusNext(request(1)))
+        .or_invariant("manual selection");
+    let update = frame(&worker, |f| f.viewport_revision == 1);
+    assert!(update.origin.0 > 900);
+    assert_eq!(update.generation, previous);
+    worker.shutdown().or_invariant("shutdown");
+}

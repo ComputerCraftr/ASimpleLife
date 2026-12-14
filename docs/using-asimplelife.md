@@ -84,10 +84,15 @@ Rust unwinding. Unix signal exits preserve their cause: SIGINT/Ctrl-C returns
 
 ## Viewport Controls
 
-The interactive TUI automatically follows the largest discovered active spatial
-group, ignoring still lifes. Population is smoothed across observations and a
-sustained lead is required before switching, so oscillator phases do not cause
-the camera to alternate between distant patterns.
+Auto tracking starts with the largest active group it finds. It ignores still
+lifes. A competing group must lead by more than 25% for six distinct observations
+and keep that lead in the smoothed population estimate. Each new generation
+observed contributes one eighth of the estimate. Redrawing the same generation
+adds no evidence.
+
+Automatic jumps are at least two seconds apart, even if the old target becomes
+inactive or disappears. The camera can still follow a moving target between
+jumps. Manual controls work immediately.
 
 - `Tab` / `Shift+Tab`: next / previous active group, wrapping around the list.
 - In auto mode, navigation pins tracking to the selected group until it becomes
