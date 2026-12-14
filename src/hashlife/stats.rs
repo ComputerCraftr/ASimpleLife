@@ -82,6 +82,8 @@ pub(crate) struct SchedulerTraversalStats {
 #[cfg(any(test, feature = "experimental-future"))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ConstraintSeparatorStats {
+    pub(crate) miter_prefix_reads: usize,
+    pub(crate) miter_prefilter_rejections: usize,
     pub(crate) miter_base_batches: usize,
     pub(crate) miter_max_base_batch: usize,
     pub(crate) miter_peer_captures: usize,

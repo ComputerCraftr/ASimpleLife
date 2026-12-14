@@ -126,6 +126,8 @@ pub struct TileReceipt {
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct ConstraintReceipt {
     pub miter_enabled: bool,
+    pub miter_prefix_reads: usize,
+    pub miter_prefilter_rejections: usize,
     pub miter_base_batches: usize,
     pub miter_max_base_batch: usize,
     pub miter_peer_captures: usize,
@@ -311,6 +313,8 @@ pub(in crate::hashlife) fn report(
                 let stats = engine.stats.scheduler.constraint_separator;
                 ConstraintReceipt {
                     miter_enabled: engine.future_state.experimental.constraint_separator.miter_fullcrop,
+                    miter_prefix_reads: stats.miter_prefix_reads,
+                    miter_prefilter_rejections: stats.miter_prefilter_rejections,
                     miter_base_batches: stats.miter_base_batches,
                     miter_max_base_batch: stats.miter_max_base_batch,
                     miter_peer_captures: stats.miter_peer_captures,

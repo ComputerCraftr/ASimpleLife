@@ -47,6 +47,7 @@ impl HashLifeEngine {
         &mut self,
         target: DiscoveredJumpTask,
         peer: MiterPeer,
+        words: Option<(u16, u16)>,
     ) -> Option<crate::hashlife::PackedNodeKey> {
         use crate::hashlife::scheduler::packed_parent::deep_constraint::{
             compact_miter, live_miter,
@@ -102,8 +103,15 @@ impl HashLifeEngine {
             self.node_columns.slot_generation(target.source_node),
             self.node_columns.slot_generation(peer.task.source_node),
         ];
-        let target_word = self.packed_level_two_mask(target.source_node);
-        let peer_word = self.packed_level_two_mask(peer.task.source_node);
+        let (target_word, peer_word) = if let Some(words) = words {
+            words
+        } else {
+            self.stats.scheduler.constraint_separator.miter_prefix_reads += 2;
+            (
+                self.packed_level_two_mask(target.source_node),
+                self.packed_level_two_mask(peer.task.source_node),
+            )
+        };
         self.stats.scheduler.constraint_separator.miter_attempts += 1;
         let Some((circuit, discrepancy)) = live_miter::encode(target_word, peer_word) else {
             self.stats.scheduler.constraint_separator.miter_unknown += 1;
@@ -237,6 +245,25 @@ impl HashLifeEngine {
         if count == 0 || count > LANES {
             return None;
         }
+        let mut words = [0_u16; LANES];
+        for lane in 0..count {
+            words[lane] = self.packed_level_two_mask(nodes[lane]);
+        }
+        self.stats.scheduler.constraint_separator.miter_prefix_reads += count;
+        let mut eligible = [false; LANES];
+        for lane in 1..count {
+            eligible[lane] =
+                tasks[lane].key != tasks[0].key && (words[lane] ^ words[0]) & 0x9009 == 0;
+            if !eligible[lane] {
+                self.stats
+                    .scheduler
+                    .constraint_separator
+                    .miter_prefilter_rejections += 1;
+            }
+        }
+        if !eligible[..count].iter().any(|&value| value) {
+            return Some((self.base_transition_batch(nodes, count), [None; LANES]));
+        }
         let seed = 1;
         let mut results = self.base_transition_batch(nodes, seed);
         if self.allocation_failed() || self.poll_advance_cancellation() {
@@ -252,7 +279,10 @@ impl HashLifeEngine {
         let mut indices = [0_usize; LANES];
         let mut missing = 0;
         for lane in seed..count {
-            if let Some(physical) = self.try_wave_fullcrop_miter(tasks[lane], peer) {
+            if eligible[lane]
+                && let Some(physical) =
+                    self.try_wave_fullcrop_miter(tasks[lane], peer, Some((words[lane], words[0])))
+            {
                 aliases[lane] = Some(physical);
                 results[lane] = peer.result;
             } else {
@@ -354,7 +384,7 @@ impl HashLifeEngine {
                 .miter_fullcrop
                 && (level, task.key.step_exp) == (2, 0)
             {
-                peer.and_then(|peer| self.try_wave_fullcrop_miter(*task, peer))
+                peer.and_then(|peer| self.try_wave_fullcrop_miter(*task, peer, None))
             } else {
                 None
             };
