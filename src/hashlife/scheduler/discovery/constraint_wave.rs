@@ -328,8 +328,6 @@ impl HashLifeEngine {
         action_owners: &super::owners::ActionOwners,
         peer: Option<MiterPeer>,
     ) -> bool {
-        #[cfg(not(all(feature = "packed-leaf", feature = "authoritative-d4")))]
-        let _ = peer;
         for lane in 0..batch.len() {
             let task = &batch[lane];
             let level = self.node_columns.level(task.source_node);
@@ -373,8 +371,6 @@ impl HashLifeEngine {
             } else {
                 None
             };
-            #[cfg(not(all(feature = "packed-leaf", feature = "authoritative-d4")))]
-            let shared = None;
             if self.poll_advance_cancellation() {
                 return false;
             }
@@ -386,8 +382,6 @@ impl HashLifeEngine {
                 present[lane] = true;
                 continue;
             }
-            #[cfg(not(all(feature = "packed-leaf", feature = "authoritative-d4")))]
-            let _ = shared;
             if !self.future_state.experimental.constraint_separator.enabled {
                 continue;
             }

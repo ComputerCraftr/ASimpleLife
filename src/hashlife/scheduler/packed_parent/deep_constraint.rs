@@ -5,11 +5,25 @@
 //! or claim of asymptotic compressed width.
 use super::{NodeId, port_transport};
 
-#[cfg(any(test, all(feature = "experimental-future", feature = "packed-leaf")))]
+#[cfg(any(
+    test,
+    all(
+        feature = "experimental-future",
+        feature = "packed-leaf",
+        feature = "authoritative-d4"
+    )
+))]
 pub(in crate::hashlife) mod compact_miter;
 #[cfg(any(test, feature = "experimental-future"))]
 pub(in crate::hashlife) mod faq_ai;
-#[cfg(any(test, all(feature = "experimental-future", feature = "packed-leaf")))]
+#[cfg(any(
+    test,
+    all(
+        feature = "experimental-future",
+        feature = "packed-leaf",
+        feature = "authoritative-d4"
+    )
+))]
 pub(in crate::hashlife) mod live_miter;
 pub(in crate::hashlife) mod monge;
 pub(in crate::hashlife) mod monge_four_tick;
