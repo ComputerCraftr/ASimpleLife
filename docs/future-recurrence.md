@@ -52,7 +52,7 @@ of a 16×16 parent after one or two ticks, accounting for shared edges and
 diagonal corners. Both joins are enabled in builds with no Cargo features.
 The scheduler checks each join's supported level and jump before dispatch.
 [Production flags](../src/hashlife/scheduler/mod.rs) ·
-[Source-linked correctness scope](../proofs/packed_join/README.md)
+[Source-linked correctness scope](../proofs/README.md)
 
 ## Two-tick empty shortcut
 
@@ -67,7 +67,7 @@ It authorizes an empty centered result for `2^step_exp` ticks with
 `1 <= step_exp <= level - 2`. The shortcut checks before canonical jump
 preparation and before discovery opens child dependencies or builds an H2 table.
 GC rebuilds the fact from the live shapes within its ordinary slice budget.
-[Source-linked proof and trust boundary](../proofs/packed_join/README.md#two-tick-empty-guard)
+[Source-linked proof and trust boundary](../proofs/README.md#two-tick-empty-guard)
 
 The shortcut is enabled by default after independent checks confirmed that it
 returned the same results, avoided H2 table construction on admitted inputs,
@@ -240,7 +240,7 @@ campaigns exposed missing pressure cases and incomplete allocation coverage.
 
 Warm-hit and seven-mask produced matching results. Their historical trial
 fell short of its registered timing gate, so they remain experimental
-controls. [Source-linked proof scope](../proofs/packed_join/README.md)
+controls. [Source-linked proof scope](../proofs/README.md)
 
 ## Closed four-tick actions
 
@@ -576,5 +576,5 @@ output separates setup from query time and reports retained bytes before
 and after reclamation. The [diagnostic benchmark](../benchmarks/drivers/hashlife_faq_v4.py)
 uses a persistent session memo under `experimental-future`. It compares the
 same solver with literal evaluation and checks pressure on unrelated work.
-See the [proof scope](../proofs/packed_join/TYPED_IMPORT_README.md) for the
+See the [proof scope](../proofs/TYPED_IMPORT_README.md) for the
 checked sampler, receiver and fallback obligations.

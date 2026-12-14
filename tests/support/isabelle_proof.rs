@@ -243,7 +243,7 @@ pub(super) fn run() -> Result<()> {
             "-v",
             "-d",
         ])
-        .arg(root.join("proofs/packed_join"));
+        .arg(root.join("proofs"));
     command.arg("-D").arg(selected);
     let (mode_name, phase) = match mode {
         ProofMode::Syntax => ("syntax", "syntax-build"),
@@ -293,7 +293,7 @@ fn verify_live_donors(root: &Path, sources: &Path) -> Result<()> {
 }
 
 fn stage(root: &Path, output: &Path, mode: &ProofMode) -> Result<PathBuf> {
-    let proofs = root.join("proofs/packed_join");
+    let proofs = root.join("proofs");
     let typed = output.join("typed-session");
     stage_import(root, &proofs, &typed)?;
     let session = match mode {
@@ -301,8 +301,8 @@ fn stage(root: &Path, output: &Path, mode: &ProofMode) -> Result<PathBuf> {
             "session Rust_Source_Syntax = Packed_Word +\n  theories\n    Rust_Import\n"
         }
         ProofMode::Typed => {
-            let direct = proofs.join("direct");
-            let mut pending = vec![direct];
+            let subjects = proofs.join("subjects");
+            let mut pending = vec![subjects, proofs.join("packed_join/typed")];
             while let Some(directory) = pending.pop() {
                 for theory in fs::read_dir(directory)? {
                     let theory = theory?;
@@ -323,7 +323,7 @@ fn stage(root: &Path, output: &Path, mode: &ProofMode) -> Result<PathBuf> {
                         fs::copy(theory.path(), destination)?;
                     } else {
                         return Err(format!(
-                            "unexpected direct proof entry {}",
+                            "unexpected subject proof entry {}",
                             theory.path().display()
                         )
                         .into());
@@ -331,10 +331,16 @@ fn stage(root: &Path, output: &Path, mode: &ProofMode) -> Result<PathBuf> {
                 }
             }
             if !typed.join("Rust_Separator_Proof.thy").is_file() {
-                return Err("missing direct proof entry theory Rust_Separator_Proof.thy".into());
+                return Err("missing subject proof entry theory Rust_Separator_Proof.thy".into());
             }
             let acceptance = "Rust_Separator_Acceptance.thy";
-            fs::copy(proofs.join(acceptance), typed.join(acceptance))?;
+            if typed.join(acceptance).exists() {
+                return Err("subject duplicates the integration acceptance theory".into());
+            }
+            fs::copy(
+                proofs.join("integration").join(acceptance),
+                typed.join(acceptance),
+            )?;
             "session Typed_Rust_Import = Packed_Join +\n  theories\n    Rust_Separator_Acceptance\n"
         }
     };
@@ -567,7 +573,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         .split_once("\nbegin\n")
         .ok_or("generated Rust theory has no body")?;
     fs::copy(
-        proofs.join("Rust_Source_Files.thy"),
+        proofs.join("foundations/Rust_Source_Files.thy"),
         typed.join("Rust_Source_Files.thy"),
     )?;
     fs::write(

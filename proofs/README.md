@@ -1,4 +1,4 @@
-# Packed join proofs
+# Source-linked Life proofs
 
 These proofs check that the ordered Rust separator and the
 seven-mask scalar separator compute the centered 8×8 Life result after one or
@@ -7,7 +7,7 @@ cells outside the 16×16 input. They also check the packed one-step parent
 join, crop bounds, unsupported horizons, D4 transport and repeated joins.
 The wide-board four-tick path uses the seven-mask code. Replacing the
 ordinary one- and two-tick dispatch with that candidate remains experimental.
-[Production and experimental status](../../docs/future-recurrence.md)
+[Production and experimental status](../docs/future-recurrence.md)
 
 `Packed_Join`, `Boundary_Context`, `Separator_Circuit`, and
 `Separator_Geometry` specify the B3/S23 rule, bit-plane arithmetic,
@@ -16,8 +16,12 @@ links these specifications to typed HOL definitions generated from the scalar
 Rust donors.
 
 The [scope table](TYPED_IMPORT_README.md) separates the checked results
-from their assumptions. It covers the marked Life response, bounded SAT
-tiles, cost minima and ties, encoded first hits, GC and CPU register reads.
+from their assumptions. The `foundations` directory contains the shared
+word and file-import foundations. The `packed_join` directory owns the tile
+join and geometry theories, `subjects` groups the other proofs by topic,
+and `integration` holds the acceptance theory. The table covers the marked
+Life response, bounded SAT tiles, cost minima and ties, encoded first hits, GC
+and CPU register reads.
 Native SIMD execution and performance need separate tests.
 
 The acceptance theory checks the Rust D4 composition table and coordinate
@@ -34,9 +38,9 @@ The task-frame publication bridge also checks the single-result and phase-two
 identity bypass, legacy fallback and D4 adapter, conditional on the producer
 having computed the result in the canonical task frame. It does not establish
 scheduler production, alias provenance or actual cache transactions.
-[Task-frame theorem](direct/d4/Rust_D4_Task_Frame.thy) ·
-[Composition theorem](direct/d4/Rust_D4_Composition.thy) ·
-[Normalization theorem](direct/d4/Rust_D4_Normalization.thy) ·
+[Task-frame theorem](subjects/d4/Rust_D4_Task_Frame.thy) ·
+[Composition theorem](subjects/d4/Rust_D4_Composition.thy) ·
+[Normalization theorem](subjects/d4/Rust_D4_Normalization.thy) ·
 [Importer boundary](TYPED_IMPORT_README.md)
 
 Run the full source-linked build from the repository root.
@@ -48,15 +52,15 @@ ASL_ISABELLE_PROOF_MODE=typed \
 
 The build requires the named parent, ordered and seven-mask joins, and centered
 crop contracts, including D4 transport, repeated joins, bounds, and the horizon
-guard. The [acceptance theory](Rust_Separator_Acceptance.thy) lists the required
-checked results. See the [Rust test driver](../../tests/isabelle_watchdog.rs) and
+guard. The [acceptance theory](integration/Rust_Separator_Acceptance.thy) lists the required
+checked results. See the [Rust test driver](../tests/isabelle_watchdog.rs) and
 the [importer and its trusted boundary](TYPED_IMPORT_README.md).
 
 Keep fresh build output and process-cleanup receipts in local ignored
 storage.
 
 The bounded first-hit request has a separate Rust correctness and timing
-record. [First-hit scope](../../docs/future-recurrence.md#experimental-bounded-first-hit-demand)
+record. [First-hit scope](../docs/future-recurrence.md#experimental-bounded-first-hit-demand)
 
 The producer contract includes an independent transition model: a request
 installs an owner for an empty action or attaches a consumer without replacing
@@ -96,7 +100,7 @@ independent D4 geometry and proves that testing positive makes the decoded
 8×8 tile interchangeable with an empty tile after two ticks under any common
 exterior. Translated tile certificates compose over four disjoint quadrants.
 The centered dependency halo gives the empty crop for each supported power of
-two. [Required theorems](direct/separator/Rust_Separator_Proof.thy)
+two. [Required theorems](subjects/separator/Rust_Separator_Proof.thy)
 
 The trusted boundary includes the Rust AST importer, finite mask evaluation,
 Rust name resolution, the compiler, and the correspondence between the

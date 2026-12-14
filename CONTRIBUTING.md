@@ -99,7 +99,7 @@ reason after the category. The check also reads reasons inside `cfg_attr`.
 Keep unsafe code inside the repository's existing safety boundaries and
 describe the invariant at each unsafe operation.
 
-Use the [proof instructions](proofs/packed_join/README.md) when changing the
+Use the [proof instructions](proofs/README.md) when changing the
 Rust code covered by Isabelle or the importer. The proof instructions specify
 the source revision, toolchain, and limits to record. Use the [benchmark
 instructions](docs/future-recurrence.md) when changing HashLife performance

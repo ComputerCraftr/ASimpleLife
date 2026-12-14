@@ -21,7 +21,7 @@ Choose new output paths for each run.
 mkdir -p evidence/h2
 ASL_H2_SAT_INPUT="$PWD/evidence/h2/h2-source-input.json" \
   cargo test --locked --test proof_rust_import export_h2_sat_input_when_requested -- --exact
-python3 -B proofs/packed_join/h2/verify_cones.py \
+python3 -B proofs/h2/verify_cones.py \
   evidence/h2/h2-source-input.json \
   evidence/h2/h2-offline-counts.json --cross-check
 ```

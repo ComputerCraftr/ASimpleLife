@@ -230,7 +230,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", type=Path)
     parser.add_argument("receipt", type=Path)
-    parser.add_argument("--source", type=Path, default=Path(__file__).resolve().parents[3] / DONOR)
+    parser.add_argument("--source", type=Path, default=Path(__file__).resolve().parents[2] / DONOR)
     parser.add_argument("--cross-check", action="store_true")
     args = parser.parse_args()
     result = run(args.input, args.source, args.cross_check)

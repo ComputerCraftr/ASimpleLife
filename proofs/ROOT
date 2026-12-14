@@ -1,10 +1,10 @@
-session Packed_Word in word = HOL +
+session Packed_Word in foundations = HOL +
   sessions
     "HOL-Library"
   theories
     Word_Base
 
-session Packed_Join = Packed_Word +
+session Packed_Join in packed_join = Packed_Word +
   theories
     Packed_Join
     Boundary_Context

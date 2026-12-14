@@ -81,6 +81,6 @@ readout scope. The [Brainfuck tools guide](docs/brainfuck.md) also covers C
 emission and the bounded physical register demonstrations.
 
 - [HashLife behavior, defaults, and performance](docs/future-recurrence.md)
-- [Isabelle proof scope and instructions](proofs/packed_join/README.md)
+- [Isabelle proof scope and instructions](proofs/README.md)
 - [Contributing and local checks](CONTRIBUTING.md)
 - [CI and test inventory](docs/test-build-inventory.md)

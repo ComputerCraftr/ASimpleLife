@@ -32,6 +32,7 @@ target/
 /evidence/
 /target/evidence/
 /benchmarks/evidence/
+/proofs/evidence/
 /proofs/packed_join/evidence/
 /benchmarks/*.local.json
 /benchmarks/*.receipt.json
