@@ -139,6 +139,8 @@ Packed H1 showed reuse in selection. The general packed profiles still
 require complete work and allocation evidence on an independent holdout.
 
 The separate warm-hit shortcut and the direct one- and two-tick seven-mask comparison remain experimental controls.
+The [shared-input comparison](research/bounded-shared-miter.md) checks whether two packed inputs can safely reuse one centered result.
+
 The guarded constraint-separator control is also off by default. On its
 admitted deep cases it can reuse an exact crop for another source with the
 same checked seam and mark, including the supported diagonal transpose.

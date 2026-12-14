@@ -46,3 +46,29 @@ construction. This bounded implementation does not implement that whole
 construction or establish its asymptotic bound. It does not yet include a
 source-linked Isabelle proof of the Life encoder or successor closure; its
 executable checks and replayed certificates have that narrower scope.
+
+## Comparing two 8×8 parents
+
+The separate `miterParent` measurement switch compares an 8×8 tile with a
+completed tile in the same scheduler wave. It reads the complete packed
+prefix for each tile. Four positions, at the intersections of rows and
+columns 1 and 6 counting from zero, must have the same values in both tiles.
+Each position can affect just one corner of the centered 4×4 result after
+one tick. The other twelve outputs are fixed. The
+[source adapter](../../src/hashlife/scheduler/packed_parent/deep_constraint/wide_miter_source.rs)
+checks this correspondence before reuse.
+
+The [packet kernel](../../src/hashlife/scheduler/packed_parent/deep_constraint/compact_miter/hermite_wire.rs)
+uses two pairs of wires and twelve coefficients at each of two evaluation
+points. It keeps 39 bits before dividing by the scale of 2^34. Five bits
+are enough for the resulting count of 0 through 16. A separate check counts
+how many common assignments agree at each variable receiver and multiplies
+those counts. Any fixed disagreement rules out reuse. A zero count of
+**disagreements** authorizes only this one centered step. A failed check
+or insufficient budget leaves the exact scheduler responsible for the result.
+
+Both switches default to off. The experiment requires packed leaves and
+authoritative D4. Run the [session tests](../../tests/faq/sat_simd_public.rs)
+with `cargo test --locked --features future-memory-audit --test faq_public_query sat_simd_public`.
+Only an audited build measures child-row reads. These checks do not establish
+general correlated-seam contraction, unbounded equivalence or a speedup.

@@ -112,9 +112,20 @@ fn public_parent_miter_matches_exact_scheduler() -> Result<(), String> {
             assert_eq!(parent["childReadsAudited"], true);
             assert_eq!(parent["hitChildReads"], 0, "seed {seed}");
         }
-        total_hits += parent["hits"].as_u64().unwrap_or(0);
+        let hits = parent["hits"].as_u64().ok_or("missing parent hit count")?;
+        if cfg!(all(feature = "packed-leaf", feature = "authoritative-d4")) {
+            assert!(parent["verifyWork"].as_u64().is_some_and(|work| work > 0));
+            assert!(parent["witnesses"].as_u64().is_some_and(|n| n > 0));
+            assert_eq!(parent["witnesses"], parent["different"]);
+        } else {
+            assert_eq!(parent["attempts"], 0);
+        }
+        total_hits += hits;
         eprintln!("seed={seed} parent={parent}");
     }
-    assert!(total_hits > 0, "no certified parent hit");
+    assert_eq!(
+        total_hits > 0,
+        cfg!(all(feature = "packed-leaf", feature = "authoritative-d4"))
+    );
     Ok(())
 }
