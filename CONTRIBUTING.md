@@ -36,19 +36,25 @@ python3 .github/scripts/ci.py lint
 cargo test --locked --workspace --all-features --release
 ```
 
-The lint command checks all targets with both default and all features.
-It forbids dead code, unused imports, undocumented unsafe blocks, missing
-safety contracts and implicit unsafe operations in unsafe functions. Small
-compiler fixtures verify that local lint overrides cannot silence the rules.
+The lint command uses Python 3.11 or newer and checks all targets with
+both default and all features. The simulator and proof importer inherit
+their lint policy from the [workspace manifest](Cargo.toml).
+That policy forbids dead code, unused imports, undocumented unsafe blocks, missing
+safety contracts and implicit unsafe operations in unsafe functions. Standalone compiler fixtures copy the workspace forbids and verify that local lint overrides cannot silence the rules.
 Review the actual safety conditions as well.
 
 For the same quality checks as CI, use Python 3.12 in a virtual environment
 with Rustfmt and Clippy installed for the active Rust toolchain.
 
 ```sh
-python -m pip install -r requirements-python-ci.txt
+python -m pip install -r requirements-python-ci.txt -r requirements-c-format-ci.txt
 python .github/scripts/ci.py quality
 ```
+
+The [C formatter](.github/scripts/c_format.py) checks tracked templates as C.
+It sorts headers within their existing blocks, preserving platform guards and
+generator markers. To preview the expected output for one file, run
+`clang-format --style=file --assume-filename=template.c < src/bf/bf.c.in`.
 
 The [Python runner](.github/scripts/python_checks.py) checks every tracked
 Python source with Ruff, strict mypy and strict Pyright. It runs the CI,
@@ -68,7 +74,8 @@ VM setup duration and the shared runner's build and test timings.
 
 Use the [test build inventory](docs/test-build-inventory.md) to find checks for
 terminal behavior, generated C, native and scalar kernels, static CRT linkage,
-or targeted Miri runs. The [generated-C test guide](docs/generated-c-tests.md)
+or targeted Miri runs. See [portable tile kernels](docs/portable-hashlife-kernels.md)
+for backend selection and differential tests. The [generated-C test guide](docs/generated-c-tests.md)
 explains compilation caching and its controls. Dependency changes should carry the manifest and lockfile
 updates together when the resolution changes.
 

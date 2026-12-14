@@ -12,8 +12,7 @@ static void bf_polynomial_mul_scalar(const int64_t *lhs, const int64_t *rhs,
 #if BF_HAS_AVX2_KERNEL && !defined(BF_FORCE_SCALAR_KERNEL)
 /* Keep vector values inside the AVX2 caller even at -O0: MinGW's out-of-line
  * by-value vector temporaries can violate their required stack alignment. */
-__attribute__((target("avx2"), always_inline))
-static inline __m256i bf_mullo_u64_avx2(__m256i lhs, __m256i rhs) {
+__attribute__((target("avx2"), always_inline)) static inline __m256i bf_mullo_u64_avx2(__m256i lhs, __m256i rhs) {
     __m256i lhs_hi = _mm256_srli_epi64(lhs, 32);
     __m256i rhs_hi = _mm256_srli_epi64(rhs, 32);
     __m256i low = _mm256_mul_epu32(lhs, rhs);
@@ -22,10 +21,9 @@ static inline __m256i bf_mullo_u64_avx2(__m256i lhs, __m256i rhs) {
     return _mm256_add_epi64(low, _mm256_slli_epi64(cross, 32));
 }
 
-__attribute__((target("avx2")))
-static void bf_polynomial_mul_avx2(const int64_t *lhs, const int64_t *rhs,
-                                   int64_t *out, size_t count, unsigned bits,
-                                   int signed_cells) {
+__attribute__((target("avx2"))) static void bf_polynomial_mul_avx2(const int64_t *lhs, const int64_t *rhs,
+                                                                   int64_t *out, size_t count, unsigned bits,
+                                                                   int signed_cells) {
     size_t i = 0;
     const __m256i mask = _mm256_set1_epi64x((int64_t)bf_bits_mask(bits));
     const __m256i sign = _mm256_set1_epi64x(

@@ -1,7 +1,11 @@
 """Small fail-closed controls for the shared CI plan."""
 import json
+import os
 import subprocess
 import sys
+from pathlib import Path
+import tempfile
+import tomllib
 import unittest
 from unittest.mock import patch
 
@@ -10,6 +14,26 @@ import verify_ci_binaries
 
 
 class PlanTests(unittest.TestCase):
+    def test_rustdoc_controls_and_flags(self) -> None:
+        command = ci.rustdoc_command()
+        self.assertEqual(command, ["cargo", "doc", "--locked", "--workspace", "--all-features", "--no-deps"])
+        good = subprocess.CompletedProcess(command, 0, "", "")
+        bad = subprocess.CompletedProcess(command, 1, "", "rustdoc::broken-intra-doc-links missing_item")
+        with patch.dict(os.environ, {"RUSTDOCFLAGS": "-C target-feature=+crt-static"}), \
+                patch("ci.subprocess.run", side_effect=[good, bad, good]) as call:
+            ci.strict_rustdoc()
+        self.assertEqual(call.call_count, 3)
+        for args in call.call_args_list:
+            flags = args.kwargs["env"]["RUSTDOCFLAGS"]
+            self.assertIn("-C target-feature=+crt-static", flags)
+            self.assertIn("-D warnings", flags)
+        with patch("ci.subprocess.run", side_effect=[good, good]):
+            with self.assertRaisesRegex(RuntimeError, "Rustdoc control broken failed"):
+                ci.strict_rustdoc()
+        with patch("ci.subprocess.run", side_effect=[good, subprocess.CompletedProcess(command, 1, "", "other")]):
+            with self.assertRaisesRegex(RuntimeError, "Rustdoc control broken failed"):
+                ci.strict_rustdoc()
+
     def test_quality_uses_grouped_benchmark_checks(self) -> None:
         plan = ci.commands("quality")
         self.assertIn([sys.executable, "-B", "-m", "benchmarks.drivers.check_evidence"], plan)
@@ -21,9 +45,18 @@ class PlanTests(unittest.TestCase):
         full = ci.lint_command(all_features=True)
         self.assertEqual(default[:5], ["cargo", "clippy", "--locked", "--workspace", "--all-targets"])
         self.assertEqual(full, default[:5] + ["--all-features"] + default[5:])
-        for lint in ("dead_code", "unused_imports", "clippy::undocumented_unsafe_blocks",
-                     "clippy::missing_safety_doc", "unsafe_op_in_unsafe_fn"):
-            self.assertIn(["-F", lint], [default[i:i + 2] for i in range(len(default) - 1)])
+        self.assertEqual(default[5:], ["--", "-D", "warnings"])
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            ci.control_crate(path)
+            rules = tomllib.loads((path / "Cargo.toml").read_text())["lints"]
+        for tool, names in {
+            "rust": ("dead_code", "unused_imports", "unsafe_op_in_unsafe_fn"),
+            "clippy": ("undocumented_unsafe_blocks", "missing_safety_doc"),
+            "rustdoc": ("broken_intra_doc_links",),
+        }.items():
+            for name in names:
+                self.assertEqual(rules[tool][name], "forbid")
         self.assertEqual(len(ci.LINT_CONTROLS), 8)
 
     def test_lint_controls_require_expected_diagnostic(self) -> None:

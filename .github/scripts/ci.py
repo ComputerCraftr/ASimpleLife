@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 
 import verify_ci_binaries as verify_ci_binaries
 
@@ -104,6 +105,7 @@ def commands(name: str) -> list[list[str]]:
         )]
     if name == "quality":
         return [["cargo", "fmt", "--all", "--", "--check"],
+                [sys.executable, "-B", ".github/scripts/c_format.py"],
                 [sys.executable, "-B", "-m", "benchmarks.drivers.check_evidence"],
                 [sys.executable, "-B", ".github/scripts/python_checks.py"],
                 ["cargo", "test", "--locked", "--lib", "--all-features", "source_shape", "--", "--nocapture"]]
@@ -115,11 +117,23 @@ def commands(name: str) -> list[list[str]]:
 
 
 
-STRICT_FLAGS = [
-    "-D", "warnings", "-F", "dead_code", "-F", "unused_imports",
-    "-F", "clippy::undocumented_unsafe_blocks", "-F", "clippy::missing_safety_doc",
-    "-F", "unsafe_op_in_unsafe_fn",
-]
+def control_crate(path: Path) -> None:
+    """Standalone compiler controls have no parent workspace. Copy its actual forbids."""
+    root = Path(__file__).resolve().parents[2]
+    manifest = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))
+    for member in [manifest, *(tomllib.loads((root / item / "Cargo.toml").read_text(encoding="utf-8"))
+                               for item in manifest["workspace"]["members"])]:
+        if member.get("lints", {}).get("workspace") is not True:
+            raise ValueError("Every workspace package must inherit the shared lint policy")
+    package = '[package]\nname = "ci-control"\nversion = "0.0.0"\nedition = "2024"\n'
+    for tool, rules in manifest["workspace"]["lints"].items():
+        package += f"[lints.{tool}]\n"
+        for lint, level in rules.items():
+            if level == "forbid":
+                package += f'{lint} = "forbid"\n'
+    (path / "src").mkdir()
+    (path / "Cargo.toml").write_text(package, encoding="utf-8")
+    (path / "Cargo.lock").write_text('version = 4\n\n[[package]]\nname = "ci-control"\nversion = "0.0.0"\n', encoding="utf-8")
 
 
 def lint_command(*, all_features: bool = False, json_messages: bool = False) -> list[str]:
@@ -128,7 +142,7 @@ def lint_command(*, all_features: bool = False, json_messages: bool = False) -> 
         command.append("--all-features")
     if json_messages:
         command.append("--message-format=json")
-    return [*command, "--", *STRICT_FLAGS]
+    return [*command, "--", "-D", "warnings"]
 
 
 LINT_CONTROLS = (
@@ -147,9 +161,7 @@ def verify_lint_controls() -> None:
     """Compile isolated controls through exactly the workspace lint command."""
     with tempfile.TemporaryDirectory(prefix="asl-lint-controls-") as directory:
         path = Path(directory)
-        (path / "src").mkdir()
-        (path / "Cargo.toml").write_text('[package]\nname = "lint-control"\nversion = "0.0.0"\nedition = "2024"\n', encoding="utf-8")
-        (path / "Cargo.lock").write_text('version = 4\n\n[[package]]\nname = "lint-control"\nversion = "0.0.0"\n', encoding="utf-8")
+        control_crate(path)
         for name, source, expected in LINT_CONTROLS:
             (path / "src" / "lib.rs").write_text(source, encoding="utf-8")
             command = lint_command(json_messages=True)
@@ -172,7 +184,50 @@ def verify_lint_controls() -> None:
                 raise RuntimeError(f"Lint control {name} failed: exit={result.returncode}, codes={codes}, stderr={result.stderr}")
 
 
+RUSTDOC_STRICT_FLAGS = "-D warnings"
+
+
+def rustdoc_command() -> list[str]:
+    return ["cargo", "doc", "--locked", "--workspace", "--all-features", "--no-deps"]
+
+
+def strict_rustdoc() -> None:
+    """Check the actual rustdoc command and verify its broken-link enforcement."""
+    env = os.environ.copy()
+    if "CARGO_ENCODED_RUSTDOCFLAGS" in env:
+        raise ValueError("Use RUSTDOCFLAGS so strict documentation flags cannot be overridden")
+    env["RUSTDOCFLAGS"] = (env.get("RUSTDOCFLAGS", "") + " " + RUSTDOC_STRICT_FLAGS).strip()
+    with tempfile.TemporaryDirectory(prefix="asl-rustdoc-controls-") as directory:
+        path = Path(directory)
+        control_crate(path)
+        for name, source, should_pass in (
+            ("valid", "/// Link to [`value`].\npub fn value() {}\n", True),
+            ("broken", "/// Link to [`missing_item`].\npub fn value() {}\n", False),
+        ):
+            (path / "src" / "lib.rs").write_text(source, encoding="utf-8")
+            result = subprocess.run(rustdoc_command(), cwd=path, env=env | {"CARGO_TARGET_DIR": str(path / name)}, capture_output=True, text=True, check=False)
+            if should_pass:
+                valid = result.returncode == 0
+            else:
+                valid = result.returncode != 0 and "broken_intra_doc_links" in result.stderr.replace("-", "_") and "missing_item" in result.stderr
+            if not valid:
+                raise RuntimeError(f"Rustdoc control {name} failed: exit={result.returncode}, stderr={result.stderr}")
+    print("+", " ".join(rustdoc_command()), flush=True)
+    subprocess.run(rustdoc_command(), env=env, check=True)
+
+
 def strict_lint() -> None:
+    if sys.platform.startswith("freebsd"):
+        # Match the guest's packaged compiler and driver before checking code.
+        def package(tool: str) -> str:
+            binary = subprocess.check_output(["which", tool], text=True).strip()
+            return subprocess.check_output(["pkg", "which", "-q", binary], text=True).strip()
+
+        rust = package("rustc")
+        if not rust or rust != package("clippy-driver"):
+            raise RuntimeError("FreeBSD Clippy must come from the installed rustc package")
+        run(["rustc", "--version"])
+        run(["cargo", "clippy", "--version"])
     verify_lint_controls()
     run(lint_command())
     run(lint_command(all_features=True))
@@ -249,7 +304,7 @@ def portable_smoke() -> None:
 
 def main(argv: list[str]) -> None:
     if len(argv) != 1:
-        raise ValueError("usage: ci.py cross|native|scalar|generated-c|quality|lint|miri|musl|portable-smoke")
+        raise ValueError("usage: ci.py cross|native|scalar|generated-c|quality|lint|rustdoc|miri|musl|portable-smoke")
     name = argv[0]
     if name == "musl":
         musl()
@@ -257,6 +312,8 @@ def main(argv: list[str]) -> None:
         portable_smoke()
     elif name == "lint":
         strict_lint()
+    elif name == "rustdoc":
+        strict_rustdoc()
     else:
         plan = commands(name)
         if name in {"native", "scalar", "generated-c"}:
@@ -268,6 +325,7 @@ def main(argv: list[str]) -> None:
                 verify_ci_binaries.main()
         if name == "quality":
             strict_lint()
+            strict_rustdoc()
 
 
 if __name__ == "__main__":

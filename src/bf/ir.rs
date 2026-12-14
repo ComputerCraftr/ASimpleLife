@@ -27,18 +27,11 @@ pub enum BfIr {
         stride: BfOffset,
     },
 
-    /// Consume the current cell and add signed multiples of its original value
-    /// into target cells relative to the current pointer, then clear source.
+    /// Add signed multiples of the current cell to relative target cells.
     ///
-    /// Example:
-    ///   Distribute { targets: vec![(1, 1), (2, 2)] }
-    ///
-    /// means:
-    ///   cell[ptr + 1] += x
-    ///   cell[ptr + 2] += 2*x
-    ///   cell[ptr] = 0
-    ///
-    /// where x is the original value of cell[ptr].
+    /// For example, with targets `[(1, 1), (2, 2)]`, add the original value
+    /// of `cell[ptr]` to `cell[ptr + 1]` and twice that value to `cell[ptr + 2]`.
+    /// Clear the source unless `preserve_src` is set.
     Distribute {
         targets: Vec<(BfOffset, i32)>,
         preserve_src: bool,

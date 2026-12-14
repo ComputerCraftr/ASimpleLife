@@ -86,6 +86,13 @@ impl BitGrid {
         })
     }
 
+    /// Builds a grid from live cells. Duplicate coordinates count once.
+    ///
+    /// ```
+    /// use a_simple_life::bitgrid::BitGrid;
+    /// let grid = BitGrid::from_cells(&[(0, 0), (0, 0), (-1, 2)]);
+    /// assert_eq!(grid.population(), 2);
+    /// ```
     pub fn from_cells(cells: &[Cell]) -> Self {
         let estimated_chunks = cells.len().div_ceil(64).max(DEFAULT_CHUNK_CAPACITY);
         let mut grid = Self::with_chunk_capacity(estimated_chunks);

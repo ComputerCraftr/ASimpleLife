@@ -108,6 +108,8 @@ jobs:
           python-version: '3.12'
       - name: Install pinned Python quality tools
         run: python -m pip install -r requirements-python-ci.txt
+      - name: Install pinned C formatter
+        run: python -m pip install -r requirements-c-format-ci.txt
       - name: Validate the unified workflow
         run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12
       - name: Run formatting, policies, and strict Clippy
@@ -205,6 +207,7 @@ jobs:
           if [ -d ../incoming ]; then
             python3 .github/scripts/guest_cache.py restore
           fi
+          python3 .github/scripts/ci.py lint
           python3 .github/scripts/ci.py cross
           python3 .github/scripts/ci.py portable-smoke
       - name: Collect only locked guest dependencies
