@@ -1,0 +1,21 @@
+use super::marked_parent::{MarkedParent, MarkedParentHandle, ParentAction};
+const P: u64 = 65_537;
+type Matrix = [u64; 4];
+type Jets = [Matrix; 3];
+fn jets(source: &ParentAction) -> Jets {
+    let mut rows = [[0; 4]; 3];
+    for (item, sample) in source.cases.iter().enumerate() {
+        let lane = ((item >> 4) & 1) * 2 + (item >> 5);
+        let [left, right] = sample[2];
+        rows[0][lane] += 1;
+        rows[1][lane] += u64::from(left) + u64::from(right);
+        rows[2][lane] += u64::from(left && right);
+    }
+    rows
+}
+fn multiply(a: Matrix, b: Matrix) -> Matrix {
+    std::array::from_fn(|i| { let row = i & 2; let col = i & 1; (a[row] * b[col] + a[row + 1] * b[col + 2]) % P })
+}
+fn evaluate(a: &Jets, z: u64) -> Matrix {
+    std::array::from_fn(|i| (a[0][i] + z * ((a[1][i] + z * a[2][i]) % P)) % P)
+}

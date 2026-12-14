@@ -1,0 +1,1 @@
+pub(super) struct ParentAction { pub(super) cases: [[[bool; 2]; 3]; 64] }

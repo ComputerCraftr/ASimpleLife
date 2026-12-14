@@ -908,3 +908,6 @@ mod parent_modpow;
 
 #[path = "faq/parent_matrix_power.rs"]
 pub mod parent_matrix_power;
+
+#[path = "faq/parent_jets.rs"]
+mod parent_jets;

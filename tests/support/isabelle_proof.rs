@@ -510,7 +510,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::faq_coefficient::translate(faq)?,
         rust_import::faq_trace::translate(faq)?,
         rust_import::marked_parent_ordered::update(marked_parent)?,
-        rust_import::parent_polynomial::translate(parent_polynomial)?,
+        rust_import::parent_polynomial::translate(parent_polynomial, marked_parent)?,
         rust_import::faq_response::translate(faq)?,
         rust_import::faq_schedule::translate(faq)?,
         rust_import::monge_session::translate(faq_session)?,
