@@ -544,6 +544,19 @@ does not qualify a general simulator speedup, a pressure limit, a physical
 seam transport, or an XOR-complement quotient at higher moduli. The sector
 and the separate packed-parity experiment remain disabled by default.
 
+## One-tick joint queries
+
+With `experimental-future`, `HashLifeSession::planar_tick_one` varies four
+input cells and reports which of the sixteen assignments satisfy all four
+requested outputs together. A zero mask means no assignment works. A refused
+query returns `None`, including when the read budget is too small.
+
+Use `planar_tick_context` to bind up to eight groups of outputs on the same
+four inputs. Joining the stored masks reads no more cells and preserves
+correlations around corners. The context borrows one session and rejects
+handles from another context. This one-tick result cannot justify replacing
+a spatial node or predicting later ticks.
+
 ## Marked seam queries
 
 A marked query asks what happens at two chosen cells if six nearby inputs

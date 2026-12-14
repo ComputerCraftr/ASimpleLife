@@ -990,6 +990,8 @@ fn parent_cancel_during_bind_and_projection_is_retryable() -> Result<(), String>
     Ok(())
 }
 
+#[cfg(feature = "experimental-future")]
 mod planar_tick;
 
+#[cfg(feature = "experimental-future")]
 mod sat_simd_public;
