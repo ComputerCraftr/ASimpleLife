@@ -64,6 +64,10 @@ mod pressure_progress;
 mod pressure_retry;
 mod recurrence;
 mod rle_export;
+#[cfg(feature = "experimental-future")]
+mod through_seam;
+#[cfg(feature = "experimental-future")]
+pub use through_seam::{ThroughSeamDemand, ThroughSeamResponse};
 mod session_errors;
 
 const MAX_COORD_STEP_EXP: u32 = MAX_COORD_ROOT_LEVEL - 2;

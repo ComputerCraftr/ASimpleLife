@@ -180,7 +180,7 @@ fn authenticate(words: [u64; 16]) -> Option<u8> {
     (words == expected).then_some(mask)
 }
 
-pub(super) fn solve(words: [u64; 16], ticks: u8) -> Option<([u64; 4], u8)> {
+pub(in crate::hashlife) fn solve(words: [u64; 16], ticks: u8) -> Option<([u64; 4], u8)> {
     let shift = match ticks {
         4 => 1,
         8 => 2,

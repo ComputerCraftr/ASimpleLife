@@ -246,6 +246,10 @@ name = "encoded_dispatch"
 path = "tests/encoded/encoded_dispatch.rs"
 
 [[test]]
+name = "through_seam_session"
+path = "tests/encoded/through_seam_session.rs"
+
+[[test]]
 name = "encoded_shortcut_receipt"
 path = "tests/encoded/encoded_shortcut_receipt.rs"
 

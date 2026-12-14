@@ -1,0 +1,332 @@
+#![cfg(feature = "experimental-future")]
+
+use a_simple_life::bitgrid::BitGrid;
+use a_simple_life::hashlife::{HashLifeSession, ThroughSeamDemand};
+
+const PORTS: [(usize, usize); 4] = [(8, 8), (19, 8), (19, 19), (8, 19)];
+const GLIDER: [(usize, usize); 5] = [(1, 0), (2, 1), (0, 2), (1, 2), (2, 2)];
+type Board = [[bool; 32]; 32];
+
+fn point(mut x: usize, mut y: usize, action: usize) -> (usize, usize) {
+    if action >= 4 {
+        x = 31 - x;
+    }
+    for _ in 0..action % 4 {
+        (x, y) = (31 - y, x);
+    }
+    (x, y)
+}
+
+fn seam(action: usize) -> ([u8; 4], [usize; 4]) {
+    let centers = PORTS.map(|(x, y)| (x + 2, y + 2));
+    let mut permutation = [0; 4];
+    let mut inverse = [0; 4];
+    for (source, &(x, y)) in centers.iter().enumerate() {
+        let destination = centers
+            .iter()
+            .position(|&p| p == point(x, y, action))
+            .unwrap_or(4);
+        permutation[source] = u8::try_from(destination).unwrap_or(u8::MAX);
+        if destination < 4 {
+            inverse[destination] = source;
+        }
+    }
+    (permutation, inverse)
+}
+
+fn initial(mask: u8) -> Board {
+    let mut board = [[false; 32]; 32];
+    for (p, (x, y)) in PORTS.into_iter().enumerate() {
+        if mask & (1 << p) != 0 {
+            for (dx, dy) in GLIDER {
+                board[y + dy][x + dx] = true;
+            }
+        }
+    }
+    board
+}
+
+fn tick(board: &Board) -> Board {
+    let mut next = [[false; 32]; 32];
+    for (y, row) in next.iter_mut().enumerate() {
+        for (x, cell) in row.iter_mut().enumerate() {
+            let mut count = 0_u8;
+            for (ny, source_row) in board
+                .iter()
+                .enumerate()
+                .take((y + 1).min(31) + 1)
+                .skip(y.saturating_sub(1))
+            {
+                for (nx, &alive) in source_row
+                    .iter()
+                    .enumerate()
+                    .take((x + 1).min(31) + 1)
+                    .skip(x.saturating_sub(1))
+                {
+                    if (nx != x || ny != y) && alive {
+                        count += 1;
+                    }
+                }
+            }
+            *cell = count == 3 || (count == 2 && board[y][x]);
+        }
+    }
+    next
+}
+
+fn transformed(board: &Board, action: usize) -> Board {
+    let mut out = [[false; 32]; 32];
+    for (y, row) in board.iter().enumerate() {
+        for (x, &cell) in row.iter().enumerate() {
+            let (tx, ty) = point(x, y, action);
+            out[ty][tx] = cell;
+        }
+    }
+    out
+}
+
+fn literal(
+    mask: u8,
+    action: usize,
+    frames: [[usize; 4]; 2],
+    covector: [i16; 4],
+    modulus: u16,
+    prior: u16,
+) -> ([u16; 2], [u64; 4]) {
+    let (_, inverse) = seam(action);
+    let mut board = initial(mask);
+    let mut values = [0; 2];
+    let mut state = i32::from(prior);
+    for (interval, residue) in values.iter_mut().enumerate() {
+        for _ in 0..4 {
+            board = tick(&board);
+        }
+        let physical: [i32; 4] = std::array::from_fn(|destination| {
+            let source = if interval == 0 {
+                destination
+            } else {
+                inverse[destination]
+            };
+            let (px, py) = PORTS[source];
+            i32::from(GLIDER.into_iter().all(|(dx, dy)| {
+                let p = (px + dx + interval + 1, py + dy + interval + 1);
+                let (x, y) = if interval == 0 {
+                    p
+                } else {
+                    point(p.0, p.1, action)
+                };
+                board[y][x]
+            }))
+        });
+        let mut labels = physical;
+        for frame in frames.iter().take(interval + 1) {
+            let before = labels;
+            labels = std::array::from_fn(|i| before[frame[i]]);
+        }
+        let observation: i32 = labels
+            .iter()
+            .zip(covector)
+            .map(|(v, w)| *v * i32::from(w))
+            .sum();
+        state = (state + observation).rem_euclid(i32::from(modulus));
+        *residue = u16::try_from(state).unwrap_or(u16::MAX);
+        if interval == 0 {
+            board = transformed(&board, action);
+        }
+    }
+    let mut crop = [0_u64; 4];
+    for (y, row) in board.iter().enumerate().skip(8).take(16) {
+        for (x, &alive) in row.iter().enumerate().skip(8).take(16) {
+            if alive {
+                let (cx, cy) = (x - 8, y - 8);
+                crop[(cy / 8) * 2 + cx / 8] |= 1_u64 << ((cy % 8) * 8 + cx % 8);
+            }
+        }
+    }
+    (values, crop)
+}
+
+fn source(mask: u8, origin: (i64, i64)) -> BitGrid {
+    let mut grid = BitGrid::empty();
+    for (y, row) in initial(mask).iter().enumerate() {
+        for (x, &cell) in row.iter().enumerate() {
+            if cell {
+                grid.set(
+                    origin.0 + i64::try_from(x).unwrap_or(-1),
+                    origin.1 + i64::try_from(y).unwrap_or(-1),
+                    true,
+                );
+            }
+        }
+    }
+    grid
+}
+
+#[test]
+fn public_session_composed_physical_seams_match_literal_life() -> Result<(), String> {
+    let origin = (-41, 27);
+    let labels = [[17, 8, 22, 3], [0, 20, 13, 17]];
+    let charts = [[3, 0, 1, 2], [0, 1, 2, 3]];
+    for action in 0..8 {
+        let (physical_seam, _) = seam(action);
+        for reverse in [false, true] {
+            let frames = if reverse {
+                [labels[1], labels[0]]
+            } else {
+                labels
+            };
+            let charts = if reverse {
+                [charts[1], charts[0]]
+            } else {
+                charts
+            };
+            let demand = ThroughSeamDemand {
+                frames,
+                covector: [1, -1, 0, 0],
+                modulus: 4,
+                prior: 1,
+                physical_seam,
+            };
+            let mut all = [([0_u16; 2], [0_u64; 4]); 16];
+            let mut masks = [0_u16; 2];
+            for (mask, result) in all.iter_mut().enumerate() {
+                *result = literal(
+                    u8::try_from(mask).map_err(|e| e.to_string())?,
+                    action,
+                    charts,
+                    demand.covector,
+                    demand.modulus,
+                    demand.prior,
+                );
+                if result.0[0] == 0 {
+                    masks[0] |= 1 << mask;
+                    if result.0[1] == 0 {
+                        masks[1] |= 1 << mask;
+                    }
+                }
+            }
+            for mask in [1_u8, 5, 15] {
+                let mut session = HashLifeSession::new();
+                session
+                    .try_load_grid(&source(mask, origin))
+                    .map_err(|e| format!("load: {e:?}"))?;
+                let before = session.generation();
+                let hit = session
+                    .through_seam_query(origin, demand, 1_000_000)
+                    .ok_or("valid public seam refused")?;
+                assert_eq!(hit.source_mask, mask);
+                assert_eq!(
+                    hit.values,
+                    all[usize::from(mask)].0,
+                    "action {action}, reverse {reverse}"
+                );
+                assert_eq!(hit.no_hit_masks, masks);
+                assert_eq!(
+                    hit.crop,
+                    all[usize::from(mask)].1,
+                    "crop action {action}, reverse {reverse}"
+                );
+                assert_eq!(
+                    hit.first_hit,
+                    hit.values
+                        .iter()
+                        .position(|&v| v != 0)
+                        .and_then(|v| u8::try_from(v).ok())
+                );
+                assert_eq!(
+                    hit.encoded_powers,
+                    Some(if reverse { [0, 3, 3] } else { [3, 0, 3] })
+                );
+                assert_eq!(hit.source_reads, 1024);
+                assert_eq!(session.generation(), before);
+                assert!(
+                    session
+                        .through_seam_query(origin, demand, hit.work_bound - 1)
+                        .is_none()
+                );
+                assert!(
+                    session
+                        .through_seam_query_cancellable(origin, demand, hit.work_bound, || true)
+                        .is_none()
+                );
+                let mut polls = 0;
+                assert!(
+                    session
+                        .through_seam_query_cancellable(origin, demand, hit.work_bound, || {
+                            polls += 1;
+                            polls == 4
+                        })
+                        .is_none()
+                );
+                assert_eq!(polls, 4);
+                assert_eq!(
+                    session.through_seam_query(origin, demand, hit.work_bound),
+                    Some(hit)
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn public_session_refuses_bad_sources_and_wrong_seams_without_mutation() -> Result<(), String> {
+    let origin = (0, 0);
+    let mut session = HashLifeSession::new();
+    let mut board = source(1, origin);
+    session
+        .try_load_grid(&board)
+        .map_err(|e| format!("load: {e:?}"))?;
+    let mut demand = ThroughSeamDemand {
+        frames: [[17, 8, 22, 3], [0, 20, 13, 17]],
+        covector: [1, -1, 0, 0],
+        modulus: 4,
+        prior: 1,
+        physical_seam: [1, 2, 3, 0],
+    };
+    let original = session
+        .through_seam_query(origin, demand, 1_000_000)
+        .ok_or("baseline")?;
+    board.set(-1, -1, true);
+    session
+        .try_load_grid(&board)
+        .map_err(|e| format!("load exterior: {e:?}"))?;
+    let exterior = session
+        .through_seam_query(origin, demand, 1_000_000)
+        .ok_or("exterior")?;
+    assert_eq!(
+        (original.values, original.no_hit_masks, original.crop),
+        (exterior.values, exterior.no_hit_masks, exterior.crop)
+    );
+    demand.physical_seam = [1, 0, 2, 3];
+    assert!(
+        session
+            .through_seam_query(origin, demand, 1_000_000)
+            .is_none()
+    );
+    demand.physical_seam = [1, 2, 3, 0];
+    demand.frames[1] = [0, 1, 2, 3];
+    assert!(
+        session
+            .through_seam_query(origin, demand, 1_000_000)
+            .is_none()
+    );
+    demand.frames[1] = [0, 20, 13, 17];
+    assert!(
+        session
+            .through_seam_query((i64::MAX, 0), demand, 1_000_000)
+            .is_none()
+    );
+    board.set(2, 2, true);
+    session
+        .try_load_grid(&board)
+        .map_err(|e| format!("reload: {e:?}"))?;
+    assert!(
+        session
+            .through_seam_query(origin, demand, 1_000_000)
+            .is_none()
+    );
+    assert_eq!(session.generation(), 0);
+    assert_eq!(session.sample_cell(2, 2), Some(true));
+    Ok(())
+}

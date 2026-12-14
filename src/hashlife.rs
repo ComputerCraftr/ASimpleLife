@@ -78,7 +78,7 @@ pub use scheduler::packed_parent::faq_six_tick::{
 pub use session::{
     CostChart, CostSector, FourTickCost, MarkedGridRequest, MarkedGridResult, MarkedParent,
     MarkedParentHandle, MarkedParentRequest, MarkedParentResult, PlanarTickContext,
-    PlanarTickHandle, PlanarTickResponse,
+    PlanarTickHandle, PlanarTickResponse, ThroughSeamDemand, ThroughSeamResponse,
 };
 #[cfg(feature = "resumable-gc")]
 pub use session::{

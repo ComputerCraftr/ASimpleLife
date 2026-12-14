@@ -301,7 +301,7 @@ pub fn render(source: &str) -> Result<String, String> {
     verify_auth(&file)?;
     let solve = func(&file, "solve")?;
     let expected: ItemFn = syn::parse_quote! {
-        pub(super) fn solve(words: [u64; 16], ticks: u8) -> Option<([u64; 4], u8)> {
+        pub(in crate::hashlife) fn solve(words: [u64; 16], ticks: u8) -> Option<([u64; 4], u8)> {
             let shift = match ticks { 4 => 1, 8 => 2, _ => return None, };
             let mask = authenticate(words)?;
             let mut crop = [0_u64; 4];
