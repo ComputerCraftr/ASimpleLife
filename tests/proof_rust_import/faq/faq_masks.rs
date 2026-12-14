@@ -67,10 +67,10 @@ pub fn translate(source: &str) -> Result<String, String> {
         _ => None,
     });
     let observer = observers.next().ok_or("FAQ observe missing")?;
-    let expected_type: syn::Type = syn::parse_quote!([u64; 6]);
+    let expected_argument: syn::FnArg = syn::parse_quote!(port_masks: [u64; 6]);
     if observers.next().is_some()
         || !observer.attrs.is_empty()
-        || !matches!(observer.sig.inputs.iter().nth(2),Some(syn::FnArg::Typed(a)) if a.attrs.is_empty() && matches!(a.pat.as_ref(),Pat::Ident(i) if i.attrs.is_empty() && i.ident=="port_masks" && i.by_ref.is_none() && i.mutability.is_none() && i.subpat.is_none()) && quote::ToTokens::to_token_stream(&a.ty).to_string()==quote::ToTokens::to_token_stream(&expected_type).to_string())
+        || observer.sig.inputs.iter().nth(2) != Some(&expected_argument)
     {
         return Err("FAQ observe mask type".into());
     }
