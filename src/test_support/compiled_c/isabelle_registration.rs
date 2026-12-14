@@ -171,6 +171,8 @@ mod darwin {
     fn bootstrap() -> io::Result<i32> {
         // SAFETY: these calls only read process identifiers.
         let shell = unsafe { getppid() };
+        // SAFETY: getsid and getpgid only query the supplied process ID; failures
+        // are checked below before the IDs are used for registration.
         let (session, group) = unsafe { (getsid(shell), getpgid(shell)) };
         if session < 0 || group < 0 {
             return Err(io::Error::last_os_error());

@@ -252,44 +252,35 @@ pub fn run(
     phase: &'static str,
     timeout: Duration,
     stdout_limit: usize,
+    #[cfg(all(test, target_os = "macos"))] isabelle: bool,
 ) -> Result<Output, ProcessFailure> {
     #[cfg(all(test, target_os = "linux"))]
     {
         linux::run(command, directory, phase, timeout, stdout_limit)
     }
-    #[cfg(not(all(test, target_os = "linux")))]
+    #[cfg(all(test, target_os = "macos"))]
+    {
+        if isabelle {
+            let mut session = darwin::Session::new(command, timeout, directory, phase)?;
+            run_group(
+                command,
+                directory,
+                phase,
+                timeout,
+                stdout_limit,
+                Some(&mut session),
+            )
+        } else {
+            run_group(command, directory, phase, timeout, stdout_limit, None)
+        }
+    }
+    #[cfg(not(any(all(test, target_os = "linux"), all(test, target_os = "macos"))))]
     {
         run_group(command, directory, phase, timeout, stdout_limit, None)
     }
 }
 
-#[allow(dead_code)]
-pub fn run_isabelle(
-    command: &mut Command,
-    directory: &Path,
-    phase: &'static str,
-    timeout: Duration,
-    stdout_limit: usize,
-) -> Result<Output, ProcessFailure> {
-    #[cfg(all(test, target_os = "macos"))]
-    {
-        let mut session = darwin::Session::new(command, timeout, directory, phase)?;
-        run_group(
-            command,
-            directory,
-            phase,
-            timeout,
-            stdout_limit,
-            Some(&mut session),
-        )
-    }
-    #[cfg(not(all(test, target_os = "macos")))]
-    {
-        run(command, directory, phase, timeout, stdout_limit)
-    }
-}
-
-#[cfg_attr(all(test, target_os = "linux"), allow(dead_code))]
+#[cfg(not(all(test, target_os = "linux")))]
 fn run_group(
     command: &mut Command,
     directory: &Path,

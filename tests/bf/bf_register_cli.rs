@@ -33,6 +33,8 @@ fn run_project_cli(
         "bf-register",
         Duration::from_secs(10),
         64 * 1024,
+        #[cfg(target_os = "macos")]
+        false,
     )
     .or_invariant("bounded physical register subprocess")
 }

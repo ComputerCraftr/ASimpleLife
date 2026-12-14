@@ -373,6 +373,7 @@ fn darwin_cli_supervised_smoke() -> Result<(), Box<dyn std::error::Error>> {
         "cli-smoke",
         std::time::Duration::from_secs(15),
         4096,
+        false,
     )?;
     assert!(result.status.success());
     assert!(std::fs::read(&output)?.starts_with(b"# hashlife-binary v1\n"));

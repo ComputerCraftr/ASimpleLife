@@ -6,7 +6,6 @@
 )]
 mod rust_import;
 
-use super::process;
 use sha2::{Digest, Sha256};
 use std::fmt::Write;
 use std::fs;
@@ -261,7 +260,7 @@ pub(super) fn run() -> Result<()> {
         command.get_args().collect::<Vec<_>>()
     );
     let started = Instant::now();
-    let result = process::run_isabelle(
+    let result = super::run_isabelle(
         &mut command,
         &output,
         phase,

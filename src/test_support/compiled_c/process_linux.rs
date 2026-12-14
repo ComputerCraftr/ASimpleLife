@@ -331,7 +331,10 @@ impl Drop for EmergencyCleanup {
 
 fn worker_main() -> io::Result<()> {
     let spec: Spec = serde_json::from_reader(io::stdin()).map_err(io::Error::other)?;
-    // SAFETY: the parent passed these unique, owned Unix stream descriptors.
+    // SAFETY: the private worker protocol requires the launching supervisor to
+    // pass three distinct, open descriptors which it transferred to this child;
+    // this worker takes ownership of each exactly once. This assumes the worker
+    // is entered only with an untampered supervisor-generated specification.
     let (out, err, mut status) = unsafe {
         (
             OwnedFd::from_raw_fd(spec.stdout_fd),

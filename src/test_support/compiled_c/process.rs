@@ -1,9 +1,27 @@
 //! Bounded pipe capture and owned process groups. No child survives its owner.
 #[path = "process_core.rs"]
 mod process_core;
+pub use process_core::ProcessFailure;
 #[cfg(test)]
 use process_core::spool;
-pub use process_core::{ProcessFailure, run};
+
+pub fn run(
+    command: &mut std::process::Command,
+    directory: &std::path::Path,
+    phase: &'static str,
+    timeout: std::time::Duration,
+    stdout_limit: usize,
+) -> Result<std::process::Output, ProcessFailure> {
+    process_core::run(
+        command,
+        directory,
+        phase,
+        timeout,
+        stdout_limit,
+        #[cfg(all(test, target_os = "macos"))]
+        false,
+    )
+}
 
 #[cfg(test)]
 mod tests {

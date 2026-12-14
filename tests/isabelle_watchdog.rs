@@ -15,6 +15,24 @@ mod watchdog_process_memory;
 #[path = "support/cli_benchmark_guard.rs"]
 mod cli_benchmark_guard;
 
+fn run_isabelle(
+    command: &mut Command,
+    directory: &std::path::Path,
+    phase: &'static str,
+    timeout: Duration,
+    stdout_limit: usize,
+) -> Result<std::process::Output, process::ProcessFailure> {
+    process::run(
+        command,
+        directory,
+        phase,
+        timeout,
+        stdout_limit,
+        #[cfg(target_os = "macos")]
+        true,
+    )
+}
+
 #[test]
 fn native_isabelle_proof() -> Result<(), Box<dyn std::error::Error>> {
     isabelle_proof::run()
@@ -98,6 +116,8 @@ fn supervise_requested_command() -> Result<(), Box<dyn std::error::Error>> {
         "supervised",
         Duration::from_millis(request.timeout_millis),
         request.stdout_limit,
+        #[cfg(target_os = "macos")]
+        false,
     );
     let elapsed_nanos = u64::try_from(started.elapsed().as_nanos()).unwrap_or(u64::MAX);
     let summary = match &result {
@@ -145,6 +165,8 @@ fn darwin_generic_driver_rejects_arbitrary_executable() -> Result<(), Box<dyn st
         "denial",
         Duration::from_secs(5),
         4096,
+        #[cfg(target_os = "macos")]
+        false,
     )?;
     assert!(!output.status.success());
     assert!(!directory.join("supervised.status.json").exists());
@@ -177,7 +199,7 @@ fn darwin_registration_fixture(
         .arg(r#"printf bad > "$MARKER""#)
         .env("MARKER", &forbidden_marker);
     assert!(
-        process::run_isabelle(
+        run_isabelle(
             &mut forbidden,
             &root,
             "unsupported",
@@ -223,7 +245,7 @@ fn darwin_registration_fixture(
         } else {
             Duration::from_secs(10)
         };
-        let result = process::run_isabelle(&mut command, &root, mode, timeout, 4096);
+        let result = run_isabelle(&mut command, &root, mode, timeout, 4096);
         match mode {
             "sequential" => assert!(
                 result
@@ -365,6 +387,8 @@ fn darwin_build_rust_registration_client() -> Result<(), Box<dyn std::error::Err
         "registration-client-build",
         Duration::from_secs(120),
         1024 * 1024,
+        #[cfg(target_os = "macos")]
+        false,
     )?;
     if !result.status.success() {
         return Err(format!(
@@ -391,7 +415,7 @@ fn darwin_invalid_registration_client_never_falls_back() -> Result<(), Box<dyn s
         "ASL_ISABELLE_REGISTRATION_CLIENT",
         root.join("missing-client"),
     );
-    let error = process::run_isabelle(
+    let error = run_isabelle(
         &mut command,
         &root,
         "invalid-client",

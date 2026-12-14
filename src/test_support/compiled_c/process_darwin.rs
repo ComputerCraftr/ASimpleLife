@@ -12,30 +12,29 @@ const WRAPPER_ENV: &str = "NC_DARWIN_ISABELLE_WRAPPER";
 const BOOTSTRAP_ENV: &str = "NC_DARWIN_ISABELLE_BOOTSTRAP";
 
 // Match the complete kernel ABI, including fields not otherwise read here.
-#[allow(dead_code)]
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 struct BsdInfo {
-    flags: u32,
+    _flags: u32,
     status: u32,
-    xstatus: u32,
+    _xstatus: u32,
     pid: u32,
     ppid: u32,
-    uid: u32,
-    gid: u32,
-    ruid: u32,
-    rgid: u32,
-    svuid: u32,
-    svgid: u32,
-    reserved: u32,
-    comm: [u8; 16],
-    name: [u8; 32],
-    nfiles: u32,
+    _uid: u32,
+    _gid: u32,
+    _ruid: u32,
+    _rgid: u32,
+    _svuid: u32,
+    _svgid: u32,
+    _reserved: u32,
+    _comm: [u8; 16],
+    _name: [u8; 32],
+    _nfiles: u32,
     pgid: u32,
-    jobc: u32,
-    tdev: u32,
-    tpgid: u32,
-    nice: i32,
+    _jobc: u32,
+    _tdev: u32,
+    _tpgid: u32,
+    _nice: i32,
     start_sec: u64,
     start_usec: u64,
 }
@@ -443,6 +442,7 @@ impl Session {
                 "registration-client-build",
                 Duration::from_secs(120),
                 1024 * 1024,
+                false,
             );
             match build {
                 Ok(result) if result.status.success() => {}
