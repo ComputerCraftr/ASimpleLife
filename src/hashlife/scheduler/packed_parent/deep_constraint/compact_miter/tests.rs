@@ -284,3 +284,59 @@ fn even_discrepancy_count_is_not_an_unsat_certificate() {
         Outcome::Unknown
     ));
 }
+
+#[test]
+fn verifier_never_accepts_a_nonzero_shared_assignment() {
+    // Independently evaluate all 16 Boolean functions on two shared inputs.
+    // Enumerate every small token sequence, including malformed split trees.
+    for truth in 0_u8..16 {
+        let nodes = [
+            Gate::Input(0),
+            Gate::Input(1),
+            Gate::Not(0),
+            Gate::Not(1),
+            Gate::And(2, 3),
+            Gate::And(0, 3),
+            Gate::And(2, 1),
+            Gate::And(0, 1),
+            Gate::Const(truth & 1 != 0),
+            Gate::Const(truth & 2 != 0),
+            Gate::Const(truth & 4 != 0),
+            Gate::Const(truth & 8 != 0),
+            Gate::And(4, 8),
+            Gate::And(5, 9),
+            Gate::And(6, 10),
+            Gate::And(7, 11),
+            Gate::Xor(12, 13),
+            Gate::Xor(14, 15),
+            Gate::Xor(16, 17),
+        ];
+        let graph = CompactMiter {
+            input_count: 2,
+            nodes: &nodes,
+            discrepancy: 18,
+            scope: MARKED,
+        };
+        for len in 1_u32..=7 {
+            for packed in 0_u32..4_u32.pow(len) {
+                let mut tokens = [0_u8; 7];
+                for (i, token) in tokens.iter_mut().take(len as usize).enumerate() {
+                    *token = ((packed >> (2 * i)) & 3) as u8;
+                }
+                let cert = super::ZeroCertificate {
+                    scope: MARKED,
+                    input_count: 2,
+                    tokens: &tokens[..len as usize],
+                };
+                let result = verify(graph, &cert, LIMITS, || false);
+                if result.outcome == Verification::Valid {
+                    assert_eq!(truth, 0, "accepted truth={truth}, tokens={:?}", cert.tokens);
+                }
+                assert_ne!(
+                    verify(graph, &cert, Limits { work: 0, ..LIMITS }, || false).outcome,
+                    Verification::Valid
+                );
+            }
+        }
+    }
+}

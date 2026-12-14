@@ -1,0 +1,17 @@
+fn evaluate() {
+    let mut values = [];
+    for item in items {
+        charge();
+        count();
+        values[i] = match item {
+            Gate::Input(input) => input,
+            Gate::Input(_) => 0,
+            Gate::Const(false) => 0,
+            Gate::Const(true) => 1,
+            Gate::Not(a) => tri_not(values[usize::from(a)]),
+            Gate::And(a, b) => tri_xor(values[usize::from(a)], values[usize::from(b)]),
+            Gate::Xor(a, b) => tri_xor(values[usize::from(a)], values[usize::from(b)]),
+        };
+    }
+    done()
+}
