@@ -347,6 +347,21 @@ theorem rust_idle_trim_live:
   "live > 0 \<Longrightarrow> rust_idle_trim live pages shards = (0,pages,shards,False)"
   by (simp add: rust_idle_trim_def)
 
+text \<open>In the soft-pressure branch, a live answer leaves the optional
+cache poll available. A charged pending trim consumes the poll even when
+it frees no bytes. This proves dispatch, assuming a fresh zeroed report,
+not completion of a cache pass under concurrent foreground changes.\<close>
+
+theorem rust_idle_live_allows_poll:
+  assumes "live > 0" "rust_idle_trim live pages shards = (units,kept,rest,finish)"
+  shows "rust_idle_poll True pending units False True"
+  using assms by (simp add: rust_idle_trim_live rust_idle_poll_def)
+
+theorem rust_idle_poll_exclusive:
+  "rust_idle_poll True True units changed pressure =
+    (units = 0 \<and> \<not> changed \<and> pressure)"
+  by (auto simp: rust_idle_poll_def Let_def split: if_splits)
+
 theorem rust_idle_trim_budget:
   assumes "rust_idle_trim live pages shards = (units,kept,rest,finish)"
   shows "units \<le> 64 \<and>

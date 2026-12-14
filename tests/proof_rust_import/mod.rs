@@ -96,6 +96,8 @@ pub mod gc_backoff;
 pub mod gc_jump;
 #[path = "gc/gc_mark.rs"]
 pub mod gc_mark;
+#[path = "gc/gc_idle_poll.rs"]
+pub mod gc_idle_poll;
 #[path = "gc/gc_pages.rs"]
 pub mod gc_pages;
 #[path = "gc/gc_pressure.rs"]
