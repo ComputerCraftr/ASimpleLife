@@ -88,6 +88,30 @@ theorem rust_prepared_stale_identity_refused:
     [root',gen',epoch',slot',shape_epoch',shape_rev',nodes',shapes',node_index',shape_index'] extra"
   using assms by (auto simp: rust_prepared_admit_def rust_prepared_identity_def)
 
+text \<open>This projection describes issuance of a fresh reservation after
+cleanup. Outcome means a successful or cancelled operation, including return
+of an unfinished owner. The current identity is supplied by the exclusive
+session. An explicit traversal alone cannot establish prior admission.\<close>
+
+theorem rust_prepared_return_exact:
+  "rust_prepared_return admitted active failed outcome safe rooted nodes rows capacity current
+    = Some (saved, limit) \<longleftrightarrow>
+    admitted \<and> active \<and> \<not> failed \<and> outcome \<and> safe \<and> rooted \<and>
+    nodes \<le> rows \<and> rows \<le> capacity \<and> saved = current \<and> limit = rows"
+  by (auto simp: rust_prepared_return_def Let_def split: if_splits)
+
+theorem rust_prepared_return_refused:
+  assumes "\<not> admitted \<or> \<not> active \<or> failed \<or> \<not> outcome \<or> \<not> safe \<or> \<not> rooted \<or>
+    rows < nodes \<or> capacity < rows"
+  shows "rust_prepared_return admitted active failed outcome safe rooted nodes rows capacity current = None"
+  using assms by (auto simp: rust_prepared_return_def Let_def)
+
+theorem rust_prepared_retry_revalidates:
+  assumes "rust_prepared_return admitted active failed outcome safe rooted nodes rows capacity current
+    = Some (saved, limit)"
+  shows "rust_prepared_admit saved later extra \<longleftrightarrow> current = later \<and> extra"
+  using assms by (auto simp: rust_prepared_return_exact rust_prepared_admit_def rust_prepared_identity_def)
+
 text \<open>Trace entries describe one attempted producer stage. A true flag
 selects a tile or zero-block stage. The second component records units
 consumed by nested joins, assuming they never overdraw the passed balance.

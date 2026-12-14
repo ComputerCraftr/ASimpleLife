@@ -14,6 +14,12 @@ available for an explicit single tick. The reservation counts against the same
 hard limit as the session. An unsuccessful reservation may retain capacity.
 The ordinary scheduler remains the default when admission is unavailable.
 
+When the caller takes the session back after success or cancellation, a
+previously admitted stream can renew its reservation for the last committed
+board. It retains the original row limit. Each new request checks the current
+root, generation, table revisions, workspace, geometry and memory cap again.
+Explicitly requesting a single step cannot create an automatic reservation.
+
 The stream accepts one retained committed root at levels 2 through 12 with
 room for its enlarged geometry and continuation. Other geometries use the
 ordinary scheduler. The session is exclusively owned while unpublished sibling

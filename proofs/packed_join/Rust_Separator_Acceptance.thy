@@ -176,6 +176,9 @@ rust_checked rust_retry_injected_gate_exits_before_transaction rust_retry_reset_
     rust_reserved_publication
     rust_prepared_admission_identity
     rust_prepared_stale_identity_refused
+    rust_prepared_return_exact
+    rust_prepared_return_refused
+    rust_prepared_retry_revalidates
     rust_monge_summary_attempt_exact
     rust_monge_physical_summary_caller
     rust_monge_session_read_charge rust_monge_session_cancelled

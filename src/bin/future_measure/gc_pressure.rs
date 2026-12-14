@@ -90,13 +90,6 @@ fn advance(
 ) -> (HashLifeSession, Window) {
     let before = attempts();
     let start = Instant::now();
-    #[cfg(feature = "reserved-gc-step")]
-    let mut op = if ticks == 1 {
-        session.into_reserved_step(Arc::clone(pause), Arc::clone(stop))
-    } else {
-        session.into_polled_advance_interruptible(ticks, Arc::clone(pause), Arc::clone(stop))
-    };
-    #[cfg(not(feature = "reserved-gc-step"))]
     let mut op =
         session.into_polled_advance_interruptible(ticks, Arc::clone(pause), Arc::clone(stop));
     let reserved_stream = op.audit_reserved_stream();
@@ -126,6 +119,7 @@ fn advance(
             break r;
         }
     };
+    let reserved_stream = reserved_stream && op.audit_reserved_stream();
     let session = op.into_session();
     let elapsed_ns = start.elapsed().as_nanos();
     let after = attempts();
@@ -310,7 +304,7 @@ pub(super) fn run(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
     println!("inline={INLINE} conservative_peak={peak}");
     cancel.report();
     first.report();
-    if let Some(r) = late {
+    if let Some(r) = &late {
         r.report();
     }
     if let Some(r) = &second {
@@ -348,6 +342,14 @@ pub(super) fn run(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
         && let Some(peak) = status.lines().find_map(|line| line.strip_prefix("VmHWM:"))
     {
         println!("process_peak_rss={}", peak.trim());
+    }
+    #[cfg(feature = "reserved-gc-step")]
+    if !cancel.reserved_stream
+        || !first.reserved_stream
+        || late.as_ref().is_some_and(|r| !r.reserved_stream)
+        || second.as_ref().is_some_and(|r| !r.reserved_stream)
+    {
+        return Err("ordinary scheduler left the prepared stream".into());
     }
     let progress = match mode.as_str() {
         "cancel" | "rollback" => first.cancelled() && generation == 0,

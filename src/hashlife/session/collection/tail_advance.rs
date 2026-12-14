@@ -36,6 +36,8 @@ enum Owner {
 pub struct HashLifeOwnedAdvance {
     #[cfg(feature = "reserved-gc-step")]
     stream: Option<super::reserved_step::Stream>,
+    #[cfg(feature = "reserved-gc-step")]
+    prepared_at_entry: bool,
     #[cfg(feature = "gc-between-jumps")]
     split_jumps: bool,
     owner: Owner,
@@ -80,6 +82,8 @@ pub(super) fn begin(
     HashLifeOwnedAdvance {
         #[cfg(feature = "reserved-gc-step")]
         stream,
+        #[cfg(feature = "reserved-gc-step")]
+        prepared_at_entry: stream_admitted,
         #[cfg(feature = "gc-between-jumps")]
         split_jumps: false,
         owner: Owner::Session(session),
@@ -556,7 +560,7 @@ impl HashLifeOwnedAdvance {
             .is_some_and(|cursor| cursor.is_started());
         #[cfg(feature = "reserved-gc-step")]
         let failed_stream = self.has_reserved_failure();
-        match self.owner {
+        let session = match self.owner {
             Owner::Session(mut session) => {
                 #[cfg(feature = "reserved-gc-step")]
                 if failed_stream {
@@ -572,7 +576,20 @@ impl HashLifeOwnedAdvance {
             }
             Owner::Reclaim(reclaim) => reclaim.into_session(),
             Owner::Vacant => crate::invariant_failure!("owned session exists"),
+        };
+        #[cfg(feature = "reserved-gc-step")]
+        if self.prepared_at_entry {
+            let mut session = session;
+            let reusable = self.stream.is_some()
+                && !failed_stream
+                && matches!(
+                    self.result,
+                    None | Some(Ok(_) | Err(HashLifeAdvanceError::Cancelled { .. }))
+                );
+            session.renew_step_rows(reusable);
+            return session;
         }
+        session
     }
 }
 

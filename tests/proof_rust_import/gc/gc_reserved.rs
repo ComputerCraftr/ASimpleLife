@@ -451,7 +451,36 @@ pub fn translate(stream: &str, memory: &str, owner: &str, errors: &str) -> Resul
         return Err("pending failure guard".into());
     }
     let returned = method(&owner, "HashLifeOwnedAdvance", "into_session")?;
-    let Some(Stmt::Expr(Expr::Match(returned), None)) = returned.last() else {
+    let [.., failure, Stmt::Local(binding), renewal, last] = returned else {
+        return Err("owned return statements".into());
+    };
+    let expected_failure: Stmt = parse_quote!(
+        #[cfg(feature = "reserved-gc-step")]
+        let failed_stream = self.has_reserved_failure();
+    );
+    let expected_renewal: Stmt = parse_quote!(
+        #[cfg(feature = "reserved-gc-step")]
+        if self.prepared_at_entry {
+            let mut session = session;
+            let reusable = self.stream.is_some()
+                && !failed_stream
+                && matches!(
+                    self.result,
+                    None | Some(Ok(_) | Err(HashLifeAdvanceError::Cancelled { .. }))
+                );
+            session.renew_step_rows(reusable);
+            return session;
+        }
+    );
+    if failure != &expected_failure
+        || renewal != &expected_renewal
+        || !binding.attrs.is_empty()
+        || binding.pat != parse_quote!(session)
+        || last != &Stmt::Expr(parse_quote!(session), None)
+    {
+        return Err("prepared return policy".into());
+    }
+    let Some(Expr::Match(returned)) = binding.init.as_ref().map(|init| init.expr.as_ref()) else {
         return Err("owned return".into());
     };
     let Some(arm) = returned.arms.first() else {
@@ -487,6 +516,7 @@ pub fn translate(stream: &str, memory: &str, owner: &str, errors: &str) -> Resul
         return Err("reserved error deferral".into());
     }
     prepared_identity(&stream)?;
+    let eligibility = renewal_condition(&owner, &stream)?;
     let stages = stage_limit(&stream)?;
     let mut helpers = stream.items.iter().filter_map(|item| match item {
         Item::Fn(f) if f.sig.ident == "crop_nibbles" => Some(f),
@@ -509,6 +539,11 @@ pub fn translate(stream: &str, memory: &str, owner: &str, errors: &str) -> Resul
   "rust_prepared_identity saved current = (saved = current)"
 definition rust_prepared_admit :: "nat list \<Rightarrow> nat list \<Rightarrow> bool \<Rightarrow> bool" where
   "rust_prepared_admit saved current extra = (rust_prepared_identity saved current \<and> extra)"
+definition rust_prepared_return ::
+  "bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat list \<Rightarrow> (nat list \<times> nat) option" where
+  "rust_prepared_return admitted active failed outcome safe rooted nodes rows capacity current =
+    (let reusable = active \<and> \<not> failed \<and> outcome
+     in if admitted \<and> ({eligibility}) then Some (current, rows) else None)"
 definition rust_reserved_nibble :: "16 word \<Rightarrow> nat \<Rightarrow> 16 word" where
   "rust_reserved_nibble bits q = (let packed = (bits AND 0xc3c3) OR
       push_bit 2 (bits AND 0x0c0c) OR drop_bit 2 (bits AND 0x3030)
@@ -535,6 +570,96 @@ definition rust_reserved_poll :: "bool \<Rightarrow> bool \<Rightarrow> nat opti
        | Some result \<Rightarrow> ({release},result,Suc gen,epoch + 1))"
 "#
     ))
+}
+
+// Project a new ticket only. An unprepared owner leaves any old ticket
+// untouched and cannot issue a fresh one by explicitly selecting the stream.
+fn renewal_condition(owner: &syn::File, stream: &syn::File) -> Result<String, String> {
+    let mut constructors = owner.items.iter().filter_map(|item| match item {
+        Item::Fn(f) if f.sig.ident == "begin" => Some(f),
+        _ => None,
+    });
+    let Some(begin) = constructors.next() else {
+        return Err("missing owner constructor".into());
+    };
+    let [
+        ..,
+        stream_init,
+        admitted,
+        Stmt::Expr(Expr::Struct(value), None),
+    ] = begin.block.stmts.as_slice()
+    else {
+        return Err("owner construction".into());
+    };
+    let fields: Vec<syn::FieldValue> = vec![
+        parse_quote!(
+            #[cfg(feature = "reserved-gc-step")]
+            stream
+        ),
+        parse_quote!(#[cfg(feature = "reserved-gc-step")] prepared_at_entry: stream_admitted),
+    ];
+    if constructors.next().is_some()
+        || !begin.attrs.is_empty()
+        || !value.path.is_ident("HashLifeOwnedAdvance")
+        || !value.fields.iter().take(2).eq(&fields)
+        || stream_init
+            != &parse_quote!(
+                #[cfg(feature = "reserved-gc-step")]
+                let stream = super::reserved_step::Stream::from_prepared(&session, generations);
+            )
+        || admitted
+            != &parse_quote!(
+                #[cfg(feature = "reserved-gc-step")]
+                let stream_admitted = stream.is_some();
+            )
+    {
+        return Err("prepared admission provenance".into());
+    }
+    let [take, Stmt::Expr(Expr::If(guard), None)] =
+        method(stream, "HashLifeSession", "renew_step_rows")?
+    else {
+        return Err("renewal control".into());
+    };
+    if take != &parse_quote!(let Some(previous) = self.reserved_step.take() else { return; };)
+        || !guard.attrs.is_empty()
+        || guard.else_branch.is_some()
+        || guard.then_branch.stmts != [parse_quote!(self.capture_step_rows(previous.row_limit);)]
+    {
+        return Err("renewal capture".into());
+    }
+    let mut condition = guard.cond.as_ref();
+    let mut terms = Vec::new();
+    let predicates: [(Expr, &str); 4] = [
+        (
+            parse_quote!(previous.row_limit <= self.engine.node_columns.capacity()),
+            "rows \\<le> capacity",
+        ),
+        (
+            parse_quote!(self.engine.node_count() <= previous.row_limit),
+            "nodes \\<le> rows",
+        ),
+        (parse_quote!(self.current_root.is_some()), "rooted"),
+        (parse_quote!(self.engine.at_gc_safepoint()), "safe"),
+    ];
+    for (expected, term) in predicates {
+        let Expr::Binary(test) = condition else {
+            return Err("renewal conjunction".into());
+        };
+        if !test.attrs.is_empty()
+            || !matches!(test.op, syn::BinOp::And(_))
+            || *test.right != expected
+        {
+            return Err("renewal predicate".into());
+        }
+        terms.push(term);
+        condition = &test.left;
+    }
+    if condition != &parse_quote!(reusable) {
+        return Err("renewal eligibility".into());
+    }
+    terms.push("reusable");
+    terms.reverse();
+    Ok(terms.join(" \\<and> "))
 }
 
 // Check the snapshot's fields and the admission predicate as a single source
@@ -565,7 +690,8 @@ fn prepared_identity(stream: &syn::File) -> Result<(), String> {
     if *capture.cond != parse_quote!(ok)
         || !capture.attrs.is_empty()
         || capture.else_branch.is_some()
-        || capture.then_branch.stmts.as_slice() != [expected]
+        || capture.then_branch.stmts.as_slice() != [parse_quote!(self.capture_step_rows(rows);)]
+        || method(stream, "HashLifeSession", "capture_step_rows")? != [expected]
         || reserve.last() != Some(&Stmt::Expr(parse_quote!(ok), None))
     {
         return Err("prepared identity capture".into());

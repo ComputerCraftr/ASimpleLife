@@ -114,21 +114,41 @@ impl HashLifeSession {
         self.memory_budget.sync_retained(self.allocated_bytes());
         let ok = ready && !failed && self.allocated_bytes() <= limit;
         if ok {
-            self.reserved_step = Some(PreparedStep {
-                root: self.current_root.or_invariant("reserved root exists"),
-                generation: self.current_generation,
-                arena_epoch: self.engine.arena_epoch,
-                slot_revision: self.engine.node_columns.slot_revision(),
-                shape_epoch: self.engine.canonical_caches.shape_epoch,
-                shape_revision: self.engine.canonical_caches.shape_reuse_revision,
-                node_count: self.engine.node_count(),
-                shape_count: self.engine.canonical_caches.shapes.len(),
-                node_index_len: self.engine.intern.len(),
-                shape_index_len: self.engine.canonical_caches.shape_intern.len(),
-                row_limit: rows,
-            });
+            self.capture_step_rows(rows);
         }
         ok
+    }
+
+    fn capture_step_rows(&mut self, rows: usize) {
+        self.reserved_step = Some(PreparedStep {
+            root: self.current_root.or_invariant("reserved root exists"),
+            generation: self.current_generation,
+            arena_epoch: self.engine.arena_epoch,
+            slot_revision: self.engine.node_columns.slot_revision(),
+            shape_epoch: self.engine.canonical_caches.shape_epoch,
+            shape_revision: self.engine.canonical_caches.shape_reuse_revision,
+            node_count: self.engine.node_count(),
+            shape_count: self.engine.canonical_caches.shapes.len(),
+            node_index_len: self.engine.intern.len(),
+            shape_index_len: self.engine.canonical_caches.shape_intern.len(),
+            row_limit: rows,
+        });
+    }
+
+    // Only a previously admitted owner may renew. The next request must
+    // still validate identity, geometry, mark workspace and the current cap.
+    pub(super) fn renew_step_rows(&mut self, reusable: bool) {
+        let Some(previous) = self.reserved_step.take() else {
+            return;
+        };
+        if reusable
+            && self.engine.at_gc_safepoint()
+            && self.current_root.is_some()
+            && self.engine.node_count() <= previous.row_limit
+            && previous.row_limit <= self.engine.node_columns.capacity()
+        {
+            self.capture_step_rows(previous.row_limit);
+        }
     }
 
     /// Limit activation to an explicit one-step request. Invalid geometry or
@@ -890,12 +910,44 @@ mod tests {
                 reached_generation: 1,
             }))
         );
-        let mut session = advance.into_session();
+        let session = advance.into_session();
         assert_eq!(session.generation(), 1);
+        let retry = session.into_polled_advance(1);
+        assert!(retry.has_prepared_stream());
+        let mut session = retry.into_session();
         assert_eq!(
             session.sample_grid().or_invariant("committed result"),
             expected
         );
+    }
+
+    #[test]
+    fn ordinary_retry_rechecks_the_current_cap_after_each_commit() {
+        let mut expected = random_soup(32, 35, 37, 0x6a23);
+        let mut session = HashLifeSession::new();
+        session
+            .try_load_grid(&expected)
+            .or_invariant("initial load");
+        assert!(session.reserve_step_rows(16_384));
+        assert!(session.reserve_gc_shape_workspace(20_000));
+        for generation in 1..=2 {
+            let mut advance = session.into_polled_advance(1);
+            assert!(advance.has_prepared_stream());
+            while let HashLifeAdvancePoll::Pending = advance.poll() {}
+            session = advance.into_session();
+            assert_eq!(session.generation(), generation);
+            expected = step_grid(&expected);
+        }
+        let cap = session.allocated_bytes();
+        session.set_limits(HashLifeLimits {
+            soft_memory_bytes: cap,
+            hard_memory_bytes: cap,
+        });
+        let refused = session.into_polled_advance(1);
+        assert!(!refused.has_prepared_stream());
+        let mut session = refused.into_session();
+        session.set_limits(HashLifeLimits::default());
+        assert_eq!(session.sample_grid().or_invariant("last commit"), expected);
     }
 
     #[test]
