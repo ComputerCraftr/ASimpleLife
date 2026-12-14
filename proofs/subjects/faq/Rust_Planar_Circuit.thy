@@ -13,9 +13,9 @@ lemma rust_planar_next_life:
   shows "bit (rust_planar_next center [n0,n1,n2,n3,n4,n5,n6,n7]) i =
     life_rule (bit center i) (map (\<lambda>n. bit n i) [n0,n1,n2,n3,n4,n5,n6,n7])"
 proof -
-  have "i < 64" using assms by simp
-  show ?thesis using assms this
-    by (simp add: rust_planar_next_def bit_ucast_iff rust_faq_next_cell_life[OF this])
+  have lane: "i < 64" using assms by simp
+  show ?thesis using assms lane
+    by (simp add: rust_planar_next_def bit_ucast_iff rust_faq_next_cell_life[OF lane])
 qed
 
 lemma rust_planar_demand_fold:
