@@ -249,10 +249,21 @@ pub(super) fn run(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
         hard_memory_bytes: CAP,
     });
     #[cfg(feature = "reserved-gc-step")]
-    if !session.reserve_step_rows(if wide { 225_280 } else { 192_512 })
-        || !session.reserve_gc_shape_workspace(if wide { 229_376 } else { 200_000 })
     {
-        return Err(format!("preparation denied: {:?}", session.reclamation_stats()).into());
+        // These reservations happen before the bounded poll loop and can
+        // allocate or rebuild indexes. Report their cost separately so the
+        // poll percentile cannot hide the initial foreground pause.
+        let preparation_started = Instant::now();
+        let rows_ready = session.reserve_step_rows(if wide { 225_280 } else { 192_512 });
+        let rows_elapsed = preparation_started.elapsed().as_nanos();
+        let shapes_started = Instant::now();
+        let shapes_ready =
+            rows_ready && session.reserve_gc_shape_workspace(if wide { 229_376 } else { 200_000 });
+        let shapes_elapsed = shapes_started.elapsed().as_nanos();
+        println!("preparation_row_ns={rows_elapsed} preparation_shape_ns={shapes_elapsed}");
+        if !shapes_ready {
+            return Err(format!("preparation denied: {:?}", session.reclamation_stats()).into());
+        }
     }
     if wide {
         println!(
