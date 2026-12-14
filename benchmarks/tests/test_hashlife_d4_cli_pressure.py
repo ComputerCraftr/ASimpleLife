@@ -1,11 +1,70 @@
 import tempfile
 import unittest
+import json
+import os
+import subprocess
 from pathlib import Path
 
 from benchmarks.drivers import hashlife_d4_cli_pressure as pressure
+from benchmarks.drivers import hashlife_cutover as cutover
+from benchmarks.drivers import hashlife_pressure_receipt as receipt
 
 
 class PressureChecks(unittest.TestCase):
+    @unittest.skipUnless(os.environ.get("ASL_RECEIPT_CLI"), "requires the separately built public CLI")
+    def test_public_cli_receipt_is_accepted_by_the_qualification_parser(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            env = os.environ.copy()
+            env.pop("ASL_TRACE_HASHLIFE_MEMORY", None)
+            env["ASL_TRACE_HASHLIFE_RECEIPT"] = "1"
+            result = subprocess.run([os.environ["ASL_RECEIPT_CLI"], "--headless", "--pattern", "glider",
+                                     "--target-generation", "4", "--export-rle", str(Path(directory) / "out.rle")],
+                                    env=env, capture_output=True, text=True, check=True)
+            target = receipt.target(receipt.parse(result.stderr))
+            self.assertEqual(target["generation"], 4)
+            self.assertIsInstance(target["authoritative"], bool)
+
+    def test_registration_versions_pin_the_typed_parser_and_keep_legacy(self) -> None:
+        self.assertEqual(pressure.registered_receipt_format({"schemaVersion": 3}), "legacy-v1")
+        typed = {"schemaVersion": 4, "receiptFormat": "json-v1",
+                 "receiptSha256": cutover.digest(Path(receipt.__file__))}
+        self.assertEqual(pressure.registered_receipt_format(typed), "json-v1")
+        for bad in ({"schemaVersion": 3, "receiptFormat": "json-v1"},
+                    typed | {"receiptSha256": "wrong"}, typed | {"schemaVersion": True},
+                    {"schemaVersion": 4}, {"schemaVersion": 99}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                pressure.registered_receipt_format(bad)
+    def test_typed_receipts_reject_malformed_duplicate_and_wrong_types(self) -> None:
+        snapshot: dict[str, object] = {name: False for name in receipt.FEATURES}
+        snapshot.update({name: 0 for name in receipt.SNAPSHOT_NUMBERS})
+        snapshot.update(version=1, kind="snapshot", phase="target", generation=256,
+                        hard_bytes=33554432, sampled_peak_bytes=25165824, gc_runs=1,
+                        nodes_before_compact=10, nodes_after_compact=8, reuse_available=False,
+                        authoritative=True)
+        line = receipt.PREFIX + json.dumps(snapshot) + "\n"
+        self.assertTrue(pressure.check_typed_candidate(line, 256)["compacted"])
+        plan: pressure.PressurePlan = {"schemaVersion": 3, "name": "test", "seed": 1,
+            "width": 120, "height": 60, "targetGeneration": 256, "candidateLimitMiB": 32,
+            "referenceLimitMiB": 896, "minimumSampledOwnedBytes": 24 * 1024 * 1024,
+            "comparisonKind": "d4-only-v1"}
+        pressure.check_typed_profile(line, plan, True)
+        with self.assertRaises(ValueError):
+            pressure.check_typed_profile(line, plan, False)
+        for bad in ("", line + line, line.replace('"version": 1', '"version": 2'),
+                    line.replace('"gc_runs": 1', '"gc_runs": true'),
+                    line.replace('"phase": "target"', '"phase": "target", "phase": "target"')):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                pressure.check_typed_candidate(bad, 256)
+
+    def test_typed_segment_witness_respects_order_and_generation(self) -> None:
+        denied: dict[str, object] = {"version": 1, "kind": "segment", "phase": "denied", "start": 8,
+                  "generation": 8, "nodes": 100, "gc_runs_total": 0, "compacted": False}
+        reclaimed: dict[str, object] = denied | {"phase": "reclaimed", "nodes": 4, "gc_runs_total": 1, "compacted": True}
+        def line(value: dict[str, object]) -> str:
+            return receipt.PREFIX + json.dumps(value) + "\n"
+        self.assertTrue(receipt.segment_compacted(receipt.parse(line(denied) + line(reclaimed))))
+        self.assertFalse(receipt.segment_compacted(receipt.parse(line(reclaimed) + line(denied))))
+        self.assertFalse(receipt.segment_compacted(receipt.parse(line(denied) + line(reclaimed | {"generation": 9}))))
     def test_legacy_trace_parser_rejects_ambiguous_and_empty_fields(self) -> None:
         trace = "hashlife_segment phase=denied nodes=10 last_denial=Some(Failure { size: 12 })"
         self.assertEqual(pressure.trace_fields(trace)["last_denial"], "Some(Failure { size: 12 })")

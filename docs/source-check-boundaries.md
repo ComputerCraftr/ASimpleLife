@@ -21,15 +21,12 @@ commands remain an exact credential-free bootstrap guard. Python CI tests check
 the real command plans and artifact verifier. Cargo JSON supplies Clippy
 diagnostics. Stable libtest has no stable structured listing or result stream,
 so `ci.py` keeps a narrow compatibility reader and rejects missing, duplicate,
-or zero-pass results. The pressure benchmark likewise has a legacy CLI trace
-adapter; it rejects duplicate and empty fields, but the trace is not yet a
-versioned typed receipt. The current Rust CLI emits separate target memory,
-reclamation, reuse and dispatch diagnostics, plus ordered denial and recovery
-events. A replacement must encode all of those observations, preserve their
-ordering and the candidate/reference distinctions, and avoid allocating in
-the pressure audit hook. Existing registrations pin the old driver, so the
-typed receipt also needs a new version and actual CLI compatibility tests before
-it can replace the explicitly recognized legacy format.
+or zero-pass results. New pressure registrations use a versioned JSON receipt
+from the public CLI, with typed target counters and ordered segment events.
+The driver and qualifier pin the receipt parser and reject missing, duplicate,
+or malformed records. The emitter formats directly without constructing an
+owned JSON buffer in the pressure reporting path. Existing registrations keep
+their explicitly selected legacy trace format and their pinned driver revision.
 
 Other textual readers are not Rust source parsers. The compiled-C toolchain
 checks inspect platform linker scripts and dependency files; Cargo metadata,

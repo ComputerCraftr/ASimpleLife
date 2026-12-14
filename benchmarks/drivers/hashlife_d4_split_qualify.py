@@ -108,6 +108,7 @@ def qualify(equal_registration: Path, pressure_registration: Path, output: Path)
         raise ValueError("reported timing differs from raw paired measurements")
     p_reg = json.loads(press_path.read_text())
     p_report = json.loads((press_path.parent / "pressure-report.json").read_text())
+    typed = pressure.registered_receipt_format(p_reg) == "json-v1"
     if (
         equal["registrationSha256"] != cutover.digest(equal_path)
         or p_report["registrationSha256"] != cutover.digest(press_path)
@@ -152,10 +153,10 @@ def qualify(equal_registration: Path, pressure_registration: Path, output: Path)
         ]:
             raise ValueError("public CLI process failed")
     for role in ("candidate", "reference"):
-        pressure.check_registered_profile(
+        (pressure.check_typed_profile if typed else pressure.check_registered_profile)(
             (out / role / "supervised.stderr").read_text(), plan, role == "candidate"
         )
-    observed = pressure.check_candidate(
+    observed = (pressure.check_typed_candidate if typed else pressure.check_candidate)(
         (out / "candidate" / "supervised.stderr").read_text(), plan["targetGeneration"]
     )
     digests = {

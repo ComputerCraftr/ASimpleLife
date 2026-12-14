@@ -16,6 +16,7 @@ from typing import NotRequired, TypedDict, cast
 
 from . import hashlife_cutover as cutover
 from . import hashlife_promotion as promotion
+from . import hashlife_pressure_receipt as receipt
 
 FLAT_TRACE = ("pressure_flat_answer", "pressure_compact_answer", "pressure_dense_active", "pressure_compact_active", "pressure_sharded_active", "pressure_result_reclaim", "resumable_gc", "compact_shape_index")
 
@@ -46,6 +47,8 @@ class Registration(TypedDict):
     planSha256: str
     driverSha256: str
     artifacts: dict[str, Artifact]
+    receiptFormat: NotRequired[str]
+    receiptSha256: NotRequired[str]
 
 
 class PressureResult(TypedDict):
@@ -212,6 +215,50 @@ def check_registered_profile(stderr: str, plan: PressurePlan, candidate: bool) -
     )
 
 
+def check_typed_candidate(stderr: str, generation: int) -> PressureResult:
+    records = receipt.parse(stderr)
+    target = receipt.target(records)
+    if (target["generation"] != generation or target["hard_bytes"] != 32 * 1024 * 1024
+            or not 24 * 1024 * 1024 <= target["sampled_peak_bytes"] <= target["hard_bytes"]
+            or target["gc_runs"] <= 0):
+        raise ValueError("candidate did not complete under required pressure")
+    compact = target["nodes_before_compact"] > target["nodes_after_compact"]
+    segment = receipt.segment_compacted(records)
+    reused = target["reuse_available"] and target["reclaimed_slot_reuses"] > 0
+    if not (compact or segment or reused):
+        raise ValueError("no physical reclaimed-node or reused-slot witness")
+    return {"sampledOwnedPeakBytes": target["sampled_peak_bytes"], "gcRuns": target["gc_runs"],
+            "compacted": compact, "segmentCompacted": segment, "reused": reused}
+
+
+def check_typed_profile(stderr: str, plan: PressurePlan, candidate: bool) -> None:
+    target = receipt.target(receipt.parse(stderr))
+    profile = promotion.d4_profile(plan)
+    expected: dict[str, bool | None] = {
+        "authoritative": candidate,
+        "pressure_jump_backoff": None if profile.backoff is None else candidate and profile.backoff,
+        "pressure_reuse_tasks": None if profile.reuse is None else candidate and profile.reuse,
+    }
+    if profile.flat is not None:
+        expected.update({name: candidate and profile.flat for name in FLAT_TRACE})
+        expected["compact_node_index"] = candidate and profile.compact_node
+        expected["compact_transform_index"] = False
+    if any(value is not None and target[name] is not value for name, value in expected.items()):
+        raise ValueError("public CLI did not use the registered typed profile")
+
+
+def registered_receipt_format(registration: Mapping[str, object]) -> str:
+    version = registration.get("schemaVersion")
+    if type(version) is int and version == 3:
+        if "receiptFormat" in registration or "receiptSha256" in registration:
+            raise ValueError("legacy pressure registration has receipt fields")
+        return "legacy-v1"
+    if (type(version) is int and version == 4 and registration.get("receiptFormat") == "json-v1"
+            and registration.get("receiptSha256") == cutover.digest(Path(receipt.__file__))):
+        return "json-v1"
+    raise ValueError("unsupported pressure receipt registration")
+
+
 def staged_variant(expected: Path, revision: str, kind: str) -> Path:
     if kind not in promotion.STAGED_VARIANTS:
         raise ValueError("unsupported separately staged candidate")
@@ -221,7 +268,8 @@ def staged_variant(expected: Path, revision: str, kind: str) -> Path:
     return path
 
 
-def supervise(supervisor: Path, binary: Path, argv: list[str], directory: Path) -> str:
+def supervise(supervisor: Path, binary: Path, argv: list[str], directory: Path,
+              receipt_format: str = "legacy-v1") -> str:
     directory.mkdir()
     request = directory / "launch.json"
     request.write_text(
@@ -237,10 +285,16 @@ def supervise(supervisor: Path, binary: Path, argv: list[str], directory: Path) 
             }
         )
     )
-    env = os.environ | {
-        "ASL_WATCHDOG_REQUEST": str(request),
-        "ASL_TRACE_HASHLIFE_MEMORY": "1",
-    }
+    env = os.environ.copy()
+    env.pop("ASL_TRACE_HASHLIFE_MEMORY", None)
+    env.pop("ASL_TRACE_HASHLIFE_RECEIPT", None)
+    env["ASL_WATCHDOG_REQUEST"] = str(request)
+    if receipt_format == "legacy-v1":
+        env["ASL_TRACE_HASHLIFE_MEMORY"] = "1"
+    elif receipt_format == "json-v1":
+        env["ASL_TRACE_HASHLIFE_RECEIPT"] = "1"
+    else:
+        raise ValueError("unsupported pressure receipt format")
     status = subprocess.run(
         [
             str(supervisor),
@@ -288,7 +342,9 @@ def register(args: argparse.Namespace) -> None:
     promotion.write_json(
         args.output / "registration.json",
         {
-            "schemaVersion": 3,
+            "schemaVersion": 4 if args.receipt_format == "json-v1" else 3,
+            **({"receiptFormat": "json-v1", "receiptSha256": cutover.digest(Path(receipt.__file__))}
+               if args.receipt_format == "json-v1" else {}),
             "revision": revision,
             "binarySourceRevision": binary_revision,
             "plan": str(plan_path),
@@ -306,8 +362,9 @@ def run(args: argparse.Namespace) -> None:
     reg_path = args.registration.resolve(strict=True)
     reg = cast(Registration, json.loads(reg_path.read_text()))
     reg_hash = cutover.digest(reg_path)
-    if reg["schemaVersion"] != 3 or promotion.source_revision() != reg["revision"]:
+    if promotion.source_revision() != reg["revision"]:
         raise ValueError("registered source differs")
+    receipt_format = registered_receipt_format(reg)
     promotion.validate_binary_source(reg["binarySourceRevision"])
     plan_path = Path(reg["plan"])
     if (
@@ -348,10 +405,11 @@ def run(args: argparse.Namespace) -> None:
         paths["candidate"],
         common
         + ["--hashlife-memory-mib", "32", "--export-rle", str(files["candidate"])],
-        work / "candidate",
+        work / "candidate", receipt_format,
     )
-    pressure = check_candidate(stderr, plan["targetGeneration"])
-    check_registered_profile(stderr, plan, True)
+    pressure = (check_typed_candidate(stderr, plan["targetGeneration"]) if receipt_format == "json-v1"
+                else check_candidate(stderr, plan["targetGeneration"]))
+    (check_typed_profile if receipt_format == "json-v1" else check_registered_profile)(stderr, plan, True)
     reference_stderr = supervise(
         paths["supervisor"],
         paths["reference"],
@@ -362,9 +420,9 @@ def run(args: argparse.Namespace) -> None:
             "--export-rle",
             str(files["reference"]),
         ],
-        work / "reference",
+        work / "reference", receipt_format,
     )
-    check_registered_profile(reference_stderr, plan, False)
+    (check_typed_profile if receipt_format == "json-v1" else check_registered_profile)(reference_stderr, plan, False)
     supervise(
         paths["supervisor"],
         paths["candidate"],
@@ -377,7 +435,7 @@ def run(args: argparse.Namespace) -> None:
             "--export-rle",
             str(files["reloaded"]),
         ],
-        work / "reload",
+        work / "reload", receipt_format,
     )
     digests = {name: cutover.digest(path) for name, path in files.items()}
     if len(set(digests.values())) != 1:
@@ -416,6 +474,7 @@ def main() -> None:
     create.add_argument("--plan", type=Path, required=True)
     create.add_argument("--output", type=Path, required=True)
     create.add_argument("--binary-source-revision", required=True)
+    create.add_argument("--receipt-format", choices=("legacy-v1", "json-v1"), default="json-v1")
     for name in ("candidate", "reference", "supervisor"):
         create.add_argument("--" + name, type=Path, required=True)
     create.set_defaults(action=register)
