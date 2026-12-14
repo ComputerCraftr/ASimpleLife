@@ -54,8 +54,11 @@ proof -
     assume H: "\<forall>x::nat \<Rightarrow> bool. \<forall>i<4. L i (x i) = R i (x i)"
     show "\<forall>i<4. \<forall>b. L i b = R i b"
     proof (intro allI impI)
-      fix i b assume "i < 4"
-      with H[rule_format, of "\<lambda>_. b" i] show "L i b = R i b" by simp
+      fix i :: nat and b :: bool
+      assume index: "i < 4"
+      have point: "\<forall>j<4. L j b = R j b"
+        using H[THEN spec, where x="\<lambda>_. b"] by simp
+      from point index show "L i b = R i b" by blast
     qed
   next
     show "(\<forall>i<4. \<forall>b. L i b = R i b) \<Longrightarrow>
