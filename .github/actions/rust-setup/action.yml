@@ -36,6 +36,18 @@ runs:
       run: |
         echo "unsupported Rust toolchain: $REQUESTED_TOOLCHAIN" >&2
         exit 1
+    # Commas are valid rustup list separators but invalid in Actions cache keys.
+    - name: Encode Rust target and component lists
+      id: lists
+      shell: bash
+      env:
+        TARGETS: ${{ inputs.targets }}
+        COMPONENTS: ${{ inputs.components }}
+      run: |
+        targets=${TARGETS//[[:space:]]/}
+        components=${COMPONENTS//[[:space:]]/}
+        echo "targets=${targets//,/+}" >> "$GITHUB_OUTPUT"
+        echo "components=${components//,/+}" >> "$GITHUB_OUTPUT"
     # The action retains dependency builds and removes workspace artifacts on save.
     - name: Restore Rust dependencies
       id: cargo-cache
@@ -43,7 +55,7 @@ runs:
       with:
         prefix-key: asl-rust-v1-${{ env.ASL_CACHE_SCOPE }}
         save-if: ${{ env.ASL_CACHE_WRITE == 'true' }}
-        key: ${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('Cargo.lock', '.cargo/config.toml', '.github/scripts/ci.py', '.github/workflows/ci.yml') }}-${{ inputs.toolchain }}-${{ inputs.targets }}-${{ inputs.components }}
+        key: ${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('Cargo.lock', '.cargo/config.toml', '.github/scripts/ci.py', '.github/workflows/ci.yml') }}-${{ inputs.toolchain }}-${{ steps.lists.outputs.targets }}-${{ steps.lists.outputs.components }}
         env-vars: CARGO CC CFLAGS CXX RUSTFLAGS RUSTDOCFLAGS MIRIFLAGS ASIMPLELIFE_HASHLIFE_KERNEL
         cache-targets: "true"
         cache-workspace-crates: "false"
