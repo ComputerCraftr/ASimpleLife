@@ -369,13 +369,18 @@ and immutable references to earlier nodes.\<close>
 lemma bf_otca_scatter_inverse:
   "2 * (x div 2) + rust_otca_slot x y mod 2 = x"
   "2 * (y div 2) + rust_otca_slot x y div 2 = y"
-  by (simp_all only: bf_m2_quadrant(2,3); presburger)
+proof -
+  show "2 * (x div 2) + rust_otca_slot x y mod 2 = x"
+    using bf_m2_quadrant(2)[of x y] by presburger
+  show "2 * (y div 2) + rust_otca_slot x y div 2 = y"
+    using bf_m2_quadrant(3)[of x y] by presburger
+qed
 
 theorem rust_bf_otca_scatter_unique:
   assumes "x div 2 = u div 2" "y div 2 = v div 2"
     "rust_otca_slot x y = rust_otca_slot u v"
   shows "(x,y) = (u,v)"
-  using bf_otca_scatter_inverse[of x y] bf_otca_scatter_inverse[of u v] assms
+  using bf_otca_scatter_inverse[where x=x and y=y] bf_otca_scatter_inverse[where x=u and y=v] assms
   by metis
 
 lemma bf_otca_record_field:
@@ -434,7 +439,7 @@ proof -
   have read: "rust_otca_assemble 12 (rust_otca_leaf_layer chart) 0 0
       (rust_otca_path 12 ?u ?v) = rust_otca_leaf_layer chart ?u ?v []"
     using rust_bf_otca_assembled_read[OF small, of "rust_otca_leaf_layer chart" "[]"]
-    by (simp only: append_Nil)
+    by (simp only: append_Nil2)
   have X: "nat ((-(2^22) + int ?u * 2048 + 530 + 4194304 - 530) div 2048) = ?u"
     by (simp add: algebra_simps)
   have Y: "nat ((1 - (2^22) + int ?v * 2048 + 104 + 4194303 - 104) div 2048) = ?v"
@@ -452,7 +457,21 @@ theorem rust_bf_assembled_registers:
   shows "rust_bf_read_word reader 3 = Some input"
     and "rust_bf_read_word reader 4 = Some 0"
     and "rust_bf_read_word reader 5 = Some 0"
-  unfolding reader_def
-  by (rule rust_bf_initialized_registers[OF byte guard template]; rule bf_otca_marker_at; assumption)+
+proof -
+  let ?chart = "rust_bf_write_input cells input"
+  have emitted: "\<And>x y state p. -376 \<le> x \<Longrightarrow> x < 592 \<Longrightarrow>
+    -529 \<le> y \<Longrightarrow> y < 1785 \<Longrightarrow> ?chart (x,y) = Some state \<Longrightarrow>
+    state \<in> {6,7} \<Longrightarrow> p = rust_otca_path 12 (nat (x + 376)) (nat (y + 536)) \<Longrightarrow>
+    reader (-(2^22) + int (fst (bf_m2_offset p)) * 2048 + 530)
+      (1 - (2^22) + int (snd (bf_m2_offset p)) * 2048 + 104) =
+      Some (pixel (rust_otca_node state (rust_otca_diagonal ?chart x y)))"
+    unfolding reader_def by (rule bf_otca_marker_at; assumption)
+  show "rust_bf_read_word reader 3 = Some input"
+    by (rule rust_bf_initialized_registers(1)[OF byte guard template emitted])
+  show "rust_bf_read_word reader 4 = Some 0"
+    by (rule rust_bf_initialized_registers(2)[OF byte guard template emitted])
+  show "rust_bf_read_word reader 5 = Some 0"
+    by (rule rust_bf_initialized_registers(3)[OF byte guard template emitted])
+qed
 
 end
