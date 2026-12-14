@@ -135,8 +135,9 @@ proof -
   have member: "i \<in> set ?lanes" using lane by simp
   have present: "(\<exists>w \<in> set (map ?piece ?lanes). bit w i) \<longleftrightarrow> observed i"
     unfolding set_map image_iff using member bit_piece by blast
+  have zero: "\<not> bit (0::64 word) i" by simp
   show ?thesis
-    by (simp only: rust_monge_literal_factor_def monge_literal_or_fold_bit bit_0 present simp_thms)
+    by (simp only: rust_monge_literal_factor_def monge_literal_or_fold_bit zero present simp_thms)
 qed
 
 theorem rust_monge_literal_factor_matches_schedule:
