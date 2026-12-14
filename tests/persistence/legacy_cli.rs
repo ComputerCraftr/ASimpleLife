@@ -153,3 +153,70 @@ fn golly_independent_legacy_readback_when_available() {
     );
     fs::remove_dir_all(directory).or_invariant("remove fixtures");
 }
+
+#[test]
+fn native_text_cli_enforces_limits_without_replacing_existing_destination() {
+    use std::io::{BufWriter, Write};
+    let directory =
+        std::env::temp_dir().join(format!("asl-native-text-limits-{}", std::process::id()));
+    fs::create_dir_all(&directory).or_invariant("create fixtures");
+    let input = directory.join("legacy.life");
+    let output = directory.join("result.rle");
+    let run = || {
+        Command::new(env!("CARGO_BIN_EXE_a_simple_life"))
+            .args(["--headless", "--load"])
+            .arg(&input)
+            .arg("--export-rle")
+            .arg(&output)
+            .output()
+            .or_invariant("run public CLI")
+    };
+    fs::write(&input, "# life-grid v1\r\n# old save\n-1 -2\n-1 -2\n7 7")
+        .or_invariant("valid old grid");
+    let valid = run();
+    assert!(
+        valid.status.success(),
+        "{}",
+        String::from_utf8_lossy(&valid.stderr)
+    );
+    let restored = a_simple_life::persistence::deserialize_grid(
+        &fs::read_to_string(&output).or_invariant("read saved RLE"),
+    )
+    .or_invariant("read exported grid");
+    assert_eq!(restored.population(), 2);
+    assert!(restored.get(-1, -2) && restored.get(7, 7));
+    let previous = fs::read(&output).or_invariant("existing destination");
+
+    let mut file = BufWriter::new(fs::File::create(&input).or_invariant("sparse input"));
+    writeln!(file, "# life-grid v1").or_invariant("header");
+    for chunk in 0..=131_072_u32 {
+        writeln!(file, "{} 0", u64::from(chunk) * 8).or_invariant("sparse record");
+    }
+    file.flush().or_invariant("finish sparse input");
+    drop(file);
+    let rejected = run();
+    assert!(!rejected.status.success());
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("chunk limit"));
+    assert_eq!(
+        fs::read(&output).or_invariant("destination retained"),
+        previous
+    );
+
+    let mut file = BufWriter::new(fs::File::create(&input).or_invariant("large input"));
+    writeln!(file, "# life-grid v1").or_invariant("header");
+    let comment = format!("#{}\n", "x".repeat(4094));
+    for _ in 0..=(a_simple_life::rle::MAX_RLE_BYTES / comment.len()) {
+        file.write_all(comment.as_bytes())
+            .or_invariant("bounded comment");
+    }
+    file.flush().or_invariant("finish large input");
+    drop(file);
+    let rejected = run();
+    assert!(!rejected.status.success());
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("byte limit"));
+    assert_eq!(
+        fs::read(&output).or_invariant("destination retained"),
+        previous
+    );
+    fs::remove_dir_all(directory).or_invariant("remove fixtures");
+}

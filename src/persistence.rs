@@ -9,6 +9,23 @@ pub const HASHLIFE_BINARY_MAGIC: &str = "# hashlife-binary v1";
 pub const HASHLIFE_SNAPSHOT_MAGIC: &str = "# hashlife-snapshot v1";
 const MAX_PERSISTENCE_HEADER_BYTES: usize = 256;
 const MAX_LIFE_GRID_RECORD_BYTES: usize = 4096;
+// Match the bounded Life 1.06/plaintext reader. These limits apply only to
+// the legacy coordinate text format, not compressed native snapshots.
+const MAX_LIFE_GRID_BYTES: usize = crate::rle::MAX_RLE_BYTES;
+const MAX_LIFE_GRID_RECORDS: u64 = crate::rle::MAX_PATTERN_CELLS;
+
+#[derive(Clone, Copy)]
+struct LifeGridLimits {
+    bytes: usize,
+    records: u64,
+    chunks: usize,
+}
+
+const LIFE_GRID_LIMITS: LifeGridLimits = LifeGridLimits {
+    bytes: MAX_LIFE_GRID_BYTES,
+    records: MAX_LIFE_GRID_RECORDS,
+    chunks: crate::legacy_life::MAX_CHUNKS,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PersistenceFormat {
@@ -109,9 +126,22 @@ pub fn deserialize_life_grid(s: &str) -> Result<BitGrid, PersistenceError> {
 }
 
 pub fn deserialize_life_grid_from_reader(reader: impl Read) -> Result<BitGrid, PersistenceError> {
+    read_life_grid_bounded(reader, LIFE_GRID_LIMITS)
+}
+
+fn read_life_grid_bounded(
+    reader: impl Read,
+    limits: LifeGridLimits,
+) -> Result<BitGrid, PersistenceError> {
     let mut reader = BufReader::new(reader);
     let mut bytes = Vec::new();
-    if !read_life_grid_line(&mut reader, &mut bytes)? {
+    // `read_until` never needs to grow this buffer: reads are capped to this
+    // exact maximum including the extra byte that detects an oversized line.
+    bytes
+        .try_reserve_exact(MAX_LIFE_GRID_RECORD_BYTES + 1)
+        .map_err(|_| PersistenceError::new("cannot allocate life grid input buffer"))?;
+    let mut consumed = 0_usize;
+    if !read_life_grid_line(&mut reader, &mut bytes, &mut consumed, limits.bytes)? {
         return Err(PersistenceError::new("empty life grid file"));
     }
     let header = std::str::from_utf8(&bytes).map_err(|error| {
@@ -122,10 +152,14 @@ pub fn deserialize_life_grid_from_reader(reader: impl Read) -> Result<BitGrid, P
             "unrecognized life grid header: {header:?}"
         )));
     }
-    let mut cells = Vec::new();
+    let mut grid = BitGrid::try_with_chunk_capacity(16)
+        .map_err(|_| PersistenceError::new("cannot allocate life grid"))?;
+    let mut records = 0_u64;
     let mut lineno = 1_usize;
-    while read_life_grid_line(&mut reader, &mut bytes)? {
-        lineno += 1;
+    while read_life_grid_line(&mut reader, &mut bytes, &mut consumed, limits.bytes)? {
+        lineno = lineno
+            .checked_add(1)
+            .ok_or_else(|| PersistenceError::new("life grid line count overflow"))?;
         let line = std::str::from_utf8(&bytes)
             .map_err(|error| {
                 PersistenceError::from(std::io::Error::new(std::io::ErrorKind::InvalidData, error))
@@ -133,6 +167,14 @@ pub fn deserialize_life_grid_from_reader(reader: impl Read) -> Result<BitGrid, P
             .trim();
         if line.is_empty() || line.starts_with('#') {
             continue;
+        }
+        // Charge every record, including repeated coordinates, before any
+        // table work. Duplicate input must not bypass the work bound.
+        records = records
+            .checked_add(1)
+            .ok_or_else(|| PersistenceError::new("life grid record count overflow"))?;
+        if records > limits.records {
+            return Err(PersistenceError::new("life grid record limit exceeded"));
         }
         let (x_str, y_str) = line.split_once(' ').ok_or_else(|| {
             PersistenceError::new(format!("line {lineno}: expected \"x y\", got {line:?}"))
@@ -143,24 +185,35 @@ pub fn deserialize_life_grid_from_reader(reader: impl Read) -> Result<BitGrid, P
         let y = y_str.parse::<i64>().map_err(|_| {
             PersistenceError::new(format!("line {lineno}: invalid y coordinate {y_str:?}"))
         })?;
-        cells.push((x, y));
+        grid.try_add_live_cell(x, y, limits.chunks)
+            .map_err(PersistenceError::new)?;
     }
-    Ok(BitGrid::from_cells(&cells))
+    Ok(grid)
 }
 
 fn read_life_grid_line(
     reader: &mut impl BufRead,
     bytes: &mut Vec<u8>,
+    consumed: &mut usize,
+    max_bytes: usize,
 ) -> Result<bool, PersistenceError> {
     bytes.clear();
-    let read_limit = u64::try_from(MAX_LIFE_GRID_RECORD_BYTES + 1)
-        .map_err(|error| PersistenceError::new(error.to_string()))?;
+    let remaining = max_bytes.saturating_sub(*consumed);
+    let limit = (MAX_LIFE_GRID_RECORD_BYTES + 1).min(remaining.saturating_add(1));
+    let read_limit =
+        u64::try_from(limit).map_err(|error| PersistenceError::new(error.to_string()))?;
     reader.take(read_limit).read_until(b'\n', bytes)?;
+    if bytes.len() > remaining {
+        return Err(PersistenceError::new("life grid byte limit exceeded"));
+    }
     if bytes.len() > MAX_LIFE_GRID_RECORD_BYTES {
         return Err(PersistenceError::new(format!(
             "life grid record exceeds {MAX_LIFE_GRID_RECORD_BYTES} bytes"
         )));
     }
+    *consumed = consumed
+        .checked_add(bytes.len())
+        .ok_or_else(|| PersistenceError::new("life grid byte count overflow"))?;
     if bytes.is_empty() {
         return Ok(false);
     }
@@ -376,6 +429,55 @@ mod tests {
                 .to_string()
                 .contains("life grid record exceeds 4096 bytes")
         );
+    }
+
+    #[test]
+    fn life_grid_charges_duplicate_records_bytes_and_sparse_chunks() {
+        let source = "# life-grid v1\r\n# comment\n-1 -2\n-1 -2\n7 7";
+        let limits = LifeGridLimits {
+            bytes: source.len(),
+            records: 3,
+            chunks: 2,
+        };
+        let grid = read_life_grid_bounded(source.as_bytes(), limits).or_invariant("exact limits");
+        assert_eq!(grid, BitGrid::from_cells(&[(-1, -2), (7, 7)]));
+        let error = read_life_grid_bounded(
+            source.as_bytes(),
+            LifeGridLimits {
+                records: 2,
+                ..limits
+            },
+        )
+        .error_or_invariant("duplicate records count");
+        assert!(error.to_string().contains("record limit"));
+        let error = read_life_grid_bounded(
+            source.as_bytes(),
+            LifeGridLimits {
+                chunks: 1,
+                ..limits
+            },
+        )
+        .error_or_invariant("distinct chunks count");
+        assert!(error.to_string().contains("chunk limit"));
+        let error = read_life_grid_bounded(
+            source.as_bytes(),
+            LifeGridLimits {
+                bytes: source.len() - 1,
+                ..limits
+            },
+        )
+        .error_or_invariant("all input bytes count");
+        assert!(error.to_string().contains("byte limit"));
+        let comments = "# life-grid v1\n#0123456789\n";
+        let error = read_life_grid_bounded(
+            comments.as_bytes(),
+            LifeGridLimits {
+                bytes: comments.len() - 1,
+                ..limits
+            },
+        )
+        .error_or_invariant("comments count toward byte budget");
+        assert!(error.to_string().contains("byte limit"));
     }
 
     #[test]

@@ -3,7 +3,7 @@ use std::io::{BufRead, BufReader, Read};
 
 use crate::bitgrid::BitGrid;
 
-const MAX_CHUNKS: usize = 131_072;
+pub(crate) const MAX_CHUNKS: usize = 131_072;
 
 pub(crate) fn read(reader: impl Read, coordinate_format: bool) -> Result<BitGrid, String> {
     let mut reader = BufReader::new(reader);
@@ -119,15 +119,8 @@ fn add(grid: &mut BitGrid, x: i64, y: i64, records: &mut u64) -> Result<(), Stri
     if *records > crate::rle::MAX_PATTERN_CELLS {
         return Err("legacy population exceeds limit".into());
     }
-    let (cx, cy) = (x.div_euclid(8), y.div_euclid(8));
-    let bit =
-        u32::try_from(y.rem_euclid(8) * 8 + x.rem_euclid(8)).map_err(|_| "invalid cell offset")?;
-    let previous = grid.chunk_bits(cx, cy);
-    if previous == 0 && grid.chunk_count() >= MAX_CHUNKS {
-        return Err("legacy sparse chunk limit exceeded; use .hldb".into());
-    }
-    grid.try_set_chunk_bits(cx, cy, previous | (1_u64 << bit))
-        .map_err(|_| "cannot allocate legacy pattern".into())
+    grid.try_add_live_cell(x, y, MAX_CHUNKS)
+        .map_err(String::from)
 }
 
 #[cfg(test)]

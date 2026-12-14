@@ -126,6 +126,22 @@ impl BitGrid {
         }
     }
 
+    /// Insert one source cell without exceeding the caller's sparse grid budget.
+    pub(crate) fn try_add_live_cell(
+        &mut self,
+        x: Coord,
+        y: Coord,
+        max_chunks: usize,
+    ) -> Result<(), &'static str> {
+        let ((cx, cy), bit) = chunk_and_bit(x, y);
+        let previous = self.chunk_bits(cx, cy);
+        if previous == 0 && self.chunk_count() >= max_chunks {
+            return Err("sparse chunk limit exceeded; use .hldb");
+        }
+        self.try_set_chunk_bits(cx, cy, previous | (1_u64 << bit))
+            .map_err(|_| "cannot allocate pattern chunk")
+    }
+
     pub fn set(&mut self, x: Coord, y: Coord, alive: bool) {
         let (chunk, bit) = chunk_and_bit(x, y);
         let mask = 1_u64 << bit;

@@ -124,7 +124,9 @@ See [HashLife defaults and limits](future-recurrence.md) for cache behavior,
 The application accepts Conway RLE, XRLE, Life 1.06, plaintext, Golly Macrocell,
 and three versioned native formats:
 
-- `# life-grid v1` stores explicit live coordinates.
+- `# life-grid v1` stores explicit live coordinates. The reader accepts up to
+  16 MiB, 8,388,608 coordinate records including duplicates, and 131,072
+  occupied 8×8 chunks. These limits do not apply to compressed snapshots.
 - `# hashlife-snapshot v1` stores generation, origin, root, and topological DAG
   records without expanding the complete state into cells. This legacy format is read-only.
 - `# hashlife-binary v1` writes the reachable DAG as binary records and packs
