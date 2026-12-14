@@ -561,7 +561,13 @@ query returns `None`, including when the read budget is too small.
 Use `planar_tick_context` to bind up to eight groups of outputs on the same
 four inputs. Joining the stored masks reads no more cells and preserves
 correlations around corners. The context borrows one session and rejects
-handles from another context. This one-tick result cannot justify replacing
+handles from another context.
+
+For groups with different inputs, `bind_ports` and `project` identify shared
+cells by their physical coordinates. Projection reports whether each retained
+assignment has a solution. It refuses a missing input inside a dependency
+halo or a join that needs more than four variables at an elimination step.
+It does not count solutions. This one-tick result cannot justify replacing
 a spatial node or predicting later ticks.
 
 ## Marked seam queries
