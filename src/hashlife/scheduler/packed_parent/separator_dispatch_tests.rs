@@ -439,6 +439,69 @@ fn pointed_constraint_cold_hit_precedes_poisoned_dependencies_and_budget_refusal
 }
 
 #[test]
+fn pointed_constraint_cancelled_root_is_not_published_and_retry_is_exact() {
+    use std::sync::{Arc, atomic::AtomicBool};
+
+    let mut engine = HashLifeEngine::default();
+    engine.future_state.experimental.profile = ExecutionProfile::StructuralOnly;
+    engine.future_state.experimental.h2_empty_guard = false;
+    engine.future_state.experimental.exact_separator_join = false;
+    engine.future_state.experimental.exact_parent_join_h1 = false;
+    engine
+        .future_state
+        .experimental
+        .constraint_separator
+        .enabled = true;
+    let root = build_parent(&mut engine, CHILDREN);
+    let expected = reference_centre(CHILDREN, 2);
+
+    engine.advance_cancellation = Some([
+        Arc::new(AtomicBool::new(true)),
+        Arc::new(AtomicBool::new(false)),
+    ]);
+    engine.begin_allocation_transaction(u128::MAX);
+    let _cancelled = engine.advance_pow2(root, 1);
+    assert_eq!(
+        engine.take_allocation_failure(),
+        Some(EngineAllocationFailure::Cancelled)
+    );
+    engine.advance_cancellation = None;
+    assert_eq!(engine.stats.scheduler.constraint_separator.hits, 0);
+    // cached_jump_result can solve a cold constraint, so inspect storage
+    // directly before retrying through the scheduler.
+    let probe = engine.canonical_jump_probe((root, 1));
+    assert!(
+        engine
+            .result_caches
+            .jump
+            .get_with_fingerprint_metered(&probe.key, probe.fingerprint)
+            .0
+            .is_none()
+    );
+    assert!(
+        engine
+            .active_jump_results
+            .get_with_fingerprint_metered(&probe.key, probe.fingerprint)
+            .0
+            .is_none()
+    );
+
+    engine.begin_allocation_transaction(u128::MAX);
+    let result = engine.advance_pow2(root, 1);
+    assert!(!engine.allocation_failed());
+    assert_eq!(exact_centre(&engine, result), expected);
+    let stats = engine.stats.scheduler.constraint_separator;
+    assert_eq!((stats.attempts, stats.hits, stats.refusals), (1, 1, 0));
+    assert_eq!(engine.stats.scheduler.scheduler_tasks, 0);
+    assert_eq!(engine.take_allocation_failure(), None);
+    assert_eq!(engine.advance_pow2(root, 1), result);
+    assert_eq!(
+        engine.stats.scheduler.constraint_separator.attempts, 1,
+        "a successful retry must publish the exact result for the next hit"
+    );
+}
+
+#[test]
 fn pointed_constraint_nested_wave_precedes_future_and_matches_scalar() {
     use super::super::discovery::POISON_DEPENDENCY_EXPANSION;
     use crate::hashlife::future::POISON_FUTURE_ACQUISITION;

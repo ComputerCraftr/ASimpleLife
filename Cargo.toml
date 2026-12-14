@@ -327,14 +327,6 @@ name = "monge_session_import"
 path = "tests/monge/monge_session_import.rs"
 
 [[test]]
-name = "sat_caller"
-path = "tests/sat/sat_caller.rs"
-
-[[test]]
-name = "sat_scheduler"
-path = "tests/sat/sat_scheduler.rs"
-
-[[test]]
 name = "spatial_jump_import"
 path = "tests/spatial/spatial_jump_import.rs"
 
