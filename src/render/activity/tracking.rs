@@ -134,7 +134,7 @@ impl ActiveFocus {
         let best = self.best_candidate(generation, true);
         let choice = self.choose(best, generation, now);
         if let Some(index) = choice {
-            self.select(index, viewport, false, false, true, session)?;
+            self.select(index, viewport, false, session)?;
         } else if let Some(index) = self.selected_index()
             && self.tracks[index].group.generation == generation
             && matches!(self.evidence, FocusEvidence::Active | FocusEvidence::Stable)

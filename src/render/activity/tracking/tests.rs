@@ -91,10 +91,12 @@ fn sustained_fresh_advantage_qualifies_and_stale_estimates_cannot_win() {
         challenger.observe(populated("glider", 100, generation, 100));
         assert_eq!(history.observe(&selected, &challenger), generation == 6);
     }
-    let mut focus = ActiveFocus::default();
-    focus.tracks = vec![selected, challenger];
-    focus.selected = Some(1);
-    focus.evidence = FocusEvidence::Active;
+    let mut focus = ActiveFocus {
+        tracks: vec![selected, challenger],
+        selected: Some(1),
+        evidence: FocusEvidence::Active,
+        ..Default::default()
+    };
     assert_eq!(
         focus.choose(Some(1), 7, Instant::now()),
         None,
@@ -645,4 +647,24 @@ fn explicit_navigation_uses_fresh_budget_and_does_not_run_auto_selection() {
         "reverse navigation did not return to the original glider"
     );
     assert_eq!(session.hashlife_generation(), 1024);
+}
+
+#[test]
+fn publication_anchors_only_a_new_automatic_target() {
+    let before = Instant::now();
+    let committed = before + Duration::from_secs(5);
+    let mut focus = ActiveFocus {
+        selected: Some(1),
+        last_auto_retarget: Some(before),
+        ..Default::default()
+    };
+    let checkpoint = focus.selection_checkpoint();
+    focus.commit_automatic(&checkpoint, committed);
+    assert_eq!(focus.last_auto_retarget, Some(before));
+    focus.selected = Some(2);
+    focus.commit_automatic(&checkpoint, committed);
+    assert_eq!(focus.last_auto_retarget, Some(committed));
+    focus.restore_selection(checkpoint);
+    assert_eq!(focus.selected, Some(1));
+    assert_eq!(focus.last_auto_retarget, Some(before));
 }

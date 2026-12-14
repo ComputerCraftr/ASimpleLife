@@ -572,7 +572,13 @@ fn run_worker(
                             Ok(prepared) => {
                                 let current = state.observation();
                                 match state.presentation.commit_camera(prepared, current) {
-                                    Ok(true) => dirty = true,
+                                    Ok(true) => {
+                                        state
+                                            .presentation
+                                            .focus
+                                            .commit_automatic(&selection, Instant::now());
+                                        dirty = true;
+                                    }
                                     Ok(false) => {
                                         state.presentation.focus.restore_selection(selection);
                                     }

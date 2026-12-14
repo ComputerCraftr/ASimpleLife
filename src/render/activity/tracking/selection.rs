@@ -31,6 +31,14 @@ impl ActiveFocus {
         }
     }
 
+    // Worker sampling may take time after the controller has committed its
+    // candidate. Only a published target change can restart the cooldown.
+    pub(crate) fn commit_automatic(&mut self, before: &SelectionCheckpoint, now: Instant) {
+        if self.selected.is_some() && self.selected != before.selected && !self.pinned {
+            self.last_auto_retarget = Some(now);
+        }
+    }
+
     pub(crate) fn restore_selection(&mut self, checkpoint: SelectionCheckpoint) {
         self.selected = checkpoint.selected;
         self.pinned = checkpoint.pinned;
@@ -159,14 +167,7 @@ impl ActiveFocus {
                     continue;
                 }
                 self.tracks[index].observe(group);
-                return self.select(
-                    index,
-                    viewport,
-                    viewport.mode() == ViewportMode::Auto,
-                    true,
-                    false,
-                    session,
-                );
+                return self.select(index, viewport, true, session);
             }
         }
         Ok(false)
@@ -176,22 +177,20 @@ impl ActiveFocus {
         &mut self,
         index: usize,
         viewport: &mut ViewportController,
-        pinned: bool,
-        force_camera: bool,
-        automatic: bool,
+        manual: bool,
         session: &mut SimulationSession,
     ) -> Result<bool, ViewportError> {
-        if !self.follow(index, viewport, force_camera, session)? {
+        if !self.follow(index, viewport, manual, session)? {
             return Ok(false);
         }
         let destination = self.tracks[index].id;
         let retargeted = self.selected != Some(destination);
         self.selected = Some(destination);
-        if automatic && retargeted {
+        if !manual && retargeted {
             // Anchor at the successful camera commit, not at scan start.
             self.last_auto_retarget = Some(Instant::now());
         }
-        self.pinned = pinned;
+        self.pinned = manual && viewport.mode() == ViewportMode::Auto;
         self.missing = 0;
         self.negative_generation = None;
         self.challenger = None;
