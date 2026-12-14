@@ -111,6 +111,58 @@ proof -
         simp add: faq_xy_def)
 qed
 
+
+text \<open>The source's literal loop does not merely select a board: it ORs
+one observed bit into each of four packed receiver factors. The importer
+checks the tick, receiver index, lane bound and shift before installing the
+fold below. This link covers the actual masks for both ticks and both marks.\<close>
+
+lemma monge_literal_or_fold_bit:
+  fixes seed :: "64 word"
+  shows "bit (foldl (OR) seed words) i =
+    (bit seed i \<or> (\<exists>w \<in> set words. bit w i))"
+  by (induction words arbitrary: seed) (auto simp: bit_or_iff)
+
+theorem rust_monge_literal_factor_lane:
+  assumes lane: "i < (if carry then 4 else 32)"
+  shows "bit (rust_monge_literal_factor carry observed) i = observed i"
+proof -
+  have bound: "i < 64" using lane by (cases carry; auto)
+  have one: "bit (push_bit k (1::64 word)) i = (k = i)" for k
+    using bound by (simp add: bit_exp_iff eq_commute)
+  show ?thesis using lane
+    by (auto simp: rust_monge_literal_factor_def monge_literal_or_fold_bit one)
+qed
+
+theorem rust_monge_literal_factor_matches_schedule:
+  assumes valid: "rust_valid_chart frame seam marks"
+    and lane: "i < (if carry then 4 else 32)"
+    and tick: "t = 2 \<or> t = 4" and mark: "m < 2"
+  defines "board \<equiv> \<lambda>j. rust_monge_literal_board carry frame (rust_faq_sample_words reader) j"
+    and "src \<equiv> monge_input carry frame reader"
+    and "markpos \<equiv> (if m = 0 then (6,7) else (8,7))"
+  shows "bit (rust_monge_literal_factor carry
+       (\<lambda>j. literal_ticks t (board j) (map_prod int int (rust_literal_transform frame markpos)))) i =
+    bit (faq_scheduled_observation t m src) i"
+proof -
+  have first: "rust_monge_cost (faq_scheduled_observation t 0 src)
+      (faq_scheduled_observation t 1 src) (1::8 word) 0 i =
+    literal_marked_weight t frame (board i) 1 0"
+    unfolding src_def board_def
+    by (rule rust_monge_scheduled_equals_literal[OF valid lane tick])
+  have second: "rust_monge_cost (faq_scheduled_observation t 0 src)
+      (faq_scheduled_observation t 1 src) (0::8 word) 1 i =
+    literal_marked_weight t frame (board i) 0 1"
+    unfolding src_def board_def
+    by (rule rust_monge_scheduled_equals_literal[OF valid lane tick])
+  have literal: "bit (rust_monge_literal_factor carry
+       (\<lambda>j. literal_ticks t (board j) (map_prod int int (rust_literal_transform frame markpos)))) i =
+      literal_ticks t (board i) (map_prod int int (rust_literal_transform frame markpos))"
+    by (rule rust_monge_literal_factor_lane[OF lane])
+  show ?thesis using mark first second literal
+    by (cases m; auto simp: markpos_def rust_monge_cost_def literal_marked_weight_def)
+qed
+
 theorem rust_monge_literal_pair_ties:
   fixes u v :: "8 word" and reader :: "nat \<times> nat \<Rightarrow> bool"
   assumes valid: "rust_valid_chart frame seam marks"

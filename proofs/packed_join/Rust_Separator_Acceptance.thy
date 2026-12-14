@@ -381,6 +381,8 @@ rust_checked rust_retry_injected_gate_exits_before_transaction rust_retry_reset_
     rust_monge_cost_width
     rust_monge_guarded_rows
     rust_monge_literal_lane_bits
+    rust_monge_literal_factor_lane
+    rust_monge_literal_factor_matches_schedule
     rust_monge_literal_input
     rust_monge_scheduled_equals_literal
     rust_monge_literal_pair_ties

@@ -182,6 +182,10 @@ pub fn translate(source: &str, faq: &str) -> Result<String, String> {
          (\<lambda>w. Option.bind (literal w) exact))"
 definition rust_monge_assignment :: "bool \<Rightarrow> nat \<Rightarrow> nat" where
   "rust_monge_assignment carry i = (if carry then {carry} else {latent})"
+definition rust_monge_literal_factor :: "bool \<Rightarrow> (nat \<Rightarrow> bool) \<Rightarrow> 64 word" where
+  "rust_monge_literal_factor carry observed =
+    foldl (OR) 0 (map (\<lambda>i. if observed i then push_bit i 1 else 0)
+      [0..<(if carry then 4 else 32)])"
 definition rust_monge_literal_board where
   "rust_monge_literal_board carry frame words i =
     (let b = rust_literal_board frame words (rust_monge_assignment carry i)

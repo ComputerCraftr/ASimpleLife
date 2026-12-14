@@ -936,6 +936,18 @@ fn physical_cost_literal_pins_observations_and_inlet_bits() -> Result<(), String
         ("n == 2", "n == 1"),
         ("tick / 2 - 1", "tick / 2"),
         ("<< index", "<< 0"),
+        (
+            "u64::from(board[y][x]) << index",
+            "u64::from(!board[y][x]) << index",
+        ),
+        (
+            "factors[tick / 2 - 1][i] |=",
+            "factors[tick / 2 - 1][i] ^= ",
+        ),
+        (
+            "let lanes = if demand.carry_sector { 4 } else { 32 };",
+            "let lanes = if demand.carry_sector { 3 } else { 32 };",
+        ),
         ("0..lanes", "1..lanes"),
         ("if chart.is_none()", "if chart.is_some()"),
         ("result = Some(value);", "result = None;"),
