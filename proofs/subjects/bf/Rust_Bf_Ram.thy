@@ -467,11 +467,11 @@ proof -
       Some (pixel (rust_otca_node state (rust_otca_diagonal ?chart x y)))"
     unfolding reader_def by (rule bf_otca_marker_at; assumption)
   show "rust_bf_read_word reader 3 = Some input"
-    by (rule rust_bf_initialized_registers(1)[OF byte guard template emitted])
+    by (rule rust_bf_initialized_registers(1)[where cell=reader and pixel=pixel, OF byte guard template emitted])
   show "rust_bf_read_word reader 4 = Some 0"
-    by (rule rust_bf_initialized_registers(2)[OF byte guard template emitted])
+    by (rule rust_bf_initialized_registers(2)[where cell=reader and pixel=pixel, OF byte guard template emitted])
   show "rust_bf_read_word reader 5 = Some 0"
-    by (rule rust_bf_initialized_registers(3)[OF byte guard template emitted])
+    by (rule rust_bf_initialized_registers(3)[where cell=reader and pixel=pixel, OF byte guard template emitted])
 qed
 
 end
