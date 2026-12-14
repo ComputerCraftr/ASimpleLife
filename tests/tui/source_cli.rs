@@ -1,6 +1,9 @@
 use a_simple_life::RequiredExt;
 use std::{fs, process::Command};
 
+#[path = "../support/scalar_life.rs"]
+mod scalar_life;
+
 #[path = "../support/gc_macrocell_fixture.rs"]
 mod gc_macrocell_fixture;
 
@@ -370,6 +373,26 @@ fn audited_constraint_switch_is_public_and_preserves_the_full_board() {
     let (baseline, off) = execute(false);
     let (enabled, on) = execute(true);
     assert_eq!(baseline, enabled);
+    // Golly M2 places the top-left of the 32-cell square at (-16, -15).
+    let mut oracle = grid
+        .live_cells()
+        .into_iter()
+        .map(|(x, y)| (x - 16, y - 15))
+        .collect();
+    for _ in 0..16 {
+        oracle = scalar_life::scalar_tick(&oracle);
+    }
+    let board =
+        a_simple_life::rle::parse_rle(std::str::from_utf8(&enabled).or_invariant("XRLE text"))
+            .or_invariant("complete board");
+    assert_eq!(board.generation, 16);
+    assert_eq!(
+        board
+            .cells
+            .into_iter()
+            .collect::<std::collections::HashSet<_>>(),
+        oracle
+    );
     assert!(off.contains(" enabled=false "), "{off}");
     assert!(on.contains(" enabled=true "), "{on}");
     let attempts = on
@@ -389,4 +412,47 @@ fn audited_constraint_switch_is_public_and_preserves_the_full_board() {
         "constraint path must actually run: {on}"
     );
     fs::remove_dir_all(dir).or_invariant("cleanup");
+}
+
+#[test]
+fn fixed_macrocell_frames_distinguish_touching_and_separated_seams() -> Result<(), String> {
+    use a_simple_life::{bitgrid::BitGrid, hashlife::HashLifeSession};
+    use std::collections::HashSet;
+    let path = std::env::temp_dir().join(format!("asl-framed-seam-{}.mc", std::process::id()));
+    let mut session = HashLifeSession::new();
+    for rotation in 0..4 {
+        for reflect in [false, true] {
+            for (start, population) in [(6, 3), (0, 0)] {
+                // The two west cells have the same orbit in both parents.
+                // Only one placement touches the single east cell.
+                let cells = [start, start + 1, 8].map(|x| {
+                    let (mut x, mut y) = (if reflect { 15 - x } else { x }, 6);
+                    for _ in 0..rotation {
+                        (x, y) = (15 - y, x);
+                    }
+                    (x, y)
+                });
+                let input = BitGrid::from_cells(&cells);
+                gc_macrocell_fixture::write_macrocell(
+                    &input,
+                    16,
+                    path.to_str().ok_or("fixture path")?,
+                )
+                .map_err(|e| e.to_string())?;
+                session
+                    .load_macrocell_reader(fs::File::open(&path).map_err(|e| e.to_string())?)
+                    .map_err(|e| format!("{e:?}"))?;
+                let world = cells.map(|(x, y)| (x - 8, y - 7)).into_iter().collect();
+                let expected = scalar_life::scalar_tick(&world);
+                assert_eq!(expected.len(), population);
+                session.advance_root(1).map_err(|e| format!("{e:?}"))?;
+                let grid = session.sample_grid().map_err(|e| format!("{e:?}"))?;
+                assert_eq!(
+                    grid.live_cells().into_iter().collect::<HashSet<_>>(),
+                    expected
+                );
+            }
+        }
+    }
+    fs::remove_file(path).map_err(|e| e.to_string())
 }
