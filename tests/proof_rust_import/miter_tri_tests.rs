@@ -16,17 +16,12 @@ fn miter_tri_import_tracks_boolean_semantics_and_renaming() -> Result<(), String
 
 #[test]
 fn miter_evaluator_helper_arms_are_source_checked() -> Result<(), String> {
-    lowering::miter_dispatch::replay_rules(include_str!(
-        "../../src/hashlife/scheduler/packed_parent/deep_constraint/compact_miter.rs"
-    ))?;
-    lowering::miter_dispatch::check(include_str!(
-        "../../src/hashlife/scheduler/packed_parent/deep_constraint/compact_miter.rs"
-    ))?;
+    let source =
+        include_str!("../../src/hashlife/scheduler/packed_parent/deep_constraint/compact_miter.rs");
+    lowering::miter_dispatch::replay_rules(source)?;
+    lowering::miter_dispatch::check(source)?;
     assert!(
-        lowering::miter_dispatch::replay_rules(include_str!(
-        "../../src/hashlife/scheduler/packed_parent/deep_constraint/compact_miter.rs"
-    ))?;
-    lowering::miter_dispatch::check(include_str!("fixtures/miter_bad_dispatch.fixture"))
+        lowering::miter_dispatch::check(include_str!("fixtures/miter_bad_dispatch.fixture"))
             .is_err()
     );
     Ok(())
