@@ -1,5 +1,5 @@
 theory Rust_GC_Shape_Tail
-  imports Rust_GC_Mark
+  imports Rust_GC_Mark Rust_GC_Pressure
 begin
 
 text \<open>The importer checks the Rust loop, driver, and its post-compaction call
@@ -255,6 +255,49 @@ theorem rust_shape_backing_first_replacement_charged:
   shows "first_new * row_bytes \<le>
     rust_shape_backing_charge old first_new full_pages page_size row_bytes directory_bytes"
   using assms by (simp add: rust_shape_backing_charge_def)
+
+text \<open>The checked projection now includes the actual empty-first-page
+subtraction and directory flag, with Rust's usize and u128 overflow checks.
+It takes the growth plan as input: the validity of that plan, exact allocator
+capacities and complete retained/transient accounting are still assumptions.
+The pressure theorem uses the independently checked preflight and explicitly
+distinguishes a fit before reclamation from a fit after reclamation. It does
+not assert allocator success or a bound on external process memory.\<close>
+
+theorem rust_shape_backing_checked_exact:
+  assumes "rust_shape_backing_checked old first_new missing gc_empty gc_target gc_page row_bytes gc_entry gc_directory usize_limit wide_limit = Some bytes"
+  shows "bytes = rust_shape_backing_charge old first_new
+    (missing - (if gc_empty \<and> missing > 0 then 1 else 0)) gc_page row_bytes
+    (if gc_directory then gc_target * gc_entry else 0)"
+  using assms
+  by (auto simp: rust_shape_backing_checked_def rust_shape_backing_charge_def Let_def algebra_simps split: if_splits)
+
+theorem rust_shape_backing_checked_page_overflow:
+  assumes "(missing - (if gc_empty \<and> missing > 0 then 1 else 0)) * gc_page > usize_limit"
+  shows "rust_shape_backing_checked old first_new missing gc_empty gc_target gc_page row_bytes gc_entry gc_directory usize_limit wide_limit = None"
+  using assms by (simp add: rust_shape_backing_checked_def Let_def)
+
+theorem rust_shape_backing_checked_first_and_directory:
+  assumes "rust_shape_backing_checked old first_new missing gc_empty gc_target gc_page row_bytes gc_entry gc_directory usize_limit wide_limit = Some bytes"
+  shows "(if first_new > old then first_new * row_bytes else 0) +
+    (if gc_directory then gc_target * gc_entry else 0) \<le> bytes"
+  using rust_shape_backing_checked_exact[OF assms]
+  by (auto simp: rust_shape_backing_charge_def split: if_splits)
+
+theorem rust_shape_backing_admitted_budget:
+  assumes charge: "rust_shape_backing_checked old first_new missing gc_empty gc_target gc_page row_bytes gc_entry gc_directory usize_limit wide_limit = Some metadata"
+    and admitted: "rust_pressure_preflight retained transient (table + metadata + arena + gc_intern) limit wide_limit releasable secondary result_bytes enabled after"
+  defines "gc_physical \<equiv> rust_shape_backing_charge old first_new
+    (missing - (if gc_empty \<and> missing > 0 then 1 else 0)) gc_page row_bytes
+    (if gc_directory then gc_target * gc_entry else 0)"
+  shows "rust_pressure_fits retained transient gc_physical limit wide_limit \<or>
+    rust_pressure_fits after transient gc_physical limit wide_limit"
+proof -
+  have eq: "metadata = gc_physical"
+    unfolding gc_physical_def by (rule rust_shape_backing_checked_exact[OF charge])
+  show ?thesis using rust_pressure_success_fits[OF admitted]
+    unfolding rust_pressure_fits_def eq by (auto; linarith)
+qed
 
 theorem rust_shape_backing_failure_preserves_owners:
   "rust_shape_backing_commit False old replacement new_pages = old"

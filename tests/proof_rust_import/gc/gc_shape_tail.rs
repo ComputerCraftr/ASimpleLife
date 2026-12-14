@@ -217,6 +217,33 @@ pub fn translate_backing(rows: &str, memory: &str) -> Result<String, String> {
     {
         return Err(format!("unreviewed compact backing syntax {pin:?}"));
     }
+    // Bind the checked arithmetic separately from the whole-body integrity
+    // pin: the projection below is the actual reservation formula, not an
+    // unconstrained estimate of directory and newly allocated page bytes.
+    let charge = find(&rows, "growth_reservation_bytes")?;
+    let expected_charge: syn::Block = parse_quote!({
+        let (target, missing, first_new, directory) = self.growth_plan(additional)?;
+        let first_old = self
+            .segments
+            .first()
+            .map_or(0, |page| page.capacity().min(PAGE));
+        let first_alloc = if first_new > first_old { first_new } else { 0 };
+        let full_new = missing.checked_sub(usize::from(self.segments.is_empty() && missing > 0))?;
+        let rows = first_alloc.checked_add(full_new.checked_mul(PAGE)?)?;
+        let directory_bytes = if directory {
+            target.checked_mul(std::mem::size_of::<Vec<T>>())?
+        } else {
+            0
+        };
+        (directory_bytes as u128)
+            .checked_add((rows as u128).checked_mul(std::mem::size_of::<T>() as u128)?)
+    });
+    if charge.sig
+        != parse_quote!(fn growth_reservation_bytes(&self, additional: usize) -> Option<u128>)
+        || charge.block != expected_charge
+    {
+        return Err("changed checked compact backing charge".into());
+    }
     let reservation = method(
         &memory,
         "HashLifeEngine",
@@ -281,6 +308,18 @@ pub fn translate_backing(rows: &str, memory: &str) -> Result<String, String> {
     Ok(r#"definition rust_shape_backing_charge :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat" where
   "rust_shape_backing_charge old first_new full_pages page_size row_bytes directory_bytes =
     (if first_new > old then first_new else 0) * row_bytes + full_pages * page_size * row_bytes + directory_bytes"
+definition rust_shape_backing_checked :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat option" where
+  "rust_shape_backing_checked old first_new missing gc_empty gc_target gc_page row_bytes directory_entry gc_directory usize_limit wide_limit =
+    (let omitted = (if gc_empty \<and> missing > 0 then 1 else 0);
+         gc_full = missing - omitted;
+         gc_first = (if first_new > old then first_new else 0);
+         page_rows = gc_full * gc_page;
+         gc_rows = gc_first + page_rows;
+         gc_dir = (if gc_directory then gc_target * directory_entry else 0);
+         gc_total = gc_dir + gc_rows * row_bytes
+     in if missing < omitted \<or> page_rows > usize_limit \<or> gc_rows > usize_limit \<or>
+           gc_dir > usize_limit \<or> gc_rows * row_bytes > wide_limit \<or> gc_total > wide_limit
+        then None else Some gc_total)"
 definition rust_shape_backing_commit :: "bool \<Rightarrow> (nat \<times> 'a list) list \<Rightarrow> nat option \<Rightarrow> (nat \<times> 'a list) list \<Rightarrow> (nat \<times> 'a list) list" where
   "rust_shape_backing_commit success old first_owner new_pages =
     (if \<not> success then old else

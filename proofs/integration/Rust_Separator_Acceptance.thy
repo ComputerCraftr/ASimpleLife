@@ -490,6 +490,10 @@ rust_checked rust_faq_binding_guard rust_faq_binding_exact_life rust_faq_rekey_p
     rust_spatial_guard_horizon
     spatial_axis_projection_halo
     rust_spatial_projection_locality
+    rust_shape_backing_checked_exact
+    rust_shape_backing_checked_page_overflow
+    rust_shape_backing_checked_first_and_directory
+    rust_shape_backing_admitted_budget
     rust_shape_backing_first_replacement_charged rust_shape_backing_failure_preserves_owners rust_shape_backing_preserves_old_contents rust_shape_backing_first_owner
     rust_shape_tail_slice_budget
     rust_shape_tail_slice_exact
