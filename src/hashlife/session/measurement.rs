@@ -35,6 +35,15 @@ impl HashLifeSession {
     }
 
     #[cfg(any(test, feature = "experimental-future"))]
+    pub(crate) fn set_parent_miter(&mut self, enabled: bool) {
+        self.engine
+            .future_state
+            .experimental
+            .constraint_separator
+            .miter_parent = enabled;
+    }
+
+    #[cfg(any(test, feature = "experimental-future"))]
     pub(crate) fn set_faq_marked(&mut self, enabled: bool) {
         self.engine
             .future_state

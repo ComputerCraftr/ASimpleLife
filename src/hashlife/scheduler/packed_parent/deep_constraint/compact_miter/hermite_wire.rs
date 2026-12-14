@@ -10,7 +10,7 @@ const RECOVERY_SCALE: i128 = 1 << 34;
 type Jet = [i128; Q];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) struct Ports {
+pub(in crate::hashlife) struct Ports {
     pub left: [[bool; 2]; 4],
     pub right: [[bool; 2]; 4],
     pub fixed_disagreement: bool,
@@ -213,14 +213,14 @@ fn weight<F: FnMut() -> bool>(j: usize, budget: &mut Budget<'_, F>) -> Option<i1
     Some(sum)
 }
 #[derive(Clone, Copy)]
-pub(super) struct Certificate {
+pub(in crate::hashlife) struct Certificate {
     ports: Ports,
     pub count: u8,
     pub work: usize,
 }
 
 /// Bounded contraction. Source-factor authentication is the caller's contract.
-pub(super) fn analyze<F: FnMut() -> bool>(
+pub(in crate::hashlife) fn analyze<F: FnMut() -> bool>(
     ports: &Ports,
     precision: u8,
     work: usize,
@@ -260,12 +260,12 @@ pub(super) fn analyze<F: FnMut() -> bool>(
     })
 }
 #[derive(Debug, PartialEq, Eq)]
-pub(super) struct VerificationReport {
+pub(in crate::hashlife) struct VerificationReport {
     pub valid: bool,
     pub work: usize,
 }
 /// Independent exact product check, over the same immutable port factors.
-pub(super) fn verify<F: FnMut() -> bool>(
+pub(in crate::hashlife) fn verify<F: FnMut() -> bool>(
     ports: &Ports,
     cert: &Certificate,
     work: usize,

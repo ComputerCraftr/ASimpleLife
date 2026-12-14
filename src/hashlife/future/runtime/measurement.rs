@@ -127,6 +127,7 @@ pub struct TileReceipt {
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct MiterReceipt {
+    pub parent: ParentMiterReceipt,
     pub miter_enabled: bool,
     pub miter_prefix_reads: usize,
     pub miter_prefilter_rejections: usize,
@@ -148,6 +149,24 @@ pub struct MiterReceipt {
     pub miter_gate_evaluations: usize,
     pub miter_verify_work: usize,
     pub miter_cubes: usize,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+pub struct ParentMiterReceipt {
+    pub enabled: bool,
+    pub peer_captures: usize,
+    pub attempts: usize,
+    pub source_reads: usize,
+    pub hits: usize,
+    pub refused: usize,
+    pub different: usize,
+    pub witnesses: usize,
+    pub last_witness: u8,
+    pub analyze_work: usize,
+    pub verify_work: usize,
+    pub child_reads_audited: bool,
+    pub hit_child_reads: u64,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
@@ -246,14 +265,38 @@ pub(in crate::hashlife) fn report(
             d4_candidate_requests: engine.stats.transform.d4_candidate_requests,
             d4_duplicate_candidates: engine.stats.transform.d4_duplicate_candidates,
             path_receipt: CutoverPathReceipt {
-                miter_receipt: engine
+                miter_receipt: (engine
                     .future_state
                     .experimental
                     .constraint_separator
                     .miter_fullcrop
+                    || engine
+                        .future_state
+                        .experimental
+                        .constraint_separator
+                        .miter_parent)
                     .then(|| {
                         let stats = engine.stats.miter;
                         MiterReceipt {
+                            parent: ParentMiterReceipt {
+                                enabled: engine
+                                    .future_state
+                                    .experimental
+                                    .constraint_separator
+                                    .miter_parent,
+                                peer_captures: stats.parent.peer_captures,
+                                attempts: stats.parent.attempts,
+                                source_reads: stats.parent.source_reads,
+                                hits: stats.parent.hits,
+                                refused: stats.parent.refused,
+                                different: stats.parent.different,
+                                witnesses: stats.parent.witnesses,
+                                last_witness: stats.parent.last_witness,
+                                analyze_work: stats.parent.analyze_work,
+                                verify_work: stats.parent.verify_work,
+                                child_reads_audited: cfg!(feature = "future-memory-audit"),
+                                hit_child_reads: stats.parent.hit_child_reads,
+                            },
                             miter_enabled: engine
                                 .future_state
                                 .experimental

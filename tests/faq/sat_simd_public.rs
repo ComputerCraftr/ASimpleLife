@@ -2,26 +2,35 @@
 use a_simple_life::hashlife::measure_request_json;
 use serde_json::{Value, json};
 
-fn run(constraint: bool, miter: bool, side: usize, generations: usize) -> Result<Value, String> {
+fn run(
+    constraint: bool,
+    miter: bool,
+    parent: bool,
+    packed_parent: bool,
+    seed: u64,
+    side: usize,
+    generations: usize,
+) -> Result<Value, String> {
     let request = json!({
         "schemaVersion": 1,
         "profile": "structural-only",
         "warmPrefix": false,
         "controls": {
             "warmHit": false,
-            "packedParent": false,
+            "packedParent": packed_parent,
             "separator": false,
             "separatorCandidate": false,
             "directCanonical": false,
             "exhaustiveOrientations": false,
             "h2EmptyGuard": false,
             "constraintSeparator": constraint,
-            "miterFullcrop": miter
+            "miterFullcrop": miter,
+            "miterParent": parent
         },
         "case": {
             "name": "joint-sat-simd-cold",
             "family": "cold",
-            "seed": 17493,
+            "seed": seed,
             "workload": {"kind": "seeded-soup", "side": side, "generations": generations}
         }
     });
@@ -31,8 +40,8 @@ fn run(constraint: bool, miter: bool, side: usize, generations: usize) -> Result
 
 #[test]
 fn public_constraint_and_simd_scheduler_agree_on_same_cold_workload() -> Result<(), String> {
-    let constrained = run(true, false, 32, 16)?;
-    let ordinary = run(false, false, 32, 16)?;
+    let constrained = run(true, false, false, false, 17493, 32, 16)?;
+    let ordinary = run(false, false, false, false, 17493, 32, 16)?;
     let a = &constrained["measurement"];
     let b = &ordinary["measurement"];
     assert_eq!(a["exactDigest"], b["exactDigest"]);
@@ -64,8 +73,8 @@ fn public_constraint_and_simd_scheduler_agree_on_same_cold_workload() -> Result<
 #[cfg(all(feature = "packed-leaf", feature = "authoritative-d4"))]
 #[test]
 fn public_fullcrop_miter_reuses_a_real_session_result() -> Result<(), String> {
-    let candidate = run(false, true, 32, 16)?;
-    let baseline = run(false, false, 32, 16)?;
+    let candidate = run(false, true, false, false, 17493, 32, 16)?;
+    let baseline = run(false, false, false, false, 17493, 32, 16)?;
     let a = &candidate["measurement"];
     let b = &baseline["measurement"];
     assert_eq!(a["exactDigest"], b["exactDigest"]);
@@ -84,5 +93,28 @@ fn public_fullcrop_miter_reuses_a_real_session_result() -> Result<(), String> {
             .unwrap_or(0)
             > 0
     );
+    Ok(())
+}
+
+#[test]
+fn public_parent_miter_matches_exact_scheduler() -> Result<(), String> {
+    let mut total_hits = 0;
+    for seed in [17493, 23271, 52301, 1387] {
+        let candidate = run(false, false, true, true, seed, 32, 16)?;
+        let baseline = run(false, false, false, true, seed, 32, 16)?;
+        let a = &candidate["measurement"];
+        let b = &baseline["measurement"];
+        assert_eq!(a["exactDigest"], b["exactDigest"], "seed {seed}");
+        let parent = &a["pathReceipt"]["miterReceipt"]["parent"];
+        assert_eq!(parent["enabled"], true);
+        #[cfg(feature = "future-memory-audit")]
+        {
+            assert_eq!(parent["childReadsAudited"], true);
+            assert_eq!(parent["hitChildReads"], 0, "seed {seed}");
+        }
+        total_hits += parent["hits"].as_u64().unwrap_or(0);
+        eprintln!("seed={seed} parent={parent}");
+    }
+    assert!(total_hits > 0, "no certified parent hit");
     Ok(())
 }

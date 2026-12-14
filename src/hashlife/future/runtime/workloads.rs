@@ -76,6 +76,8 @@ struct Controls {
     #[serde(default)]
     miter_fullcrop: Option<bool>,
     #[serde(default)]
+    miter_parent: Option<bool>,
+    #[serde(default)]
     faq_marked: Option<bool>,
     #[serde(default)]
     monge_marked: Option<bool>,
@@ -91,6 +93,9 @@ impl Controls {
         }
         if let Some(enabled) = self.miter_fullcrop {
             state.constraint_separator.miter_fullcrop = enabled;
+        }
+        if let Some(enabled) = self.miter_parent {
+            state.constraint_separator.miter_parent = enabled;
         }
         if let Some(enabled) = self.faq_marked {
             state.constraint_separator.faq_marked = enabled;
@@ -586,6 +591,9 @@ fn measure_grid(
         }
         if let Some(enabled) = controls.miter_fullcrop {
             session.set_fullcrop_miter(enabled);
+        }
+        if let Some(enabled) = controls.miter_parent {
+            session.set_parent_miter(enabled);
         }
         if let Some(enabled) = controls.through_sector {
             session.set_through_sector(enabled);

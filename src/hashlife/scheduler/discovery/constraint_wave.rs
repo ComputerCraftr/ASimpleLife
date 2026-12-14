@@ -302,8 +302,11 @@ impl HashLifeEngine {
         &mut self,
         task: DiscoveredJumpTask,
         physical: crate::hashlife::PackedNodeKey,
+        parent: bool,
     ) -> bool {
         use crate::probe_table::ProbeKey;
+        #[cfg(feature = "future-memory-audit")]
+        let child_reads = self.node_columns.quadrant_reads();
         let frame = self.step0_physical_to_owner(task);
         self.record_and_publish_jump_entry(
             task.key,
@@ -316,7 +319,18 @@ impl HashLifeEngine {
         if self.allocation_failed() || self.poll_advance_cancellation() {
             return false;
         }
-        self.stats.miter.miter_hits += 1;
+        if parent {
+            self.stats.miter.parent.hits += 1;
+            #[cfg(feature = "future-memory-audit")]
+            {
+                self.stats.miter.parent.hit_child_reads += self
+                    .node_columns
+                    .quadrant_reads()
+                    .saturating_sub(child_reads);
+            }
+        } else {
+            self.stats.miter.miter_hits += 1;
+        }
         true
     }
 
@@ -376,7 +390,7 @@ impl HashLifeEngine {
             }
             #[cfg(all(feature = "packed-leaf", feature = "authoritative-d4"))]
             if let Some(physical) = shared {
-                if !self.publish_miter_action(*task, physical) {
+                if !self.publish_miter_action(*task, physical, false) {
                     return false;
                 }
                 present[lane] = true;

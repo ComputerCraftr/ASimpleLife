@@ -5,6 +5,16 @@
 //! assignments. This module proves only the supplied discrepancy circuit;
 //! the caller authenticates its source, seam and requested observation.
 
+#[cfg(any(
+    test,
+    all(
+        feature = "experimental-future",
+        feature = "packed-leaf",
+        feature = "authoritative-d4"
+    )
+))]
+pub(in crate::hashlife) mod hermite_wire;
+
 const MAX_INPUTS: u8 = 24;
 const MAX_GATES: usize = 256;
 const MAX_ORDER: u8 = 4;

@@ -82,6 +82,7 @@ pub(crate) struct SchedulerTraversalStats {
 #[cfg(any(test, feature = "experimental-future"))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct MiterStats {
+    pub(crate) parent: ParentMiterStats,
     pub(crate) miter_prefix_reads: usize,
     pub(crate) miter_prefilter_rejections: usize,
     pub(crate) miter_base_batches: usize,
@@ -102,6 +103,22 @@ pub(crate) struct MiterStats {
     pub(crate) miter_gate_evaluations: usize,
     pub(crate) miter_verify_work: usize,
     pub(crate) miter_cubes: usize,
+}
+
+#[cfg(any(test, feature = "experimental-future"))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ParentMiterStats {
+    pub(crate) peer_captures: usize,
+    pub(crate) attempts: usize,
+    pub(crate) source_reads: usize,
+    pub(crate) hits: usize,
+    pub(crate) refused: usize,
+    pub(crate) different: usize,
+    pub(crate) witnesses: usize,
+    pub(crate) last_witness: u8,
+    pub(crate) analyze_work: usize,
+    pub(crate) verify_work: usize,
+    pub(crate) hit_child_reads: u64,
 }
 
 #[cfg(any(test, feature = "experimental-future"))]

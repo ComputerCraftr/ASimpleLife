@@ -21,6 +21,12 @@ mod h2_empty;
 mod owners;
 #[cfg(any(test, feature = "experimental-future"))]
 pub(super) mod packed;
+#[cfg(all(
+    feature = "experimental-future",
+    feature = "packed-leaf",
+    feature = "authoritative-d4"
+))]
+mod parent_miter;
 mod schedule;
 mod spatial;
 mod step0;
@@ -150,6 +156,12 @@ impl HashLifeEngine {
                 let mut projected = [batch[0]; SIMD_BATCH_LANES];
                 let mut projected_count = 0;
                 let mut base_count = 0;
+                #[cfg(all(
+                    feature = "experimental-future",
+                    feature = "packed-leaf",
+                    feature = "authoritative-d4"
+                ))]
+                let mut parent_peer = None;
                 let mut discovered_present =
                     self.probe_jump_cache_presence_batch(&batch_keys, batch_len);
                 if self.future_state.h2_guard_enabled()
@@ -288,6 +300,51 @@ impl HashLifeEngine {
                         continue;
                     }
 
+                    #[cfg(all(
+                        feature = "experimental-future",
+                        feature = "packed-leaf",
+                        feature = "authoritative-d4"
+                    ))]
+                    if (discovered_level, discovered_step_exp) == (3, 0)
+                        && self
+                            .future_state
+                            .experimental
+                            .constraint_separator
+                            .miter_parent
+                        && let Some(peer) = parent_peer
+                        && let Some(physical) = self.try_parent_miter(discovered, peer)
+                    {
+                        if !self.publish_miter_action(discovered, physical, true) {
+                            return self.dead_leaf;
+                        }
+                        notify_dependents(
+                            self,
+                            &canonical_task,
+                            &mut tasks,
+                            &mut dependents,
+                            &mut dependent_edges,
+                            &mut ready,
+                        );
+                        if self.allocation_failed() || self.poll_advance_cancellation() {
+                            return self.dead_leaf;
+                        }
+                        continue;
+                    }
+                    #[cfg(all(
+                        feature = "experimental-future",
+                        feature = "packed-leaf",
+                        feature = "authoritative-d4"
+                    ))]
+                    if self
+                        .future_state
+                        .experimental
+                        .constraint_separator
+                        .miter_parent
+                        && self.poll_advance_cancellation()
+                    {
+                        return self.dead_leaf;
+                    }
+
                     if let Some(result) = self
                         .dispatch_packed_parent_h1(discovered_node, discovered_step_exp)
                         .or_else(|| {
@@ -304,6 +361,22 @@ impl HashLifeEngine {
                         );
                         if !self.allocation_failed() {
                             self.stats.scheduler.packed_parent_cold_joins += 1;
+                        }
+                        #[cfg(all(
+                            feature = "experimental-future",
+                            feature = "packed-leaf",
+                            feature = "authoritative-d4"
+                        ))]
+                        if !self.allocation_failed()
+                            && (discovered_level, discovered_step_exp) == (3, 0)
+                            && self
+                                .future_state
+                                .experimental
+                                .constraint_separator
+                                .miter_parent
+                        {
+                            parent_peer =
+                                Some(parent_miter::ParentPeer::capture(self, discovered, result));
                         }
                         continue;
                     }
@@ -412,7 +485,7 @@ impl HashLifeEngine {
                             feature = "authoritative-d4"
                         ))]
                         if let Some(physical) = miter_aliases[lane] {
-                            if !self.publish_miter_action(base_tasks[lane], physical) {
+                            if !self.publish_miter_action(base_tasks[lane], physical, false) {
                                 return self.dead_leaf;
                             }
                             notify_dependents(
