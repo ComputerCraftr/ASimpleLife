@@ -136,8 +136,8 @@ impl HashLifeEngine {
         }
         #[cfg(feature = "authoritative-d4")]
         let mut frames = [[0; 4]; 8];
-        for lane in 0..batch.active_lanes {
-            let effective = base_symmetry.then(batch.transforms[lane]);
+        for (lane, &transform) in batch.transforms[..batch.active_lanes].iter().enumerate() {
+            let effective = base_symmetry.then(transform);
             let occurrences = records.map(|record| record.reference(effective));
             batch.oriented_children[lane] = occurrences.map(CanonicalShapeId::raw);
             #[cfg(feature = "authoritative-d4")]
