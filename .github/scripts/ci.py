@@ -22,7 +22,8 @@ KERNELS = [
 ]
 NATIVE_EXTRA = [cargo_test(name, "--nocapture") for name in (
     "bf::coefficient_kernels::tests",
-    "bf::tests::polynomial_backend",
+    "bf::tests::polynomial_backend::manual_rich_native_and_forced_scalar_paths_match_full_state",
+    "bf::tests::polynomial_backend::contracts::variable_trip_native_and_forced_scalar_match_at_o3",
     "bf::tests::c_super_runtime::wide_multiply",
     "tests::hashlife_cache::hashlife_d4",
     "bf::tests::c_super_runtime::generated_c_scan_uses_the_runtime_selected_kernel",
@@ -79,7 +80,10 @@ def commands(name: str) -> list[list[str]]:
     if name == "generated-c":
         return [["cargo", "test", "--locked", "--lib", name, "--", "--nocapture"] for name in (
             "template_compiles_standalone_under_strict_c23_compatibility_mode",
-            "runtime_is_clean_under_asan_ubsan", "bf::tests::polynomial_backend")]
+            "runtime_is_clean_under_asan_ubsan",
+            "bf::tests::polynomial_backend::contracts::high_wrap_powered_execution_is_ubsan_clean",
+            "bf::tests::polynomial_backend::signed_63bit_polynomial_native_execution_matches_interpreter_under_sanitizers",
+        )]
     if name == "quality":
         return [["cargo", "fmt", "--all", "--", "--check"],
                 [sys.executable, "-B", "-m", "benchmarks.drivers.check_evidence"],
@@ -91,6 +95,36 @@ def commands(name: str) -> list[list[str]]:
             ["cargo", "miri", "test", "--locked", "--lib", test, "--", *(["--exact"] if exact else []), "--test-threads=1"]
             for test, exact in MIRI_TESTS]
     raise ValueError(f"unknown CI plan: {name}")
+
+
+def selected_cases(plan: list[list[str]], inventory: set[str]) -> set[str]:
+    """Resolve the positive libtest substring filters in one build configuration."""
+    selected: set[str] = set()
+    for command in plan:
+        selector = command[command.index("--") - 1]
+        matches = {case for case in inventory if selector in case}
+        if not matches:
+            raise ValueError(f"No library tests match {selector}")
+        overlap = selected & matches
+        if overlap:
+            raise ValueError(f"Repeated library tests for {selector}: {sorted(overlap)}")
+        selected.update(matches)
+    if not selected:
+        raise ValueError("Empty focused library test plan")
+    return selected
+
+
+def verify_focused_plan(plan: list[list[str]]) -> None:
+    # Cargo lists this runner's compiled tests, including target-dependent cfg.
+    # Each actual invocation must also report a passing test, even if some
+    # discovered names are ignored on this platform.
+    builds = {tuple(command[:command.index("--") - 1]) for command in plan}
+    if len(builds) != 1:
+        raise ValueError("Expected one build configuration per focused job")
+    listing = subprocess.check_output([*builds.pop(), "--", "--list"], text=True)
+    inventory = {line.removesuffix(": test") for line in listing.splitlines() if line.endswith(": test")}
+    cases = selected_cases(plan, inventory)
+    print(f"Selected {len(cases)} distinct library tests from {len(inventory)}", flush=True)
 
 
 def musl() -> None:
@@ -142,7 +176,10 @@ def main(argv: list[str]) -> None:
     elif name == "portable-smoke":
         portable_smoke()
     else:
-        for command in commands(name):
+        plan = commands(name)
+        if name in {"native", "scalar", "generated-c"}:
+            verify_focused_plan(plan)
+        for command in plan:
             run(command)
         if name == "cross":
             verify_ci_binaries.main()

@@ -34,10 +34,42 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(ci.commands('native')[:len(ci.KERNELS)], ci.KERNELS)
         self.assertEqual(ci.commands('scalar')[:len(ci.KERNELS)], ci.KERNELS)
         self.assertIn(ci.cargo_test('hashlife::node::packed_leaf::tests::', '--nocapture'), ci.KERNELS)
-        self.assertEqual(len(ci.commands('native')), 11)
         self.assertEqual(len(ci.commands('miri')), 14)
         with self.assertRaises(ValueError):
             ci.commands('not-a-profile')
+
+    def test_polynomial_jobs_select_distinct_specialized_cases(self) -> None:
+        prefix = "bf::tests::polynomial_backend::"
+        native = {prefix + name for name in (
+            "manual_rich_native_and_forced_scalar_paths_match_full_state",
+            "contracts::variable_trip_native_and_forced_scalar_match_at_o3",
+        )}
+        sanitized = {prefix + name for name in (
+            "contracts::high_wrap_powered_execution_is_ubsan_clean",
+            "signed_63bit_polynomial_native_execution_matches_interpreter_under_sanitizers",
+        )}
+        inventory = native | sanitized | {prefix + "contracts::antipode_offsets_compose_as_one_physical_cell"}
+        broad = [ci.cargo_test(prefix[:-2])]
+        self.assertEqual(ci.selected_cases(broad, inventory), inventory)
+        for profile, expected in (("native", native), ("generated-c", sanitized)):
+            plan = [cmd for cmd in ci.commands(profile)
+                    if "polynomial_backend" in cmd[cmd.index("--") - 1]]
+            self.assertEqual(ci.selected_cases(plan, inventory), expected)
+            with self.assertRaisesRegex(ValueError, "Repeated"):
+                ci.selected_cases(broad + plan, inventory)
+            with self.assertRaisesRegex(ValueError, "No library tests"):
+                ci.selected_cases(plan, inventory - expected)
+
+    def test_focused_plan_requires_matching_compiled_test_names(self) -> None:
+        plan = [ci.cargo_test("one"), ci.cargo_test("two")]
+        with patch.object(ci.subprocess, "check_output", return_value="one: test\ntwo: test\n") as listing:
+            ci.verify_focused_plan(plan)
+            listing.assert_called_once_with(["cargo", "test", "--locked", "--lib", "--release",
+                                             "--", "--list"], text=True)
+        for output in ("", "one: test\ntwo: benchmark\n", "one_two: test\n"):
+            with patch.object(ci.subprocess, "check_output", return_value=output):
+                with self.assertRaises(ValueError):
+                    ci.verify_focused_plan(plan)
 
     def test_focused_library_tests_require_actual_passes_and_zero_exit(self) -> None:
         def fixture(summary: str, status: int = 0) -> subprocess.CompletedProcess[str]:

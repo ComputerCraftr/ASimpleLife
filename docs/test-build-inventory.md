@@ -20,6 +20,14 @@ locked cross-platform suite and binary checks.
 | Quality | Formatting, [Python checks and suites](../CONTRIBUTING.md#run-the-checks-that-cover-the-change), source policies and all-target/all-feature strict Clippy |
 | Miri | Nightly scalar storage/allocation/kernel checks retain their exact filters |
 
+Specialized jobs check their filters against the compiled library's test list
+before running them. Empty filters and overlapping selections within one build
+fail the job. The workspace release suite owns general polynomial behavior.
+The native jobs repeat only the two polynomial comparisons against forced
+scalar kernels, and the generated-C job repeats only the two polynomial
+sanitizer checks. Separate flags, targets and runtime overrides still exercise
+the same portable kernels in different configurations.
+
 The Windows job inspects the MSVC artifacts from its ordinary release build.
 Four utility binaries use `test = false` in the
 [Cargo manifest](../Cargo.toml), including the feature-gated `future_measure`.
