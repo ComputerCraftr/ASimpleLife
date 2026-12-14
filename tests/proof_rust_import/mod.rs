@@ -837,3 +837,8 @@ pub mod active_answer;
 
 #[path = "packed/eight_crop.rs"]
 pub mod eight_crop;
+
+#[path = "faq/marked_parent_arithmetic.rs"]
+mod marked_parent_arithmetic;
+#[path = "faq/marked_parent_ordered.rs"]
+pub mod marked_parent_ordered;

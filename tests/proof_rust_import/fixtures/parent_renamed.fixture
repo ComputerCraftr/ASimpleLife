@@ -1,0 +1,12 @@
+fn ordered<const N: usize>(values: [u8; N], initial: [u8; 2], backward: bool) -> (Option<u8>, [u8; 2]) {
+    let (mut x, mut y) = (u16::from(initial[0]), u16::from(initial[1]));
+    let mut found = None;
+    for pos in 0..N {
+        let input = values[if backward { N - 1 - pos } else { pos }];
+        (x, y) = ((x * u16::from(input) + y) % 25, x);
+        if x == 3 && found.is_none() {
+            found = u8::try_from(pos + 1).ok();
+        }
+    }
+    (found, [u8::try_from(x).unwrap_or(0), u8::try_from(y).unwrap_or(0)])
+}

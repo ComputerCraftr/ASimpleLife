@@ -973,3 +973,6 @@ fn physical_cost_literal_pins_observations_and_inlet_bits() -> Result<(), String
     }
     Ok(())
 }
+
+#[path = "proof_rust_import/marked_parent_tests.rs"]
+mod marked_parent_tests;

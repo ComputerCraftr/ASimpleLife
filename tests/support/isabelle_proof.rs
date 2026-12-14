@@ -180,6 +180,7 @@ const DONORS: &[(&str, &str)] = &[
         "dense_extinction.rs",
         "src/hashlife/scheduler/discovery/h2_empty.rs",
     ),
+    ("marked_parent.rs", "src/hashlife/session/marked_parent.rs"),
 ];
 
 pub(super) fn run() -> Result<()> {
@@ -450,6 +451,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         memory_lifetime,
         transform_growth,
         dense_extinction,
+        marked_parent,
     ] = contents.as_slice()
     else {
         return Err("missing Rust donor".into());
@@ -502,6 +504,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::faq_observations::translate(faq)?,
         rust_import::faq_coefficient::translate(faq)?,
         rust_import::faq_trace::translate(faq)?,
+        rust_import::marked_parent_ordered::update(marked_parent)?,
         rust_import::faq_response::translate(faq)?,
         rust_import::faq_schedule::translate(faq)?,
         rust_import::monge_session::translate(faq_session)?,
