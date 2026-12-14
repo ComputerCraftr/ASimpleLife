@@ -7,6 +7,7 @@ mod gc_slot;
 #[test]
 fn slot_bitmap_and_suspended_budget_are_source_bound() -> Result<(), String> {
     let source = include_str!("../../src/hashlife/arena/slot_search.rs");
+    gc_slot::translate_window(source, include_str!("../../src/hashlife/arena.rs"))?;
     let projection = gc_slot::translate(source)?;
     assert_eq!(
         projection,

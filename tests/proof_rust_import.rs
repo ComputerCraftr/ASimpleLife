@@ -1,4 +1,7 @@
 #[path = "proof_rust_import/mod.rs"]
+mod lowering;
+
+#[path = "proof_rust_import/suite.rs"]
 mod import;
 
 #[path = "proof_rust_import/sector_tests.rs"]
