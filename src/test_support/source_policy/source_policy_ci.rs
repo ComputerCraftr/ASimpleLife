@@ -67,15 +67,32 @@ fn cargo_targets_force_static_crt_for_musl_and_msvc() {
             assert_eq!(settings["release"], "15.1");
             assert_eq!(settings["sync"], "no");
             assert_eq!(settings["copyback"], "false");
+            let prepare = settings["prepare"].as_str().or_invariant("FreeBSD prepare");
+            assert_eq!(
+                prepare.lines().map(str::trim).collect::<Vec<_>>(),
+                [
+                    "set -eu",
+                    "test -z \"${GITHUB_TOKEN:-}\"",
+                    "time env ASSUME_ALWAYS_YES=yes pkg install -y git rust python3 rsync",
+                    "pkg clean -ay"
+                ]
+            );
             let mut guest_runs = steps.iter().filter(|step| step["shell"] == "freebsd {0}");
             let execution = guest_runs.next().or_invariant("FreeBSD execution step");
             assert!(guest_runs.next().is_none());
             assert!(execution.get("if").is_none());
             let plan = execution["run"].as_str().or_invariant("guest script");
-            assert_eq!(
+            assert!(workflow_argv(
                 plan,
-                "python3 -B /tmp/asl-ci/source/.github/scripts/freebsd_ci.py run \"${{ steps.deps.outputs.cache-hit == 'true' }}\""
-            );
+                Some("${{ steps.deps.outputs.cache-hit == 'true' }}"),
+                &[
+                    "python3",
+                    "-B",
+                    "/tmp/asl-ci/source/.github/scripts/freebsd_ci.py",
+                    "run",
+                    "ASL_EXPRESSION"
+                ]
+            ));
             let vm_index = steps
                 .iter()
                 .position(|step| step["uses"] == guest["uses"])
@@ -91,6 +108,53 @@ fn cargo_targets_force_static_crt_for_musl_and_msvc() {
             assert!(
                 vm_index < checkout_index,
                 "guest preparation must precede checkout"
+            );
+            assert_eq!(steps[checkout_index]["with"]["path"], "source");
+            assert_eq!(steps[checkout_index]["with"]["persist-credentials"], false);
+            let restore = steps
+                .iter()
+                .find(|step| step["id"] == "deps")
+                .or_invariant("guest cache restore");
+            let saves: Vec<_> = steps
+                .iter()
+                .filter(|step| {
+                    step["uses"]
+                        .as_str()
+                        .is_some_and(|uses| uses.starts_with("actions/cache/save@"))
+                })
+                .collect();
+            let [save] = saves.as_slice() else {
+                crate::invariant_failure!("one guest cache save required")
+            };
+            assert!(
+                restore["uses"]
+                    .as_str()
+                    .is_some_and(|uses| uses.starts_with("actions/cache/restore@"))
+            );
+            assert_eq!(restore["with"]["path"], "guest-deps");
+            assert_eq!(save["with"]["path"], "guest-deps");
+            assert_eq!(
+                save["with"]["key"],
+                "${{ steps.deps.outputs.cache-primary-key }}"
+            );
+            assert!(restore.get("if").is_none());
+            assert_eq!(
+                save["if"],
+                "env.ASL_CACHE_WRITE == 'true' && steps.deps.outputs.cache-hit != 'true'"
+            );
+            assert!(restore["with"].get("restore-keys").is_none());
+            let key = restore["with"]["key"]
+                .as_str()
+                .or_invariant("guest cache key");
+            assert!(
+                key.contains("env.ASL_CACHE_SCOPE")
+                    && key.contains("steps.guest.outputs.abi")
+                    && key.contains("hashFiles(")
+                    && key.contains("source/Cargo.lock")
+                    && key.contains("source/**/Cargo.toml")
+                    && key.contains("source/.cargo/config.toml")
+                    && key.contains("source/.github/scripts/*.py")
+                    && key.contains("source/.github/workflows/ci.yml")
             );
         } else {
             assert!(
@@ -109,7 +173,12 @@ fn cargo_targets_force_static_crt_for_musl_and_msvc() {
     assert!(
         steps
             .iter()
-            .any(|step| step["run"] == "${{ runner.os == 'Windows' && 'python' || 'python3' }} .github/scripts/ci.py cross"),
+            .filter_map(|step| step["run"].as_str())
+            .any(|run| workflow_argv(
+                run,
+                Some("${{ runner.os == 'Windows' && 'python' || 'python3' }}"),
+                &["ASL_EXPRESSION", ".github/scripts/ci.py", "cross"]
+            )),
         "ordinary binary artifact inventory must run on every platform"
     );
     // The driver tests exercise the actual command vectors and verifier invocation.
@@ -118,7 +187,8 @@ fn cargo_targets_force_static_crt_for_musl_and_msvc() {
             .as_array()
             .or_invariant("quality steps")
             .iter()
-            .any(|step| step["run"] == "python3 .github/scripts/ci.py quality")
+            .filter_map(|step| step["run"].as_str())
+            .any(|run| workflow_argv(run, None, &["python3", ".github/scripts/ci.py", "quality"]))
     );
     assert!(jobs.contains_key("static-crt-musl"));
     assert!(jobs.contains_key("native-kernels"));
@@ -157,6 +227,43 @@ fn cargo_targets_force_static_crt_for_musl_and_msvc() {
         ecosystems.contains(&"github-actions") && ecosystems.contains(&"cargo"),
         "Dependabot must keep both GitHub actions and Cargo dependencies current"
     );
+}
+
+fn workflow_argv(run: &str, expression: Option<&str>, expected: &[&str]) -> bool {
+    if run.contains(['\n', '\r']) {
+        return false;
+    }
+    let command = if let Some(expression) = expression {
+        if run.matches(expression).count() != 1 {
+            return false;
+        }
+        run.replacen(expression, "ASL_EXPRESSION", 1)
+    } else {
+        run.to_owned()
+    };
+    if command.contains("${{") {
+        return false;
+    }
+    shlex::split(&command).is_some_and(|words| words == expected)
+}
+
+#[test]
+fn workflow_argv_checks_quotes_expressions_and_extra_commands() {
+    let expression = "${{ steps.deps.outputs.cache-hit == 'true' }}";
+    let expected = ["python3", "-B", "runner.py", "ASL_EXPRESSION"];
+    assert!(workflow_argv(
+        &format!("python3  -B runner.py \"{expression}\""),
+        Some(expression),
+        &expected
+    ));
+    for bad in [
+        format!("python3 -B runner.py {expression} extra"),
+        format!("python3 -B runner.py {expression} {expression}"),
+        "python3 -B runner.py true".to_string(),
+        format!("python3 -B runner.py {expression}; echo bad"),
+    ] {
+        assert!(!workflow_argv(&bad, Some(expression), &expected));
+    }
 }
 
 fn read_repo_file(repo_root: &Path, relative: &str) -> String {
