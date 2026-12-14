@@ -1,5 +1,7 @@
 """One portable command plan for CI jobs and the FreeBSD guest."""
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
@@ -7,6 +9,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 
 import verify_ci_binaries as verify_ci_binaries
 
@@ -49,7 +52,21 @@ MIRI_TESTS = [
 ]
 
 
+@contextmanager
+def phase(label: str) -> Iterator[None]:
+    started = time.monotonic()
+    try:
+        yield
+    finally:
+        print(f"{label} elapsed seconds: {time.monotonic() - started:.3f}", flush=True)
+
+
 def run(command: list[str], *, stdout: int | None = None) -> subprocess.CompletedProcess[str]:
+    with phase(" ".join(command[:2])):
+        return _run(command, stdout=stdout)
+
+
+def _run(command: list[str], *, stdout: int | None = None) -> subprocess.CompletedProcess[str]:
     print("+", " ".join(map(str, command)), flush=True)
     if "--lib" in command and "test" in command:
         # Cargo reports success even when a renamed filter selects nothing.
@@ -247,14 +264,16 @@ def main(argv: list[str]) -> None:
         for command in plan:
             run(command)
         if name == "cross":
-            verify_ci_binaries.main()
+            with phase("Cargo build and binary verification"):
+                verify_ci_binaries.main()
         if name == "quality":
             strict_lint()
 
 
 if __name__ == "__main__":
     try:
-        main(sys.argv[1:])
+        with phase("CI plan"):
+            main(sys.argv[1:])
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         print(f"CI failed: {error}", file=sys.stderr)
         sys.exit(1)

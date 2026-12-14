@@ -10,6 +10,12 @@ on:
 permissions:
   contents: read
 
+# Only repository-owned push refs can populate caches. Validation uses
+# the same jobs and cache inputs with a disjoint namespace.
+env:
+  ASL_CACHE_SCOPE: ${{ github.ref == 'refs/heads/codex/validate-marked-default' && 'validation' || 'main' }}
+  ASL_CACHE_WRITE: ${{ github.repository == 'ComputerCraftr/ASimpleLife' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/validate-marked-default') }}
+
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -128,25 +134,87 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v7
-      # FreeBSD 15.1 is the production release:
-      # https://www.freebsd.org/releases/
-      - name: Run the shared CI plan in a FreeBSD guest
+      # The prepared VM must never snapshot a checkout or credentials.
+      - name: Prepare the FreeBSD guest
+        id: vm
         uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b # v1.6.0
         with:
           release: "15.1"
           arch: x86_64
+          sync: "no"
           copyback: "false"
+          disable-cache: ${{ env.ASL_CACHE_WRITE != 'true' }}
+          cache-after-prepare: ${{ env.ASL_CACHE_WRITE }}
+          cache-after-prepare-key-suffix: freebsd-15.1-amd64-pkg-v1-${{ env.ASL_CACHE_SCOPE }}
           prepare: |
             set -eu
-            env ASSUME_ALWAYS_YES=yes pkg install -y git rust python3
-          run: |
-            set -eu
-            uname -a
-            git config --global --add safe.directory "$PWD"
-            git ls-files --error-unmatch Cargo.lock
-            test "$(uname -s)" = FreeBSD
-            test "$(uname -m)" = amd64
-            case "$(uname -r)" in 15.1-RELEASE*) ;; *) exit 1 ;; esac
-            python3 .github/scripts/ci.py cross
-            python3 .github/scripts/ci.py portable-smoke
+            test -z "${GITHUB_TOKEN:-}"
+            time env ASSUME_ALWAYS_YES=yes pkg install -y git rust python3 rsync
+            pkg clean -ay
+      - name: Report prepared guest cache
+        shell: bash
+        env:
+          PREPARED_HIT: ${{ steps.vm.outputs.cache-after-prepare-hit }}
+        run: |
+          test -x "$HOME/.local/bin/freebsd"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          echo "FreeBSD prepared image exact hit: $PREPARED_HIT" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/checkout@v7
+        with:
+          path: source
+          persist-credentials: false
+      - name: Stage checkout and identify FreeBSD toolchain
+        id: guest
+        shell: bash
+        run: |
+          set -euo pipefail
+          ssh freebsd 'sh -se' > toolchain.txt <<'SH'
+          test "$(uname -s)" = FreeBSD
+          test "$(uname -m)" = amd64
+          case "$(uname -r)" in 15.1-RELEASE*) ;; *) exit 1 ;; esac
+          mkdir -m 700 /tmp/asl-ci
+          uname -mr
+          freebsd-version -ku
+          rustc -vV
+          cargo -V
+          cc --version
+          python3 -V
+          python3 -c 'import tomllib'
+          SH
+          cat toolchain.txt
+          rsync --rsync-path=/usr/local/bin/rsync -rtp source/ freebsd:/tmp/asl-ci/source/
+          echo "abi=$(sha256sum toolchain.txt | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Restore FreeBSD Cargo dependencies
+        id: deps
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: guest-deps
+          key: ${{ env.ASL_CACHE_SCOPE }}-freebsd-15.1-amd64-cross-release-all-v1-${{ steps.guest.outputs.abi }}-${{ hashFiles('source/Cargo.lock', 'source/**/Cargo.toml', 'source/.cargo/config.toml', 'source/.github/scripts/*.py', 'source/.github/workflows/ci.yml') }}
+      - name: Send only the exact guest cache
+        if: steps.deps.outputs.cache-hit == 'true'
+        run: rsync --rsync-path=/usr/local/bin/rsync -rtp guest-deps/ freebsd:/tmp/asl-ci/incoming/
+      - name: Run shared checks and simulator round-trip in FreeBSD
+        shell: freebsd {0}
+        run: |
+          set -eu
+          cd /tmp/asl-ci/source
+          git ls-files --error-unmatch Cargo.lock
+          export CARGO_HOME=/tmp/asl-ci/cargo
+          export CARGO_TARGET_DIR=/tmp/asl-ci/target
+          echo "FreeBSD exact dependency hit: ${{ steps.deps.outputs.cache-hit == 'true' }}"
+          if [ -d ../incoming ]; then
+            python3 .github/scripts/guest_cache.py restore
+          fi
+          python3 .github/scripts/ci.py cross
+          python3 .github/scripts/ci.py portable-smoke
+      - name: Collect only locked guest dependencies
+        if: env.ASL_CACHE_WRITE == 'true' && steps.deps.outputs.cache-hit != 'true'
+        run: |
+          ssh freebsd 'cd /tmp/asl-ci/source && python3 .github/scripts/guest_cache.py stage'
+          rsync --rsync-path=/usr/local/bin/rsync -rtp freebsd:/tmp/asl-ci/outgoing/ guest-deps/
+      - name: Save FreeBSD dependencies
+        if: env.ASL_CACHE_WRITE == 'true' && steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: guest-deps
+          key: ${{ steps.deps.outputs.cache-primary-key }}

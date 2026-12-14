@@ -72,7 +72,13 @@ fn cargo_targets_force_static_crt_for_musl_and_msvc() {
             let settings = &guest["with"];
             assert_eq!(settings["arch"], "x86_64");
             assert_eq!(settings["release"], "15.1");
-            let plan = settings["run"].as_str().or_invariant("guest script");
+            assert_eq!(settings["sync"], "no");
+            assert_eq!(settings["copyback"], "false");
+            let mut guest_runs = steps.iter().filter(|step| step["shell"] == "freebsd {0}");
+            let execution = guest_runs.next().or_invariant("FreeBSD execution step");
+            assert!(guest_runs.next().is_none());
+            assert!(execution.get("if").is_none());
+            let plan = execution["run"].as_str().or_invariant("guest script");
             assert!(plan.starts_with("set -eu"));
             for command in [
                 "python3 .github/scripts/ci.py cross",

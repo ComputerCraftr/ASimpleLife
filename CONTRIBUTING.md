@@ -56,7 +56,16 @@ benchmark and BF board tests together and rejects missing suites or duplicate
 test IDs. Stage new Python files before running it so Git includes them.
 
 The [CI workflow](.github/workflows/ci.yml) covers macOS, Linux, Windows, and
-a FreeBSD 15.1 guest.
+a FreeBSD 15.1 guest. Every job runs its checks even on a cache hit. Host jobs
+separate Rust dependencies by runner, toolchain, job and compiler settings.
+FreeBSD prepares the guest before copying the checkout. The
+[guest cache filter](.github/scripts/guest_cache.py) transfers up to 256 MiB of
+checksum-verified crates and complete release library groups with Cargo
+fingerprints. It excludes executable tests, build scripts and workspace outputs.
+When refreshing guest packages, bump the prepared image suffix in the workflow.
+Compare cold and warm runs of the same commit using the cache hit messages,
+VM setup duration and the shared runner's build and test timings.
+
 Use the [test build inventory](docs/test-build-inventory.md) to find checks for
 terminal behavior, generated C, native and scalar kernels, static CRT linkage,
 or targeted Miri runs. The [generated-C test guide](docs/generated-c-tests.md)
