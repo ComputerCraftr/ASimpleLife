@@ -911,3 +911,6 @@ pub mod parent_matrix_power;
 
 #[path = "faq/parent_jets.rs"]
 mod parent_jets;
+
+#[path = "encoded/encoded_session.rs"]
+pub mod encoded_session;

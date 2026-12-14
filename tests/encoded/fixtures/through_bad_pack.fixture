@@ -1,0 +1,20 @@
+use super::HashLifeSession;
+use crate::bitgrid::Coord;
+use crate::hashlife::scheduler::packed_parent::through_glider::{self, physical};
+fn sample_words(mut read: impl FnMut(usize, usize) -> Option<bool>) -> Option<[u64; 16]> {
+    let mut words = [0_u64; 16];
+    for y in 0_usize..32 {
+        for x in 0_usize..32 {
+            if read(x, y)? {
+                words[(y / 8) * 4 + x / 8] |= 1_u64 << ((y % 8) * 8 + y % 8);
+            }
+        }
+    }
+    Some(words)
+}
+fn checked_work(origin: (Coord, Coord), depth: usize, budget: usize) -> Option<usize> {
+    origin.0.checked_add(31)?;
+    origin.1.checked_add(31)?;
+    let work = 1024_usize.checked_mul(depth.checked_add(1)?)?.checked_add(4096)?;
+    (budget >= work).then_some(work)
+}

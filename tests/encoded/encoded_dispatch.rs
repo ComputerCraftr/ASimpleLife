@@ -227,3 +227,17 @@ fn physical_crop_import_rejects_mutation() -> Result<(), String> {
     }
     Ok(())
 }
+
+#[test]
+fn public_through_sampler_import_rejects_wrong_packing() -> Result<(), String> {
+    let source = include_str!("../../src/hashlife/session/through_seam.rs");
+    let bitgrid = include_str!("../../src/bitgrid.rs");
+    let imported = asl_proof_import::encoded_session::render(source, bitgrid)?;
+    assert!(imported.contains("rust_through_sample_words"));
+    asl_proof_import::encoded_session::verify_sample(source)?;
+    assert!(matches!(
+        asl_proof_import::encoded_session::verify_sample(include_str!("fixtures/through_bad_pack.fixture")),
+        Err(reason) if reason == "sample cell packing"
+    ));
+    Ok(())
+}
