@@ -664,3 +664,163 @@ fn twelve_port_public_measurement() -> Result<(), String> {
     );
     Ok(())
 }
+
+#[cfg(feature = "experimental-future")]
+mod marked_grid;
+#[cfg(feature = "experimental-future")]
+mod marked_parent_support;
+#[cfg(feature = "experimental-future")]
+mod marked_parent_polynomial;
+
+#[cfg(feature = "experimental-future")]
+#[test]
+fn parent_join_matches_literal_and_reacquired_actions() -> Result<(), String> {
+    use a_simple_life::hashlife::MarkedParentRequest;
+    use marked_parent_support::{board, expected};
+
+    let private = [0, 0];
+    let outer = [false, true];
+    let weights = [[3, 2], [2, 4]];
+    let prior = [1, 2];
+    let grid = board(private, outer, false);
+    let mut session = HashLifeSession::new();
+    session
+        .try_load_grid(&grid)
+        .map_err(|e| format!("load: {e:?}"))?;
+    let mut query = session.marked_parent().ok_or("parent context")?;
+    assert!(query.bind((0, 0), 8, 100_000).is_none());
+    assert!(query.bind((i64::MAX, 0), 0, 100_000).is_none());
+    assert!(query.bind((0, 0), 0, 1).is_none());
+    let left = query.bind((0, 0), 0, 100_000).ok_or("left bind")?;
+    let right = query.bind((14, 0), 0, 100_000).ok_or("right bind")?;
+    let misaligned = query.bind((15, 0), 0, 100_000).ok_or("negative bind")?;
+    for shared in [false, true] {
+        let request = MarkedParentRequest {
+            private,
+            outer,
+            shared,
+            weights,
+            prior,
+        };
+        let literal = expected(&board(private, outer, shared), weights, prior);
+        let joined = query
+            .join(left, right, request, 100_000)
+            .ok_or("parent join")?;
+        assert_eq!(joined.cells, literal.cells);
+        assert_eq!(joined.coefficients, literal.coefficients);
+        assert_eq!(
+            (joined.forward, joined.reverse),
+            (literal.forward, literal.reverse)
+        );
+        assert_eq!(
+            (joined.forward_final, joined.reverse_final),
+            (literal.forward_final, literal.reverse_final)
+        );
+        assert!(joined.bind_source_reads > 0);
+        assert_eq!(joined.join_source_reads, 0);
+        assert_eq!(joined.reuses, 2);
+        let direct = query
+            .direct((0, 0), 0, (14, 0), 0, request, 100_000)
+            .ok_or("direct contraction")?;
+        assert_eq!(
+            (
+                joined.cells,
+                joined.coefficients,
+                joined.forward,
+                joined.reverse,
+                joined.forward_final,
+                joined.reverse_final
+            ),
+            (
+                direct.cells,
+                direct.coefficients,
+                direct.forward,
+                direct.reverse,
+                direct.forward_final,
+                direct.reverse_final
+            )
+        );
+        assert!(direct.join_source_reads > 0);
+        assert_eq!(direct.reuses, 0);
+        assert!(query.join(left, misaligned, request, 100_000).is_none());
+        assert!(query.join(left, right, request, 95).is_none());
+        let mut invalid = request;
+        invalid.private[0] = 16;
+        assert!(query.join(left, right, invalid, 100_000).is_none());
+        invalid = request;
+        invalid.prior[0] = 25;
+        assert!(query.join(left, right, invalid, 100_000).is_none());
+    }
+    Ok(())
+}
+
+#[cfg(feature = "experimental-future")]
+#[test]
+fn parent_join_transports_reflection_and_rotation_without_reopening_source() -> Result<(), String> {
+    use a_simple_life::hashlife::MarkedParentRequest;
+    use marked_parent_support::{board, expected, transformed};
+    let request = MarkedParentRequest {
+        private: [0, 0],
+        outer: [false, true],
+        shared: true,
+        weights: [[3, 2], [2, 4]],
+        prior: [1, 2],
+    };
+    let original = board(request.private, request.outer, request.shared);
+    let literal = expected(&original, request.weights, request.prior);
+    for (frame, left_origin, right_origin) in [(1, (16, 0), (16, 14)), (4, (14, 0), (0, 0))] {
+        let grid = transformed(&original, frame).ok_or("fixture frame")?;
+        let mut session = HashLifeSession::new();
+        session
+            .try_load_grid(&grid)
+            .map_err(|e| format!("load: {e:?}"))?;
+        let mut query = session.marked_parent().ok_or("parent context")?;
+        let left = query.bind(left_origin, frame, 100_000).ok_or("left bind")?;
+        let right = query
+            .bind(right_origin, frame, 100_000)
+            .ok_or("right bind")?;
+        let wrong = query
+            .bind(right_origin, 0, 100_000)
+            .ok_or("wrong-frame bind")?;
+        let actual = query
+            .join(left, right, request, 100_000)
+            .ok_or("framed join")?;
+        assert_eq!(actual.cells, literal.cells, "frame {frame}");
+        assert_eq!(actual.coefficients, literal.coefficients, "frame {frame}");
+        assert_eq!(
+            (
+                actual.forward,
+                actual.reverse,
+                actual.forward_final,
+                actual.reverse_final
+            ),
+            (
+                literal.forward,
+                literal.reverse,
+                literal.forward_final,
+                literal.reverse_final
+            ),
+            "frame {frame}"
+        );
+        assert_eq!(actual.join_source_reads, 0);
+        assert!(query.join(left, wrong, request, 100_000).is_none());
+        let direct = query
+            .direct(left_origin, frame, right_origin, frame, request, 100_000)
+            .ok_or("direct frame")?;
+        assert_eq!(
+            (
+                actual.cells,
+                actual.coefficients,
+                actual.forward,
+                actual.reverse
+            ),
+            (
+                direct.cells,
+                direct.coefficients,
+                direct.forward,
+                direct.reverse
+            )
+        );
+    }
+    Ok(())
+}
