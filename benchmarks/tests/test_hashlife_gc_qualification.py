@@ -4,6 +4,7 @@ import json
 import argparse
 from types import SimpleNamespace
 from unittest.mock import patch
+from typing import cast
 import tempfile
 import unittest
 from pathlib import Path
@@ -53,8 +54,9 @@ class PressureGateTests(unittest.TestCase):
             registration.write_text(json.dumps({"candidate": {"path": str(candidate)},
                                                 "binarySourceRevision": "revision"}))
 
-            def supervise(argv, **kwargs):
-                request_path = Path(kwargs["env"]["ASL_WATCHDOG_REQUEST"])
+            def supervise(argv: list[str], **kwargs: object) -> SimpleNamespace:
+                env = cast(dict[str, str], kwargs["env"])
+                request_path = Path(env["ASL_WATCHDOG_REQUEST"])
                 request = json.loads(request_path.read_text())
                 self.assertEqual(argv[0], str(supervisor))
                 self.assertEqual(request["program"], str(candidate))
@@ -75,10 +77,43 @@ class PressureGateTests(unittest.TestCase):
             self.assertTrue(report["gcGatePassed"])
             self.assertEqual(report["qualificationKind"], "gc-pressure")
 
+    def test_rejects_non_object_registration_and_forged_status(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            registration = root / "registration.json"
+            registration.write_text("[]")
+            args = argparse.Namespace(registration=registration)
+            with self.assertRaisesRegex(ValueError, "registration"):
+                gate.run(args)
+            candidate, supervisor = root / "future_measure", root / "supervisor"
+            candidate.write_text("candidate")
+            supervisor.write_text("supervisor")
+            registration.write_text(json.dumps({"candidate": {}, "binarySourceRevision": "revision"}))
+
+            def supervise(argv: list[str], **kwargs: object) -> SimpleNamespace:
+                del argv
+                env = cast(dict[str, str], kwargs["env"])
+                request = json.loads(Path(env["ASL_WATCHDOG_REQUEST"]).read_text())
+                workspace = Path(request["outputDirectory"])
+                (workspace / "supervised.status.json").write_text('{"success":true,"status":false}')
+                (workspace / "supervised.stdout").write_text(json.dumps(receipt()) + "\n")
+                return SimpleNamespace(returncode=0)
+
+            with patch.object(gate, "validate_registration", return_value=(candidate, supervisor)), \
+                    patch.object(gate.subprocess, "run", side_effect=supervise):
+                with self.assertRaisesRegex(ValueError, "supervised GC run failed"):
+                    gate.run(args)
+                # A stale status cannot be reused: the exclusive run directory already exists.
+                with self.assertRaises(FileExistsError):
+                    gate.run(args)
+
     def test_duplicate_and_nonfinal_json_rejected(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "stdout"
             path.write_text(json.dumps(receipt()) + '\ntrailing output\n')
+            with self.assertRaises(ValueError):
+                gate.read_receipt(path)
+            path.write_text(json.dumps(receipt()) + "\n" + json.dumps(receipt()) + "\n")
             with self.assertRaises(ValueError):
                 gate.read_receipt(path)
             path.write_text('{"schema":"x","schema":"y"}\n')

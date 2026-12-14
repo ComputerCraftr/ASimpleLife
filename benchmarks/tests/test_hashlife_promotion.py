@@ -2,6 +2,7 @@ import copy
 import json
 from pathlib import Path
 import unittest
+from typing import cast
 
 from benchmarks.drivers import hashlife_promotion as gate
 
@@ -47,12 +48,12 @@ class RepeatableSpeedupTests(unittest.TestCase):
             "engineAccountedInlineUpperBoundBytes": 10,
             "solverLogicalAllocationPeakLowerBoundBytes": 90,
         }
-        samples = {role: copy.deepcopy(sample) for role in
+        samples = {role: cast(gate.Sample, copy.deepcopy(sample)) for role in
                    ("baseline", "candidate", "baseline_audit", "candidate_audit")}
-        item = {"case": {"family": "near-pressure", "allocationHardLimitBytes": cap,
-                         "workload": {"kind": "other"}}, "baseDispatch": "none"}
-        campaign = {"schemaVersion": 3, "targetFamily": "cold", "baselinePath": {},
-                    "candidatePath": {}}
+        item = cast(gate.Entry, {"case": {"family": "near-pressure", "allocationHardLimitBytes": cap,
+                         "workload": {"kind": "other"}}, "baseDispatch": "none"})
+        campaign = cast(gate.Campaign, {"schemaVersion": 3, "targetFamily": "cold", "baselinePath": {},
+                    "candidatePath": {}})
         self.assertTrue(gate.validate_pair(samples, item, campaign, None)[2])
         campaign["schemaVersion"] = 2
         self.assertFalse(gate.validate_pair(samples, item, campaign, None)[2])

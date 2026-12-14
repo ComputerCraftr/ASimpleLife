@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import platform
 import subprocess
+from typing import cast
 
 from . import hashlife_cutover as cutover
 from . import hashlife_promotion as promotion
@@ -31,7 +32,10 @@ def _number(value: object, minimum: int, maximum: int) -> bool:
 
 
 def validate_receipt(receipt: object) -> None:
-    if not isinstance(receipt, dict) or set(receipt) != RECEIPT_KEYS:
+    if not isinstance(receipt, dict):
+        raise ValueError("invalid GC receipt")
+    receipt = cast(dict[str, object], receipt)
+    if set(receipt) != RECEIPT_KEYS:
         raise ValueError("missing or unexpected GC receipt fields")
     if (receipt["schema"] != "asl-gc-pressure-v2" or receipt["fixture"] != POLICY["fixture"]
             or receipt["mode"] != POLICY["mode"]):
@@ -54,7 +58,10 @@ def validate_receipt(receipt: object) -> None:
     if not _number(receipt["maxSliceUnits"], 1, SLICE_LIMIT):
         raise ValueError("GC slice budget exceeded")
     allocations = receipt["allocations"]
-    if (not isinstance(allocations, list) or len(allocations) != 3
+    if not isinstance(allocations, list):
+        raise ValueError("invalid allocation counters")
+    allocations = cast(list[object], allocations)
+    if (len(allocations) != 3
             or any(type(value) is not int or value != 0 for value in allocations)):
         raise ValueError("allocation attempt during pressure window")
 
@@ -75,6 +82,8 @@ def read_receipt(path: Path) -> object:
     nonempty = [line for line in lines if line.strip()]
     if not nonempty:
         raise ValueError("empty supervised output")
+    if sum(line.lstrip().startswith("{") for line in nonempty) != 1:
+        raise ValueError("ambiguous supervised output")
     receipt = json.loads(nonempty[-1], object_pairs_hook=_object)
     validate_receipt(receipt)
     return receipt
@@ -112,9 +121,13 @@ def validate_registration(registration: dict[str, object]) -> tuple[Path, Path]:
     artifacts: list[Path] = []
     for name in ("candidate", "supervisor"):
         item = registration.get(name)
-        if not isinstance(item, dict) or not isinstance(item.get("path"), str):
+        if not isinstance(item, dict):
             raise ValueError("invalid artifact registration")
-        path = Path(item["path"])
+        item = cast(dict[str, object], item)
+        raw_path = item.get("path")
+        if not isinstance(raw_path, str):
+            raise ValueError("invalid artifact path")
+        path = Path(raw_path)
         if name == "candidate" and path.name != "future_measure":
             raise ValueError("GC candidate must be future_measure")
         if _artifact(path) != item:
@@ -126,7 +139,10 @@ def validate_registration(registration: dict[str, object]) -> tuple[Path, Path]:
 def run(args: argparse.Namespace) -> None:
     registration_path = args.registration.resolve(strict=True)
     registration_hash = cutover.digest(registration_path)
-    registration = json.loads(registration_path.read_text(encoding="utf-8"), object_pairs_hook=_object)
+    raw_registration: object = json.loads(registration_path.read_text(encoding="utf-8"), object_pairs_hook=_object)
+    if not isinstance(raw_registration, dict):
+        raise ValueError("invalid GC registration")
+    registration = cast(dict[str, object], raw_registration)
     candidate, supervisor = validate_registration(registration)
     workspace = registration_path.parent / "gc-pressure-run"
     workspace.mkdir()
@@ -140,10 +156,14 @@ def run(args: argparse.Namespace) -> None:
                             env=os.environ | {"ASL_WATCHDOG_REQUEST": str(launch)},
                             stdout=subprocess.DEVNULL, check=False)
     status_path = workspace / "supervised.status.json"
-    if result.returncode != 0 or not status_path.is_file():
+    if result.returncode != 0 or status_path.is_symlink() or not status_path.is_file():
         raise ValueError("supervised GC run failed")
-    status = json.loads(status_path.read_text(encoding="utf-8"), object_pairs_hook=_object)
-    if status.get("success") is not True or status.get("status") != 0:
+    raw_status: object = json.loads(status_path.read_text(encoding="utf-8"), object_pairs_hook=_object)
+    if not isinstance(raw_status, dict):
+        raise ValueError("invalid supervisor status")
+    status = cast(dict[str, object], raw_status)
+    exit_status = status.get("status")
+    if status.get("success") is not True or type(exit_status) is not int or exit_status != 0:
         raise ValueError("supervised GC run failed")
     receipt_path = workspace / "supervised.stdout"
     receipt = read_receipt(receipt_path)

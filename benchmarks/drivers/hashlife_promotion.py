@@ -630,7 +630,7 @@ def run(args: argparse.Namespace) -> None:
         report["qualificationKind"] = "performance"
         report["rssMedianRatios"] = rss_medians
         report["rssGatePassed"] = all(ratio <= MAX_OWNED_RATIO for ratio in rss_medians.values())
-        report["qualified"] = bool(report["qualified"] and report["rssGatePassed"])
+        report["performanceQualified"] = bool(report.pop("qualified") and report["rssGatePassed"])
     if backoff_timing is not None:
         report["backoffControlTiming"] = backoff_timing
     write_json(out / "report.json", report)
