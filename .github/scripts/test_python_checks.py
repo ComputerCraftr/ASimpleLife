@@ -63,13 +63,14 @@ class PythonChecksTest(unittest.TestCase):
             root = Path(directory)
             hidden = root / ".hidden"
             hidden.mkdir()
-            config = Path(__file__).resolve().parents[2] / "pyrightconfig.json"
-            (root / "pyrightconfig.json").write_text(config.read_text())
+            config_root = Path(__file__).resolve().parents[2]
+            for config in ("pyrightconfig.json", "mypy.ini", "ruff.toml"):
+                (root / config).write_text((config_root / config).read_text())
             bad = hidden / "bad.py"
             bad.write_text('import os\n\ndef identity(x):\n    return x\n')
             for command, diagnostic in [
                 (["ruff", "check"], "F401"),
-                (["mypy", "--strict"], "no-untyped-def"),
+                (["mypy"], "no-untyped-def"),
                 (["pyright"], "reportUnknownParameterType"),
             ]:
                 with self.subTest(tool=command[0]):
@@ -85,6 +86,10 @@ class PythonChecksTest(unittest.TestCase):
         with patch("python_checks.subprocess.run") as run:
             python_checks.check(Path("."), files)
         self.assertEqual(run.call_count, 3)
+        mypy = run.call_args_list[1].args[0]
+        self.assertIn("--config-file", mypy)
+        self.assertEqual(mypy[mypy.index("--config-file") + 1], "mypy.ini")
+        self.assertNotIn("--strict", mypy)
         for call in run.call_args_list:
             self.assertEqual(call.args[0][-2:], files)
             self.assertTrue(call.kwargs["check"])

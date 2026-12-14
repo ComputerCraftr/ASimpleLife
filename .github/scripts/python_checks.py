@@ -28,7 +28,7 @@ def check(root: Path, files: list[str]) -> None:
     for tool in ("ruff", "mypy", "pyright"):
         command = {
             "ruff": [sys.executable, "-m", "ruff", "check"],
-            "mypy": [sys.executable, "-m", "mypy", "--strict"],
+            "mypy": [sys.executable, "-m", "mypy", "--config-file", str(root / "mypy.ini")],
             "pyright": [sys.executable, "-m", "pyright"],
         }[tool]
         print(f"Checking {len(files)} tracked Python files with {tool}", flush=True)
