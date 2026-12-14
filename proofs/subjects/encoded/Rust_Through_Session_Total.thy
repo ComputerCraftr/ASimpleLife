@@ -132,7 +132,7 @@ theorem rust_through_sample_words_total:
   by (simp add: rust_through_sample_words_def through_sample_points_def through_sample_fold_option)
 
 theorem rust_through_sample_words_exact:
-  fixes reader :: "nat \Rightarrow> nat \Rightarrow> bool"
+  fixes reader :: "nat \<Rightarrow> nat \<Rightarrow> bool"
   assumes "x < 32" "y < 32"
   defines "words \<equiv> foldl (through_sample_write reader) (replicate 16 0) through_sample_points"
   shows "rust_through_sample_words (\<lambda>x y. Some (reader x y)) = Some words \<and>
@@ -149,7 +149,22 @@ proof -
   have unique: "(\<exists>q \<in> set through_sample_points. reader (snd q) (fst q) \<and>
       through_sample_slot q = through_sample_slot ?p \<and>
       through_sample_bit q = through_sample_bit ?p) = reader x y"
-    using member through_sample_address_injective by auto
+  proof
+    assume "\<exists>q \<in> set through_sample_points. reader (snd q) (fst q) \<and>
+      through_sample_slot q = through_sample_slot ?p \<and>
+      through_sample_bit q = through_sample_bit ?p"
+    then obtain q where q: "q \<in> set through_sample_points" "reader (snd q) (fst q)"
+      "through_sample_slot q = through_sample_slot ?p" "through_sample_bit q = through_sample_bit ?p"
+      by blast
+    have "q = ?p" by (rule through_sample_address_injective[OF q(1) member q(3,4)])
+    then show "reader x y" using q(2) by simp
+  next
+    assume "reader x y"
+    then show "\<exists>q \<in> set through_sample_points. reader (snd q) (fst q) \<and>
+      through_sample_slot q = through_sample_slot ?p \<and>
+      through_sample_bit q = through_sample_bit ?p"
+      using member by (intro bexI[of _ ?p]) simp_all
+  qed
   have recovered: "bit (words ! through_sample_slot ?p) (through_sample_bit ?p) = reader x y"
     using folded bounds unique by (simp add: words_def)
   show ?thesis using recovered
