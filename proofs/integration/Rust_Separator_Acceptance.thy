@@ -170,6 +170,8 @@ rust_checked rust_faq_binding_guard rust_faq_binding_exact_life rust_faq_rekey_p
     rust_faq_fallback_sampled
     rust_faq_fallback_refusal
     rust_reserved_nibble_physical
+    rust_crop_key_bound rust_crop_unpublished rust_crop_fresh_tick
+    rust_crop_join_preserves rust_crop_resume_preserves rust_crop_first_miss rust_crop_hit_physical
     rust_reserved_pending_excludes_collection
     rust_reserved_resume_identity
     rust_reserved_cancel_or_failure

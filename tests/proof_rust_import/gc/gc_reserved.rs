@@ -517,7 +517,7 @@ pub fn translate(stream: &str, memory: &str, owner: &str, errors: &str) -> Resul
     }
     prepared_identity(&stream)?;
     let eligibility = renewal_condition(&owner, &stream)?;
-    let stages = stage_limit(&stream)?;
+    let (stages, cache) = stage_limit(&stream)?;
     let mut helpers = stream.items.iter().filter_map(|item| match item {
         Item::Fn(f) if f.sig.ident == "crop_nibbles" => Some(f),
         _ => None,
@@ -548,7 +548,7 @@ definition rust_reserved_nibble :: "16 word \<Rightarrow> nat \<Rightarrow> 16 w
   "rust_reserved_nibble bits q = (let packed = (bits AND 0xc3c3) OR
       push_bit 2 (bits AND 0x0c0c) OR drop_bit 2 (bits AND 0x3030)
     in drop_bit ([0,4,8,12] ! q) packed AND 15)"
-definition rust_reserved_stages :: nat where "rust_reserved_stages = {stages}"
+{cache}definition rust_reserved_stages :: nat where "rust_reserved_stages = {stages}"
 definition rust_reserved_workspace :: "bool \<Rightarrow> 'a \<Rightarrow> 'a \<Rightarrow> 'a" where
   "rust_reserved_workspace started saved fresh = (if started then saved else fresh)"
 definition rust_reserved_sibling_write :: "'a list \<Rightarrow> nat \<Rightarrow> 'a \<Rightarrow> 'a list" where
@@ -736,7 +736,7 @@ fn prepared_identity(stream: &syn::File) -> Result<(), String> {
 
 // Project the outer producer loop, retaining arbitrary charges for nested
 // joins. Their individual operations are not inferred from the stage debit.
-fn stage_limit(stream: &syn::File) -> Result<u32, String> {
+fn stage_limit(stream: &syn::File) -> Result<(u32, String), String> {
     let mut limits = stream.items.iter().filter_map(|item| match item {
         Item::Const(c) if c.ident == "BUILD_STEPS_PER_POLL" => Some(c),
         _ => None,
@@ -836,18 +836,7 @@ fn stage_limit(stream: &syn::File) -> Result<u32, String> {
     {
         return Err("reserved phase partition".into());
     }
-    #[derive(Default)]
-    struct SiblingUses(usize);
-    impl<'ast> syn::visit::Visit<'ast> for SiblingUses {
-        fn visit_ident(&mut self, id: &'ast syn::Ident) {
-            self.0 += usize::from(id == "siblings");
-        }
-    }
-    let mut sibling_uses = SiblingUses::default();
-    syn::visit::Visit::visit_expr_match(&mut sibling_uses, dispatch);
-    if sibling_uses.0 != 1 {
-        return Err("unexpected in-flight sibling access".into());
-    }
+    let cache = super::gc_crop::lower(&dispatch.arms[2])?;
     let carry: syn::Arm = parse_quote!(
         BuildPhase::Carry { node, depth, path } => {
             let i = (*path & 3) as usize;
@@ -898,10 +887,14 @@ fn stage_limit(stream: &syn::File) -> Result<u32, String> {
     struct Uses {
         all: usize,
         joins: usize,
+        siblings: usize,
+        nibbles: usize,
     }
     impl<'ast> syn::visit::Visit<'ast> for Uses {
         fn visit_ident(&mut self, id: &'ast syn::Ident) {
             self.all += usize::from(id == "budget");
+            self.siblings += usize::from(id == "siblings");
+            self.nibbles += usize::from(id == "nibbles");
         }
         fn visit_expr_method_call(&mut self, e: &'ast syn::ExprMethodCall) {
             if *e == parse_quote!(join.poll(engine, &mut budget)) {
@@ -915,7 +908,13 @@ fn stage_limit(stream: &syn::File) -> Result<u32, String> {
     if uses.all != 4 || uses.joins != 4 {
         return Err("changed join budget transfer".into());
     }
-    value.base10_parse().map_err(|e| e.to_string())
+    if uses.siblings != 1 || uses.nibbles != 2 {
+        return Err("unexpected in-flight sibling or crop cache access".into());
+    }
+    Ok((
+        value.base10_parse::<u32>().map_err(|e| e.to_string())?,
+        cache,
+    ))
 }
 
 /// Source-bound projection of the rollback callee used by the reserved error

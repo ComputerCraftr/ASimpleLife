@@ -92,6 +92,8 @@ pub mod faq_session;
 pub mod faq_trace;
 #[path = "gc/gc_backoff.rs"]
 pub mod gc_backoff;
+#[path = "gc/gc_crop.rs"]
+mod gc_crop;
 #[path = "gc/gc_idle_poll.rs"]
 pub mod gc_idle_poll;
 #[path = "gc/gc_jump.rs"]

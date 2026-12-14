@@ -21,6 +21,79 @@ proof -
         bit_and_iff bit_push_bit_iff bit_drop_bit_eq possible_bit_word pair triple Suc_numeral)
 qed
 
+text \<open>The local nibble table belongs to one exclusive tick. A valid
+entry names a live row with the four requested cells. We assume that a
+successful nested join realizes its leaf inputs. The stability premise for
+an intervening poll concerns only previously cached rows.\<close>
+
+definition gc_crop_valid where
+  "gc_crop_valid live read cache \<longleftrightarrow>
+    (\<forall>k node. cache k = Some node \<longrightarrow> live node \<and> (\<forall>i<4. read node i = bit (k::16 word) i))"
+
+theorem rust_crop_key_bound:
+  "unat (rust_reserved_nibble bits q) < 16"
+proof -
+  have masked: "rust_reserved_nibble bits q \<le> (15::16 word)"
+    unfolding rust_reserved_nibble_def Let_def by (rule word_and_le1)
+  have "rust_reserved_nibble bits q < (16::16 word)"
+    using masked by (rule le_less_trans) simp
+  then show ?thesis using unat_mono by fastforce
+qed
+
+lemma gc_crop_leaf_exact:
+  assumes "i < 4"
+  shows "rust_crop_leaf key i = bit key i"
+proof -
+  have "i = 0 \<or> i = 1 \<or> i = 2 \<or> i = 3" using assms by arith
+  then show ?thesis by (auto simp: rust_crop_leaf_def)
+qed
+
+theorem rust_crop_unpublished:
+  "rust_crop_fill cache key None failed = cache"
+  "rust_crop_fill cache key ready True = cache"
+  by (auto simp: rust_crop_fill_def split: option.splits)
+
+theorem rust_crop_fresh_tick:
+  "gc_crop_valid live read (rust_reserved_workspace False saved (\<lambda>k. None))"
+  by (simp add: gc_crop_valid_def rust_reserved_workspace_def)
+
+theorem rust_crop_join_preserves:
+  assumes valid: "gc_crop_valid live read cache"
+    and row: "live node"
+    and joined: "\<And>i. i < 4 \<Longrightarrow> read node i = rust_crop_leaf key i"
+  shows "gc_crop_valid live read (rust_crop_fill cache key (Some node) False)"
+proof -
+  have correct: "\<And>i. i < 4 \<Longrightarrow> read node i = bit key i"
+    using joined gc_crop_leaf_exact by metis
+  show ?thesis using valid row correct
+    by (auto simp: gc_crop_valid_def rust_crop_fill_def split: if_splits)
+qed
+
+theorem rust_crop_resume_preserves:
+  assumes valid: "gc_crop_valid live read cache"
+    and occupied: "\<And>k n. cache k = Some n \<Longrightarrow> live n \<Longrightarrow> live' n"
+    and stable: "\<And>k n i. cache k = Some n \<Longrightarrow> i < 4 \<Longrightarrow> read' n i = read n i"
+  shows "gc_crop_valid live' read' (rust_reserved_workspace True cache fresh)"
+  using valid occupied stable by (auto simp: gc_crop_valid_def rust_reserved_workspace_def)
+
+theorem rust_crop_first_miss:
+  "map fst (rust_crop_hits cache bits qs) =
+    takeWhile (\<lambda>q. cache (rust_reserved_nibble bits q) \<noteq> None) qs"
+  by (induction qs) (auto split: option.splits)
+
+theorem rust_crop_hit_physical:
+  assumes valid: "gc_crop_valid live read cache"
+    and hit: "(q,node) \<in> set (rust_crop_hits cache bits qs)"
+    and bounds: "q < 4" "i < 4"
+  shows "live node \<and> read node i =
+    bit bits (4 * (2 * (q div 2) + i div 2) + 2 * (q mod 2) + i mod 2)"
+proof -
+  have key: "cache (rust_reserved_nibble bits q) = Some node"
+    using hit by (induction qs) (auto split: option.splits)
+  show ?thesis using valid key bounds rust_reserved_nibble_physical[OF bounds, of bits]
+    unfolding gc_crop_valid_def by blast
+qed
+
 theorem rust_reserved_pending_excludes_collection:
   assumes "rust_reserved_poll False False None root gen ep = (active,r,g,e)"
   shows "\<not> rust_reserved_safe active tx" "r = root" "g = gen" "e = ep"
