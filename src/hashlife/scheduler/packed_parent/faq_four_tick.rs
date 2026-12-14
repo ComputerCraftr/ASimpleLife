@@ -61,6 +61,13 @@ fn next_cell(center: u64, neighbours: [u64; 8]) -> u64 {
     (two_or_three & one) | (two_or_three & center)
 }
 
+/// Reuse the proved lane circuit for the low sixteen assignment bits.
+#[cfg(feature = "experimental-future")]
+pub(in crate::hashlife) fn next_cell_16(center: u16, neighbours: [u16; 8]) -> u16 {
+    let bytes = next_cell(u64::from(center), neighbours.map(u64::from)).to_le_bytes();
+    u16::from_le_bytes([bytes[0], bytes[1]])
+}
+
 fn marked_coefficient(sum: u16) -> u8 {
     let weight = u32::from(sum);
     u8::try_from((weight * weight.saturating_sub(1) / 2) % 25).unwrap_or(0)

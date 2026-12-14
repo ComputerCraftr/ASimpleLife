@@ -182,6 +182,7 @@ const DONORS: &[(&str, &str)] = &[
         "src/hashlife/scheduler/discovery/h2_empty.rs",
     ),
     ("marked_parent.rs", "src/hashlife/session/marked_parent.rs"),
+    ("planar_tick.rs", "src/hashlife/session/planar_tick.rs"),
     (
         "parent_polynomial.rs",
         "src/hashlife/session/parent_polynomial.rs",
@@ -459,6 +460,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         transform_growth,
         dense_extinction,
         marked_parent,
+        planar_tick,
         parent_polynomial,
         through_session,
     ] = contents.as_slice()
@@ -508,6 +510,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::monge_inlets::summaries(monge_four)?,
         rust_import::monge_schedule::packed_selection(monge)?,
         rust_import::faq_circuit::translate(faq)?,
+        rust_import::planar_circuit::translate(planar_tick, faq)?,
         rust_import::faq_cone::translate(faq)?,
         rust_import::faq_masks::translate(faq)?,
         rust_import::faq_forward::translate(faq)?,

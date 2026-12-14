@@ -1,6 +1,7 @@
 //! Exact one-tick joint response for a bounded physical port chart.
 use super::HashLifeSession;
 use crate::bitgrid::Coord;
+use crate::hashlife::scheduler::packed_parent::faq_four_tick::next_cell_16;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 mod project;
@@ -24,7 +25,7 @@ fn demanded_assignments(marks: [u16; 4], demand: &[Option<bool>; 4]) -> u16 {
         .zip(marks)
         .fold(u16::MAX, |bits, (wanted, observed)| {
             bits & match wanted {
-                None => u16::MAX,
+                Option::None => u16::MAX,
                 Some(true) => observed,
                 Some(false) => !observed,
             }
@@ -63,7 +64,8 @@ impl HashLifeSession {
             if self.engine.poll_advance_cancellation() {
                 return None;
             }
-            let mut count = [0_u16; 4];
+            let mut neighbours = [0_u16; 8];
+            let mut count = 0;
             let mut center = 0;
             for dy in -1..=1 {
                 for dx in -1..=1 {
@@ -87,18 +89,12 @@ impl HashLifeSession {
                     if dx == 0 && dy == 0 {
                         center = bits;
                     } else {
-                        let mut carry = bits;
-                        for plane in &mut count {
-                            let next = *plane & carry;
-                            *plane ^= carry;
-                            carry = next;
-                        }
+                        neighbours[count] = bits;
+                        count += 1;
                     }
                 }
             }
-            let two = !count[0] & count[1] & !count[2] & !count[3];
-            let three = count[0] & count[1] & !count[2] & !count[3];
-            output[m] = three | (center & two);
+            output[m] = next_cell_16(center, neighbours);
         }
         if self.engine.arena_epoch != epoch || self.engine.poll_advance_cancellation() {
             return None;

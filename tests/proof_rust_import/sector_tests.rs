@@ -713,3 +713,62 @@ fn one_tick_receiver_rejects_guard_geometry_and_factor_mutations() -> Result<(),
     }
     Ok(())
 }
+
+#[test]
+fn planar_circuit_import_checks_masks_and_real_adapter() -> Result<(), String> {
+    let planar = include_str!("../../src/hashlife/session/planar_tick.rs");
+    let faq = include_str!("../../src/hashlife/scheduler/packed_parent/faq_four_tick.rs");
+    let original = lowering::planar_circuit::translate(planar, faq)?;
+    let changed = mutate_once(planar, "0xaaaa_u16", "0xaaab_u16");
+    assert_ne!(
+        original,
+        lowering::planar_circuit::translate(&changed, faq)?
+    );
+    for (before, after) in [
+        ("Some(false) => !observed", "Some(false) => observed"),
+        (".fold(u16::MAX", ".fold(0_u16"),
+    ] {
+        let changed = mutate_once(planar, before, after);
+        assert_ne!(planar, changed);
+        assert!(lowering::planar_circuit::translate(&changed, faq).is_err());
+    }
+    let changed = mutate_once(
+        planar,
+        "output[m] = next_cell_16(center, neighbours);",
+        "output[m] = 0;",
+    );
+    assert_ne!(planar, changed);
+    assert!(lowering::planar_circuit::translate(&changed, faq).is_err());
+    assert!(
+        lowering::planar_circuit::translate(&format!("{planar}\ntype u16 = u64;"), faq).is_err()
+    );
+    assert!(
+        lowering::planar_circuit::translate(planar, &format!("{faq}\ntype u16 = u64;")).is_err()
+    );
+    let shadow_impl =
+        format!("{planar}\n#[cfg(test)] impl HashLifeSession {{ fn planar_tick_one(&self) {{}} }}");
+    assert!(lowering::planar_circuit::translate(&shadow_impl, faq).is_err());
+    let qualified_impl = format!(
+        "{planar}\n#[cfg(test)] impl crate::hashlife::HashLifeSession {{ fn planar_tick_one(&self) {{}} }}"
+    );
+    assert!(lowering::planar_circuit::translate(&qualified_impl, faq).is_err());
+    let configured = mutate_once(planar, "let lanes =", "#[cfg(test)] let lanes =");
+    assert_ne!(planar, configured);
+    assert!(lowering::planar_circuit::translate(&configured, faq).is_err());
+    let renamed = planar
+        .replace("|bits, (wanted, observed)|", "|mask, (wanted, observed)|")
+        .replace("bits & match wanted", "mask & match wanted");
+    assert_ne!(planar, renamed);
+    assert_eq!(
+        original,
+        lowering::planar_circuit::translate(&renamed, faq)?
+    );
+    let changed = mutate_once(
+        faq,
+        "u16::from_le_bytes([bytes[0], bytes[1]])",
+        "u16::from_le_bytes([bytes[1], bytes[0]])",
+    );
+    assert_ne!(faq, changed);
+    assert!(lowering::planar_circuit::translate(planar, &changed).is_err());
+    Ok(())
+}

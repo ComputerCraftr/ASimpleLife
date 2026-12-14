@@ -66,6 +66,8 @@ pub mod encoded_source;
 pub mod faq_chart_world;
 #[path = "faq/faq_circuit.rs"]
 pub mod faq_circuit;
+#[path = "faq/planar_circuit.rs"]
+pub mod planar_circuit;
 #[path = "faq/faq_coefficient.rs"]
 pub mod faq_coefficient;
 #[path = "faq/faq_cone.rs"]
