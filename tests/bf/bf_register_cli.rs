@@ -4,7 +4,7 @@ use a_simple_life::bf::{
 };
 use a_simple_life::bitgrid::BitGrid;
 use a_simple_life::engine::SimulationSession;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::path::Path;
 use std::process::{Command, Output};
 use std::time::Duration;
@@ -37,24 +37,9 @@ fn run_project_cli(
     .or_invariant("bounded physical register subprocess")
 }
 
-fn scalar_tick(cells: &HashSet<(i64, i64)>) -> HashSet<(i64, i64)> {
-    let mut neighbors = HashMap::new();
-    for &(x, y) in cells {
-        for dx in -1..=1 {
-            for dy in -1..=1 {
-                if dx != 0 || dy != 0 {
-                    *neighbors.entry((x + dx, y + dy)).or_insert(0_u8) += 1;
-                }
-            }
-        }
-    }
-    neighbors
-        .into_iter()
-        .filter_map(|(cell, count)| {
-            (count == 3 || count == 2 && cells.contains(&cell)).then_some(cell)
-        })
-        .collect()
-}
+#[path = "../support/scalar_life.rs"]
+mod scalar_life;
+use scalar_life::scalar_tick;
 
 #[test]
 fn public_emission_evolves_through_life_and_public_decoder_reads_the_byte() {

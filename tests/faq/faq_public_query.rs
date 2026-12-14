@@ -1,3 +1,4 @@
+use a_simple_life::RequiredExt;
 use a_simple_life::bitgrid::BitGrid;
 use a_simple_life::hashlife::{HashLifeSession, MarkedFourTickDemand};
 
@@ -75,5 +76,170 @@ fn marked_query_uses_default_build_fast_path_and_exact_fallback() -> Result<(), 
         .advance_root(1)
         .map_err(|e| format!("advance: {e:?}"))?;
     assert_eq!(session.generation(), 1);
+    Ok(())
+}
+
+#[path = "../support/scalar_life.rs"]
+mod scalar_life;
+use scalar_life::scalar_tick;
+
+fn physical_point(frame: u8, (mut x, mut y): (u8, u8)) -> (u8, u8) {
+    if frame & 1 != 0 {
+        x = 15 - x;
+    }
+    for _ in 0..frame / 2 {
+        (x, y) = (15 - y, x);
+    }
+    (x, y)
+}
+
+fn ordered_hit(coefficients: [u8; 2]) -> u8 {
+    let (mut a, mut b) = (1_u16, 2_u16);
+    for (index, coefficient) in coefficients.into_iter().enumerate() {
+        (a, b) = ((a * u16::from(coefficient) + b) % 25, a);
+        if a == 3 {
+            return if index == 0 { 1 } else { 2 };
+        }
+    }
+    0
+}
+
+fn scalar_marked_lane(
+    source: &std::collections::HashSet<(i64, i64)>,
+    frame: u8,
+    weights: [u8; 2],
+    assignment: u8,
+) -> ([u8; 2], u8, u8) {
+    if !(2..=4).contains(&assignment.count_ones()) {
+        return ([0, 0], 255, 255);
+    }
+    let mut cells = source.clone();
+    for (index, point) in [(5, 4), (9, 4), (5, 7), (9, 7), (5, 10), (9, 10)]
+        .into_iter()
+        .enumerate()
+    {
+        let (x, y) = physical_point(frame, point);
+        let point = (i64::from(x), i64::from(y));
+        cells.remove(&point);
+        if assignment & (1 << index) != 0 {
+            cells.insert(point);
+        }
+    }
+    let marks = [(6, 7), (8, 7)].map(|point| physical_point(frame, point));
+    let mut coefficients = [0_u8; 2];
+    for tick in 1..=4 {
+        cells = scalar_tick(&cells);
+        if tick == 2 || tick == 4 {
+            let sum: u16 = marks
+                .into_iter()
+                .zip(weights)
+                .map(|((x, y), weight)| {
+                    if cells.contains(&(i64::from(x), i64::from(y))) {
+                        u16::from(weight)
+                    } else {
+                        0
+                    }
+                })
+                .sum();
+            let coefficient = sum * sum.saturating_sub(1) / 2 % 25;
+            coefficients[tick / 2 - 1] =
+                u8::try_from(coefficient).or_invariant("coefficient modulo 25 fits u8");
+        }
+    }
+    (
+        coefficients,
+        ordered_hit(coefficients),
+        ordered_hit([coefficients[1], coefficients[0]]),
+    )
+}
+
+#[test]
+fn public_marked_queries_match_independent_life_for_all_frames_and_budgets() -> Result<(), String> {
+    let interacting: &[(u8, u8)] = &[(3, 5), (7, 7), (4, 9), (3, 8), (4, 7), (8, 7), (3, 9)];
+    let other: &[(u8, u8)] = &[
+        (3, 3),
+        (6, 4),
+        (7, 4),
+        (8, 4),
+        (4, 6),
+        (6, 7),
+        (8, 7),
+        (9, 8),
+    ];
+    for (live, weights) in [
+        (other, [2, 5]),
+        (interacting, [2, 5]),
+        (interacting, [5, 7]),
+    ] {
+        for frame in 0..8 {
+            let source: std::collections::HashSet<(i64, i64)> = live
+                .iter()
+                .copied()
+                .map(|point| physical_point(frame, point))
+                .map(|(x, y)| (i64::from(x), i64::from(y)))
+                .collect();
+            let grid = BitGrid::from_cells(&source.iter().copied().collect::<Vec<_>>());
+            let mut session = HashLifeSession::new();
+            session
+                .try_load_grid(&grid)
+                .map_err(|error| format!("load: {error:?}"))?;
+            let demand = MarkedFourTickDemand {
+                frame,
+                seam: [0, 1, 2, 3, 4, 5],
+                marks: [(6, 7), (8, 7)].map(|point| physical_point(frame, point)),
+                weights,
+            };
+            let mut query = session.marked_four_tick();
+            let fast = query
+                .query((0, 0), demand, 20_000)
+                .ok_or("admitted query")?;
+            assert!(!fast.cache_hit);
+            assert_eq!(fast.source_reads, 93);
+            let warm = query.query((0, 0), demand, 1).ok_or("memoized query")?;
+            assert!(warm.cache_hit);
+            assert_eq!(
+                (warm.source_reads, warm.factors, warm.work_bound),
+                (0, 0, 1)
+            );
+            // Zero budget deliberately selects the exact fallback; it is not a
+            // claim that fallback execution is bounded by this budget.
+            let fallback = query
+                .query((0, 0), demand, 0)
+                .ok_or("zero-budget fallback")?;
+            assert!(!fallback.cache_hit);
+            for lane in 0_u8..64 {
+                let (coefficients, forward, reverse) =
+                    scalar_marked_lane(&source, frame, weights, lane);
+                let i = usize::from(lane);
+                for response in [&fast, &warm, &fallback] {
+                    assert_eq!(
+                        (
+                            response.coefficients[i],
+                            response.forward[i],
+                            response.reverse[i]
+                        ),
+                        (coefficients, forward, reverse),
+                        "frame {frame} lane {lane}"
+                    );
+                }
+            }
+            if live == interacting && weights == [2, 5] {
+                assert_eq!(
+                    (fast.coefficients[12], fast.forward[12], fast.reverse[12]),
+                    ([10, 21], 2, 0)
+                );
+            }
+            let mut wrong = demand;
+            wrong.seam.swap(0, 1);
+            assert!(query.query((0, 0), wrong, 20_000).is_none());
+            wrong = demand;
+            wrong.marks.swap(0, 1);
+            assert!(query.query((0, 0), wrong, 20_000).is_none());
+            wrong = demand;
+            wrong.frame = 8;
+            assert!(query.query((0, 0), wrong, 20_000).is_none());
+            assert!(query.query((i64::MAX, 0), demand, 20_000).is_none());
+        }
+    }
     Ok(())
 }
