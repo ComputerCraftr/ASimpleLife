@@ -99,6 +99,7 @@ pub(super) struct ParentAction {
 /// Immutable actions live only as long as this exclusive session borrow.
 pub struct MarkedParent<'a> {
     pub(super) session: &'a mut HashLifeSession,
+    pub(super) cancelled: Option<&'a (dyn Fn() -> bool + Sync)>,
     context: u64,
     actions: [Option<ParentAction>; ACTIONS],
 }
@@ -106,11 +107,30 @@ pub struct MarkedParent<'a> {
 impl HashLifeSession {
     /// Begin a bounded parent-chart query without advancing the universe.
     pub fn marked_parent(&mut self) -> Option<MarkedParent<'_>> {
+        self.parent_query(None)
+    }
+
+    /// Check for cancellation during acquisition, between contraction batches
+    /// and before publishing each action or result. Return `None` for an
+    /// interrupted operation. A later call can retry after the signal clears.
+    /// The predicate should be cheap and must not panic.
+    pub fn marked_parent_cancellable<'a>(
+        &'a mut self,
+        cancelled: &'a (dyn Fn() -> bool + Sync),
+    ) -> Option<MarkedParent<'a>> {
+        self.parent_query(Some(cancelled))
+    }
+
+    fn parent_query<'a>(
+        &'a mut self,
+        cancelled: Option<&'a (dyn Fn() -> bool + Sync)>,
+    ) -> Option<MarkedParent<'a>> {
         let context = NEXT_CONTEXT
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
             .ok()?;
         Some(MarkedParent {
             session: self,
+            cancelled,
             context,
             actions: [None; ACTIONS],
         })
@@ -155,6 +175,7 @@ fn neighbors(i: usize, mut f: impl FnMut(usize)) {
 impl MarkedParent<'_> {
     pub(super) fn poll(&mut self) -> bool {
         self.session.engine.poll_advance_cancellation()
+            || self.cancelled.is_some_and(|check| check())
     }
 
     fn build(
@@ -164,7 +185,7 @@ impl MarkedParent<'_> {
         vertical: Option<[[bool; 2]; 2]>,
         budget: usize,
     ) -> Option<ParentAction> {
-        if self.session.engine.poll_advance_cancellation() {
+        if self.poll() {
             return None;
         }
         // Check every corner before touching the source, including overflow.
@@ -207,7 +228,7 @@ impl MarkedParent<'_> {
         let mut reads = 0;
         for i in 0..CELLS {
             if required[0][i] {
-                if self.session.engine.poll_advance_cancellation() {
+                if self.poll() {
                     return None;
                 }
                 let point = (i % WIDTH, i / WIDTH);
@@ -246,7 +267,7 @@ impl MarkedParent<'_> {
         }
         let mut marks = [[0_u64; 2]; 3];
         for t in 1..=6 {
-            if self.session.engine.poll_advance_cancellation() {
+            if self.poll() {
                 return None;
             }
             let mut next = [0_u64; CELLS];
@@ -269,13 +290,16 @@ impl MarkedParent<'_> {
         if self.session.engine.arena_epoch != epoch
             || self.session.current_root != Some(owner)
             || self.session.current_generation != generation
-            || self.session.engine.poll_advance_cancellation()
+            || self.poll()
         {
             return None;
         }
         let cases = std::array::from_fn(|assignment| {
             marks.map(|row| row.map(|word| word & (1_u64 << assignment) != 0))
         });
+        if self.poll() {
+            return None;
+        }
         Some(ParentAction {
             cases,
             west_east,
@@ -325,7 +349,7 @@ impl MarkedParent<'_> {
     }
 
     pub(super) fn checked_action(&mut self, handle: MarkedParentHandle) -> Option<ParentAction> {
-        if handle.context != self.context || self.session.engine.poll_advance_cancellation() {
+        if handle.context != self.context || self.poll() {
             return None;
         }
         let action = self

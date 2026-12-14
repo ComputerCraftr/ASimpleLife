@@ -208,6 +208,7 @@ impl MarkedParent<'_> {
         } else if project && order >= 128 && order >= pairs {
             cauchy(&a, &b, pairs, order, || self.poll())
         } else {
+            let cancelled = self.cancelled;
             self.session
                 .engine
                 .with_transient_allocation_scope(|engine| {
@@ -215,7 +216,7 @@ impl MarkedParent<'_> {
                     let mut work = engine.try_query_buffer(capacity)?;
                     work.resize(capacity, [0; 4]);
                     direct(&a, &b, pairs, order, &mut work, || {
-                        engine.poll_advance_cancellation()
+                        engine.poll_advance_cancellation() || cancelled.is_some_and(|check| check())
                     })
                 })
         }?;
