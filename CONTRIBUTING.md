@@ -57,7 +57,7 @@ or targeted Miri runs. The [generated-C test guide](docs/generated-c-tests.md)
 explains compilation caching and its controls. Dependency changes should carry the manifest and lockfile
 updates together when the resolution changes.
 
-The [source policies](src/tests/source_shape.rs) discover Rust and C files
+The [source policies](src/test_support/source_policy/source_shape.rs) discover Rust and C files
 across the repository, including nested Cargo packages and custom target and
 module paths. One inventory applies the fewer-than-1,000-lines limit to each
 owned file and shares parsed declarations across checks for recursion, structure

@@ -5,79 +5,79 @@ use crate::hashlife::{HashLifeDiagnosticSummary, HashLifeRuntimeStats};
 use crate::life::{GameOfLife, step_grid};
 use crate::normalize::normalize;
 
-pub(super) const SMALL_SOUP_DIM: Coord = 24;
-pub(super) const MEDIUM_SOUP_DIM: Coord = 48;
-pub(super) const LARGE_SOUP_DIM: Coord = 64;
-pub(super) const XL_SOUP_DIM: Coord = 96;
-pub(super) const SMALL_SOUP_FILL: u32 = 20;
-pub(super) const MEDIUM_SOUP_FILL: u32 = 22;
-pub(super) const DEEP_SOUP_FILL: u32 = 24;
+pub(crate) const SMALL_SOUP_DIM: Coord = 24;
+pub(crate) const MEDIUM_SOUP_DIM: Coord = 48;
+pub(crate) const LARGE_SOUP_DIM: Coord = 64;
+pub(crate) const XL_SOUP_DIM: Coord = 96;
+pub(crate) const SMALL_SOUP_FILL: u32 = 20;
+pub(crate) const MEDIUM_SOUP_FILL: u32 = 22;
+pub(crate) const DEEP_SOUP_FILL: u32 = 24;
 
-pub(super) const GEN_SINGLE_STEP: u64 = 1;
-pub(super) const GEN_STEP0_STRESS: u64 = 1;
-pub(super) const GEN_POWER_OF_TWO_SMALL: u64 = 64;
-pub(super) const GEN_POWER_OF_TWO: u64 = 256;
-pub(super) const GEN_SEGMENTED_REMAINDER: u64 = 253;
-pub(super) const GEN_MEDIUM_PRIME: u64 = 269;
-pub(super) const GEN_LARGE_PRIME: u64 = 509;
-pub(super) const GEN_MIRROR_REUSE: u64 = 16;
-pub(super) const GEN_BLINKER_EVEN: u64 = 1_000;
-pub(super) const GEN_BLINKER_ODD: u64 = 1_001;
-pub(super) const GEN_SNAPSHOT: u64 = 4_096;
-pub(super) const GEN_RESUME_DELTA: u64 = 1_024;
-pub(super) const GEN_DEEP_DIAGNOSTIC: u64 = 3_000_000;
-pub(super) const GEN_STRUCTURED_PROMOTION_DIAGNOSTIC: u64 = 1_000_000;
-pub(super) const GEN_STRUCTURED_TUNING_DIAGNOSTIC: u64 = 8_192;
-pub(super) const GEN_STRUCTURED_PROMOTION_REGRESSION: u64 = 262_144;
-pub(super) const GEN_GUN_PERIOD_MULTIPLE: u64 = 10_000_020;
-pub(super) const GEN_SPARSE_SESSION_REGRESSION: u64 = 1_000_000;
-pub(super) const GEN_SPARSE_SESSION_COVERAGE: u64 = 262_144;
-pub(super) const DEEP_RUN_REPETITIONS: usize = 3;
+pub(crate) const GEN_SINGLE_STEP: u64 = 1;
+pub(crate) const GEN_STEP0_STRESS: u64 = 1;
+pub(crate) const GEN_POWER_OF_TWO_SMALL: u64 = 64;
+pub(crate) const GEN_POWER_OF_TWO: u64 = 256;
+pub(crate) const GEN_SEGMENTED_REMAINDER: u64 = 253;
+pub(crate) const GEN_MEDIUM_PRIME: u64 = 269;
+pub(crate) const GEN_LARGE_PRIME: u64 = 509;
+pub(crate) const GEN_MIRROR_REUSE: u64 = 16;
+pub(crate) const GEN_BLINKER_EVEN: u64 = 1_000;
+pub(crate) const GEN_BLINKER_ODD: u64 = 1_001;
+pub(crate) const GEN_SNAPSHOT: u64 = 4_096;
+pub(crate) const GEN_RESUME_DELTA: u64 = 1_024;
+pub(crate) const GEN_DEEP_DIAGNOSTIC: u64 = 3_000_000;
+pub(crate) const GEN_STRUCTURED_PROMOTION_DIAGNOSTIC: u64 = 1_000_000;
+pub(crate) const GEN_STRUCTURED_TUNING_DIAGNOSTIC: u64 = 8_192;
+pub(crate) const GEN_STRUCTURED_PROMOTION_REGRESSION: u64 = 262_144;
+pub(crate) const GEN_GUN_PERIOD_MULTIPLE: u64 = 10_000_020;
+pub(crate) const GEN_SPARSE_SESSION_REGRESSION: u64 = 1_000_000;
+pub(crate) const GEN_SPARSE_SESSION_COVERAGE: u64 = 262_144;
+pub(crate) const DEEP_RUN_REPETITIONS: usize = 3;
 
-pub(super) const SYMMETRY_GATE_DEFAULT_LEVEL: u32 = 8;
-pub(super) const SYMMETRY_GATE_DEFAULT_POPULATION: u64 = 4_096;
-pub(super) const SYMMETRY_GATE_WIDE_LEVEL: u32 = 12;
-pub(super) const SYMMETRY_GATE_WIDE_POPULATION: u64 = 65_536;
-pub(super) const SYMMETRY_GATE_UNGATED_LEVEL: u32 = u32::MAX;
-pub(super) const SYMMETRY_GATE_UNGATED_POPULATION: u64 = u64::MAX;
+pub(crate) const SYMMETRY_GATE_DEFAULT_LEVEL: u32 = 8;
+pub(crate) const SYMMETRY_GATE_DEFAULT_POPULATION: u64 = 4_096;
+pub(crate) const SYMMETRY_GATE_WIDE_LEVEL: u32 = 12;
+pub(crate) const SYMMETRY_GATE_WIDE_POPULATION: u64 = 65_536;
+pub(crate) const SYMMETRY_GATE_UNGATED_LEVEL: u32 = u32::MAX;
+pub(crate) const SYMMETRY_GATE_UNGATED_POPULATION: u64 = u64::MAX;
 
-pub(super) const STEP0_GLIDER_OFFSET_X: Coord = 160;
-pub(super) const STEP0_GLIDER_OFFSET_Y: Coord = 24;
-pub(super) const STEP0_BLINKER_OFFSET_X: Coord = 24;
-pub(super) const STEP0_BLINKER_OFFSET_Y: Coord = 160;
-pub(super) const STRUCTURED_MIRROR_OFFSET_X: Coord = 256;
-pub(super) const STRUCTURED_MIRROR_OFFSET_Y: Coord = 0;
-pub(super) const STRUCTURED_GLIDER_OFFSET_X: Coord = 128;
-pub(super) const STRUCTURED_GLIDER_OFFSET_Y: Coord = 128;
+pub(crate) const STEP0_GLIDER_OFFSET_X: Coord = 160;
+pub(crate) const STEP0_GLIDER_OFFSET_Y: Coord = 24;
+pub(crate) const STEP0_BLINKER_OFFSET_X: Coord = 24;
+pub(crate) const STEP0_BLINKER_OFFSET_Y: Coord = 160;
+pub(crate) const STRUCTURED_MIRROR_OFFSET_X: Coord = 256;
+pub(crate) const STRUCTURED_MIRROR_OFFSET_Y: Coord = 0;
+pub(crate) const STRUCTURED_GLIDER_OFFSET_X: Coord = 128;
+pub(crate) const STRUCTURED_GLIDER_OFFSET_Y: Coord = 128;
 
-pub(super) const SEED_CACHE_BASELINE: u64 = 0xA5A5_5A5A_DEAD_BEEF;
-pub(super) const SEED_CACHE_VARIANT: u64 = 0x0DDC_0FFE_EE11_2233;
-pub(super) const SEED_FINGERPRINT_FAST_PATH: u64 = 0xF1A5_C0DE_1234_5678;
-pub(super) const SEED_GC_REBUILD: u64 = 0xBAD5_EED5_2468_ACE0;
-pub(super) const SEED_PACKED_JUMP_ROUNDTRIP: u64 = 0xA55A_5AA5_FACE_CAFE;
-pub(super) const SEED_CANONICAL_RESULT_INSERT: u64 = 0x1357_9BDF_2468_ACE0;
-pub(super) const SEED_JUMP_RESULT_INSERT: u64 = 0x1122_3344_5566_7788;
-pub(super) const SEED_ORIENTED_RESULT_CACHE: u64 = 0x0DDC_0FFE_EE11_BAAD;
-pub(super) const SEED_CANONICAL_PACKED_CACHE: u64 = 0xA0B1_C2D3_E4F5_1020;
-pub(super) const SEED_IDENTITY_CANONICALIZATION: u64 = 0x9A12_BC34_DE56_F078;
-pub(super) const SEED_GATE_BLOCKED_PROBE: u64 = 0xCAF0_F00D_BAAD_F00D;
-pub(super) const SEED_DIRECT_PARENT_WINNER: u64 = 0xD1EC_7CA1_100F_EEDE;
-pub(super) const SEED_PACKED_TRANSFORM_PARITY: u64 = 0xC001_CAFE_FEED_FACE;
-pub(super) const SEED_PACKED_ROOT_PARITY: u64 = 0x0F0F_F0F0_AAAA_5555;
-pub(super) const SEED_CANONICAL_SYMMETRY_PARITY: u64 = 0xABCD_EF01_2345_6789;
-pub(super) const SEED_SINGLE_STEP_SOUP: u64 = 0xD1B5_4A32_D192_ED03;
-pub(super) const SEED_POWER_OF_TWO_SOUP: u64 = 0xDEAD_BEEF_CAFE_BABE;
-pub(super) const SEED_PRIME_JUMP_SOUP: u64 = 0x1234_5678_9ABC_DEF0;
-pub(super) const SEED_OVERLAP_BATCH_PARITY: u64 = 0x0BAD_F00D_CAFE_1234;
-pub(super) const SEED_CANONICAL_OVERLAP_PARITY: u64 = 0x0ACE_F00D_BAAD_C0DE;
-pub(super) const SEED_OVERLAP_BATCH_DEDUPE: u64 = 0x1234_5678_0BAD_F00D;
-pub(super) const SEED_JUMP_BATCH_DEDUPE: u64 = 0xFACE_FEED_0BAD_F00D;
-pub(super) const SEED_CHILD_KEY_PARITY: u64 = 0xACED_BEEF_1234_5678;
-pub(super) const SEED_STEP0_STRESS: u64 = 0xBAD5_EED5_1234_5678;
-pub(super) const SEED_STEP0_SMALL_BATCH: u64 = 0xFACE_FEED_1234_5678;
-pub(super) const SEED_RECURSIVE_SIMD: u64 = 0x1234_5678_AAAA_5555;
+pub(crate) const SEED_CACHE_BASELINE: u64 = 0xA5A5_5A5A_DEAD_BEEF;
+pub(crate) const SEED_CACHE_VARIANT: u64 = 0x0DDC_0FFE_EE11_2233;
+pub(crate) const SEED_FINGERPRINT_FAST_PATH: u64 = 0xF1A5_C0DE_1234_5678;
+pub(crate) const SEED_GC_REBUILD: u64 = 0xBAD5_EED5_2468_ACE0;
+pub(crate) const SEED_PACKED_JUMP_ROUNDTRIP: u64 = 0xA55A_5AA5_FACE_CAFE;
+pub(crate) const SEED_CANONICAL_RESULT_INSERT: u64 = 0x1357_9BDF_2468_ACE0;
+pub(crate) const SEED_JUMP_RESULT_INSERT: u64 = 0x1122_3344_5566_7788;
+pub(crate) const SEED_ORIENTED_RESULT_CACHE: u64 = 0x0DDC_0FFE_EE11_BAAD;
+pub(crate) const SEED_CANONICAL_PACKED_CACHE: u64 = 0xA0B1_C2D3_E4F5_1020;
+pub(crate) const SEED_IDENTITY_CANONICALIZATION: u64 = 0x9A12_BC34_DE56_F078;
+pub(crate) const SEED_GATE_BLOCKED_PROBE: u64 = 0xCAF0_F00D_BAAD_F00D;
+pub(crate) const SEED_DIRECT_PARENT_WINNER: u64 = 0xD1EC_7CA1_100F_EEDE;
+pub(crate) const SEED_PACKED_TRANSFORM_PARITY: u64 = 0xC001_CAFE_FEED_FACE;
+pub(crate) const SEED_PACKED_ROOT_PARITY: u64 = 0x0F0F_F0F0_AAAA_5555;
+pub(crate) const SEED_CANONICAL_SYMMETRY_PARITY: u64 = 0xABCD_EF01_2345_6789;
+pub(crate) const SEED_SINGLE_STEP_SOUP: u64 = 0xD1B5_4A32_D192_ED03;
+pub(crate) const SEED_POWER_OF_TWO_SOUP: u64 = 0xDEAD_BEEF_CAFE_BABE;
+pub(crate) const SEED_PRIME_JUMP_SOUP: u64 = 0x1234_5678_9ABC_DEF0;
+pub(crate) const SEED_OVERLAP_BATCH_PARITY: u64 = 0x0BAD_F00D_CAFE_1234;
+pub(crate) const SEED_CANONICAL_OVERLAP_PARITY: u64 = 0x0ACE_F00D_BAAD_C0DE;
+pub(crate) const SEED_OVERLAP_BATCH_DEDUPE: u64 = 0x1234_5678_0BAD_F00D;
+pub(crate) const SEED_JUMP_BATCH_DEDUPE: u64 = 0xFACE_FEED_0BAD_F00D;
+pub(crate) const SEED_CHILD_KEY_PARITY: u64 = 0xACED_BEEF_1234_5678;
+pub(crate) const SEED_STEP0_STRESS: u64 = 0xBAD5_EED5_1234_5678;
+pub(crate) const SEED_STEP0_SMALL_BATCH: u64 = 0xFACE_FEED_1234_5678;
+pub(crate) const SEED_RECURSIVE_SIMD: u64 = 0x1234_5678_AAAA_5555;
 
-pub(super) fn assert_normalized_grids_eq(label: &str, actual: &BitGrid, expected: &BitGrid) {
+pub(crate) fn assert_normalized_grids_eq(label: &str, actual: &BitGrid, expected: &BitGrid) {
     let actual_normalized = normalize(actual);
     let expected_normalized = normalize(expected);
     assert_eq!(
@@ -87,7 +87,7 @@ pub(super) fn assert_normalized_grids_eq(label: &str, actual: &BitGrid, expected
     );
 }
 
-pub(super) fn assert_grids_eq(label: &str, actual: &BitGrid, expected: &BitGrid) {
+pub(crate) fn assert_grids_eq(label: &str, actual: &BitGrid, expected: &BitGrid) {
     assert_eq!(
         actual,
         expected,
@@ -97,11 +97,11 @@ pub(super) fn assert_grids_eq(label: &str, actual: &BitGrid, expected: &BitGrid)
     );
 }
 
-pub(super) fn assert_hashlife_probe_ok(label: &str, ok: bool, stats: HashLifeRuntimeStats) {
+pub(crate) fn assert_hashlife_probe_ok(label: &str, ok: bool, stats: HashLifeRuntimeStats) {
     assert!(ok, "{label}: verification probe failed\nstats={stats:?}");
 }
 
-pub(super) fn assert_hashlife_runtime_stat(
+pub(crate) fn assert_hashlife_runtime_stat(
     label: &str,
     stats: HashLifeRuntimeStats,
     predicate: bool,
@@ -112,7 +112,7 @@ pub(super) fn assert_hashlife_runtime_stat(
     );
 }
 
-pub(super) fn assert_hashlife_matches_stepper(grid: BitGrid, generations: u64) {
+pub(crate) fn assert_hashlife_matches_stepper(grid: BitGrid, generations: u64) {
     let mut game = GameOfLife::new(grid.clone());
     for _ in 0..generations {
         game.step_with_changes();
@@ -126,7 +126,7 @@ pub(super) fn assert_hashlife_matches_stepper(grid: BitGrid, generations: u64) {
     );
 }
 
-pub(super) fn grid_from_mask(width: Coord, height: Coord, mask: u32) -> BitGrid {
+pub(crate) fn grid_from_mask(width: Coord, height: Coord, mask: u32) -> BitGrid {
     let mut cells = Vec::new();
     for y in 0..height {
         for x in 0..width {
@@ -139,7 +139,7 @@ pub(super) fn grid_from_mask(width: Coord, height: Coord, mask: u32) -> BitGrid 
     BitGrid::from_cells(&cells)
 }
 
-pub(super) fn mirror_grid_x(grid: &BitGrid) -> BitGrid {
+pub(crate) fn mirror_grid_x(grid: &BitGrid) -> BitGrid {
     let (min_x, _, max_x, _) = grid.bounds().or_invariant("grid should be non-empty");
     let mirrored = grid
         .live_cells()
@@ -149,7 +149,7 @@ pub(super) fn mirror_grid_x(grid: &BitGrid) -> BitGrid {
     BitGrid::from_cells(&mirrored)
 }
 
-pub(super) fn build_hashlife_structured_symmetry_grid() -> BitGrid {
+pub(crate) fn build_hashlife_structured_symmetry_grid() -> BitGrid {
     let mut cells = pattern_by_name("gosper_glider_gun")
         .or_invariant("required value")
         .live_cells();
@@ -167,7 +167,7 @@ pub(super) fn build_hashlife_structured_symmetry_grid() -> BitGrid {
     BitGrid::from_cells(&cells)
 }
 
-pub(super) fn build_hashlife_step0_stress_grid() -> BitGrid {
+pub(crate) fn build_hashlife_step0_stress_grid() -> BitGrid {
     let mut cells = random_soup(
         XL_SOUP_DIM,
         XL_SOUP_DIM,
@@ -190,7 +190,7 @@ pub(super) fn build_hashlife_step0_stress_grid() -> BitGrid {
     BitGrid::from_cells(&cells)
 }
 
-pub(super) fn print_hashlife_summary(
+pub(crate) fn print_hashlife_summary(
     label: &str,
     elapsed: std::time::Duration,
     summary: HashLifeDiagnosticSummary,
@@ -261,7 +261,7 @@ pub(super) fn print_hashlife_summary(
     );
 }
 
-pub(super) fn print_hashlife_gate_comparison(
+pub(crate) fn print_hashlife_gate_comparison(
     label: &str,
     mode: &str,
     elapsed: std::time::Duration,
@@ -307,7 +307,7 @@ pub(super) fn print_hashlife_gate_comparison(
     );
 }
 
-pub(super) fn assert_stepper_matches_single_step(grid: &BitGrid) {
+pub(crate) fn assert_stepper_matches_single_step(grid: &BitGrid) {
     let advanced = crate::hashlife::HashLifeEngine::default().advance(grid, 1);
     assert_normalized_grids_eq(
         "single-step HashLife result should match scalar stepper",

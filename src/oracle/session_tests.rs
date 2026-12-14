@@ -4,12 +4,12 @@ use crate::classify::{Classification, ClassificationLimits};
 use crate::cli::Config;
 use crate::engine::{SimulationBackend, SimulationSession};
 use crate::generators::{pattern_by_name, random_soup};
+use crate::hashlife::tests::support::{
+    GEN_SPARSE_SESSION_COVERAGE, GEN_SPARSE_SESSION_REGRESSION, assert_normalized_grids_eq,
+};
 use crate::hashlife::{GridExtractionError, GridExtractionPolicy, HashLifeSession};
 use crate::normalize::normalize;
 use crate::oracle::{OracleRuntimeState, OracleSession, OracleStateMetrics, OracleStepPlan};
-use crate::tests::hashlife_support::{
-    GEN_SPARSE_SESSION_COVERAGE, GEN_SPARSE_SESSION_REGRESSION, assert_normalized_grids_eq,
-};
 
 #[test]
 fn hashlife_session_matches_one_shot_advance() {

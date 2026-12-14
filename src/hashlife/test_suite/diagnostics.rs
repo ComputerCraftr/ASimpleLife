@@ -3,7 +3,7 @@ use crate::generators::{pattern_by_name, random_soup};
 use crate::hashlife::HashLifeEngine;
 use std::time::Instant;
 
-use super::hashlife_support::{
+use super::support::{
     GEN_DEEP_DIAGNOSTIC, GEN_LARGE_PRIME, GEN_MIRROR_REUSE, GEN_STRUCTURED_PROMOTION_DIAGNOSTIC,
     GEN_STRUCTURED_TUNING_DIAGNOSTIC, LARGE_SOUP_DIM, SEED_CANONICAL_RESULT_INSERT,
     SMALL_SOUP_FILL, SYMMETRY_GATE_DEFAULT_LEVEL, SYMMETRY_GATE_DEFAULT_POPULATION,
@@ -137,7 +137,7 @@ fn hashlife_diagnostic_medium_prime_jump_benchmark() {
         LARGE_SOUP_DIM,
         LARGE_SOUP_DIM,
         SMALL_SOUP_FILL,
-        super::hashlife_support::SEED_POWER_OF_TWO_SOUP,
+        super::support::SEED_POWER_OF_TWO_SOUP,
     );
     let mut oracle = HashLifeEngine::default();
     let start = Instant::now();
@@ -153,7 +153,7 @@ fn hashlife_gc_diagnostic_repeated_deep_runs() {
     let grid = pattern_by_name("gosper_glider_gun").or_invariant("required value");
     let mut oracle = HashLifeEngine::default();
     let start = Instant::now();
-    for _ in 0..super::hashlife_support::DEEP_RUN_REPETITIONS {
+    for _ in 0..super::support::DEEP_RUN_REPETITIONS {
         oracle.advance(&grid, GEN_DEEP_DIAGNOSTIC);
     }
     let elapsed = start.elapsed();
@@ -181,7 +181,7 @@ fn hashlife_diagnostic_step0_heavy_single_step() {
     let grid = build_hashlife_step0_stress_grid();
     let mut oracle = HashLifeEngine::default();
     let start = Instant::now();
-    oracle.advance(&grid, super::hashlife_support::GEN_STEP0_STRESS);
+    oracle.advance(&grid, super::support::GEN_STEP0_STRESS);
     let elapsed = start.elapsed();
     let summary = oracle.diagnostic_summary();
     print_hashlife_summary("hashlife_step0_diag", elapsed, summary);

@@ -975,3 +975,7 @@ impl HashLifeEngine {
         )
     }
 }
+
+#[cfg(test)]
+#[path = "hashlife/test_suite.rs"]
+pub(crate) mod tests;

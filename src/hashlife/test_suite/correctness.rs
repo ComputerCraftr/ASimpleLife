@@ -4,7 +4,7 @@ use crate::generators::{pattern_by_name, random_soup};
 use crate::hashlife::{HashLifeAdvanceError, HashLifeEngine, HashLifeLimits, HashLifeSession};
 use crate::life::{GameOfLife, step_grid};
 
-use super::hashlife_support::{
+use super::support::{
     GEN_BLINKER_EVEN, GEN_BLINKER_ODD, GEN_DEEP_DIAGNOSTIC, GEN_GUN_PERIOD_MULTIPLE,
     GEN_LARGE_PRIME, GEN_MEDIUM_PRIME, GEN_POWER_OF_TWO, GEN_POWER_OF_TWO_SMALL, GEN_RESUME_DELTA,
     GEN_SEGMENTED_REMAINDER, GEN_SINGLE_STEP, GEN_SNAPSHOT, SEED_POWER_OF_TWO_SOUP,

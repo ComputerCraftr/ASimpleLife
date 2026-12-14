@@ -41,5 +41,23 @@ pub(crate) mod wide_math;
 pub use invariant::{RequiredErrorExt, RequiredExt, invariant_failure};
 
 #[cfg(test)]
-#[path = "tests/mod.rs"]
-mod tests;
+#[path = "benchmark/correctness_tests.rs"]
+mod benchmark_correctness;
+#[cfg(test)]
+#[path = "classify/policy_tests.rs"]
+mod classifier_policy;
+#[cfg(test)]
+#[path = "engine/correctness_tests.rs"]
+mod engine_correctness;
+#[cfg(test)]
+#[path = "engine/session_tests.rs"]
+mod engine_session_tests;
+#[cfg(test)]
+#[path = "oracle/checkpoint_tests.rs"]
+mod oracle_checkpoint_tests;
+#[cfg(test)]
+#[path = "oracle/session_tests.rs"]
+mod oracle_tests;
+#[cfg(test)]
+#[path = "test_support/source_policy/source_shape.rs"]
+mod source_shape;
