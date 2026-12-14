@@ -90,7 +90,26 @@ def validate_plan(plan: Mapping[str, object]) -> None:
 
 
 def trace_fields(line: str) -> dict[str, str]:
-    return dict(re.findall(r"([a-z_]+)=([^ ]+)", line.strip()))
+    """Read the legacy diagnostic protocol until the CLI exposes typed receipts.
+
+    Debug-valued segment fields may contain spaces. Duplicate or empty keys
+    cannot be interpreted safely as qualification evidence.
+    """
+    label, separator, fields = line.strip().partition(" ")
+    if not separator or not label.startswith("hashlife_"):
+        raise ValueError("malformed HashLife trace")
+    matches = list(re.finditer(r"(?:^|\s)([a-z_]+)=", fields))
+    if not matches or matches[0].start() != 0:
+        raise ValueError("malformed HashLife trace fields")
+    result: dict[str, str] = {}
+    for index, match in enumerate(matches):
+        key = match.group(1)
+        end = matches[index + 1].start() if index + 1 < len(matches) else len(fields)
+        value = fields[match.end():end].strip()
+        if key in result or not value:
+            raise ValueError("duplicate or empty HashLife trace field")
+        result[key] = value
+    return result
 
 
 def segment_compacted(lines: Sequence[str]) -> bool:
@@ -134,7 +153,7 @@ def check_candidate(stderr: str, generation: int) -> PressureResult:
         for line in lines
         if line.startswith("hashlife_reuse phase=target ")
     ]
-    if len(memory) != 1 or len(gc) != 1:
+    if len(memory) != 1 or len(gc) != 1 or len(reuse) > 1:
         raise ValueError("missing or ambiguous target memory/reclamation trace")
     m, g = memory[0], gc[0]
     if (

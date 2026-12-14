@@ -6,6 +6,14 @@ from benchmarks.drivers import hashlife_d4_cli_pressure as pressure
 
 
 class PressureChecks(unittest.TestCase):
+    def test_legacy_trace_parser_rejects_ambiguous_and_empty_fields(self) -> None:
+        trace = "hashlife_segment phase=denied nodes=10 last_denial=Some(Failure { size: 12 })"
+        self.assertEqual(pressure.trace_fields(trace)["last_denial"], "Some(Failure { size: 12 })")
+        for malformed in ("", "hashlife_memory", "hashlife_memory stray phase=target",
+                          "hashlife_memory phase=target phase=other", "hashlife_memory phase="):
+            with self.subTest(malformed=malformed), self.assertRaises(ValueError):
+                pressure.trace_fields(malformed)
+
     def test_variant_paths_are_distinct_and_refuse_symlinks(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
@@ -137,6 +145,8 @@ class PressureChecks(unittest.TestCase):
                 base + "hashlife_reuse phase=target reclaimed_slot_reuses=1\n", 256
             )["reused"]
         )
+        with self.assertRaises(ValueError):
+            pressure.check_candidate(base + 2 * "hashlife_reuse phase=target reclaimed_slot_reuses=1\n", 256)
         with self.assertRaises(ValueError):
             pressure.check_candidate(
                 base + "hashlife_reuse phase=target reclaimed_slot_reuses=0\n", 256
