@@ -48,7 +48,6 @@ fn main() {
         }
     }
     if config.load.is_some()
-        || config.bf.is_some()
         || config.classify_only
         || config.export_rle.is_some()
         || config.export_binary.is_some()

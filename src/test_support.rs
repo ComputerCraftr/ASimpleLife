@@ -172,30 +172,6 @@ impl RustRepository {
         )
     }
 
-    pub(crate) fn source_containing_struct(&self, name: &str) -> Option<&RustSource> {
-        unique_source(
-            self.sources
-                .iter()
-                .filter(|(_, source)| !source.structs(name).is_empty()),
-        )
-    }
-
-    pub(crate) fn source_containing_function_reference(
-        &self,
-        function: &str,
-        referenced_path: &str,
-    ) -> Option<&RustSource> {
-        unique_source(self.sources.iter().filter(|(_, source)| {
-            source
-                .function_path_references(function)
-                .is_some_and(|references| {
-                    references
-                        .iter()
-                        .any(|reference| reference == referenced_path)
-                })
-        }))
-    }
-
     pub(crate) fn source_containing_macro(&self, name: &str) -> Option<&RustSource> {
         unique_source(
             self.sources

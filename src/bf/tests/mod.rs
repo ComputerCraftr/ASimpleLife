@@ -19,8 +19,6 @@ mod c_shape;
 mod c_super_backend;
 mod c_super_runtime;
 mod ir_report;
-mod life;
-mod life_rich;
 mod optimizer;
 mod payload;
 mod planner_shape;
@@ -689,18 +687,14 @@ fn read_input_accepts_emit_ir_alias_without_treating_it_as_source() {
 }
 
 #[test]
-fn read_input_accepts_emit_life_hashlife_mode() {
-    let args = vec![
-        "--emit-life-hashlife".to_string(),
-        "--signed-cells".to_string(),
-        "false".to_string(),
-        "--".to_string(),
-        "+.".to_string(),
-    ];
-    let (mode, opts, _, src) = read_input(&args).or_invariant("required value");
-    assert!(matches!(mode, super::cli::OutputMode::EmitLifeHashLife));
-    assert_eq!(opts.cell_sign, CellSign::Unsigned);
-    assert_eq!(src, "+.");
+fn retired_life_emitters_give_a_migration_error() {
+    for flag in ["--emit-life", "--emit-life-hashlife"] {
+        let args = vec![flag.to_string(), "--".into(), "+.".into()];
+        let error = read_input(&args).error_or_invariant("retired emitter must refuse");
+        assert!(error.contains("retired"));
+        assert!(error.contains("--emit-life-slots"));
+        assert!(error.contains("--bf-qft"));
+    }
 }
 
 #[test]

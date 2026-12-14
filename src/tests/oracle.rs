@@ -744,7 +744,6 @@ fn random_seed_420_billion_target_uses_bounded_constellation_projection() {
         seed: 420,
         run_mode: crate::cli::RunMode::Headless,
         load: None,
-        bf: None,
         export_rle: None,
         export_binary: None,
         export_macrocell: None,

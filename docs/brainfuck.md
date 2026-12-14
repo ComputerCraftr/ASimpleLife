@@ -49,7 +49,9 @@ compile a supported Brainfuck program to a native Conway snapshot, advance
 it, and read the physical RAM and ready state. It separates the verified
 runs from longer runs that have not completed.
 
-The old `--emit-life` and `--emit-life-hashlife` commands, application `--bf`,
-and TUI BF dialog fail closed; use the QFT workflow for the supported CPU.
+The v1 Rust asset, macro and circuit APIs have been removed. The old
+`--emit-life`, `--emit-life-hashlife`, `--bf` and TUI `b` entry points give
+migration instructions. Use `--bf-qft` for the CPU or `--load` for saved boards.
+
 The [circuit asset guide](../assets/bf_life/README.md) documents the separate
 bounded register demonstrations and their readout limits.

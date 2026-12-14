@@ -1,11 +1,9 @@
-use std::fs::{self, OpenOptions};
+use std::fs::OpenOptions;
 use std::io::{BufRead, BufReader, Cursor, Read};
+#[cfg(windows)]
 use std::path::Path;
 
 use crate::app::initial_grid;
-use crate::bf::{
-    CellSign, CodegenOpts, IoMode, Parser, compile_to_life_circuit, optimize_with_opts,
-};
 use crate::cli::Config;
 use crate::engine::SimulationSession;
 use crate::generators::{pattern_by_name, random_soup};
@@ -40,8 +38,6 @@ pub fn prepare_config_source(config: &Config) -> Result<PreparedSource, String> 
         prepare_hashlife_file("QFT CPU", config.hashlife_limits, |session| {
             session.load_hashlife_macrocell_reader(board.as_slice())
         })?
-    } else if let Some(source) = config.bf.as_deref() {
-        prepare_bf_with_limits(source, config.hashlife_limits)?
     } else {
         prepare_grid(
             initial_grid(config),
@@ -181,41 +177,6 @@ fn prepare_hashlife_file(
     })
 }
 
-pub fn prepare_bf_source(source_or_path: &str) -> Result<PreparedSource, String> {
-    prepare_bf_with_limits(source_or_path, HashLifeLimits::default())
-}
-
-pub(super) fn prepare_bf_with_limits(
-    source_or_path: &str,
-    limits: HashLifeLimits,
-) -> Result<PreparedSource, String> {
-    let source = if Path::new(source_or_path).is_file() {
-        fs::read_to_string(source_or_path)
-            .map_err(|error| format!("failed to read BF source {source_or_path:?}: {error}"))?
-    } else {
-        source_or_path.to_string()
-    };
-    let parsed = Parser::new(&source)
-        .parse()
-        .map_err(|error| format!("BF parse error: {error}"))?;
-    let opts = CodegenOpts {
-        io_mode: IoMode::Char,
-        cell_bits: 8,
-        input_bits: None,
-        output_bits: None,
-        cell_sign: CellSign::Unsigned,
-    };
-    let optimized = optimize_with_opts(parsed, opts);
-    let program = compile_to_life_circuit(&optimized, opts)
-        .map_err(|error| format!("BF-to-Life compilation failed: {error}"))?;
-    prepare_grid(
-        program.initial_grid().clone(),
-        "brainfuck".to_string(),
-        0,
-        limits,
-    )
-}
-
 fn prepare_grid(
     grid: crate::bitgrid::BitGrid,
     label: String,
@@ -233,7 +194,7 @@ fn prepare_grid(
 mod tests {
     use super::*;
     use crate::RequiredExt;
-    use std::fs::File;
+    use std::fs::{self, File};
 
     #[cfg(unix)]
     #[test]

@@ -30,7 +30,6 @@ pub struct Config {
     pub run_mode: RunMode,
     pub hashlife_limits: HashLifeLimits,
     pub load: Option<String>,
-    pub bf: Option<String>,
     pub qft: Option<QftRequest>,
     pub export_rle: Option<String>,
     pub export_binary: Option<String>,
@@ -63,7 +62,6 @@ impl Default for Config {
             run_mode: RunMode::Auto,
             hashlife_limits: HashLifeLimits::default(),
             load: None,
-            bf: None,
             qft: None,
             export_rle: None,
             export_binary: None,
@@ -118,9 +116,7 @@ where
         match arg.as_str() {
             "--pattern" => {
                 if source_flag.is_some() {
-                    return Err(CliAction::Error(
-                        "--pattern, --load, and --bf are mutually exclusive".to_string(),
-                    ));
+                    return Err(CliAction::Error("choose only one Life source".to_string()));
                 }
                 source_flag = Some("--pattern");
                 config.pattern = next_string(&mut args, "--pattern")?;
@@ -187,9 +183,7 @@ where
             }
             "--load" => {
                 if source_flag.is_some() {
-                    return Err(CliAction::Error(
-                        "--pattern, --load, and --bf are mutually exclusive".to_string(),
-                    ));
+                    return Err(CliAction::Error("choose only one Life source".to_string()));
                 }
                 source_flag = Some("--load");
                 config.load = Some(next_string(&mut args, "--load")?);
@@ -213,13 +207,7 @@ where
             }
             "--export-rle" => config.export_rle = Some(next_string(&mut args, "--export-rle")?),
             "--bf" => {
-                if source_flag.is_some() {
-                    return Err(CliAction::Error(
-                        "--pattern, --load, and --bf are mutually exclusive".to_string(),
-                    ));
-                }
-                source_flag = Some("--bf");
-                config.bf = Some(next_string(&mut args, "--bf")?);
+                return Err(CliAction::Error("--bf was retired; use --bf-qft with --qft-input and --qft-devkit, or load an existing Life board with --load".into()));
             }
             "--help" | "-h" => return Err(CliAction::Help),
             _ => return Err(CliAction::Error(format!("unknown argument: {arg}"))),
@@ -372,12 +360,7 @@ fn validate(config: Config) -> Result<Config, CliAction> {
     if config.pattern.trim().is_empty() {
         return Err(CliAction::Error("--pattern must not be empty".to_string()));
     }
-    let explicit_sources = usize::from(config.load.is_some()) + usize::from(config.bf.is_some());
-    if explicit_sources > 1 {
-        return Err(CliAction::Error(
-            "--load and --bf are mutually exclusive".to_string(),
-        ));
-    }
+    let explicit_sources = usize::from(config.load.is_some()) + usize::from(config.qft.is_some());
     if explicit_sources == 0
         && config.pattern != "random"
         && pattern_by_name(&config.pattern).is_none()
@@ -453,7 +436,6 @@ pub fn print_help() {
     println!("  --export-plaintext <file>  export generation zero in plaintext format");
     println!("  --export-binary <file>  export the prepared state as a binary DAG and exit");
     println!("  --export-rle <file>  export the prepared state as XRLE and exit");
-    println!("  --bf <src|file>    compile Brainfuck into a Life universe");
     println!("  --max-generations <n>  classifier generation horizon");
     println!("  --target-generation <n>  start rendering/classifying at generation n");
     println!("  --step-generations <n>  generations to advance per rendered frame");
@@ -633,21 +615,11 @@ mod tests {
     }
 
     #[test]
-    fn parses_snapshot_and_bf_sources_exclusively() {
-        let snapshot = parse_from(vec!["--load".to_string(), "state.hls".to_string()])
-            .or_invariant("snapshot source");
-        assert_eq!(snapshot.load.as_deref(), Some("state.hls"));
-
-        let error = parse_from(vec![
-            "--load".to_string(),
-            "state.hls".to_string(),
-            "--bf".to_string(),
-            "+.".to_string(),
-        ])
-        .error_or_invariant("expected source conflict");
-        assert_eq!(
-            error,
-            CliAction::Error("--pattern, --load, and --bf are mutually exclusive".to_string())
+    fn retired_bf_flag_has_migration_guidance() {
+        let error = parse_from(vec!["--bf".into(), "+.".into()])
+            .error_or_invariant("retired source must refuse");
+        assert!(
+            matches!(error, CliAction::Error(message) if message.contains("--bf-qft") && message.contains("--load"))
         );
     }
 

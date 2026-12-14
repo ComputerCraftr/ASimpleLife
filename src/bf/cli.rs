@@ -7,9 +7,6 @@ use super::ir_report::{
     DEFAULT_IR_MAX_DEPTH, DEFAULT_IR_MAX_LINES, IrOutputFormat, IrRenderOpts, IrSectionSelection,
     build_ir_report, render_ir_json, render_ir_text,
 };
-use super::life_backend::{
-    compile_to_life_circuit, serialize_life_circuit, serialize_life_circuit_hashlife,
-};
 use super::optimizer::{CellSign, CodegenOpts, IoMode, optimize_with_opts};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,8 +15,6 @@ pub(super) enum OutputMode {
     EmitIr,
     EmitC,
     EmitCSuper,
-    EmitLife,
-    EmitLifeHashLife,
     EmitLifeRegister,
     ReadLifeRegister,
     EmitLifeSlots,
@@ -28,15 +23,13 @@ pub(super) enum OutputMode {
 
 fn print_help() {
     println!(
-        "usage: bf_life [--read-qft-ram|--emit-qftasm|--emit-ir|--emit-c|--emit-c-super|--emit-life|--emit-life-hashlife|--emit-life-register|--read-life-register|--emit-life-slots|--read-life-slots] [opts] [-- <src>|<file>]"
+        "usage: bf_life [--read-qft-ram|--emit-qftasm|--emit-ir|--emit-c|--emit-c-super|--emit-life-register|--read-life-register|--emit-life-slots|--read-life-slots] [opts] [-- <src>|<file>]"
     );
     println!("  --read-qft-ram <file.mc|file.hldb>  probe the fixed QFT metapixel register layout");
     println!("  --emit-qftasm experimental bounded QFTASM (not a Life board)");
     println!("  --emit-ir      print parsed and optimized IR (default)");
     println!("  --emit-c       emit a C translation");
     println!("  --emit-c-super emit the symbolic-memo C backend");
-    println!("  --emit-life    unsupported historical v1 interface");
-    println!("  --emit-life-hashlife unsupported historical v1 interface");
     println!("  --emit-life-slots compile the bounded two-slot physical sector to XRLE");
     println!("  --read-life-slots read a settled two-slot physical register");
     println!("  --emit-life-register compile up to three increments and one output to XRLE");
@@ -189,27 +182,6 @@ pub fn run() {
         }
         OutputMode::EmitC => print!("{}", emit_c(&optimized, opts)),
         OutputMode::EmitCSuper => print!("{}", emit_c_super(&optimized, opts)),
-        OutputMode::EmitLife | OutputMode::EmitLifeHashLife => {
-            let artifact = match compile_to_life_circuit(&optimized, opts) {
-                Ok(artifact) => artifact,
-                Err(error) => {
-                    eprintln!("error: {error}");
-                    std::process::exit(1);
-                }
-            };
-            let serialized = match mode {
-                OutputMode::EmitLife => serialize_life_circuit(&artifact),
-                OutputMode::EmitLifeHashLife => serialize_life_circuit_hashlife(&artifact),
-                _ => crate::invariant_failure!(),
-            };
-            match serialized {
-                Ok(output) => print!("{output}"),
-                Err(error) => {
-                    eprintln!("error: {error}");
-                    std::process::exit(1);
-                }
-            }
-        }
     }
 }
 
@@ -237,9 +209,8 @@ pub(super) fn read_input(
                 mode = OutputMode::EmitIr;
                 rest = &rest[1..];
             }
-            "--emit-life" => {
-                mode = OutputMode::EmitLife;
-                rest = &rest[1..];
+            "--emit-life" | "--emit-life-hashlife" => {
+                return Err("the v1 Life emitter was retired; use --emit-life-register, --emit-life-slots, or the --bf-qft CPU workflow for their documented supported sectors".into());
             }
             "--emit-life-slots" => {
                 mode = OutputMode::EmitLifeSlots;
@@ -255,10 +226,6 @@ pub(super) fn read_input(
             }
             "--read-life-register" => {
                 mode = OutputMode::ReadLifeRegister;
-                rest = &rest[1..];
-            }
-            "--emit-life-hashlife" => {
-                mode = OutputMode::EmitLifeHashLife;
                 rest = &rest[1..];
             }
             _ => {}

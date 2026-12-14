@@ -456,3 +456,26 @@ fn qft_probe_uses_centered_sparse_macrocell_coordinates() {
     assert!(String::from_utf8_lossy(&refused.stderr).contains("cannot open QFT snapshot"));
     std::fs::remove_dir_all(directory).or_invariant("remove marker DAG");
 }
+
+#[test]
+fn public_legacy_emitters_refuse_with_supported_migration() {
+    let directory = std::env::temp_dir().join(format!("life-retired-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).or_invariant("temporary fixture directory");
+    for mode in ["--emit-life", "--emit-life-hashlife"] {
+        let out = run_project_cli(&directory, env!("CARGO_BIN_EXE_bf_life"), |command| {
+            command.args([mode, "--", "+."]);
+        });
+        assert!(!out.status.success());
+        assert!(out.stdout.is_empty());
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert!(error.contains("retired"));
+        assert!(error.contains("--emit-life-slots"));
+        assert!(error.contains("--bf-qft"));
+    }
+    let out = run_project_cli(&directory, env!("CARGO_BIN_EXE_a_simple_life"), |command| {
+        command.args(["--headless", "--bf", "+."]);
+    });
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--bf-qft"));
+    std::fs::remove_dir_all(directory).or_invariant("remove fixtures");
+}

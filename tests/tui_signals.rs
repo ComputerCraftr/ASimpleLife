@@ -322,6 +322,24 @@ fn repeated_pty_resizing_redraws_layout_and_remains_interactive() -> TestResult 
 }
 
 #[test]
+fn retired_bf_key_leaves_the_current_session_interactive() -> TestResult {
+    let mut process = TerminalProcess::start_with_size(true, 36, 180)?;
+    process.master.write_all(b" ")?;
+    process.wait_for_text(b"paused quantum=")?;
+    process.master.write_all(b"b")?;
+    process.wait_for_text(b"use --bf-qft")?;
+    process.master.write_all(b"o")?;
+    process.wait_for_text(b"Open>")?;
+    process.master.write_all(b"\x1b")?;
+    process.wait_until("closed file prompt and retained pause", |p| {
+        let screen = p.screen.screen().contents();
+        !screen.contains("Open>") && screen.contains("paused quantum=")
+    })?;
+    process.master.write_all(b"q")?;
+    process.finish(0)
+}
+
+#[test]
 fn active_group_keys_and_help_render_in_a_real_terminal() -> TestResult {
     let mut process = TerminalProcess::start(true)?;
     process.master.write_all(b"?")?;

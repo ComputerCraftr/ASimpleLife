@@ -22,9 +22,7 @@ use super::protocol::{
     AnalysisScope, AnalysisUpdate, ControlCommand, MAX_CONTINUOUS_QUANTUM, RenderSnapshot,
     ViewportRequest, WorkerEvent, WorkerStatus, WorkerTuning,
 };
-use super::source::{
-    prepare_bf_with_limits, prepare_config_source, prepare_file_with_limits, prepare_named_source,
-};
+use super::source::{prepare_config_source, prepare_file_with_limits, prepare_named_source};
 use super::termination::TuiExit;
 use super::worker::{WorkerHandle, start_worker};
 
@@ -44,7 +42,6 @@ enum PromptKind {
     Save,
     Open,
     Seed,
-    Brainfuck,
     Classification {
         source_revision: u64,
         rectangle: Option<crate::bitgrid::Bounds>,
@@ -464,7 +461,10 @@ fn handle_key(key: KeyEvent, worker: &WorkerHandle, state: &mut UiState, config:
         KeyCode::Char('g') => open_prompt(state, PromptKind::Target),
         KeyCode::Char('o') => open_prompt(state, PromptKind::Open),
         KeyCode::Char('n') => open_prompt(state, PromptKind::Seed),
-        KeyCode::Char('b') => open_prompt(state, PromptKind::Brainfuck),
+        KeyCode::Char('b') => {
+            state.notice = "BF v1 was retired; use --bf-qft or open a prepared Life board".into();
+            false
+        }
         KeyCode::Char('c') => {
             if state
                 .analysis
@@ -576,12 +576,7 @@ fn send_tuning(worker: &WorkerHandle, state: &UiState) {
 }
 
 fn open_prompt(state: &mut UiState, kind: PromptKind) -> bool {
-    if state.source_preparation.is_some()
-        && matches!(
-            kind,
-            PromptKind::Open | PromptKind::Seed | PromptKind::Brainfuck
-        )
-    {
+    if state.source_preparation.is_some() && matches!(kind, PromptKind::Open | PromptKind::Seed) {
         state.notice = "a source is already being prepared".to_string();
         return false;
     }
@@ -665,7 +660,7 @@ fn submit_prompt(worker: &WorkerHandle, state: &mut UiState, config: &Config) {
         PromptKind::Save => {
             send_control(worker, ControlCommand::Save(PathBuf::from(value)), state);
         }
-        PromptKind::Open | PromptKind::Seed | PromptKind::Brainfuck => {
+        PromptKind::Open | PromptKind::Seed => {
             state.notice = "preparing source; current universe continues".to_string();
             let (sender, receiver) = mpsc::channel();
             state.source_preparation = Some(SourcePreparation { receiver });
@@ -678,9 +673,6 @@ fn submit_prompt(worker: &WorkerHandle, state: &mut UiState, config: &Config) {
                             prepare_file_with_limits(&value, config.hashlife_limits)
                         }
                         PromptKind::Seed => prepare_named_source(&value, &config),
-                        PromptKind::Brainfuck => {
-                            prepare_bf_with_limits(&value, config.hashlife_limits)
-                        }
                         _ => Err("invalid source prompt".to_string()),
                     };
                     let _ = sender.send(result);

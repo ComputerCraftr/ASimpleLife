@@ -1,6 +1,5 @@
 use crate::RequiredExt;
 use crate::app::initial_grid;
-use crate::bf::CodegenOpts;
 use crate::cli::Config;
 use crate::engine::{
     SimulationBackend, SimulationConversionError, SimulationSession, select_backend,
@@ -44,7 +43,6 @@ fn initial_grid_uses_named_pattern() {
         classify_only: false,
         run_mode: crate::cli::RunMode::Headless,
         load: None,
-        bf: None,
         export_rle: None,
         export_binary: None,
         export_macrocell: None,
@@ -79,7 +77,6 @@ fn initial_grid_random_soup_respects_config_dimensions() {
         classify_only: false,
         run_mode: crate::cli::RunMode::Headless,
         load: None,
-        bf: None,
         export_rle: None,
         export_binary: None,
         export_macrocell: None,
@@ -448,51 +445,6 @@ fn cell_authoritative_streaming_snapshot_preserves_authority_and_generation() {
         0,
         "direct engine snapshot load materialized a grid"
     );
-}
-
-#[test]
-fn bf_life_scaffold_grid_hashlife_snapshot_roundtrip_preserves_layout_grid() {
-    let opts = CodegenOpts {
-        io_mode: crate::bf::IoMode::Char,
-        cell_bits: 32,
-        input_bits: None,
-        output_bits: None,
-        cell_sign: crate::bf::CellSign::Unsigned,
-    };
-    let circuit = crate::bf::compile_life_scaffold(
-        &crate::bf::optimize_with_opts(
-            crate::bf::Parser::new("+.>++.>+++.")
-                .parse()
-                .or_invariant("required value"),
-            opts,
-        ),
-        opts,
-    )
-    .or_invariant("BF circuit should compile");
-    let grid = circuit.compiled_grid();
-
-    let mut session = SimulationSession::new();
-    session
-        .try_load_hashlife_state(&grid)
-        .or_invariant("test HashLife state should load");
-    let snapshot = session
-        .export_hashlife_snapshot_owned()
-        .or_invariant("snapshot export should succeed")
-        .or_invariant("compiled BF circuit grid should export as a HashLife snapshot");
-
-    let mut restored = SimulationSession::new();
-    restored
-        .load_hashlife_snapshot_owned(&snapshot)
-        .or_invariant("BF circuit snapshot should reload");
-    let restored_grid = restored
-        .sample_hashlife_state_grid(GridExtractionPolicy::FullGridIfUnder {
-            max_population: u128::MAX,
-            max_chunks: usize::MAX,
-            max_bounds_span: i64::MAX,
-        })
-        .or_invariant("restored BF circuit snapshot should materialize to a grid");
-
-    assert_eq!(restored_grid, grid);
 }
 
 #[test]
