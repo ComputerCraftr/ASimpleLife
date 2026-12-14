@@ -1,10 +1,11 @@
+#[cfg(any(test, feature = "future-work-audit"))]
 use crate::hashlife::work::PrimitiveWorkV1;
 use serde::{Deserialize, Serialize};
 
 pub(crate) const WORK_PHASE_COUNT_V1: usize = 6;
-pub(crate) const WORK_PRIMITIVE_COUNT_V1: usize = 8;
 
 /// Mutually exclusive ownership domains for charged work.
+#[cfg(any(test, feature = "future-work-audit"))]
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub(crate) enum WorkPhaseV1 {
@@ -16,6 +17,7 @@ pub(crate) enum WorkPhaseV1 {
     Reclamation,
 }
 
+#[cfg(any(test, feature = "future-work-audit"))]
 impl WorkPhaseV1 {
     const fn index(self) -> usize {
         match self {
@@ -25,35 +27,6 @@ impl WorkPhaseV1 {
             Self::D4Canonicalization => 3,
             Self::Adaptation => 4,
             Self::Reclamation => 5,
-        }
-    }
-}
-
-/// Fixed scalar-equivalent operations. Every operation has weight one.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "kebab-case")]
-pub(crate) enum WorkPrimitiveV1 {
-    LogicalScalarArithmetic,
-    LogicalBoolean,
-    LogicalCompare,
-    WordLoad64,
-    WordStore64,
-    ControlByteCompare,
-    InitWord,
-    CopyWord,
-}
-
-impl WorkPrimitiveV1 {
-    const fn index(self) -> usize {
-        match self {
-            Self::LogicalScalarArithmetic => 0,
-            Self::LogicalBoolean => 1,
-            Self::LogicalCompare => 2,
-            Self::WordLoad64 => 3,
-            Self::WordStore64 => 4,
-            Self::ControlByteCompare => 5,
-            Self::InitWord => 6,
-            Self::CopyWord => 7,
         }
     }
 }
@@ -72,19 +45,7 @@ pub(crate) struct PrimitiveCostV1 {
 }
 
 impl PrimitiveCostV1 {
-    fn get_mut(&mut self, primitive: WorkPrimitiveV1) -> &mut u128 {
-        match primitive {
-            WorkPrimitiveV1::LogicalScalarArithmetic => &mut self.logical_scalar_arithmetic,
-            WorkPrimitiveV1::LogicalBoolean => &mut self.logical_boolean,
-            WorkPrimitiveV1::LogicalCompare => &mut self.logical_compare,
-            WorkPrimitiveV1::WordLoad64 => &mut self.word_load_64,
-            WorkPrimitiveV1::WordStore64 => &mut self.word_store_64,
-            WorkPrimitiveV1::ControlByteCompare => &mut self.control_byte_compare,
-            WorkPrimitiveV1::InitWord => &mut self.init_word,
-            WorkPrimitiveV1::CopyWord => &mut self.copy_word,
-        }
-    }
-
+    #[cfg(test)]
     fn checked_total(self) -> Option<u128> {
         [
             self.logical_scalar_arithmetic,
@@ -100,6 +61,7 @@ impl PrimitiveCostV1 {
         .try_fold(0_u128, u128::checked_add)
     }
 
+    #[cfg(any(test, feature = "future-work-audit"))]
     fn checked_add_work(self, work: PrimitiveWorkV1) -> Option<Self> {
         Some(Self {
             logical_scalar_arithmetic: self
@@ -133,6 +95,7 @@ pub(crate) struct PhaseCostV1 {
 }
 
 impl PhaseCostV1 {
+    #[cfg(test)]
     pub(crate) fn scalar_equivalent_total(self) -> Result<u128, WorkCostOverflow> {
         self.primitives.checked_total().ok_or(WorkCostOverflow)
     }
@@ -152,6 +115,7 @@ pub(crate) struct CompletenessV1 {
 }
 
 impl CompletenessV1 {
+    #[cfg(test)]
     pub(crate) const fn is_complete(self) -> bool {
         self.ordinary_execution
             && self.admission_probing
@@ -162,6 +126,7 @@ impl CompletenessV1 {
     }
 }
 
+#[cfg(any(test, feature = "future-work-audit"))]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct WorkCostOverflow;
 
@@ -174,14 +139,17 @@ pub(crate) struct WorkCostSnapshotV1 {
 }
 
 impl WorkCostSnapshotV1 {
+    #[cfg(test)]
     pub(crate) const fn phase(self, phase: WorkPhaseV1) -> PhaseCostV1 {
         self.phases[phase.index()]
     }
 
+    #[cfg(test)]
     pub(crate) const fn is_complete(self) -> bool {
         self.completeness.is_complete()
     }
 
+    #[cfg(test)]
     pub(crate) fn scalar_equivalent_total(self) -> Result<u128, WorkCostOverflow> {
         self.phases.into_iter().try_fold(0_u128, |total, phase| {
             total
@@ -190,6 +158,7 @@ impl WorkCostSnapshotV1 {
         })
     }
 
+    #[cfg(test)]
     pub(crate) fn allocation_total(self) -> Result<AllocationCostV1, WorkCostOverflow> {
         self.phases
             .into_iter()
@@ -210,8 +179,15 @@ impl WorkCostSnapshotV1 {
 /// Mutable recorder. Its only export is a copied immutable snapshot.
 #[derive(Debug, Default)]
 pub(crate) struct WorkCostV1 {
+    // Keep these types and their order identical in unaudited timing builds.
+    #[cfg(any(test, feature = "future-work-audit"))]
     phases: [PhaseCostV1; WORK_PHASE_COUNT_V1],
+    #[cfg(all(not(test), not(feature = "future-work-audit")))]
+    _reserved_phases: [PhaseCostV1; WORK_PHASE_COUNT_V1],
+    #[cfg(any(test, feature = "future-work-audit"))]
     completeness: CompletenessV1,
+    #[cfg(all(not(test), not(feature = "future-work-audit")))]
+    _reserved_completeness: CompletenessV1,
 }
 
 impl WorkCostV1 {
@@ -244,6 +220,7 @@ impl WorkCostV1 {
         }
     }
 
+    #[cfg(any(test, feature = "future-work-audit"))]
     pub(crate) fn record_primitives(
         &mut self,
         phase: WorkPhaseV1,
@@ -257,19 +234,7 @@ impl WorkCostV1 {
         Ok(())
     }
 
-    pub(crate) fn record(
-        &mut self,
-        phase: WorkPhaseV1,
-        primitive: WorkPrimitiveV1,
-        count: u128,
-    ) -> Result<(), WorkCostOverflow> {
-        debug_assert!(phase.index() < WORK_PHASE_COUNT_V1);
-        debug_assert!(primitive.index() < WORK_PRIMITIVE_COUNT_V1);
-        let slot = self.phases[phase.index()].primitives.get_mut(primitive);
-        *slot = slot.checked_add(count).ok_or(WorkCostOverflow)?;
-        Ok(())
-    }
-
+    #[cfg(any(test, feature = "future-work-audit"))]
     pub(crate) fn record_allocation(
         &mut self,
         phase: WorkPhaseV1,
@@ -290,6 +255,7 @@ impl WorkCostV1 {
         Ok(())
     }
 
+    #[cfg(any(test, feature = "future-work-audit"))]
     pub(crate) const fn snapshot(&self) -> WorkCostSnapshotV1 {
         WorkCostSnapshotV1 {
             phases: self.phases,

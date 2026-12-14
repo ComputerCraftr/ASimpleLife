@@ -1,24 +1,6 @@
 use super::HashLifeSession;
 
 impl HashLifeSession {
-    /// Sample engine-owned retained capacity; transient lifetime coverage is incomplete.
-    #[allow(dead_code)]
-    pub(crate) fn memory_accounting(
-        &mut self,
-    ) -> crate::hashlife::memory::HashLifeMemoryAccounting {
-        let retained = self.allocated_bytes();
-        self.memory_budget.sync_retained(retained);
-        self.memory_budget.accounting()
-    }
-
-    /// Engine allocation samples and logical bounds; coverage is not complete.
-    #[allow(dead_code)]
-    pub(crate) fn engine_allocation_lifetime(
-        &mut self,
-    ) -> crate::hashlife::memory::EngineAllocationLifetime {
-        self.engine.allocation_lifetime_snapshot()
-    }
-
     /// Finish the ordinary persistent run at a benchmark fixture boundary.
     #[cfg(any(test, feature = "experimental-future"))]
     pub(crate) fn benchmark_finish_active_run(&mut self) {

@@ -175,7 +175,7 @@ fn guarded_separator_timing_child() -> Result<(), String> {
             jump_cache_lookups += engine.stats.result_cache.jump_result_cache_lookups;
             jump_cache_hits += engine.stats.result_cache.jump_result_cache_hits;
             oriented_cache_misses += engine.stats.result_cache.oriented_result_cache_misses;
-            let lifetime = engine.allocation_lifetime_snapshot();
+            let lifetime = engine.sample_allocation_lifetime().to_owned();
             peak_owned = peak_owned.max(lifetime.sampled_owned_peak_bytes);
             peak_scoped = peak_scoped.max(lifetime.scoped_total_peak_bytes);
             work.push(engine.future_state.admission.work_snapshot());
@@ -289,11 +289,7 @@ fn guarded_memo_timing(mode: &str) -> Result<(), String> {
             reference_crop = Some(crop);
         }
         hits += engine.stats.scheduler.constraint_separator.deep_memo_hits;
-        peak = peak.max(
-            engine
-                .allocation_lifetime_snapshot()
-                .sampled_owned_peak_bytes,
-        );
+        peak = peak.max(engine.sample_allocation_lifetime().sampled_owned_peak_bytes);
     }
     if hits != if mode == "memo-on" { RUNS } else { 0 } {
         return Err("memo diagnostic did not exercise the registered mode".into());

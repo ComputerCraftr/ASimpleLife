@@ -112,12 +112,7 @@ fn unreserved_insert_and_replacement_leave_no_partial_or_duplicate_entry() {
 #[cfg(feature = "pressure-compact-answer")]
 #[test]
 fn compact_answer_keeps_full_fingerprint_and_smaller_layout() {
-    #[allow(dead_code)]
-    struct Original {
-        key: ActiveKey,
-        fingerprint: u64,
-        value: PackedSymmetryKey,
-    }
+    type Original = (ActiveKey, u64, PackedSymmetryKey);
     assert!(size_of::<Answer>() < size_of::<Original>());
     for word in [0, u64::MAX, 0x1234_5678_9abc_def0, 0x0000_0001_0000_0011] {
         assert_eq!(load_fingerprint(store_fingerprint(word)), word);
@@ -172,12 +167,7 @@ fn pressure_trim_retains_live_answers_and_releases_only_drained_storage() {
 #[cfg(feature = "pressure-flat-answer")]
 #[test]
 fn flat_answer_round_trips_all_symmetries_and_full_width_fields() {
-    #[allow(dead_code)]
-    struct PriorAnswer {
-        key: ActiveKey,
-        fingerprint: StoredFingerprint,
-        value: PackedSymmetryKey,
-    }
+    type PriorAnswer = (ActiveKey, StoredFingerprint, PackedSymmetryKey);
     assert!(size_of::<Answer>() < size_of::<PriorAnswer>());
     let mut key = entry(11);
     key.structural.level = u32::MAX;

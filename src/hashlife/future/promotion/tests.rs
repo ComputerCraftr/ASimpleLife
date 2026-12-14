@@ -1,5 +1,6 @@
 use super::*;
 use crate::RequiredExt;
+use crate::hashlife::work::PrimitiveWorkV1;
 
 #[test]
 fn corpus_v1_limits_remain_independent_of_public_defaults() {
@@ -121,10 +122,12 @@ fn corpus() -> FrozenCorpusV1 {
 fn work(value: u128) -> WorkCostSnapshotV1 {
     let mut cost = WorkCostV1::default();
     assert_eq!(
-        cost.record(
+        cost.record_primitives(
             WorkPhaseV1::OrdinaryExecution,
-            WorkPrimitiveV1::LogicalScalarArithmetic,
-            value,
+            PrimitiveWorkV1 {
+                logical_scalar_arithmetic: value,
+                ..Default::default()
+            },
         ),
         Ok(())
     );
@@ -412,10 +415,12 @@ fn corpus_and_proof_mismatch_reject() {
 fn allocation_accounting_remains_separate() {
     let mut cost = WorkCostV1::default();
     assert_eq!(
-        cost.record(
+        cost.record_primitives(
             WorkPhaseV1::DerivationComposition,
-            WorkPrimitiveV1::CopyWord,
-            3,
+            PrimitiveWorkV1 {
+                copy_word: 3,
+                ..Default::default()
+            },
         ),
         Ok(())
     );

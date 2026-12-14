@@ -7,6 +7,7 @@ pub(crate) mod cost;
 mod evidence;
 #[cfg(test)]
 mod runner;
+#[cfg(test)]
 mod validator;
 
 // Version-one corpus limits are independent of the interactive app default.
@@ -25,10 +26,10 @@ pub(super) fn corpus_v1_soft_limit(hard: u128, pressure: bool) -> u128 {
     }
 }
 
+#[cfg(test)]
+pub(crate) use cost::AllocationCostV1;
 #[cfg(any(test, feature = "future-work-audit"))]
 pub(crate) use cost::WorkPhaseV1;
-#[cfg(test)]
-pub(crate) use cost::{AllocationCostV1, WorkPrimitiveV1};
 pub(crate) use cost::{WorkCostSnapshotV1, WorkCostV1};
 #[cfg(test)]
 pub(crate) use evidence::{

@@ -228,7 +228,7 @@ fn accounting_keeps_reservation_bounds_separate_from_observed_capacity() {
 #[test]
 fn scoped_capacity_tracks_actual_growth_and_cleans_up_after_denial() {
     let mut engine = HashLifeEngine::default();
-    let initial = engine.allocation_lifetime_snapshot();
+    let initial = engine.sample_allocation_lifetime().to_owned();
     assert_eq!(
         initial.sampled_owned_bytes,
         wide_allocated_bytes(engine.allocated_bytes())
@@ -244,7 +244,7 @@ fn scoped_capacity_tracks_actual_growth_and_cleans_up_after_denial() {
         values.resize(values.capacity(), 0);
         assert!(engine.try_push_transient(&mut values, 1));
         let new = values.capacity() as u128;
-        let grown = engine.allocation_lifetime_snapshot();
+        let grown = engine.sample_allocation_lifetime().to_owned();
         assert_eq!(grown.scoped_transient_bytes, new);
         assert!(grown.replacement_bound_peak_bytes >= grown.sampled_owned_bytes + old + new);
         engine.with_transient_allocation_scope(|engine| {
@@ -261,7 +261,7 @@ fn scoped_capacity_tracks_actual_growth_and_cleans_up_after_denial() {
         assert!(engine.try_transient_vec::<u8>(1).is_none());
         assert_eq!(engine.allocation_lifetime.scoped_transient_bytes, new);
     });
-    let after = engine.allocation_lifetime_snapshot();
+    let after = engine.sample_allocation_lifetime().to_owned();
     assert_eq!(after.scoped_transient_bytes, 0);
     assert!(after.scoped_total_peak_bytes > initial.sampled_owned_bytes);
     assert!(engine.take_allocation_failure().is_some());
@@ -294,11 +294,11 @@ fn scoped_table_replacement_tracks_capacity_not_reservation() {
 #[test]
 fn arena_growth_records_construction_bound_and_retained_capacity() {
     let mut engine = HashLifeEngine::default();
-    let before = engine.allocation_lifetime_snapshot();
+    let before = engine.sample_allocation_lifetime().to_owned();
     let additional = engine.node_columns.capacity() - engine.node_columns.len() + 1;
     engine.begin_allocation_transaction(u128::MAX);
     assert!(engine.prepare_mandatory_node_batch_growth(additional));
-    let after = engine.allocation_lifetime_snapshot();
+    let after = engine.sample_allocation_lifetime().to_owned();
     assert_eq!(
         after.sampled_owned_bytes,
         wide_allocated_bytes(engine.allocated_bytes())
@@ -325,10 +325,10 @@ fn retained_release_updates_current_sample_without_erasing_peak() {
             max_y: 0
         },
     ));
-    let before_release = engine.allocation_lifetime_snapshot();
+    let before_release = engine.sample_allocation_lifetime().to_owned();
     assert!(engine.result_caches.bounds.allocated_bytes() > 0);
     engine.result_caches.bounds.release_storage();
-    let after_release = engine.allocation_lifetime_snapshot();
+    let after_release = engine.sample_allocation_lifetime().to_owned();
     assert!(after_release.sampled_owned_bytes < before_release.sampled_owned_bytes);
     assert!(after_release.sampled_owned_peak_bytes >= before_release.sampled_owned_bytes);
     assert_eq!(engine.take_allocation_failure(), None);
@@ -365,7 +365,7 @@ fn empty_level_growth_preflights_and_records_retained_replacement() {
     engine.begin_allocation_transaction(u128::MAX);
     assert!(engine.reserve_empty_level_slot());
     let new = (engine.empty_by_level.capacity() as u128) * size_of::<NodeId>() as u128;
-    let lifetime = engine.allocation_lifetime_snapshot();
+    let lifetime = engine.sample_allocation_lifetime().to_owned();
     assert!(engine.empty_by_level.capacity() > capacity);
     assert!(lifetime.replacement_bound_peak_bytes >= before + new);
     let requested = (capacity * 2).max(4) as u128 * size_of::<NodeId>() as u128;

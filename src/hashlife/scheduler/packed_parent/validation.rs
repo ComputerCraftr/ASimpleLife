@@ -203,7 +203,7 @@ fn packed_parent_timing_child() -> Result<(), String> {
             warm_ns += warm_elapsed;
             joins += cold_joins;
             overlap_batches += cold_overlap;
-            let memory = engine.allocation_lifetime_snapshot();
+            let memory = engine.sample_allocation_lifetime().to_owned();
             peak_owned_sample = peak_owned_sample.max(memory.sampled_owned_peak_bytes);
             peak_scoped_bytes = peak_scoped_bytes.max(memory.scoped_total_peak_bytes);
         }

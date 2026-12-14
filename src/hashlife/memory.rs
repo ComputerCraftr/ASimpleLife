@@ -938,6 +938,7 @@ impl HashLifeMemoryBudget {
         self.record_peak();
     }
 
+    #[cfg(test)]
     pub(crate) const fn accounting(self) -> HashLifeMemoryAccounting {
         HashLifeMemoryAccounting {
             sampled_retained_bytes: self.retained,
@@ -966,6 +967,7 @@ impl HashLifeMemoryBudget {
     }
 }
 
+#[cfg(test)]
 /// Session-level samples and budget estimates, not allocator or RSS measurements.
 /// Reservation bounds may include estimates and are not observed live capacity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

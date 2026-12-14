@@ -1,10 +1,14 @@
 use serde::{Deserialize, Serialize};
 
+#[cfg(test)]
 use super::cost::WorkCostSnapshotV1;
 
+#[cfg(test)]
 pub(crate) const PROMOTION_SCHEMA_V1: u32 = 1;
+#[cfg(test)]
 pub(crate) const REQUIRED_MEASURED_RUNS_V1: usize = 7;
 
+#[cfg(test)]
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct ArchitectureV1 {
@@ -16,6 +20,7 @@ pub(crate) struct ArchitectureV1 {
     pub(crate) native_scalar_identity: String,
 }
 
+#[cfg(test)]
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct BenchmarkIdentityV1 {
@@ -143,6 +148,7 @@ pub(crate) enum WorkloadV1 {
     },
 }
 
+#[cfg(test)]
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct FrozenCorpusV1 {
@@ -150,6 +156,7 @@ pub(crate) struct FrozenCorpusV1 {
     pub(crate) holdout: Vec<CorpusCaseV1>,
 }
 
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct ResourceLimitsV1 {
@@ -159,6 +166,7 @@ pub(crate) struct ResourceLimitsV1 {
     pub(crate) max_resident_bytes: u128,
 }
 
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct ResourceEvidenceV1 {
@@ -174,6 +182,7 @@ pub(crate) struct ResourceEvidenceV1 {
     pub(crate) served_hits_beyond_interface8: u128,
 }
 
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct ProofEvidenceV1 {
@@ -187,6 +196,7 @@ pub(crate) struct ProofEvidenceV1 {
     pub(crate) raw_corpus_passed: bool,
 }
 
+#[cfg(test)]
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct PairedRunV1 {
@@ -204,6 +214,7 @@ pub(crate) struct PairedRunV1 {
     pub(crate) candidate_time_ns: u128,
 }
 
+#[cfg(test)]
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct EvidenceCaseV1 {
@@ -213,6 +224,7 @@ pub(crate) struct EvidenceCaseV1 {
     pub(crate) measured: Vec<PairedRunV1>,
 }
 
+#[cfg(test)]
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct EvidenceFamilyV1 {
@@ -220,12 +232,14 @@ pub(crate) struct EvidenceFamilyV1 {
     pub(crate) cases: Vec<EvidenceCaseV1>,
 }
 
+#[cfg(test)]
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct ColdEvidenceV1 {
     pub(crate) cases: Vec<EvidenceCaseV1>,
 }
 
+#[cfg(test)]
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct EvidenceContractV1 {
@@ -242,6 +256,7 @@ pub(crate) struct EvidenceContractV1 {
     pub(crate) cold: ColdEvidenceV1,
 }
 
+#[cfg(test)]
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct ApprovedBucketV1 {
@@ -252,6 +267,7 @@ pub(crate) struct ApprovedBucketV1 {
     pub(crate) heldout_identity: BenchmarkIdentityV1,
 }
 
+#[cfg(test)]
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct ApprovalManifestV1 {
@@ -267,6 +283,7 @@ pub(crate) struct ApprovalManifestV1 {
     pub(crate) approved_buckets: Vec<ApprovedBucketV1>,
 }
 
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub(crate) enum EvidenceStatusV1 {
@@ -274,6 +291,7 @@ pub(crate) enum EvidenceStatusV1 {
     Complete,
 }
 
+#[cfg(test)]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct ExpectedPromotionV1 {
     pub(crate) contract: String,

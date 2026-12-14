@@ -69,9 +69,7 @@ fn binary_benchmark_against_text_dag() {
                     .or_invariant("text benchmark write");
                 }
                 let write_ns = started.elapsed().as_nanos();
-                let peak = engine
-                    .allocation_lifetime_snapshot()
-                    .scoped_total_peak_bytes;
+                let peak = engine.sample_allocation_lifetime().scoped_total_peak_bytes;
                 let mut session = HashLifeSession::new();
                 let started = std::time::Instant::now();
                 if binary {

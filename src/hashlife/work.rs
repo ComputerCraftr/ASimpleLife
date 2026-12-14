@@ -21,7 +21,6 @@ pub(in crate::hashlife) const PHASE_OWNER_ALLOCATED_BYTES: usize =
 
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(dead_code)] // Feature owners consume phase hooks independently.
 pub(in crate::hashlife) enum WorkPhase {
     OrdinaryExecution,
     AdmissionProbing,
@@ -176,24 +175,24 @@ pub(super) struct OrdinaryWorkLedger {
     supplemental_overflowed: bool,
     // Coverage gaps do not invalidate the observed primitive subtotal.
     incomplete_phases: u8,
-    #[cfg(any(test, feature = "experimental-future"))]
-    #[cfg_attr(
-        not(any(test, feature = "future-work-audit")),
-        allow(
-            dead_code,
-            reason = "timing builds reserve the identical audit layout to preserve budget admission"
-        )
-    )]
+    // Keep the same fields in non-audit measurement builds: layout affects
+    // allocation accounting and therefore promotion timing comparisons.
+    #[cfg(any(test, feature = "future-work-audit"))]
     cost: WorkCostV1,
-    #[cfg(any(test, feature = "experimental-future"))]
-    #[cfg_attr(
-        not(any(test, feature = "future-work-audit")),
-        allow(
-            dead_code,
-            reason = "timing builds reserve the identical audit layout to preserve budget admission"
-        )
-    )]
+    #[cfg(all(
+        not(test),
+        feature = "experimental-future",
+        not(feature = "future-work-audit")
+    ))]
+    _reserved_cost: WorkCostV1,
+    #[cfg(any(test, feature = "future-work-audit"))]
     evidence_overflowed: bool,
+    #[cfg(all(
+        not(test),
+        feature = "experimental-future",
+        not(feature = "future-work-audit")
+    ))]
+    _reserved_evidence_overflowed: bool,
 }
 
 impl OrdinaryWorkLedger {

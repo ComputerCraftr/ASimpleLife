@@ -57,9 +57,9 @@ impl HashLifeEngine {
         }
     }
 
-    pub(in crate::hashlife) fn sample_allocation_lifetime(&mut self) {
+    pub(in crate::hashlife) fn sample_allocation_lifetime(&mut self) -> &EngineAllocationLifetime {
         if !TRACK_ENGINE_LIFETIMES {
-            return;
+            return &self.allocation_lifetime;
         }
         let owned = wide_allocated_bytes(self.allocated_bytes());
         let accounting = &mut self.allocation_lifetime;
@@ -80,6 +80,7 @@ impl HashLifeEngine {
                     Some(self.engine_owned_attribution(owned, scoped_transient));
             }
         }
+        &self.allocation_lifetime
     }
 
     #[cfg(feature = "future-memory-audit")]
@@ -163,11 +164,6 @@ impl HashLifeEngine {
                 );
         }
         self.sample_allocation_lifetime();
-    }
-
-    pub(in crate::hashlife) fn allocation_lifetime_snapshot(&mut self) -> EngineAllocationLifetime {
-        self.sample_allocation_lifetime();
-        self.allocation_lifetime
     }
 
     pub(super) fn record_known_allocator_attempt(&mut self, bytes: u128) {
