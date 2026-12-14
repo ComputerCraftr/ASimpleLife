@@ -34,6 +34,10 @@ mod faq_six_demand;
 #[cfg(feature = "experimental-future")]
 mod marked_parent;
 #[cfg(feature = "experimental-future")]
+mod monge_cost;
+#[cfg(feature = "experimental-future")]
+pub use monge_cost::{CostChart, CostSector, FourTickCost};
+#[cfg(feature = "experimental-future")]
 mod parent_polynomial;
 pub use faq_demand::MarkedFourTick;
 #[cfg(test)]

@@ -13,7 +13,7 @@ fn monge_session_rejects_debit_epoch_and_reader_mutations() -> Result<(), String
         .ok_or("next caller")?
         + start;
     for (before, after) in [
-        ("!options.monge_marked", "options.monge_marked"),
+        ("!enabled", "enabled"),
         ("budget > options.read_limit", "budget < options.read_limit"),
         ("if demand.carry_sector", "if !demand.carry_sector"),
         ("origin.0.checked_add(15)?", "origin.0.checked_add(14)?"),

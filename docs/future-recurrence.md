@@ -219,6 +219,16 @@ It has no bearing on ordinary advancement, full response counts, or
 chronological first-hit witnesses. An independent local Life oracle checks
 the measured result. The existing four-tick continuation owns its separate
 ordered observation and first-hit contracts.
+With `experimental-future`, call
+[`HashLifeSession::four_tick_cost`](../src/hashlife/session/monge_cost.rs)
+to read a four-tick cost directly from the current universe. Supply the
+16×16 chart origin, six ordered inlet coordinates and two ordered mark
+coordinates in world space. The engine accepts a common rotation or
+reflection. It refuses inconsistent labels, cancellation and insufficient
+budget. A valid chart that fails the cost inequality still returns an exact
+answer with `certified = false`. Certification alone does not promise a
+speedup. Checking the ordering can cost more than a full scan.
+
 The four-tick sector carries both values of one latent cell across 32 projected
 seam assignments. The requested row and column orders are checked as
 permutations. The engine checks all nine adjacent Monge minors before its

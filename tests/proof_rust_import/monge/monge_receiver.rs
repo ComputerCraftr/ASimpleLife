@@ -35,7 +35,7 @@ fn number(e: &Expr) -> Result<u16, String> {
         _ => Err("expected literal".into()),
     }
 }
-fn points(stmt: &Stmt, name: &str, length: usize) -> Result<Vec<(u16, u16)>, String> {
+pub(super) fn points(stmt: &Stmt, name: &str, length: usize) -> Result<Vec<(u16, u16)>, String> {
     let Stmt::Item(Item::Const(c)) = stmt else {
         return Err(format!("missing {name}"));
     };

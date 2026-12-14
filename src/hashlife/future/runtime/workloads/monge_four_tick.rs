@@ -192,7 +192,6 @@ pub(super) fn measure(
         if let Some(enabled) = controls.constraint_separator {
             session.set_constraint_separator(enabled);
         }
-        session.set_monge_marked(requested);
         session.future_cutover_controls(
             controls.warm_hit,
             controls.packed_parent,
@@ -223,7 +222,7 @@ pub(super) fn measure(
     let (mut reads, mut factors, mut probes, mut work) = (0, 0, 0, 0);
     for _ in 0..repetitions.max(1) {
         let admitted = requested
-            .then(|| session.try_monge_four_tick(origin, demand, budget))
+            .then(|| session.try_monge_four_tick(requested, origin, demand, budget))
             .flatten();
         let value = match admitted {
             Some(value) => {

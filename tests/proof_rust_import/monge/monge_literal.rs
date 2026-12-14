@@ -256,7 +256,7 @@ fn check_selection(file: &syn::File) -> Result<(), String> {
     if loops.next().is_some()
         || *iteration.pat != parse_quote!(_)
         || *admitted
-            != parse_quote! { let admitted = requested.then(|| session.try_monge_four_tick(origin, demand, budget)).flatten(); }
+            != parse_quote! { let admitted = requested.then(|| session.try_monge_four_tick(requested, origin, demand, budget)).flatten(); }
         || Stmt::Local(value.clone()) != parse_quote!(let value = #expr;)
         || !choice.attrs.is_empty()
         || *choice.expr != parse_quote!(admitted)

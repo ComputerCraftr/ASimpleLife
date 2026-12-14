@@ -3,6 +3,7 @@ use syn::{ImplItem, Item};
 
 const EXPECTED: &str = r###"    pub(in crate::hashlife) fn try_monge_four_tick(
         &mut self,
+        enabled: bool,
         origin: (Coord, Coord),
         demand: crate::hashlife::scheduler::packed_parent::deep_constraint::monge_four_tick::CostDemand,
         budget: usize,
@@ -10,10 +11,7 @@ const EXPECTED: &str = r###"    pub(in crate::hashlife) fn try_monge_four_tick(
         crate::hashlife::scheduler::packed_parent::deep_constraint::monge_four_tick::CostResult,
     > {
         let options = &self.engine.future_state.experimental.constraint_separator;
-        if !options.monge_marked
-            || budget > options.read_limit
-            || self.engine.poll_advance_cancellation()
-        {
+        if !enabled || budget > options.read_limit || self.engine.poll_advance_cancellation() {
             return None;
         }
         origin.0.checked_add(15)?;
@@ -88,4 +86,94 @@ definition rust_monge_session :: "bool \<Rightarrow> nat \<Rightarrow> nat \<Rig
         if inner_work + work > usize_max \<or> post_cancel \<or> \<not> epoch_ok then None
         else Some (value,inner_work + work))"
 "#.into())
+}
+
+/// Import both sets of physical labels. The search uses the same point
+/// action as the source reader; arbitrary user permutations are not admitted.
+pub fn physical_frame(source: &str) -> Result<String, String> {
+    use syn::parse_quote;
+    let mut file = syn::parse_file(source).map_err(|e| e.to_string())?;
+    let imports: [Item; 2] = [
+        parse_quote!(
+            use crate::bitgrid::Coord;
+        ),
+        parse_quote!(
+            use crate::hashlife::scheduler::packed_parent::{
+                deep_constraint::{faq_ai::point, monge_four_tick::CostDemand},
+                faq_four_tick::Demand,
+            };
+        ),
+    ];
+    for expected in imports {
+        let index = file
+            .items
+            .iter()
+            .position(|item| *item == expected)
+            .ok_or("missing physical frame import")?;
+        file.items.remove(index);
+    }
+    super::check_rust_namespace_allow(
+        &file,
+        &["CostChart", "u8", "point", "Coord", "Some", "Option"],
+        &[("CostChart", "struct")],
+    )?;
+    let mut methods = file
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Impl(i) if *i.self_ty == parse_quote!(CostChart) => Some(i),
+            _ => None,
+        })
+        .flat_map(|i| {
+            i.items.iter().filter_map(move |item| match item {
+                ImplItem::Fn(f) if f.sig.ident == "physical_frame" => Some((i, f)),
+                _ => None,
+            })
+        });
+    let (owner, f) = methods.next().ok_or("missing physical seam lookup")?;
+    if methods.next().is_some()
+        || owner.trait_.is_some()
+        || !owner.attrs.is_empty()
+        || !f.attrs.is_empty()
+        || f.sig != parse_quote!(fn physical_frame(self)->Option<u8>)
+    {
+        return Err("ambiguous or unsupported physical seam lookup".into());
+    }
+    let [ports, marks, rest @ ..] = f.block.stmts.as_slice() else {
+        return Err("missing physical seam labels".into());
+    };
+    let expected: syn::Block = parse_quote!({
+        let (x, y) = self.origin;
+        x.checked_add(15)?;
+        y.checked_add(15)?;
+        (0..8).find(|&f| {
+            let physical = |p| point(f, p).map(|(a, b)| (x + Coord::from(a), y + Coord::from(b)));
+            PORTS.map(physical) == self.ports.map(Some)
+                && MARKS.map(physical) == self.marks.map(Some)
+        })
+    });
+    if rest != expected.stmts {
+        return Err("unsupported labelled frame search".into());
+    }
+    let coords = |stmt, name, n| {
+        super::monge_receiver::points(stmt, name, n).map(|v| {
+            v.into_iter()
+                .map(|(x, y)| format!("({x},{y})"))
+                .collect::<Vec<_>>()
+                .join(",")
+        })
+    };
+    let ports = coords(ports, "PORTS", 6)?;
+    let marks = coords(marks, "MARKS", 2)?;
+    Ok(format!(
+        r#"definition rust_cost_matches :: "int \<Rightarrow> int \<Rightarrow> (int \<times> int) list \<Rightarrow> (int \<times> int) list \<Rightarrow> nat \<Rightarrow> bool" where
+  "rust_cost_matches x y ports marks f =
+    (let physical = (\<lambda>p. map_option (\<lambda>(a,b). (x+int a, y+int b)) (rust_chart_point f p))
+     in map physical [{ports}] = map Some ports \<and> map physical [{marks}] = map Some marks)"
+definition rust_cost_frame where
+  "rust_cost_frame x y ports marks =
+    (if x + 15 > (9223372036854775807::int) \<or> y + 15 > 9223372036854775807 then None
+     else List.find (rust_cost_matches x y ports marks) [0..<8])"
+"#
+    ))
 }

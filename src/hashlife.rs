@@ -74,17 +74,17 @@ pub use scheduler::packed_parent::faq_six_tick::{
     Demand as MarkedSixTickDemand, Outcome as MarkedSixTickOutcome,
     Response as MarkedSixTickResponse,
 };
+#[cfg(feature = "experimental-future")]
+pub use session::{
+    CostChart, CostSector, FourTickCost, MarkedGridRequest, MarkedGridResult, MarkedParent,
+    MarkedParentHandle, MarkedParentRequest, MarkedParentResult,
+};
 #[cfg(feature = "resumable-gc")]
 pub use session::{
     HashLifeAdvancePoll, HashLifeOwnedAdvance, HashLifeOwnedTailReclamation, HashLifeShapeMarkPoll,
     HashLifeShapeReclaimPoll, HashLifeShapeReclamation, HashLifeTailPoll, HashLifeTailReclamation,
 };
 pub use session::{HashLifeSession, MarkedFourTick};
-#[cfg(feature = "experimental-future")]
-pub use session::{
-    MarkedGridRequest, MarkedGridResult, MarkedParent, MarkedParentHandle, MarkedParentRequest,
-    MarkedParentResult,
-};
 pub(crate) use session_types::HashLifeMaterializationError;
 #[cfg(feature = "resumable-gc")]
 pub use session_types::HashLifeReclamationStats;

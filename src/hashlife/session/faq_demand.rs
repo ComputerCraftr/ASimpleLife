@@ -14,6 +14,7 @@ impl HashLifeSession {
     #[cfg(any(test, feature = "experimental-future"))]
     pub(in crate::hashlife) fn try_monge_four_tick(
         &mut self,
+        enabled: bool,
         origin: (Coord, Coord),
         demand: crate::hashlife::scheduler::packed_parent::deep_constraint::monge_four_tick::CostDemand,
         budget: usize,
@@ -21,10 +22,7 @@ impl HashLifeSession {
         crate::hashlife::scheduler::packed_parent::deep_constraint::monge_four_tick::CostResult,
     > {
         let options = &self.engine.future_state.experimental.constraint_separator;
-        if !options.monge_marked
-            || budget > options.read_limit
-            || self.engine.poll_advance_cancellation()
-        {
+        if !enabled || budget > options.read_limit || self.engine.poll_advance_cancellation() {
             return None;
         }
         origin.0.checked_add(15)?;
