@@ -287,6 +287,10 @@ name = "gc_pressure_import"
 path = "tests/gc/gc_pressure_import.rs"
 
 [[test]]
+name = "gc_public_session"
+path = "tests/gc/gc_public_session.rs"
+
+[[test]]
 name = "gc_reserved_import"
 path = "tests/gc/gc_reserved_import.rs"
 
