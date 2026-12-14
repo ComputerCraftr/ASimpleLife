@@ -824,3 +824,168 @@ fn parent_join_transports_reflection_and_rotation_without_reopening_source() -> 
     }
     Ok(())
 }
+
+#[cfg(feature = "experimental-future")]
+#[test]
+fn heterogeneous_parent_frames_match_infinite_life_with_exterior() -> Result<(), String> {
+    use a_simple_life::hashlife::MarkedParentRequest;
+    use marked_parent_support::{expected_world, placement, point};
+    use std::collections::HashSet;
+
+    let mut original = HashSet::new();
+    for y in 0..13_i64 {
+        for x in 0..29_i64 {
+            if (x * 13 + y * 19 + x * y * 7 + 2) % 31 < 8 {
+                original.insert((x, y));
+            }
+        }
+    }
+    // Nonempty arbitrary exterior lies just outside each six-tick dependency halo.
+    original.extend([(-1, 6), (29, 6), (6, -1), (6, 13), (22, -1), (22, 13)]);
+    let mut seam_changes = [false; 2];
+    for global_frame in 0..8_u8 {
+        let world: HashSet<_> = original
+            .iter()
+            .map(|&p| point(global_frame, p, (29, 13)).ok_or("global frame"))
+            .collect::<Result<_, _>>()?;
+        let grid = BitGrid::from_cells(&world.iter().copied().collect::<Vec<_>>());
+        for transverse_flip in [false, true] {
+            let placements = [
+                placement(global_frame, 0, false).ok_or("left frame")?,
+                placement(global_frame, 14, transverse_flip).ok_or("right frame")?,
+            ];
+            let mut session = HashLifeSession::new();
+            session
+                .try_load_grid(&grid)
+                .map_err(|e| format!("load: {e:?}"))?;
+            let mut context = session.marked_parent().ok_or("context")?;
+            let left = context
+                .bind(placements[0].0, placements[0].1, 100_000)
+                .ok_or("left")?;
+            let right = context
+                .bind(placements[1].0, placements[1].1, 100_000)
+                .ok_or("right")?;
+            for sample in 0_u8..8 {
+                let mut request = MarkedParentRequest {
+                    private: [sample * 2, 15 - sample],
+                    outer: [sample & 1 != 0, sample & 2 != 0],
+                    shared: false,
+                    weights: [[3, 7], [255, 2]],
+                    prior: [1, 2],
+                };
+                let mut sides = [[[false; 2]; 3]; 2];
+                for shared in [false, true] {
+                    request.shared = shared;
+                    let expected =
+                        expected_world(world.clone(), placements, request).ok_or("literal")?;
+                    let actual = context.join(left, right, request, 1_000).ok_or("join")?;
+                    assert_eq!(
+                        actual.cells, expected.cells,
+                        "frame {global_frame} flip {transverse_flip}"
+                    );
+                    assert_eq!(actual.coefficients, expected.coefficients);
+                    assert_eq!(
+                        (
+                            actual.forward,
+                            actual.reverse,
+                            actual.forward_final,
+                            actual.reverse_final
+                        ),
+                        (
+                            expected.forward,
+                            expected.reverse,
+                            expected.forward_final,
+                            expected.reverse_final
+                        )
+                    );
+                    assert_eq!((actual.join_source_reads, actual.reuses), (0, 2));
+                    if !shared {
+                        sides = actual.cells;
+                    } else {
+                        for side in 0..2 {
+                            seam_changes[side] |= sides[side] != actual.cells[side];
+                        }
+                    }
+                    if sample == 0 {
+                        let direct = context
+                            .direct(
+                                placements[0].0,
+                                placements[0].1,
+                                placements[1].0,
+                                placements[1].1,
+                                request,
+                                200_000,
+                            )
+                            .ok_or("direct")?;
+                        assert_eq!(
+                            (actual.cells, actual.coefficients),
+                            (direct.cells, direct.coefficients)
+                        );
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(
+        seam_changes,
+        [true, true],
+        "the shared inlet must physically affect each receiver"
+    );
+    Ok(())
+}
+
+#[cfg(feature = "experimental-future")]
+#[test]
+fn parent_cancel_during_bind_and_projection_is_retryable() -> Result<(), String> {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    let grid = marked_parent_support::board([0, 0], [false, false], false);
+    let mut session = HashLifeSession::new();
+    session
+        .try_load_grid(&grid)
+        .map_err(|e| format!("load: {e:?}"))?;
+    let enabled = AtomicBool::new(true);
+    let polls = AtomicUsize::new(0);
+    let threshold = AtomicUsize::new(10);
+    let cancelled = || {
+        enabled.load(Ordering::Relaxed)
+            && polls.fetch_add(1, Ordering::Relaxed) + 1 >= threshold.load(Ordering::Relaxed)
+    };
+    let mut context = session
+        .marked_parent_cancellable(&cancelled)
+        .ok_or("context")?;
+    assert!(context.bind((0, 0), 0, 100_000).is_none());
+    assert!(
+        polls.load(Ordering::Relaxed) >= 10,
+        "cancellation must happen after binding starts"
+    );
+    enabled.store(false, Ordering::Relaxed);
+    let mut handles = Vec::new();
+    for slot in 0..8 {
+        let origin = if slot % 2 == 0 { (0, 0) } else { (14, 0) };
+        handles.push(
+            context
+                .bind(origin, 0, 100_000)
+                .ok_or("slot after cancelled bind")?,
+        );
+    }
+    assert!(context.bind((0, 0), 0, 100_000).is_none());
+    polls.store(0, Ordering::Relaxed);
+    threshold.store(5, Ordering::Relaxed);
+    enabled.store(true, Ordering::Relaxed);
+    assert!(
+        context
+            .repeated_pair_coefficient([handles[0], handles[1]], 128, 128, true)
+            .is_none()
+    );
+    assert!(
+        polls.load(Ordering::Relaxed) >= 5,
+        "projection must poll cancellation"
+    );
+    enabled.store(false, Ordering::Relaxed);
+    assert!(
+        context
+            .repeated_pair_coefficient([handles[0], handles[1]], 128, 128, true)
+            .is_some()
+    );
+    Ok(())
+}

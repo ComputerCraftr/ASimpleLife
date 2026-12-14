@@ -9,13 +9,15 @@ const MARKS: [(i64, i64); 2] = [(6, 6), (8, 6)];
 const ORIGINS: [(i64, i64); 4] = [(0, 0), (14, 0), (0, 12), (14, 12)];
 
 fn source() -> HashSet<(i64, i64)> {
-    (0..25)
+    let mut cells: HashSet<_> = (0..25)
         .flat_map(|y| {
             (0..29).filter_map(move |x| {
                 ((x * 13 + y * 19 + x * y * 7 + 13) % 31 < 8).then_some((x, y))
             })
         })
-        .collect()
+        .collect();
+    cells.extend([(-1, 6), (29, 6), (6, -1), (6, 25), (22, -1), (22, 25)]);
+    cells
 }
 
 fn trace(coefficients: &[u8; 12], prior: [u8; 2], reverse: bool) -> (Option<u8>, [u8; 2]) {
