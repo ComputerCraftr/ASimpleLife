@@ -27,15 +27,25 @@ lemma rust_corr_choice_full:
 lemma rust_corr_product_full:
   assumes "j \<le> 4" "c0 \<le> 2" "c1 \<le> 2"
   shows "rust_corr_product j c0 c1 = 16 \<longleftrightarrow> j=4 \<and> c0=2 \<and> c1=2"
-  using assms unfolding rust_corr_product_def
-  by (interval_cases j; interval_cases c0; interval_cases c1; simp_all)
+proof -
+  have j: "j = 0 \<or> j = 1 \<or> j = 2 \<or> j = 3 \<or> j = 4" using assms by arith
+  have a: "c0 = 0 \<or> c0 = 1 \<or> c0 = 2" using assms by arith
+  have b: "c1 = 0 \<or> c1 = 1 \<or> c1 = 2" using assms by arith
+  from j a b show ?thesis
+    by (elim disjE; simp add: rust_corr_product_def)
+qed
 
 lemma rust_corr_zero_iff_full:
   assumes "j \<le> 4" "c0 \<le> 2" "c1 \<le> 2"
   shows "rust_corr_difference fixed (rust_corr_product j c0 c1) = 0 \<longleftrightarrow>
     (\<not> fixed \<and> j=4 \<and> c0=2 \<and> c1=2)"
-  using assms unfolding rust_corr_difference_def rust_corr_product_def
-  by (interval_cases j; interval_cases c0; interval_cases c1; cases fixed; simp_all)
+proof -
+  have j: "j = 0 \<or> j = 1 \<or> j = 2 \<or> j = 3 \<or> j = 4" using assms by arith
+  have a: "c0 = 0 \<or> c0 = 1 \<or> c0 = 2" using assms by arith
+  have b: "c1 = 0 \<or> c1 = 1 \<or> c1 = 2" using assms by arith
+  from j a b show ?thesis
+    by (elim disjE; cases fixed; simp add: rust_corr_difference_def rust_corr_product_def)
+qed
 
 
 theorem rust_corr_zero_iff_all_factors_equal:
