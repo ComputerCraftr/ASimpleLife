@@ -18,46 +18,7 @@ fn id(p: &Pat, mutable: bool) -> Result<syn::Ident, String> {
 pub fn update(source: &str) -> Result<String, String> {
     let file = syn::parse_file(source).map_err(|e| e.to_string())?;
     let reserved = ["u8", "u16", "usize", "Option", "None", "Some"];
-    for item in &file.items {
-        let declared = match item {
-            Item::Fn(x) => Some(&x.sig.ident),
-            Item::Const(x) => Some(&x.ident),
-            Item::Static(x) => Some(&x.ident),
-            Item::Type(x) => Some(&x.ident),
-            Item::Struct(x) => Some(&x.ident),
-            Item::Enum(x) => Some(&x.ident),
-            Item::Union(x) => Some(&x.ident),
-            Item::Trait(x) => Some(&x.ident),
-            Item::TraitAlias(x) => Some(&x.ident),
-            Item::Mod(x) => Some(&x.ident),
-            _ => None,
-        };
-        if declared.is_some_and(|n| reserved.iter().any(|r| n == *r))
-            || matches!(
-                item,
-                Item::Macro(_) | Item::ExternCrate(_) | Item::ForeignMod(_) | Item::Verbatim(_)
-            )
-        {
-            return Err("ordered namespace shadow".into());
-        }
-        if let Item::Use(u) = item {
-            let mut pending = vec![&u.tree];
-            while let Some(tree) = pending.pop() {
-                match tree {
-                    syn::UseTree::Path(p) => pending.push(&p.tree),
-                    syn::UseTree::Group(g) => pending.extend(&g.items),
-                    syn::UseTree::Name(n) if reserved.iter().any(|r| n.ident == *r) => {
-                        return Err("ordered import shadow".into());
-                    }
-                    syn::UseTree::Rename(n) if reserved.iter().any(|r| n.rename == *r) => {
-                        return Err("ordered import shadow".into());
-                    }
-                    syn::UseTree::Glob(_) => return Err("ordered glob import".into()),
-                    _ => (),
-                }
-            }
-        }
-    }
+    super::check_rust_namespace(&file, &reserved)?;
     let mut donors = file.items.iter().filter_map(|item| match item {
         Item::Fn(f) if f.sig.ident == "ordered" => Some(f),
         _ => None,

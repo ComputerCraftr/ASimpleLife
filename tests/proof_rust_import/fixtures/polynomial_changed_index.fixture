@@ -1,0 +1,13 @@
+const P: u64 = 65_537;
+type Matrix = [u64; 4];
+type Jets = [Matrix; 3];
+fn multiply(left: Matrix, right: Matrix) -> Matrix {
+    std::array::from_fn(|lane| {
+        let r = lane & 2;
+        let c = lane & 1;
+        (left[r] * right[c] + left[r + 1] * right[c + 1]) % P
+    })
+}
+fn evaluate(jets: &Jets, point: u64) -> Matrix {
+    std::array::from_fn(|lane| (jets[0][lane] + point * ((jets[1][lane] + point * jets[2][lane]) % P)) % P)
+}
