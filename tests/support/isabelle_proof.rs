@@ -196,6 +196,10 @@ const DONORS: &[(&str, &str)] = &[
         "hermite_wire.rs",
         "src/hashlife/scheduler/packed_parent/deep_constraint/compact_miter/hermite_wire.rs",
     ),
+    (
+        "correlated.rs",
+        "src/hashlife/scheduler/packed_parent/deep_constraint/compact_miter/hermite_wire/correlated.rs",
+    ),
 ];
 
 pub(super) fn run() -> Result<()> {
@@ -473,6 +477,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         through_session,
         compact_miter,
         hermite_wire,
+        correlated,
     ] = contents.as_slice()
     else {
         return Err("missing Rust donor".into());
@@ -509,6 +514,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::miter_dispatch::replay_rules(compact_miter)?,
         rust_import::packet_precision::translate(hermite_wire)?,
         rust_import::packet_verifier::translate(hermite_wire)?,
+        rust_import::packet_correlated::translate(correlated)?,
         rust_import::encoded_interval::translate_nohit(glider)?,
         rust_import::encoded_interval::admission::translate_seam(glider)?,
         rust_import::encoded_interval::admission::translate_first_hit(glider)?,

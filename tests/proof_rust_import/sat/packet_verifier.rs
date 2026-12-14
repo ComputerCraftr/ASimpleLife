@@ -2,7 +2,7 @@
 use std::collections::BTreeSet;
 use syn::{FnArg, Item, Pat, Stmt};
 
-fn binding(pat: &Pat, mutable: bool) -> Result<syn::Ident, String> {
+pub(super) fn binding(pat: &Pat, mutable: bool) -> Result<syn::Ident, String> {
     match pat {
         Pat::Ident(id)
             if id.attrs.is_empty()
@@ -15,7 +15,7 @@ fn binding(pat: &Pat, mutable: bool) -> Result<syn::Ident, String> {
         _ => Err("unsupported packet verifier binder".into()),
     }
 }
-fn local(stmt: &Stmt, mutable: bool) -> Result<syn::Ident, String> {
+pub(super) fn local(stmt: &Stmt, mutable: bool) -> Result<syn::Ident, String> {
     let Stmt::Local(local) = stmt else {
         return Err("packet verifier local".into());
     };
@@ -24,7 +24,7 @@ fn local(stmt: &Stmt, mutable: bool) -> Result<syn::Ident, String> {
     }
     binding(&local.pat, mutable)
 }
-fn arg(arg: &FnArg, mutable: bool) -> Result<syn::Ident, String> {
+pub(super) fn arg(arg: &FnArg, mutable: bool) -> Result<syn::Ident, String> {
     let FnArg::Typed(arg) = arg else {
         return Err("packet verifier receiver".into());
     };

@@ -1,0 +1,17 @@
+use super::{Budget, Factor, Jet, MODULUS, Ports, Q, RECOVERY_SCALE, add, combine, mul, packet, product, weight, wire,};
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::hashlife) struct CorrelatedPorts { pub left: [[bool;2];4], pub right: [[bool;2];4], pub unary_left: [[bool;2];2], pub unary_right: [[bool;2];2], pub fixed_disagreement: bool, }
+#[derive(Clone, Copy)]
+pub(in crate::hashlife) struct Certificate { ports: CorrelatedPorts, pub count:u8, pub work:usize, }
+#[derive(Debug, PartialEq, Eq)]
+pub(in crate::hashlife) struct Report { pub valid:bool, pub work:usize, }
+pub(in crate::hashlife) fn verify<F: FnMut()->bool>(p:&CorrelatedPorts, c:&Certificate, limit:usize, mut stop:F) -> Option<Report> {
+    let mut meter=Budget {left:limit,used:0,cancel:&mut stop,};
+    meter.charge()?;
+    if *p!=c.ports { return Some(Report {valid:false,work:meter.used,}); }
+    let mut equal=0_u8;
+    for j in 0..4 {meter.charge()?;equal+=u8::from(p.left[j]==p.right[j]);}
+    for k in 0..2 {meter.charge()?;let choices=u8::from(p.unary_left[k][0]==p.unary_right[k][0])+u8::from(p.unary_left[k][1]==p.unary_right[k][1]);equal=equal.checked_mul(choices)?;}
+    let result=if p.fixed_disagreement {16} else {16-equal};
+    Some(Report {valid:result==c.count,work:meter.used,})
+}

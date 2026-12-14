@@ -69,3 +69,24 @@ fn packet_verifier_import_tracks_choices_and_binding() -> Result<(), String> {
     );
     Ok(())
 }
+
+#[test]
+fn correlated_verifier_binding_rejects_wrong_joint_receiver() -> Result<(), String> {
+    let actual = include_str!(
+        "../../src/hashlife/scheduler/packed_parent/deep_constraint/compact_miter/hermite_wire/correlated.rs"
+    );
+    let original = lowering::packet_correlated::translate(actual)?;
+    assert_eq!(
+        original,
+        lowering::packet_correlated::translate(include_str!(
+            "fixtures/correlated_verifier_renamed.fixture"
+        ))?
+    );
+    assert!(
+        lowering::packet_correlated::translate(include_str!(
+            "fixtures/correlated_verifier_wrong.fixture"
+        ))
+        .is_err()
+    );
+    Ok(())
+}
