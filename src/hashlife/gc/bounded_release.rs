@@ -17,6 +17,10 @@ impl HashLifeEngine {
 
     /// The caller owns the session and has not started mandatory filtering.
     /// Emptying every weak owner first makes an interrupted page release safe.
+    #[cfg(any(
+        feature = "reserved-gc-step",
+        all(test, feature = "segmented-transform-storage")
+    ))]
     pub(in crate::hashlife) fn begin_bounded_optional_release(&mut self) {
         self.begin_owned_optional_release();
         #[cfg(feature = "pressure-dense-active")]

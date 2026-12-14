@@ -329,5 +329,5 @@ fn owned_shard_release_preserves_surviving_answers_until_completion() {
     let mut empty_cursor = 0;
     let mut full = 64;
     assert!(empty.release_owned_shard(&mut empty_cursor, &mut full));
-    assert_eq!((empty_cursor, full), (SHARDS, 0));
+    assert_eq!((empty_cursor, full), (SHARDS, 63));
 }

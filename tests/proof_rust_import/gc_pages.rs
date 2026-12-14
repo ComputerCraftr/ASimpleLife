@@ -1,5 +1,5 @@
 //! Check the exact short-circuit page-release chain and both scheduler entry arms.
-use super::gc_reserved::{method, method_with_cfg};
+use super::gc_reserved::{method, method_with_attrs, method_with_cfg};
 use syn::{Stmt, parse_quote};
 
 fn page_constant(source: &syn::File, name: &str) -> Result<u32, String> {
@@ -111,11 +111,14 @@ pub fn translate(
         #[cfg(feature = "pressure-dense-active")]
         self.active_jump_results.begin_bounded_release();
     });
-    if method_with_cfg(
+    let eager = [
+        parse_quote!(#[cfg(any(feature = "reserved-gc-step", all(test, feature = "segmented-transform-storage")))]),
+    ];
+    if method_with_attrs(
         &driver,
         "HashLifeEngine",
         "begin_bounded_optional_release",
-        false,
+        &eager,
     )? != expected.stmts
     {
         return Err("changed begin_bounded_optional_release".into());
@@ -219,10 +222,15 @@ pub fn translate(
         self.table_bytes = 0;
         self.rows.clear();
     });
-    if method_with_cfg(&dense, "DenseActive", "begin_bounded_release", true)? != expected.stmts {
+    if method_with_attrs(&dense, "DenseActive", "begin_bounded_release", &eager)? != expected.stmts
+    {
         return Err("changed begin_bounded_release".into());
     }
     let expected_shard: syn::Block = parse_quote!({
+        if *cursor < SHARDS && *budget != 0 && self.table_bytes == 0 {
+            *budget -= 1;
+            *cursor = SHARDS;
+        }
         while *cursor < SHARDS && *budget > 0 {
             let table = &mut self.tables[*cursor];
             let bytes = table.allocated_bytes();
@@ -319,9 +327,10 @@ pub fn translate(
     Ok(format!(
         r#"definition rust_tail_page_quota :: nat where
   "rust_tail_page_quota = {quota}"
-definition rust_owned_shard_release :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<times> nat \<times> bool" where
-  "rust_owned_shard_release shards cursor budget empty_prefix =
-     (let skipped = min empty_prefix (min (shards - cursor) budget);
+definition rust_owned_shard_release :: "bool \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<times> nat \<times> bool" where
+  "rust_owned_shard_release vacant shards cursor budget empty_prefix =
+     (if cursor < shards \<and> budget > 0 \<and> vacant then (shards,budget - 1,True) else
+      let skipped = min empty_prefix (min (shards - cursor) budget);
           next = cursor + skipped; left = budget - skipped
       in if next \<ge> shards then (next,left,True)
          else if left = 0 then (next,left,False)

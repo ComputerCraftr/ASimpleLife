@@ -166,7 +166,10 @@ impl DenseActive {
     pub(in crate::hashlife) fn release_storage(&mut self) {
         *self = Self::new(ProbeMode::Mutable);
     }
-    #[cfg(feature = "resumable-gc")]
+    #[cfg(any(
+        feature = "reserved-gc-step",
+        all(test, feature = "segmented-transform-storage")
+    ))]
     pub(in crate::hashlife) fn begin_bounded_release(&mut self) {
         // Each of the fixed 64 shards contains only flat allocation owners.
         for table in &mut self.tables {
@@ -184,6 +187,10 @@ impl DenseActive {
         cursor: &mut usize,
         budget: &mut usize,
     ) -> bool {
+        if *cursor < SHARDS && *budget != 0 && self.table_bytes == 0 {
+            *budget -= 1;
+            *cursor = SHARDS;
+        }
         while *cursor < SHARDS && *budget > 0 {
             let table = &mut self.tables[*cursor];
             let bytes = table.allocated_bytes();
