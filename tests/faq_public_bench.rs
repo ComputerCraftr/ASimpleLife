@@ -87,7 +87,12 @@ const CASES: [Case; 8] = [
 ];
 
 fn sha(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    use std::fmt::Write;
+    let mut hex = String::with_capacity(64);
+    for byte in Sha256::digest(bytes) {
+        let _ = write!(hex, "{byte:02x}");
+    }
+    hex
 }
 
 fn response_bytes(result: &MarkedFourTickResponse) -> Vec<u8> {
