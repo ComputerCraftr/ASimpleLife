@@ -270,6 +270,51 @@ mod tests {
     }
 
     #[test]
+    fn public_birth_obstruction_falls_back_with_all_exact_ties() -> Result<(), String> {
+        let mut request = serde_json::json!({"schemaVersion":1,"profile":"interface8","warmPrefix":false,
+            "case":{"name":"monge-birth-obstruction","family":"experimental","seed":0,"workload":{
+                "kind":"monge-marked-seam","words":[0,0,0,0],"frame":0,"seam":[0,1,2,3,4,5],
+                "marks":[[7,7],[8,7]],"weights":[1,0]}},
+            "controls":{"warmHit":false,"packedParent":false,"separator":false,"separatorCandidate":false,
+                "directCanonical":false,"exhaustiveOrientations":false,"h2EmptyGuard":false,"mongeMarked":true}});
+        for frame in 0..8 {
+            let mut words = [0_u64; 4];
+            let (x, y) = faq_ai::point(frame, (6, 7)).or_invariant("valid fixed cell");
+            let (x, y) = (usize::from(x), usize::from(y));
+            words[(y / 8) * 2 + x / 8] |= 1_u64 << ((y % 8) * 8 + x % 8);
+            let marks =
+                [(7, 7), (8, 7)].map(|p| faq_ai::point(frame, p).or_invariant("valid frame"));
+            request["case"]["workload"]["words"] = serde_json::json!(words);
+            request["case"]["workload"]["frame"] = frame.into();
+            request["case"]["workload"]["marks"] = serde_json::json!(marks);
+            request["controls"]["mongeMarked"] = true.into();
+            let candidate: serde_json::Value =
+                serde_json::from_str(&measure_request_json(&request.to_string())?)
+                    .map_err(|e| e.to_string())?;
+            let result = &candidate["measurement"]["work"]["mongeMarkedSeam"];
+            // The first two row and column choices form [[0,0],[0,1]].
+            assert_eq!(result["optimized"], false);
+            assert_eq!(result["factorFallback"], true);
+            assert_eq!(result["cost"], 0);
+            assert_eq!(result["witnesses"], 0x9797_u16);
+            request["controls"]["mongeMarked"] = false.into();
+            let literal: serde_json::Value =
+                serde_json::from_str(&measure_request_json(&request.to_string())?)
+                    .map_err(|e| e.to_string())?;
+            assert_eq!(
+                candidate["measurement"]["exactDigest"],
+                literal["measurement"]["exactDigest"]
+            );
+        }
+        request["case"]["workload"]["seam"] = serde_json::json!([1, 0, 2, 3, 4, 5]);
+        for enabled in [false, true] {
+            request["controls"]["mongeMarked"] = enabled.into();
+            assert!(measure_request_json(&request.to_string()).is_err());
+        }
+        Ok(())
+    }
+
+    #[test]
     fn public_monge_cost_uses_guarded_source_and_rejects_non_monge() -> Result<(), String> {
         let mut request = serde_json::json!({"schemaVersion":1,"profile":"interface8","warmPrefix":false,
             "case":{"name":"monge-marked-control","family":"experimental","seed":0,"workload":{
