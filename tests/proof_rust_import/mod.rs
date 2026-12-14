@@ -1,5 +1,7 @@
 //! Narrow, fail-closed syntax-directed importer for the separator port geometry.
 
+mod syntax_path;
+
 #[path = "bf/bf_cpu.rs"]
 pub mod bf_cpu;
 #[path = "bf/bf_ram.rs"]

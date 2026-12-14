@@ -1,9 +1,25 @@
 //! Lower source publication of marked coefficients and ordered traces.
-use quote::ToTokens;
 use syn::{Expr, Item, Member, Pat, Stmt};
 
 fn path(e: &Expr, s: &str) -> bool {
-    matches!(e,Expr::Path(p) if p.attrs.is_empty() && p.qself.is_none() && p.path.leading_colon.is_none() && p.path.to_token_stream().to_string()==s)
+    match s {
+        "usize :: from" => super::syntax_path::expression_path(e, &["usize", "from"]),
+        "std :: array :: from_fn" => {
+            super::syntax_path::expression_path(e, &["std", "array", "from_fn"])
+        }
+        "super :: deep_constraint :: monge_four_tick :: completion_cost" => {
+            super::syntax_path::expression_path(
+                e,
+                &[
+                    "super",
+                    "deep_constraint",
+                    "monge_four_tick",
+                    "completion_cost",
+                ],
+            )
+        }
+        _ => super::syntax_path::expression_path(e, &[s]),
+    }
 }
 fn num(e: &Expr, n: u64) -> bool {
     matches!(e,Expr::Lit(l) if l.attrs.is_empty() && matches!(&l.lit,syn::Lit::Int(i) if i.suffix().is_empty() && i.base10_parse::<u64>().ok()==Some(n)))

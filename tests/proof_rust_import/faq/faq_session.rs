@@ -1,5 +1,4 @@
 //! Source-directed public FAQ session guard, debit and publication boundary.
-use quote::ToTokens;
 use syn::{Expr, ImplItem, Item, Member, Pat, Stmt};
 
 fn path(e: &Expr, n: &str) -> bool {
@@ -37,9 +36,6 @@ fn field<'a>(e: &'a Expr, n: &str) -> Option<&'a Expr> {
         }
         _ => None,
     }
-}
-fn qualified(e: &Expr, expected: &str) -> bool {
-    matches!(e,Expr::Path(p) if p.attrs.is_empty() && p.qself.is_none() && p.path.leading_colon.is_none() && p.path.to_token_stream().to_string()==expected)
 }
 fn guard(stmt: &Stmt, expected: &Expr) -> bool {
     matches!(stmt,Stmt::Expr(Expr::If(i),None) if i.attrs.is_empty() && i.else_branch.is_none() && *i.cond==*expected && matches!(i.then_branch.stmts.as_slice(),[Stmt::Expr(Expr::Return(r),Some(_))] if r.attrs.is_empty() && r.expr.as_deref().is_some_and(|e|path(e,"None"))))
@@ -89,7 +85,7 @@ fn source_call(stmt: &Stmt) -> bool {
     };
     if !t.attrs.is_empty()
         || !c.attrs.is_empty()
-        || !qualified(&c.func, "faq_four_tick :: solve")
+        || !super::syntax_path::expression_path(&c.func, &["faq_four_tick", "solve"])
         || c.args.len() != 3
         || !path(&c.args[0], "demand")
         || !path(&c.args[1], "factor_budget")

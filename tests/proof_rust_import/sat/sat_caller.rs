@@ -1,5 +1,4 @@
 //! Source-directed SAT caller guard and cancellation/refusal model.
-use quote::ToTokens;
 use syn::{BinOp, Expr, ImplItem, Item, Pat, Stmt};
 
 fn path(e: &Expr, s: &str) -> bool {
@@ -32,9 +31,6 @@ fn method<'a>(
         }
         _ => None,
     }
-}
-fn qualified(e: &Expr, name: &str) -> bool {
-    matches!(e,Expr::Path(p) if p.attrs.is_empty() && p.qself.is_none() && p.path.leading_colon.is_none() && p.path.to_token_stream().to_string()==name)
 }
 fn member<'a>(e: &'a Expr, id: &str) -> Option<&'a Expr> {
     match e {
@@ -273,7 +269,7 @@ pub fn translate(source: &str) -> Result<String, String> {
     let f = method_item(&file, "try_closed_parent_action")?;
     let expected: syn::Signature =
         syn::parse_quote!(fn try_closed_parent_action(&mut self,node: NodeId)->Option<NodeId>);
-    if f.sig.to_token_stream().to_string() != expected.to_token_stream().to_string() {
+    if f.sig != expected {
         return Err("SAT caller signature".into());
     }
     let [
@@ -298,7 +294,7 @@ pub fn translate(source: &str) -> Result<String, String> {
         return Err("SAT caller cancellation".into());
     }
     let scalar = local(scalar, "scalar").ok_or("SAT kernel selector")?;
-    if !matches!(scalar,Expr::MethodCall(m) if m.attrs.is_empty() && m.method=="is_scalar" && m.turbofish.is_none() && m.args.is_empty() && matches!(m.receiver.as_ref(),Expr::Call(c) if c.attrs.is_empty() && c.args.is_empty() && qualified(&c.func,"crate :: hashlife :: kernels :: KernelSet :: selected")))
+    if !matches!(scalar,Expr::MethodCall(m) if m.attrs.is_empty() && m.method=="is_scalar" && m.turbofish.is_none() && m.args.is_empty() && matches!(m.receiver.as_ref(),Expr::Call(c) if c.attrs.is_empty() && c.args.is_empty() && super::syntax_path::expression_path(&c.func, &["crate", "hashlife", "kernels", "KernelSet", "selected"])))
     {
         return Err("SAT kernel selection".into());
     }
@@ -310,7 +306,7 @@ pub fn translate(source: &str) -> Result<String, String> {
     };
     if !t.attrs.is_empty()
         || !c.attrs.is_empty()
-        || !qualified(&c.func, "closed_action :: centered_crop")
+        || !super::syntax_path::expression_path(&c.func, &["closed_action", "centered_crop"])
         || c.args.len() != 3
         || !method(&c.args[0], "self", "packed_parent_words", 1)
             .is_some_and(|m| path(&m.args[0], "node"))
