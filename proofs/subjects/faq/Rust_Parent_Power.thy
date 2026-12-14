@@ -126,6 +126,33 @@ theorem rust_parent_ordered_sample:
 definition pm_valid :: "nat list \<Rightarrow> bool" where
   "pm_valid a = (length a = 4 \<and> (\<forall>v\<in>set a. v < 65537))"
 
+text \<open>Both additions and both products must fit before reduction.
+  A small final residue alone would not establish that fact.\<close>
+
+theorem rust_parent_evaluate_bounds:
+  fixes a :: "nat list list" and z i :: nat and x y :: bool
+  assumes jets: "length a = 3" "\<forall>row\<in>set a. pm_valid row"
+    and point: "z < 65537"
+  defines "i \<equiv> pm_lane x y"
+  shows "(\<forall>r<3. i < length (a ! r)) \<and>
+    a ! 1 ! i + z * (a ! 2 ! i) < 18446744073709551616 \<and>
+    a ! 0 ! i + z * ((a ! 1 ! i + z * (a ! 2 ! i)) mod 65537) < 18446744073709551616"
+proof -
+  have lane: "i < 4" by (cases x; cases y; simp add: i_def pm_lane_def)
+  have row: "pm_valid (a ! r)" if "r < 3" for r
+    by (rule bspec[OF jets(2)], rule nth_mem) (simp add: jets(1) that)
+  have len: "i < length (a ! r)" if "r < 3" for r
+    using row[OF that] lane by (simp add: pm_valid_def)
+  have small: "a ! r ! i < 65537" if "r < 3" for r
+    using row[OF that] nth_mem[OF len[OF that]] unfolding pm_valid_def by blast
+  show ?thesis
+    apply (intro conjI)
+      apply (intro allI impI, rule len, assumption)
+     apply (rule parent_poly_madd_u64[OF small point small]; simp)
+    apply (rule parent_poly_madd_u64[OF small point]; simp)
+    done
+qed
+
 lemma pm_valid_mul: "pm_valid (rust_pm_mul a b)"
   by (simp add: pm_valid_def rust_pm_mul_def rust_parent_poly_multiply_def)
 
