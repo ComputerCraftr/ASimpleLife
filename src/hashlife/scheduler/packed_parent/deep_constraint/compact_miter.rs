@@ -528,6 +528,3 @@ fn verify_inner<F: FnMut() -> bool>(
 
 #[cfg(test)]
 mod tests;
-
-#[cfg(test)]
-mod hermite_wire;

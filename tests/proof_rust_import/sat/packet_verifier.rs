@@ -190,6 +190,6 @@ pub fn translate(source: &str) -> Result<String, String> {
         return Err("unsupported packet verifier operation".into());
     }
     Ok(String::from(
-        "definition rust_packet_choice :: \"bool \\<Rightarrow> bool \\<Rightarrow> bool \\<Rightarrow> bool \\<Rightarrow> nat\" where\n  \"rust_packet_choice l0 l1 r0 r1 = (if l0 = r0 then 1 else 0) + (if l1 = r1 then 1 else 0)\"\ndefinition rust_packet_product :: \"nat \\<Rightarrow> nat \\<Rightarrow> nat \\<Rightarrow> nat \\<Rightarrow> nat\" where\n  \"rust_packet_product c0 c1 c2 c3 = (((1 * c0) * c1) * c2) * c3\"\ndefinition rust_packet_discrepancy :: \"bool \\<Rightarrow> nat \\<Rightarrow> nat\" where\n  \"rust_packet_discrepancy fixed prod = (if fixed then 16 else 16 - prod)\"\n",
+        "definition rust_packet_choice :: \"bool \\<Rightarrow> bool \\<Rightarrow> bool \\<Rightarrow> bool \\<Rightarrow> nat\" where\n  \"rust_packet_choice l0 l1 r0 r1 = (if l0 = r0 then 1 else 0) + (if l1 = r1 then 1 else 0)\"\ndefinition rust_packet_product :: \"nat \\<Rightarrow> nat \\<Rightarrow> nat \\<Rightarrow> nat \\<Rightarrow> nat\" where\n  \"rust_packet_product c0 c1 c2 c3 = (((1 * c0) * c1) * c2) * c3\"\ndefinition rust_packet_discrepancy :: \"bool \\<Rightarrow> nat \\<Rightarrow> nat\" where\n  \"rust_packet_discrepancy fixed agreements = (if fixed then 16 else 16 - agreements)\"\n",
     ))
 }
