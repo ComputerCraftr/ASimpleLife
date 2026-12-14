@@ -36,10 +36,12 @@ cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 cargo test --locked --workspace --all-features --release
 ```
 
-The [CI workflow](.github/workflows/ci.yml) covers macOS, Linux, and Windows.
+The [CI workflow](.github/workflows/ci.yml) covers macOS, Linux, Windows, and
+a FreeBSD 15.1 guest.
 Use the [test build inventory](docs/test-build-inventory.md) to find checks for
 terminal behavior, generated C, native and scalar kernels, static CRT linkage,
-or targeted Miri runs. Dependency changes should carry the manifest and lockfile
+or targeted Miri runs. The [generated-C test guide](docs/generated-c-tests.md)
+explains compilation caching and its controls. Dependency changes should carry the manifest and lockfile
 updates together when the resolution changes.
 
 The [source policies](src/tests/source_shape.rs) discover Rust and C files
@@ -66,7 +68,11 @@ the source revision, toolchain, and limits to record. Use the [benchmark
 instructions](docs/future-recurrence.md) when changing HashLife performance
 defaults. Record the compared revisions, workloads, result checks, and host.
 The absolute HashLife performance gate applies to the designated Apple M2
-runner.
+runner: `cargo run --locked --release --bin hashlife_perf_gate` checks its
+five-second and 1 GiB limits. Run
+`cargo +nightly miri test --lib bf::coefficient_kernels::tests -- --test-threads=1`
+for the targeted Miri check. [Dependency validation](docs/dependency-upgrade-status.md)
+records dependency updates; keep [Cargo.lock](Cargo.lock) with relevant manifest changes.
 
 ## Maintain documentation links
 
