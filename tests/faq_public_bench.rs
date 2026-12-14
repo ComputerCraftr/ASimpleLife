@@ -268,7 +268,7 @@ fn one(case: Case, candidate: bool) -> Result<Value, String> {
 }
 
 #[test]
-#[ignore = "long host benchmark; run under the shared validation lease"]
+#[ignore = "non-release benchmark: compare 768 fresh marked-query sessions under the shared validation lease"]
 fn faq_public_marked_benchmark() -> Result<(), String> {
     let mut samples = Vec::new();
     let mut known: BTreeMap<&str, (String, String)> = BTreeMap::new();

@@ -539,7 +539,11 @@ a complete successor crop. The separate one-tick mixed-seam experiment
 still requires explicit activation.
 
 Run `cargo test --locked --release --test faq_public_query` for the public
-example and snapshot check. The [diagnostic benchmark](../benchmarks/hashlife_faq_v4.py)
+example and snapshot check. On an idle host, run
+`cargo test --locked --release --test faq_public_bench -- --ignored --nocapture`
+to compare the public query and scalar fallback with fresh sessions. The
+output separates setup from query time and reports retained bytes before
+and after reclamation. The [diagnostic benchmark](../benchmarks/hashlife_faq_v4.py)
 uses a persistent session memo under `experimental-future`. It compares the
 same solver with literal evaluation and checks pressure on unrelated work.
 See the [proof scope](../proofs/packed_join/TYPED_IMPORT_README.md) for the
