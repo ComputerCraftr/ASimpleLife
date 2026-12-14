@@ -4,7 +4,7 @@ use crate::bf::c_support::{
     expand_runtime_fragments, mask_literal, normalized_c_offset, push_c_line, signed_cells_flag,
     unified_input_stmt, unified_output_stmt, wrap_ptr_expr,
 };
-use crate::bf::ir::ShiftDir;
+use crate::bf::ir::{ShiftDir, validate_canonical_ir};
 use crate::bf::optimizer::CodegenOpts;
 use crate::bf::polynomial_emit::PolynomialEmissionBudget;
 use crate::bf::summary::{
@@ -753,10 +753,9 @@ fn emit_exec_function(
     push_c_line(out, 0, "}");
     out.push('\n');
 }
-pub fn emit_c_super(program: &[BfIr], opts: CodegenOpts) -> String {
-    if let Err(error) = opts.validate() {
-        return format!("#error {error}\n");
-    }
+pub fn emit_c_super(program: &[BfIr], opts: CodegenOpts) -> Result<String, String> {
+    opts.validate().map_err(|error| error.to_string())?;
+    validate_canonical_ir(program)?;
     let mut engine = EmitterEngine::with_opts(opts);
     let root = engine.build_program(program);
     for index in 0..engine.interner.len() {
@@ -826,9 +825,11 @@ pub fn emit_c_super(program: &[BfIr], opts: CodegenOpts) -> String {
         RUNTIME_SUMMARY_EFFECT_MAX,
     );
     let functions = format!("#define BF_TEMPLATE_HAS_FUNCTIONS 1\n{functions}");
-    expand_runtime_fragments(crate::bf::c_support::SUPER_RUNTIME_TEMPLATE)
-        .replace("/* @BF_CONFIG */", config.trim_end())
-        .replace("/* @BF_FUNCTIONS */", functions.trim_end())
+    Ok(
+        expand_runtime_fragments(crate::bf::c_support::SUPER_RUNTIME_TEMPLATE)
+            .replace("/* @BF_CONFIG */", config.trim_end())
+            .replace("/* @BF_FUNCTIONS */", functions.trim_end()),
+    )
 }
 
 #[cfg(test)]

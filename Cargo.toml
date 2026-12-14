@@ -333,3 +333,7 @@ path = "tests/spatial/spatial_jump_import.rs"
 [[test]]
 name = "spatial_overlap_import"
 path = "tests/spatial/spatial_overlap_import.rs"
+
+[[test]]
+name = "recoverable_errors"
+path = "tests/core/recoverable_errors.rs"

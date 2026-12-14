@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use super::c_support::normalized_c_offset;
-use super::ir::{BfIr, ShiftDir, validate_canonical_ir};
+use super::ir::{BfIr, ShiftDir};
 use super::summary::SymbolicTransfer;
 #[cfg(test)]
 use super::symbolic::SymbolicMonomial;
@@ -280,7 +280,6 @@ impl EmitterEngine {
     }
 
     pub(super) fn build_program(&mut self, program: &[BfIr]) -> NodeId {
-        validate_canonical_ir(program).or_invariant("super C backend requires canonical richer IR");
         let ids = program
             .iter()
             .map(|node| self.build_node(node))

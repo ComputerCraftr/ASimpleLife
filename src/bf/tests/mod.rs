@@ -1,5 +1,7 @@
-use super::c_backend::{BfEvalError, emit_c, interpret_for_tests, interpret_unsigned_for_tests};
-use super::c_super_backend::emit_c_super;
+use super::c_backend::{
+    BfEvalError, emit_c as try_emit_c, interpret_for_tests, interpret_unsigned_for_tests,
+};
+use super::c_super_backend::emit_c_super as try_emit_c_super;
 use super::cli::{parse_opts, read_input};
 use super::format_ir;
 use super::ir::{BfIr, Parser, ShiftDir, validate_canonical_ir};
@@ -13,7 +15,6 @@ use super::summary::{
 };
 use crate::test_support::c::CSource;
 use crate::{RequiredErrorExt, RequiredExt};
-use std::sync::{Mutex, OnceLock};
 
 mod c_shape;
 mod c_super_backend;
@@ -96,24 +97,12 @@ fn generated_c_outcome(output: std::process::Output) -> GeneratedCOutcome {
     }
 }
 
-fn assert_panics_quietly<F>(f: F)
-where
-    F: FnOnce() + std::panic::UnwindSafe,
-{
-    static PANIC_HOOK_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+fn emit_c(program: &[BfIr], opts: CodegenOpts) -> String {
+    try_emit_c(program, opts).or_invariant("valid test C program")
+}
 
-    let _guard = PANIC_HOOK_LOCK
-        .get_or_init(|| Mutex::new(()))
-        .lock()
-        .or_invariant("required value");
-    let hook = std::panic::take_hook();
-    std::panic::set_hook(Box::new(|_| {}));
-    let result = std::panic::catch_unwind(f);
-    std::panic::set_hook(hook);
-    assert!(
-        result.is_err(),
-        "expected panic, but code completed successfully"
-    );
+fn emit_c_super(program: &[BfIr], opts: CodegenOpts) -> String {
+    try_emit_c_super(program, opts).or_invariant("valid test super-C program")
 }
 
 fn parse_and_opt(src: &str) -> Vec<BfIr> {

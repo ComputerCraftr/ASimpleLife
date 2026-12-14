@@ -399,18 +399,12 @@ fn emitter_width_contract_rejects_instead_of_clamping() {
             "interpreter accepted invalid options: {opts:?}"
         );
         for backend in [TestCBackend::Plain, TestCBackend::Super] {
-            let source = emit_backend_ir(&program, opts, backend);
-            let syntax = CSource::parse(&source);
-            let errors = syntax.unconditional_errors();
-            assert_eq!(
-                errors.len(),
-                1,
-                "expected one typed compiler rejection: {source}"
-            );
-            assert!(
-                errors[0].starts_with("unsupported BF ") && errors[0].contains(diagnostic),
-                "diagnostic={diagnostic:?} backend={backend:?} source={source:?}"
-            );
+            let error = match backend {
+                TestCBackend::Plain => try_emit_c(&program, opts),
+                TestCBackend::Super => try_emit_c_super(&program, opts),
+            }
+            .error_or_invariant("invalid options must be rejected");
+            assert!(error.starts_with("unsupported BF ") && error.contains(diagnostic));
         }
     }
 }

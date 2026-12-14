@@ -61,7 +61,13 @@ fn main() {
         }
         return;
     }
-    let initial = initial_grid(&config);
+    let initial = match initial_grid(&config) {
+        Ok(grid) => grid,
+        Err(error) => {
+            eprintln!("invalid Life source: {error}");
+            std::process::exit(1);
+        }
+    };
     let start_generation = config.target_generation.unwrap_or(0);
     let classification = "not_requested".to_string();
     let mut startup_simulation = (start_generation > 0)

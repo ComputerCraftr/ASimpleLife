@@ -750,7 +750,7 @@ fn random_seed_420_billion_target_uses_bounded_constellation_projection() {
         export_life106: None,
         export_plaintext: None,
     };
-    let grid = initial_grid(&config);
+    let grid = initial_grid(&config).or_invariant("test source");
     let mut simulation = SimulationSession::new();
     let mut planned_steps = Vec::new();
     let mut observed_metrics = Vec::new();

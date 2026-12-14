@@ -6,7 +6,6 @@ use std::path::Path;
 use crate::app::initial_grid;
 use crate::cli::Config;
 use crate::engine::SimulationSession;
-use crate::generators::{pattern_by_name, random_soup};
 use crate::hashlife::HashLifeLimits;
 use crate::persistence::{
     PersistenceFormat, deserialize_life_grid_from_reader, read_format_header, read_rle,
@@ -40,7 +39,7 @@ pub fn prepare_config_source(config: &Config) -> Result<PreparedSource, String> 
         })?
     } else {
         prepare_grid(
-            initial_grid(config),
+            initial_grid(config)?,
             config.pattern.clone(),
             0,
             config.hashlife_limits,
@@ -66,15 +65,9 @@ pub fn prepare_config_source(config: &Config) -> Result<PreparedSource, String> 
 
 pub fn prepare_named_source(name: &str, config: &Config) -> Result<PreparedSource, String> {
     let name = name.trim();
-    let grid = if name == "random" {
-        let width = crate::bitgrid::Coord::try_from(config.width)
-            .map_err(|_| "configured width exceeds the Life coordinate domain".to_string())?;
-        let height = crate::bitgrid::Coord::try_from(config.height)
-            .map_err(|_| "configured height exceeds the Life coordinate domain".to_string())?;
-        random_soup(width.saturating_mul(2) / 3, height, 37, config.seed)
-    } else {
-        pattern_by_name(name).ok_or_else(|| format!("unknown Life seed {name:?}"))?
-    };
+    let mut named_config = config.clone();
+    named_config.pattern = name.to_string();
+    let grid = initial_grid(&named_config)?;
     prepare_grid(grid, name.to_string(), 0, config.hashlife_limits)
 }
 
@@ -225,7 +218,7 @@ mod tests {
             height: 24,
             ..Config::default()
         };
-        let expected = initial_grid(&config);
+        let expected = initial_grid(&config).or_invariant("random source");
         let mut prepared = prepare_named_source("random", &config).or_invariant("random seed");
         let actual = prepared
             .session

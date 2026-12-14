@@ -50,7 +50,7 @@ fn initial_grid_uses_named_pattern() {
         export_plaintext: None,
     };
 
-    let grid = initial_grid(&config);
+    let grid = initial_grid(&config).or_invariant("test source");
     let expected = crate::generators::pattern_by_name("glider").or_invariant("required value");
     assert_normalized_grids_eq(
         "named initial grid should match generator pattern",
@@ -84,7 +84,7 @@ fn initial_grid_random_soup_respects_config_dimensions() {
         export_plaintext: None,
     };
 
-    let grid = initial_grid(&config);
+    let grid = initial_grid(&config).or_invariant("test source");
     assert!(
         grid.population() > 0,
         "random soup should not be empty for the test seed"

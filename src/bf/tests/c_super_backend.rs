@@ -198,12 +198,8 @@ fn emit_c_backends_reject_noncanonical_aliased_muladd_ir() {
         preserve_rhs: false,
         set_dst: true,
     }];
-    assert_panics_quietly(|| {
-        emit_c(&ir, default_c_opts());
-    });
-    assert_panics_quietly(|| {
-        emit_c_super(&ir, default_c_opts());
-    });
+    assert!(try_emit_c(&ir, default_c_opts()).is_err());
+    assert!(try_emit_c_super(&ir, default_c_opts()).is_err());
 }
 
 #[test]

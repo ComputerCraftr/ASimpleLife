@@ -180,8 +180,20 @@ pub fn run() {
         | OutputMode::ReadLifeSlots => {
             crate::invariant_failure!()
         }
-        OutputMode::EmitC => print!("{}", emit_c(&optimized, opts)),
-        OutputMode::EmitCSuper => print!("{}", emit_c_super(&optimized, opts)),
+        OutputMode::EmitC | OutputMode::EmitCSuper => {
+            let result = if matches!(mode, OutputMode::EmitC) {
+                emit_c(&optimized, opts)
+            } else {
+                emit_c_super(&optimized, opts)
+            };
+            match result {
+                Ok(code) => print!("{code}"),
+                Err(error) => {
+                    eprintln!("error: {error}");
+                    std::process::exit(1);
+                }
+            }
+        }
     }
 }
 

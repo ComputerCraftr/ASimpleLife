@@ -68,11 +68,9 @@ fn is_polynomial_rich_op(node: &BfIr) -> bool {
     )
 }
 
-pub fn emit_c(program: &[BfIr], opts: CodegenOpts) -> String {
-    if let Err(error) = opts.validate() {
-        return format!("#error {error}\n");
-    }
-    validate_canonical_ir(program).or_invariant("plain C backend requires canonical richer IR");
+pub fn emit_c(program: &[BfIr], opts: CodegenOpts) -> Result<String, String> {
+    opts.validate().map_err(|error| error.to_string())?;
+    validate_canonical_ir(program)?;
 
     fn add_expr(d: u64) -> String {
         format!(
@@ -653,8 +651,9 @@ pub fn emit_c(program: &[BfIr], opts: CodegenOpts) -> String {
         );
     }
 
-    out.replace("/* @BF_CONFIG */", config.trim_end())
-        .replace("    /* @BF_PROGRAM */", ir_body.trim_end())
+    Ok(out
+        .replace("/* @BF_CONFIG */", config.trim_end())
+        .replace("    /* @BF_PROGRAM */", ir_body.trim_end()))
 }
 
 #[cfg(test)]

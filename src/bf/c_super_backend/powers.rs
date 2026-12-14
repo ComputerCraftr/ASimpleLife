@@ -257,7 +257,8 @@ mod tests {
         let output = emit_c_super(
             &[BfIr::Add(2), BfIr::Loop(vec![BfIr::Add(-2)]), BfIr::Output],
             engine.opts,
-        );
+        )
+        .or_invariant("valid super-C test program");
         assert!(
             !output.contains("remaining_iters >= UINT64_C("),
             "a guard-only drain must not emit a branch for every exponent"
