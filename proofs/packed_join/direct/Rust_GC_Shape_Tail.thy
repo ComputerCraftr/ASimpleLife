@@ -134,8 +134,9 @@ proof -
   show bound: "rest \<le> budget"
     using shard by (auto simp: rust_owned_shard_release_def Let_def split: if_splits)
   show "budget - rest + (n + r + a - pending) + left = budget"
-    "pending \<noteq> 0 \<Longrightarrow> pending + rest = n + r + a"
     using bound pages unfolding rust_optional_pages_exact by (auto; presburger)
+  show "pending \<noteq> 0 \<Longrightarrow> pending + rest = n + r + a"
+    using pages unfolding rust_optional_pages_exact by (auto; presburger)
 qed
 
 text \<open>After all active shards are invalidated, both owned cursors use the
