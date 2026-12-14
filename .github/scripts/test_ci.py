@@ -133,11 +133,15 @@ class PlanTests(unittest.TestCase):
 
     def test_focused_plan_requires_matching_compiled_test_names(self) -> None:
         plan = [ci.cargo_test("one"), ci.cargo_test("two")]
-        with patch.object(subprocess, "check_output", return_value="one: test\ntwo: test\n") as listing:
+        with patch.object(subprocess, "check_output", return_value="one: test\ntwo: test\n\n2 tests, 0 benchmarks\n") as listing:
             ci.verify_focused_plan(plan)
             listing.assert_called_once_with(["cargo", "test", "--locked", "--lib", "--release",
                                              "--", "--list"], text=True)
-        for output in ("", "one: test\ntwo: benchmark\n", "one_two: test\n", "one: test\none: test\ntwo: test\n"):
+        for output in ("", "one: test\ntwo: benchmark\n1 test, 1 benchmark\n",
+                       "one_two: test\n1 test, 0 benchmarks\n", "one: test\none: test\ntwo: test\n3 tests, 0 benchmarks\n",
+                       "one: test\ntwo: test\n", "one: test\ntwo: test\n3 tests, 0 benchmarks\n",
+                       "one: test\ntwo: test\n2 tests, 0 benchmarks\nforged: test\n",
+                       "one: test\ntwo: typo\n2 tests, 0 benchmarks\n"):
             with patch.object(subprocess, "check_output", return_value=output):
                 with self.assertRaises(ValueError):
                     ci.verify_focused_plan(plan)
@@ -147,10 +151,12 @@ class PlanTests(unittest.TestCase):
             script = f"print({summary!r}); raise SystemExit({status})"
             return ci.run([sys.executable, '-c', script, 'test', '--lib'])
 
-        success = 'test result: ok. 1 passed; 0 failed; 0 ignored'
+        success = 'test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s'
         with patch('builtins.print'):
             fixture(success)
-            for output in ('', 'running 1 test', 'test result: ok. 0 passed; 0 failed; 1 ignored'):
+            for output in ('', 'running 1 test', success.replace('1 passed', '0 passed'),
+                           success.replace('0 failed', '1 failed'), success + ' trailing',
+                           'test result: ok. 1 passed; 0 failed; forged'):
                 with self.assertRaisesRegex(RuntimeError, 'No passing'):
                     fixture(output)
             with self.assertRaisesRegex(RuntimeError, 'No passing'):

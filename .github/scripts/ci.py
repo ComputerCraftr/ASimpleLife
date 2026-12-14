@@ -68,6 +68,42 @@ def run(command: list[str], *, stdout: int | None = None) -> subprocess.Complete
         return _run(command, stdout=stdout)
 
 
+def passing_libtest_summary(line: str) -> bool:
+    """Parse the stable libtest summary; stable Rust has no JSON test stream."""
+    match = re.fullmatch(
+        r"test result: (ok|FAILED)\. ([0-9]+) passed; ([0-9]+) failed; "
+        r"([0-9]+) ignored; ([0-9]+) measured; ([0-9]+) filtered out; "
+        r"finished in [0-9]+(?:\.[0-9]+)?s", line.rstrip("\r\n")
+    )
+    if match is None:
+        raise ValueError("malformed libtest summary")
+    return match[1] == "ok" and int(match[2]) > 0 and int(match[3]) == 0
+
+
+def libtest_inventory(listing: str) -> set[str]:
+    """Require one complete stable libtest listing and consistent counts."""
+    tests: set[str] = set()
+    benchmarks: set[str] = set()
+    totals: tuple[int, int] | None = None
+    for line in listing.splitlines():
+        if not line:
+            continue
+        if totals is not None:
+            raise ValueError("unexpected output after libtest totals")
+        if line.endswith(": test") or line.endswith(": benchmark"):
+            name, kind = line.rsplit(": ", 1)
+            if not name or name in tests or name in benchmarks:
+                raise ValueError("empty or duplicate libtest name")
+            (tests if kind == "test" else benchmarks).add(name)
+        elif match := re.fullmatch(r"([0-9]+) tests?, ([0-9]+) benchmarks?", line):
+            totals = (int(match[1]), int(match[2]))
+        else:
+            raise ValueError("malformed libtest listing")
+    if totals != (len(tests), len(benchmarks)):
+        raise ValueError("missing or inconsistent libtest totals")
+    return tests
+
+
 def _run(command: list[str], *, stdout: int | None = None) -> subprocess.CompletedProcess[str]:
     print("+", " ".join(map(str, command)), flush=True)
     lint = command[:2] == ["cargo", "clippy"]
@@ -79,6 +115,7 @@ def _run(command: list[str], *, stdout: int | None = None) -> subprocess.Complet
         finished = 0
         cargo_ok = False
         malformed = False
+        malformed_summary = False
         diagnostics: list[str] = []
         with subprocess.Popen(command, stdout=subprocess.PIPE,
                               text=True, errors="replace") as child:
@@ -127,7 +164,10 @@ def _run(command: list[str], *, stdout: int | None = None) -> subprocess.Complet
                     print(line, end="", flush=True)
                     if line.startswith("test result:"):
                         summaries += 1
-                        passed = bool(re.match(r"^test result: ok\. [1-9][0-9]* passed; 0 failed;", line))
+                        try:
+                            passed = passing_libtest_summary(line)
+                        except ValueError:
+                            malformed_summary = True
             if status := child.wait():
                 if lint and diagnostics:
                     raise RuntimeError(f"Clippy failed ({status}): {' | '.join(diagnostics)}")
@@ -136,7 +176,7 @@ def _run(command: list[str], *, stdout: int | None = None) -> subprocess.Complet
             raise RuntimeError("Malformed Cargo diagnostic event")
         if lint and (finished != 1 or not cargo_ok):
             raise RuntimeError("Missing or ambiguous successful Cargo completion event")
-        if not lint and (summaries != 1 or not passed):
+        if not lint and (malformed_summary or summaries != 1 or not passed):
             raise RuntimeError(f"No passing library tests reported by {command}")
         return subprocess.CompletedProcess[str](command, 0)
     return subprocess.run(command, check=True, stdout=stdout, text=True)
@@ -316,15 +356,7 @@ def verify_focused_plan(plan: list[list[str]]) -> None:
     if len(builds) != 1:
         raise ValueError("Expected one build configuration per focused job")
     listing = subprocess.check_output([*builds.pop(), "--", "--list"], text=True)
-    inventory: set[str] = set()
-    # Stable libtest has no machine-readable listing on stable Rust. Keep this
-    # compatibility adapter narrow and reject ambiguous duplicate names.
-    for line in listing.splitlines():
-        if line.endswith(": test"):
-            name = line.removesuffix(": test")
-            if not name or name in inventory:
-                raise ValueError("Empty or duplicate libtest name")
-            inventory.add(name)
+    inventory = libtest_inventory(listing)
     cases = selected_cases(plan, inventory)
     print(f"Selected {len(cases)} distinct library tests from {len(inventory)}", flush=True)
 
