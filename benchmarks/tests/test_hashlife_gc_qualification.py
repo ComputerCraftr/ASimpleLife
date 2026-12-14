@@ -2,6 +2,7 @@
 import copy
 import json
 import argparse
+import subprocess
 from types import SimpleNamespace
 from unittest.mock import patch
 from typing import cast
@@ -9,10 +10,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from benchmarks.drivers import hashlife_cutover as cutover
 from benchmarks.drivers import hashlife_gc_qualification as gate
 
 
-def receipt():
+def receipt() -> dict[str, object]:
     return {"schema": "asl-gc-pressure-v2", "fixture": "wide-soup", "mode": "repeat",
             "capBytes": 33554432, "retryCapBytes": 33554432, "initialBytes": 25165824,
             "peakBytes": 33554432, "firstGeneration": 1, "generation": 2,
@@ -22,10 +24,10 @@ def receipt():
 
 
 class PressureGateTests(unittest.TestCase):
-    def test_wide_pressure_receipt(self):
+    def test_wide_pressure_receipt(self) -> None:
         gate.validate_receipt(receipt())
 
-    def test_invalid_evidence(self):
+    def test_invalid_evidence(self) -> None:
         for key, value in (("fixture", "compact"), ("capBytes", 33554433),
                            ("retryCapBytes", 33554431), ("initialBytes", 25165823),
                            ("peakBytes", 33554433), ("firstGeneration", 0),
@@ -44,7 +46,7 @@ class PressureGateTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             gate.validate_receipt(bad)
 
-    def test_run_launches_registered_binary_and_requires_fresh_receipt(self):
+    def test_run_launches_registered_binary_and_requires_fresh_receipt(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             candidate, supervisor = root / "future_measure", root / "supervisor"
@@ -61,7 +63,7 @@ class PressureGateTests(unittest.TestCase):
                 self.assertEqual(argv[0], str(supervisor))
                 self.assertEqual(request["program"], str(candidate))
                 self.assertEqual(request["args"], ["--gc-pressure-audit", "repeat", "--wide-soup"])
-                self.assertEqual(request["programSha256"], gate.cutover.digest(candidate))
+                self.assertEqual(request["programSha256"], cutover.digest(candidate))
                 workspace = Path(request["outputDirectory"])
                 (workspace / "supervised.status.json").write_text('{"success":true,"status":0}')
                 (workspace / "supervised.stdout").write_text(json.dumps(receipt()) + "\n")
@@ -69,7 +71,7 @@ class PressureGateTests(unittest.TestCase):
 
             args = argparse.Namespace(registration=registration)
             with patch.object(gate, "validate_registration", return_value=(candidate, supervisor)), \
-                    patch.object(gate.subprocess, "run", side_effect=supervise):
+                    patch.object(subprocess, "run", side_effect=supervise):
                 gate.run(args)
                 with self.assertRaises(FileExistsError):
                     gate.run(args)
@@ -77,7 +79,7 @@ class PressureGateTests(unittest.TestCase):
             self.assertTrue(report["gcGatePassed"])
             self.assertEqual(report["qualificationKind"], "gc-pressure")
 
-    def test_rejects_non_object_registration_and_forged_status(self):
+    def test_rejects_non_object_registration_and_forged_status(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             registration = root / "registration.json"
@@ -100,14 +102,14 @@ class PressureGateTests(unittest.TestCase):
                 return SimpleNamespace(returncode=0)
 
             with patch.object(gate, "validate_registration", return_value=(candidate, supervisor)), \
-                    patch.object(gate.subprocess, "run", side_effect=supervise):
+                    patch.object(subprocess, "run", side_effect=supervise):
                 with self.assertRaisesRegex(ValueError, "supervised GC run failed"):
                     gate.run(args)
                 # A stale status cannot be reused: the exclusive run directory already exists.
                 with self.assertRaises(FileExistsError):
                     gate.run(args)
 
-    def test_duplicate_and_nonfinal_json_rejected(self):
+    def test_duplicate_and_nonfinal_json_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "stdout"
             path.write_text(json.dumps(receipt()) + '\ntrailing output\n')
