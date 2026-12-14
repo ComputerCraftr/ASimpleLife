@@ -618,6 +618,9 @@ does not request these observations.
   bound responses without reopening the source. Handles expire with the
   borrow. A mismatched placement, short budget or cancellation can return
   `None`. Check that result before using any observation.
+  Use `marked_parent_cancellable(&cancelled)` with a cheap, non-panicking
+  predicate to interrupt binding or contraction. An interrupted bind
+  consumes no slot. Clear the signal before retrying on the same borrow.
 * For a pair or grid, each time step contributes one reading per chart in
   row-major order. A hit is a one-based event index in the requested
   observation order. The receiver carries the supplied prior through every
