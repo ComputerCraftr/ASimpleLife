@@ -128,10 +128,15 @@ theorem rust_monge_literal_factor_lane:
   shows "bit (rust_monge_literal_factor carry observed) i = observed i"
 proof -
   have bound: "i < 64" using lane by (cases carry; auto)
-  have one: "bit (push_bit k (1::64 word)) i = (k = i)" for k
-    using bound by (simp add: bit_exp_iff eq_commute)
-  show ?thesis using lane
-    by (auto simp: rust_monge_literal_factor_def monge_literal_or_fold_bit one)
+  let ?piece = "\<lambda>k. if observed k then push_bit k (1::64 word) else 0"
+  let ?lanes = "[0..<(if carry then 4 else 32)]"
+  have bit_piece: "bit (?piece k) i \<longleftrightarrow> k = i \<and> observed i" for k
+    using bound by (cases "observed k"; auto simp: bit_exp_iff)
+  have member: "i \<in> set ?lanes" using lane by simp
+  have present: "(\<exists>w \<in> set (map ?piece ?lanes). bit w i) \<longleftrightarrow> observed i"
+    unfolding set_map image_iff using member bit_piece by blast
+  show ?thesis
+    by (simp only: rust_monge_literal_factor_def monge_literal_or_fold_bit bit_0 present simp_thms)
 qed
 
 theorem rust_monge_literal_factor_matches_schedule:
@@ -148,12 +153,12 @@ theorem rust_monge_literal_factor_matches_schedule:
 proof -
   have first: "rust_monge_cost (faq_scheduled_observation t 0 src)
       (faq_scheduled_observation t 1 src) (1::8 word) 0 i =
-    literal_marked_weight t frame (board i) 1 0"
+    literal_marked_weight t frame (board i) (1::8 word) (0::8 word)"
     unfolding src_def board_def
     by (rule rust_monge_scheduled_equals_literal[OF valid lane tick])
   have second: "rust_monge_cost (faq_scheduled_observation t 0 src)
       (faq_scheduled_observation t 1 src) (0::8 word) 1 i =
-    literal_marked_weight t frame (board i) 0 1"
+    literal_marked_weight t frame (board i) (0::8 word) (1::8 word)"
     unfolding src_def board_def
     by (rule rust_monge_scheduled_equals_literal[OF valid lane tick])
   have literal: "bit (rust_monge_literal_factor carry

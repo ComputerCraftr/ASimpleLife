@@ -215,8 +215,13 @@ theorem rust_result_owner_cursor_bound:
     "length xs = length rust_result_owner_order - cursor"
     "rust_result_owner_poll xs budget = (ys,left,visited,done)"
   shows "cursor + visited \<le> 9" "left + visited = budget"
-  using assms rust_result_owner_poll_invariants[OF assms(3)]
-  by (auto simp: rust_result_owner_order_def; arith)
+proof -
+  show "cursor + visited \<le> 9"
+    using assms(1,2) rust_result_owner_poll_budget_suffix_and_single_release(2)[OF assms(3)]
+    by (simp add: rust_result_owner_order_def; arith)
+  show "left + visited = budget"
+    by (rule rust_result_owner_poll_budget_suffix_and_single_release(1)[OF assms(3)])
+qed
 
 text \<open>After all active shards are invalidated, both owned cursors use the
 smaller page quota. For a nonterminal page poll every charged unit
