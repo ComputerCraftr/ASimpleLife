@@ -246,8 +246,13 @@ fn eight_distinct_admitted_tiles_use_one_real_h1_wave() -> Result<(), String> {
     let mut results = [None; MAX_LANES];
     engine.probe_packed_discovery_batch(&keys, &mut results);
     let state = &engine.future_state.experimental;
-    assert_eq!(state.native_lanes + state.scalar_lanes, MAX_LANES + 1);
-    if kernels::KernelSet::selected().supports_native_d4_prefix() {
+    assert_eq!(
+        state.native_lanes + state.portable_lanes + state.scalar_lanes,
+        MAX_LANES + 1
+    );
+    if kernels::KernelSet::selected().uses_portable_tiles() {
+        assert_eq!(state.portable_lanes, MAX_LANES);
+    } else if kernels::KernelSet::selected().supports_native_d4_prefix() {
         assert_eq!(state.native_lanes, MAX_LANES);
     } else {
         assert_eq!(state.native_lanes, 0);

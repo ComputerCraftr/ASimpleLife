@@ -143,6 +143,10 @@ pub(crate) struct KernelWorkStats {
     pub(crate) native_avx2_lanes: usize,
     pub(crate) native_neon_lanes: usize,
     pub(crate) output_presence_kernel_lanes: usize,
+    #[cfg(any(test, feature = "experimental-future"))]
+    pub(crate) presence_portable_lanes: usize,
+    #[cfg(any(test, feature = "experimental-future"))]
+    pub(crate) presence_native_lanes: usize,
     pub(crate) fingerprint_kernel_lanes: usize,
     pub(crate) control_match_kernel_lanes: usize,
     pub(crate) d4_candidate_lanes: usize,

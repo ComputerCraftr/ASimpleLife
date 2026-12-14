@@ -1,6 +1,6 @@
 use super::{
     KernelFlavor, KernelOperation, KernelSet, SIMD_BATCH_LANES, SimdPackedBatch,
-    VECTOR_BREAK_EVEN_LANES, accounting, contracts, must_cast, u64x8,
+    VECTOR_BREAK_EVEN_LANES, accounting, contracts, detect_kernel_flavor, must_cast, u64x8,
 };
 use crate::RequiredExt as _;
 use contracts::{D4CandidateBatch, D4PrefixBatch, DedupBatch, FingerprintBatch, PopulationBatch};
@@ -9,37 +9,108 @@ fn active_mask(active_lanes: usize) -> u8 {
     u8::try_from((1_u16 << active_lanes) - 1).or_invariant("eight-lane active mask should fit u8")
 }
 
+// Independently map a 3x3 occupancy chart to its four overlapping 2x2 crops.
+fn presence_oracle(mask: usize) -> u8 {
+    let mut result = 0_u8;
+    for crop_y in 0..2 {
+        for crop_x in 0..2 {
+            let mut live = false;
+            for dy in 0..2 {
+                for dx in 0..2 {
+                    let index = (crop_y + dy) * 3 + crop_x + dx;
+                    live |= (mask & (1 << index)) != 0;
+                }
+            }
+            result |= u8::from(live) << (2 * crop_y + crop_x);
+        }
+    }
+    result
+}
+
 #[test]
 fn vector_contract_matches_scalar_for_full_and_partial_waves() {
-    for active_lanes in 1..=SIMD_BATCH_LANES {
-        let mut words = [[0_u64; SIMD_BATCH_LANES]; 9];
-        for (word, lanes) in words.iter_mut().enumerate() {
-            for (lane, value) in lanes.iter_mut().enumerate() {
-                *value = match (word * 11 + lane * 7) % 7 {
-                    0 => u64::MAX,
-                    1 => 1,
-                    _ => 0,
-                };
+    let mut seen_inputs = [false; 512];
+    let mut seen_outputs = [false; 16];
+    let native = detect_kernel_flavor();
+    let kernels = [
+        KernelSet::with_flavor(KernelFlavor::Scalar),
+        KernelSet::with_flavor(KernelFlavor::Portable),
+        *KernelSet::selected(),
+        KernelSet::with_flavor(native),
+    ];
+
+    for active_lanes in 0..=SIMD_BATCH_LANES {
+        for phase in 0..64 {
+            let mut words = [[0_u64; SIMD_BATCH_LANES]; 9];
+            for (word, lanes) in words.iter_mut().enumerate() {
+                for (lane, value) in lanes.iter_mut().enumerate() {
+                    let input = 8 * phase + lane;
+                    *value = if lane >= active_lanes {
+                        u64::MAX // Poison every inactive input, including active=0.
+                    } else if input & (1 << word) != 0 {
+                        [1, 1 << 63, 1 << 32, u64::MAX][(phase + lane + word) % 4]
+                    } else {
+                        0
+                    };
+                }
             }
-        }
-        let batch = SimdPackedBatch {
-            active_lanes,
-            active_mask: active_mask(active_lanes),
-            populations: words.map(must_cast),
-        };
-        let scalar = KernelSet::with_flavor(KernelFlavor::Scalar)
-            .evaluate(&batch)
-            .0;
-        for flavor in [KernelFlavor::Neon, KernelFlavor::Avx2] {
-            let vector = KernelSet::with_flavor(flavor).evaluate(&batch).0;
-            for lane in 0..active_lanes {
+            let batch = SimdPackedBatch {
+                active_lanes,
+                active_mask: active_mask(active_lanes),
+                populations: words.map(must_cast),
+            };
+            for kernel in &kernels {
+                let (actual, work) = kernel.evaluate(&batch);
+                assert_eq!(work.operation, Some(KernelOperation::OutputPresence));
+                assert_eq!(work.candidate_lanes, active_lanes);
+                let vector = active_lanes >= VECTOR_BREAK_EVEN_LANES;
+                let scalar = !vector || kernel.tile_flavor == KernelFlavor::Scalar;
+                assert_eq!(work.scalar_lanes, if scalar { active_lanes } else { 0 });
                 assert_eq!(
-                    vector.lanes[lane].output_nonzero_mask, scalar.lanes[lane].output_nonzero_mask,
-                    "structural kernel mismatch flavor={flavor:?} active_lanes={active_lanes} lane={lane}"
+                    work.portable_vector_lanes,
+                    if vector && kernel.tile_flavor == KernelFlavor::Portable {
+                        active_lanes
+                    } else {
+                        0
+                    }
                 );
+                assert_eq!(
+                    work.native_avx2_lanes,
+                    if vector && kernel.tile_flavor == KernelFlavor::Avx2 {
+                        active_lanes
+                    } else {
+                        0
+                    }
+                );
+                assert_eq!(
+                    work.native_neon_lanes,
+                    if vector && kernel.tile_flavor == KernelFlavor::Neon {
+                        active_lanes
+                    } else {
+                        0
+                    }
+                );
+                for (lane, result) in actual.lanes.iter().enumerate() {
+                    let expected = if lane < active_lanes {
+                        let input = 8 * phase + lane;
+                        let output = presence_oracle(input);
+                        seen_inputs[input] = true;
+                        seen_outputs[usize::from(output)] = true;
+                        output
+                    } else {
+                        0
+                    };
+                    assert_eq!(
+                        result.output_nonzero_mask, expected,
+                        "flavor={:?} active={active_lanes} phase={phase} lane={lane}",
+                        kernel.tile_flavor
+                    );
+                }
             }
         }
     }
+    assert!(seen_inputs.into_iter().all(|seen| seen));
+    assert!(seen_outputs.into_iter().all(|seen| seen));
 }
 
 #[test]
@@ -593,7 +664,9 @@ fn selected_kernel_reports_only_work_executed_by_its_actual_path() {
             + accounting.native_neon_lanes,
         "kernel counters must partition every candidate lane exactly once"
     );
-    if selected.flavor != KernelFlavor::Scalar {
+    if selected.uses_portable_tiles() {
+        assert_eq!(accounting.portable_vector_lanes, SIMD_BATCH_LANES);
+    } else if selected.flavor != KernelFlavor::Scalar {
         assert_eq!(
             accounting.native_avx2_lanes + accounting.native_neon_lanes,
             SIMD_BATCH_LANES,
@@ -641,5 +714,22 @@ fn native_batches_reject_excess_active_lanes() {
             )
             .is_err()
         );
+    }
+}
+
+#[test]
+fn portable_request_preserves_non_tile_dispatch() {
+    // An SSE4.1-only x86 CPU has no native AVX2 backend. AVX-512 machines
+    // still have the AVX2 backend in a baseline distribution build.
+    for native in [KernelFlavor::Scalar, KernelFlavor::Avx2, KernelFlavor::Neon] {
+        let auto = KernelSet::for_request(None, native);
+        let portable = KernelSet::for_request(Some("portable"), native);
+        let forced = KernelSet::for_request(Some("scalar"), native);
+        assert_eq!(auto.tile_flavor, native);
+        assert_eq!(auto.flavor, native);
+        assert_eq!(portable.flavor, native);
+        assert!(portable.uses_portable_tiles());
+        assert_eq!(forced.flavor, KernelFlavor::Scalar);
+        assert_eq!(forced.tile_flavor, KernelFlavor::Scalar);
     }
 }

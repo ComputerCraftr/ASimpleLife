@@ -101,9 +101,20 @@ pub struct CutoverPathReceipt {
     pub gc_elapsed_nanos: u64,
     pub gc_slice_max_elapsed_nanos: u64,
     pub h2_empty_guard_enabled: bool,
+    #[serde(flatten)]
+    pub tiles: TileReceipt,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct TileReceipt {
+    pub packed_portable_lanes: usize,
     pub packed_parent_enabled: bool,
     pub packed_parent_word_kernel_lanes: usize,
     pub packed_leaf_enabled: bool,
+    pub output_presence_lanes: usize,
+    pub portable_output_presence_lanes: usize,
+    pub native_output_presence_lanes: usize,
     pub base_transition_lanes: usize,
     pub native_base_transition_lanes: usize,
     pub separator_enabled: bool,
@@ -247,19 +258,29 @@ pub(in crate::hashlife) fn report(
                 gc_slice_max_elapsed_nanos: u64::try_from(engine.stats.gc.gc_slice_max_elapsed_ns)
                     .unwrap_or(u64::MAX),
                 h2_empty_guard_enabled: engine.future_state.h2_guard_enabled(),
-                packed_parent_enabled: state.exact_parent_join_h1,
-                packed_parent_word_kernel_lanes: engine
-                    .stats
-                    .scheduler
-                    .packed_parent_word_kernel_lanes,
-                packed_leaf_enabled: cfg!(feature = "packed-leaf"),
-                base_transition_lanes: engine.stats.simd.kernel.base_transition_kernel_lanes,
-                native_base_transition_lanes: engine
-                    .stats
-                    .simd
-                    .kernel
-                    .native_base_transition_kernel_lanes,
-                separator_enabled: state.exact_separator_join,
+                tiles: TileReceipt {
+                    packed_portable_lanes: state.portable_lanes,
+                    packed_parent_enabled: state.exact_parent_join_h1,
+                    packed_parent_word_kernel_lanes: engine
+                        .stats
+                        .scheduler
+                        .packed_parent_word_kernel_lanes,
+                    packed_leaf_enabled: cfg!(feature = "packed-leaf"),
+                    output_presence_lanes: engine.stats.simd.kernel.output_presence_kernel_lanes,
+                    portable_output_presence_lanes: engine
+                        .stats
+                        .simd
+                        .kernel
+                        .presence_portable_lanes,
+                    native_output_presence_lanes: engine.stats.simd.kernel.presence_native_lanes,
+                    base_transition_lanes: engine.stats.simd.kernel.base_transition_kernel_lanes,
+                    native_base_transition_lanes: engine
+                        .stats
+                        .simd
+                        .kernel
+                        .native_base_transition_kernel_lanes,
+                    separator_enabled: state.exact_separator_join,
+                },
             },
             constraint_receipt: {
                 let stats = engine.stats.scheduler.constraint_separator;

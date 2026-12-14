@@ -619,6 +619,7 @@ fn same_semantic_path(audit: &Measurement, timing: &Measurement) -> bool {
         && audit.scheduler_tasks == timing.scheduler_tasks
         && audit.native_lanes == timing.native_lanes
         && audit.packed_native_lanes == timing.packed_native_lanes
+        && audit.cutover_counters.path_receipt.tiles == timing.cutover_counters.path_receipt.tiles
         && audit.packed_scalar_lanes == timing.packed_scalar_lanes
         && audit.future_hits == timing.future_hits
         && audit.candidate_hits == timing.candidate_hits

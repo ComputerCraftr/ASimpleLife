@@ -35,6 +35,7 @@ pub(in crate::hashlife) struct H1Signature {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(in crate::hashlife) struct H1Work {
     pub(in crate::hashlife) scalar_lanes: usize,
+    pub(in crate::hashlife) portable_vector_lanes: usize,
     pub(in crate::hashlife) native_avx2_lanes: usize,
     pub(in crate::hashlife) native_neon_lanes: usize,
     pub(in crate::hashlife) native_vector_groups: usize,
@@ -89,7 +90,17 @@ impl KernelSet {
             ..PrimitiveWorkV1::default()
         };
         if active >= VECTOR_BREAK_EVEN_LANES {
-            match self.flavor {
+            match self.tile_flavor {
+                KernelFlavor::Portable => {
+                    return (
+                        portable_h1(tiles, active),
+                        H1Work {
+                            portable_vector_lanes: active,
+                            primitive_work,
+                            ..H1Work::default()
+                        },
+                    );
+                }
                 #[cfg(target_arch = "x86_64")]
                 KernelFlavor::Avx2 if std::arch::is_x86_feature_detected!("avx2") => {
                     return (
@@ -130,6 +141,54 @@ impl KernelSet {
             },
         )
     }
+}
+
+// The same bit-sliced circuit as the native backends, using wide's safe,
+// target-dependent representation. The compiler may lower this to scalar lanes.
+#[cfg(any(test, feature = "experimental-future"))]
+fn portable_h1(tiles: &[u64; 8], active: usize) -> [H1Signature; 8] {
+    use wide::u64x8;
+    fn and(a: u64x8, b: u64x8) -> u64x8 {
+        a & b
+    }
+    fn or(a: u64x8, b: u64x8) -> u64x8 {
+        a | b
+    }
+    fn xor(a: u64x8, b: u64x8) -> u64x8 {
+        a ^ b
+    }
+    fn andnot(a: u64x8, b: u64x8) -> u64x8 {
+        !a & b
+    }
+    fn shl<const N: u32>(a: u64x8) -> u64x8 {
+        a << N
+    }
+    fn shr<const N: u32>(a: u64x8) -> u64x8 {
+        a >> N
+    }
+    let planes = h1_vectors!(
+        u64x8::new(*tiles),
+        u64x8::ZERO,
+        u64x8::splat(BORDER),
+        u64x8::splat(0xfefe_fefe_fefe_fefe),
+        u64x8::splat(0x7f7f_7f7f_7f7f_7f7f),
+        and,
+        or,
+        xor,
+        andnot,
+        shl,
+        shr
+    )
+    .map(u64x8::to_array);
+    let mut result = [H1Signature::default(); 8];
+    for lane in 0..active {
+        result[lane] = H1Signature {
+            outer: planes[0][lane],
+            counts: [planes[1][lane], planes[2][lane], planes[3][lane]],
+            interior: planes[4][lane],
+        };
+    }
+    result
 }
 
 #[cfg(test)]
@@ -230,7 +289,11 @@ mod tests {
                 ];
             }
             for active in 0..=8 {
-                for kernel in [scalar, selected] {
+                for kernel in [
+                    scalar,
+                    selected,
+                    KernelSet::with_flavor(KernelFlavor::Portable),
+                ] {
                     let (actual, work) = kernel.future_h1(&tiles, active);
                     let lanes = active as u128;
                     assert_eq!(
@@ -254,20 +317,26 @@ mod tests {
                         );
                     }
                     assert_eq!(
-                        work.scalar_lanes + work.native_avx2_lanes + work.native_neon_lanes,
+                        work.scalar_lanes
+                            + work.portable_vector_lanes
+                            + work.native_avx2_lanes
+                            + work.native_neon_lanes,
                         active
                     );
-                    if active < 4 || matches!(kernel.flavor, KernelFlavor::Scalar) {
+                    if active < 4 || matches!(kernel.tile_flavor, KernelFlavor::Scalar) {
                         assert_eq!(work.scalar_lanes, active);
                     } else {
+                        if matches!(kernel.tile_flavor, KernelFlavor::Portable) {
+                            assert_eq!(work.portable_vector_lanes, active);
+                        }
                         #[cfg(target_arch = "x86_64")]
-                        if matches!(kernel.flavor, KernelFlavor::Avx2)
+                        if matches!(kernel.tile_flavor, KernelFlavor::Avx2)
                             && std::arch::is_x86_feature_detected!("avx2")
                         {
                             assert_eq!(work.native_avx2_lanes, active);
                         }
                         #[cfg(target_arch = "aarch64")]
-                        if matches!(kernel.flavor, KernelFlavor::Neon) {
+                        if matches!(kernel.tile_flavor, KernelFlavor::Neon) {
                             assert_eq!(work.native_neon_lanes, active);
                         }
                     }
@@ -309,6 +378,52 @@ mod tests {
             }
             for signature in &actual[active..] {
                 assert_eq!(*signature, H1Signature::default());
+            }
+        }
+    }
+    #[test]
+    #[ignore = "non-release benchmark: paired H1 packed tile kernels"]
+    fn benchmark_portable_and_scalar_h1_tiles() {
+        use std::hint::black_box;
+        use std::time::Instant;
+        let mut batches = [[0_u64; 8]; 32];
+        let mut seed = 0x1248_71a3_7325_abcd_u64;
+        for tile in batches.iter_mut().flatten() {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            *tile = seed;
+        }
+        let flavors = [
+            KernelFlavor::Scalar,
+            KernelFlavor::Portable,
+            KernelSet::selected().flavor,
+        ];
+        let expected = batches.map(|tiles| {
+            KernelSet::with_flavor(KernelFlavor::Scalar)
+                .future_h1(&tiles, 8)
+                .0
+        });
+        for trial in 0..4 {
+            for offset in 0..flavors.len() {
+                let flavor = flavors[(offset + trial) % flavors.len()];
+                let kernel = KernelSet::with_flavor(flavor);
+                let start = Instant::now();
+                for repeat in 0..4096 {
+                    let index = repeat % batches.len();
+                    let active = 4 + repeat % 5;
+                    let actual = kernel.future_h1(black_box(&batches[index]), active).0;
+                    assert_eq!(&actual[..active], &expected[index][..active]);
+                    assert!(
+                        actual[active..]
+                            .iter()
+                            .all(|lane| *lane == H1Signature::default())
+                    );
+                    black_box(actual);
+                }
+                if trial != 0 {
+                    eprintln!("{flavor:?}: {:?}", start.elapsed());
+                }
             }
         }
     }

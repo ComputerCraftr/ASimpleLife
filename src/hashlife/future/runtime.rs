@@ -160,6 +160,7 @@ pub(in crate::hashlife) struct ExperimentalState {
     merges: usize,
     peak_bytes: usize,
     native_lanes: usize,
+    portable_lanes: usize,
     scalar_lanes: usize,
     candidate_limit: usize,
     trace: CandidateTrace,
@@ -188,6 +189,7 @@ impl Default for ExperimentalState {
             merges: 0,
             peak_bytes: 0,
             native_lanes: 0,
+            portable_lanes: 0,
             scalar_lanes: 0,
             candidate_limit: FUTURE_OPTIONAL_MAX_BYTES,
             trace: CandidateTrace::default(),
@@ -461,6 +463,7 @@ impl HashLifeEngine {
             .record_phase_work(WorkPhase::DerivationComposition, work.primitive_work);
         let state = &mut self.future_state.experimental;
         state.native_lanes += work.native_avx2_lanes + work.native_neon_lanes;
+        state.portable_lanes += work.portable_vector_lanes;
         state.scalar_lanes += work.scalar_lanes;
         for (pending, signature) in pending.into_iter().zip(signatures).take(count) {
             let Some(lane) = pending else { continue };

@@ -11,10 +11,7 @@ use contracts::{
 };
 
 // Count eight aligned neighbor masks in parallel, saturating each bit at four.
-#[cfg(all(
-    any(test, feature = "experimental-future"),
-    any(target_arch = "x86_64", target_arch = "aarch64")
-))]
+#[cfg(any(test, feature = "experimental-future"))]
 macro_rules! h1_vectors {
     ($x:expr, $zero:expr, $border:expr, $col0:expr, $col7:expr, $and:ident, $or:ident, $xor:ident, $andnot:ident, $shl:ident, $shr:ident) => {{
         let x = $x;
@@ -79,6 +76,7 @@ fn scalar_base_transition(
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum KernelFlavor {
     Scalar,
+    Portable,
     #[cfg(any(target_arch = "aarch64", test))]
     Neon,
     #[cfg(any(target_arch = "x86_64", test))]
@@ -172,14 +170,40 @@ impl KernelAccounting {
 #[derive(Clone, Copy, Debug)]
 pub(super) struct KernelSet {
     flavor: KernelFlavor,
+    // Override only presence and H1. Keep D4, base transitions and other
+    // kernels on the same implementation for matched measurements.
+    tile_flavor: KernelFlavor,
 }
 
 impl KernelSet {
     pub(super) fn selected() -> &'static Self {
         static SELECTED: OnceLock<KernelSet> = OnceLock::new();
-        SELECTED.get_or_init(|| Self {
-            flavor: detect_kernel_flavor(),
+        SELECTED.get_or_init(|| {
+            let request = std::env::var("ASIMPLELIFE_HASHLIFE_KERNEL");
+            Self::for_request(request.as_deref().ok(), detect_kernel_flavor())
         })
+    }
+
+    fn for_request(request: Option<&str>, native: KernelFlavor) -> Self {
+        let flavor = if request == Some("scalar") {
+            KernelFlavor::Scalar
+        } else {
+            native
+        };
+        let tile_flavor = if request == Some("portable") {
+            KernelFlavor::Portable
+        } else {
+            flavor
+        };
+        Self {
+            flavor,
+            tile_flavor,
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn uses_portable_tiles(self) -> bool {
+        self.tile_flavor == KernelFlavor::Portable
     }
 
     pub(super) fn is_scalar(self) -> bool {
@@ -187,16 +211,17 @@ impl KernelSet {
     }
 
     pub(super) fn evaluate(self, batch: &SimdPackedBatch) -> (SimdBatchResult, KernelAccounting) {
-        let vectorized =
-            self.flavor != KernelFlavor::Scalar && batch.active_lanes >= VECTOR_BREAK_EVEN_LANES;
+        let vectorized = self.tile_flavor != KernelFlavor::Scalar
+            && batch.active_lanes >= VECTOR_BREAK_EVEN_LANES;
         if !vectorized {
             let mut accounting =
                 KernelAccounting::scalar(KernelOperation::OutputPresence, batch.active_lanes);
             accounting.primitive_work = accounting::output_presence(batch.active_lanes);
             return (evaluate_scalar(batch), accounting);
         }
+        #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
         let populations = batch.populations.map(must_cast);
-        let (result, mut accounting) = match self.flavor {
+        let (result, mut accounting) = match self.tile_flavor {
             #[cfg(target_arch = "x86_64")]
             KernelFlavor::Avx2 if std::arch::is_x86_feature_detected!("avx2") => {
                 let (masks, accounting) =
@@ -441,14 +466,14 @@ impl KernelSet {
 
     #[cfg(test)]
     fn with_flavor(flavor: KernelFlavor) -> Self {
-        Self { flavor }
+        Self {
+            flavor,
+            tile_flavor: flavor,
+        }
     }
 }
 
 fn detect_kernel_flavor() -> KernelFlavor {
-    if std::env::var("ASIMPLELIFE_HASHLIFE_KERNEL").is_ok_and(|value| value == "scalar") {
-        return KernelFlavor::Scalar;
-    }
     #[cfg(target_arch = "aarch64")]
     {
         KernelFlavor::Neon
@@ -470,14 +495,10 @@ fn detect_kernel_flavor() -> KernelFlavor {
 fn evaluate_vector(batch: &SimdPackedBatch) -> SimdBatchResult {
     let output_presence = output_presence(batch);
     let output_nonzero_masks = output_presence.map(|population| {
-        let zero_lanes: [u64; SIMD_BATCH_LANES] = must_cast(population.simd_eq(u64x8::ZERO));
-        zero_lanes
-            .into_iter()
-            .enumerate()
-            .fold(0_u8, |mask, (lane, zero)| {
-                mask | (u8::from(zero == 0) << lane)
-            })
-            & batch.active_mask
+        // Each all-ones comparison lane contributes its sign bit. Lane zero
+        // is bit zero regardless of host byte order.
+        let empty = population.simd_eq(u64x8::ZERO).to_bitmask();
+        !empty.to_le_bytes()[0] & batch.active_mask
     });
     assemble_results(batch, output_nonzero_masks)
 }

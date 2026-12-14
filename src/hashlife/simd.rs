@@ -85,6 +85,12 @@ impl HashLifeEngine {
         match accounting.operation {
             Some(KernelOperation::OutputPresence) => {
                 stats.output_presence_kernel_lanes += accounting.candidate_lanes;
+                #[cfg(any(test, feature = "experimental-future"))]
+                {
+                    stats.presence_portable_lanes += accounting.portable_vector_lanes;
+                    stats.presence_native_lanes +=
+                        accounting.native_avx2_lanes + accounting.native_neon_lanes;
+                }
             }
             Some(KernelOperation::Fingerprint) => {
                 stats.fingerprint_kernel_lanes += accounting.candidate_lanes;

@@ -109,6 +109,7 @@ pub(in crate::hashlife) struct DedupBatch {
     pub(in crate::hashlife) active_lanes: usize,
 }
 
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 pub(super) fn active_lane_mask(active_lanes: usize) -> u8 {
     debug_assert!(active_lanes <= 8, "D4 batches have at most eight lanes");
     if active_lanes == 0 {
@@ -118,6 +119,7 @@ pub(super) fn active_lane_mask(active_lanes: usize) -> u8 {
     }
 }
 
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 pub(super) fn lowest_original_lane(packed_mask: u8, transforms: &[D4Symmetry; 8]) -> usize {
     let first = usize::try_from(packed_mask.trailing_zeros()).unwrap_or_default();
     let mut winner = first;
