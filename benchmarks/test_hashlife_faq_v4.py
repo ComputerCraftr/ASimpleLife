@@ -26,7 +26,7 @@ def sample(case, candidate, audit=False):
         "requestSha256": gate.expected_request_hash(case, candidate),
         "zeroStartState": True,
         "warmPrefixComplete": False,
-        "allocationAuditScope": gate.SCOPE,
+        "allocationAuditScope": gate.scope(case),
         "trackedMemoryLimitBytes": gate.CAP,
         "observedRetainedHighWaterBytes": peak,
         "processRustAllocationPeakUpperBoundBytes": peak,
@@ -84,6 +84,20 @@ class FaqV4Tests(unittest.TestCase):
         ]["background_side"] = 32
         with self.assertRaises(ValueError):
             gate.validate_corpus(broken)
+
+    def test_soup_inline_accounting_requires_live_phase_and_fresh_split(self):
+        fresh = gate.frozen_corpus(5)
+        gate.validate_corpus(fresh, 5)
+        with self.assertRaises(ValueError):
+            gate.validate_corpus(fresh, 4)
+        case = next(c for c in fresh["holdout"] if c["family"] == "soups")
+        values = pair(case)
+        gate.validate_samples(values, case)
+        for role in ("candidate_audit", "baseline_audit"):
+            broken = copy.deepcopy(values)
+            broken[role]["allocationPhaseRequestedPeakBytes"][1] = 0
+            with self.assertRaisesRegex(ValueError, "live soup"):
+                gate.validate_samples(broken, case)
 
     def test_request_roles_dispatch_and_refusal(self):
         case = self.cases[0]

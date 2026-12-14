@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Frozen FAQ v4 selection/holdout with paired same-binary A/A controls.
+"""Frozen FAQ v4/v5 selection/holdout with paired same-binary A/A controls.
 
 The result qualifies only explicitly requested marked readouts, with ordinary
 Life workloads as negative controls. Registration and all logs belong outside Git.
@@ -30,17 +30,17 @@ FAMILIES = (
 ROLES = ("baseline", "candidate", "baseline_audit", "candidate_audit", "supervisor")
 
 
-def frozen_corpus():
+def frozen_corpus(version=4):
     """Immutable independent source words/seeds, determined before timing."""
     corpus = {}
     for split in ("selection", "holdout"):
         cases = []
         for family in FAMILIES:
             for index in range(2):
-                label = f"asimplelife-faq-v4:{split}:{family}:{index}".encode()
+                label = f"asimplelife-faq-v{version}:{split}:{family}:{index}".encode()
                 raw = hashlib.sha512(label).digest()
                 seed = int.from_bytes(raw[:8], "little")
-                name = f"faq-v4-{split}-{family}-{index}"
+                name = f"faq-v{version}-{split}-{family}-{index}"
                 if family in ("faq-cold", "faq-warm", "near-pressure", "faq-refusal"):
                     frame = index
                     work = {
@@ -84,9 +84,9 @@ def frozen_corpus():
     return corpus
 
 
-def validate_corpus(corpus):
-    if corpus != frozen_corpus():
-        raise ValueError("FAQ v4 frozen fixtures changed")
+def validate_corpus(corpus, version=4):
+    if version not in (4, 5) or corpus != frozen_corpus(version):
+        raise ValueError("FAQ frozen fixtures changed")
     seeds = [c["seed"] for split in corpus.values() for c in split]
     words = [
         tuple(c["workload"]["words"])
@@ -98,13 +98,19 @@ def validate_corpus(corpus):
         raise ValueError("overlapping independently frozen fixtures")
 
 
+def scope(case):
+    if case["family"] == "soups" and case["name"].startswith("faq-v5-"):
+        return "faq-soup-v1"
+    return SCOPE
+
+
 def expected_request_hash(case, candidate):
     request = {
         "schemaVersion": 1,
         "profile": "interface8",
         "case": case,
         "warmPrefix": False,
-        "allocationAuditScope": SCOPE,
+        "allocationAuditScope": scope(case),
         "controls": cutover.control_overlay(
             "faq-automatic", faq_baseline=not candidate
         ),
@@ -148,7 +154,7 @@ def validate_samples(samples, case, previous=None):
             raise ValueError("missing exact response digest")
         digests.add(digest)
         if (
-            sample.get("allocationAuditScope") != SCOPE
+            sample.get("allocationAuditScope") != scope(case)
             or m.get("profile") != "interface8"
         ):
             raise ValueError("incorrect audit scope")
@@ -184,6 +190,11 @@ def validate_samples(samples, case, previous=None):
     upper, _ = promotion.audit_bounds(samples["candidate_audit"])
     _, lower = promotion.audit_bounds(samples["baseline_audit"])
     aligned = cutover.aligned_session_lower(samples["baseline_audit"], case)
+    if scope(case) == "faq-soup-v1" and (
+        aligned is None
+        or cutover.aligned_session_lower(samples["candidate_audit"], case) is None
+    ):
+        raise ValueError("missing live soup session phase")
     if aligned is not None:
         lower = max(lower, aligned)
     return digests.pop(), upper / lower
@@ -205,7 +216,7 @@ def verify_artifacts(paths):
 
 def register(args):
     corpus = json.loads(args.corpus.read_text())
-    validate_corpus(corpus)
+    validate_corpus(corpus, args.version)
     paths = {name: getattr(args, name).resolve(strict=True) for name in ROLES}
     hashes = verify_artifacts(paths)
     revision = promotion.source_revision()
@@ -214,7 +225,7 @@ def register(args):
         raise ValueError("qualification requires Apple Silicon")
     args.output.mkdir()
     registration = {
-        "schemaVersion": 4,
+        "schemaVersion": args.version,
         "split": args.split,
         "revision": revision,
         "binarySourceRevision": source,
@@ -235,7 +246,7 @@ def register(args):
 def registered(path):
     reg = json.loads(path.read_text())
     if (
-        reg.get("schemaVersion") != 4
+        reg.get("schemaVersion") not in (4, 5)
         or reg.get("split") not in ("selection", "holdout")
         or reg.get("platform") != platform.platform()
         or platform.system() != "Darwin"
@@ -256,7 +267,7 @@ def registered(path):
         if cutover.digest(source) != reg[name]:
             raise ValueError("registered input changed")
     corpus = json.loads(Path(reg["corpus"]).read_text())
-    validate_corpus(corpus)
+    validate_corpus(corpus, reg["schemaVersion"])
     paths = {k: Path(reg["artifacts"][k]["path"]) for k in ROLES}
     hashes = verify_artifacts(paths)
     if any(hashes[k] != reg["artifacts"][k]["sha256"] for k in ROLES):
@@ -310,7 +321,7 @@ def run(args):
                                 "faq-automatic",
                                 raw,
                                 ordinal,
-                                audit_scope=SCOPE,
+                                audit_scope=scope(case),
                                 faq_baseline=not candidate,
                             )
                             identity = (sample["processId"], sample["processNonce"])
@@ -356,7 +367,7 @@ def run(args):
     registered(regpath)
     timing = promotion.qualify_timing(campaign, trials)
     report = {
-        "schemaVersion": 4,
+        "schemaVersion": reg["schemaVersion"],
         "registrationSha256": pin,
         "split": reg["split"],
         "timing": timing,
@@ -375,9 +386,11 @@ def main():
     generate = sub.add_parser("freeze")
     generate.add_argument("--output", type=Path, required=True)
     generate.set_defaults(
-        action=lambda a: promotion.write_json(a.output, frozen_corpus())
+        action=lambda a: promotion.write_json(a.output, frozen_corpus(a.version))
     )
     reg = sub.add_parser("register")
+    for command in (generate, reg):
+        command.add_argument("--version", type=int, choices=(4, 5), default=4)
     reg.add_argument("--corpus", type=Path, required=True)
     reg.add_argument("--split", choices=("selection", "holdout"), required=True)
     reg.add_argument("--output", type=Path, required=True)

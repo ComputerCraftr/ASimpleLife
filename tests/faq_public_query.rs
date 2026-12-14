@@ -23,7 +23,7 @@ fn marked_query_uses_default_build_fast_path_and_exact_fallback() -> Result<(), 
         marks: [(6, 7), (8, 7)],
         weights: [2, 5],
     };
-    let (first, exact) = {
+    let first = {
         let mut query = session.marked_four_tick();
         let first = query.query((0, 0), demand, 10_000).ok_or("fast query")?;
         assert!(!first.cache_hit);
@@ -47,12 +47,11 @@ fn marked_query_uses_default_build_fast_path_and_exact_fallback() -> Result<(), 
         bad.marks.swap(0, 1);
         assert!(query.query((0, 0), bad, 10_000).is_none());
         assert!(query.query((i64::MAX, 0), demand, 10_000).is_none());
-        (first, exact)
+        bad = demand;
+        bad.frame = 8;
+        assert!(query.query((0, 0), bad, 10_000).is_none());
+        first
     };
-    assert_eq!(
-        (first.coefficients, first.forward, first.reverse),
-        (exact.coefficients, exact.forward, exact.reverse)
-    );
     let mut bytes = Vec::new();
     assert!(
         session

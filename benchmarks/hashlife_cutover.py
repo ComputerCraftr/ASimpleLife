@@ -252,7 +252,8 @@ def aligned_session_lower(audit, case):
     inline fields are disjoint and coexist at that phase's peak.
     """
     work = case['workload']
-    if work['kind'] == 'faq-four-tick':
+    if (work['kind'] == 'faq-four-tick' or
+            (work['kind'] == 'seeded-soup' and audit.get('allocationAuditScope') == 'faq-soup-v1')):
         indices = (1,)
     elif work['kind'] == 'd4-session' and work['operation'] == 'snapshot-round-trip':
         indices = (3, 4, 5, 6, 7)

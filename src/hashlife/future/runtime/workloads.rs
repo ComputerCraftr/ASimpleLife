@@ -200,9 +200,19 @@ fn measure_request(
     if parsed
         .allocation_audit_scope
         .as_deref()
-        .is_some_and(|scope| !matches!(scope, "d4-joint-v1" | "d4-joint-v2" | "faq-four-v1"))
+        .is_some_and(|scope| {
+            !matches!(
+                scope,
+                "d4-joint-v1" | "d4-joint-v2" | "faq-four-v1" | "faq-soup-v1"
+            )
+        })
     {
         return Err("unsupported allocation audit scope".into());
+    }
+    if parsed.allocation_audit_scope.as_deref() == Some("faq-soup-v1")
+        && !matches!(&parsed.case.workload, WorkloadV1::SeededSoup { .. })
+    {
+        return Err("soup audit requires a seeded soup".into());
     }
     let d4_inline = if parsed.allocation_audit_scope.is_some() {
         if parsed.profile != ExecutionProfile::Interface8 {
@@ -269,6 +279,7 @@ fn measure_request(
                         Some("faq-four-v1"),
                         WorkloadV1::FaqFourTick { .. } | WorkloadV1::D4Session { .. }
                     ) | (Some("d4-joint-v2"), WorkloadV1::D4Orbit { .. })
+                        | (Some("faq-soup-v1"), WorkloadV1::SeededSoup { .. })
                 );
                 if scoped && peaks.is_some() {
                     Some(FutureState::accounted_inline_lower_bound())
@@ -557,6 +568,10 @@ fn measure_grid(
         soft_memory_bytes: corpus_v1_soft_limit(hard_memory_bytes, false),
         hard_memory_bytes,
     });
+    #[cfg(feature = "future-memory-audit")]
+    if request.allocation_audit_scope.as_deref() == Some("faq-soup-v1") {
+        checkpoint(AllocationAuditCheckpoint::Phase(0));
+    }
     let mut observed_retained_high_water_bytes = session.allocated_bytes();
     let zero = session.generation() == 0 && session.population_count().is_none();
     session.future_profile(request.profile);
@@ -604,6 +619,10 @@ fn measure_grid(
             observed_retained_high_water_bytes.max(session.allocated_bytes());
     }
     let elapsed = started.elapsed().as_nanos();
+    #[cfg(feature = "future-memory-audit")]
+    if request.allocation_audit_scope.as_deref() == Some("faq-soup-v1") {
+        checkpoint(AllocationAuditCheckpoint::Phase(1));
+    }
     checkpoint(AllocationAuditCheckpoint::AfterSolver);
     let mut measurement =
         session.future_measurement(request.profile, &request.case.name, elapsed, &[])?;
