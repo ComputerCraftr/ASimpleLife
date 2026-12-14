@@ -27,6 +27,8 @@ pub(in crate::hashlife) mod faq_ai;
 pub(in crate::hashlife) mod live_miter;
 pub(in crate::hashlife) mod monge;
 pub(in crate::hashlife) mod monge_four_tick;
+#[cfg(test)]
+mod wide_miter_source;
 
 const SIDE: usize = 32;
 const CELLS: usize = SIDE * SIDE;
