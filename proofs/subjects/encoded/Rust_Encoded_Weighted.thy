@@ -125,4 +125,172 @@ proof -
     by (simp only: rust_physical_nohit_mask_complete(2)[OF pos] both_zero)
 qed
 
+text \<open>Apply the physical seam to the entire tick-four board. The second
+sample is one step from the destination port centre, along the transformed
+east direction. Its position uses only the forward action, independently
+of the inverse table used by the Rust weight calculation.\<close>
+
+definition seam_inside :: "int \<Rightarrow> int \<times> int \<Rightarrow> bool" where
+  "seam_inside k p \<longleftrightarrow> k \<le> fst p \<and> fst p < 32-k \<and> k \<le> snd p \<and> snd p < 32-k"
+
+lemma seam_inside_action:
+  "seam_inside k (encoded_square_action a p) = seam_inside k p"
+proof -
+  have flip: "(k \<le> 31-z \<and> 31-z < 32-k) = (k \<le> z \<and> z < 32-k)" for z :: int
+    by arith
+  have rotate: "seam_inside k (encoded_square_rotate q) = seam_inside k q" for q
+    using flip[of "snd q"] by (simp only: seam_inside_def encoded_square_rotate_def fst_conv snd_conv; blast)
+  have mirror: "seam_inside k (encoded_square_mirror q) = seam_inside k q" for q
+    using flip[of "fst q"] by (simp only: seam_inside_def encoded_square_mirror_def fst_conv snd_conv; blast)
+  have turn: "seam_inside k ((encoded_square_rotate ^^ n) q) = seam_inside k q" for n q
+    by (induction n) (simp_all add: rotate)
+  show ?thesis unfolding encoded_square_action_def by (simp add: turn mirror split: if_splits)
+qed
+
+definition seam_continue :: "nat \<Rightarrow> (int \<times> int \<Rightarrow> bool) \<Rightarrow> int \<times> int \<Rightarrow> bool" where
+  "seam_continue a world = synchronous_ticks 4
+    (\<lambda>p. \<exists>q. encoded_square_action a q = p \<and> synchronous_ticks 4 world q)"
+
+lemma seam_continue_local:
+  assumes action: "a < 8" and inlet: "i < 16" and inside: "seam_inside 8 p"
+    and agrees: "\<And>q. seam_inside 0 q \<Longrightarrow> world q = (q \<in> set (rust_source_cells (of_nat i)))"
+  shows "seam_continue a world p =
+    (p \<in> set (map (encoded_square_action a) (encoded_shift_cells 2 (rust_source_cells (of_nat i)))))"
+proof -
+  let ?cells = "rust_source_cells (of_nat i)"
+  let ?four = "encoded_shift_cells 1 ?cells"
+  have local4: "synchronous_ticks 4 world q = (q \<in> set ?four)" if inner: "seam_inside 4 q" for q
+  proof -
+    have "synchronous_ticks 4 world q = synchronous_ticks 4 (\<lambda>r. r \<in> set ?cells) q"
+    proof (rule h2_ticks_locality)
+      fix r assume span: "h2_span 4 q r"
+      show "world r = (r \<in> set ?cells)"
+        by (rule agrees; use inner span in \<open>auto simp: seam_inside_def h2_span_def; arith\<close>)
+    qed
+    then show ?thesis using rust_encoded_physical_glider_endpoints(1)[OF inlet, of q] by simp
+  qed
+  have "seam_continue a world p = synchronous_ticks 4
+        (\<lambda>r. r \<in> set (map (encoded_square_action a) ?four)) p"
+    unfolding seam_continue_def
+  proof (rule h2_ticks_locality)
+    fix r assume span: "h2_span 4 p r"
+    have inner: "seam_inside 4 r" using inside span by (auto simp: seam_inside_def h2_span_def; arith)
+    have local_at: "synchronous_ticks 4 world q = (q \<in> set ?four)"
+      if "encoded_square_action a q = r" for q
+      by (rule local4) (use seam_inside_action[of 4 a q] inner that in blast)
+    show "(\<exists>q. encoded_square_action a q = r \<and> synchronous_ticks 4 world q) =
+        (r \<in> set (map (encoded_square_action a) ?four))"
+    proof (rule iffI)
+      assume "\<exists>q. encoded_square_action a q = r \<and> synchronous_ticks 4 world q"
+      then obtain q where route: "encoded_square_action a q = r" and live: "synchronous_ticks 4 world q" by blast
+      have member: "q \<in> set ?four" using local_at[OF route] live by blast
+      show "r \<in> set (map (encoded_square_action a) ?four)"
+        unfolding set_map using imageI[OF member, of "encoded_square_action a"] route by simp
+    next
+      assume "r \<in> set (map (encoded_square_action a) ?four)"
+      then obtain q where route: "encoded_square_action a q = r" and member: "q \<in> set ?four"
+        unfolding set_map by blast
+      show "\<exists>q. encoded_square_action a q = r \<and> synchronous_ticks 4 world q"
+        by (rule exI[of _ q]) (simp only: local_at[OF route] route member simp_thms)
+    qed
+  qed
+  then show ?thesis using encoded_square_physical_continuation[OF action inlet, of p] by simp
+qed
+
+definition seam_sample :: "nat \<Rightarrow> 8 word list \<Rightarrow> 8 word list \<Rightarrow> nat \<Rightarrow> int \<times> int" where
+  "seam_sample a f g j = (let centre = encoded_port_centres ! unat (f ! unat (g ! j));
+      east = encoded_square_action a (1,0); origin = encoded_square_action a (0,0)
+    in (fst centre + fst east - fst origin, snd centre + snd east - snd origin))"
+
+lemma seam_sample_certificate:
+  "list_all (\<lambda>a. list_all (\<lambda>i. list_all (\<lambda>f. list_all (\<lambda>g.
+    let cells = rust_source_cells (of_nat i);
+        back = encoded_inverse_seam (encoded_square_seams ! a);
+        moved = map (encoded_square_action a) (encoded_shift_cells 2 cells)
+    in list_all (\<lambda>j. seam_inside 8 (seam_sample a f g j) \<and>
+      (encoded_marker f j 1 \<in> set (encoded_shift_cells 1 cells) \<longleftrightarrow>
+        bit (of_nat i :: 8 word) (unat (f ! j))) \<and>
+      (seam_sample a f g j \<in> set moved \<longleftrightarrow>
+        bit (of_nat i :: 8 word) (unat (encoded_pullback back f g ! j))))
+      [0..<4]) encoded_legal_charts) encoded_legal_charts) [0..<16]) [0..<8]"
+  by eval
+
+definition seam_read :: "(nat \<Rightarrow> bool) \<Rightarrow> 16 word \<Rightarrow> 16 word list \<Rightarrow> 16 word \<Rightarrow> 16 word" where
+  "seam_read live prior w d = of_int ((int (unat prior) +
+    sum_list (map (\<lambda>j. if live j then sint (w ! j) else 0) [0..<4])) mod int (unat d))"
+
+lemma seam_read_dot:
+  assumes "\<And>j. j < 4 \<Longrightarrow> live j = bit m (unat (frame ! j))"
+  shows "seam_read live prior w d = encoded_dot m prior frame w d"
+proof -
+  have eq: "map (\<lambda>j. if live j then sint (w ! j) else 0) [0..<4] = map (encoded_weight m frame w) [0..<4]"
+    by (rule map_cong; simp add: encoded_weight_def assms)
+  show ?thesis by (simp only: seam_read_def encoded_dot_def eq)
+qed
+
+theorem rust_physical_weighted_life:
+  fixes prior :: "16 word"
+  assumes source: "rust_source_authenticate words = Some (of_nat i)"
+    and inlet: "i < 16" and action: "a < 8"
+    and charts: "f \<in> set encoded_legal_charts" "g \<in> set encoded_legal_charts"
+    and weights: "length w = 4" and modulus: "unat d > 0"
+    and ambient: "\<And>q. seam_inside 0 q \<Longrightarrow>
+      world q = encoded_parent_read words (nat (fst q)) (nat (snd q))"
+  defines "back \<equiv> encoded_inverse_seam (encoded_square_seams ! a)"
+    and "x \<equiv> seam_read (\<lambda>j. synchronous_ticks 4 world (encoded_marker f j 1)) prior w d"
+    and "y \<equiv> seam_read (\<lambda>j. seam_continue a world (seam_sample a f g j))
+       (seam_read (\<lambda>j. synchronous_ticks 4 world (encoded_marker f j 1)) prior w d) w d"
+  shows "rust_physical_values (of_nat i) prior f g back w d = Some (x,y)"
+    and "bit (rust_physical_nohit_mask (\<lambda>j. rust_physical_first_nohit prior f w d (of_nat j))) i = (x = 0)"
+    and "bit (rust_physical_nohit_mask (\<lambda>j. rust_physical_second_nohit prior f g back w d (of_nat j))) i = (x = 0 \<and> y = 0)"
+    and "map_option (\<lambda>j. 4 * Suc j) (rust_physical_first_hit (x,y)) =
+      (if x \<noteq> 0 then Some 4 else if y \<noteq> 0 then Some 8 else None)"
+proof -
+  let ?cells = "rust_source_cells (of_nat i)"
+  have agrees: "world q = (q \<in> set ?cells)" if inside: "seam_inside 0 q" for q
+  proof -
+    have b: "nat (fst q) < 32" "nat (snd q) < 32" "(int (nat (fst q)), int (nat (snd q))) = q"
+      using inside by (auto simp: seam_inside_def)
+    show ?thesis using ambient[OF inside]
+      rust_encoded_authenticated_parent_read[OF source inlet b(1,2)] b(3) by simp
+  qed
+  have samples: "seam_inside 8 (seam_sample a f g j) \<and>
+      (encoded_marker f j 1 \<in> set (encoded_shift_cells 1 ?cells) \<longleftrightarrow>
+        bit (of_nat i :: 8 word) (unat (f ! j))) \<and>
+      (seam_sample a f g j \<in> set (map (encoded_square_action a) (encoded_shift_cells 2 ?cells)) \<longleftrightarrow>
+        bit (of_nat i :: 8 word) (unat (encoded_pullback back f g ! j)))"
+    if j: "j < 4" for j
+    using seam_sample_certificate action inlet charts j by (auto simp: list_all_iff Let_def back_def)
+  have left: "x = encoded_dot (of_nat i) prior f w d"
+    unfolding x_def
+  proof (rule seam_read_dot)
+    fix j :: nat assume j: "j < 4"
+    let ?p = "encoded_marker f j 1"
+    have local_eq: "synchronous_ticks 4 world ?p = synchronous_ticks 4 (\<lambda>q. q \<in> set ?cells) ?p"
+      by (rule encoded_ambient_center_locality(1)[OF encoded_ambient_marker_bounds(1-4)[OF charts j]])
+        (use agrees in \<open>auto simp: seam_inside_def\<close>)
+    show "synchronous_ticks 4 world ?p = bit (of_nat i :: 8 word) (unat (f ! j))"
+      using local_eq rust_encoded_physical_glider_endpoints(1)[OF inlet, of ?p] samples[OF j] by blast
+  qed
+  have right: "y = encoded_dot (of_nat i) x (encoded_pullback back f g) w d"
+    unfolding y_def x_def
+  proof (rule seam_read_dot)
+    fix j :: nat assume j: "j < 4"
+    have inside: "seam_inside 8 (seam_sample a f g j)" using samples[OF j] by blast
+    show "seam_continue a world (seam_sample a f g j) =
+      bit (of_nat i :: 8 word) (unat (encoded_pullback back f g ! j))"
+      using seam_continue_local[OF action inlet inside agrees] samples[OF j] by blast
+  qed
+  show ordered_values: "rust_physical_values (of_nat i) prior f g back w d = Some (x,y)"
+    using rust_physical_weighted_values[OF action charts weights modulus, where m="of_nat i" and p=prior]
+    by (simp only: back_def right left)
+  show "bit (rust_physical_nohit_mask (\<lambda>j. rust_physical_first_nohit prior f w d (of_nat j))) i = (x = 0)"
+    by (rule rust_physical_observation_masks(1)[OF inlet ordered_values])
+  show "bit (rust_physical_nohit_mask (\<lambda>j. rust_physical_second_nohit prior f g back w d (of_nat j))) i = (x = 0 \<and> y = 0)"
+    using rust_physical_observation_masks(2)[OF inlet ordered_values] by (simp add: rust_physical_first_hit_complete(2))
+  show "map_option (\<lambda>j. 4 * Suc j) (rust_physical_first_hit (x,y)) =
+      (if x \<noteq> 0 then Some 4 else if y \<noteq> 0 then Some 8 else None)"
+    by (simp add: rust_physical_first_hit_def split: if_splits)
+qed
+
 end
