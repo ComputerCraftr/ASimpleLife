@@ -93,6 +93,20 @@ impl HashLifeSession {
         super::super::HashLifeReclamationStats {
             #[cfg(feature = "future-memory-audit")]
             last_denial: self.engine.allocation_lifetime.last_denial,
+            #[cfg(feature = "future-memory-audit")]
+            gc_slices: self
+                .engine
+                .stats
+                .gc
+                .gc_engine_slice_count
+                .saturating_add(self.engine.stats.gc.gc_cache_slice_count),
+            #[cfg(feature = "future-memory-audit")]
+            gc_max_slice_units: self
+                .engine
+                .stats
+                .gc
+                .gc_engine_slice_max_units
+                .max(self.engine.stats.gc.gc_cache_slice_max_units),
             largest_active_reclaim: self.engine.stats.gc.largest_active_reclaim,
             reclaimed_shape_row_reuses: self.engine.canonical_caches.shape_reuse_revision,
             canonical_shape_rows: self.engine.canonical_caches.shapes.len(),

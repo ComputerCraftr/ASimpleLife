@@ -240,6 +240,8 @@ pub(super) fn run(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
     if before + INLINE > CAP || session.generation() != 0 {
         return Err("invalid initial generation or budget".into());
     }
+    let initial_cap = session.limits().hard_memory_bytes;
+    let initial_slices = session.reclamation_stats().gc_slices;
     checkpoint(AllocationAuditCheckpoint::BeforeSolver);
     let begin = attempts();
     session.set_limits(HashLifeLimits {
@@ -276,6 +278,7 @@ pub(super) fn run(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
             .is_some_and(|r| r.cancelled() && r.advance_polls >= 4096)
             && session.execution_stats().reclaimed_slot_reuses > 0);
     let first_generation = session.generation();
+    let retry_cap = session.limits().hard_memory_bytes;
     let first_reuses = session.execution_stats().reclaimed_slot_reuses;
     let (mut session, second) = if (matches!(mode.as_str(), "interrupt" | "recover")
         && first.cancelled())
@@ -322,10 +325,12 @@ pub(super) fn run(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
     let mut bytes = Vec::new();
     let written = session.write_binary_snapshot(&mut bytes)?;
     let mut restored = HashLifeSession::new();
+    restored.set_limits(session.limits());
     restored
         .load_binary_snapshot_reader(bytes.as_slice())
         .map_err(|e| format!("restore: {e:?}"))?;
     let oracle = expected(generation, side, seed);
+    let board_exact = read(&mut session)? == oracle;
     let exact = written && restored.generation() == generation && read(&mut restored)? == oracle;
     println!("generation={generation} snapshot_exact={exact}");
     if mode == "repeat" {
@@ -351,6 +356,9 @@ pub(super) fn run(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
     {
         return Err("ordinary scheduler left the prepared stream".into());
     }
+    let reserved = cancel.reserved_stream
+        && first.reserved_stream
+        && second.as_ref().is_some_and(|r| r.reserved_stream);
     let progress = match mode.as_str() {
         "cancel" | "rollback" => first.cancelled() && generation == 0,
         "interrupt" | "recover" => {
@@ -381,6 +389,10 @@ pub(super) fn run(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
     if !cancelled
         || !rollback_ok
         || !progress
+        || initial_cap != CAP
+        || retry_cap != initial_cap
+        || session.limits().hard_memory_bytes != initial_cap
+        || !board_exact
         || !exact
         || calls != [0; 3]
         || before < CAP * 3 / 4
@@ -389,6 +401,31 @@ pub(super) fn run(args: Vec<String>) -> Result<(), Box<dyn std::error::Error>> {
         || (mode != "cancel" && stats.reclaimed_slot_reuses == 0)
     {
         return Err("pressure audit failed".into());
+    }
+    if wide && mode == "repeat" {
+        let slices = reclamation
+            .gc_slices
+            .checked_sub(initial_slices)
+            .ok_or("GC counters reset")?;
+        if !reserved || slices == 0 || !(1..=4096).contains(&reclamation.gc_max_slice_units) {
+            return Err("missing or unbounded reserved GC reclamation".into());
+        }
+        // Only successful fresh-process runs can produce this receipt. Keep
+        // formatting and the two independent board reads outside the audit.
+        println!(
+            "{}",
+            serde_json::json!({
+                "schema": "asl-gc-pressure-v2", "fixture": "wide-soup", "mode": mode,
+                "capBytes": initial_cap, "retryCapBytes": retry_cap,
+                "initialBytes": before, "peakBytes": peak,
+                "firstGeneration": first_generation, "generation": generation,
+                "snapshotGeneration": restored.generation(), "snapshotExact": exact,
+                "boardExact": board_exact, "firstReuses": first_reuses - before_first_reuses,
+                "secondReuses": stats.reclaimed_slot_reuses - first_reuses,
+                "gcSlices": slices, "maxSliceUnits": reclamation.gc_max_slice_units,
+                "allocations": calls, "reservedStream": reserved
+            })
+        );
     }
     Ok(())
 }

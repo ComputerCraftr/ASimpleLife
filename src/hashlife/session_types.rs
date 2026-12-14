@@ -223,6 +223,12 @@ pub(crate) struct HashLifeCheckpointProfile {
 #[cfg(feature = "resumable-gc")]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HashLifeReclamationStats {
+    /// Nonempty engine and cache reclamation slices recorded by this owner.
+    #[cfg(feature = "future-memory-audit")]
+    pub gc_slices: usize,
+    /// Session high-water mark, including slices before the measured window.
+    #[cfg(feature = "future-memory-audit")]
+    pub gc_max_slice_units: usize,
     /// Most recent denied engine reservation (file, line, requested, retained, transient).
     #[cfg(feature = "future-memory-audit")]
     pub last_denial: Option<(&'static str, u32, u128, u128, u128)>,
