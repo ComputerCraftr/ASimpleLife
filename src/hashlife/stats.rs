@@ -117,6 +117,7 @@ pub(crate) struct ParentMiterStats {
     pub(crate) hits: usize,
     pub(crate) refused: usize,
     pub(crate) different: usize,
+    pub(crate) fixed_witnesses: usize,
     pub(crate) witnesses: usize,
     pub(crate) last_witness: u8,
     pub(crate) analyze_work: usize,

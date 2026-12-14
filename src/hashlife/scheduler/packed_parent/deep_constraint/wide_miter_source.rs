@@ -6,6 +6,32 @@
 const PORTS: [usize; 4] = [9, 14, 49, 54];
 const CORRELATED_PORTS: [usize; 4] = [9, 10, 49, 54];
 
+/// A fixed receiver cannot depend on any admitted shared port. A mismatch is
+/// only a candidate witness; the caller independently replays the full crop.
+pub(in crate::hashlife) fn fixed_difference(left: u64, right: u64, correlated: bool) -> bool {
+    let next = |word: u64, output: usize| {
+        let x = output % 4 + 2;
+        let y = output / 4 + 2;
+        let mut count = 0;
+        for yy in y - 1..=y + 1 {
+            for xx in x - 1..=x + 1 {
+                if xx != x || yy != y {
+                    count += (word >> (8 * yy + xx)) & 1;
+                }
+            }
+        }
+        count == 3 || (count == 2 && (word >> (8 * y + x)) & 1 != 0)
+    };
+    for output in 0..16 {
+        let variable =
+            matches!(output, 0 | 12 | 15) || if correlated { output == 1 } else { output == 3 };
+        if !variable && next(left, output) != next(right, output) {
+            return true;
+        }
+    }
+    false
+}
+
 fn apply_assignment(mut word: u64, assignment: u8, ports: [usize; 4]) -> u64 {
     for (id, bit) in ports.into_iter().enumerate() {
         word = (word & !(1 << bit)) | (u64::from((assignment >> id) & 1) << bit);
@@ -233,7 +259,8 @@ impl SourcePair {
 #[cfg(test)]
 mod tests {
     use super::{
-        CORRELATED_PORTS, Input, PORTS, SourcePair, with_assignment, with_correlated_assignment,
+        CORRELATED_PORTS, Input, PORTS, SourcePair, fixed_difference, with_assignment,
+        with_correlated_assignment,
     };
 
     fn transform(word: u64, frame: usize) -> u64 {
@@ -287,6 +314,10 @@ mod tests {
             let ports = pair.ports();
             assert!(ports.is_some());
             let Some(ports) = ports else { return };
+            assert_eq!(
+                fixed_difference(left, right, false),
+                ports.fixed_disagreement
+            );
             for assignment in 0..16_u8 {
                 let mut crops = [0_u16; 2];
                 for (side, original) in [left, right].into_iter().enumerate() {
@@ -393,6 +424,10 @@ mod tests {
             let right = (seed.rotate_left(19) & !mask) | (seed & mask);
             let pair = SourcePair::correlated(left, right).ok_or("shared source ports")?;
             let ports = pair.correlated_ports().ok_or("physical port incidence")?;
+            assert_eq!(
+                fixed_difference(left, right, true),
+                ports.fixed_disagreement
+            );
             for assignment in 0..16_u8 {
                 let override_ports = |word| with_correlated_assignment(word, assignment);
                 let differs = ports.fixed_disagreement

@@ -149,6 +149,30 @@ impl HashLifeEngine {
         self.stats.miter.parent.source_reads += 1;
         self.stats.miter.parent.attempts += 1;
         let correlated = (left ^ peer.word) & 0x0042_0000_0000_4200 != 0;
+        if correlated && (left ^ peer.word) & 0x0042_0000_0000_0600 != 0 {
+            self.stats.miter.parent.refused += 1;
+            return None;
+        }
+        if wide_miter_source::fixed_difference(left, peer.word, correlated) {
+            let apply = if correlated {
+                wide_miter_source::with_correlated_assignment
+            } else {
+                wide_miter_source::with_assignment
+            };
+            let a = apply(left, 0);
+            let b = apply(peer.word, 0);
+            if crate::hashlife::kernels::scalar_h1(a).interior & CROP
+                != crate::hashlife::kernels::scalar_h1(b).interior & CROP
+            {
+                self.stats.miter.parent.different += 1;
+                self.stats.miter.parent.fixed_witnesses += 1;
+                self.stats.miter.parent.witnesses += 1;
+                self.stats.miter.parent.last_witness = 0;
+            } else {
+                self.stats.miter.parent.refused += 1;
+            }
+            return None;
+        }
         let outcome = (|| -> Option<(u8, Option<u8>)> {
             Some(if correlated {
                 self.stats.miter.parent.correlated_attempts += 1;
@@ -388,5 +412,21 @@ mod tests {
         let peer = ParentPeer::capture(&mut engine, tasks[0], result);
         assert!(engine.try_parent_miter(tasks[1], peer).is_none());
         assert_eq!(engine.stats.miter.parent.witnesses, 1);
+    }
+
+    #[test]
+    fn fixed_receiver_negative_replays_before_contraction() {
+        let mut engine = HashLifeEngine::default();
+        engine.begin_allocation_transaction(u128::MAX);
+        let left = tile_node(&mut engine, 0, 8);
+        let block = (1_u64 << 27) | (1_u64 << 28) | (1_u64 << 35) | (1_u64 << 36);
+        let right = tile_node(&mut engine, block, 8);
+        let result = engine.advance_pow2(left, 0);
+        let tasks = engine.discovered_jump_tasks_from_nodes([left, right], 0);
+        let peer = ParentPeer::capture(&mut engine, tasks[0], result);
+        assert!(engine.try_parent_miter(tasks[1], peer).is_none());
+        assert_eq!(engine.stats.miter.parent.fixed_witnesses, 1);
+        assert_eq!(engine.stats.miter.parent.witnesses, 1);
+        assert_eq!(engine.stats.miter.parent.analyze_work, 0);
     }
 }
