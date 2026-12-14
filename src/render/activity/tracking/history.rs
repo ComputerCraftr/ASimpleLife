@@ -5,6 +5,7 @@ pub(super) struct Track {
     pub id: u64,
     pub anchor: Cell,
     pub group: ActiveGroup,
+    pub population_ewma: u64,
     bounds: [Bounds; 4],
     samples: usize,
     next: usize,
@@ -18,6 +19,7 @@ impl Track {
             bounds: [group.bounds; 4],
             samples: 1,
             next: 1,
+            population_ewma: u64::from(group.population) * 256,
             group,
         }
     }
@@ -36,6 +38,10 @@ impl Track {
             self.bounds.fill(group.bounds);
         }
         if group.generation != self.group.generation {
+            // Fixed-point EWMA (1/8 new observation). Duplicate generations
+            // update neither the estimate nor the evidence count.
+            self.population_ewma =
+                (self.population_ewma * 7 + u64::from(group.population) * 256) / 8;
             self.bounds[self.next] = group.bounds;
             self.next = (self.next + 1) % 4;
             self.samples = (self.samples + 1).min(4);
@@ -90,9 +96,6 @@ pub(super) fn shares_cells(a: &[Cell], b: &[Cell]) -> bool {
 #[derive(Clone, Debug)]
 pub(super) struct PairedHistory {
     pub id: u64,
-    pairs: [(u32, u32); 4],
-    samples: usize,
-    next: usize,
     last_generation: Option<u64>,
     qualifying: usize,
 }
@@ -101,35 +104,26 @@ impl PairedHistory {
     pub fn new(id: u64) -> Self {
         Self {
             id,
-            pairs: [(0, 0); 4],
-            samples: 0,
-            next: 0,
             last_generation: None,
             qualifying: 0,
         }
     }
 
-    pub fn observe(&mut self, selected: &ActiveGroup, challenger: &ActiveGroup) -> bool {
-        if selected.generation != challenger.generation
-            || self.last_generation == Some(selected.generation)
+    pub fn observe(&mut self, selected: &Track, challenger: &Track) -> bool {
+        let generation = selected.group.generation;
+        if generation != challenger.group.generation
+            || self.last_generation.is_some_and(|last| generation <= last)
         {
             return false;
         }
-        self.last_generation = Some(selected.generation);
-        self.pairs[self.next] = (selected.population, challenger.population);
-        self.next = (self.next + 1) % 4;
-        self.samples = (self.samples + 1).min(4);
-        if self.samples != 4 {
-            return false;
-        }
-        let (current, candidate) = self.pairs.iter().fold((0_u64, 0_u64), |(a, b), &(c, d)| {
-            (a + u64::from(c), b + u64::from(d))
-        });
-        self.qualifying = if candidate * 4 > current * 5 {
-            (self.qualifying + 1).min(3)
+        self.last_generation = Some(generation);
+        let raw_win =
+            u64::from(challenger.group.population) * 4 > u64::from(selected.group.population) * 5;
+        self.qualifying = if raw_win {
+            (self.qualifying + 1).min(6)
         } else {
             0
         };
-        self.qualifying == 3
+        self.qualifying == 6 && challenger.population_ewma * 4 > selected.population_ewma * 5
     }
 }

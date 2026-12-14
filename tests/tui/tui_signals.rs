@@ -941,3 +941,48 @@ fn native_save_stop_during_stream_is_bounded_and_atomic() -> TestResult {
     std::fs::remove_dir_all(dir)?;
     Ok(())
 }
+
+#[test]
+fn manual_camera_keys_can_switch_distant_groups_and_pan_after_resize() -> TestResult {
+    let source = std::env::temp_dir().join(format!("asl-two-blinkers-{}.lif", std::process::id()));
+    std::fs::write(
+        &source,
+        "#Life 1.06\n0 0\n1 0\n2 0\n1000 0\n1001 0\n1002 0\n",
+    )?;
+    let mut process = TerminalProcess::start_with_size(true, 36, 180)?;
+    process.master.write_all(b" ")?;
+    process.wait_for_text(b"paused")?;
+    process.master.write_all(b"o")?;
+    process.wait_for_text(b"Open>")?;
+    process
+        .master
+        .write_all(source.to_str().ok_or("fixture path")?.as_bytes())?;
+    process.master.write_all(b"\r")?;
+    process.wait_until("two active groups", |p| {
+        p.screen.screen().contents().contains("active=1/2")
+    })?;
+    process.master.write_all(b"\t")?;
+    process.wait_until("distant group pinned", |p| {
+        p.screen
+            .screen()
+            .contents()
+            .contains("auto pinned active=2/2")
+    })?;
+    process.resize(32, 170, "Universe")?;
+    process.master.write_all(b"\x1b[Z")?;
+    process.wait_until("first group selected again", |p| {
+        p.screen
+            .screen()
+            .contents()
+            .contains("auto pinned active=1/2")
+    })?;
+    process.master.write_all(b"\x1b[C")?;
+    process.wait_until("manual pan", |p| {
+        let screen = p.screen.screen().contents();
+        screen.contains("viewport=manual") && screen.contains("paused")
+    })?;
+    process.master.write_all(b"q")?;
+    process.finish(0)?;
+    std::fs::remove_file(source)?;
+    Ok(())
+}
