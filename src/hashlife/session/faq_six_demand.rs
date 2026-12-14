@@ -2,6 +2,26 @@
 use super::HashLifeSession;
 use crate::bitgrid::Coord;
 
+impl crate::hashlife::HashLifeEngine {
+    // A discretionary query may refuse its buffer without poisoning the next
+    // operation. Never clear a pre-existing failure or a cancellation.
+    pub(super) fn try_query_buffer<T>(&mut self, capacity: usize) -> Option<Vec<T>> {
+        if self.poll_advance_cancellation() {
+            return None;
+        }
+        let result = self.try_transient_vec(capacity);
+        if result.is_none()
+            && matches!(
+                self.allocation_failure,
+                Some(crate::hashlife::memory::EngineAllocationFailure::Allocation { .. })
+            )
+        {
+            self.allocation_failure = None;
+        }
+        result
+    }
+}
+
 impl HashLifeSession {
     /// Evaluate a guarded twelve-port six-tick chart. This experimental query
     /// does not advance the universe; `reduce` selects conservative support pruning.
@@ -26,18 +46,7 @@ impl HashLifeSession {
         let factor_budget = budget.checked_sub(acquisition)?;
         let source_origin = (self.current_origin_x, self.current_origin_y);
         let mut answer = self.engine.with_transient_allocation_scope(|engine| {
-            let Some(reduced) = engine.try_transient_vec(4096) else {
-                // This query is optional. A denied temporary result buffer must
-                // not poison later session operations; the entry guard above
-                // ensures no earlier failure is being cleared.
-                if matches!(
-                    engine.allocation_failure,
-                    Some(crate::hashlife::memory::EngineAllocationFailure::Allocation { .. })
-                ) {
-                    engine.allocation_failure = None;
-                }
-                return None;
-            };
+            let reduced = engine.try_query_buffer(4096)?;
             faq_six_tick::solve(demand, factor_budget, reduce, reduced, |point| {
                 if engine.poll_advance_cancellation() {
                     return None;

@@ -33,6 +33,8 @@ mod faq_demand;
 mod faq_six_demand;
 #[cfg(feature = "experimental-future")]
 mod marked_parent;
+#[cfg(feature = "experimental-future")]
+mod parent_polynomial;
 pub use faq_demand::MarkedFourTick;
 #[cfg(test)]
 pub(in crate::hashlife) use faq_demand::POISON_FAQ_SOURCE;
