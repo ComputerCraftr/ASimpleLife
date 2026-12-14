@@ -1,9 +1,4 @@
-#[allow(dead_code, reason = "Only shared method extraction is used")]
-#[path = "../proof_rust_import/gc/gc_reserved.rs"]
-mod gc_reserved;
-#[allow(dead_code, reason = "Tail projection is checked separately")]
-#[path = "../proof_rust_import/gc/gc_shape_tail.rs"]
-mod gc_shape_tail;
+use asl_proof_import::gc_shape_tail;
 
 #[test]
 fn compact_backing_transaction_rejects_ownership_and_charge_mutations() -> Result<(), String> {

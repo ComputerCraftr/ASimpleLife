@@ -1,5 +1,4 @@
-#[path = "../proof_rust_import/gc/gc_task_slots.rs"]
-mod gc_task_slots;
+use asl_proof_import::gc_task_slots;
 
 #[test]
 fn task_release_and_dependency_paths_reject_mutations() -> Result<(), String> {

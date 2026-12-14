@@ -1,5 +1,4 @@
-#[path = "../proof_rust_import/d4/d4_task_frame.rs"]
-mod d4_task_frame;
+use asl_proof_import::d4_task_frame;
 
 #[test]
 fn task_frame_publication_and_fallback_are_source_bound() -> Result<(), String> {

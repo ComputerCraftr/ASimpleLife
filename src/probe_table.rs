@@ -346,18 +346,7 @@ impl<K: Copy + Eq, V: Copy> ProbeTable<K, V> {
         (Ok(()), receipt)
     }
 
-    #[cfg_attr(
-        not(any(test, feature = "experimental-future")),
-        allow(
-            dead_code,
-            reason = "bounded decision-table growth is active only for experimental future runs"
-        )
-    )]
     #[cfg(any(test, feature = "experimental-future"))]
-    #[cfg_attr(
-        not(test),
-        allow(dead_code, reason = "used by the experimental packed registry")
-    )]
     pub(crate) fn try_reserve_metered_bounded(
         &mut self,
         additional: usize,

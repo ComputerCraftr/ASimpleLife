@@ -1,5 +1,4 @@
-#[path = "../proof_rust_import/monge/monge_schedule.rs"]
-mod monge_schedule;
+use asl_proof_import::monge_schedule;
 
 const SOURCE: &str =
     include_str!("../../src/hashlife/scheduler/packed_parent/deep_constraint/monge.rs");

@@ -1,5 +1,4 @@
-#[path = "../proof_rust_import/gc/gc_mark.rs"]
-mod gc_mark;
+use asl_proof_import::gc_mark;
 
 const ARENA: &str = include_str!("../../src/hashlife/arena.rs");
 const GC: &str = include_str!("../../src/hashlife/gc.rs");

@@ -227,14 +227,11 @@ pub fn translate(builders: &str, results: &str) -> Result<String, String> {
         parse_quote!(fn allow_grouped_owner_probe(&self, node: NodeId) -> bool),
     )?;
     let expected: syn::Block = parse_quote!({
-        if !self.should_symmetry_canonicalize_jump_node(node) {
-            return false;
-        }
         #[cfg(any(test, feature = "experimental-future"))]
         if self.future_state.experimental.exhaustive_orientations {
             return false;
         }
-        true
+        self.should_symmetry_canonicalize_jump_node(node)
     });
     if allow.attrs != [parse_quote!(#[cfg(feature="authoritative-d4")])] || allow.block != expected
     {

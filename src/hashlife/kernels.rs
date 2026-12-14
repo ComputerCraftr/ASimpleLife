@@ -56,10 +56,6 @@ mod accounting;
 #[allow(unsafe_code)]
 pub(super) mod d4_tile;
 mod future;
-#[allow(
-    unused_imports,
-    reason = "H1 kernel API is consumed independently by future owners"
-)]
 pub(in crate::hashlife) use future::{H1Signature, scalar_h1};
 #[allow(unsafe_code)]
 mod avx2;

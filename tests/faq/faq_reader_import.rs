@@ -1,5 +1,4 @@
-#[path = "../proof_rust_import/faq/faq_reader.rs"]
-mod faq_reader;
+use asl_proof_import::faq_reader;
 
 #[test]
 fn physical_reader_rejects_quadrant_and_bounds_mutations() -> Result<(), String> {

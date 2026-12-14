@@ -12,10 +12,6 @@ mod bundle;
 mod lifecycle;
 mod storage;
 pub(in crate::hashlife::future::decision) use allowance::{OperationAllowance, OperationAttempt};
-#[allow(
-    unused_imports,
-    reason = "production symbolic candidates consume this lifecycle boundary incrementally"
-)]
 pub(super) use bundle::{ManagerBundle, PublishedRoots};
 pub(in crate::hashlife::future::decision) use storage::try_vec_with_exact_capacity;
 pub(in crate::hashlife::future) use storage::{CapacityUsage, DecisionWorkReceipt};

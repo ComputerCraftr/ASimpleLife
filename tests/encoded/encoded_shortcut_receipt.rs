@@ -1,5 +1,4 @@
-#[path = "../proof_rust_import/encoded/encoded_shortcut_receipt.rs"]
-mod encoded_shortcut_receipt;
+use asl_proof_import::encoded_shortcut_receipt;
 
 const SOURCE: &str = include_str!("../../src/hashlife/scheduler/packed_parent/through_mask.rs");
 

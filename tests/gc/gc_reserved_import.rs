@@ -1,5 +1,4 @@
-#[path = "../proof_rust_import/gc/gc_reserved.rs"]
-mod gc_reserved;
+use asl_proof_import::gc_reserved;
 
 const STREAM: &str = include_str!("../../src/hashlife/session/collection/reserved_step.rs");
 const MEMORY: &str = include_str!("../../src/hashlife/memory.rs");
@@ -184,8 +183,7 @@ fn refusal_and_publication_are_bound_to_the_stream() -> Result<(), String> {
     Ok(())
 }
 
-#[path = "../proof_rust_import/gc/gc_walk.rs"]
-mod gc_walk;
+use asl_proof_import::gc_walk;
 
 #[test]
 fn live_references_and_charges_come_from_the_walk() -> Result<(), String> {

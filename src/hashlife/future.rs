@@ -27,13 +27,6 @@ mod orientation;
 #[cfg(any(test, feature = "experimental-future"))]
 mod packed_h2;
 #[cfg(any(test, feature = "experimental-future"))]
-#[cfg_attr(
-    not(test),
-    allow(
-        dead_code,
-        reason = "Offline evidence validation shares the experimental measurement vocabulary."
-    )
-)]
 pub(in crate::hashlife) mod promotion;
 #[cfg(test)]
 mod runner;

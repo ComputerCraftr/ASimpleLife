@@ -1,5 +1,4 @@
-#[path = "../proof_rust_import/scheduler/active_answer.rs"]
-mod active_answer;
+use asl_proof_import::active_answer;
 
 #[test]
 fn flat_answer_packing_and_feature_variants_reject_mutations() -> Result<(), String> {

@@ -1,5 +1,4 @@
-#[path = "../proof_rust_import/packed/eight_crop.rs"]
-mod eight_crop;
+use asl_proof_import::eight_crop;
 
 #[test]
 fn packed_eight_crop_rejects_schedule_and_geometry_mutations() -> Result<(), String> {

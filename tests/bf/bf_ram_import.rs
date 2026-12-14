@@ -1,8 +1,4 @@
-#[path = "../proof_rust_import/bf/bf_ram.rs"]
-mod bf_ram;
-#[path = "../proof_rust_import/bf/bf_read.rs"]
-#[allow(dead_code, reason = "The RAM importer reuses the source reader")]
-mod bf_read;
+use asl_proof_import::bf_ram;
 
 #[test]
 fn ram_writer_and_physical_chart_reject_mutations() -> Result<(), String> {

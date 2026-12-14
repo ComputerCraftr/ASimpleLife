@@ -1,5 +1,4 @@
-#[path = "proof_rust_import/mod.rs"]
-mod lowering;
+use asl_proof_import as lowering;
 
 #[path = "proof_rust_import/suite.rs"]
 mod import;
@@ -673,7 +672,7 @@ fn d4_normalization_interprets_actual_bounded_source() -> Result<(), String> {
     import::d4_normalization::verify_module_links(hashlife, canonical)?;
     let disabled = mutate_once(
         canonical,
-        "#[cfg(feature = \"authoritative-d4\")]\n#[allow(dead_code)] // Staged owner primitives; engine wiring follows.\nmod d4_occurrence;",
+        "#[cfg(feature = \"authoritative-d4\")]\nmod d4_occurrence;",
         "mod d4_occurrence;",
     );
     assert_ne!(disabled, canonical);

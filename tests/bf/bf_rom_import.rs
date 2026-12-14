@@ -1,5 +1,4 @@
-#[path = "../proof_rust_import/bf/bf_rom.rs"]
-mod bf_rom;
+use asl_proof_import::bf_rom;
 
 #[test]
 fn rom_encoding_source_rejects_field_and_table_mutants() -> Result<(), String> {

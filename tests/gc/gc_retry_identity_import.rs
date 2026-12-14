@@ -1,8 +1,4 @@
-#[allow(dead_code, reason = "Only shared method extraction is used")]
-#[path = "../proof_rust_import/gc/gc_reserved.rs"]
-mod gc_reserved;
-#[path = "../proof_rust_import/gc/gc_retry_identity.rs"]
-mod gc_retry_identity;
+use asl_proof_import::gc_retry_identity;
 
 #[test]
 fn retry_identity_rejects_classification_and_root_mutations() -> Result<(), String> {

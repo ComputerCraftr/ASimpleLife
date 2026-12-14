@@ -6,6 +6,7 @@ version = 4
 name = "a_simple_life"
 version = "0.1.0"
 dependencies = [
+ "asl-proof-import",
  "bytemuck",
  "crossterm",
  "ctrlc",
@@ -72,6 +73,16 @@ name = "arrayvec"
 version = "0.7.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d3fb67a6e08acf24fdeccbac2cb6ac4305825bd1f117462e0e6f2f193345ad56"
+
+[[package]]
+name = "asl-proof-import"
+version = "0.1.0"
+dependencies = [
+ "quote",
+ "sha2 0.11.3",
+ "syn 3.0.10",
+ "toml",
+]
 
 [[package]]
 name = "autocfg"

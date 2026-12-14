@@ -1,5 +1,4 @@
-#[path = "../proof_rust_import/separator/candidate_four_tick.rs"]
-mod candidate_four_tick;
+use asl_proof_import::candidate_four_tick;
 
 #[test]
 fn four_tick_wrapper_rejects_horizon_and_join_mutants() -> Result<(), String> {

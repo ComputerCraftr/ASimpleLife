@@ -1,8 +1,4 @@
-#[path = "../proof_rust_import/gc/gc_backoff.rs"]
-mod gc_backoff;
-#[allow(dead_code, reason = "Only shared method extraction is used")]
-#[path = "../proof_rust_import/gc/gc_reserved.rs"]
-mod gc_reserved;
+use asl_proof_import::gc_backoff;
 
 #[test]
 fn retry_control_rejects_mutated_guards_and_restoration() -> Result<(), String> {

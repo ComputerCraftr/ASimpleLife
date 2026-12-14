@@ -19,17 +19,6 @@ pub(super) fn check_scope(block: &syn::Block) -> Result<(), String> {
     )
 }
 
-fn known_import(tree: &syn::UseTree) -> bool {
-    let mut cursor = tree;
-    for expected in ["crate", "hashlife", "kernels"] {
-        match cursor {
-            syn::UseTree::Path(path) if path.ident == expected => cursor = &path.tree,
-            _ => return false,
-        }
-    }
-    matches!(cursor, syn::UseTree::Name(name) if name.ident == "scalar_h1")
-}
-
 fn word_children(expr: &Expr) -> Result<Vec<&Expr>, String> {
     match expr {
         Expr::Paren(p) if p.attrs.is_empty() => Ok(vec![&p.expr]),
@@ -299,7 +288,9 @@ pub fn translate(source: &str) -> Result<String, String> {
     for item in &file.items {
         match item {
             Item::Use(u)
-                if u.attrs.is_empty() && u.leading_colon.is_none() && known_import(&u.tree) => {}
+                if u.attrs.is_empty()
+                    && u.leading_colon.is_none()
+                    && super::known_scalar_import(&u.tree) => {}
             Item::Use(_) => return Err("unsupported separator import".into()),
             Item::Const(c) if c.ident == "BORDER" => {
                 if !c.attrs.is_empty() || !primitive(&c.ty, "u64") || border.is_some() {

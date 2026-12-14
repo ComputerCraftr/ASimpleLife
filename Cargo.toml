@@ -103,6 +103,7 @@ path = "src/bin/hashlife_perf_gate.rs"
 test = false
 
 [dev-dependencies]
+asl-proof-import = { path = "tests/proof_rust_import" }
 quote = "1.0.47"
 yaml_serde = "0.10.7"
 syn = { version = "3.0.10", features = ["full", "visit", "visit-mut", "extra-traits"] }
@@ -337,3 +338,6 @@ path = "tests/spatial/spatial_overlap_import.rs"
 [[test]]
 name = "recoverable_errors"
 path = "tests/core/recoverable_errors.rs"
+
+[workspace]
+members = ["tests/proof_rust_import"]

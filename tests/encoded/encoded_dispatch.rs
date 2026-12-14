@@ -1,10 +1,7 @@
-#[path = "../proof_rust_import/spatial/spatial_method.rs"]
-mod spatial_method;
 const LEAF: &str = include_str!("../../src/hashlife/node/packed_leaf.rs");
 #[path = "../support/donor_mutation.rs"]
 mod donor_mutation;
-#[path = "../proof_rust_import/encoded/encoded_dispatch.rs"]
-mod encoded_dispatch;
+use asl_proof_import::encoded_dispatch;
 
 const SOURCE: &str = include_str!("../../src/hashlife/scheduler/packed_parent.rs");
 const DEEP: &str = include_str!("../../src/hashlife/scheduler/packed_parent/deep_constraint.rs");

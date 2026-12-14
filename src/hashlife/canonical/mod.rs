@@ -1,15 +1,11 @@
 use super::*;
 
-#[allow(dead_code)] // Staged owner primitives; engine wiring follows.
 mod d4_adapters;
 #[cfg(feature = "authoritative-d4")]
-#[allow(dead_code)] // Staged owner primitives; engine wiring follows.
 mod d4_compare;
 #[cfg(feature = "authoritative-d4")]
-#[allow(dead_code)] // Staged owner primitives; engine wiring follows.
 mod d4_intern;
 #[cfg(feature = "authoritative-d4")]
-#[allow(dead_code)] // Staged owner primitives; engine wiring follows.
 mod d4_occurrence;
 #[cfg(feature = "authoritative-d4")]
 mod d4_store;

@@ -1,5 +1,4 @@
-#[path = "../proof_rust_import/d4/d4_shape_bytes.rs"]
-mod d4_shape_bytes;
+use asl_proof_import::d4_shape_bytes;
 
 #[test]
 fn shape_bytes_reject_endian_frame_and_feature_mutants() -> Result<(), String> {

@@ -1,5 +1,4 @@
-#[path = "../proof_rust_import/d4/d4_carrier.rs"]
-mod d4_carrier;
+use asl_proof_import::d4_carrier;
 #[path = "../support/donor_mutation.rs"]
 mod donor_mutation;
 

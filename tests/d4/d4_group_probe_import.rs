@@ -1,5 +1,4 @@
-#[path = "../proof_rust_import/d4/d4_group_probe.rs"]
-mod d4_group_probe;
+use asl_proof_import::d4_group_probe;
 
 #[test]
 fn grouped_owner_probe_and_fallback_reject_mutations() -> Result<(), String> {
@@ -9,10 +8,6 @@ fn grouped_owner_probe_and_fallback_reject_mutations() -> Result<(), String> {
     assert!(original.contains("rust_group_owner_lookup"));
     assert!(original.contains("rust_group_owner_representative"));
     for (before, after) in [
-        (
-            "if !self.should_symmetry_canonicalize_jump_node(node)",
-            "if self.should_symmetry_canonicalize_jump_node(node)",
-        ),
         (
             "Some((key, symmetry.inverse(), key.fingerprint()))",
             "Some((key, symmetry, key.fingerprint()))",

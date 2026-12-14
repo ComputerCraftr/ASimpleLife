@@ -1,5 +1,4 @@
-#[path = "../proof_rust_import/bf/bf_read.rs"]
-mod bf_read;
+use asl_proof_import::bf_read;
 
 #[test]
 fn paired_readout_rejects_phase_geometry_and_protocol_mutants() -> Result<(), String> {

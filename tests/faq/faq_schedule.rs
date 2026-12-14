@@ -1,6 +1,4 @@
-#[path = "../proof_rust_import/mod.rs"]
-#[allow(dead_code, reason = "Only the FAQ schedule importer is exercised here")]
-mod import;
+use asl_proof_import as import;
 
 #[test]
 fn faq_complete_schedule_rejects_hidden_updates_and_impure_guards() -> Result<(), String> {

@@ -1,7 +1,4 @@
-#[path = "../proof_rust_import/spatial/spatial_method.rs"]
-mod spatial_method;
-#[path = "../proof_rust_import/spatial/spatial_overlap.rs"]
-mod spatial_overlap;
+use asl_proof_import::spatial_overlap;
 
 #[test]
 fn projected_overlap_and_phase_geometry_is_source_bound() -> Result<(), String> {

@@ -7,7 +7,19 @@ fn function<'a>(file: &'a syn::File, name: &str) -> Result<&'a ItemFn, String> {
         _ => None,
     });
     let f = items.next().ok_or_else(|| format!("missing {name}"))?;
-    if items.next().is_some() || f.attrs.iter().any(|a| !a.path().is_ident("doc")) {
+    let configured: Vec<_> = f
+        .attrs
+        .iter()
+        .filter(|a| !a.path().is_ident("doc"))
+        .cloned()
+        .collect();
+    if items.next().is_some()
+        || if name == "source_binding" {
+            !super::monge::experimental_cfg(&configured)
+        } else {
+            !configured.is_empty()
+        }
+    {
         return Err(format!("ambiguous or configured {name}"));
     }
     Ok(f)

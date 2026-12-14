@@ -50,13 +50,11 @@ pub fn render(
             })
             .collect();
         let cfg: syn::Attribute = parse_quote!(#[cfg(feature = "authoritative-d4")]);
-        let allow: syn::Attribute = parse_quote!(#[allow(dead_code)]);
         let [module] = declarations.as_slice() else {
             return Err(format!("missing or ambiguous {name} module"));
         };
         let expected = match name {
-            "d4_intern" => vec![cfg, allow],
-            "d4_adapters" => vec![allow],
+            "d4_adapters" => vec![],
             _ => vec![cfg],
         };
         if module.attrs != expected

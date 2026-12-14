@@ -1,8 +1,4 @@
-#[path = "../proof_rust_import/gc/gc_reserved.rs"]
-#[allow(dead_code, reason = "Shared AST method lookup")]
-mod gc_reserved;
-#[path = "../proof_rust_import/gc/gc_slot.rs"]
-mod gc_slot;
+use asl_proof_import::gc_slot;
 
 #[test]
 fn slot_bitmap_and_suspended_budget_are_source_bound() -> Result<(), String> {

@@ -1,9 +1,4 @@
-#[path = "../proof_rust_import/mod.rs"]
-#[allow(
-    dead_code,
-    reason = "The chart-world check reuses existing typed frontends"
-)]
-mod import;
+use asl_proof_import as import;
 
 #[test]
 fn physical_chart_world_rejects_source_mutations() -> Result<(), String> {

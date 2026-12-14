@@ -1,5 +1,4 @@
-#[path = "../proof_rust_import/d4/d4_uniform.rs"]
-mod d4_uniform;
+use asl_proof_import::d4_uniform;
 #[path = "../support/donor_mutation.rs"]
 mod donor_mutation;
 

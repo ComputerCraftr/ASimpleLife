@@ -1,5 +1,4 @@
-#[path = "../proof_rust_import/gc/gc_pressure.rs"]
-mod gc_pressure;
+use asl_proof_import::gc_pressure;
 
 #[test]
 fn pressure_reservation_and_pinning_reject_semantic_mutations() -> Result<(), String> {

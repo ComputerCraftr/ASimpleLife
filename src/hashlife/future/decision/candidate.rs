@@ -260,10 +260,6 @@ impl SymbolicCandidate {
         }
     }
 
-    #[allow(
-        dead_code,
-        reason = "runtime accounting consumes candidate receipts in the next integration boundary"
-    )]
     pub(in crate::hashlife::future) fn work_receipt(&self) -> DecisionWorkReceipt {
         match &self.inner {
             Some(SymbolicCandidateInner::LeafH2(candidate)) => candidate.work_receipt(),
@@ -535,10 +531,6 @@ impl Candidate {
         }
     }
 
-    #[allow(
-        dead_code,
-        reason = "runtime accounting consumes candidate receipts in the next integration boundary"
-    )]
     pub(in crate::hashlife::future) const fn work_receipt(&self) -> DecisionWorkReceipt {
         self.work_receipt
     }

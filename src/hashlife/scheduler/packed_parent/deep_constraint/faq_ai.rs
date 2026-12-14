@@ -1,16 +1,24 @@
+#[cfg(any(test, feature = "experimental-future"))]
 use crate::RequiredExt;
+#[cfg(any(test, feature = "experimental-future"))]
 use std::ops::RangeInclusive;
 
+#[cfg(any(test, feature = "experimental-future"))]
 const INLETS_PER_SIDE: usize = 3;
+#[cfg(any(test, feature = "experimental-future"))]
 const CHOICES_PER_SIDE: usize = 1 << INLETS_PER_SIDE;
+#[cfg(any(test, feature = "experimental-future"))]
 const PREFIX_SIDE: usize = INLETS_PER_SIDE + 2;
+#[cfg(any(test, feature = "experimental-future"))]
 const PREFIX_SIZE: usize = PREFIX_SIDE * PREFIX_SIDE * PREFIX_SIDE;
 
+#[cfg(any(test, feature = "experimental-future"))]
 type Counts = [i16; 3];
 
 /// An ordered, explicitly demanded one-tick observation. `frame` transports
 /// the whole physical source chart; the seam preserves the six inlet labels.
 #[derive(Clone, Copy)]
+#[cfg(any(test, feature = "experimental-future"))]
 pub(in crate::hashlife) struct Demand {
     pub(in crate::hashlife) frame: u8,
     pub(in crate::hashlife) seam: [u8; 6],
@@ -35,6 +43,7 @@ pub(in crate::hashlife) fn point(frame: u8, (mut x, mut y): (u8, u8)) -> Option<
 /// Bind each receiver and inlet to its physical support before examining the
 /// source. Exactly six fixed cells cover both 3x3 receiver neighborhoods;
 /// inlet cells are variables, so their present values are deliberately unused.
+#[cfg(any(test, feature = "experimental-future"))]
 pub(in crate::hashlife) fn bind<F: FnMut(u8, u8) -> bool>(
     demand: Demand,
     read: F,
@@ -48,6 +57,7 @@ pub(in crate::hashlife) fn bind<F: FnMut(u8, u8) -> bool>(
     )
 }
 
+#[cfg(any(test, feature = "experimental-future"))]
 pub(super) fn source_binding<F: FnMut(u8, u8) -> bool>(
     demand: Demand,
     mut read: F,
@@ -100,8 +110,10 @@ pub(super) fn source_binding<F: FnMut(u8, u8) -> bool>(
 /// One receiver flag per physical inlet. The third coordinate of each bag
 /// row counts the active inlets once, even when an inlet reaches both marks.
 #[derive(Clone, Copy)]
+#[cfg(any(test, feature = "experimental-future"))]
 pub(super) struct InletBag(pub(super) [[bool; 2]; INLETS_PER_SIDE]);
 
+#[cfg(any(test, feature = "experimental-future"))]
 impl InletBag {
     fn rows(self) -> [Counts; CHOICES_PER_SIDE] {
         std::array::from_fn(|assignment| {
@@ -118,8 +130,10 @@ impl InletBag {
     }
 }
 
+#[cfg(any(test, feature = "experimental-future"))]
 struct CountPrefix([u16; PREFIX_SIZE]);
 
+#[cfg(any(test, feature = "experimental-future"))]
 impl CountPrefix {
     fn new(rows: [Counts; CHOICES_PER_SIDE]) -> Self {
         let mut prefix = [0_u16; PREFIX_SIZE];
@@ -178,6 +192,7 @@ impl CountPrefix {
 /// The finite sum-product instance enters with the physical receiver
 /// incidences and the exact contributions of the fixed cells.
 #[derive(Clone, Copy)]
+#[cfg(any(test, feature = "experimental-future"))]
 pub(super) struct MarkedSeam {
     pub(super) west: InletBag,
     pub(super) east: InletBag,
@@ -186,6 +201,7 @@ pub(super) struct MarkedSeam {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg(any(test, feature = "experimental-future"))]
 pub(in crate::hashlife) struct Readout {
     pub(in crate::hashlife) coefficient: u64,
     pub(in crate::hashlife) output_counts: [u16; 4],
@@ -195,6 +211,7 @@ pub(in crate::hashlife) struct Readout {
 /// The ranges are disjoint within each output branch. A dead mark is the
 /// complement of its birth or survival interval, not a second independent
 /// count query with overlapping cases.
+#[cfg(any(test, feature = "experimental-future"))]
 fn allowed_neighbor_counts(center: bool, next: bool) -> &'static [(i16, i16)] {
     match (center, next) {
         (true, true) => &[(2, 3)],
@@ -207,6 +224,7 @@ fn allowed_neighbor_counts(center: bool, next: bool) -> &'static [(i16, i16)] {
 /// Eliminate west inlet variables with one bounded dominance table and
 /// pull back the degree-two marked coefficient. Only the four observed
 /// output pairs survive the elimination.
+#[cfg(any(test, feature = "experimental-future"))]
 pub(super) fn degree_two(
     seam: MarkedSeam,
     min_live: i16,

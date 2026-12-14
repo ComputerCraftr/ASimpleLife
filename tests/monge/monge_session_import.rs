@@ -1,5 +1,4 @@
-#[path = "../proof_rust_import/monge/monge_session.rs"]
-mod monge_session;
+use asl_proof_import::monge_session;
 
 #[test]
 fn monge_session_rejects_debit_epoch_and_reader_mutations() -> Result<(), String> {

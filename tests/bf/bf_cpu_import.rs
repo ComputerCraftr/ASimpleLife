@@ -1,5 +1,4 @@
-#[path = "../proof_rust_import/bf/bf_cpu.rs"]
-mod bf_cpu;
+use asl_proof_import::bf_cpu;
 
 #[test]
 fn source_opcodes_and_guards_are_authenticated() -> Result<(), String> {

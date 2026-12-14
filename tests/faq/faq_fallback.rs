@@ -1,6 +1,4 @@
-#[path = "../proof_rust_import/mod.rs"]
-#[allow(dead_code, reason = "Only the FAQ fallback importer is exercised here")]
-mod import;
+use asl_proof_import as import;
 
 #[test]
 fn faq_fallback_import_rejects_changed_selection_and_cache() -> Result<(), String> {

@@ -564,7 +564,6 @@ pub fn verify_module_links(hashlife: &str, canonical: &str) -> Result<(), String
         return Err("ambiguous occurrence module".into());
     };
     let cfg: syn::Attribute = syn::parse_quote!(#[cfg(feature = "authoritative-d4")]);
-    let allow: syn::Attribute = syn::parse_quote!(#[allow(dead_code)]);
     let attrs = occurrence
         .attrs
         .iter()
@@ -572,11 +571,7 @@ pub fn verify_module_links(hashlife: &str, canonical: &str) -> Result<(), String
         .collect::<Vec<_>>();
     if occurrence.content.is_some()
         || !matches!(occurrence.vis, syn::Visibility::Inherited)
-        || attrs
-            != [
-                cfg.to_token_stream().to_string(),
-                allow.to_token_stream().to_string(),
-            ]
+        || attrs != [cfg.to_token_stream().to_string()]
     {
         return Err("unsupported occurrence module declaration".into());
     }

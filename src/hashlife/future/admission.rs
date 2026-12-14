@@ -94,7 +94,6 @@ impl Admission {
         self.phase_owner.scope(phase)
     }
 
-    #[allow(dead_code)] // Called by feature owners as their allocation paths are instrumented.
     /// Records allocation evidence without minting admission credit.
     pub(in crate::hashlife) fn record_phase_allocation(
         &mut self,

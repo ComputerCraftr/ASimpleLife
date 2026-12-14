@@ -1,9 +1,4 @@
-#[path = "../proof_rust_import/mod.rs"]
-#[allow(
-    dead_code,
-    reason = "Only the FAQ publication importer is exercised here"
-)]
-mod import;
+use asl_proof_import as import;
 
 #[test]
 fn response_import_tracks_published_trace_and_rejects_unsafe_flow() -> Result<(), String> {

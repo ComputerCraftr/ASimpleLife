@@ -1,5 +1,4 @@
-#[path = "../proof_rust_import/encoded/encoded_source.rs"]
-mod encoded_source;
+use asl_proof_import::encoded_source;
 
 const SOURCE: &str = include_str!("../../src/hashlife/scheduler/packed_parent/through_glider.rs");
 

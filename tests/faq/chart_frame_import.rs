@@ -1,5 +1,4 @@
-#[path = "../proof_rust_import/faq/chart_frame.rs"]
-mod chart_frame;
+use asl_proof_import::chart_frame;
 
 const POINT: &str =
     include_str!("../../src/hashlife/scheduler/packed_parent/deep_constraint/faq_ai.rs");

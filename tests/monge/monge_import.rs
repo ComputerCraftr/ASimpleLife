@@ -1,9 +1,4 @@
-#[path = "../proof_rust_import/mod.rs"]
-#[allow(
-    dead_code,
-    reason = "this integration test exercises only the Monge lane importer"
-)]
-mod rust_import;
+use asl_proof_import as rust_import;
 
 use rust_import::monge;
 

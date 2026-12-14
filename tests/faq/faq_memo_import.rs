@@ -1,8 +1,4 @@
-#[path = "../proof_rust_import/faq/faq_memo.rs"]
-mod faq_memo;
-#[path = "../proof_rust_import/faq/faq_session.rs"]
-#[allow(dead_code, reason = "The memo importer reuses the session frontend")]
-mod faq_session;
+use asl_proof_import::faq_memo;
 
 #[test]
 fn memo_key_publication_and_default_reject_mutation() -> Result<(), String> {

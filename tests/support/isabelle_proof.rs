@@ -1,10 +1,5 @@
 //! Stage the exact Rust donors and build their Isabelle theories with the shared watchdog.
-#[path = "../proof_rust_import/mod.rs"]
-#[allow(
-    dead_code,
-    reason = "The importer integration tests also use its independent evaluator"
-)]
-mod rust_import;
+use asl_proof_import as rust_import;
 
 use sha2::{Digest, Sha256};
 use std::fmt::Write;

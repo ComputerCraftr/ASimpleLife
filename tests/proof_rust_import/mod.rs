@@ -1,15 +1,11 @@
 //! Narrow, fail-closed syntax-directed importer for the separator port geometry.
 
-#[allow(dead_code, reason = "Native proof and focused tests")]
 #[path = "bf/bf_cpu.rs"]
 pub mod bf_cpu;
-#[allow(dead_code, reason = "Shared native proof driver and focused tests")]
 #[path = "bf/bf_ram.rs"]
 pub mod bf_ram;
-#[allow(dead_code, reason = "Native proof and focused tests")]
 #[path = "bf/bf_read.rs"]
 pub mod bf_read;
-#[allow(dead_code, reason = "Native proof and focused tests")]
 #[path = "bf/bf_rom.rs"]
 pub mod bf_rom;
 #[path = "separator/candidate_center.rs"]
@@ -20,10 +16,6 @@ pub mod candidate_fold;
 pub mod candidate_geometry;
 #[path = "separator/center_full.rs"]
 pub mod center_full;
-#[allow(
-    dead_code,
-    reason = "Shared native proof driver and dedicated importer tests"
-)]
 #[path = "faq/chart_frame.rs"]
 pub mod chart_frame;
 #[path = "separator/counts_full.rs"]
@@ -34,7 +26,6 @@ pub mod crop;
 pub mod d4_composition;
 #[path = "d4/d4_coordinates.rs"]
 pub mod d4_coordinates;
-#[allow(dead_code, reason = "Native proof and focused tests")]
 #[path = "d4/d4_morton.rs"]
 pub mod d4_morton;
 #[path = "d4/d4_normalization.rs"]
@@ -45,18 +36,14 @@ pub mod d4_occurrence_access;
 pub mod d4_occurrence_methods;
 #[path = "d4/d4_occurrence_new.rs"]
 pub mod d4_occurrence_new;
-#[allow(dead_code, reason = "Native proof and focused tests")]
 #[path = "d4/d4_physical.rs"]
 pub mod d4_physical;
-#[allow(dead_code, reason = "Native proof and focused tests")]
 #[path = "d4/d4_task_frame.rs"]
 pub mod d4_task_frame;
-#[allow(dead_code, reason = "Native proof and focused tests")]
 #[path = "d4/d4_uniform.rs"]
 pub mod d4_uniform;
 #[path = "packed/dense_extinction.rs"]
 pub mod dense_extinction;
-#[allow(dead_code, reason = "Native proof and focused tests")]
 #[path = "encoded/encoded_dispatch.rs"]
 pub mod encoded_dispatch;
 #[path = "encoded/encoded_interval.rs"]
@@ -65,13 +52,10 @@ pub mod encoded_interval;
 pub mod encoded_masks;
 #[path = "encoded/encoded_port.rs"]
 pub mod encoded_port;
-#[allow(dead_code, reason = "Native proof and focused tests")]
 #[path = "encoded/encoded_shortcut_receipt.rs"]
 pub mod encoded_shortcut_receipt;
-#[allow(dead_code, reason = "Native proof and focused tests")]
 #[path = "encoded/encoded_source.rs"]
 pub mod encoded_source;
-#[allow(dead_code, reason = "Native proof and focused tests")]
 #[path = "faq/faq_chart_world.rs"]
 pub mod faq_chart_world;
 #[path = "faq/faq_circuit.rs"]
@@ -80,7 +64,6 @@ pub mod faq_circuit;
 pub mod faq_coefficient;
 #[path = "faq/faq_cone.rs"]
 pub mod faq_cone;
-#[allow(dead_code, reason = "Native proof and focused tests")]
 #[path = "faq/faq_fallback.rs"]
 pub mod faq_fallback;
 #[path = "faq/faq_forward.rs"]
@@ -89,53 +72,36 @@ pub mod faq_forward;
 pub mod faq_initialization;
 #[path = "faq/faq_masks.rs"]
 pub mod faq_masks;
-#[allow(dead_code, reason = "Native proof and focused tests")]
 #[path = "faq/faq_memo.rs"]
 pub mod faq_memo;
 #[path = "faq/faq_observations.rs"]
 pub mod faq_observations;
-#[allow(dead_code, reason = "Native proof and focused tests")]
 #[path = "faq/faq_response.rs"]
 pub mod faq_response;
-#[allow(dead_code, reason = "Native proof and focused tests")]
 #[path = "faq/faq_schedule.rs"]
 pub mod faq_schedule;
-#[allow(dead_code, reason = "Native proof and focused tests")]
 #[path = "faq/faq_session.rs"]
 pub mod faq_session;
 #[path = "faq/faq_trace.rs"]
 pub mod faq_trace;
-#[allow(dead_code, reason = "Native proof and focused tests")]
 #[path = "gc/gc_backoff.rs"]
 pub mod gc_backoff;
-#[allow(dead_code, reason = "Native proof and focused tests")]
 #[path = "gc/gc_jump.rs"]
 pub mod gc_jump;
-#[allow(
-    dead_code,
-    reason = "Checked by the shared proof driver and a dedicated import test"
-)]
 #[path = "gc/gc_mark.rs"]
 pub mod gc_mark;
-#[allow(dead_code, reason = "Shared native proof driver and focused tests")]
 #[path = "gc/gc_pages.rs"]
 pub mod gc_pages;
-#[allow(dead_code, reason = "Native proof and focused tests")]
 #[path = "gc/gc_pressure.rs"]
 pub mod gc_pressure;
-#[allow(dead_code, reason = "Native proof and focused tests")]
 #[path = "gc/gc_reserved.rs"]
 pub mod gc_reserved;
-#[allow(dead_code, reason = "Native proof and focused tests")]
 #[path = "gc/gc_retry_identity.rs"]
 pub mod gc_retry_identity;
-#[allow(dead_code, reason = "Native proof driver and dedicated backing tests")]
 #[path = "gc/gc_shape_tail.rs"]
 pub mod gc_shape_tail;
-#[allow(dead_code, reason = "Native proof and focused tests")]
 #[path = "gc/gc_slot.rs"]
 pub mod gc_slot;
-#[allow(dead_code, reason = "Native proof and focused tests")]
 #[path = "gc/gc_walk.rs"]
 pub mod gc_walk;
 #[path = "packed/h1.rs"]
@@ -146,31 +112,20 @@ pub mod h2_guard;
 pub mod join;
 #[path = "separator/joined_full.rs"]
 pub mod joined_full;
-#[allow(
-    dead_code,
-    reason = "Checked by the shared proof driver and a dedicated import test"
-)]
 #[path = "monge/monge.rs"]
 pub mod monge;
-#[allow(dead_code, reason = "Used by the native driver and Monge import tests")]
 #[path = "monge/monge_inlets.rs"]
 pub mod monge_inlets;
 #[path = "monge/monge_literal.rs"]
 pub mod monge_literal;
 #[path = "monge/monge_receiver.rs"]
 pub mod monge_receiver;
-#[allow(
-    dead_code,
-    reason = "Checked by the shared proof driver and a dedicated import test"
-)]
 #[path = "monge/monge_schedule.rs"]
 pub mod monge_schedule;
-#[allow(dead_code, reason = "Native proof and focused tests")]
 #[path = "monge/monge_session.rs"]
 pub mod monge_session;
 #[path = "packed/parent.rs"]
 pub mod parent;
-#[allow(dead_code, reason = "Native proof and focused tests")]
 #[path = "sat/sat_caller.rs"]
 pub mod sat_caller;
 #[path = "sat/sat_crop.rs"]
@@ -181,7 +136,6 @@ pub mod sat_packed;
 pub mod sat_phases;
 #[path = "sat/sat_scalar.rs"]
 pub mod sat_scalar;
-#[allow(dead_code, reason = "Native proof and focused tests")]
 #[path = "sat/sat_scheduler.rs"]
 pub mod sat_scheduler;
 #[path = "separator/separator.rs"]
@@ -197,7 +151,7 @@ enum SyntaxTask<'a> {
 }
 
 /// Visit the supported statement and expression subset without recursive descent.
-pub(super) fn scan_block<'a>(
+pub(crate) fn scan_block<'a>(
     block: &'a syn::Block,
     mut expression: impl FnMut(&'a Expr) -> Result<(), String>,
     mut pattern: impl FnMut(&'a Pat) -> Result<(), String>,
@@ -320,7 +274,7 @@ pub(super) fn scan_block<'a>(
 }
 
 /// Lower a bounded expression tree without using the host call stack.
-pub(super) fn lower_expression<'a, T>(
+pub(crate) fn lower_expression<'a, T>(
     root: &'a Expr,
     children: impl Fn(&'a Expr) -> Result<Vec<&'a Expr>, String>,
     finish: impl Fn(&'a Expr, Vec<T>) -> Result<T, String>,
@@ -842,44 +796,34 @@ fn known_scalar_import(tree: &syn::UseTree) -> bool {
     matches!(cursor, syn::UseTree::Name(name) if name.ident == "scalar_h1")
 }
 
-#[allow(dead_code, reason = "Shared native proof driver and focused tests")]
 #[path = "spatial/spatial_jump.rs"]
 pub mod spatial_jump;
 
-#[allow(dead_code, reason = "Shared native proof driver and focused tests")]
 #[path = "separator/candidate_four_tick.rs"]
 pub mod candidate_four_tick;
 
 #[path = "spatial/spatial_method.rs"]
 mod spatial_method;
-#[allow(dead_code, reason = "Native proof and focused tests")]
 #[path = "spatial/spatial_overlap.rs"]
 pub mod spatial_overlap;
 
-#[allow(dead_code, reason = "Native proof and focused tests")]
 #[path = "faq/faq_reader.rs"]
 pub mod faq_reader;
 
-#[allow(dead_code, reason = "Native proof and focused tests")]
 #[path = "d4/d4_carrier.rs"]
 pub mod d4_carrier;
 
-#[allow(dead_code, reason = "Native proof and focused tests")]
 #[path = "gc/gc_task_slots.rs"]
 pub mod gc_task_slots;
 
-#[allow(dead_code, reason = "Native proof and focused tests")]
 #[path = "d4/d4_shape_bytes.rs"]
 pub mod d4_shape_bytes;
 
-#[allow(dead_code, reason = "Native proof and focused tests")]
 #[path = "d4/d4_group_probe.rs"]
 pub mod d4_group_probe;
 
-#[allow(dead_code, reason = "Native proof and focused tests")]
 #[path = "scheduler/active_answer.rs"]
 pub mod active_answer;
 
-#[allow(dead_code, reason = "Native proof and focused tests")]
 #[path = "packed/eight_crop.rs"]
 pub mod eight_crop;

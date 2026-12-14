@@ -1,5 +1,4 @@
-#[path = "../proof_rust_import/d4/d4_physical.rs"]
-mod d4_physical;
+use asl_proof_import::d4_physical;
 
 #[test]
 fn physical_stabilizer_and_reuse_reject_semantic_mutations() -> Result<(), String> {

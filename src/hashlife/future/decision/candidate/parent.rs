@@ -302,10 +302,6 @@ impl ParentCandidate {
         }
     }
 
-    #[allow(
-        dead_code,
-        reason = "runtime accounting consumes candidate receipts in the next integration boundary"
-    )]
     pub(super) const fn work_receipt(&self) -> DecisionWorkReceipt {
         self.work_receipt
     }

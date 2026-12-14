@@ -78,14 +78,11 @@ impl HashLifeEngine {
 
     #[cfg(feature = "authoritative-d4")]
     fn allow_grouped_owner_probe(&self, node: NodeId) -> bool {
-        if !self.should_symmetry_canonicalize_jump_node(node) {
-            return false;
-        }
         #[cfg(any(test, feature = "experimental-future"))]
         if self.future_state.experimental.exhaustive_orientations {
             return false;
         }
-        true
+        self.should_symmetry_canonicalize_jump_node(node)
     }
 
     fn fallback_grouped_owner_query(

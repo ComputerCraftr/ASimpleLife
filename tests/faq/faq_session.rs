@@ -1,5 +1,4 @@
-#[path = "../proof_rust_import/faq/faq_session.rs"]
-mod faq_session;
+use asl_proof_import::faq_session;
 
 #[test]
 fn public_session_caller_rejects_budget_epoch_and_reader_mutations() -> Result<(), String> {

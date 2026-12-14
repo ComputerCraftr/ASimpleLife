@@ -103,10 +103,6 @@ impl<R: PublishedRoots> ManagerBundle<R> {
         &self.published
     }
 
-    #[allow(
-        dead_code,
-        reason = "candidate owners append published records between compaction boundaries"
-    )]
     pub(in crate::hashlife::future::decision) fn published_mut(&mut self) -> &mut R {
         &mut self.published
     }

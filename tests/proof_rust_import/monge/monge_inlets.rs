@@ -107,7 +107,7 @@ pub fn translate(source: &str) -> Result<String, String> {
     });
     let f = fs.next().ok_or("missing Monge solve")?;
     if fs.next().is_some()
-        || !f.attrs.is_empty()
+        || !super::monge::experimental_cfg(&f.attrs)
         || file.attrs.iter().any(|a| !a.path().is_ident("doc"))
     {
         return Err("ambiguous Monge solve".into());
@@ -208,7 +208,7 @@ fn summary<'a>(file: &'a syn::File, name: &str) -> Result<&'a [Stmt], String> {
         sig.inputs.pop_punct();
     }
     if matches.next().is_some()
-        || !f.attrs.is_empty()
+        || !super::monge::experimental_cfg(&f.attrs)
         || sig
             != parse_quote!(fn #id(demand:CostDemand,factors:[[u64;2];2],require_monge:bool)->Option<CostResult>)
     {
@@ -318,6 +318,7 @@ pub fn summaries(source: &str) -> Result<String, String> {
         _ => None,
     });
     let expected_exact: syn::ItemFn = parse_quote! {
+        #[cfg(any(test, feature = "experimental-future"))]
         pub(in crate::hashlife) fn exact_result(
             demand: CostDemand,
             factors: [[u64; 2]; 2],
@@ -341,6 +342,7 @@ pub fn summaries(source: &str) -> Result<String, String> {
     });
     let order = orders.next().ok_or("missing order validator")?;
     let expected: syn::ItemFn = parse_quote! {
+        #[cfg(any(test, feature = "experimental-future"))]
         fn valid_order(order: [u8; 4]) -> bool {
             let mut used = 0_u8;
             for item in order {
