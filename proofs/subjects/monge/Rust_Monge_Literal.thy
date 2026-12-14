@@ -213,6 +213,63 @@ lemma rust_monge_public_routes:
     Option.bind (literal w) exact"
   by (simp_all add: rust_monge_public_choice_def)
 
+text \<open>The chart starts empty on every request. A successful reply leaves
+it untouched. A declined request samples the stable reader at most once,
+and any failed callback terminates the replay. The list records the replies
+of the actual repetitions, with no determinism assumption on the solver.\<close>
+
+lemma rust_monge_replay_append:
+  "rust_monge_replay requested sample literal exact (xs @ [reply]) =
+   rust_monge_iteration requested sample literal exact
+     (rust_monge_replay requested sample literal exact xs) reply"
+  by (simp add: rust_monge_replay_def foldl_append)
+
+theorem rust_monge_chart_provenance:
+  assumes completed: "rust_monge_replay requested sample literal exact xs = Some (chart,previous)"
+  shows "chart = (if list_all (\<lambda>r. requested \<and> r \<noteq> None) xs then None else sample)"
+  using completed
+proof (induction xs arbitrary: chart previous rule: rev_induct)
+  case Nil
+  then show ?case by (simp add: rust_monge_replay_def)
+next
+  case (snoc reply xs)
+  obtain saved prior where prefix:
+    "rust_monge_replay requested sample literal exact xs = Some (saved,prior)"
+    using snoc.prems by (cases "rust_monge_replay requested sample literal exact xs";
+      auto simp: rust_monge_replay_append rust_monge_iteration_def split: prod.splits)
+  have chart_eq: "chart = (if requested \<and> reply \<noteq> None then saved else
+      (case saved of None \<Rightarrow> sample | Some w \<Rightarrow> Some w))"
+    using snoc.prems by (cases "rust_monge_public_choice requested reply saved sample literal exact";
+      auto simp: rust_monge_replay_append rust_monge_iteration_def prefix)
+  show ?case using chart_eq snoc.IH[OF prefix]
+    by (cases sample; auto simp: list_all_iff split: if_splits option.splits)
+qed
+
+theorem rust_monge_replay_failure:
+  assumes "rust_monge_replay requested sample literal exact xs = None"
+  shows "rust_monge_replay requested sample literal exact (xs @ ys) = None"
+proof -
+  have "foldl (rust_monge_iteration requested sample literal exact) None ys = None"
+    by (induction ys) (simp_all add: rust_monge_iteration_def)
+  then show ?thesis using assms by (simp only: rust_monge_replay_def foldl_append)
+qed
+
+theorem rust_monge_replay_last:
+  assumes completed: "rust_monge_replay requested sample literal exact xs = Some (chart,previous)"
+  shows "map_option snd (rust_monge_replay requested sample literal exact (xs @ [reply])) =
+    map_option Some (rust_monge_public_choice requested reply None sample literal exact)"
+proof -
+  have source: "(case chart of Some w \<Rightarrow> Some w | None \<Rightarrow> sample) = sample"
+    using rust_monge_chart_provenance[OF completed] by (cases sample; auto split: if_splits)
+  have projected: "map_option snd (map_option (\<lambda>v. (c, Some v)) r) = map_option Some r"
+    for c r by (cases r) simp_all
+  have same: "rust_monge_public_choice requested reply chart sample literal exact =
+      rust_monge_public_choice requested reply None sample literal exact"
+    by (simp only: rust_monge_public_choice_def source option.case)
+  show ?thesis
+    by (simp add: rust_monge_replay_append rust_monge_iteration_def completed projected same)
+qed
+
 theorem rust_monge_public_latent_fallback:
   fixes u v :: "8 word" and reader :: "nat \<times> nat \<Rightarrow> bool"
     and frame :: nat and physical :: "nat \<Rightarrow> nat"
@@ -239,6 +296,29 @@ proof -
     by (simp add: rust_monge_exact_def rust_monge_summary_def Let_def
         cell_def scan_def physical_def)
 qed
+
+theorem rust_monge_repeated_latent_fallback:
+  fixes requested :: bool and small :: "bool \<Rightarrow> (nat \<times> nat set \<times> nat list \<times> bool) option" and u v :: "8 word" and reader :: "nat \<times> nat \<Rightarrow> bool"
+    and frame :: nat and physical :: "nat \<Rightarrow> nat"
+    and cell :: "nat \<Rightarrow> nat \<Rightarrow> nat"
+    and scan :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat"
+  assumes rows: "rust_monge_valid_order rows" and cols: "rust_monge_valid_order cols"
+  defines "physical \<equiv> \<lambda>i. literal_marked_weight 4 frame
+        (rust_monge_literal_board False frame (rust_faq_sample_words reader) i) u v"
+    and "cell \<equiv> rust_monge_cell physical ((!) rows) ((!) cols)"
+    and "scan \<equiv> \<lambda>r lo hi. fst (rust_monge_scan cell r lo hi)"
+    and "run \<equiv> rust_monge_replay requested (Some (rust_faq_sample_words reader))
+      (\<lambda>words. Some (\<lambda>i. literal_marked_weight 4 frame
+         (rust_monge_literal_board False frame words i) u v))
+      (\<lambda>cost. rust_monge_exact False small (rust_monge_summary cost rows cols))"
+  assumes prefix: "run xs = Some (chart,previous)"
+  shows "map_option snd (run (xs @ [None])) =
+      Some (Some (Min (physical ` {0..<32}), rust_monge_witnesses physical,
+        map ((!) cols) (rust_monge_full scan), False))"
+  using rust_monge_replay_last[OF prefix[unfolded run_def], where reply=None]
+        rust_monge_public_latent_fallback[OF rows cols, where requested=requested and reader=reader
+          and frame=frame and u=u and v=v and small=small]
+  by (simp only: run_def scan_def cell_def physical_def option.map)
 
 theorem rust_monge_public_carry_fallback:
   "rust_monge_public_choice requested None (Some w) sample literal

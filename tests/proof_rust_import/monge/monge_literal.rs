@@ -180,6 +180,16 @@ pub fn translate(source: &str, faq: &str) -> Result<String, String> {
        Some v \<Rightarrow> Some v
      | None \<Rightarrow> Option.bind (case chart of Some w \<Rightarrow> Some w | None \<Rightarrow> sample)
          (\<lambda>w. Option.bind (literal w) exact))"
+definition rust_monge_iteration where
+  "rust_monge_iteration requested sample literal exact state reply =
+    Option.bind state (\<lambda>(chart,previous).
+      map_option (\<lambda>value.
+        (if requested \<and> reply \<noteq> None then chart else
+           (case chart of Some w \<Rightarrow> Some w | None \<Rightarrow> sample), Some value))
+        (rust_monge_public_choice requested reply chart sample literal exact))"
+definition rust_monge_replay where
+  "rust_monge_replay requested sample literal exact replies =
+    foldl (rust_monge_iteration requested sample literal exact) (Some (None,None)) replies"
 definition rust_monge_assignment :: "bool \<Rightarrow> nat \<Rightarrow> nat" where
   "rust_monge_assignment carry i = (if carry then {carry} else {latent})"
 definition rust_monge_literal_factor :: "bool \<Rightarrow> (nat \<Rightarrow> bool) \<Rightarrow> 64 word" where
@@ -194,7 +204,7 @@ definition rust_monge_literal_board where
     ))
 }
 
-// Interpret one public iteration. The solver, sample and exact summary
+// Check the request-local state, iteration and final extraction. The callbacks
 // remain fallible. An existing chart bypasses sampling on a later miss.
 fn check_selection(file: &syn::File) -> Result<(), String> {
     let mut functions = file.items.iter().filter_map(|item| match item {
@@ -205,12 +215,34 @@ fn check_selection(file: &syn::File) -> Result<(), String> {
     if functions.next().is_some() || !measure.attrs.is_empty() {
         return Err("ambiguous or conditional cost workload".into());
     }
-    let mut loops = measure.block.stmts.iter().filter_map(|s| {
-        body(s)
-            .ok()
-            .filter(|f| *f.expr == parse_quote!(0..repetitions.max(1)))
+    let mut loops = measure
+        .block
+        .stmts
+        .iter()
+        .enumerate()
+        .filter_map(|(index, s)| {
+            body(s)
+                .ok()
+                .filter(|f| *f.expr == parse_quote!(0..repetitions.max(1)))
+                .map(|f| (index, f))
+        });
+    let (index, iteration) = loops.next().ok_or("missing cost selection")?;
+    let declarations: syn::Block = parse_quote!({
+        let mut chart = None;
+        let mut result = None;
+        let mut optimized = false;
+        let mut successful = 0_u32;
+        let (mut reads, mut factors, mut probes, mut work) = (0, 0, 0, 0);
     });
-    let iteration = loops.next().ok_or("missing cost selection")?;
+    let start = index
+        .checked_sub(declarations.stmts.len())
+        .ok_or("missing chart initialization")?;
+    let published: Stmt = parse_quote!(let result = result.ok_or("missing result")?;);
+    if measure.block.stmts[start..index] != declarations.stmts
+        || measure.block.stmts.get(index + 1) != Some(&published)
+    {
+        return Err("cost chart lifetime or final publication".into());
+    }
     let [admitted, Stmt::Local(value), publish] = iteration.body.stmts.as_slice() else {
         return Err("cost selection structure".into());
     };

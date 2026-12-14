@@ -365,6 +365,23 @@ mod tests {
                     true
                 );
                 assert_eq!(digest, fallback["measurement"]["exactDigest"]);
+                // A denied work budget forces the literal chart path. Reusing
+                // that sample must retain every tied local witness and row order.
+                request["case"]["workload"]["work_budget"] = 1.into();
+                request["case"]["workload"]["repetitions"] = 3.into();
+                let repeated: serde_json::Value =
+                    serde_json::from_str(&measure_request_json(&request.to_string())?)
+                        .map_err(|e| e.to_string())?;
+                let saved = &repeated["measurement"]["work"]["mongeFourTick"];
+                assert_eq!(saved["fixedSourceReads"], 0);
+                assert_eq!(saved["literalChartReads"], 256);
+                assert_eq!(saved["factorFallback"], false);
+                assert_eq!(saved["witnesses"], 0x9eed_beba_u32);
+                assert_eq!(
+                    saved["rowMinima"],
+                    fallback["measurement"]["work"]["mongeFourTick"]["rowMinima"]
+                );
+                assert_eq!(digest, repeated["measurement"]["exactDigest"]);
                 request["case"]["workload"]["seam"] = serde_json::json!([1, 0, 2, 3, 4, 5]);
                 assert!(measure_request_json(&request.to_string()).is_err());
             }

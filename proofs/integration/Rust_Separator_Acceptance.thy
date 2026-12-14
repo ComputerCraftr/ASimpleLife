@@ -393,6 +393,8 @@ rust_checked rust_faq_binding_guard rust_faq_binding_exact_life rust_faq_rekey_p
     rust_monge_scheduled_equals_literal
     rust_monge_literal_pair_ties
     rust_monge_public_routes
+    rust_monge_chart_provenance rust_monge_replay_failure rust_monge_replay_last
+    rust_monge_repeated_latent_fallback
     rust_monge_public_latent_fallback
     rust_monge_public_carry_fallback
     rust_monge_carry_dispatch_physical
