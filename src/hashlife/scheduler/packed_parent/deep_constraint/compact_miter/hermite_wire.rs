@@ -9,6 +9,8 @@ const MODULUS: i128 = 1 << 39;
 const RECOVERY_SCALE: i128 = 1 << 34;
 type Jet = [i128; Q];
 
+pub(in crate::hashlife) mod correlated;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::hashlife) struct Ports {
     pub left: [[bool; 2]; 4],

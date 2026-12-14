@@ -99,6 +99,7 @@ fn public_fullcrop_miter_reuses_a_real_session_result() -> Result<(), String> {
 #[test]
 fn public_parent_miter_matches_exact_scheduler() -> Result<(), String> {
     let mut total_hits = 0;
+    let mut correlated_hits = 0;
     for seed in [17493, 23271, 52301, 1387] {
         let candidate = run(false, false, true, true, seed, 32, 16)?;
         let baseline = run(false, false, false, true, seed, 32, 16)?;
@@ -121,11 +122,13 @@ fn public_parent_miter_matches_exact_scheduler() -> Result<(), String> {
             assert_eq!(parent["attempts"], 0);
         }
         total_hits += hits;
+        correlated_hits += parent["correlatedHits"].as_u64().ok_or("missing joint hit count")?;
         eprintln!("seed={seed} parent={parent}");
     }
     assert_eq!(
         total_hits > 0,
         cfg!(all(feature = "packed-leaf", feature = "authoritative-d4"))
     );
+    assert_eq!(correlated_hits > 0, cfg!(all(feature = "packed-leaf", feature = "authoritative-d4")));
     Ok(())
 }

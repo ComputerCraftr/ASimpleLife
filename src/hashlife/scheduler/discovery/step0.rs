@@ -244,11 +244,13 @@ impl HashLifeEngine {
                             .constraint_separator
                             .miter_parent
                         && let Some(peer) = parent_peer
-                        && let Some(physical) = self.try_parent_miter(*discovered_task, peer)
+                        && let Some((physical, correlated)) =
+                            self.try_parent_miter(*discovered_task, peer)
                     {
                         if !self.publish_miter_action(*discovered_task, physical, true) {
                             return self.dead_leaf;
                         }
+                        self.stats.miter.parent.correlated_hits += usize::from(correlated);
                         notify_step0_dependents(
                             self,
                             canonical_task,

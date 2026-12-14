@@ -111,6 +111,8 @@ pub(crate) struct ParentMiterStats {
     pub(crate) peer_captures: usize,
     pub(crate) prefilter_rejections: usize,
     pub(crate) attempts: usize,
+    pub(crate) correlated_attempts: usize,
+    pub(crate) correlated_hits: usize,
     pub(crate) source_reads: usize,
     pub(crate) hits: usize,
     pub(crate) refused: usize,
