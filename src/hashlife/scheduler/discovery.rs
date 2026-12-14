@@ -127,6 +127,12 @@ impl HashLifeEngine {
         else {
             return self.dead_leaf;
         };
+        #[cfg(all(
+            any(test, feature = "experimental-future"),
+            feature = "packed-leaf",
+            feature = "authoritative-d4"
+        ))]
+        let mut miter_peer = None;
         loop {
             if self.poll_advance_cancellation() {
                 return self.dead_leaf;
@@ -155,12 +161,21 @@ impl HashLifeEngine {
                     return self.dead_leaf;
                 }
                 #[cfg(any(test, feature = "experimental-future"))]
-                if self.future_state.experimental.constraint_separator.enabled
+                if (self.future_state.experimental.constraint_separator.enabled
+                    || self
+                        .future_state
+                        .experimental
+                        .constraint_separator
+                        .miter_fullcrop)
                     && !self.complete_constraint_wave(
                         &batch[..batch_len],
                         &mut discovered_present[..batch_len],
                         &task_index,
                         &action_owners,
+                        #[cfg(all(feature = "packed-leaf", feature = "authoritative-d4"))]
+                        miter_peer,
+                        #[cfg(not(all(feature = "packed-leaf", feature = "authoritative-d4")))]
+                        None,
                     )
                 {
                     return self.dead_leaf;
@@ -348,8 +363,72 @@ impl HashLifeEngine {
                     return self.dead_leaf;
                 }
                 if base_count != 0 {
+                    #[cfg(any(test, feature = "experimental-future"))]
+                    if self
+                        .future_state
+                        .experimental
+                        .constraint_separator
+                        .miter_fullcrop
+                    {
+                        let stats = &mut self.stats.scheduler.constraint_separator;
+                        stats.miter_base_batches += 1;
+                        stats.miter_max_base_batch = stats.miter_max_base_batch.max(base_count);
+                    }
+                    #[cfg(all(
+                        any(test, feature = "experimental-future"),
+                        feature = "packed-leaf",
+                        feature = "authoritative-d4"
+                    ))]
+                    let (base_results, miter_aliases) = if self
+                        .future_state
+                        .experimental
+                        .constraint_separator
+                        .miter_fullcrop
+                        && base_count > 1
+                    {
+                        let Some(result) =
+                            self.miter_base_batch(&base_tasks, base_nodes, base_count)
+                        else {
+                            return self.dead_leaf;
+                        };
+                        result
+                    } else {
+                        (
+                            self.base_transition_batch(base_nodes, base_count),
+                            [None; SIMD_BATCH_LANES],
+                        )
+                    };
+                    #[cfg(not(all(
+                        any(test, feature = "experimental-future"),
+                        feature = "packed-leaf",
+                        feature = "authoritative-d4"
+                    )))]
                     let base_results = self.base_transition_batch(base_nodes, base_count);
                     for lane in 0..base_count {
+                        #[cfg(all(
+                            any(test, feature = "experimental-future"),
+                            feature = "packed-leaf",
+                            feature = "authoritative-d4"
+                        ))]
+                        if let Some(physical) = miter_aliases[lane] {
+                            if !self.publish_miter_action(base_tasks[lane], physical) {
+                                return self.dead_leaf;
+                            }
+                            notify_dependents(
+                                self,
+                                &base_tasks[lane].key,
+                                &mut tasks,
+                                &mut dependents,
+                                &mut dependent_edges,
+                                &mut ready,
+                            );
+                            self.stats.scheduler.scheduler_ready_max =
+                                self.stats.scheduler.scheduler_ready_max.max(ready.len());
+                            if self.allocation_failed() || self.poll_advance_cancellation() {
+                                return self.dead_leaf;
+                            }
+                            continue;
+                        }
                         self.complete_recursive_fast_exit(
                             base_tasks[lane],
                             base_results[lane],
@@ -358,6 +437,28 @@ impl HashLifeEngine {
                             &mut dependent_edges,
                             &mut ready,
                         );
+                        #[cfg(all(
+                            any(test, feature = "experimental-future"),
+                            feature = "packed-leaf",
+                            feature = "authoritative-d4"
+                        ))]
+                        if self
+                            .future_state
+                            .experimental
+                            .constraint_separator
+                            .miter_fullcrop
+                            && !self.allocation_failed()
+                        {
+                            miter_peer = Some(constraint_wave::MiterPeer::capture(
+                                self,
+                                base_tasks[lane],
+                                base_results[lane],
+                            ));
+                            self.stats
+                                .scheduler
+                                .constraint_separator
+                                .miter_peer_captures += 1;
+                        }
                     }
                 }
 
@@ -715,6 +816,12 @@ impl HashLifeEngine {
         else {
             return self.dead_leaf;
         };
+        #[cfg(all(
+            any(test, feature = "experimental-future"),
+            feature = "packed-leaf",
+            feature = "authoritative-d4"
+        ))]
+        let mut miter_peer = None;
         loop {
             if self.poll_advance_cancellation() {
                 return self.dead_leaf;
@@ -730,6 +837,27 @@ impl HashLifeEngine {
                 let mut base_count = 0;
                 let discovered_present =
                     self.probe_jump_cache_presence_batch(&batch_keys, batch_len);
+                #[cfg(any(test, feature = "experimental-future"))]
+                let mut discovered_present = discovered_present;
+                #[cfg(any(test, feature = "experimental-future"))]
+                if self
+                    .future_state
+                    .experimental
+                    .constraint_separator
+                    .miter_fullcrop
+                    && !self.complete_constraint_wave(
+                        &batch[..batch_len],
+                        &mut discovered_present[..batch_len],
+                        &task_index,
+                        &action_owners,
+                        #[cfg(all(feature = "packed-leaf", feature = "authoritative-d4"))]
+                        miter_peer,
+                        #[cfg(not(all(feature = "packed-leaf", feature = "authoritative-d4")))]
+                        None,
+                    )
+                {
+                    return self.dead_leaf;
+                }
                 #[cfg(any(test, feature = "experimental-future"))]
                 let packed_handled = if self.packed_future_discovery_enabled()
                     && discovered_present[..batch_len]
@@ -863,15 +991,100 @@ impl HashLifeEngine {
                     }
                 }
                 if base_count != 0 {
+                    #[cfg(any(test, feature = "experimental-future"))]
+                    if self
+                        .future_state
+                        .experimental
+                        .constraint_separator
+                        .miter_fullcrop
+                    {
+                        let stats = &mut self.stats.scheduler.constraint_separator;
+                        stats.miter_base_batches += 1;
+                        stats.miter_max_base_batch = stats.miter_max_base_batch.max(base_count);
+                    }
+                    #[cfg(all(
+                        any(test, feature = "experimental-future"),
+                        feature = "packed-leaf",
+                        feature = "authoritative-d4"
+                    ))]
+                    let (base_results, miter_aliases) = if self
+                        .future_state
+                        .experimental
+                        .constraint_separator
+                        .miter_fullcrop
+                        && base_count > 1
+                    {
+                        let Some(result) =
+                            self.miter_base_batch(&base_tasks, base_nodes, base_count)
+                        else {
+                            return self.dead_leaf;
+                        };
+                        result
+                    } else {
+                        (
+                            self.base_transition_batch(base_nodes, base_count),
+                            [None; SIMD_BATCH_LANES],
+                        )
+                    };
+                    #[cfg(not(all(
+                        any(test, feature = "experimental-future"),
+                        feature = "packed-leaf",
+                        feature = "authoritative-d4"
+                    )))]
                     let base_results = self.base_transition_batch(base_nodes, base_count);
                     for lane in 0..base_count {
                         let discovered_task = base_tasks[lane];
+                        #[cfg(all(
+                            any(test, feature = "experimental-future"),
+                            feature = "packed-leaf",
+                            feature = "authoritative-d4"
+                        ))]
+                        if let Some(physical) = miter_aliases[lane] {
+                            if !self.publish_miter_action(discovered_task, physical) {
+                                return self.dead_leaf;
+                            }
+                            notify_step0_dependents(
+                                self,
+                                discovered_task.key,
+                                &mut tasks,
+                                &mut dependents,
+                                &mut dependent_edges,
+                                &mut ready,
+                            );
+                            self.stats.scheduler.scheduler_ready_max =
+                                self.stats.scheduler.scheduler_ready_max.max(ready.len());
+                            if self.allocation_failed() || self.poll_advance_cancellation() {
+                                return self.dead_leaf;
+                            }
+                            continue;
+                        }
                         self.insert_jump_result(
                             (discovered_task.source_node, discovered_task.key.step_exp),
                             base_results[lane],
                         );
                         if self.allocation_failed() {
                             return self.dead_leaf;
+                        }
+                        #[cfg(all(
+                            any(test, feature = "experimental-future"),
+                            feature = "packed-leaf",
+                            feature = "authoritative-d4"
+                        ))]
+                        if self
+                            .future_state
+                            .experimental
+                            .constraint_separator
+                            .miter_fullcrop
+                        {
+                            miter_peer = Some(constraint_wave::MiterPeer::capture(
+                                self,
+                                discovered_task,
+                                base_results[lane],
+                            ));
+                            self.stats
+                                .scheduler
+                                .constraint_separator
+                                .miter_peer_captures += 1;
                         }
                         notify_step0_dependents(
                             self,

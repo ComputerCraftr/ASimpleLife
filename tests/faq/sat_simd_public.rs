@@ -2,7 +2,7 @@
 use a_simple_life::hashlife::measure_request_json;
 use serde_json::{Value, json};
 
-fn run(constraint: bool, side: usize, generations: usize) -> Result<Value, String> {
+fn run(constraint: bool, miter: bool, side: usize, generations: usize) -> Result<Value, String> {
     let request = json!({
         "schemaVersion": 1,
         "profile": "structural-only",
@@ -15,7 +15,8 @@ fn run(constraint: bool, side: usize, generations: usize) -> Result<Value, Strin
             "directCanonical": false,
             "exhaustiveOrientations": false,
             "h2EmptyGuard": false,
-            "constraintSeparator": constraint
+            "constraintSeparator": constraint,
+            "miterFullcrop": miter
         },
         "case": {
             "name": "joint-sat-simd-cold",
@@ -30,8 +31,8 @@ fn run(constraint: bool, side: usize, generations: usize) -> Result<Value, Strin
 
 #[test]
 fn public_constraint_and_simd_scheduler_agree_on_same_cold_workload() -> Result<(), String> {
-    let constrained = run(true, 32, 16)?;
-    let ordinary = run(false, 32, 16)?;
+    let constrained = run(true, false, 32, 16)?;
+    let ordinary = run(false, false, 32, 16)?;
     let a = &constrained["measurement"];
     let b = &ordinary["measurement"];
     assert_eq!(a["exactDigest"], b["exactDigest"]);
@@ -57,5 +58,28 @@ fn public_constraint_and_simd_scheduler_agree_on_same_cold_workload() -> Result<
             "no native SIMD base lane: {b}"
         );
     }
+    Ok(())
+}
+
+#[test]
+fn public_fullcrop_miter_reuses_a_real_session_result() -> Result<(), String> {
+    let candidate = run(false, true, 32, 16)?;
+    let baseline = run(false, false, 32, 16)?;
+    let a = &candidate["measurement"];
+    let b = &baseline["measurement"];
+    assert_eq!(a["exactDigest"], b["exactDigest"]);
+    eprintln!("miter candidate={} baseline={}", a, b);
+    assert_eq!(a["constraintReceipt"]["miterEnabled"], true);
+    assert_eq!(b["constraintReceipt"]["miterEnabled"], false);
+    assert!(
+        a["constraintReceipt"]["miterHits"].as_u64().unwrap_or(0) > 0,
+        "no actual miter hit: {a}"
+    );
+    assert!(
+        a["constraintReceipt"]["miterVerifyWork"]
+            .as_u64()
+            .unwrap_or(0)
+            > 0
+    );
     Ok(())
 }

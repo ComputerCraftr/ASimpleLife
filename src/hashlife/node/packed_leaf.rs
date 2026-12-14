@@ -3,7 +3,7 @@ use super::BitGrid;
 use super::{HashLifeEngine, NodeId, RequiredExt};
 
 impl HashLifeEngine {
-    pub(super) fn packed_level_two_mask(&self, node: NodeId) -> u16 {
+    pub(in crate::hashlife) fn packed_level_two_mask(&self, node: NodeId) -> u16 {
         #[cfg(test)]
         record_packed_acquisition();
         let prefix = self.canonical_prefix(self.node_columns.identity_ref(node));

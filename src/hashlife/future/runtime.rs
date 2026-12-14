@@ -113,6 +113,7 @@ struct CandidateTicket {
 #[derive(Debug)]
 pub(in crate::hashlife) struct ConstraintSeparatorOptions {
     pub(in crate::hashlife) enabled: bool,
+    pub(in crate::hashlife) miter_fullcrop: bool,
     pub(in crate::hashlife) faq_marked: bool,
     pub(in crate::hashlife) monge_marked: bool,
     pub(in crate::hashlife) read_limit: usize,
@@ -128,6 +129,7 @@ impl Default for ConstraintSeparatorOptions {
     fn default() -> Self {
         Self {
             enabled: false,
+            miter_fullcrop: false,
             faq_marked: false,
             monge_marked: false,
             read_limit: usize::MAX,

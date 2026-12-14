@@ -23,8 +23,15 @@ pub(in crate::hashlife) enum Gate {
 /// Scope is a caller-supplied contract, not proof that the miter encodes it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::hashlife) enum Scope {
-    Marked { horizon: u32, outputs: u16 },
-    FullCrop { horizon: u32, width: u16 },
+    #[cfg(test)]
+    Marked {
+        horizon: u32,
+        outputs: u16,
+    },
+    FullCrop {
+        horizon: u32,
+        width: u16,
+    },
 }
 
 #[derive(Clone, Copy)]
@@ -171,6 +178,7 @@ impl<F: FnMut() -> bool> Budget<'_, F> {
 fn valid<F: FnMut() -> bool>(m: CompactMiter<'_>, budget: &mut Budget<'_, F>) -> Option<bool> {
     budget.charge(1)?;
     let scope = match m.scope {
+        #[cfg(test)]
         Scope::Marked { horizon, outputs } => horizon > 0 && outputs > 0,
         Scope::FullCrop { horizon, width } => horizon > 0 && width > 0,
     };

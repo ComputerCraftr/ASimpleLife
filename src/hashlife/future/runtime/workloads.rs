@@ -74,6 +74,8 @@ struct Controls {
     #[serde(default)]
     constraint_separator: Option<bool>,
     #[serde(default)]
+    miter_fullcrop: Option<bool>,
+    #[serde(default)]
     faq_marked: Option<bool>,
     #[serde(default)]
     monge_marked: Option<bool>,
@@ -86,6 +88,9 @@ impl Controls {
         let state = &mut engine.future_state.experimental;
         if let Some(enabled) = self.constraint_separator {
             state.constraint_separator.enabled = enabled;
+        }
+        if let Some(enabled) = self.miter_fullcrop {
+            state.constraint_separator.miter_fullcrop = enabled;
         }
         if let Some(enabled) = self.faq_marked {
             state.constraint_separator.faq_marked = enabled;
@@ -578,6 +583,9 @@ fn measure_grid(
         }
         if let Some(enabled) = controls.constraint_separator {
             session.set_constraint_separator(enabled);
+        }
+        if let Some(enabled) = controls.miter_fullcrop {
+            session.set_fullcrop_miter(enabled);
         }
         if let Some(enabled) = controls.through_sector {
             session.set_through_sector(enabled);
