@@ -25,7 +25,7 @@ NATIVE_EXTRA = [cargo_test(name, "--nocapture") for name in (
     "bf::tests::polynomial_backend::manual_rich_native_and_forced_scalar_paths_match_full_state",
     "bf::tests::polynomial_backend::contracts::variable_trip_native_and_forced_scalar_match_at_o3",
     "bf::tests::c_super_runtime::wide_multiply",
-    "tests::hashlife_cache::hashlife_d4",
+    "hashlife::tests::cache::hashlife_d4",
     "bf::tests::c_super_runtime::generated_c_scan_uses_the_runtime_selected_kernel",
     "bf::tests::c_super_runtime::emitted_simd",
     "bf::tests::c_super_runtime::super_c_runtime_summary_and_probe_use_their_kernel_families",
@@ -76,7 +76,7 @@ def commands(name: str) -> list[list[str]]:
     if name == "native":
         return KERNELS + NATIVE_EXTRA
     if name == "scalar":
-        return KERNELS + [cargo_test("tests::hashlife_correctness", "--nocapture")]
+        return KERNELS + [cargo_test("hashlife::tests::correctness", "--nocapture")]
     if name == "generated-c":
         return [["cargo", "test", "--locked", "--lib", name, "--", "--nocapture"] for name in (
             "template_compiles_standalone_under_strict_c23_compatibility_mode",
