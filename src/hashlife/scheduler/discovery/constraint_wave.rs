@@ -64,7 +64,7 @@ impl HashLifeEngine {
         // for each of eight neighbors, including the capped gate pushes.
         const SOURCE_AND_ENCODER_WORK: usize = 8_192;
         if limit < SOURCE_AND_ENCODER_WORK {
-            self.stats.scheduler.constraint_separator.miter_unknown += 1;
+            self.stats.miter.miter_unknown += 1;
             return None;
         }
         if self.poll_advance_cancellation() {
@@ -91,10 +91,7 @@ impl HashLifeEngine {
             || self.canonical_caches.shapes[target_owner.index()].key != target.key.structural
             || self.canonical_caches.shapes[peer_owner.index()].key != peer.task.key.structural
         {
-            self.stats
-                .scheduler
-                .constraint_separator
-                .miter_owner_refusals += 1;
+            self.stats.miter.miter_owner_refusals += 1;
             return None;
         }
         let epoch = self.arena_epoch;
@@ -106,19 +103,19 @@ impl HashLifeEngine {
         let (target_word, peer_word) = if let Some(words) = words {
             words
         } else {
-            self.stats.scheduler.constraint_separator.miter_prefix_reads += 2;
+            self.stats.miter.miter_prefix_reads += 2;
             (
                 self.packed_level_two_mask(target.source_node),
                 self.packed_level_two_mask(peer.task.source_node),
             )
         };
-        self.stats.scheduler.constraint_separator.miter_attempts += 1;
+        self.stats.miter.miter_attempts += 1;
         let Some((circuit, discrepancy)) = live_miter::encode(target_word, peer_word) else {
-            self.stats.scheduler.constraint_separator.miter_unknown += 1;
+            self.stats.miter.miter_unknown += 1;
             return None;
         };
         let Some(miter) = circuit.graph.finish(discrepancy) else {
-            self.stats.scheduler.constraint_separator.miter_unknown += 1;
+            self.stats.miter.miter_unknown += 1;
             return None;
         };
         let mut tokens = [0_u8; 31];
@@ -129,7 +126,7 @@ impl HashLifeEngine {
         let analysis = compact_miter::analyze(miter, 0, limits, &mut tokens, || {
             self.poll_advance_cancellation()
         });
-        let stats = &mut self.stats.scheduler.constraint_separator;
+        let stats = &mut self.stats.miter;
         stats.miter_gate_evaluations = stats
             .miter_gate_evaluations
             .saturating_add(analysis.gate_evaluations);
@@ -141,7 +138,7 @@ impl HashLifeEngine {
             compact_miter::Outcome::Different { witness } => {
                 let _ = stats;
                 let Some(tiles) = live_miter::witness_tiles(target_word, peer_word, witness) else {
-                    self.stats.scheduler.constraint_separator.miter_unknown += 1;
+                    self.stats.miter.miter_unknown += 1;
                     return None;
                 };
                 // Two lanes are below the vector threshold: this is an
@@ -149,7 +146,7 @@ impl HashLifeEngine {
                 let (crops, accounting) =
                     crate::hashlife::kernels::KernelSet::selected().base_transition(&tiles, 2);
                 self.record_kernel_accounting(accounting);
-                let stats = &mut self.stats.scheduler.constraint_separator;
+                let stats = &mut self.stats.miter;
                 if crops[0] != crops[1] {
                     stats.miter_different += 1;
                     stats.miter_witness_replayed += 1;
@@ -172,7 +169,7 @@ impl HashLifeEngine {
         let verified = compact_miter::verify(miter, &proof, verify_limits, || {
             self.poll_advance_cancellation()
         });
-        let stats = &mut self.stats.scheduler.constraint_separator;
+        let stats = &mut self.stats.miter;
         stats.miter_gate_evaluations = stats
             .miter_gate_evaluations
             .saturating_add(verified.gate_evaluations);
@@ -249,16 +246,13 @@ impl HashLifeEngine {
         for lane in 0..count {
             words[lane] = self.packed_level_two_mask(nodes[lane]);
         }
-        self.stats.scheduler.constraint_separator.miter_prefix_reads += count;
+        self.stats.miter.miter_prefix_reads += count;
         let mut eligible = [false; LANES];
         for lane in 1..count {
             eligible[lane] =
                 tasks[lane].key != tasks[0].key && (words[lane] ^ words[0]) & 0x9009 == 0;
             if !eligible[lane] {
-                self.stats
-                    .scheduler
-                    .constraint_separator
-                    .miter_prefilter_rejections += 1;
+                self.stats.miter.miter_prefilter_rejections += 1;
             }
         }
         if !eligible[..count].iter().any(|&value| value) {
@@ -270,10 +264,7 @@ impl HashLifeEngine {
             return None;
         }
         let peer = MiterPeer::capture(self, tasks[0], results[0]);
-        self.stats
-            .scheduler
-            .constraint_separator
-            .miter_peer_captures += 1;
+        self.stats.miter.miter_peer_captures += 1;
         let mut aliases = [None; LANES];
         let mut misses = [self.dead_leaf; LANES];
         let mut indices = [0_usize; LANES];
@@ -325,7 +316,7 @@ impl HashLifeEngine {
         if self.allocation_failed() || self.poll_advance_cancellation() {
             return false;
         }
-        self.stats.scheduler.constraint_separator.miter_hits += 1;
+        self.stats.miter.miter_hits += 1;
         true
     }
 
@@ -350,7 +341,7 @@ impl HashLifeEngine {
                 && level == 2
                 && task.key.step_exp == 0;
             if enabled {
-                let stats = &mut self.stats.scheduler.constraint_separator;
+                let stats = &mut self.stats.miter;
                 stats.miter_level2_lanes += 1;
                 stats.miter_ready_lanes += usize::from(present[lane]);
                 stats.miter_no_peer_lanes += usize::from(peer.is_none());
@@ -360,19 +351,13 @@ impl HashLifeEngine {
             }
             if task_index.contains_key(&task.key) {
                 if enabled {
-                    self.stats
-                        .scheduler
-                        .constraint_separator
-                        .miter_indexed_lanes += 1;
+                    self.stats.miter.miter_indexed_lanes += 1;
                 }
                 continue;
             }
             if action_owners.contains_consumer(task.key) {
                 if enabled {
-                    self.stats
-                        .scheduler
-                        .constraint_separator
-                        .miter_consumer_lanes += 1;
+                    self.stats.miter.miter_consumer_lanes += 1;
                 }
                 continue;
             }
@@ -477,15 +462,8 @@ mod tests {
                 Some(owner)
             ));
             assert_eq!(present, [true, true], "frame {frame:?}");
-            assert_eq!(engine.stats.scheduler.constraint_separator.miter_hits, 1);
-            assert!(
-                engine
-                    .stats
-                    .scheduler
-                    .constraint_separator
-                    .miter_verify_work
-                    > 0
-            );
+            assert_eq!(engine.stats.miter.miter_hits, 1);
+            assert!(engine.stats.miter.miter_verify_work > 0);
             #[cfg(feature = "future-memory-audit")]
             assert_eq!(
                 engine.node_columns.quadrant_reads(),
@@ -546,18 +524,8 @@ mod tests {
             Some(owner)
         ));
         assert_eq!(present, [true, false]);
-        assert_eq!(
-            engine.stats.scheduler.constraint_separator.miter_different,
-            1
-        );
-        assert_eq!(
-            engine
-                .stats
-                .scheduler
-                .constraint_separator
-                .miter_witness_replayed,
-            1
-        );
+        assert_eq!(engine.stats.miter.miter_different, 1);
+        assert_eq!(engine.stats.miter.miter_witness_replayed, 1);
         let mut wrong = batch;
         wrong[1].key.structural = wrong[0].key.structural;
         let mut rejected = [true, false];

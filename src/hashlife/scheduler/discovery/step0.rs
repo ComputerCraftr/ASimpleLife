@@ -271,7 +271,7 @@ impl HashLifeEngine {
                         .constraint_separator
                         .miter_fullcrop
                     {
-                        let stats = &mut self.stats.scheduler.constraint_separator;
+                        let stats = &mut self.stats.miter;
                         stats.miter_base_batches += 1;
                         stats.miter_max_base_batch = stats.miter_max_base_batch.max(base_count);
                     }
@@ -354,10 +354,7 @@ impl HashLifeEngine {
                                 discovered_task,
                                 base_results[lane],
                             ));
-                            self.stats
-                                .scheduler
-                                .constraint_separator
-                                .miter_peer_captures += 1;
+                            self.stats.miter.miter_peer_captures += 1;
                         }
                         notify_step0_dependents(
                             self,

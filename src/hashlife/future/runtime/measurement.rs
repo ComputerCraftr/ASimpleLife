@@ -83,6 +83,8 @@ pub struct StoragePathReceipt {
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct CutoverPathReceipt {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub miter_receipt: Option<MiterReceipt>,
     pub pressure_jump_backoff_enabled: bool,
     #[serde(flatten)]
     pub storage: StoragePathReceipt,
@@ -124,7 +126,7 @@ pub struct TileReceipt {
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
-pub struct ConstraintReceipt {
+pub struct MiterReceipt {
     pub miter_enabled: bool,
     pub miter_prefix_reads: usize,
     pub miter_prefilter_rejections: usize,
@@ -146,6 +148,11 @@ pub struct ConstraintReceipt {
     pub miter_gate_evaluations: usize,
     pub miter_verify_work: usize,
     pub miter_cubes: usize,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+pub struct ConstraintReceipt {
     pub attempts: usize,
     pub hits: usize,
     pub refusals: usize,
@@ -239,6 +246,41 @@ pub(in crate::hashlife) fn report(
             d4_candidate_requests: engine.stats.transform.d4_candidate_requests,
             d4_duplicate_candidates: engine.stats.transform.d4_duplicate_candidates,
             path_receipt: CutoverPathReceipt {
+                miter_receipt: engine
+                    .future_state
+                    .experimental
+                    .constraint_separator
+                    .miter_fullcrop
+                    .then(|| {
+                        let stats = engine.stats.miter;
+                        MiterReceipt {
+                            miter_enabled: engine
+                                .future_state
+                                .experimental
+                                .constraint_separator
+                                .miter_fullcrop,
+                            miter_prefix_reads: stats.miter_prefix_reads,
+                            miter_prefilter_rejections: stats.miter_prefilter_rejections,
+                            miter_base_batches: stats.miter_base_batches,
+                            miter_max_base_batch: stats.miter_max_base_batch,
+                            miter_peer_captures: stats.miter_peer_captures,
+                            miter_level2_lanes: stats.miter_level2_lanes,
+                            miter_ready_lanes: stats.miter_ready_lanes,
+                            miter_indexed_lanes: stats.miter_indexed_lanes,
+                            miter_consumer_lanes: stats.miter_consumer_lanes,
+                            miter_no_peer_lanes: stats.miter_no_peer_lanes,
+                            miter_owner_refusals: stats.miter_owner_refusals,
+                            miter_attempts: stats.miter_attempts,
+                            miter_hits: stats.miter_hits,
+                            miter_different: stats.miter_different,
+                            miter_witness_replayed: stats.miter_witness_replayed,
+                            miter_last_witness: stats.miter_last_witness,
+                            miter_unknown: stats.miter_unknown,
+                            miter_gate_evaluations: stats.miter_gate_evaluations,
+                            miter_verify_work: stats.miter_verify_work,
+                            miter_cubes: stats.miter_cubes,
+                        }
+                    }),
                 pressure_jump_backoff_enabled: cfg!(feature = "pressure-jump-backoff"),
                 storage: StoragePathReceipt {
                     pressure_reuse_tasks_enabled: cfg!(feature = "pressure-reuse-tasks"),
@@ -312,31 +354,6 @@ pub(in crate::hashlife) fn report(
             constraint_receipt: {
                 let stats = engine.stats.scheduler.constraint_separator;
                 ConstraintReceipt {
-                    miter_enabled: engine
-                        .future_state
-                        .experimental
-                        .constraint_separator
-                        .miter_fullcrop,
-                    miter_prefix_reads: stats.miter_prefix_reads,
-                    miter_prefilter_rejections: stats.miter_prefilter_rejections,
-                    miter_base_batches: stats.miter_base_batches,
-                    miter_max_base_batch: stats.miter_max_base_batch,
-                    miter_peer_captures: stats.miter_peer_captures,
-                    miter_level2_lanes: stats.miter_level2_lanes,
-                    miter_ready_lanes: stats.miter_ready_lanes,
-                    miter_indexed_lanes: stats.miter_indexed_lanes,
-                    miter_consumer_lanes: stats.miter_consumer_lanes,
-                    miter_no_peer_lanes: stats.miter_no_peer_lanes,
-                    miter_owner_refusals: stats.miter_owner_refusals,
-                    miter_attempts: stats.miter_attempts,
-                    miter_hits: stats.miter_hits,
-                    miter_different: stats.miter_different,
-                    miter_witness_replayed: stats.miter_witness_replayed,
-                    miter_last_witness: stats.miter_last_witness,
-                    miter_unknown: stats.miter_unknown,
-                    miter_gate_evaluations: stats.miter_gate_evaluations,
-                    miter_verify_work: stats.miter_verify_work,
-                    miter_cubes: stats.miter_cubes,
                     attempts: stats.attempts,
                     hits: stats.hits,
                     refusals: stats.refusals,

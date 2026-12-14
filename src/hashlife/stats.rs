@@ -81,7 +81,7 @@ pub(crate) struct SchedulerTraversalStats {
 
 #[cfg(any(test, feature = "experimental-future"))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct ConstraintSeparatorStats {
+pub(crate) struct MiterStats {
     pub(crate) miter_prefix_reads: usize,
     pub(crate) miter_prefilter_rejections: usize,
     pub(crate) miter_base_batches: usize,
@@ -102,6 +102,11 @@ pub(crate) struct ConstraintSeparatorStats {
     pub(crate) miter_gate_evaluations: usize,
     pub(crate) miter_verify_work: usize,
     pub(crate) miter_cubes: usize,
+}
+
+#[cfg(any(test, feature = "experimental-future"))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ConstraintSeparatorStats {
     pub(crate) attempts: usize,
     pub(crate) hits: usize,
     pub(crate) refusals: usize,
@@ -370,6 +375,8 @@ pub(crate) struct FutureStats {
 pub(super) struct HashLifeStats {
     pub(super) result_cache: ResultCacheStats,
     pub(super) scheduler: SchedulerTraversalStats,
+    #[cfg(any(test, feature = "experimental-future"))]
+    pub(super) miter: MiterStats,
     pub(super) simd: SimdWorkStats,
     pub(super) canonical_cache: CanonicalCacheStats,
     pub(super) canonical_fallback: CanonicalFallbackStats,

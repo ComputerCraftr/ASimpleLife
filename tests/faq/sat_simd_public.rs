@@ -69,14 +69,17 @@ fn public_fullcrop_miter_reuses_a_real_session_result() -> Result<(), String> {
     let a = &candidate["measurement"];
     let b = &baseline["measurement"];
     assert_eq!(a["exactDigest"], b["exactDigest"]);
-    assert_eq!(a["constraintReceipt"]["miterEnabled"], true);
-    assert_eq!(b["constraintReceipt"]["miterEnabled"], false);
+    assert_eq!(a["pathReceipt"]["miterReceipt"]["miterEnabled"], true);
+    assert!(b["pathReceipt"].get("miterReceipt").is_none());
     assert!(
-        a["constraintReceipt"]["miterHits"].as_u64().unwrap_or(0) > 0,
+        a["pathReceipt"]["miterReceipt"]["miterHits"]
+            .as_u64()
+            .unwrap_or(0)
+            > 0,
         "no actual miter hit: {a}"
     );
     assert!(
-        a["constraintReceipt"]["miterVerifyWork"]
+        a["pathReceipt"]["miterReceipt"]["miterVerifyWork"]
             .as_u64()
             .unwrap_or(0)
             > 0
