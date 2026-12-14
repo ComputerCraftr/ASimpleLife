@@ -11,66 +11,20 @@ use super::semantics::OptimizerSemantics;
 pub(super) struct MemorySlotId(pub(super) crate::bf::BfOffset);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct SsaValueId(pub(super) usize);
-
-#[allow(dead_code)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum SsaValueKind {
-    InputCell(MemorySlotId),
-    AddConst {
-        base: SsaValueId,
-        delta: i32,
-    },
-    MultiplyConst {
-        base: SsaValueId,
-        coeff: i32,
-    },
-    AddScaledSource {
-        base: SsaValueId,
-        source: MemorySlotId,
-        coeff: i32,
-    },
-    Square {
-        source: MemorySlotId,
-    },
-    Product {
-        lhs: MemorySlotId,
-        rhs: MemorySlotId,
-    },
-}
-
-#[allow(dead_code)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum GuardRecurrence {
-    AddConst(i32),
-    Affine { mul: i32, add: i32 },
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum LoopSideEffects {
-    Pure,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct ProductTerm {
     pub(super) rhs_slot: MemorySlotId,
     pub(super) dst_slot: MemorySlotId,
     pub(super) coeff: i32,
 }
 
-#[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct LoopSsaModel {
     pub(super) ptr_end: crate::bf::BfOffset,
     pub(super) guard_slot: MemorySlotId,
-    pub(super) guard_recurrence: GuardRecurrence,
+    pub(super) guard_delta: i32,
     pub(super) slot_deltas: BTreeMap<MemorySlotId, i32>,
     pub(super) product_terms: Vec<ProductTerm>,
     pub(super) touched_slots: Vec<MemorySlotId>,
-    pub(super) source_slots: BTreeSet<MemorySlotId>,
-    pub(super) write_slots: BTreeSet<MemorySlotId>,
-    pub(super) values: Vec<SsaValueKind>,
-    pub(super) side_effects: LoopSideEffects,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,14 +43,11 @@ pub(super) fn build_loop_ssa(body: &[BfIr]) -> Option<LoopSsaModel> {
             .all(|op| matches!(op, OffsetOp::AddAt { .. }))
     {
         let mut deltas = BTreeMap::new();
-        let mut values = vec![SsaValueKind::InputCell(MemorySlotId(0))];
         for op in normalized.ops {
             let OffsetOp::AddAt { offset, delta } = op else {
                 crate::invariant_failure!();
             };
             let slot = MemorySlotId(offset);
-            let base = SsaValueId(values.len().saturating_sub(1));
-            values.push(SsaValueKind::AddConst { base, delta });
             let entry = deltas.entry(slot).or_insert(0_i32);
             *entry = entry.checked_add(delta)?;
         }
@@ -108,27 +59,13 @@ pub(super) fn build_loop_ssa(body: &[BfIr]) -> Option<LoopSsaModel> {
             .copied()
             .map(MemorySlotId)
             .collect::<Vec<_>>();
-        let source_slots = normalized
-            .read_offsets
-            .into_iter()
-            .map(MemorySlotId)
-            .collect();
-        let write_slots = normalized
-            .write_offsets
-            .into_iter()
-            .map(MemorySlotId)
-            .collect();
         return Some(LoopSsaModel {
             ptr_end: 0,
             guard_slot: MemorySlotId(0),
-            guard_recurrence: GuardRecurrence::AddConst(guard_delta),
+            guard_delta,
             slot_deltas: deltas,
             product_terms: Vec::new(),
             touched_slots,
-            source_slots,
-            write_slots,
-            values,
-            side_effects: LoopSideEffects::Pure,
         });
     }
 
@@ -137,19 +74,14 @@ pub(super) fn build_loop_ssa(body: &[BfIr]) -> Option<LoopSsaModel> {
     let mut deltas = BTreeMap::<MemorySlotId, i32>::new();
     let mut product_terms = Vec::<ProductTerm>::new();
     let mut touched_slots = BTreeSet::<MemorySlotId>::new();
-    let mut source_slots = BTreeSet::<MemorySlotId>::new();
     let mut write_slots = BTreeSet::<MemorySlotId>::new();
-    let mut values = vec![SsaValueKind::InputCell(MemorySlotId(0))];
 
     while let Some(op) = body.get(index) {
         match *op {
             BfIr::Add(delta) => {
                 let slot = MemorySlotId(ptr);
                 touched_slots.insert(slot);
-                source_slots.insert(slot);
                 write_slots.insert(slot);
-                let base = SsaValueId(values.len().saturating_sub(1));
-                values.push(SsaValueKind::AddConst { base, delta });
                 let entry = deltas.entry(slot).or_insert(0_i32);
                 *entry = entry.checked_add(delta)?;
                 index += 1;
@@ -175,14 +107,7 @@ pub(super) fn build_loop_ssa(body: &[BfIr]) -> Option<LoopSsaModel> {
                 }
                 touched_slots.insert(src_slot);
                 touched_slots.insert(dst_slot);
-                source_slots.insert(src_slot);
                 write_slots.insert(dst_slot);
-                let base = SsaValueId(values.len().saturating_sub(1));
-                values.push(SsaValueKind::AddScaledSource {
-                    base,
-                    source: src_slot,
-                    coeff,
-                });
                 product_terms.push(ProductTerm {
                     rhs_slot: src_slot,
                     dst_slot,
@@ -209,14 +134,7 @@ pub(super) fn build_loop_ssa(body: &[BfIr]) -> Option<LoopSsaModel> {
                 }
                 touched_slots.insert(src_slot);
                 touched_slots.insert(dst_slot);
-                source_slots.insert(src_slot);
                 write_slots.insert(dst_slot);
-                let base = SsaValueId(values.len().saturating_sub(1));
-                values.push(SsaValueKind::AddScaledSource {
-                    base,
-                    source: src_slot,
-                    coeff,
-                });
                 product_terms.push(ProductTerm {
                     rhs_slot: src_slot,
                     dst_slot,
@@ -233,7 +151,6 @@ pub(super) fn build_loop_ssa(body: &[BfIr]) -> Option<LoopSsaModel> {
                     return None;
                 }
                 touched_slots.insert(src_slot);
-                source_slots.insert(src_slot);
                 for &(offset, coeff) in targets {
                     let dst_slot = MemorySlotId(ptr.checked_add(offset)?);
                     if dst_slot == src_slot || dst_slot == MemorySlotId(0) {
@@ -241,12 +158,6 @@ pub(super) fn build_loop_ssa(body: &[BfIr]) -> Option<LoopSsaModel> {
                     }
                     touched_slots.insert(dst_slot);
                     write_slots.insert(dst_slot);
-                    let base = SsaValueId(values.len().saturating_sub(1));
-                    values.push(SsaValueKind::AddScaledSource {
-                        base,
-                        source: src_slot,
-                        coeff,
-                    });
                     product_terms.push(ProductTerm {
                         rhs_slot: src_slot,
                         dst_slot,
@@ -284,7 +195,6 @@ pub(super) fn build_loop_ssa(body: &[BfIr]) -> Option<LoopSsaModel> {
                     return None;
                 }
                 touched_slots.insert(src_slot);
-                source_slots.insert(src_slot);
                 for &(offset, coeff) in &summary {
                     let dst_slot = MemorySlotId(ptr.checked_add(offset)?);
                     if dst_slot == src_slot || dst_slot == MemorySlotId(0) {
@@ -292,12 +202,6 @@ pub(super) fn build_loop_ssa(body: &[BfIr]) -> Option<LoopSsaModel> {
                     }
                     touched_slots.insert(dst_slot);
                     write_slots.insert(dst_slot);
-                    let base = SsaValueId(values.len().saturating_sub(1));
-                    values.push(SsaValueKind::AddScaledSource {
-                        base,
-                        source: src_slot,
-                        coeff,
-                    });
                     product_terms.push(ProductTerm {
                         rhs_slot: src_slot,
                         dst_slot,
@@ -333,14 +237,10 @@ pub(super) fn build_loop_ssa(body: &[BfIr]) -> Option<LoopSsaModel> {
     Some(LoopSsaModel {
         ptr_end: ptr,
         guard_slot: MemorySlotId(0),
-        guard_recurrence: GuardRecurrence::AddConst(guard_delta),
+        guard_delta,
         slot_deltas: deltas,
         product_terms,
         touched_slots: touched_slots.into_iter().collect(),
-        source_slots,
-        write_slots,
-        values,
-        side_effects: LoopSideEffects::Pure,
     })
 }
 
@@ -348,7 +248,7 @@ pub(super) fn solve_loop_effect(
     model: &LoopSsaModel,
     semantics: OptimizerSemantics,
 ) -> Option<SolvedLoopEffect> {
-    if model.ptr_end != 0 || !matches!(model.side_effects, LoopSideEffects::Pure) {
+    if model.ptr_end != 0 {
         return None;
     }
     if !model.product_terms.is_empty() && !semantics.supports_muladd() {
@@ -358,10 +258,7 @@ pub(super) fn solve_loop_effect(
         return None;
     }
 
-    let guard_delta = match model.guard_recurrence {
-        GuardRecurrence::AddConst(delta) => delta,
-        GuardRecurrence::Affine { .. } => return None,
-    };
+    let guard_delta = model.guard_delta;
     if guard_delta == 0 {
         return None;
     }
