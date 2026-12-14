@@ -113,13 +113,7 @@ pub fn translate(layout: &str, otca: &str, read: &str) -> Result<String, String>
         let quadrant = usize::try_from((y % 2) * 2 + x % 2).map_err(|_| "invalid quadrant")?;
         parents.entry((x / 2, y / 2)).or_default()[quadrant] = child;
     });
-    if !emit.block.stmts.iter().any(|s| {
-        matches!(s,
-        Stmt::Expr(Expr::ForLoop(f),None) if *f.expr == parse_quote!(12..=23)
-        && f.body.stmts.contains(&parent))
-    }) {
-        return Err("OTCA parent quadrant routing".into());
-    }
+    let (depth, order) = parent_serialization(emit, &parent)?;
     let layer: Vec<_> = emit
         .block
         .stmts
@@ -208,6 +202,22 @@ fun rust_otca_path :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat
 | "rust_otca_path (Suc n) x y = rust_otca_path n (x div 2) (y div 2) @ [rust_otca_slot x y]"
 definition rust_otca_node :: "nat \<Rightarrow> nat \<Rightarrow> nat" where
   "rust_otca_node s d = 5598 + s * 16 + d"
+type_synonym rust_otca_layer = "nat \<Rightarrow> nat \<Rightarrow> nat list \<Rightarrow> nat option"
+definition rust_otca_leaf_layer :: "((int \<times> int) \<Rightarrow> nat option) \<Rightarrow> rust_otca_layer" where
+  "rust_otca_leaf_layer chart u v path =
+    (let x = int u - 376; y = int v - 536 in
+      if path \<noteq> [] then None else case chart (x,y) of None \<Rightarrow> None
+        | Some s \<Rightarrow> if s < 2 then None else Some (rust_otca_node s (rust_otca_diagonal chart x y)))"
+definition rust_otca_fields :: "nat list" where "rust_otca_fields = [@FIELDS@]"
+definition rust_otca_parent :: "rust_otca_layer \<Rightarrow> rust_otca_layer" where
+  "rust_otca_parent layer x y path = (case path of [] \<Rightarrow> None | q # tail \<Rightarrow>
+    if q < 4 then let k = rust_otca_fields ! q in
+      layer (2*x + k mod 2) (2*y + k div 2) tail
+    else None)"
+fun rust_otca_assemble :: "nat \<Rightarrow> rust_otca_layer \<Rightarrow> rust_otca_layer" where
+  "rust_otca_assemble 0 layer = layer"
+| "rust_otca_assemble (Suc n) layer = rust_otca_assemble n (rust_otca_parent layer)"
+definition rust_otca_levels :: nat where "rust_otca_levels = @DEPTH@"
 definition rust_bf_writer_state :: "nat \<Rightarrow> nat \<Rightarrow> nat" where
   "rust_bf_writer_state input i = (if (input div 2^(15-i)) mod 2 = 1 then 7 else 6)"
 definition rust_bf_writer_chart_x :: "int \<Rightarrow> int \<Rightarrow> int" where
@@ -229,6 +239,100 @@ definition rust_bf_chart_world_x :: "int \<Rightarrow> int" where
 definition rust_bf_chart_world_y :: "int \<Rightarrow> int" where
   "rust_bf_chart_world_y y = 1 - (2^22) + (y + 536) * 2048 + 104"
 "#
-        .replace("@DIAGONAL@", &terms.join(" + ")),
+        .replace("@DIAGONAL@", &terms.join(" + "))
+        .replace("@FIELDS@", &order)
+        .replace("@DEPTH@", &depth.to_string()),
     )
+}
+
+// Read the child indices as Rust expressions in the actual M2 record.
+// Keep the complete traversal pin above for allocation and I/O control flow.
+fn parent_serialization(emit: &syn::ItemFn, parent: &Stmt) -> Result<(u32, String), String> {
+    let mut loops = emit.block.stmts.iter().filter_map(|s| match s {
+        Stmt::Expr(Expr::ForLoop(f), None) if *f.pat == parse_quote!(level) => Some(f),
+        _ => None,
+    });
+    let (Some(levels), None) = (loops.next(), loops.next()) else {
+        return Err("ambiguous OTCA level traversal".into());
+    };
+    let Expr::Range(range) = levels.expr.as_ref() else {
+        return Err("OTCA level range".into());
+    };
+    let Some(Expr::Lit(syn::ExprLit {
+        lit: syn::Lit::Int(last),
+        ..
+    })) = range.end.as_deref()
+    else {
+        return Err("OTCA root level".into());
+    };
+    if *levels.expr != parse_quote!(12..=#last) || !last.suffix().is_empty() {
+        return Err("OTCA first parent level".into());
+    }
+    let depth = last
+        .base10_parse::<u32>()
+        .map_err(|e| e.to_string())?
+        .checked_sub(11)
+        .filter(|&n| n == 12)
+        .ok_or("OTCA depth")?;
+    let [
+        _,
+        scatter,
+        _,
+        Stmt::Expr(Expr::ForLoop(records), None),
+        publish,
+    ] = levels.body.stmts.as_slice()
+    else {
+        return Err("OTCA parent traversal".into());
+    };
+    if scatter != parent
+        || *publish != parse_quote!(layer = next_layer;)
+        || *records.pat != parse_quote!((position, children))
+        || *records.expr != parse_quote!(parents)
+    {
+        return Err("OTCA parent routing".into());
+    }
+    let [key, Stmt::Local(id), insert] = records.body.stmts.as_slice() else {
+        return Err("OTCA record flow".into());
+    };
+    if *key != parse_quote!(let key = (level, children);)
+        || *insert != parse_quote!(next_layer.insert(position, id);)
+    {
+        return Err("OTCA record identity".into());
+    }
+    let Some(Expr::If(intern)) = id.init.as_ref().map(|i| i.expr.as_ref()) else {
+        return Err("OTCA intern lookup".into());
+    };
+    let Some((_, miss)) = &intern.else_branch else {
+        return Err("OTCA intern miss".into());
+    };
+    let Expr::Block(body) = miss.as_ref() else {
+        return Err("OTCA record block".into());
+    };
+    let Some(Stmt::Local(line)) = body.block.stmts.first() else {
+        return Err("OTCA record line".into());
+    };
+    let Some(Expr::Macro(fmt)) = line.init.as_ref().map(|i| i.expr.as_ref()) else {
+        return Err("OTCA record format".into());
+    };
+    let args = fmt
+        .mac
+        .parse_body_with(syn::punctuated::Punctuated::<Expr, syn::Token![,]>::parse_terminated)
+        .map_err(|e| e.to_string())?;
+    if !fmt.mac.path.is_ident("format")
+        || args.len() != 5
+        || args[0] != parse_quote!("{level} {} {} {} {}\n")
+    {
+        return Err("OTCA M2 record fields".into());
+    }
+    let mut fields = Vec::new();
+    for arg in args.iter().skip(1) {
+        let index = (0..4)
+            .find(|i| {
+                let n = syn::Index::from(*i);
+                *arg == parse_quote!(children[#n])
+            })
+            .ok_or("OTCA M2 child reference")?;
+        fields.push(index.to_string());
+    }
+    Ok((depth, fields.join(", ")))
 }

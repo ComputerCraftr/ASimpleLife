@@ -359,4 +359,100 @@ proof -
     by (rule rust_bf_initial_output_ready_read_zero(2)[OF guard out_marker])
 qed
 
+text \<open>For a successful emission, view each interned node through the
+paths it answers. The empty child has no answers. Grouping by half coordinates
+and quadrant is injective, so the order of map iteration cannot overwrite a
+different child. The generated field list comes from the M2 record arguments.
+This projection assumes exact key interning, integer formatting and parsing,
+and immutable references to earlier nodes.\<close>
+
+lemma bf_otca_scatter_inverse:
+  "2 * (x div 2) + rust_otca_slot x y mod 2 = x"
+  "2 * (y div 2) + rust_otca_slot x y div 2 = y"
+  by (simp_all only: bf_m2_quadrant(2,3); presburger)
+
+theorem rust_bf_otca_scatter_unique:
+  assumes "x div 2 = u div 2" "y div 2 = v div 2"
+    "rust_otca_slot x y = rust_otca_slot u v"
+  shows "(x,y) = (u,v)"
+  using bf_otca_scatter_inverse[of x y] bf_otca_scatter_inverse[of u v] assms
+  by metis
+
+lemma bf_otca_record_field:
+  assumes "q < 4"
+  shows "rust_otca_fields ! q = q"
+proof -
+  have "q = 0 \<or> q = 1 \<or> q = 2 \<or> q = 3" using assms by arith
+  then show ?thesis by (auto simp: rust_otca_fields_def)
+qed
+
+lemma bf_otca_parent_child:
+  "rust_otca_parent layer (x div 2) (y div 2) (rust_otca_slot x y # rest) =
+    layer x y rest"
+  by (simp only: rust_otca_parent_def list.case bf_m2_quadrant(1) if_True
+      Let_def bf_otca_record_field[OF bf_m2_quadrant(1)] bf_otca_scatter_inverse)
+
+theorem rust_bf_otca_assembled_read:
+  assumes "x < 2 ^ n" "y < 2 ^ n"
+  shows "rust_otca_assemble n layer 0 0 (rust_otca_path n x y @ rest) =
+    layer x y rest"
+  using assms
+proof (induction n arbitrary: layer x y rest)
+  case 0
+  then show ?case by simp
+next
+  case (Suc n)
+  have less: "x div 2 < 2 ^ n" "y div 2 < 2 ^ n"
+    using Suc.prems by (simp_all add: power_Suc)
+  show ?case
+    by (simp only: rust_otca_assemble.simps rust_otca_path.simps append_assoc
+        append.simps Suc.IH[OF less] bf_otca_parent_child)
+qed
+
+text \<open>This readout projects only the calibrated marker position of each
+level-11 tile. It is not a decoder for arbitrary pixels.\<close>
+
+definition bf_otca_marker where
+  "bf_otca_marker chart pixel X Y =
+    (let u = nat ((X + 4194304 - 530) div (2048::int));
+         v = nat ((Y + 4194303 - 104) div (2048::int))
+     in map_option pixel (rust_otca_assemble rust_otca_levels
+       (rust_otca_leaf_layer chart) 0 0 (rust_otca_path rust_otca_levels u v)))"
+
+lemma bf_otca_marker_at:
+  assumes bounds: "-376 \<le> x" "x < 592" "-529 \<le> y" "y < 1785"
+    and present: "chart (x,y) = Some state" and states: "state \<in> {6,7}"
+    and path: "p = rust_otca_path 12 (nat (x + 376)) (nat (y + 536))"
+  shows "bf_otca_marker chart pixel (-(2^22) + int (fst (bf_m2_offset p)) * 2048 + 530)
+      (1 - (2^22) + int (snd (bf_m2_offset p)) * 2048 + 104) =
+      Some (pixel (rust_otca_node state (rust_otca_diagonal chart x y)))"
+proof -
+  let ?u = "nat (x + 376)"
+  let ?v = "nat (y + 536)"
+  have small: "?u < 2 ^ (12::nat)" "?v < 2 ^ (12::nat)" using bounds by simp_all
+  have route: "bf_m2_offset p = (?u,?v)" using path bf_m2_route[OF small] by simp
+  have read: "rust_otca_assemble 12 (rust_otca_leaf_layer chart) 0 0
+      (rust_otca_path 12 ?u ?v) = rust_otca_leaf_layer chart ?u ?v []"
+    using rust_bf_otca_assembled_read[OF small, of "rust_otca_leaf_layer chart" "[]"]
+    by (simp only: append_Nil)
+  have X: "nat ((-(2^22) + int ?u * 2048 + 530 + 4194304 - 530) div 2048) = ?u"
+    by (simp add: algebra_simps)
+  have Y: "nat ((1 - (2^22) + int ?v * 2048 + 104 + 4194303 - 104) div 2048) = ?v"
+    by (simp add: algebra_simps)
+  show ?thesis
+    apply (simp only: bf_otca_marker_def Let_def route fst_conv snd_conv X Y rust_otca_levels_def read)
+    using bounds states by (auto simp: rust_otca_leaf_layer_def present)
+qed
+
+theorem rust_bf_assembled_registers:
+  fixes input :: nat and pixel :: "nat \<Rightarrow> bool"
+  assumes byte: "input < 256" and guard: "rust_bf_initial_ram_guard cells"
+    and template: "\<And>t. 5694 \<le> t \<Longrightarrow> t \<le> 5725 \<Longrightarrow> pixel t = (t < 5710)"
+  defines "reader \<equiv> bf_otca_marker (rust_bf_write_input cells input) pixel"
+  shows "rust_bf_read_word reader 3 = Some input"
+    and "rust_bf_read_word reader 4 = Some 0"
+    and "rust_bf_read_word reader 5 = Some 0"
+  unfolding reader_def
+  by (rule rust_bf_initialized_registers[OF byte guard template]; rule bf_otca_marker_at; assumption)+
+
 end

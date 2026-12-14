@@ -539,6 +539,7 @@ rust_checked rust_faq_binding_guard rust_faq_binding_exact_life rust_faq_rekey_p
     rust_bf_input_pair_fold
     rust_bf_input_overlay
     rust_bf_initialized_registers
+    rust_bf_otca_scatter_unique rust_bf_otca_assembled_read rust_bf_assembled_registers
     rust_faq_sample_words_exact
     rust_faq_public_sample_same_snapshot
     rust_faq_literal_optimized_sampled_snapshot
