@@ -80,6 +80,11 @@ pub use session::{
     HashLifeShapeReclaimPoll, HashLifeShapeReclamation, HashLifeTailPoll, HashLifeTailReclamation,
 };
 pub use session::{HashLifeSession, MarkedFourTick};
+#[cfg(feature = "experimental-future")]
+pub use session::{
+    MarkedGridRequest, MarkedGridResult, MarkedParent, MarkedParentHandle, MarkedParentRequest,
+    MarkedParentResult,
+};
 pub(crate) use session_types::HashLifeMaterializationError;
 #[cfg(feature = "resumable-gc")]
 pub use session_types::HashLifeReclamationStats;

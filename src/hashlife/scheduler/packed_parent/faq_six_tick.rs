@@ -128,7 +128,7 @@ fn abstract_cell(center: u8, low: u8, high: u8) -> u8 {
     }
 }
 
-fn packed_cell(center: u64, neighbors: &[u64; 8]) -> u64 {
+pub(in crate::hashlife) fn packed_cell(center: u64, neighbors: &[u64; 8]) -> u64 {
     let (mut one, mut two, mut four, mut eight) = (0, 0, 0, 0);
     for &v in neighbors {
         let carry = one & v;

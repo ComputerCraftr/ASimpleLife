@@ -1,14 +1,29 @@
 use super::super::memory::{AllocationBoundaryError, HashLifeAllocationFailure, checked_capacity};
-use super::super::{EngineAllocationFailure, EngineIdCapacity};
+use super::super::{
+    EngineAllocationFailure, EngineIdCapacity, HASHLIFE_FULL_GRID_MAX_CHUNKS,
+    HASHLIFE_FULL_GRID_MAX_POPULATION,
+};
 #[cfg(test)]
 use super::HashLifeAdvanceError;
 use super::{
-    BitGrid, Coord, Cursor, GridExtractionPolicy, HashLifeAllocationClass, HashLifeConversionError,
-    HashLifeEngine, HashLifeLimits, HashLifeMaterializationError, HashLifeSession, NodeId,
-    PopulationCount, Read, RequiredExt, wide_allocated_bytes,
+    BitGrid, Coord, Cursor, GridExtractionError, GridExtractionPolicy, HashLifeAllocationClass,
+    HashLifeConversionError, HashLifeEngine, HashLifeLimits, HashLifeMaterializationError,
+    HashLifeSession, NodeId, PopulationCount, Read, RequiredExt, wide_allocated_bytes,
 };
 
+fn default_full_grid_policy() -> GridExtractionPolicy {
+    GridExtractionPolicy::FullGridIfUnder {
+        max_population: u128::from(HASHLIFE_FULL_GRID_MAX_POPULATION),
+        max_chunks: HASHLIFE_FULL_GRID_MAX_CHUNKS,
+        max_bounds_span: Coord::MAX,
+    }
+}
+
 impl HashLifeSession {
+    pub fn sample_grid(&mut self) -> Result<BitGrid, GridExtractionError> {
+        self.extract_grid(default_full_grid_policy())
+    }
+
     /// Reads one universe cell directly from the current DAG without materialization.
     pub fn sample_cell(&self, x: Coord, y: Coord) -> Option<bool> {
         let root = self.current_root?;

@@ -9,8 +9,7 @@ use super::session_types::{
     HashLifeExecutionStats, HashLifeLimits, HashLifeMaterializationError, SessionAdvanceStats,
 };
 use super::{
-    EngineAllocationFailure, GridExtractionError, GridExtractionPolicy,
-    HASHLIFE_FULL_GRID_MAX_CHUNKS, HASHLIFE_FULL_GRID_MAX_POPULATION, HashLifeEngine,
+    EngineAllocationFailure, GridExtractionError, GridExtractionPolicy, HashLifeEngine,
     HashLifeSnapshotError, HashLifeStateCheckpoint, HashLifeStateIdentity, NodeId, PopulationCount,
 };
 use crate::RequiredExt;
@@ -32,12 +31,19 @@ mod conversion;
 mod faq_demand;
 #[cfg(feature = "experimental-future")]
 mod faq_six_demand;
+#[cfg(feature = "experimental-future")]
+mod marked_parent;
 pub use faq_demand::MarkedFourTick;
 #[cfg(test)]
 pub(in crate::hashlife) use faq_demand::POISON_FAQ_SOURCE;
 #[cfg(any(test, feature = "experimental-future"))]
 pub(in crate::hashlife) use faq_demand::{
     literal as faq_literal, sample_chart as faq_sample_chart,
+};
+#[cfg(feature = "experimental-future")]
+pub use marked_parent::{
+    MarkedGridRequest, MarkedGridResult, MarkedParent, MarkedParentHandle, MarkedParentRequest,
+    MarkedParentResult,
 };
 mod inspection;
 mod macrocell;
@@ -867,10 +873,6 @@ impl HashLifeSession {
         Ok(self.sampled_checkpoint.as_ref().and_then(Option::as_ref))
     }
 
-    pub fn sample_grid(&mut self) -> Result<BitGrid, GridExtractionError> {
-        self.extract_grid(default_full_grid_policy())
-    }
-
     pub fn export_snapshot_string(&mut self) -> Result<Option<String>, HashLifeSnapshotError> {
         if self.current_root.is_none() {
             return Ok(None);
@@ -985,13 +987,5 @@ impl HashLifeSession {
     fn clear_cached_samples(&mut self) {
         self.sampled_bounds = None;
         self.sampled_checkpoint = None;
-    }
-}
-
-fn default_full_grid_policy() -> GridExtractionPolicy {
-    GridExtractionPolicy::FullGridIfUnder {
-        max_population: u128::from(HASHLIFE_FULL_GRID_MAX_POPULATION),
-        max_chunks: HASHLIFE_FULL_GRID_MAX_CHUNKS,
-        max_bounds_span: Coord::MAX,
     }
 }
