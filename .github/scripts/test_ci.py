@@ -62,12 +62,12 @@ class PlanTests(unittest.TestCase):
 
     def test_focused_plan_requires_matching_compiled_test_names(self) -> None:
         plan = [ci.cargo_test("one"), ci.cargo_test("two")]
-        with patch.object(ci.subprocess, "check_output", return_value="one: test\ntwo: test\n") as listing:
+        with patch.object(subprocess, "check_output", return_value="one: test\ntwo: test\n") as listing:
             ci.verify_focused_plan(plan)
             listing.assert_called_once_with(["cargo", "test", "--locked", "--lib", "--release",
                                              "--", "--list"], text=True)
         for output in ("", "one: test\ntwo: benchmark\n", "one_two: test\n"):
-            with patch.object(ci.subprocess, "check_output", return_value=output):
+            with patch.object(subprocess, "check_output", return_value=output):
                 with self.assertRaises(ValueError):
                     ci.verify_focused_plan(plan)
 
