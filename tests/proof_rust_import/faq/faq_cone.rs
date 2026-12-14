@@ -1,5 +1,4 @@
 //! Checked finite execution of the source's backward FAQ support construction.
-use quote::ToTokens;
 use std::collections::BTreeMap;
 use syn::{BinOp, Expr, Item, Pat, Stmt};
 
@@ -27,7 +26,7 @@ pub(super) fn natural(expr: &Expr, vars: &BTreeMap<String, Value>) -> Result<u64
             Expr::Call(c)
                 if c.attrs.is_empty()
                     && c.args.len() == 1
-                    && matches!(c.func.as_ref(), Expr::Path(p) if p.attrs.is_empty() && p.qself.is_none() && p.path.to_token_stream().to_string() == "usize :: from") =>
+                    && matches!(c.func.as_ref(), Expr::Path(p) if p.attrs.is_empty() && p.qself.is_none() && super::syntax_path::plain_path(&p.path, &["usize", "from"])) =>
             {
                 Ok(vec![&c.args[0]])
             }
@@ -249,7 +248,7 @@ pub fn import_support(source: &str) -> Result<[[bool; 256]; 5], String> {
     if functions.next().is_some()
         || f.attrs.iter().any(|a| !a.path().is_ident("doc"))
         || !matches!(&f.vis, syn::Visibility::Restricted(v) if v.path.is_ident("super"))
-        || signature.to_token_stream().to_string() != expected.to_token_stream().to_string()
+        || signature != expected
     {
         return Err("FAQ observe ambiguity".into());
     }
@@ -272,10 +271,7 @@ pub fn import_support(source: &str) -> Result<[[bool; 256]; 5], String> {
         return Err("FAQ cone construction".into());
     };
     let expected_type: syn::Type = syn::parse_quote!([(u8, u8); 2]);
-    if marks.ident != "MARKS"
-        || !marks.attrs.is_empty()
-        || marks.ty.to_token_stream().to_string() != expected_type.to_token_stream().to_string()
-    {
+    if marks.ident != "MARKS" || !marks.attrs.is_empty() || *marks.ty != expected_type {
         return Err("FAQ marks declaration".into());
     }
     let Expr::Array(array) = marks.expr.as_ref() else {

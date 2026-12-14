@@ -1,5 +1,4 @@
 //! Source-linked, bounded import of the four-patch packed source admission.
-use quote::ToTokens;
 use syn::{BinOp, Expr, FnArg, Item, ItemFn, Pat, Stmt};
 
 fn strip(mut e: &Expr) -> &Expr {
@@ -117,7 +116,7 @@ fn packed_bit(e: &Expr, x: &str, y: &str) -> bool {
 fn verify_put(file: &syn::File) -> Result<(), String> {
     let f = func(file, "put")?;
     let expected: syn::Signature = syn::parse_quote!(fn put<const N: usize>(tiles: &mut [u64; N], side: usize, x: usize, y: usize));
-    if f.sig.to_token_stream().to_string() != expected.to_token_stream().to_string() {
+    if f.sig != expected {
         return Err("unsupported packed put signature".into());
     }
     let [Stmt::Expr(Expr::Binary(assign), Some(_))] = f.block.stmts.as_slice() else {
@@ -143,9 +142,8 @@ fn verify_auth(file: &syn::File) -> Result<(), String> {
     let expected_ty: syn::Type = syn::parse_quote!([u64; 16]);
     let expected_result: syn::ReturnType = syn::parse_quote!(-> Option<u8>);
     if !words_arg.attrs.is_empty()
-        || words_arg.ty.to_token_stream().to_string() != expected_ty.to_token_stream().to_string()
-        || f.sig.output.to_token_stream().to_string()
-            != expected_result.to_token_stream().to_string()
+        || *words_arg.ty != expected_ty
+        || f.sig.output != expected_result
         || !f.sig.generics.params.is_empty()
         || f.sig.generics.where_clause.is_some()
     {

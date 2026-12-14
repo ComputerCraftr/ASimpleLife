@@ -109,7 +109,7 @@ pub fn translate(source: &str) -> Result<String, String> {
         return Err("SAT phases ambiguous".into());
     }
     let expected_type: syn::Type = syn::parse_quote!([(u64, u64); 10]);
-    if constant.ty.to_token_stream().to_string() != expected_type.to_token_stream().to_string() {
+    if *constant.ty != expected_type {
         return Err("SAT phase type".into());
     }
     for item in &file.items {

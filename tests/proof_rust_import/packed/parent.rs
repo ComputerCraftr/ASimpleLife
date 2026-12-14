@@ -1,6 +1,5 @@
 //! Bounded symbolic import of the checked-out scalar packed-parent functions.
 
-use quote::ToTokens;
 use std::collections::BTreeMap;
 use syn::{BinOp, Expr, FnArg, Item, ItemFn, Lit, Pat, ReturnType, Stmt, Type};
 
@@ -396,8 +395,7 @@ pub fn translate(source: &str) -> Result<String, String> {
     );
     for item in &file.items {
         match item {
-            Item::Use(u)
-                if u.to_token_stream().to_string() == imports.to_token_stream().to_string() => {}
+            Item::Use(u) if *u == imports => {}
             Item::Use(_)
             | Item::ExternCrate(_)
             | Item::Macro(_)

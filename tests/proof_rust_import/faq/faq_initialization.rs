@@ -1,6 +1,5 @@
 //! Source-directed extraction of the marked FAQ initial port lookup.
 use super::faq_cone::{Value, natural};
-use quote::ToTokens;
 use std::collections::BTreeMap;
 use syn::{BinOp, Expr, Item, Pat, Stmt};
 
@@ -45,7 +44,7 @@ fn conversion<'a>(stmt: &'a Stmt, binding: &str) -> Result<&'a Expr, String> {
         || !ok.args.is_empty()
         || !convert.attrs.is_empty()
         || convert.args.len() != 1
-        || !matches!(convert.func.as_ref(),Expr::Path(p) if p.attrs.is_empty() && p.qself.is_none() && p.path.to_token_stream().to_string()=="u8 :: try_from")
+        || !matches!(convert.func.as_ref(),Expr::Path(p) if p.attrs.is_empty() && p.qself.is_none() && super::syntax_path::plain_path(&p.path, &["u8", "try_from"]))
     {
         return Err("FAQ init coordinate conversion shape".into());
     }
@@ -241,7 +240,7 @@ fn point_read_branch(expr: &Expr) -> bool {
         && call.args.len() == 2
         && path(&call.args[0], "px")
         && path(&call.args[1], "py")
-        && matches!(read.then_branch.stmts.as_slice(),[Stmt::Expr(Expr::Path(p),None)] if p.attrs.is_empty() && p.qself.is_none() && p.path.to_token_stream().to_string()=="u64 :: MAX")
+        && matches!(read.then_branch.stmts.as_slice(),[Stmt::Expr(Expr::Path(p),None)] if p.attrs.is_empty() && p.qself.is_none() && super::syntax_path::plain_path(&p.path, &["u64", "MAX"]))
         && other.attrs.is_empty()
         && other.label.is_none()
         && matches!(other.block.stmts.as_slice(),[Stmt::Expr(Expr::Lit(l),None)] if l.attrs.is_empty() && matches!(&l.lit,syn::Lit::Int(n) if n.suffix().is_empty() && n.base10_parse::<u64>().ok()==Some(0)))
@@ -277,10 +276,7 @@ pub fn import_layout(source: &str) -> Result<Vec<InitialCell>, String> {
         return Err("FAQ ports declaration".into());
     };
     let expected: syn::Type = syn::parse_quote!([(u8, u8); 6]);
-    if ports.ident != "PORTS"
-        || !ports.attrs.is_empty()
-        || ports.ty.to_token_stream().to_string() != expected.to_token_stream().to_string()
-    {
+    if ports.ident != "PORTS" || !ports.attrs.is_empty() || *ports.ty != expected {
         return Err("FAQ ports type".into());
     }
     let Expr::Array(array) = ports.expr.as_ref() else {

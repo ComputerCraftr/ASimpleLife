@@ -1,5 +1,4 @@
 //! Source-directed lowering of the FAQ two-coefficient ordered trace.
-use quote::ToTokens;
 use syn::{BinOp, Expr, Item, Lit, Pat, Stmt};
 
 fn path(expr: &Expr, name: &str) -> bool {
@@ -57,7 +56,7 @@ pub fn translate(source: &str) -> Result<String, String> {
     if functions.next().is_some()
         || !f.attrs.is_empty()
         || !matches!(f.vis, syn::Visibility::Inherited)
-        || f.sig.to_token_stream().to_string() != expected.to_token_stream().to_string()
+        || f.sig != expected
     {
         return Err("FAQ trace signature".into());
     }
@@ -190,8 +189,7 @@ pub fn translate(source: &str) -> Result<String, String> {
         || !path(&convert.args[0], &coefficient)
         || !convert_path.attrs.is_empty()
         || convert_path.qself.is_some()
-        || convert_path.path.to_token_stream().to_string()
-            != conversion.to_token_stream().to_string()
+        || convert_path.path != conversion
     {
         return Err("FAQ trace arithmetic".into());
     }
@@ -243,7 +241,7 @@ pub fn translate(source: &str) -> Result<String, String> {
         || try_from.args.len() != 1
         || !try_path.attrs.is_empty()
         || try_path.qself.is_some()
-        || try_path.path.to_token_stream().to_string() != try_expected.to_token_stream().to_string()
+        || try_path.path != try_expected
         || !matches!(&try_from.args[0],Expr::Binary(i) if i.attrs.is_empty() && matches!(i.op,BinOp::Add(_)) && path(&i.left,&index) && literal(&i.right, "") == Some(1))
     {
         return Err("FAQ hit index conversion".into());

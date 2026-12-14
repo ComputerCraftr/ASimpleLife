@@ -1,5 +1,4 @@
 //! Narrow source-derived lowering for the bounded H2 mask program.
-use quote::ToTokens;
 use std::collections::BTreeMap;
 use syn::visit::{self, Visit};
 use syn::{BinOp, Expr, Item, Lit, Pat, Stmt};
@@ -95,7 +94,7 @@ impl<'a> Visit<'a> for Matches<'a> {
 fn body_is(actual: &syn::Block, expected: &str) -> Result<(), String> {
     let template: syn::Block =
         syn::parse_str(expected).map_err(|e| format!("bad importer template: {e}"))?;
-    if actual.to_token_stream().to_string() == template.to_token_stream().to_string() {
+    if *actual == template {
         Ok(())
     } else {
         Err("unsupported H2 control flow".into())
@@ -152,9 +151,7 @@ pub fn import_masks(source: &str) -> Result<GuardMasks, String> {
     let morton_signature: syn::Signature =
         syn::parse_str("const fn morton_index(x: u32, y: u32) -> u32")
             .map_err(|e| format!("signature: {e}"))?;
-    if morton.sig.to_token_stream().to_string() != morton_signature.to_token_stream().to_string()
-        || !morton.attrs.is_empty()
-    {
+    if morton.sig != morton_signature || !morton.attrs.is_empty() {
         return Err("unsupported Morton signature".into());
     }
     let [Stmt::Expr(morton_expr, None)] = morton.block.stmts.as_slice() else {
@@ -164,10 +161,7 @@ pub fn import_masks(source: &str) -> Result<GuardMasks, String> {
     let transform_signature: syn::Signature =
         syn::parse_str("const fn transformed_morton_mask(action: u8) -> u64")
             .map_err(|e| format!("signature: {e}"))?;
-    if transformed.sig.to_token_stream().to_string()
-        != transform_signature.to_token_stream().to_string()
-        || !transformed.attrs.is_empty()
-    {
+    if transformed.sig != transform_signature || !transformed.attrs.is_empty() {
         return Err("unsupported transform signature".into());
     }
     let mut matches = Matches { matches: vec![] };

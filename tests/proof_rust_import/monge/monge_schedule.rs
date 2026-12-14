@@ -450,8 +450,6 @@ fn boolean(expr: &Expr, value: bool) -> bool {
 
 /// Covers the pure certificate under the two-cost u16 addition bound.
 pub fn certificate_definition(source: &str) -> Result<String, String> {
-    use quote::ToTokens as _;
-
     let file = syn::parse_file(source).map_err(|error| error.to_string())?;
     let mut functions = file.items.iter().filter_map(|item| match item {
         Item::Fn(f) if f.sig.ident == "certify" => Some(f),
@@ -472,7 +470,7 @@ pub fn certificate_definition(source: &str) -> Result<String, String> {
             .iter()
             .chain(&f.attrs)
             .any(|a| !a.path().is_ident("doc"))
-        || signature.to_token_stream().to_string() != expected.to_token_stream().to_string()
+        || signature != expected
     {
         return Err("unsupported Monge certificate declaration".into());
     }

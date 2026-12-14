@@ -211,10 +211,7 @@ fn verify_guard(source: &str) -> Result<(), String> {
         };
         let expected: Type =
             syn::parse_str(expected).map_err(|e| format!("invalid expected type: {e}"))?;
-        use quote::ToTokens;
-        if !candidate.attrs.is_empty()
-            || candidate.ty.to_token_stream().to_string() != expected.to_token_stream().to_string()
-        {
+        if !candidate.attrs.is_empty() || candidate.ty != expected {
             return Err("unsupported chart field type".into());
         }
     }

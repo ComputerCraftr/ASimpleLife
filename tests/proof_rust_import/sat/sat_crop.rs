@@ -1,6 +1,5 @@
 //! Source-directed scalar and packed dispatch, time guard and bounded crop lowering.
 use super::crop::{Value, binding, statement, word};
-use quote::ToTokens;
 use std::collections::BTreeMap;
 use syn::{Expr, Item, Lit, Stmt};
 
@@ -39,7 +38,7 @@ pub fn translate(source: &str) -> Result<String, String> {
     if powered.next().is_some()
         || f.attrs.iter().any(|a| !a.path().is_ident("doc"))
         || !matches!(f.vis, syn::Visibility::Inherited)
-        || f.sig.to_token_stream().to_string() != expected.to_token_stream().to_string()
+        || f.sig != expected
     {
         return Err("SAT powered signature".into());
     }
@@ -100,7 +99,7 @@ pub fn translate(source: &str) -> Result<String, String> {
     if centers.next().is_some()
         || f.attrs.iter().any(|a| !a.path().is_ident("doc"))
         || !matches!(&f.vis, syn::Visibility::Restricted(v) if v.path.is_ident("super"))
-        || f.sig.to_token_stream().to_string() != expected.to_token_stream().to_string()
+        || f.sig != expected
     {
         return Err("SAT crop signature".into());
     }

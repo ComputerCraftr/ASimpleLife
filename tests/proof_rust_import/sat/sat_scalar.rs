@@ -1,5 +1,4 @@
 //! Source-directed import of the closed-action scalar lookup and fold.
-use quote::ToTokens;
 use syn::{BinOp, Expr, Item, Pat, Stmt};
 
 fn path(expr: &Expr, name: &str) -> bool {
@@ -32,7 +31,7 @@ pub fn translate(source: &str) -> Result<String, String> {
     if functions.next().is_some()
         || !f.attrs.is_empty()
         || !matches!(f.vis, syn::Visibility::Inherited)
-        || f.sig.to_token_stream().to_string() != expected.to_token_stream().to_string()
+        || f.sig != expected
     {
         return Err("SAT scalar signature".into());
     }

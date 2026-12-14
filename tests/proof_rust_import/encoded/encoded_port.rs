@@ -1,5 +1,4 @@
 //! Source-linked constants for the bounded encoded-port decoder.
-use quote::ToTokens;
 use syn::{Expr, Item, Lit};
 
 fn verify_module(source: &str, name: &str) -> Result<(), String> {
@@ -16,7 +15,7 @@ fn verify_module(source: &str, name: &str) -> Result<(), String> {
         || module.unsafety.is_some()
         || !file.attrs.iter().all(|attr| attr.path().is_ident("doc"))
         || !matches!(module.attrs.as_slice(), [attr]
-            if attr.to_token_stream().to_string() == expected.to_token_stream().to_string())
+            if *attr == expected)
     {
         return Err(format!(
             "configuration or path changed for encoded module {name}"
@@ -42,10 +41,7 @@ pub fn cycle(source: &str, parent: &str) -> Result<[u8; 12], String> {
         return Err("missing or ambiguous encoded cycle".into());
     };
     let expected: syn::Type = syn::parse_quote!([u8; 12]);
-    if !docs_only(&file.attrs)
-        || !docs_only(&declaration.attrs)
-        || declaration.ty.to_token_stream().to_string() != expected.to_token_stream().to_string()
-    {
+    if !docs_only(&file.attrs) || !docs_only(&declaration.attrs) || *declaration.ty != expected {
         return Err("encoded cycle must be unconditional [u8; 12]".into());
     }
     let Expr::Array(values) = declaration.expr.as_ref() else {
@@ -404,8 +400,8 @@ pub fn render_decoder(source: &str, parent: &str) -> Result<String, String> {
     let expected_input: syn::Type = syn::parse_quote!([u8; 4]);
     if sig.inputs.len() != 1
         || !input.attrs.is_empty()
-        || input.ty.to_token_stream().to_string() != expected_input.to_token_stream().to_string()
-        || normalized.to_token_stream().to_string() != expected.to_token_stream().to_string()
+        || *input.ty != expected_input
+        || normalized != expected
         || !function.attrs.iter().all(|a| a.path().is_ident("doc"))
     {
         return Err("unsupported encoded decoder signature".into());
@@ -452,7 +448,7 @@ pub fn render_glider_positions(source: &str, parent: &str) -> Result<String, Str
             .ok_or("through-glider coordinates missing")?;
         if constants.next().is_some()
             || !declaration.attrs.iter().all(|a| a.path().is_ident("doc"))
-            || declaration.ty.to_token_stream().to_string() != ty.to_token_stream().to_string()
+            || *declaration.ty != ty
         {
             return Err("configured or mistyped through-glider coordinates".into());
         }

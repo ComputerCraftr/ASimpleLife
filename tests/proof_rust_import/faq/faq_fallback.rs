@@ -1,5 +1,4 @@
 //! Import the per-iteration FAQ optimized-or-literal fallback decision.
-use quote::ToTokens;
 use syn::{Expr, Item, Pat, Stmt};
 
 fn path(e: &Expr, s: &str) -> bool {
@@ -312,7 +311,7 @@ pub fn translate(source: &str, session: &str) -> Result<String, String> {
             _ => None,
         })
         .collect();
-    if !matches!(literals.as_slice(), [lit] if lit.sig.to_token_stream().to_string()==expected_literal.to_token_stream().to_string() && lit.attrs.is_empty())
+    if !matches!(literals.as_slice(), [lit] if lit.sig == expected_literal && lit.attrs.is_empty())
     {
         return Err("FAQ literal value type".into());
     }
