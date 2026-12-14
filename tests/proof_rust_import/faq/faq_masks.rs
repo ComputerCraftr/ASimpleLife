@@ -113,7 +113,7 @@ pub fn translate(source: &str) -> Result<String, String> {
         return Err("FAQ array constructor".into());
     };
     if !call.attrs.is_empty()
-        || !matches!(call.func.as_ref(),Expr::Path(p) if p.attrs.is_empty() && p.qself.is_none() && p.path.leading_colon.is_none() && p.path.segments.iter().map(|s|s.ident.to_string()).collect::<Vec<_>>()==["std","array","from_fn"] && p.path.segments.iter().all(|s| matches!(s.arguments,syn::PathArguments::None)))
+        || !super::syntax_path::expression_path(&call.func, &["std", "array", "from_fn"])
         || call.args.len() != 1
     {
         return Err("FAQ array constructor path".into());
