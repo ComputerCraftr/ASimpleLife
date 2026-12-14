@@ -135,6 +135,7 @@ proof -
 qed
 
 theorem rust_monge_literal_factor_matches_schedule:
+  fixes reader :: "nat \<times> nat \<Rightarrow> bool"
   assumes valid: "rust_valid_chart frame seam marks"
     and lane: "i < (if carry then 4 else 32)"
     and tick: "t = 2 \<or> t = 4" and mark: "m < 2"
@@ -160,7 +161,7 @@ proof -
       literal_ticks t (board i) (map_prod int int (rust_literal_transform frame markpos))"
     by (rule rust_monge_literal_factor_lane[OF lane])
   show ?thesis using mark first second literal
-    by (cases m; auto simp: markpos_def rust_monge_cost_def literal_marked_weight_def)
+    by (cases m; auto simp: markpos_def rust_monge_cost_def literal_marked_weight_def split: if_splits)
 qed
 
 theorem rust_monge_literal_pair_ties:

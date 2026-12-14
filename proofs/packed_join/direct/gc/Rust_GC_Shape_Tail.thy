@@ -154,24 +154,28 @@ lemma rust_result_owner_checked_order:
   "length rust_result_owner_names = length rust_result_owner_order"
   by (simp_all add: rust_result_owner_names_def rust_result_owner_order_def)
 
+lemma rust_result_owner_changes_refl [simp]:
+  "rust_result_owner_changes xs xs = 0"
+  by (induction xs) auto
+
 lemma rust_result_owner_poll_invariants:
-  assumes poll: "rust_result_owner_poll xs budget = (ys, left, visited, done)"
+  assumes poll: "rust_result_owner_poll xs budget = (ys, left, visited, complete_flag)"
   shows "length ys = length xs \<and> left + visited = budget \<and>
     visited \<le> length xs \<and> drop visited ys = drop visited xs \<and>
     rust_result_owner_changes xs ys \<le> 1 \<and>
     (\<forall>i<length xs. xs ! i \<noteq> ys ! i \<longrightarrow> xs ! i \<noteq> None \<and> ys ! i = None) \<and>
-    (done \<longrightarrow> visited = length xs \<and> ys = xs) \<and>
+    (complete_flag \<longrightarrow> visited = length xs \<and> ys = xs) \<and>
     (xs \<noteq> [] \<and> 0 < budget \<longrightarrow> 0 < visited)"
   using poll
-proof (induction xs arbitrary: budget ys left visited done)
+proof (induction xs arbitrary: budget ys left visited complete_flag)
   case Nil
-  then show ?case by simp
+  then show ?case by auto
 next
   case (Cons x xs)
   show ?case
   proof (cases budget)
     case 0
-    then show ?thesis using Cons.prems by simp
+    then show ?thesis using Cons.prems by auto
   next
     case (Suc b)
     show ?thesis
