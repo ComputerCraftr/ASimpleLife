@@ -4,11 +4,14 @@ use std::sync::OnceLock;
 use std::time::Instant;
 
 static ENABLED: OnceLock<bool> = OnceLock::new();
+static RECEIPT: OnceLock<bool> = OnceLock::new();
 
 pub(super) struct Progress {
     previous: Option<Instant>,
     events: u64,
     target: u64,
+    legacy: bool,
+    receipt: bool,
 }
 
 impl Progress {
@@ -17,10 +20,16 @@ impl Progress {
             std::env::var_os("ASL_TRACE_HASHLIFE_MEMORY").as_deref()
                 == Some(std::ffi::OsStr::new("1"))
         });
+        let receipt = *RECEIPT.get_or_init(|| {
+            std::env::var_os("ASL_TRACE_HASHLIFE_RECEIPT").as_deref()
+                == Some(std::ffi::OsStr::new("1"))
+        });
         Self {
-            previous: enabled.then(Instant::now),
+            previous: (enabled || receipt).then(Instant::now),
             events: 0,
             target,
+            legacy: enabled,
+            receipt,
         }
     }
 
@@ -35,6 +44,27 @@ impl Progress {
         let now = Instant::now();
         self.previous = Some(now);
         let e = &session.engine;
+        if self.receipt && matches!(phase, "denied" | "reclaimed" | "committed") {
+            // All strings are fixed choices and all other fields are integers;
+            // formatting does not construct an owned JSON buffer.
+            eprintln!(
+                concat!(
+                    "hashlife_receipt ",
+                    "{{\"version\":1,\"kind\":\"segment\",\"phase\":\"{}\",",
+                    "\"start\":{},\"generation\":{},\"nodes\":{},\"gc_runs_total\":{},",
+                    "\"compacted\":{}}}"
+                ),
+                phase,
+                start,
+                session.current_generation,
+                e.node_count(),
+                e.stats.gc.gc_runs,
+                e.stats.gc.gc_reason == "compacted"
+            );
+        }
+        if !self.legacy {
+            return;
+        }
         // Only a compiler-provided source basename and line are emitted; paths
         // and user input are never included in the diagnostic.
         let denial_site = e

@@ -3,12 +3,61 @@ use super::HashLifeSession;
 
 impl HashLifeSession {
     pub(crate) fn trace_memory(&self, phase: &str) {
-        if std::env::var_os("ASL_TRACE_HASHLIFE_MEMORY").as_deref()
-            != Some(std::ffi::OsStr::new("1"))
-        {
+        let legacy = std::env::var_os("ASL_TRACE_HASHLIFE_MEMORY").as_deref()
+            == Some(std::ffi::OsStr::new("1"));
+        let receipt = std::env::var_os("ASL_TRACE_HASHLIFE_RECEIPT").as_deref()
+            == Some(std::ffi::OsStr::new("1"));
+        if !legacy && !receipt {
             return;
         }
         let a = &self.engine.allocation_lifetime;
+        if receipt && matches!(phase, "loaded" | "target" | "advance") {
+            let gc = &self.engine.stats.gc;
+            #[cfg(feature = "resumable-gc")]
+            let reuses = self.engine.node_columns.slot_revision();
+            #[cfg(not(feature = "resumable-gc"))]
+            let reuses = 0_u64;
+            // Fixed field names and a whitelisted phase allow direct formatting
+            // without building a heap-backed JSON value on a pressure path.
+            eprintln!(
+                concat!(
+                    "hashlife_receipt ",
+                    "{{\"version\":1,\"kind\":\"snapshot\",\"phase\":\"{}\",",
+                    "\"generation\":{},\"hard_bytes\":{},\"sampled_peak_bytes\":{},",
+                    "\"gc_runs\":{},\"nodes_before_compact\":{},\"nodes_after_compact\":{},",
+                    "\"reclaimed_slot_reuses\":{},\"reuse_available\":{},",
+                    "\"authoritative\":{},\"pressure_jump_backoff\":{},\"pressure_reuse_tasks\":{},",
+                    "\"pressure_flat_answer\":{},\"pressure_compact_answer\":{},\"pressure_dense_active\":{},",
+                    "\"pressure_compact_active\":{},\"pressure_sharded_active\":{},\"pressure_result_reclaim\":{},",
+                    "\"resumable_gc\":{},\"compact_shape_index\":{},\"compact_node_index\":{},\"compact_transform_index\":{}}}"
+                ),
+                phase,
+                self.generation(),
+                self.limits.hard_memory_bytes,
+                a.sampled_owned_peak_bytes,
+                gc.gc_runs,
+                gc.nodes_before_compact,
+                gc.nodes_after_compact,
+                reuses,
+                cfg!(feature = "resumable-gc"),
+                cfg!(feature = "authoritative-d4"),
+                cfg!(feature = "pressure-jump-backoff"),
+                cfg!(feature = "pressure-reuse-tasks"),
+                cfg!(feature = "pressure-flat-answer"),
+                cfg!(feature = "pressure-compact-answer"),
+                cfg!(feature = "pressure-dense-active"),
+                cfg!(feature = "pressure-compact-active"),
+                cfg!(feature = "pressure-sharded-active"),
+                cfg!(feature = "pressure-result-reclaim"),
+                cfg!(feature = "resumable-gc"),
+                cfg!(feature = "compact-shape-index"),
+                cfg!(feature = "compact-node-index"),
+                cfg!(feature = "compact-transform-index")
+            );
+        }
+        if !legacy {
+            return;
+        }
         eprintln!(
             "hashlife_memory phase={phase} generation={} retained_bytes={} hard_bytes={} soft_bytes={} sampled_peak_bytes={} reservation_bound_peak_bytes={} scoped_total_peak_bytes={} scoped_transient_peak_bytes={} coverage_complete={}",
             self.generation(),

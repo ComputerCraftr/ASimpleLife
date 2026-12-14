@@ -7,6 +7,83 @@ mod scalar_life;
 #[path = "../support/gc_macrocell_fixture.rs"]
 mod gc_macrocell_fixture;
 
+#[cfg(feature = "future-memory-audit")]
+#[test]
+fn public_pressure_receipt_is_versioned_and_legacy_remains_separate()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = std::env::temp_dir().join(format!("asimplelife-receipt-{}", std::process::id()));
+    fs::create_dir_all(&dir)?;
+    let run = |receipt: bool| {
+        Command::new(env!("CARGO_BIN_EXE_a_simple_life"))
+            .args([
+                "--headless",
+                "--pattern",
+                "glider",
+                "--target-generation",
+                "4",
+                "--steps",
+                "1",
+                "--delay-ms",
+                "0",
+            ])
+            .arg("--export-rle")
+            .arg(dir.join(if receipt { "typed.rle" } else { "legacy.rle" }))
+            .env_remove("ASL_TRACE_HASHLIFE_MEMORY")
+            .env_remove("ASL_TRACE_HASHLIFE_RECEIPT")
+            .env(
+                if receipt {
+                    "ASL_TRACE_HASHLIFE_RECEIPT"
+                } else {
+                    "ASL_TRACE_HASHLIFE_MEMORY"
+                },
+                "1",
+            )
+            .output()
+    };
+    let output = run(true)?;
+    assert!(output.status.success());
+    let text = std::str::from_utf8(&output.stderr)?;
+    let records: Vec<serde_json::Value> = text
+        .lines()
+        .filter_map(|line| line.strip_prefix("hashlife_receipt "))
+        .map(serde_json::from_str)
+        .collect::<Result<_, _>>()?;
+    let targets: Vec<_> = records
+        .iter()
+        .filter(|r| r["kind"] == "snapshot" && r["phase"] == "target")
+        .collect();
+    let [target] = targets.as_slice() else {
+        return Err("expected one target receipt".into());
+    };
+    assert_eq!(target["version"], 1);
+    assert_eq!(target["generation"], 4);
+    assert!(target["hard_bytes"].as_u64().is_some());
+    assert!(target["authoritative"].as_bool().is_some());
+    assert!(
+        !text
+            .lines()
+            .any(|line| line.starts_with("hashlife_memory "))
+    );
+    let legacy = run(false)?;
+    assert!(legacy.status.success());
+    let text = std::str::from_utf8(&legacy.stderr)?;
+    assert!(
+        text.lines()
+            .any(|line| line.starts_with("hashlife_memory phase=target "))
+    );
+    assert!(
+        !text
+            .lines()
+            .any(|line| line.starts_with("hashlife_receipt "))
+    );
+    assert_eq!(
+        fs::read(dir.join("typed.rle"))?,
+        fs::read(dir.join("legacy.rle"))?
+    );
+    fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
 #[test]
 fn load_files_and_explain_pattern_path_error() {
     let dir = std::env::temp_dir().join(format!("asimplelife-source-cli-{}", std::process::id()));
