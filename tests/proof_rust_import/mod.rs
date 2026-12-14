@@ -921,3 +921,5 @@ pub mod encoded_session;
 pub mod miter_dispatch;
 #[path = "sat/miter_tri.rs"]
 pub mod miter_tri;
+#[path = "sat/packet_precision.rs"]
+pub mod packet_precision;

@@ -26,3 +26,19 @@ fn miter_evaluator_helper_arms_are_source_checked() -> Result<(), String> {
     );
     Ok(())
 }
+
+#[test]
+fn packet_precision_import_rejects_wrong_scale() -> Result<(), String> {
+    let actual = include_str!(
+        "../../src/hashlife/scheduler/packed_parent/deep_constraint/compact_miter/hermite_wire.rs"
+    );
+    let generated = lowering::packet_precision::translate(actual)?;
+    assert!(generated.contains("549755813888"));
+    assert!(
+        lowering::packet_precision::translate(include_str!(
+            "fixtures/packet_bad_precision.fixture"
+        ))
+        .is_err()
+    );
+    Ok(())
+}
