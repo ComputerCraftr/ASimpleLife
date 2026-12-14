@@ -38,10 +38,10 @@ class RepeatableSpeedupTests(unittest.TestCase):
     def test_low_footprint_performance_does_not_require_gc(self) -> None:
         cap = 33554432
         sample = {
-            "measurement": {"exactDigest": "same", "pathReceipt": {
+            "measurement": {"exactDigest": "same", "profile": "interface8", "pathReceipt": {
                 "baseTransitionLanes": 0, "nativeBaseTransitionLanes": 0, "gcRuns": 0},
                 "memoryEvidence": {"sampledOwnedPeakBytes": 100}, "fullGridMaterializations": 0},
-            "requestSha256": "same", "observedRetainedHighWaterBytes": 95,
+            "allocationAuditScope": "d4-joint-v1", "requestSha256": "same", "observedRetainedHighWaterBytes": 95,
             "trackedMemoryLimitBytes": cap, "observedChildPeakRssBytes": 200,
             "processRustAllocationPeakUpperBoundBytes": 110,
             "processRustLogicalPeakUpperBoundBytes": 100,
@@ -52,14 +52,32 @@ class RepeatableSpeedupTests(unittest.TestCase):
                    ("baseline", "candidate", "baseline_audit", "candidate_audit")}
         item = cast(gate.Entry, {"case": {"family": "near-pressure", "allocationHardLimitBytes": cap,
                          "workload": {"kind": "other"}}, "baseDispatch": "none"})
-        campaign = cast(gate.Campaign, {"schemaVersion": 3, "targetFamily": "cold", "baselinePath": {},
-                    "candidatePath": {}})
+        campaign = cast(gate.Campaign, {"schemaVersion": 3, "targetFamily": "d4-repeat", "auditScope": "d4-joint-v1",
+                    "baselinePath": {}, "candidatePath": {}})
         self.assertTrue(gate.validate_pair(samples, item, campaign, None)[2])
+        for role in ("baseline", "candidate"):
+            with self.subTest(role=role):
+                missing = copy.deepcopy(samples)
+                del missing[role]["observedChildPeakRssBytes"]
+                with self.assertRaisesRegex(ValueError, "peak RSS"):
+                    gate.validate_pair(missing, item, campaign, None)
+                wrong_cap = copy.deepcopy(samples)
+                wrong_cap[role]["trackedMemoryLimitBytes"] += 1
+                with self.assertRaisesRegex(ValueError, "allocation exceeds"):
+                    gate.validate_pair(wrong_cap, item, campaign, None)
+        mismatched = copy.deepcopy(samples)
+        mismatched["candidate"]["measurement"]["exactDigest"] = "different"
+        with self.assertRaisesRegex(ValueError, "exact outputs differ"):
+            gate.validate_pair(mismatched, item, campaign, None)
+
+        # A historical D4 campaign still requires real slices and a usage floor.
         campaign["schemaVersion"] = 2
-        self.assertFalse(gate.validate_pair(samples, item, campaign, None)[2])
-        samples["candidate"]["measurement"]["exactDigest"] = "different"
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, "bounded GC slices"):
             gate.validate_pair(samples, item, campaign, None)
+        for measured in samples.values():
+            measured["measurement"]["pathReceipt"].update(gcRuns=1, gcEngineSliceCount=1,
+                                                         gcEngineSliceMaxUnits=4096)
+        self.assertFalse(gate.validate_pair(samples, item, campaign, None)[2])
 
     def test_joint_requires_separate_attested_backoff_control(self) -> None:
         campaign = json.loads(Path("benchmarks/fixtures/hashlife_d4_split_equal_v3.json").read_text())
