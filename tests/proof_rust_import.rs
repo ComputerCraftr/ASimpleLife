@@ -979,3 +979,6 @@ mod marked_parent_tests;
 
 #[path = "proof_rust_import/parent_polynomial_tests.rs"]
 mod parent_polynomial_tests;
+
+#[path = "proof_rust_import/miter_tri_tests.rs"]
+mod miter_tri_tests;

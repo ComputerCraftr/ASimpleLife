@@ -152,6 +152,30 @@ enum Tri {
     Unknown,
 }
 
+fn tri_not(value: Tri) -> Tri {
+    match value {
+        Tri::False => Tri::True,
+        Tri::True => Tri::False,
+        Tri::Unknown => Tri::Unknown,
+    }
+}
+
+fn tri_and(left: Tri, right: Tri) -> Tri {
+    match (left, right) {
+        (Tri::False, _) | (_, Tri::False) => Tri::False,
+        (Tri::True, Tri::True) => Tri::True,
+        _ => Tri::Unknown,
+    }
+}
+
+fn tri_xor(left: Tri, right: Tri) -> Tri {
+    match (left, right) {
+        (Tri::False, Tri::False) | (Tri::True, Tri::True) => Tri::False,
+        (Tri::False, Tri::True) | (Tri::True, Tri::False) => Tri::True,
+        _ => Tri::Unknown,
+    }
+}
+
 #[derive(Clone, Copy, Default)]
 struct Frame {
     depth: u8,
@@ -225,21 +249,9 @@ fn evaluate<F: FnMut() -> bool>(
             Gate::Input(_) => Tri::Unknown,
             Gate::Const(false) => Tri::False,
             Gate::Const(true) => Tri::True,
-            Gate::Not(a) => match values[usize::from(a)] {
-                Tri::False => Tri::True,
-                Tri::True => Tri::False,
-                Tri::Unknown => Tri::Unknown,
-            },
-            Gate::And(a, b) => match (values[usize::from(a)], values[usize::from(b)]) {
-                (Tri::False, _) | (_, Tri::False) => Tri::False,
-                (Tri::True, Tri::True) => Tri::True,
-                _ => Tri::Unknown,
-            },
-            Gate::Xor(a, b) => match (values[usize::from(a)], values[usize::from(b)]) {
-                (Tri::False, Tri::False) | (Tri::True, Tri::True) => Tri::False,
-                (Tri::False, Tri::True) | (Tri::True, Tri::False) => Tri::True,
-                _ => Tri::Unknown,
-            },
+            Gate::Not(a) => tri_not(values[usize::from(a)]),
+            Gate::And(a, b) => tri_and(values[usize::from(a)], values[usize::from(b)]),
+            Gate::Xor(a, b) => tri_xor(values[usize::from(a)], values[usize::from(b)]),
         };
     }
     Some(values[usize::from(m.discrepancy)])

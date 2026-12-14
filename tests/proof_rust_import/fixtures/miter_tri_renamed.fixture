@@ -1,0 +1,11 @@
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tri { False, True, Unknown }
+fn tri_not(x: Tri) -> Tri {
+    match x { Tri::False => Tri::True, Tri::True => Tri::False, Tri::Unknown => Tri::Unknown }
+}
+fn tri_and(a: Tri, b: Tri) -> Tri {
+    match (a, b) { (Tri::False, _) | (_, Tri::False) => Tri::False, (Tri::True, Tri::True) => Tri::True, _ => Tri::Unknown }
+}
+fn tri_xor(a: Tri, b: Tri) -> Tri {
+    match (a, b) { (Tri::False, Tri::False) | (Tri::True, Tri::True) => Tri::False, (Tri::False, Tri::True) | (Tri::True, Tri::False) => Tri::True, _ => Tri::Unknown }
+}

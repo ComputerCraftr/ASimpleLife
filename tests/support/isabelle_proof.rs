@@ -188,6 +188,10 @@ const DONORS: &[(&str, &str)] = &[
         "src/hashlife/session/parent_polynomial.rs",
     ),
     ("through_session.rs", "src/hashlife/session/through_seam.rs"),
+    (
+        "compact_miter.rs",
+        "src/hashlife/scheduler/packed_parent/deep_constraint/compact_miter.rs",
+    ),
 ];
 
 pub(super) fn run() -> Result<()> {
@@ -463,6 +467,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         planar_tick,
         parent_polynomial,
         through_session,
+        compact_miter,
     ] = contents.as_slice()
     else {
         return Err("missing Rust donor".into());
@@ -494,6 +499,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::encoded_physical_seam::render(physical_seam, glider)?,
         rust_import::encoded_physical_workload::render(physical_workload)?,
         rust_import::encoded_session::render(through_session, bitgrid)?,
+        rust_import::miter_tri::translate(compact_miter)?,
         rust_import::encoded_interval::translate_nohit(glider)?,
         rust_import::encoded_interval::admission::translate_seam(glider)?,
         rust_import::encoded_interval::admission::translate_first_hit(glider)?,
