@@ -385,21 +385,29 @@ time, owned memory and observed child peak RSS for each workload. Ordinary
 workloads do not need to fill a particular fraction of their memory cap.
 Version 2 registrations retain their original pressure requirements.
 
-GC changes also need a separate pressure check. Register the audited candidate
-and the shared Rust supervisor before running the fixed wide-soup fixture:
+GC changes also need a separate pressure check. Build the audited candidate
+and the shared Rust supervisor from the same clean checkout. Set `SUPERVISOR`
+to the executable path printed by Cargo. Use a fresh output directory for
+each registration.
 
 ```sh
+cargo build --release --locked --bin future_measure --features reserved-gc-step,future-memory-audit
+cargo test --locked --test isabelle_watchdog --no-run
+mkdir -p evidence
 python3 -B -m benchmarks.drivers.hashlife_gc_qualification register \
-  --candidate /path/to/future_measure --supervisor /path/to/isabelle_watchdog-test \
-  --binary-source-revision COMPILED_REVISION --output evidence/gc-pressure
+  --candidate target/release/future_measure --supervisor "$SUPERVISOR" \
+  --binary-source-revision "$(git rev-parse HEAD)" --output evidence/gc-pressure
 python3 -B -m benchmarks.drivers.hashlife_gc_qualification run \
   --registration evidence/gc-pressure/registration.json
 ```
 
-The controller runs the pinned candidate itself and requires successful
-advancement twice at the same cap, exact board and snapshot checks, reuse in
-both advances, bounded slices and no allocation attempts. The GC report is a
-separate correctness result; it does not replace the paired performance gate.
+The controller runs the [wide soup](reserved-step.md#reproduce-the-pressure-audit)
+with at least 24 MiB initially retained under a 32 MiB cap. Both advances must
+reuse reclaimed slots at that cap. The controller checks the committed cells
+and reloaded snapshot against an independent Life simulation. It requires
+measured GC slices of at most 4,096 charged units and zero allocation attempts
+in the advance window. This bounds measured GC work, not elapsed time. GC
+promotion requires both this result and the paired performance result.
 
 ## Exact Join Cutover Measurements
 
