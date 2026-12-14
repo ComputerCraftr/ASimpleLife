@@ -226,6 +226,9 @@ pub struct HashLifeReclamationStats {
     /// Most recent denied engine reservation (file, line, requested, retained, transient).
     #[cfg(feature = "future-memory-audit")]
     pub last_denial: Option<(&'static str, u32, u128, u128, u128)>,
+    /// Engine bytes before and after the successful active collection with
+    /// the largest starting size. Zeroes mean no observed reduction.
+    pub largest_active_reclaim: (usize, usize),
     /// Successful claims from the published canonical-shape free chain.
     pub reclaimed_shape_row_reuses: u64,
     pub canonical_shape_rows: usize,

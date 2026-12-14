@@ -240,6 +240,8 @@ pub(crate) struct GcStats {
     pub(crate) gc_cache_slice_max_units: usize,
     #[cfg(feature = "resumable-gc")]
     pub(crate) gc_cache_bytes_released: usize,
+    #[cfg(feature = "resumable-gc")]
+    pub(crate) largest_active_reclaim: (usize, usize),
     /// Largest observed slice wall time, including scheduler interruptions and
     /// any deallocation inside that slice. Total time includes all phases.
     pub(crate) gc_slice_max_elapsed_ns: u128,

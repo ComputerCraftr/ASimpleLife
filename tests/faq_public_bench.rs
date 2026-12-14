@@ -170,10 +170,10 @@ fn one(case: Case, candidate: bool) -> Result<Value, String> {
             let result = query
                 .query(origin, demand, budget)
                 .ok_or("marked query refused")?;
-            if let Some(previous) = answer {
-                if !same_response(&previous, &result) {
-                    return Err("repeated response changed".into());
-                }
+            if let Some(previous) = answer
+                && !same_response(&previous, &result)
+            {
+                return Err("repeated response changed".into());
             }
             if budget > 0 && result.cache_hit != (index > 0) {
                 return Err("fast dispatch/hit not observed".into());
@@ -235,7 +235,16 @@ fn one(case: Case, candidate: bool) -> Result<Value, String> {
         Option<usize>,
         Option<&str>,
     ) = (None, None, None, None, None);
-    let evidence_reclaimed = reuse.is_some_and(|n| n > 0)
+    #[cfg(feature = "resumable-gc")]
+    let (before_gc, after_gc) = session.reclamation_stats().largest_active_reclaim;
+    #[cfg(not(feature = "resumable-gc"))]
+    let (before_gc, after_gc) = (0_usize, 0_usize);
+    sampled_owned = sampled_owned.max(before_gc as u128);
+    if sampled_owned > CAP {
+        return Err("owned limit exceeded".into());
+    }
+    let evidence_reclaimed = before_gc > after_gc
+        || reuse.is_some_and(|n| n > 0)
         || released.is_some_and(|n| n > 0)
         || (reason == Some("compacted") && before_mark.zip(after_mark).is_some_and(|(a, b)| a > b));
     let pressure_ok = !case.pressure
@@ -250,6 +259,7 @@ fn one(case: Case, candidate: bool) -> Result<Value, String> {
         "factors":factors,"workBound":work,"sampledOwnedBytes":u64::try_from(sampled_owned).map_err(|_| "owned overflow")?,
         "capBytes":u64::try_from(CAP).map_err(|_| "cap overflow")?,
         "sessionInlineBytes":session_inline,"contextInlineBytes":context_inline,
+        "beforeGcBytes":before_gc,"afterGcBytes":after_gc,
         "gcRuns":stats_before.gc_runs,"gcRunsAfterQuery":stats_after.gc_runs,
         "reusedSlots":reuse,"cacheBytesReleased":released,"gcNodesBefore":before_mark,
         "gcNodesAfter":after_mark,"lastGcReason":reason,"reclaimObserved":evidence_reclaimed,

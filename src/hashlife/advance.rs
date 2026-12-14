@@ -43,7 +43,8 @@ impl HashLifeEngine {
         soft_memory_bytes: u128,
         hard_memory_bytes: u128,
     ) -> Option<NodeId> {
-        let allocated = super::memory::wide_allocated_bytes(self.allocated_bytes());
+        let before = self.allocated_bytes();
+        let allocated = super::memory::wide_allocated_bytes(before);
         let near_hard_limit = allocated >= hard_memory_bytes.saturating_sub(hard_memory_bytes / 5);
         let changed = self.node_count() != self.last_collection.nodes
             || self.retained_roots.last().copied() != current_root
@@ -55,7 +56,10 @@ impl HashLifeEngine {
             self.release_optional_cache_storage();
             #[cfg(all(feature = "pressure-dense-active", feature = "pressure-shape-trim"))]
             self.trim_idle_active_storage();
-            if super::memory::wide_allocated_bytes(self.allocated_bytes()) < allocated {
+            let after = self.allocated_bytes();
+            if after < before {
+                #[cfg(feature = "resumable-gc")]
+                self.record_active_reclaim(before, after);
                 self.stats.gc.gc_runs += 1;
                 self.stats.gc.gc_reason = "pressure_cache_release";
                 self.stats.gc.gc_elapsed_ns += started.elapsed().as_nanos();
@@ -92,7 +96,16 @@ impl HashLifeEngine {
             },
             hard_memory_bytes,
         );
+        #[cfg(feature = "resumable-gc")]
+        self.record_active_reclaim(before, self.allocated_bytes());
         self.retained_roots.last().copied()
+    }
+
+    #[cfg(feature = "resumable-gc")]
+    fn record_active_reclaim(&mut self, before: usize, after: usize) {
+        if after < before && before > self.stats.gc.largest_active_reclaim.0 {
+            self.stats.gc.largest_active_reclaim = (before, after);
+        }
     }
 
     pub(super) fn advance_pow2(&mut self, node: NodeId, step_exp: u32) -> NodeId {
