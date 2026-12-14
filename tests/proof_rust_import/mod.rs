@@ -850,6 +850,7 @@ pub mod spatial_jump;
 #[path = "separator/candidate_four_tick.rs"]
 pub mod candidate_four_tick;
 
+#[path = "spatial/spatial_method.rs"]
 mod spatial_method;
 #[allow(dead_code, reason = "Native proof and focused tests")]
 #[path = "spatial/spatial_overlap.rs"]

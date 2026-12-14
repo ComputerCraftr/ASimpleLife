@@ -501,7 +501,8 @@ mod tests {
 
     #[test]
     fn glider_import_checks_actual_seed_and_port_literals() -> Result<(), String> {
-        let source = include_str!("../../../src/hashlife/scheduler/packed_parent/through_glider.rs");
+        let source =
+            include_str!("../../../src/hashlife/scheduler/packed_parent/through_glider.rs");
         let original = render_glider_positions(source, PARENT)?;
         let altered = source.replacen("(8, 8)", "(8, 9)", 1);
         assert_ne!(original, render_glider_positions(&altered, PARENT)?);

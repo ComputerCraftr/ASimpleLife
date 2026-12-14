@@ -320,11 +320,19 @@ fn stage(root: &Path, output: &Path, mode: &ProofMode) -> Result<PathBuf> {
                     {
                         let destination = typed.join(theory.file_name());
                         if destination.exists() {
-                            return Err(format!("duplicate staged theory {}", destination.display()).into());
+                            return Err(format!(
+                                "duplicate staged theory {}",
+                                destination.display()
+                            )
+                            .into());
                         }
                         fs::copy(theory.path(), destination)?;
                     } else {
-                        return Err(format!("unexpected direct proof entry {}", theory.path().display()).into());
+                        return Err(format!(
+                            "unexpected direct proof entry {}",
+                            theory.path().display()
+                        )
+                        .into());
                     }
                 }
             }

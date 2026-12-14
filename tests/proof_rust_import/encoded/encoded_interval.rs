@@ -1,5 +1,7 @@
 //! Typed import of the bounded four-channel Rust interval update.
+#[path = "encoded_interval/admission.rs"]
 pub mod admission;
+#[path = "encoded_interval/caller.rs"]
 pub mod caller;
 
 use quote::ToTokens;
