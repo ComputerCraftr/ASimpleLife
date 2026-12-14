@@ -156,7 +156,7 @@ fn row_index(expr: &Expr, result: &syn::Ident, entry: &syn::Ident) -> Result<usi
     }
 }
 
-pub(super) fn lower(file: &syn::File, parent: &str) -> Result<String, String> {
+pub(super) fn lower_jets(file: &syn::File, parent: &str) -> Result<String, String> {
     let imported: Vec<_> = file
         .items
         .iter()

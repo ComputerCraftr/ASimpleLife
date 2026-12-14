@@ -423,7 +423,7 @@ pub fn translate_lanes(source: &str) -> Result<String, String> {
 pub fn translate_jets(source: &str, parent: &str) -> Result<String, String> {
     let file = syn::parse_file(source).map_err(|e| e.to_string())?;
     lower_lanes(&file)?;
-    super::parent_jets::lower(&file, parent)
+    super::parent_jets::lower_jets(&file, parent)
 }
 
 /// Check the polynomial donor once, sharing the same syntax and array types.
@@ -432,7 +432,7 @@ pub fn translate(source: &str, parent: &str) -> Result<String, String> {
     Ok(format!(
         "{}\n{}\n{}\n{}\n{}\n{}",
         lower_lanes(&file)?,
-        super::parent_jets::lower(&file, parent)?,
+        super::parent_jets::lower_jets(&file, parent)?,
         cauchy(&file)?,
         super::parent_modpow::translate(&file)?,
         super::parent_matrix_power::translate(&file)?,
