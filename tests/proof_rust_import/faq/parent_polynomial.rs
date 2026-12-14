@@ -435,7 +435,7 @@ pub fn translate_cauchy(source: &str) -> Result<String, String> {
     cauchy(&file)
 }
 
-// Draft Cauchy source extraction; called only after the surrounding module has
+// Cauchy source extraction; called only after the surrounding module has
 // passed the same primitive/alias checks as the lane lowering.
 fn abstract_power(
     source: &syn::File,
