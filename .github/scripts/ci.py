@@ -106,7 +106,9 @@ def libtest_inventory(listing: str) -> set[str]:
 
 def _run(command: list[str], *, stdout: int | None = None) -> subprocess.CompletedProcess[str]:
     print("+", " ".join(map(str, command)), flush=True)
-    lint = command[:2] == ["cargo", "clippy"]
+    # The FreeBSD toolchain check emits plain text. Only a compilation
+    # must supply a complete Cargo diagnostic stream.
+    lint = command[:2] == ["cargo", "clippy"] and command[2:] != ["--version"]
     if lint or ("--lib" in command and "test" in command):
         # Cargo reports success even when a renamed filter selects nothing.
         # Stream diagnostics and require a positive libtest summary as well.

@@ -40,6 +40,10 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(plan.count([sys.executable, "-B", ".github/scripts/python_checks.py"]), 1)
         self.assertFalse(any("unittest" in argv for argv in plan))
 
+    def test_freebsd_clippy_version_probe_is_plain_text(self) -> None:
+        probe = ci.run(["cargo", "clippy", "--version"], stdout=subprocess.PIPE)
+        self.assertTrue(probe.stdout.startswith("clippy "), probe.stdout)
+
     def test_lint_profiles_enforce_all_flags(self) -> None:
         default = ci.lint_command()
         full = ci.lint_command(all_features=True)
@@ -173,12 +177,12 @@ class PlanTests(unittest.TestCase):
             path = directory + os.pathsep + os.environ.get("PATH", "")
             good = json.dumps({"reason": "build-finished", "success": True})
             with patch.dict(os.environ, {"PATH": path, "ASL_FAKE_CARGO_OUTPUT": good}):
-                ci.run(["cargo", "clippy"])
+                ci.run(ci.lint_command())
                 for output in ("", "not json", good + "\n" + good,
                                json.dumps({"reason": "build-finished", "success": False})):
                     with self.subTest(output=output), patch.dict(os.environ, {"ASL_FAKE_CARGO_OUTPUT": output}):
                         with self.assertRaises(RuntimeError):
-                            ci.run(["cargo", "clippy"])
+                            ci.run(ci.lint_command())
 
     def test_musl_fails_closed_when_static_cfg_is_absent(self) -> None:
         with patch.object(ci, 'run', return_value=subprocess.CompletedProcess([], 0, stdout='')) as run:
