@@ -83,6 +83,38 @@ fn public_cli_rejects_bad_seed_and_invalid_backend_options()
 }
 
 #[test]
+fn oversized_random_source_fails_before_generation() -> Result<(), Box<dyn std::error::Error>> {
+    let mut config = Config {
+        pattern: "random".into(),
+        width: 1_000_000,
+        height: 1_000_000,
+        ..Config::default()
+    };
+    assert!(initial_grid(&config).is_err());
+    assert!(prepare_config_source(&config).is_err());
+    let output = Command::new(env!("CARGO_BIN_EXE_a_simple_life"))
+        .args([
+            "--headless",
+            "--pattern",
+            "random",
+            "--width",
+            "1000000",
+            "--height",
+            "1000000",
+            "--steps",
+            "1",
+        ])
+        .output()?;
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("random source exceeds"));
+    config.width = 49;
+    config.height = 29;
+    let expected = a_simple_life::generators::random_soup(32, 29, 37, config.seed);
+    assert_eq!(initial_grid(&config)?, expected);
+    Ok(())
+}
+
+#[test]
 fn public_bf_source_reads_are_bounded_and_missing_files_fail()
 -> Result<(), Box<dyn std::error::Error>> {
     use std::fs::{self, OpenOptions};

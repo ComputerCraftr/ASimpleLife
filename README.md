@@ -31,7 +31,9 @@ Headless rendering is terminal output, not a machine-readable event stream.
 Built-in patterns include `block`, `blinker`, `glider`, `pulsar`, `diehard`,
 `acorn`, `r_pentomino`, `gosper_glider_gun`,
 `glider_producing_switch_engine`, `blinker_puffer_1`, and `random`. For a
-repeatable random soup, use `--pattern random --seed 42`. Run
+repeatable random soup, use `--pattern random --seed 42`. The seed area can
+span up to 131,072 chunks of 8×8 cells. Reduce `--width` or `--height` if
+the requested area exceeds this limit. Run
 `cargo run --release --bin a_simple_life -- --help` for all flags.
 
 ## Open and save

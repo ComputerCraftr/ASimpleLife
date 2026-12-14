@@ -157,18 +157,20 @@ fn run_length(run: Coord) -> Coord {
 }
 
 pub fn random_soup(width: Coord, height: Coord, fill_percent: u32, seed: u64) -> BitGrid {
-    let mut rng = SplitMix64::new(seed);
-    let mut cells = Vec::new();
-
-    for y in 0..height {
-        for x in 0..width {
-            if rng.next_u32() % 100 < fill_percent {
-                cells.push((x, y));
-            }
-        }
-    }
-
+    let cells = random_cells(width, height, fill_percent, seed).collect::<Vec<_>>();
     BitGrid::from_cells(&cells)
+}
+
+pub(crate) fn random_cells(
+    width: Coord,
+    height: Coord,
+    fill_percent: u32,
+    seed: u64,
+) -> impl Iterator<Item = Cell> {
+    let mut rng = SplitMix64::new(seed);
+    (0..height)
+        .flat_map(move |y| (0..width).map(move |x| (x, y)))
+        .filter(move |_| rng.next_u32() % 100 < fill_percent)
 }
 
 #[derive(Clone, Debug)]
