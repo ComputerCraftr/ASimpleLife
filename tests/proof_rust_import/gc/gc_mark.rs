@@ -2,12 +2,7 @@
 //!
 //! The generated step includes the exact zero-write address and cursor/budget
 //! updates. Full array refinement and publication are separate obligations.
-use quote::ToTokens;
 use syn::{Expr, ImplItem, Item, Lit, Stmt};
-
-fn tokens<T: ToTokens>(value: &T) -> String {
-    value.to_token_stream().to_string()
-}
 
 fn literal(expr: &Expr) -> Result<u64, String> {
     let Expr::Lit(expr) = expr else {
@@ -28,7 +23,10 @@ fn constant<'a>(file: &'a syn::File, name: &str) -> Result<&'a syn::ItemConst, S
         _ => None,
     });
     let value = found.next().ok_or_else(|| format!("missing {name}"))?;
-    if found.next().is_some() || !value.attrs.is_empty() || tokens(&value.ty) != "usize" {
+    if found.next().is_some()
+        || !value.attrs.is_empty()
+        || !super::d4_composition::named_type(&value.ty, "usize")
+    {
         return Err(format!("ambiguous or configured {name}"));
     }
     Ok(value)
@@ -38,7 +36,9 @@ fn local<'a>(stmt: &'a Stmt, name: &str) -> Result<&'a Expr, String> {
     let Stmt::Local(local) = stmt else {
         return Err(format!("missing local {name}"));
     };
-    if !local.attrs.is_empty() || tokens(&local.pat) != name {
+    if !local.attrs.is_empty()
+        || !matches!(&local.pat, syn::Pat::Ident(id) if id.ident == name && id.attrs.is_empty() && id.by_ref.is_none() && id.mutability.is_none() && id.subpat.is_none())
+    {
         return Err(format!("unexpected local {name}"));
     }
     let init = local
@@ -60,8 +60,8 @@ fn statement(stmt: &Stmt) -> Result<&Expr, String> {
 
 fn require_expr(expr: &Expr, expected: &str) -> Result<(), String> {
     let parsed: Expr = syn::parse_str(expected).map_err(|e| format!("internal pattern: {e}"))?;
-    if tokens(expr) != tokens(&parsed) {
-        return Err(format!("unsupported expression: {}", tokens(expr)));
+    if *expr != parsed {
+        return Err("unsupported mark expression".into());
     }
     Ok(())
 }
@@ -80,7 +80,7 @@ pub fn render_gc_mark(arena: &str, gc: &str) -> Result<String, String> {
     };
     if !matches!(len.op, syn::BinOp::Shl(_))
         || literal(&len.left)? != 1
-        || tokens(&len.right) != "NODE_SEGMENT_SHIFT"
+        || !super::syntax_path::expression_path(&len.right, &["NODE_SEGMENT_SHIFT"])
     {
         return Err("invalid segment length expression".into());
     }
@@ -88,7 +88,10 @@ pub fn render_gc_mark(arena: &str, gc: &str) -> Result<String, String> {
         .items
         .iter()
         .filter_map(|item| match item {
-            Item::Impl(item) if item.trait_.is_none() && tokens(&item.self_ty) == "NodeColumns" => {
+            Item::Impl(item)
+                if item.trait_.is_none()
+                    && super::d4_composition::named_type(&item.self_ty, "NodeColumns") =>
+            {
                 Some(item)
             }
             _ => None,
@@ -102,8 +105,8 @@ pub fn render_gc_mark(arena: &str, gc: &str) -> Result<String, String> {
     if methods.next().is_some()
         || method.sig.asyncness.is_some()
         || !matches!(method.sig.safety, syn::Safety::Default)
-        || tokens(&method.sig.inputs) != "& mut self , cursor : & mut usize , budget : & mut usize"
-        || tokens(&method.sig.output) != "-> bool"
+        || method.sig
+            != syn::parse_quote!(fn clear_marks_slice(&mut self, cursor: &mut usize, budget: &mut usize) -> bool)
         || method.attrs.iter().any(|attr| !attr.path().is_ident("doc"))
     {
         return Err("unsupported clear_marks_slice signature".into());
@@ -114,7 +117,9 @@ pub fn render_gc_mark(arena: &str, gc: &str) -> Result<String, String> {
     let Expr::Binary(divisor) = local(words, "words_per_segment")? else {
         return Err("unsupported words-per-segment expression".into());
     };
-    if !matches!(divisor.op, syn::BinOp::Div(_)) || tokens(&divisor.left) != "NODE_SEGMENT_LEN" {
+    if !matches!(divisor.op, syn::BinOp::Div(_))
+        || !super::syntax_path::expression_path(&divisor.left, &["NODE_SEGMENT_LEN"])
+    {
         return Err("unsupported words-per-segment expression".into());
     }
     let bits = literal(&divisor.right)?;

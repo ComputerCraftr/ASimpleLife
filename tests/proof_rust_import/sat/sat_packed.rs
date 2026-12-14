@@ -1,13 +1,14 @@
 //! Lower the packed closed-action body into an explicit per-lane model.
 //! The semantics of external `wide` primitives are a separate trust boundary.
-use quote::ToTokens;
 use syn::{BinOp, Expr, Item, Pat, Stmt};
 
-fn tokens<T: ToTokens>(node: &T) -> String {
-    node.to_token_stream().to_string()
-}
 fn path(expr: &Expr, expected: &str) -> bool {
-    matches!(expr, Expr::Path(p) if p.attrs.is_empty() && p.qself.is_none() && tokens(&p.path) == expected)
+    match expected {
+        "u64x4 :: new" => super::syntax_path::expression_path(expr, &["u64x4", "new"]),
+        "u64x4 :: splat" => super::syntax_path::expression_path(expr, &["u64x4", "splat"]),
+        "u64x4 :: ZERO" => super::syntax_path::expression_path(expr, &["u64x4", "ZERO"]),
+        _ => super::syntax_path::expression_path(expr, &[expected]),
+    }
 }
 fn local<'a>(stmt: &'a Stmt, name: &str, mutable: bool) -> Result<&'a Expr, String> {
     let Stmt::Local(local) = stmt else {
@@ -76,7 +77,7 @@ pub fn translate(source: &str) -> Result<String, String> {
     if functions.next().is_some()
         || !f.attrs.is_empty()
         || !matches!(f.vis, syn::Visibility::Inherited)
-        || tokens(&f.sig) != tokens(&expected)
+        || f.sig != expected
     {
         return Err("packed signature".into());
     }

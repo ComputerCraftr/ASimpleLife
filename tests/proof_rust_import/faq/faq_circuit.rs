@@ -1,11 +1,6 @@
 //! Fail-closed source lowering of the FAQ packed Life-factor circuit.
-use quote::ToTokens;
 use std::collections::BTreeMap;
 use syn::{BinOp, Expr, Item, Pat, Stmt};
-
-fn tokens<T: ToTokens>(value: &T) -> String {
-    value.to_token_stream().to_string()
-}
 
 fn local_name(local: &syn::Local) -> Result<(String, &Expr), String> {
     let Pat::Ident(id) = &local.pat else {
@@ -49,16 +44,16 @@ pub fn translate(source: &str) -> Result<String, String> {
         .items
         .iter()
         .filter_map(|item| match item {
-            Item::Use(u) => Some(tokens(u)),
+            Item::Use(u) => Some(u),
             _ => None,
         })
         .collect();
-    if actual_uses != expected_uses.iter().map(tokens).collect::<Vec<_>>() {
+    if !actual_uses.into_iter().eq(expected_uses.iter()) {
         return Err("unsupported FAQ imports".into());
     }
-    let expected_macro: syn::ItemMacro = syn::parse_quote! {
-        #[cfg(test)]
-        thread_local! { pub(in crate::hashlife) static POISON_FAQ_PACKED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+    let expected_attribute: syn::Attribute = syn::parse_quote!(#[cfg(test)]);
+    let expected_static: syn::ItemStatic = syn::parse_quote! {
+        pub(in crate::hashlife) static POISON_FAQ_PACKED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     };
     for item in &file.items {
         let name = match item {
@@ -76,8 +71,19 @@ pub fn translate(source: &str) -> Result<String, String> {
             return Err("shadowed FAQ binding".into());
         }
         match item {
-            Item::Macro(m) if tokens(m) != tokens(&expected_macro) => {
-                return Err("unsupported FAQ macro".into());
+            Item::Macro(m) => {
+                if m.attrs != [expected_attribute.clone()]
+                    || m.ident.is_some()
+                    || m.semi_token.is_some()
+                    || !m.mac.path.is_ident("thread_local")
+                    || !matches!(m.mac.delimiter, syn::MacroDelimiter::Brace(_))
+                    || syn::parse2::<syn::ItemStatic>(m.mac.tokens.clone())
+                        .ok()
+                        .as_ref()
+                        != Some(&expected_static)
+                {
+                    return Err("unsupported FAQ macro".into());
+                }
             }
             Item::ExternCrate(_) | Item::ForeignMod(_) | Item::Verbatim(_) => {
                 return Err("unsupported FAQ namespace".into());
@@ -95,7 +101,7 @@ pub fn translate(source: &str) -> Result<String, String> {
     if fs.next().is_some()
         || f.attrs.iter().any(|a| !a.path().is_ident("doc"))
         || !matches!(f.vis, syn::Visibility::Inherited)
-        || tokens(&f.sig) != tokens(&sig)
+        || f.sig != sig
     {
         return Err("unsupported FAQ next_cell signature".into());
     }
