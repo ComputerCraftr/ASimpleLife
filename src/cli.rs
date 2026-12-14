@@ -95,12 +95,22 @@ pub struct BenchmarkCliConfig {
     pub diagnostic: bool,
 }
 
+fn arguments() -> Result<Vec<String>, CliAction> {
+    env::args_os()
+        .skip(1)
+        .map(|arg| {
+            arg.into_string()
+                .map_err(|_| CliAction::Error("arguments must be UTF-8".into()))
+        })
+        .collect()
+}
+
 pub fn parse_args() -> Result<Config, CliAction> {
-    parse_from(env::args().skip(1))
+    parse_from(arguments()?)
 }
 
 pub fn parse_benchmark_args() -> Result<BenchmarkCliConfig, CliAction> {
-    parse_benchmark_from(env::args().skip(1))
+    parse_benchmark_from(arguments()?)
 }
 
 fn parse_from<I>(args: I) -> Result<Config, CliAction>
@@ -418,32 +428,72 @@ where
         .map_err(|_| CliAction::Error(format!("invalid value for {flag}: {value}")))
 }
 
-pub fn print_help() {
-    println!("ASimpleLife");
-    println!("  --pattern <name>   {APP_PATTERN_HELP}");
-    println!("  --steps <n>        number of generations to run");
-    println!("  --tui              force the interactive TUI");
-    println!("  --bf-qft <program> --qft-input <byte> --qft-devkit <dir>");
-    println!("                     build a physical CPU with --headless --export-binary");
+pub fn print_help() -> std::io::Result<()> {
+    use std::io::Write;
+    let mut out = std::io::stdout().lock();
+    writeln!(out, "ASimpleLife")?;
+    writeln!(out, "  --pattern <name>   {APP_PATTERN_HELP}")?;
+    writeln!(out, "  --steps <n>        number of displayed frames")?;
+    writeln!(out, "  --tui              force the interactive TUI")?;
+    writeln!(
+        out,
+        "  --bf-qft <program> --qft-input <byte> --qft-devkit <dir>"
+    )?;
+    writeln!(
+        out,
+        "                     build a physical CPU with --headless --export-binary"
+    )?;
     let memory_mib = HashLifeLimits::default().hard_memory_bytes / (1024 * 1024);
-    println!(
+    writeln!(
+        out,
         "  --hashlife-memory-mib <n>  HashLife allocation budget in MiB (default {memory_mib})"
-    );
-    println!("  --headless         force finite noninteractive rendering");
-    println!("  --load <file>      load RLE, XRLE, Golly Macrocell, or a native file");
-    println!("  --export-macrocell <file>  export the prepared state as Golly Macrocell");
-    println!("  --export-life106 <file>    export generation zero in Life 1.06 format");
-    println!("  --export-plaintext <file>  export generation zero in plaintext format");
-    println!("  --export-binary <file>  export the prepared state as a binary DAG and exit");
-    println!("  --export-rle <file>  export the prepared state as XRLE and exit");
-    println!("  --max-generations <n>  classifier generation horizon");
-    println!("  --target-generation <n>  start rendering/classifying at generation n");
-    println!("  --step-generations <n>  generations to advance per rendered frame");
-    println!("  --delay-ms <n>     frame delay in milliseconds");
-    println!("  --width <n>        terminal character width");
-    println!("  --height <n>       terminal character height");
-    println!("  --seed <n>         RNG seed for random soups");
-    println!("  --classify         print classification and exit");
+    )?;
+    writeln!(
+        out,
+        "  --headless         force finite noninteractive rendering"
+    )?;
+    writeln!(
+        out,
+        "  --load <file>      load RLE, XRLE, Golly Macrocell, Life 1.06, plaintext or a native file"
+    )?;
+    writeln!(
+        out,
+        "  --export-macrocell <file>  export the prepared state as Golly Macrocell"
+    )?;
+    writeln!(
+        out,
+        "  --export-life106 <file>    export generation zero in Life 1.06 format"
+    )?;
+    writeln!(
+        out,
+        "  --export-plaintext <file>  export generation zero in plaintext format"
+    )?;
+    writeln!(
+        out,
+        "  --export-binary <file>  export the prepared state as a binary DAG and exit"
+    )?;
+    writeln!(
+        out,
+        "  --export-rle <file>  export the prepared state as XRLE and exit"
+    )?;
+    writeln!(
+        out,
+        "  --max-generations <n>  classifier generation horizon"
+    )?;
+    writeln!(
+        out,
+        "  --target-generation <n>  start rendering/classifying at generation n"
+    )?;
+    writeln!(
+        out,
+        "  --step-generations <n>  generations to advance per rendered frame"
+    )?;
+    writeln!(out, "  --delay-ms <n>     frame delay in milliseconds")?;
+    writeln!(out, "  --width <n>        terminal character width")?;
+    writeln!(out, "  --height <n>       terminal character height")?;
+    writeln!(out, "  --seed <n>         RNG seed for random soups")?;
+    writeln!(out, "  --classify         print classification and exit")?;
+    out.flush()
 }
 
 pub fn print_benchmark_help() {

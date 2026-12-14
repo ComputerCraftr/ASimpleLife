@@ -26,7 +26,8 @@ cargo run --locked --release --bin a_simple_life -- --headless --pattern block -
 
 `--steps` counts displayed frames. `--step-generations` sets the interval
 between frames. To start at an absolute generation, use `--target-generation`.
-Headless rendering is terminal output, not a machine-readable event stream.
+Headless rendering writes terminal output. The viewport is limited to 65,535
+columns or rows and 8,388,608 character positions in total.
 
 Built-in patterns include `block`, `blinker`, `glider`, `pulsar`, `diehard`,
 `acorn`, `r_pentomino`, `gosper_glider_gun`,

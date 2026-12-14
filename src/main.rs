@@ -21,13 +21,16 @@ fn main() {
     let config = match cli::parse_args() {
         Ok(config) => config,
         Err(cli::CliAction::Help) => {
-            cli::print_help();
+            if let Err(error) = cli::print_help() {
+                let _ = writeln!(std::io::stderr(), "help output failed: {error}");
+                std::process::exit(1);
+            }
             return;
         }
         Err(cli::CliAction::Error(message)) => {
-            eprintln!("{message}");
-            eprintln!();
-            cli::print_help();
+            let _ = writeln!(std::io::stderr(), "{message}");
+            let _ = writeln!(std::io::stderr());
+            let _ = cli::print_help();
             std::process::exit(2);
         }
     };
@@ -42,7 +45,7 @@ fn main() {
             Ok(tui::TuiExit::Completed) => return,
             Ok(exit) => std::process::exit(exit.process_code()),
             Err(error) => {
-                eprintln!("interactive session failed: {error}");
+                let _ = writeln!(std::io::stderr(), "interactive session failed: {error}");
                 std::process::exit(1);
             }
         }
@@ -56,7 +59,7 @@ fn main() {
         || config.export_plaintext.is_some()
     {
         if let Err(error) = tui::run_headless_source(&config) {
-            eprintln!("headless session failed: {error}");
+            let _ = writeln!(std::io::stderr(), "headless session failed: {error}");
             std::process::exit(1);
         }
         return;
@@ -64,21 +67,43 @@ fn main() {
     let initial = match initial_grid(&config) {
         Ok(grid) => grid,
         Err(error) => {
-            eprintln!("invalid Life source: {error}");
+            let _ = writeln!(std::io::stderr(), "invalid Life source: {error}");
             std::process::exit(1);
         }
     };
+    if let Err(error) = display_frames(&config, initial) {
+        let _ = writeln!(std::io::stderr(), "headless session failed: {error}");
+        std::process::exit(1);
+    }
+}
+
+fn display_size(config: &cli::Config) -> std::io::Result<(usize, usize)> {
+    let (width, height) = terminal_size(config.width, config.height);
+    // Match the native terminal dimension domain and bound the byte backbuffer.
+    if u16::try_from(width).is_err()
+        || u16::try_from(height).is_err()
+        || width
+            .checked_mul(height)
+            .is_none_or(|area| area > 8 * 1024 * 1024)
+    {
+        return Err(std::io::Error::other(
+            "terminal viewport too large; reduce width or height",
+        ));
+    }
+    Ok((width, height))
+}
+
+fn display_frames(config: &cli::Config, initial: BitGrid) -> std::io::Result<()> {
     let start_generation = config.target_generation.unwrap_or(0);
     let classification = "not_requested".to_string();
     let mut startup_simulation = (start_generation > 0)
         .then(|| SimulationSession::with_hashlife_limits(config.hashlife_limits));
     let mut startup_population = None;
-    let startup_state_materialized = true;
     let startup_generation = start_generation;
     let runtime_unknown_tracks_generation = false;
     if let Some(simulation) = startup_simulation.as_mut() {
         if let Err(error) = simulation.try_load_hashlife_state(&initial) {
-            eprintln!("failed to load target source: {error:?}");
+            let _ = writeln!(std::io::stderr(), "failed to load target source: {error:?}");
             std::process::exit(1);
         }
         match simulation.advance_hashlife_root(start_generation) {
@@ -88,14 +113,18 @@ fn main() {
                 });
             }
             Ok(stats) => {
-                eprintln!(
+                let _ = writeln!(
+                    std::io::stderr(),
                     "failed to reach target generation {start_generation}: stopped at generation {}",
                     stats.reached_generation
                 );
                 std::process::exit(1);
             }
             Err(error) => {
-                eprintln!("failed to reach target generation {start_generation}: {error:?}");
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "failed to reach target generation {start_generation}: {error:?}"
+                );
                 std::process::exit(1);
             }
         }
@@ -121,10 +150,7 @@ fn main() {
         None
     };
     let mut sampled_generation = startup_generation;
-    let modeled_population = (!startup_state_materialized).then(|| {
-        startup_population.or_invariant("modeled runtime outcome should include population")
-    });
-    let (mut terminal_width, mut terminal_height) = terminal_size(config.width, config.height);
+    let (mut terminal_width, mut terminal_height) = display_size(config)?;
     let initial_status = runtime_status_text(
         startup_generation,
         startup_population
@@ -133,14 +159,7 @@ fn main() {
         &classification,
         runtime_unknown_tracks_generation,
     );
-    let mut sampled_grid = if modeled_population.is_some() {
-        Some(BitGrid::empty())
-    } else {
-        (start_generation == 0 && config.step_generations > 1).then(|| {
-            grid.clone()
-                .or_invariant("initial grid should exist for multi-generation stepping")
-        })
-    };
+    let mut sampled_grid = grid.filter(|_| config.step_generations > 1);
     let mut status_lines = wrapped_line_count(&initial_status, terminal_width);
     let mut view_width = terminal_width;
     let mut view_height = compute_view_height(terminal_height, status_lines);
@@ -153,157 +172,158 @@ fn main() {
     let mut changed_chunks = None;
     let mut session_viewport = SessionViewport::new(view_width, view_height);
 
-    print!("\x1b[2J\x1b[?25l");
-
-    for _ in 0..config.steps {
-        let (current_generation, current_population) = if let Some(game) = game.as_ref() {
-            (game.generation(), game.grid().population())
-        } else if let Some(population) = modeled_population {
-            (sampled_generation, population)
-        } else if let Some(grid) = sampled_grid.as_ref() {
-            (sampled_generation, grid.population())
-        } else {
-            let simulation = simulation
-                .as_ref()
-                .or_invariant("session-based startup should keep a simulation session");
-            (
-                simulation.hashlife_generation(),
-                simulation
-                    .hashlife_population_count()
-                    .map(|population| {
-                        usize::try_from(population.lower_bound()).unwrap_or(usize::MAX)
-                    })
-                    .unwrap_or(0),
-            )
-        };
-        let current_status = runtime_status_text(
-            current_generation,
-            current_population,
-            &classification,
-            runtime_unknown_tracks_generation,
-        );
-        let (next_terminal_width, next_terminal_height) =
-            terminal_size(config.width, config.height);
-        let next_view_width = next_terminal_width;
-        let next_status_lines = wrapped_line_count(&current_status, next_terminal_width);
-        let next_view_height = compute_view_height(next_terminal_height, next_status_lines);
-        if next_terminal_width != terminal_width
-            || next_terminal_height != terminal_height
-            || next_view_width != view_width
-            || next_view_height != view_height
-            || next_status_lines != status_lines
-        {
-            terminal_width = next_terminal_width;
-            terminal_height = next_terminal_height;
-            view_width = next_view_width;
-            view_height = next_view_height;
-            status_lines = next_status_lines;
-            backbuffer.resize(view_width, view_height);
-            session_viewport.resize(view_width, view_height);
-            backbuffer.set_row_offset(status_lines);
-            frame_buffer = Vec::with_capacity((view_width * view_height) + 64);
-            stdout.write_all(b"\x1b[2J").or_invariant("required value");
-            changed_chunks = None;
-        }
-
-        let session_render;
-        let (session_origin, current_grid) = if let Some(game) = game.as_ref() {
-            (None, game.grid())
-        } else if let Some(grid) = sampled_grid.as_ref() {
-            (None, grid)
-        } else {
-            let simulation = simulation
-                .as_mut()
-                .or_invariant("session-based startup should keep a simulation session");
-            session_render = session_viewport.sample(simulation);
-            (Some(session_render.0), &session_render.1)
-        };
-
-        if current_status != previous_status {
-            status_buffer.clear();
-            write_status_lines(
-                &mut status_buffer,
-                terminal_width,
-                &current_status,
-                status_lines,
-            );
-            stdout
-                .write_all(&status_buffer)
-                .or_invariant("required value");
-            previous_status = current_status;
-        }
-
-        frame_buffer.clear();
-        if let Some(origin) = session_origin {
-            backbuffer
-                .render_at_origin_into(current_grid, origin, &mut frame_buffer)
-                .or_invariant("required value");
-        } else {
-            backbuffer
-                .render_chunk_into(current_grid, changed_chunks.as_deref(), &mut frame_buffer)
-                .or_invariant("required value");
-        }
-        write!(
-            &mut frame_buffer,
-            "\x1b[{};1H",
-            view_height + status_lines + 1
-        )
-        .or_invariant("required value");
-        stdout
-            .write_all(&frame_buffer)
-            .or_invariant("required value");
-        stdout.flush().or_invariant("required value");
-
-        thread::sleep(Duration::from_millis(config.delay_ms));
-        if modeled_population.is_some() {
-            changed_chunks = None;
-        } else if let Some(game) = game.as_mut() {
-            changed_chunks = Some(game.step_with_chunk_changes());
-        } else if sampled_grid.is_some() {
-            let simulation = simulation
-                .as_mut()
-                .or_invariant("multi-generation stepping should keep a simulation session");
-            let current_grid = sampled_grid
-                .as_ref()
-                .or_invariant("multi-generation stepping should keep a sampled grid");
-            let next_grid =
-                if should_use_exact_simd_repeat_skip(current_grid, config.step_generations) {
-                    Some(
-                        simulation
-                            .advance_simd_chunk_exact(current_grid, config.step_generations)
-                            .0,
-                    )
-                } else {
-                    if let Err(error) = simulation.try_load_hashlife_state(current_grid) {
-                        eprintln!("HashLife conversion failed: {error:?}");
-                        break;
-                    }
-                    if let Err(error) = simulation.advance_hashlife_root(config.step_generations) {
-                        eprintln!("HashLife advance stopped early: {error:?}");
-                        break;
-                    }
+    stdout.write_all(b"\x1b[2J\x1b[?25l")?;
+    let result = (|| -> std::io::Result<()> {
+        for _ in 0..config.steps {
+            let (current_generation, current_population) = if let Some(game) = game.as_ref() {
+                (game.generation(), game.grid().population())
+            } else if let Some(grid) = sampled_grid.as_ref() {
+                (sampled_generation, grid.population())
+            } else {
+                let simulation = simulation
+                    .as_ref()
+                    .or_invariant("session-based startup should keep a simulation session");
+                (
+                    simulation.hashlife_generation(),
                     simulation
-                        .sample_hashlife_state_grid(interactive_full_grid_policy())
-                        .ok()
-                };
-            sampled_grid = next_grid;
-            sampled_generation = sampled_generation
-                .checked_add(config.step_generations)
-                .or_invariant("displayed generation overflow");
-            changed_chunks = None;
-        } else {
-            let simulation = simulation
-                .as_mut()
-                .or_invariant("session-based startup should keep a simulation session");
-            if let Err(error) = simulation.advance_hashlife_root(config.step_generations) {
-                eprintln!("HashLife advance stopped early: {error:?}");
-                break;
+                        .hashlife_population_count()
+                        .map(|population| {
+                            usize::try_from(population.lower_bound()).unwrap_or(usize::MAX)
+                        })
+                        .unwrap_or(0),
+                )
+            };
+            let current_status = runtime_status_text(
+                current_generation,
+                current_population,
+                &classification,
+                runtime_unknown_tracks_generation,
+            );
+            let (next_terminal_width, next_terminal_height) = display_size(config)?;
+            let next_view_width = next_terminal_width;
+            let next_status_lines = wrapped_line_count(&current_status, next_terminal_width);
+            let next_view_height = compute_view_height(next_terminal_height, next_status_lines);
+            if next_terminal_width != terminal_width
+                || next_terminal_height != terminal_height
+                || next_view_width != view_width
+                || next_view_height != view_height
+                || next_status_lines != status_lines
+            {
+                terminal_width = next_terminal_width;
+                terminal_height = next_terminal_height;
+                view_width = next_view_width;
+                view_height = next_view_height;
+                status_lines = next_status_lines;
+                backbuffer.resize(view_width, view_height);
+                session_viewport.resize(view_width, view_height);
+                backbuffer.set_row_offset(status_lines);
+                frame_buffer = Vec::with_capacity((view_width * view_height) + 64);
+                stdout.write_all(b"\x1b[2J")?;
+                changed_chunks = None;
             }
-            changed_chunks = None;
-        }
-    }
 
-    println!("\x1b[?25h");
+            let session_render;
+            let (session_origin, current_grid) = if let Some(game) = game.as_ref() {
+                (None, game.grid())
+            } else if let Some(grid) = sampled_grid.as_ref() {
+                (None, grid)
+            } else {
+                let simulation = simulation
+                    .as_mut()
+                    .or_invariant("session-based startup should keep a simulation session");
+                session_render = session_viewport.sample(simulation)?;
+                (Some(session_render.0), &session_render.1)
+            };
+
+            if current_status != previous_status {
+                status_buffer.clear();
+                write_status_lines(
+                    &mut status_buffer,
+                    terminal_width,
+                    &current_status,
+                    status_lines,
+                )?;
+                stdout.write_all(&status_buffer)?;
+                previous_status = current_status;
+            }
+
+            frame_buffer.clear();
+            if let Some(origin) = session_origin {
+                backbuffer.render_at_origin_into(current_grid, origin, &mut frame_buffer)?;
+            } else {
+                backbuffer.render_chunk_into(
+                    current_grid,
+                    changed_chunks.as_deref(),
+                    &mut frame_buffer,
+                )?;
+            }
+            write!(
+                &mut frame_buffer,
+                "\x1b[{};1H",
+                view_height + status_lines + 1
+            )?;
+            stdout.write_all(&frame_buffer)?;
+            stdout.flush()?;
+
+            thread::sleep(Duration::from_millis(config.delay_ms));
+            if let Some(game) = game.as_mut() {
+                changed_chunks = Some(game.step_with_chunk_changes());
+            } else if sampled_grid.is_some() {
+                let simulation = simulation
+                    .as_mut()
+                    .or_invariant("multi-generation stepping should keep a simulation session");
+                let current_grid = sampled_grid
+                    .as_ref()
+                    .or_invariant("multi-generation stepping should keep a sampled grid");
+                let next_grid =
+                    if should_use_exact_simd_repeat_skip(current_grid, config.step_generations) {
+                        Some(
+                            simulation
+                                .advance_simd_chunk_exact(current_grid, config.step_generations)
+                                .0,
+                        )
+                    } else {
+                        if let Err(error) = simulation.try_load_hashlife_state(current_grid) {
+                            return Err(std::io::Error::other(format!(
+                                "HashLife conversion failed: {error:?}"
+                            )));
+                        }
+                        if let Err(error) =
+                            simulation.advance_hashlife_root(config.step_generations)
+                        {
+                            return Err(std::io::Error::other(format!(
+                                "HashLife advance stopped early: {error:?}"
+                            )));
+                        }
+                        simulation
+                            .sample_hashlife_state_grid(interactive_full_grid_policy())
+                            .ok()
+                    };
+                sampled_grid = next_grid;
+                sampled_generation = sampled_generation
+                    .checked_add(config.step_generations)
+                    .ok_or_else(|| std::io::Error::other("displayed generation overflow"))?;
+                changed_chunks = None;
+            } else {
+                let simulation = simulation
+                    .as_mut()
+                    .or_invariant("session-based startup should keep a simulation session");
+                if let Err(error) = simulation.advance_hashlife_root(config.step_generations) {
+                    return Err(std::io::Error::other(format!(
+                        "HashLife advance stopped early: {error:?}"
+                    )));
+                }
+                changed_chunks = None;
+            }
+        }
+
+        Ok(())
+    })();
+    // Always try to restore the terminal, retaining the first error.
+    let restore = stdout
+        .write_all(b"\x1b[?25h\n")
+        .and_then(|()| stdout.flush());
+    result.and(restore)
 }
 
 fn interactive_full_grid_policy() -> GridExtractionPolicy {
@@ -356,22 +376,27 @@ fn compute_view_height(terminal_height: usize, status_lines: usize) -> usize {
         .max(1)
 }
 
-fn write_status_lines(out: &mut Vec<u8>, width: usize, status: &str, status_lines: usize) {
+fn write_status_lines(
+    out: &mut Vec<u8>,
+    width: usize,
+    status: &str,
+    status_lines: usize,
+) -> std::io::Result<()> {
     let width = width.max(1);
     for row in 1..=status_lines {
-        write!(out, "\x1b[{};1H\x1b[K", row).or_invariant("required value");
+        write!(out, "\x1b[{};1H\x1b[K", row)?;
     }
 
     let mut row = 1usize;
     let mut column_count = 0usize;
-    write!(out, "\x1b[1;1H").or_invariant("required value");
+    write!(out, "\x1b[1;1H")?;
     for ch in status.chars() {
         if ch == '\n' || column_count == width {
             row += 1;
             if row > status_lines {
                 break;
             }
-            write!(out, "\x1b[{};1H", row).or_invariant("required value");
+            write!(out, "\x1b[{};1H", row)?;
             column_count = 0;
             if ch == '\n' {
                 continue;
@@ -381,6 +406,7 @@ fn write_status_lines(out: &mut Vec<u8>, width: usize, status: &str, status_line
         out.extend_from_slice(ch.encode_utf8(&mut encoded).as_bytes());
         column_count += 1;
     }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -390,7 +416,9 @@ fn sample_visible_session_grid(
     view_height: usize,
 ) -> ((Coord, Coord), BitGrid) {
     let mut viewport = SessionViewport::new(view_width, view_height);
-    viewport.sample(simulation)
+    viewport
+        .sample(simulation)
+        .or_invariant("sample test viewport")
 }
 
 #[derive(Clone, Debug)]
@@ -418,11 +446,14 @@ impl SessionViewport {
         self.height = height;
     }
 
-    fn sample(&mut self, simulation: &mut SimulationSession) -> ((Coord, Coord), BitGrid) {
+    fn sample(
+        &mut self,
+        simulation: &mut SimulationSession,
+    ) -> std::io::Result<((Coord, Coord), BitGrid)> {
         let Some(bounds) = simulation.hashlife_bounds() else {
             self.origin = None;
             self.preserve_origin_once = false;
-            return ((0, 0), BitGrid::empty());
+            return Ok(((0, 0), BitGrid::empty()));
         };
         let viewport_width = Coord::try_from(self.width)
             .or_invariant("terminal viewport width should fit coordinate domain");
@@ -435,9 +466,12 @@ impl SessionViewport {
         let mut candidate_origins = vec![
             centered_origin,
             (min_x, min_y),
-            (max_x - viewport_width + 1, min_y),
-            (min_x, max_y - viewport_height + 1),
-            (max_x - viewport_width + 1, max_y - viewport_height + 1),
+            (max_x.saturating_sub(viewport_width - 1), min_y),
+            (min_x, max_y.saturating_sub(viewport_height - 1)),
+            (
+                max_x.saturating_sub(viewport_width - 1),
+                max_y.saturating_sub(viewport_height - 1),
+            ),
         ];
         if let Some(origin) = self.origin {
             candidate_origins.push(origin);
@@ -449,7 +483,7 @@ impl SessionViewport {
         let mut candidates = Vec::with_capacity(coarse_candidate_count * 2);
         for &origin in &candidate_origins {
             let render_grid =
-                sample_session_region(simulation, origin, viewport_width, viewport_height);
+                sample_session_region(simulation, origin, viewport_width, viewport_height)?;
             candidates.push((origin, render_grid));
         }
         let refinement_limit = coarse_candidate_count.saturating_mul(4);
@@ -468,7 +502,7 @@ impl SessionViewport {
                 continue;
             }
             let render_grid =
-                sample_session_region(simulation, origin, viewport_width, viewport_height);
+                sample_session_region(simulation, origin, viewport_width, viewport_height)?;
             candidates.push((origin, render_grid));
             index += 1;
         }
@@ -506,7 +540,7 @@ impl SessionViewport {
             .position(|(origin, _)| *origin == selected_origin)
             .unwrap_or(proposed_index);
         self.origin = Some(selected_origin);
-        candidates.swap_remove(selected_index)
+        Ok(candidates.swap_remove(selected_index))
     }
 }
 
@@ -524,8 +558,8 @@ fn viewport_candidate_score(
     let Some((min_x, min_y, max_x, max_y)) = grid.bounds() else {
         return (0, 0, std::cmp::Reverse(u64::MAX), std::cmp::Reverse(origin));
     };
-    let right = origin.0 + viewport_width - 1;
-    let bottom = origin.1 + viewport_height - 1;
+    let right = origin.0.saturating_add(viewport_width - 1);
+    let bottom = origin.1.saturating_add(viewport_height - 1);
     let left_margin = min_x - origin.0;
     let right_margin = right - max_x;
     let top_margin = min_y - origin.1;
@@ -550,12 +584,12 @@ fn sample_session_region(
     origin: (Coord, Coord),
     viewport_width: Coord,
     viewport_height: Coord,
-) -> BitGrid {
-    let max_x = origin.0 + viewport_width - 1;
-    let max_y = origin.1 + viewport_height - 1;
+) -> std::io::Result<BitGrid> {
+    let max_x = origin.0.saturating_add(viewport_width - 1);
+    let max_y = origin.1.saturating_add(viewport_height - 1);
     simulation
         .sample_hashlife_state_region(origin.0, origin.1, max_x, max_y)
-        .or_invariant("hashlife state should be sampleable in the visible region")
+        .ok_or_else(|| std::io::Error::other("could not sample the visible HashLife region"))
 }
 
 #[cfg(test)]
@@ -699,14 +733,18 @@ mod tests {
             .or_invariant("test HashLife state should load");
         let mut viewport = SessionViewport::new(20, 10);
 
-        let (first_origin, first_visible) = viewport.sample(&mut simulation);
+        let (first_origin, first_visible) = viewport
+            .sample(&mut simulation)
+            .or_invariant("sample test viewport");
         assert_eq!(first_visible.population(), 100);
 
         grid.set(1_010, 0, true);
         simulation
             .try_load_hashlife_state(&grid)
             .or_invariant("test HashLife state should load");
-        let (second_origin, second_visible) = viewport.sample(&mut simulation);
+        let (second_origin, second_visible) = viewport
+            .sample(&mut simulation)
+            .or_invariant("sample test viewport");
         assert_eq!(
             second_origin, first_origin,
             "a one-cell population lead in a distant cluster must not make the viewport jump"
@@ -727,11 +765,15 @@ mod tests {
             .try_load_hashlife_state(&grid)
             .or_invariant("test HashLife state should load");
         let mut viewport = SessionViewport::new(20, 10);
-        let (old_origin, _) = viewport.sample(&mut simulation);
+        let (old_origin, _) = viewport
+            .sample(&mut simulation)
+            .or_invariant("sample test viewport");
 
         viewport.resize(30, 15);
         let expected_origin = (old_origin.0 + 10 - 15, old_origin.1 + 10 - 15);
-        let (resized_origin, visible) = viewport.sample(&mut simulation);
+        let (resized_origin, visible) = viewport
+            .sample(&mut simulation)
+            .or_invariant("sample test viewport");
 
         assert_eq!(
             resized_origin, expected_origin,
@@ -753,7 +795,9 @@ mod tests {
             simulation
                 .try_load_hashlife_state(game.grid())
                 .or_invariant("blinker phase should load");
-            let (origin, visible) = viewport.sample(&mut simulation);
+            let (origin, visible) = viewport
+                .sample(&mut simulation)
+                .or_invariant("sample test viewport");
             origins.push(origin);
             assert_eq!(visible.population(), 3);
             game.step();

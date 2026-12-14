@@ -456,3 +456,35 @@ fn fixed_macrocell_frames_distinguish_touching_and_separated_seams() -> Result<(
     }
     fs::remove_file(path).map_err(|e| e.to_string())
 }
+
+#[test]
+fn headless_terminal_failures_return_an_error() -> Result<(), Box<dyn std::error::Error>> {
+    let exe = env!("CARGO_BIN_EXE_a_simple_life");
+    let args = [
+        "--headless",
+        "--pattern",
+        "block",
+        "--steps",
+        "1",
+        "--delay-ms",
+        "0",
+    ];
+    let normal = Command::new(exe).args(args).output()?;
+    assert!(normal.status.success());
+    assert!(normal.stdout.ends_with(b"\x1b[?25h\n"));
+    let oversized = Command::new(exe)
+        .args(args)
+        .env("COLUMNS", "999999999")
+        .output()?;
+    assert_eq!(oversized.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&oversized.stderr).contains("viewport too large"));
+    for options in [&args[..], &["--help"][..]] {
+        let (reader, writer) = std::io::pipe()?;
+        drop(reader);
+        let failed = Command::new(exe).args(options).stdout(writer).output()?;
+        assert_eq!(failed.status.code(), Some(1));
+        assert!(!failed.stderr.is_empty());
+        assert!(!String::from_utf8_lossy(&failed.stderr).contains("panicked"));
+    }
+    Ok(())
+}
