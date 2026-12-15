@@ -38,7 +38,7 @@ pub(super) fn points(stmt: &Stmt, name: &str, length: usize) -> Result<Vec<(u16,
         6 => parse_quote!([(u8, u8); 6]),
         _ => return Err("unsupported coordinate count".into()),
     };
-    if c.ident != name || !super::monge::experimental_cfg(&c.attrs) || *c.ty != expected_type {
+    if c.ident != name || !c.attrs.is_empty() || *c.ty != expected_type {
         return Err(format!("invalid {name} declaration"));
     }
     let Expr::Array(a) = c.expr.as_ref() else {
