@@ -48,7 +48,7 @@ lemma packet_squarefree_group_preserves_product:
   "packet_squarefree_eval (packet_squarefree_combine a b) x y =
     packet_squarefree_eval a x y * packet_squarefree_eval b x y"
 proof -
-  have four: "{..<4::nat} = {0,1,2,3}" by (auto simp: lessThan_Suc_eq_insert numeral_eq_Suc)
+  have four: "{..<4::nat} = {0,1,2,3}" by (auto simp: lessThan_Suc numeral_eq_Suc)
   show ?thesis by (cases x; cases y; simp add: packet_squarefree_eval_def
     packet_squarefree_combine_def four; algebra)
 qed

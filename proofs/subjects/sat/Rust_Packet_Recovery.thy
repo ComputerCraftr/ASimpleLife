@@ -49,7 +49,7 @@ lemma packet_interpolation_linear_combination:
     int rust_packet_scale * c 0"
 proof -
   have "(\<Sum>k<24. c k * packet_monomial_reconstruction k) =
-      (\<Sum>k<24. if k = 0 then c 0 * int rust_packet_scale else 0)"
+      (\<Sum>k<(24::nat). if k = 0 then c 0 * int rust_packet_scale else 0)"
     by (rule sum.cong[OF refl]) (simp add: packet_exact_monomial_interpolation split: if_splits)
   then show ?thesis by (simp add: mult.commute)
 qed
