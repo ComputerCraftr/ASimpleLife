@@ -79,6 +79,7 @@ rust_checked parent_empty_peer_success parent_empty_peer_success_implies_zero pa
     rust_bf_ready_before_halt
     rust_bf_loop_dispatch
     rust_bf_loop_rom_bounds
+    rust_bf_loop_execution
     rust_bf_pointer_offset_bounds
     rust_bf_physical_address_bounds
     rust_bf_pointer_alu_certificate

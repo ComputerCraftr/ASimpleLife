@@ -86,4 +86,64 @@ theorem rust_bf_loop_rom_bounds:
             pc < 4096 \<and> d < 4096"
   using assms by (simp add: rust_bf_loop_rom_def; arith)
 
+text \<open>A body judgement records its cost in instruction/delay-slot
+  pairs, excluding the enclosing loop's own control pairs. The next
+  test reads the cell of the returned state, including any pointer move.
+  Only terminating derivations have such a judgement.\<close>
+
+inductive bf_while_run ::
+  "('s \<Rightarrow> nat) \<Rightarrow> ('s \<Rightarrow> nat \<Rightarrow> 's \<Rightarrow> bool) \<Rightarrow>
+   's \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> 's \<Rightarrow> bool"
+  for cell body where
+  stopped: "cell s = 0 \<Longrightarrow> bf_while_run cell body s 0 0 s"
+| more: "cell s \<noteq> 0 \<Longrightarrow> body s k t \<Longrightarrow> bf_while_run cell body t n m u \<Longrightarrow>
+         bf_while_run cell body s (Suc n) (k+m) u"
+
+text \<open>The fetched pairs are the actual three projections of the imported
+  loop ROM, interleaved with a separate body. A machine step consumes a
+  branch together with its padding. Body correctness is a premise, which
+  may itself be discharged by a nested loop. No assumption of a fixed
+  execution time for different calls of the same body is needed.\<close>
+
+theorem rust_bf_loop_execution:
+  fixes cell :: "'s \<Rightarrow> nat"
+    and step :: "nat \<times> 's \<Rightarrow> nat \<times> 's \<Rightarrow> bool"
+    and fetch :: "nat \<Rightarrow> 's \<Rightarrow> (nat \<times> nat \<times> nat) list"
+  assumes start: "0 < pc" and fits: "pc + 4 + size_body < 4094"
+    and header: "\<And>s. fetch pc s = take 2 (rust_bf_loop_rom pc size_body (cell s))"
+    and exit_pair: "\<And>s. fetch (pc+2) s = take 2 (drop 2 (rust_bf_loop_rom pc size_body (cell s)))"
+    and back_pair: "\<And>s. fetch (pc+4+size_body) s = drop 4 (rust_bf_loop_rom pc size_body (cell s))"
+    and branch: "\<And>p s q. p \<in> {pc,pc+2,pc+4+size_body} \<Longrightarrow> bf_delay_pair (fetch p s) = Some q \<Longrightarrow> step (p,s) (q,s)"
+    and body_refines: "\<And>s k t. body s k t \<Longrightarrow> (step ^^ k) (pc+4,s) (pc+4+size_body,t)"
+    and source_run: "bf_while_run cell body s n m u"
+  shows "(step ^^ (m + 2 * Suc n)) (pc,s) (pc+4+size_body+2,u)"
+    and "pc+4+size_body+2 < 4096"
+proof -
+  show "pc+4+size_body+2 < 4096" using fits by arith
+  from source_run show "(step ^^ (m + 2 * Suc n)) (pc,s) (pc+4+size_body+2,u)"
+  proof induction
+    case (stopped s)
+    have entry_test: "step (pc,s) (pc+2,s)"
+      by (rule branch; simp add: header rust_bf_loop_dispatch(1)[OF start] stopped.hyps)
+    have leave: "step (pc+2,s) (pc+4+size_body+2,s)"
+      by (rule branch, simp, simp only: exit_pair rust_bf_loop_dispatch(2)[OF start])
+    have two: "(step ^^ Suc (Suc 0)) (pc,s) (pc+4+size_body+2,s)"
+      by (rule relpowp_Suc_I[where y="(pc+2,s)"], rule relpowp_Suc_I[where y="(pc,s)"], rule relpowp_0_I, rule entry_test, rule leave)
+    show ?case using two by simp
+  next
+    case (more s k t n m u)
+    have entry_test: "step (pc,s) (pc+4,s)"
+      by (rule branch; simp add: header rust_bf_loop_dispatch(1)[OF start] more.hyps(1))
+    have jump: "step (pc+4+size_body,t) (pc,t)"
+      by (rule branch, simp, simp only: back_pair rust_bf_loop_dispatch(3)[OF start])
+    have iteration: "(step ^^ Suc (Suc k)) (pc,s) (pc,t)"
+      by (rule relpowp_Suc_I[where y="(pc+4+size_body,t)"],
+          rule relpowp_Suc_I2[where y="(pc+4,s)"], rule entry_test,
+          rule body_refines[OF more.hyps(2)], rule jump)
+    have cost: "k + m + 2 * Suc (Suc n) = Suc (Suc k) + (m + 2 * Suc n)" by arith
+    show ?case unfolding cost relpowp_add[where P=step and m="Suc (Suc k)" and n="m + 2 * Suc n"]
+      using iteration more.IH by blast
+  qed
+qed
+
 end

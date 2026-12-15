@@ -95,8 +95,12 @@ fn nested_loop_targets_respect_the_delay_slot() {
         .parse()
         .or_invariant("nested BF program");
     let rom = emit_qftasm(&ir).or_invariant("nested QFTASM");
-    for byte in [0u8, 1, 2, 127, 128, 254, 255] {
-        let (ram, _) = run(&rom, byte);
+    for byte in 0..=u8::MAX {
+        let (ram, steps) = run(&rom, byte);
+        // Inner body takes 12 pairs, twice, plus 6 control pairs.
+        // Each outer body takes 4+4+30+6 pairs plus two branches.
+        // The fixed pairs include the zero exit and READY/HALT.
+        assert_eq!(steps, 2 * (15 + 46 * usize::from(byte)));
         assert_eq!(&ram[32..35], &[0, 0, u16::from(byte.wrapping_mul(2))]);
         assert_eq!((ram[0], ram[4], ram[5]), (65535, ram[34], 1));
     }
