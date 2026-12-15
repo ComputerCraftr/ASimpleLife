@@ -13,6 +13,13 @@ pub(super) mod eight_crop;
 pub(in crate::hashlife) mod faq_four_tick;
 #[cfg(feature = "experimental-future")]
 pub(in crate::hashlife) mod faq_six_tick;
+#[cfg(all(
+    feature = "experimental-future",
+    feature = "packed-leaf",
+    feature = "authoritative-d4",
+    not(feature = "pressure-short-prefix")
+))]
+mod parent_extinction;
 
 // The explicit marked-query API needs only these existing shared donors.
 // The experimental parent is used unchanged when that feature is enabled.
@@ -199,6 +206,56 @@ fn tile_node_impl(engine: &mut HashLifeEngine, bits: u64, width: usize) -> NodeI
 }
 
 impl HashLifeEngine {
+    /// An early level-five probe. Ordinary miss canonicalization may open the
+    /// packed source. An empty crop has a known representation in every frame.
+    #[cfg(all(
+        feature = "experimental-future",
+        feature = "packed-leaf",
+        feature = "authoritative-d4",
+        not(feature = "pressure-short-prefix")
+    ))]
+    pub(in crate::hashlife::scheduler) fn try_level_five_answer(
+        &mut self,
+        node: NodeId,
+    ) -> Option<NodeId> {
+        use crate::hashlife::{
+            CanonicalJumpKey, PackedNodeKey, PackedSymmetryKey, ProbeKey, Symmetry,
+        };
+        let options = &self.future_state.experimental;
+        if !options.constraint_separator.miter_parent
+            || !options.exact_separator_join
+            || self.node_columns.level(node) != 5
+            || !self.should_symmetry_canonicalize_jump_node(node)
+            || self.poll_advance_cancellation()
+        {
+            return None;
+        }
+        if let Some(hit) = self.try_owned_exact_jump_hit((node, 0)) {
+            return hit;
+        }
+        let result = self.try_parent_extinction(node)?;
+        let empty = *self.empty_by_level.get(3)?;
+        let owner = self.node_columns.identity_ref(node);
+        let key = CanonicalJumpKey {
+            structural: self.canonical_caches.shapes[owner.index()].key,
+            step_exp: 0,
+            symmetry_admitted: true,
+        };
+        self.record_and_publish_jump_entry(
+            key,
+            key.fingerprint(),
+            PackedSymmetryKey {
+                packed: PackedNodeKey::new(4, [empty; 4]),
+                symmetry: Symmetry::Identity,
+            },
+        );
+        if self.poll_advance_cancellation() {
+            return Some(self.dead_leaf);
+        }
+        self.stats.scheduler.packed_parent_cold_joins += 1;
+        Some(result)
+    }
+
     pub(in crate::hashlife::scheduler) fn dispatch_packed_parent_h1(
         &mut self,
         node: NodeId,
@@ -239,6 +296,28 @@ impl HashLifeEngine {
             && let Some(result) = self.try_closed_parent_action(node)
         {
             return Some(result);
+        }
+        #[cfg(all(
+            feature = "experimental-future",
+            feature = "packed-leaf",
+            feature = "authoritative-d4",
+            not(feature = "pressure-short-prefix")
+        ))]
+        if ordered
+            && step_exp == 0
+            && self.node_columns.level(node) == 4
+            && self
+                .future_state
+                .experimental
+                .constraint_separator
+                .miter_parent
+        {
+            if let Some(result) = self.try_parent_extinction(node) {
+                return Some(result);
+            }
+            if self.allocation_failed() {
+                return Some(self.dead_leaf);
+            }
         }
         if ordered && step_exp <= 1 && self.node_columns.level(node) == 4 {
             return self.try_exact_separator_parent(node, if step_exp == 0 { 1 } else { 2 });

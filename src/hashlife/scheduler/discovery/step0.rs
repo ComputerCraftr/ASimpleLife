@@ -22,6 +22,15 @@ impl HashLifeEngine {
     }
 
     fn advance_one_generation_centered_in_scope(&mut self, root_node: NodeId) -> NodeId {
+        #[cfg(all(
+            feature = "experimental-future",
+            feature = "packed-leaf",
+            feature = "authoritative-d4",
+            not(feature = "pressure-short-prefix")
+        ))]
+        if let Some(result) = self.try_level_five_answer(root_node) {
+            return result;
+        }
         let root_key = (root_node, 0);
         if let Some(result) = self.cached_jump_result(root_key) {
             if self.poll_advance_cancellation() {
@@ -204,6 +213,31 @@ impl HashLifeEngine {
 
                     let discovered_level = self.node_columns.level(discovered_node);
                     assert!(discovered_level >= 2);
+
+                    #[cfg(all(
+                        feature = "experimental-future",
+                        feature = "packed-leaf",
+                        feature = "authoritative-d4",
+                        not(feature = "pressure-short-prefix")
+                    ))]
+                    if discovered_level == 5
+                        && discovered_population != 0
+                        && discovered_node != root_node
+                        && self.try_level_five_answer(discovered_node).is_some()
+                    {
+                        if self.poll_advance_cancellation() {
+                            return self.dead_leaf;
+                        }
+                        notify_step0_dependents(
+                            self,
+                            canonical_task,
+                            &mut tasks,
+                            &mut dependents,
+                            &mut dependent_edges,
+                            &mut ready,
+                        );
+                        continue;
+                    }
 
                     if discovered_population == 0 {
                         self.stats.scheduler.simd_disabled_fast_exits += 1;

@@ -125,6 +125,26 @@ impl HashLifeEngine {
         cached_result_symmetry: Symmetry,
         output_symmetry: Symmetry,
     ) -> NodeId {
+        // Empty is fixed by every output frame. The exact four child
+        // handles suffice, so a resident answer needs no interner probe.
+        #[cfg(all(
+            feature = "experimental-future",
+            feature = "authoritative-d4",
+            feature = "packed-leaf",
+            not(feature = "pressure-short-prefix")
+        ))]
+        if packed.level == 4
+            && self
+                .future_state
+                .experimental
+                .constraint_separator
+                .miter_parent
+            && let Some([child, result]) = self.empty_by_level.get(3..5)
+            && packed.children == [*child; 4]
+            && !self.allocation_failed()
+        {
+            return *result;
+        }
         let oriented_packed =
             self.oriented_packed_result(packed, cached_result_symmetry, output_symmetry);
         if self.allocation_failed() {
@@ -364,7 +384,10 @@ impl HashLifeEngine {
     /// representative. Only bypass canonicalization when an exact entry is
     /// present; misses continue through ordinary admission and cache backfill.
     #[cfg(feature = "authoritative-d4")]
-    fn try_owned_exact_jump_hit(&mut self, request: (NodeId, u32)) -> Option<Option<NodeId>> {
+    pub(in crate::hashlife) fn try_owned_exact_jump_hit(
+        &mut self,
+        request: (NodeId, u32),
+    ) -> Option<Option<NodeId>> {
         if !self.should_symmetry_canonicalize_jump_node(request.0) {
             return None;
         }
