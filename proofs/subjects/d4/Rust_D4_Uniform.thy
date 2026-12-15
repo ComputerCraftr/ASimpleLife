@@ -228,6 +228,17 @@ proof -
   qed
 qed
 
+text \<open>For an exact MSB-first numeric key, dropping its low-order suffix
+preserves the required order. The production comparator-to-key and stored
+prefix-to-quotient refinements remain separate obligations.\<close>
+
+theorem rust_corner_numeric_prefix_minima:
+  fixes key :: "nat \<Rightarrow> nat" and suffix_range :: nat
+  shows "{i. i < 8 \<and> (\<forall>j<8. key i \<le> key j)} =
+         {i. i \<in> rust_corner_screen (\<lambda>i. key i div suffix_range) \<and>
+            (\<forall>j\<in>rust_corner_screen (\<lambda>i. key i div suffix_range). key i \<le> key j)}"
+  by (rule rust_corner_full_minima) (simp add: div_le_mono)
+
 text \<open>These step facts bind the screened cursor's strict comparison and
 stabilizer loop. They assume successful, exact comparison and a correct frame
 mapping; they do not establish the recursive prefix invariant.\<close>
