@@ -18,7 +18,8 @@ proof -
     by (rule sum.cong; auto simp: zero split: if_splits)
   show ?thesis
     unfolding rust_packet_pruned_convolution_def rust_packet_jet_convolution_def
-    using terms by (metis mod_sum_eq)
+    using arg_cong[where f="\<lambda>x. x mod rust_packet_modulus", OF terms]
+    by (simp only: mod_sum_eq)
 qed
 
 lemma packet_valuation_prune_divisible:
