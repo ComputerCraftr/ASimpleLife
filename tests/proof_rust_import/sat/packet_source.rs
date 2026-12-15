@@ -549,6 +549,27 @@ pub fn translate(source: &str) -> Result<String, String> {
 
 definition rust_packet_correlated_ports :: "nat list" where
   "rust_packet_correlated_ports = [{}]"
+
+definition packet_source_cell :: "64 word \<Rightarrow> nat list \<Rightarrow> 8 word \<Rightarrow> nat \<Rightarrow> bool" where
+  "packet_source_cell word ports assignment index =
+    (if index \<in> set ports then bit assignment (length (takeWhile (\<lambda>p. p \<noteq> index) ports)) else bit word index)"
+
+definition packet_input_indices :: "nat \<Rightarrow> nat list" where
+  "packet_input_indices receiver =
+    (let x = receiver mod 4 + 2; y = receiver div 4 + 2 in
+      [8*(y-1)+(x-1), 8*(y-1)+x, 8*(y-1)+(x+1),
+       8*y+(x-1), 8*y+x, 8*y+(x+1),
+       8*(y+1)+(x-1), 8*(y+1)+x, 8*(y+1)+(x+1)])"
+
+definition packet_source_factor :: "64 word \<Rightarrow> nat list \<Rightarrow> 8 word \<Rightarrow> nat \<Rightarrow> bool" where
+  "packet_source_factor word ports assignment receiver =
+    (let x = receiver mod 4 + 2; y = receiver div 4 + 2;
+         get = packet_source_cell word ports assignment;
+         ns = [get (8*(y-1)+(x-1)), get (8*(y-1)+x), get (8*(y-1)+(x+1)),
+           get (8*y+(x-1)), get (8*y+(x+1)),
+           get (8*(y+1)+(x-1)), get (8*(y+1)+x), get (8*(y+1)+(x+1))];
+         n = length (filter id ns) in
+      n = 3 \<or> (n = 2 \<and> get (8*y+x)))"
 "#,
         list(independent),
         list(correlated)

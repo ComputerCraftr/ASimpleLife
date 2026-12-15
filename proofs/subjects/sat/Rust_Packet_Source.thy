@@ -9,29 +9,9 @@ loops. These lemmas establish the physical one-tick factor, port incidence,
 and input projections. Connecting the checked verifier to publication and
 frame/epoch ownership remains a separate obligation.\<close>
 
-definition packet_source_cell :: "64 word \<Rightarrow> nat list \<Rightarrow> 8 word \<Rightarrow> nat \<Rightarrow> bool" where
-  "packet_source_cell word ports assignment index =
-    (if index \<in> set ports then bit assignment (length (takeWhile (\<lambda>i. i \<noteq> index) ports)) else bit word index)"
-
 definition packet_world :: "64 word \<Rightarrow> nat list \<Rightarrow> 8 word \<Rightarrow> (int \<times> int) \<Rightarrow> bool" where
   "packet_world word ports assignment p =
     (case p of (x,y) \<Rightarrow> packet_source_cell word ports assignment (8 * nat y + nat x))"
-
-definition packet_input_indices :: "nat \<Rightarrow> nat list" where
-  "packet_input_indices receiver =
-    (let x = receiver mod 4 + 2; y = receiver div 4 + 2 in
-      [8*(y-1)+(x-1), 8*(y-1)+x, 8*(y-1)+(x+1),
-       8*y+(x-1), 8*y+x, 8*y+(x+1),
-       8*(y+1)+(x-1), 8*(y+1)+x, 8*(y+1)+(x+1)])"
-
-definition packet_source_factor :: "64 word \<Rightarrow> nat list \<Rightarrow> 8 word \<Rightarrow> nat \<Rightarrow> bool" where
-  "packet_source_factor word ports assignment receiver =
-    (let x = receiver mod 4 + 2; y = receiver div 4 + 2;
-         get = packet_source_cell word ports assignment in
-      life_rule (get (8*y+x))
-        [get (8*(y-1)+(x-1)), get (8*(y-1)+x), get (8*(y-1)+(x+1)),
-         get (8*y+(x-1)), get (8*y+(x+1)),
-         get (8*(y+1)+(x-1)), get (8*(y+1)+x), get (8*(y+1)+(x+1))])"
 
 lemma packet_actual_source_cell:
   assumes "\<And>p. p \<in> set ports \<Longrightarrow> bit word p = bit assignment (length (takeWhile (\<lambda>i. i \<noteq> p) ports))"
@@ -46,7 +26,7 @@ lemma packet_factor_is_synchronous_life:
 proof -
   have cases: "receiver = 0 \<or> receiver = 1 \<or> receiver = 2 \<or> receiver = 3 \<or> receiver = 4 \<or> receiver = 5 \<or> receiver = 6 \<or> receiver = 7 \<or> receiver = 8 \<or> receiver = 9 \<or> receiver = 10 \<or> receiver = 11 \<or> receiver = 12 \<or> receiver = 13 \<or> receiver = 14 \<or> receiver = 15" using assms by arith
   from cases show ?thesis
-    by (elim disjE; simp add: packet_source_factor_def packet_world_def synchronous_step_def Let_def)
+    by (elim disjE; simp add: packet_source_factor_def packet_world_def synchronous_step_def life_rule_def Let_def conj_commute)
 qed
 
 lemma packet_independent_port_incidence:

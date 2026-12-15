@@ -1,5 +1,5 @@
 theory Rust_Packet_Bridge
-  imports Rust_Packet_Source Rust_Packet_Correlated
+  imports Rust_Packet_Source Rust_Packet_Correlated Rust_Packet_Verifier
 begin
 
 text \<open>These views describe the source factors at the bounded physical
@@ -7,6 +7,65 @@ receiver positions. The source importer checks the Rust loops that assemble
 the corresponding joint and unary values. This bridge proves the mathematical
 consequence of a zero verifier result; it does not establish scheduler frame,
 epoch, or publication behavior.\<close>
+
+definition packet_independent_view :: "64 word \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> bool" where
+  "packet_independent_view word i b =
+    (let r = (if i = 0 then 0 else if i = 1 then 3 else if i = 2 then 12 else 15);
+         a = (if b then 2 ^ i else 0) in
+      packet_source_factor word rust_packet_independent_ports (of_nat a) r)"
+
+definition packet_independent_fixed_difference :: "64 word \<Rightarrow> 64 word \<Rightarrow> bool" where
+  "packet_independent_fixed_difference left right \<longleftrightarrow>
+    (\<exists>r<16. r \<notin> {0,3,12,15} \<and>
+      packet_source_factor left rust_packet_independent_ports 0 r \<noteq>
+      packet_source_factor right rust_packet_independent_ports 0 r)"
+
+definition packet_independent_verifier_count :: "64 word \<Rightarrow> 64 word \<Rightarrow> nat" where
+  "packet_independent_verifier_count left right =
+    (let L = packet_independent_view left; R = packet_independent_view right;
+         C = packet_choices L R in
+      rust_packet_discrepancy (packet_independent_fixed_difference left right)
+        (rust_packet_product (C 0) (C 1) (C 2) (C 3)))"
+
+lemma packet_independent_zero_implies_agreement:
+  assumes "packet_independent_verifier_count left right = 0"
+  shows "packet_factor_agreement rust_packet_independent_ports packet_independent_domain left right"
+proof -
+  have equal: "\<not> packet_independent_fixed_difference left right \<and>
+      (\<forall>x::nat \<Rightarrow> bool. \<forall>i<4.
+        packet_independent_view left i (x i) = packet_independent_view right i (x i))"
+    using assms by (simp add: packet_independent_verifier_count_def rust_packet_zero_iff_joint)
+  have values: "\<And>i b. i < 4 \<Longrightarrow>
+      packet_independent_view left i b = packet_independent_view right i b"
+  proof -
+    fix i :: nat and b :: bool
+    assume i: "i < 4"
+    have point: "\<forall>j<4. packet_independent_view left j b = packet_independent_view right j b"
+      using equal[THEN conjunct2, THEN spec, where x="\<lambda>_. b"] by simp
+    from point i show "packet_independent_view left i b = packet_independent_view right i b" by blast
+  qed
+  show ?thesis unfolding packet_factor_agreement_def
+  proof (intro allI impI ballI)
+    fix r a
+    assume "r < 16" and "a \<in> set (packet_independent_domain r)"
+    then show "packet_source_factor left rust_packet_independent_ports (of_nat a) r =
+      packet_source_factor right rust_packet_independent_ports (of_nat a) r"
+      using equal[THEN conjunct1]
+        values[of 0 False] values[of 0 True] values[of 1 False] values[of 1 True]
+        values[of 2 False] values[of 2 True] values[of 3 False] values[of 3 True]
+      by (auto simp: packet_independent_domain_def packet_independent_fixed_difference_def
+        packet_independent_view_def Let_def split: if_splits)
+  qed
+qed
+
+theorem packet_independent_zero_implies_life_crop:
+  assumes "packet_independent_verifier_count left right = 0" "r < 16" "a < 16"
+  shows "synchronous_step (packet_world left rust_packet_independent_ports (of_nat a))
+      (int (r mod 4 + 2), int (r div 4 + 2)) =
+    synchronous_step (packet_world right rust_packet_independent_ports (of_nat a))
+      (int (r mod 4 + 2), int (r div 4 + 2))"
+  using packet_independent_agreement_implies_life[OF assms(2,3)
+    packet_independent_zero_implies_agreement[OF assms(1)]] .
 
 definition packet_joint_view :: "64 word \<Rightarrow> nat \<Rightarrow> (bool \<times> bool)" where
   "packet_joint_view word a =
@@ -52,7 +111,7 @@ proof -
      packet_source_factor left rust_packet_correlated_ports 4 12 = packet_source_factor right rust_packet_correlated_ports 4 12 \<and>
      packet_source_factor left rust_packet_correlated_ports 0 15 = packet_source_factor right rust_packet_correlated_ports 0 15 \<and>
      packet_source_factor left rust_packet_correlated_ports 8 15 = packet_source_factor right rust_packet_correlated_ports 8 15"
-    using assms by (simp only: packet_correlated_verifier_count_def rust_corr_zero_iff_all_factors_equal)
+    using assms by (simp add: packet_correlated_verifier_count_def rust_corr_zero_iff_all_factors_equal)
   show ?thesis unfolding packet_factor_agreement_def
   proof (intro allI impI ballI)
     fix r a

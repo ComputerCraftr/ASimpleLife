@@ -7,7 +7,8 @@ begin
 text \<open>The full build requires the scalar source contracts, including guarded
 composition and the action on the resulting center.\<close>
 
-rust_checked packet_correlated_zero_implies_agreement packet_correlated_zero_implies_life_crop
+rust_checked packet_independent_zero_implies_agreement packet_independent_zero_implies_life_crop
+    packet_correlated_zero_implies_agreement packet_correlated_zero_implies_life_crop
     packet_independent_projection_in_domain packet_correlated_projection_in_domain
     packet_independent_agreement_covers_crop packet_correlated_agreement_covers_crop
     packet_independent_agreement_implies_life packet_correlated_agreement_implies_life
