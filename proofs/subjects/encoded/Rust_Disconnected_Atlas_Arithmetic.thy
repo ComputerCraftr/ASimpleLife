@@ -53,19 +53,19 @@ fun disconnected_trace_spec :: "bool list \<Rightarrow> nat list \<Rightarrow> b
      in (if next \<noteq> 0 then Some (t + 1) else first, final))"
 
 lemma disconnected_trace_fold_spec:
-  "foldl (\<lambda>(first, value) t.
+  "foldl (\<lambda>(first, acc) t.
      let i = (if reverse then 11 - t else t);
-         next = rust_atlas_step value (marks ! i) (weights ! i)
+         next = rust_atlas_step acc (marks ! i) (weights ! i)
      in (if next \<noteq> 0 \<and> first = None then Some (t + 1) else first, next))
-     (first, value) ts =
-   (case first of None \<Rightarrow> disconnected_trace_spec marks weights reverse ts value
-    | Some n \<Rightarrow> (Some n, snd (disconnected_trace_spec marks weights reverse ts value)))"
-  by (induction ts arbitrary: first value) (auto simp: Let_def rust_atlas_step_def split: option.splits prod.splits)
+     (first, acc) ts =
+   (case first of None \<Rightarrow> disconnected_trace_spec marks weights reverse ts acc
+    | Some n \<Rightarrow> (Some n, snd (disconnected_trace_spec marks weights reverse ts acc)))"
+  by (induction ts arbitrary: first acc) (auto simp: Let_def rust_atlas_step_def split: option.splits prod.splits)
 
 theorem rust_atlas_trace_matches_chronology:
   "rust_atlas_trace marks weights prior reverse =
     disconnected_trace_spec marks weights reverse [0..<12] prior"
-  using disconnected_trace_fold_spec[where first=None and value=prior and ts="[0..<12]" and marks=marks and weights=weights and reverse=reverse]
+  using disconnected_trace_fold_spec[where first=None and acc=prior and ts="[0..<12]" and marks=marks and weights=weights and reverse=reverse]
   by (simp add: rust_atlas_trace_def)
 
 end
