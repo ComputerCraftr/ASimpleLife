@@ -1,5 +1,5 @@
 theory Rust_Bf_Rom
-  imports Rust_Import
+  imports Rust_Bf_Cpu
 begin
 
 text \<open>The imported row is the source-checked field-reversal expression.
@@ -128,5 +128,81 @@ corollary rust_bf_rom_fetch_fields:
       (op,v1,m1,v2,m2,v3,m3)"
   using rust_bf_rom_two_table_lookup[OF assms(1-3)]
     rust_bf_rom_decoder_inverse[OF widths] row by metis
+
+
+text \<open>Read a control pair from the reordered ROM. A missing address or
+an out-of-range word index fails the fetch. The decoder resolves operands
+against the current state, so the loop header can read a different byte on
+every visit. The layout premise below concerns the original instruction
+rows before grouping; it does not assume any lookup result.\<close>
+
+definition bf_table_word where
+  "bf_table_word gs p = (case rust_bf_addr_bits gs p of
+     None \<Rightarrow> None
+   | Some bits \<Rightarrow> if bf_read_lsb bits < length gs
+       then Some (bf_read_columns (rust_bf_word_at gs (bf_read_lsb bits)))
+       else None)"
+
+lemma rust_bf_table_word_at:
+  assumes "set gs = set (rust_bf_groups rows)" "length gs \<le> 1024" "p < length rows"
+  shows "bf_table_word gs p = Some (rows ! p)"
+  using rust_bf_rom_two_table_lookup[OF assms]
+  by (auto simp: bf_table_word_def)
+
+definition bf_table_pair where
+  "bf_table_pair gs decode p s =
+    (case (bf_table_word gs p, bf_table_word gs (Suc p)) of
+      (Some a, Some b) \<Rightarrow> [(p, decode s a), (Suc p, decode s b)]
+    | _ \<Rightarrow> [])"
+
+definition bf_decoded_code where
+  "bf_decoded_code rows decode s =
+     map (\<lambda>p. (p, decode s (rows ! p))) [0..<length rows]"
+
+lemma rust_bf_table_pair_at:
+  assumes order: "set gs = set (rust_bf_groups rows)" and cap: "length gs \<le> 1024"
+    and valid: "Suc p < length rows"
+  shows "bf_table_pair gs decode p s = take 2 (drop p (bf_decoded_code rows decode s))"
+proof -
+  have first: "p < length rows" using valid by arith
+  have span: "take 2 (drop p [0..<length rows]) = [p, Suc p]"
+    using valid by (simp add: numeral_eq_Suc)
+  show ?thesis
+    unfolding bf_table_pair_def bf_decoded_code_def
+    by (simp only: rust_bf_table_word_at[OF order cap first]
+        rust_bf_table_word_at[OF order cap valid] drop_map take_map span, simp)
+qed
+
+theorem rust_bf_loop_table_execution:
+  fixes cell :: "'s \<Rightarrow> nat"
+    and step :: "nat \<times> 's \<Rightarrow> nat \<times> 's \<Rightarrow> bool"
+    and decode :: "'s \<Rightarrow> bool list \<Rightarrow> nat \<times> nat"
+  assumes start: "0 < pc" and fits: "pc + 4 + size_body < 4094"
+    and order: "set gs = set (rust_bf_groups rows)" and cap: "length gs \<le> 1024"
+    and layout: "\<And>s. bf_decoded_code rows decode s =
+      code_pre s @ take 4 (rust_bf_loop_rom pc size_body (cell s)) @
+      code_inner s @ drop 4 (rust_bf_loop_rom pc size_body (cell s)) @ code_post s"
+    and prefix_len: "\<And>s. length (code_pre s) = pc"
+    and body_len: "\<And>s. length (code_inner s) = size_body"
+    and branch: "\<And>p s q. p \<in> {pc,pc+2,pc+4+size_body} \<Longrightarrow>
+      bf_delay_pair (bf_table_pair gs decode p s) = Some q \<Longrightarrow> step (p,s) (q,s)"
+    and body_refines: "\<And>s k t. body s k t \<Longrightarrow> (step ^^ k) (pc+4,s) (pc+4+size_body,t)"
+    and source_run: "bf_while_run cell body s n m u"
+  shows "(step ^^ (m + 2 * Suc n)) (pc,s) (pc+4+size_body+2,u)"
+proof -
+  have len: "length rows = pc + (4 + (size_body + (2 + length (code_post s))))"
+    using arg_cong[OF layout[of s], of length]
+    by (simp add: bf_decoded_code_def prefix_len body_len rust_bf_loop_rom_def)
+  have h: "Suc pc < length rows" and e: "Suc (pc+2) < length rows"
+    and b: "Suc (pc+4+size_body) < length rows" using len by arith+
+  have skip_header: "drop (4 + n) (w # x # y # z # xs) = drop n xs" for n w x y z xs
+    by (simp add: numeral_eq_Suc)
+  show ?thesis
+    apply (rule rust_bf_loop_execution(1)[OF start fits _ _ _ branch body_refines source_run])
+    apply (simp_all only: rust_bf_table_pair_at[OF order cap h] rust_bf_table_pair_at[OF order cap e]
+         rust_bf_table_pair_at[OF order cap b] layout)
+    by (simp_all add: prefix_len body_len rust_bf_loop_rom_def skip_header)
+qed
+
 
 end
