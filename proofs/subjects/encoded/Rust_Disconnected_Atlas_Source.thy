@@ -24,6 +24,21 @@ lemma rust_atlas_mark_matches_life:
        [(2,2),(3,2),(4,2),(2,3),(4,3),(2,4),(3,4),(4,4)])"
   by (simp only: rust_atlas_mark_def rust_atlas_life_matches_rule)
 
+text \<open>The reader correspondence is an explicit assumption about the
+engine's physical cell lookup. With that assumption, the admitted one-tick
+center mark agrees with the independent synchronous Life specification for
+any exterior, including live cells outside the sampled chart.\<close>
+
+theorem rust_atlas_mark_is_physical_life:
+  fixes x0 y0 :: int
+  assumes reader: "\<And>x y. x < 7 \<Longrightarrow> y < 7 \<Longrightarrow>
+    rust_atlas_cell reader chart x y = world (x0 + int x, y0 + int y)"
+  shows "rust_atlas_mark reader chart = synchronous_step world (x0 + 3, y0 + 3)"
+  using reader[of 2 2] reader[of 3 2] reader[of 4 2]
+    reader[of 2 3] reader[of 3 3] reader[of 4 3]
+    reader[of 2 4] reader[of 3 4] reader[of 4 4]
+  by (simp add: rust_atlas_mark_matches_life synchronous_step_def algebra_simps)
+
 lemma rust_atlas_bind_refuses_bad_guard:
   assumes "\<not> preflight_ok \<or> 588 * (level + 1) + 108 > budget \<or> cancel_during \<or>
     \<not> epoch_ok \<or> cancel_after \<or> (\<exists>chart<12. \<not> rust_atlas_clear reader chart)"
@@ -36,6 +51,25 @@ theorem rust_atlas_bind_success_has_clear_source_and_marks:
     epoch_ok \<and> \<not> cancel_after \<and> (\<forall>chart<12. rust_atlas_clear reader chart) \<and>
     marks = map (rust_atlas_mark reader) [0..<12] \<and> length marks = 12 \<and> reads = 588"
   using assms by (auto simp: rust_atlas_bind_def split: if_splits)
+
+
+theorem rust_atlas_bound_marks_are_physical_life:
+  fixes ox oy :: int
+  assumes binding: "rust_atlas_bind reader level budget preflight_ok cancel_during epoch_ok cancel_after = Some (marks, reads)"
+    and chart: "chart < 12"
+    and reader: "\<And>x y. x < 7 \<Longrightarrow> y < 7 \<Longrightarrow>
+      rust_atlas_cell reader chart x y =
+        world (ox + int ((chart mod 4) * 7) + int x,
+               oy + int ((chart div 4) * 7) + int y)"
+  shows "marks ! chart = synchronous_step world
+    (ox + int ((chart mod 4) * 7) + 3, oy + int ((chart div 4) * 7) + 3)"
+proof -
+  have marks: "marks = map (rust_atlas_mark reader) [0..<12]"
+    using rust_atlas_bind_success_has_clear_source_and_marks[OF binding] by blast
+  have mark: "marks ! chart = rust_atlas_mark reader chart"
+    using chart by (simp add: marks)
+  show ?thesis using mark rust_atlas_mark_is_physical_life[OF reader] by simp
+qed
 
 
 theorem rust_atlas_admission_and_readout:
