@@ -213,7 +213,7 @@ proof -
     have il: "i < 8" using im unfolding rust_corner_screen_def by blast
     have all: "\<forall>j<8. key i \<le> key j"
     proof (intro allI impI)
-      fix j assume jl: "j < 8"
+      fix j :: nat assume jl: "j < 8"
       show "key i \<le> key j"
       proof (rule ccontr)
         assume "\<not> key i \<le> key j"
