@@ -1,49 +1,8 @@
 //! Extract the source-shape test before the receiver traversal. An occurrence
 //! denotes the full framed child. The arena must validate that interpretation.
+use crate::parent_extinction_geometry::{Domain, lower_expression};
 use crate::sat_caller::{local, method_item};
-use syn::{Expr, Stmt, parse_quote};
-
-fn occurrence(expr: &Expr) -> Result<&'static str, String> {
-    let Expr::Path(p) = expr else {
-        return Err("expected framed occurrence".into());
-    };
-    ["nw", "ne", "sw", "se"]
-        .into_iter()
-        .find(|s| p.qself.is_none() && p.attrs.is_empty() && p.path.is_ident(*s))
-        .ok_or("unbound child".into())
-}
-
-fn guard(expr: &Expr) -> Result<String, String> {
-    if expr
-        == &parse_quote!(
-            meta.stabilizer & (1 << (crate::hashlife::Symmetry::MirrorXRotate180 as u8)) != 0
-        )
-    {
-        return Ok("vertical".into());
-    }
-    match expr {
-        Expr::Block(b) if b.attrs.is_empty() && b.label.is_none() => {
-            let [Stmt::Expr(tail, None)] = b.block.stmts.as_slice() else {
-                return Err("expected pure admission".into());
-            };
-            guard(tail)
-        }
-        Expr::Binary(b) if b.attrs.is_empty() => match b.op {
-            syn::BinOp::And(_) => Ok(format!(
-                "({} \\<and> {})",
-                guard(&b.left)?,
-                guard(&b.right)?
-            )),
-            syn::BinOp::Eq(_) => Ok(format!(
-                "({} = {})",
-                occurrence(&b.left)?,
-                occurrence(&b.right)?
-            )),
-            _ => Err("unsupported admission operator".into()),
-        },
-        _ => Err("unsupported admission term".into()),
-    }
-}
+use syn::{Expr, parse_quote};
 
 pub fn translate(source: &str) -> Result<String, String> {
     let file = syn::parse_file(source).map_err(|e| e.to_string())?;
@@ -110,7 +69,7 @@ pub fn translate(source: &str) -> Result<String, String> {
   "rust_parent_shape_guard level nw ne sw se vertical width =
      (width = 128 \<and> (if level = 4 then {} else if level = 5 then {} else False))"
 "#,
-        guard(&four.body)?,
-        guard(&five.body)?
+        lower_expression(&four.body, Domain::Admission)?,
+        lower_expression(&five.body, Domain::Admission)?
     ))
 }

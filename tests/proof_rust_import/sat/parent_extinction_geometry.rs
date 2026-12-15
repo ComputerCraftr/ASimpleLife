@@ -322,60 +322,101 @@ fn only_loop<'a>(stmt: &'a Stmt, label: &str) -> Result<&'a syn::ExprForLoop, St
     Ok(value)
 }
 
-fn lower_mask_expr(expr: &Expr) -> Result<String, String> {
-    match expr {
-        Expr::Block(block) if block.attrs.is_empty() && block.label.is_none() => {
-            let [Stmt::Expr(tail, None)] = block.block.stmts.as_slice() else {
-                return Err("unsupported mask block".into());
-            };
-            lower_mask_expr(tail)
-        }
-        Expr::If(choice) if choice.attrs.is_empty() => {
-            let Some((_, otherwise)) = &choice.else_branch else {
-                return Err("mask branch lacks else".into());
-            };
-            let then = Expr::Block(syn::ExprBlock {
-                attrs: Vec::new(),
-                label: None,
-                block: choice.then_branch.clone(),
-            });
-            Ok(format!(
-                "(if {} then {} else {})",
-                lower_mask_expr(&choice.cond)?,
-                lower_mask_expr(&then)?,
-                lower_mask_expr(otherwise)?
-            ))
-        }
-        Expr::Binary(binary) if binary.attrs.is_empty() => {
-            let op = match binary.op {
-                syn::BinOp::Eq(_) => "=",
-                syn::BinOp::Or(_) => "\\<or>",
-                syn::BinOp::Add(_) => "+",
-                syn::BinOp::Sub(_) => "-",
-                _ => return Err("unsupported mask operator".into()),
-            };
-            Ok(format!(
-                "({} {} {})",
-                lower_mask_expr(&binary.left)?,
-                op,
-                lower_mask_expr(&binary.right)?
-            ))
-        }
-        Expr::Path(path) if path.attrs.is_empty() && path.qself.is_none() => {
-            let name = path
-                .path
-                .get_ident()
-                .ok_or("qualified mask name")?
-                .to_string();
-            match name.as_str() {
-                "end" => Ok("upper_bound".into()),
-                "x" | "y" | "start" | "middle" => Ok(name),
-                _ => Err("unsupported mask name".into()),
-            }
-        }
-        Expr::Lit(_) => Ok(number(expr)?.to_string()),
-        _ => Err("unsupported mask expression".into()),
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Domain {
+    Receiver,
+    Admission,
+}
+
+fn block_value(block: &syn::Block) -> Result<&Expr, String> {
+    let [Stmt::Expr(tail, None)] = block.stmts.as_slice() else {
+        return Err("expected pure parent expression".into());
+    };
+    Ok(tail)
+}
+
+// Keep the AST borrowed, and emit HOL in source order. The two expression
+// domains share traversal but have disjoint bindings and operator sets.
+pub(crate) fn lower_expression(root: &Expr, domain: Domain) -> Result<String, String> {
+    enum Task<'a> {
+        Visit(&'a Expr),
+        Print(&'static str),
     }
+    use Task::{Print, Visit};
+    let reflection: Expr = parse_quote!(
+        meta.stabilizer & (1 << (crate::hashlife::Symmetry::MirrorXRotate180 as u8)) != 0
+    );
+    let mut out = String::new();
+    let mut pending = vec![Visit(root)];
+    while let Some(task) = pending.pop() {
+        let expr = match task {
+            Print(text) => {
+                out.push_str(text);
+                continue;
+            }
+            Visit(expr) => expr,
+        };
+        match expr {
+            Expr::Block(b) if b.attrs.is_empty() && b.label.is_none() => {
+                pending.push(Visit(block_value(&b.block)?))
+            }
+            Expr::If(i) if domain == Domain::Receiver && i.attrs.is_empty() => {
+                let Some((_, otherwise)) = &i.else_branch else {
+                    return Err("mask branch lacks else".into());
+                };
+                pending.extend([
+                    Print(")"),
+                    Visit(otherwise),
+                    Print(" else "),
+                    Visit(block_value(&i.then_branch)?),
+                    Print(" then "),
+                    Visit(&i.cond),
+                    Print("(if "),
+                ]);
+            }
+            _ if domain == Domain::Admission && expr == &reflection => out.push_str("vertical"),
+            Expr::Binary(b) if b.attrs.is_empty() => {
+                let op = match (domain, &b.op) {
+                    (Domain::Admission, syn::BinOp::And(_)) => " \\<and> ",
+                    (Domain::Admission, syn::BinOp::Eq(_)) => {
+                        let a = child_binding(&b.left)?;
+                        let b = child_binding(&b.right)?;
+                        out.push_str(&format!("({a} = {b})"));
+                        continue;
+                    }
+                    (Domain::Receiver, syn::BinOp::Eq(_)) => " = ",
+                    (Domain::Receiver, syn::BinOp::Or(_)) => " \\<or> ",
+                    (Domain::Receiver, syn::BinOp::Add(_)) => " + ",
+                    (Domain::Receiver, syn::BinOp::Sub(_)) => " - ",
+                    _ => return Err("unsupported parent operator".into()),
+                };
+                pending.extend([
+                    Print(")"),
+                    Visit(&b.right),
+                    Print(op),
+                    Visit(&b.left),
+                    Print("("),
+                ]);
+            }
+            Expr::Path(path)
+                if domain == Domain::Receiver && path.attrs.is_empty() && path.qself.is_none() =>
+            {
+                let n = path
+                    .path
+                    .get_ident()
+                    .ok_or("qualified mask name")?
+                    .to_string();
+                out.push_str(match n.as_str() {
+                    "end" => "upper_bound",
+                    "x" | "y" | "start" | "middle" => &n,
+                    _ => return Err("unsupported mask name".into()),
+                });
+            }
+            Expr::Lit(_) if domain == Domain::Receiver => out.push_str(&number(expr)?.to_string()),
+            _ => return Err("unsupported parent expression".into()),
+        }
+    }
+    Ok(out)
 }
 
 fn lower_receiver_mask(source: &str) -> Result<String, String> {
@@ -396,7 +437,7 @@ fn lower_receiver_mask(source: &str) -> Result<String, String> {
     let [Stmt::Expr(expr, None)] = function.block.stmts.as_slice() else {
         return Err("changed receiver mask body".into());
     };
-    let body = lower_mask_expr(expr)?;
+    let body = lower_expression(expr, Domain::Receiver)?;
     Ok(format!(
         "definition rust_parent_receiver_mask :: \"nat \\<Rightarrow> nat \\<Rightarrow> nat \\<Rightarrow> nat \\<Rightarrow> nat \\<Rightarrow> nat\" where\n  \"rust_parent_receiver_mask x y start upper_bound middle = {}\"\n",
         body
@@ -540,4 +581,14 @@ pub fn translate(source: &str) -> Result<String, String> {
         traversal,
         receiver_mask
     ))
+}
+
+fn child_binding(expr: &Expr) -> Result<&'static str, String> {
+    let Expr::Path(p) = expr else {
+        return Err("expected framed occurrence".into());
+    };
+    ["nw", "ne", "sw", "se"]
+        .into_iter()
+        .find(|s| p.qself.is_none() && p.attrs.is_empty() && p.path.is_ident(*s))
+        .ok_or("unbound child".into())
 }
