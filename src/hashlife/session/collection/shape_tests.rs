@@ -179,3 +179,26 @@ fn shape_workspace_preflight_refuses_without_mutating_state() {
     assert!(!session.engine.allocation_failed());
     assert_eq!(session.sample_cell(0, 0), Some(true));
 }
+
+#[test]
+fn staged_shape_workspace_preserves_existing_mark_and_rejects_stale_root() {
+    let mut session = HashLifeSession::new();
+    let grid = BitGrid::from_cells(&[(0, 0), (1, 0), (0, 1)]);
+    session.try_load_grid(&grid).or_invariant("fixture loads");
+    let before = session.allocated_bytes();
+    let staged = session
+        .engine
+        .stage_shape_mark_workspace(200_000, u128::MAX)
+        .or_invariant("workspace staged")
+        .or_invariant("replacement needed");
+    assert!(staged.allocated_bytes() > 0);
+    assert!(session.engine.staged_shape_mark_is_current(&staged));
+    assert_eq!(session.allocated_bytes(), before);
+    let changed = BitGrid::from_cells(&[(0, 0), (1, 0), (0, 1), (22, 19)]);
+    session
+        .try_load_grid(&changed)
+        .or_invariant("edited fixture loads");
+    assert!(!session.engine.staged_shape_mark_is_current(&staged));
+    drop(staged);
+    assert_eq!(session.sample_grid().or_invariant("edited root"), changed);
+}

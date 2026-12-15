@@ -63,19 +63,17 @@ impl HashLifeEngine {
             })
     }
 
-    /// Prepare reusable mark storage before an allocation-free polling window.
-    pub(in crate::hashlife) fn reserve_shape_mark_workspace(
+    /// Allocate a replacement cursor without modifying the current mark.
+    /// The caller owns the returned storage until it is published or dropped.
+    pub(in crate::hashlife) fn stage_shape_mark_workspace(
         &mut self,
         rows: usize,
         hard_limit: u128,
-    ) -> bool {
+    ) -> Result<Option<ShapeMarkCursor>, ()> {
         if !self.at_gc_safepoint() || rows < self.canonical_caches.shapes.len() {
-            return false;
+            return Err(());
         }
-        let needed = match rows.checked_add(63) {
-            Some(value) => value / 64,
-            None => return false,
-        };
+        let needed = rows.checked_add(63).ok_or(())? / 64;
         let enough = self
             .last_collection
             .pending_shape_mark
@@ -87,16 +85,43 @@ impl HashLifeEngine {
                     && cursor.stack.capacity() >= SHAPE_STACK_LIMIT
             });
         if enough {
-            return true;
+            return Ok(None);
         }
         let snapshot = self.mark_snapshot();
-        let Some(workspace) = self.new_shape_mark_cursor(snapshot, hard_limit, rows, true) else {
-            return false;
-        };
+        self.new_shape_mark_cursor(snapshot, hard_limit, rows, true)
+            .map(Some)
+            .ok_or(())
+    }
+
+    /// Verify the live identities and roots before the cursor can be installed.
+    pub(in crate::hashlife) fn staged_shape_mark_is_current(
+        &self,
+        cursor: &ShapeMarkCursor,
+    ) -> bool {
+        !self.scheduler_active && cursor.snapshot == self.mark_snapshot()
+    }
+
+    /// Install a cursor only after its owner validates the complete batch.
+    pub(in crate::hashlife) fn publish_staged_shape_mark(&mut self, cursor: ShapeMarkCursor) {
         self.retire_shape_mark();
-        self.last_collection.spare_shape_mark = Some(workspace);
+        self.last_collection.spare_shape_mark = Some(cursor);
         self.sample_allocation_lifetime();
-        true
+    }
+
+    /// Reserve reusable mark storage before an allocation-free polling window.
+    pub(in crate::hashlife) fn reserve_shape_mark_workspace(
+        &mut self,
+        rows: usize,
+        hard_limit: u128,
+    ) -> bool {
+        match self.stage_shape_mark_workspace(rows, hard_limit) {
+            Ok(None) => true,
+            Ok(Some(cursor)) if self.staged_shape_mark_is_current(&cursor) => {
+                self.publish_staged_shape_mark(cursor);
+                true
+            }
+            Ok(Some(_)) | Err(()) => false,
+        }
     }
 
     pub(in crate::hashlife) fn retire_shape_mark(&mut self) {

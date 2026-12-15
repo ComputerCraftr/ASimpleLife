@@ -3,25 +3,43 @@ use asl_proof_import::gc_retry_identity;
 #[test]
 fn retry_identity_rejects_classification_and_root_mutations() -> Result<(), String> {
     let memory = include_str!("../../src/hashlife/memory.rs");
+    let mandatory = include_str!("../../src/hashlife/memory/mandatory_nodes.rs");
     let lifetime = include_str!("../../src/hashlife/memory/lifetime.rs");
     let growth = include_str!("../../src/hashlife/memory/transform_growth.rs");
     let session = include_str!("../../src/hashlife/session.rs");
     let gc = include_str!("../../src/hashlife/gc.rs");
     let arena = include_str!("../../src/hashlife/arena.rs");
-    gc_retry_identity::translate(memory, lifetime, growth, session, gc, arena)?;
+    gc_retry_identity::translate(memory, mandatory, lifetime, growth, session, gc, arena)?;
     let comment = format!("{memory}\n// note_budget_denial pressure_denied\n");
-    gc_retry_identity::translate(&comment, lifetime, growth, session, gc, arena)?;
+    gc_retry_identity::translate(&comment, mandatory, lifetime, growth, session, gc, arena)?;
     let extra_writer = format!(
         "{memory}\nimpl HashLifeEngine {{ fn reset_unchecked(&mut self) {{ self.allocation_lifetime.pressure_denied = true; }} }}"
     );
     assert!(
-        gc_retry_identity::translate(&extra_writer, lifetime, growth, session, gc, arena).is_err()
+        gc_retry_identity::translate(
+            &extra_writer,
+            mandatory,
+            lifetime,
+            growth,
+            session,
+            gc,
+            arena
+        )
+        .is_err()
     );
     let changed_arena = arena.replacen("self.note_quadrant_read()", "self.quadrant_reads()", 1);
     assert_ne!(changed_arena, arena);
     assert!(
-        gc_retry_identity::translate(memory, lifetime, growth, session, gc, &changed_arena)
-            .is_err()
+        gc_retry_identity::translate(
+            memory,
+            mandatory,
+            lifetime,
+            growth,
+            session,
+            gc,
+            &changed_arena
+        )
+        .is_err()
     );
     for (from, to) in [
         (
@@ -36,31 +54,49 @@ fn retry_identity_rejects_classification_and_root_mutations() -> Result<(), Stri
             "if projected > self.allocation_hard_limit {",
             "if projected < self.allocation_hard_limit {",
         ),
-        (
-            "if !self.ensure_mandatory_reservation(candidate) {",
-            "if self.ensure_mandatory_reservation(candidate) {",
-        ),
     ] {
         let changed = memory.replacen(from, to, 1);
         assert_ne!(changed, memory);
         assert!(
-            gc_retry_identity::translate(&changed, lifetime, growth, session, gc, arena).is_err()
+            gc_retry_identity::translate(&changed, mandatory, lifetime, growth, session, gc, arena)
+                .is_err()
         );
     }
+    let bad_mandatory = mandatory.replacen(
+        "if !self.ensure_mandatory_reservation(candidate) {",
+        "if self.ensure_mandatory_reservation(candidate) {",
+        1,
+    );
+    assert_ne!(bad_mandatory, mandatory);
+    assert!(
+        gc_retry_identity::translate(memory, &bad_mandatory, lifetime, growth, session, gc, arena)
+            .is_err()
+    );
     let ordinary = growth.replace(
         "self.note_budget_denial();",
         "self.sample_allocation_lifetime();",
     );
     assert_ne!(ordinary, growth);
-    assert!(gc_retry_identity::translate(memory, lifetime, &ordinary, session, gc, arena).is_err());
+    assert!(
+        gc_retry_identity::translate(memory, mandatory, lifetime, &ordinary, session, gc, arena)
+            .is_err()
+    );
     let changed_growth = growth.replace(
         "if !self.ensure_mandatory_reservation(growth.bytes) {",
         "if self.ensure_mandatory_reservation(growth.bytes) {",
     );
     assert_ne!(changed_growth, growth);
     assert!(
-        gc_retry_identity::translate(memory, lifetime, &changed_growth, session, gc, arena)
-            .is_err()
+        gc_retry_identity::translate(
+            memory,
+            mandatory,
+            lifetime,
+            &changed_growth,
+            session,
+            gc,
+            arena
+        )
+        .is_err()
     );
     for (from, to) in [
         (
@@ -90,8 +126,10 @@ fn retry_identity_rejects_classification_and_root_mutations() -> Result<(), Stri
         let changed = gc.replacen(from, to, 1);
         assert_ne!(changed, gc);
         assert!(
-            gc_retry_identity::translate(memory, lifetime, growth, session, &changed, arena)
-                .is_err()
+            gc_retry_identity::translate(
+                memory, mandatory, lifetime, growth, session, &changed, arena
+            )
+            .is_err()
         );
     }
     for (from, to) in [
@@ -112,7 +150,10 @@ fn retry_identity_rejects_classification_and_root_mutations() -> Result<(), Stri
         let changed = arena.replace(from, to);
         assert_ne!(changed, arena);
         assert!(
-            gc_retry_identity::translate(memory, lifetime, growth, session, gc, &changed).is_err(),
+            gc_retry_identity::translate(
+                memory, mandatory, lifetime, growth, session, gc, &changed
+            )
+            .is_err(),
             "{from}"
         );
     }
@@ -125,8 +166,16 @@ fn retry_identity_rejects_classification_and_root_mutations() -> Result<(), Stri
     );
     assert_ne!(changed_arena, arena);
     assert!(
-        gc_retry_identity::translate(memory, lifetime, growth, session, gc, &changed_arena)
-            .is_err()
+        gc_retry_identity::translate(
+            memory,
+            mandatory,
+            lifetime,
+            growth,
+            session,
+            gc,
+            &changed_arena
+        )
+        .is_err()
     );
     let changed = session.replacen(
         ".check(HashLifeAllocationClass::ArenaGrowth, 1)",
@@ -134,6 +183,9 @@ fn retry_identity_rejects_classification_and_root_mutations() -> Result<(), Stri
         1,
     );
     assert_ne!(changed, session);
-    assert!(gc_retry_identity::translate(memory, lifetime, growth, &changed, gc, arena).is_err());
+    assert!(
+        gc_retry_identity::translate(memory, mandatory, lifetime, growth, &changed, gc, arena)
+            .is_err()
+    );
     Ok(())
 }

@@ -116,6 +116,8 @@ pub fn translate(stream: &str, memory: &str, owner: &str, errors: &str) -> Resul
         restore,
         Stmt::Expr(Expr::If(failed), None),
         pending,
+        late_cancel,
+        clear_completed,
         release,
         finish,
         publish,
@@ -206,7 +208,11 @@ pub fn translate(stream: &str, memory: &str, owner: &str, errors: &str) -> Resul
         != parse_quote!(let saved=(s.current_root,s.current_origin_x,s.current_origin_y,start,s.root_is_centered,);)
         || *cap != parse_quote!(let cap=s.allocated_bytes().min(s.limits.hard_memory_bytes);)
         || *begin != parse_quote!(s.engine.begin_allocation_transaction(cap);)
-        || *build != parse_quote!(let ready=self.build(&mut s.engine,root);)
+        || *build
+            != parse_quote!(let ready = match self.completed_result {
+            Some(result) => Some(result),
+            None => self.build(&mut s.engine, root),
+        };)
         || *check
             != parse_quote!(let failure=s.take_reserved_segment_allocation_error(saved,start,1);)
         || *restore != parse_quote!(s.engine.allocation_hard_limit=s.limits.hard_memory_bytes;)
@@ -217,6 +223,16 @@ pub fn translate(stream: &str, memory: &str, owner: &str, errors: &str) -> Resul
         || *finish != parse_quote!(self.started=false;)
         || *ret != parse_quote!(return None;)
         || *pending != parse_quote!(let result=ready?;)
+        || *late_cancel
+            != parse_quote!(if cancellation.is_some_and(|tokens| {
+                tokens
+                    .iter()
+                    .any(|token| token.load(std::sync::atomic::Ordering::Relaxed))
+            }) {
+                self.completed_result = Some(result);
+                return None;
+            })
+        || *clear_completed != parse_quote!(self.completed_result = None;)
         || *publish != parse_quote!(s.current_root=Some(result);)
         || *retain != parse_quote!(s.engine.record_retained_root(result);)
         || *x != parse_quote!(s.current_origin_x = self.origin.0;)
@@ -293,7 +309,7 @@ pub fn translate(stream: &str, memory: &str, owner: &str, errors: &str) -> Resul
     let expected_stream: Stmt = parse_quote!(
         #[cfg(feature = "reserved-gc-step")]
         if let Some(cursor) = &mut self.stream {
-            let Some(result) = cursor.poll(session) else {
+            let Some(result) = cursor.poll(session, self.cancellation.as_ref()) else {
                 return HashLifeAdvancePoll::Pending;
             };
             match result {
@@ -568,6 +584,14 @@ definition rust_reserved_poll :: "bool \<Rightarrow> bool \<Rightarrow> nat opti
     (if cancelled then (False,root,gen,epoch) else if failed then ({abort},root,gen,epoch)
      else case ready of None \<Rightarrow> ({acquire},root,gen,epoch)
        | Some result \<Rightarrow> ({release},result,Suc gen,epoch + 1))"
+definition rust_reserved_ready :: "nat option \<Rightarrow> nat option \<Rightarrow> nat option" where
+  "rust_reserved_ready cached built = (case cached of Some result \<Rightarrow> Some result | None \<Rightarrow> built)"
+definition rust_reserved_result_cache :: "bool \<Rightarrow> nat \<Rightarrow> nat option" where
+  "rust_reserved_result_cache late_cancel result = (if late_cancel then Some result else None)"
+definition rust_reserved_after_build :: "bool \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> 64 word \<Rightarrow> (bool \<times> nat \<times> nat \<times> 64 word)" where
+  "rust_reserved_after_build late_cancel result root gen epoch =
+    (if late_cancel then ({acquire},root,gen,epoch)
+     else rust_reserved_poll False False (Some result) root gen epoch)"
 "#
     ))
 }
@@ -690,7 +714,14 @@ fn prepared_identity(stream: &syn::File) -> Result<(), String> {
     if *capture.cond != parse_quote!(ok)
         || !capture.attrs.is_empty()
         || capture.else_branch.is_some()
-        || capture.then_branch.stmts.as_slice() != [parse_quote!(self.capture_step_rows(rows);)]
+        || capture.then_branch.stmts.as_slice()
+            != [
+                parse_quote!(if let Some(slot) = staged_join {
+                    self.engine.node_columns.join_workspace = slot;
+                    self.memory_budget.sync_retained(self.allocated_bytes());
+                }),
+                parse_quote!(self.capture_step_rows(rows);),
+            ]
         || method(stream, "HashLifeSession", "capture_step_rows")? != [expected]
         || reserve.last() != Some(&Stmt::Expr(parse_quote!(ok), None))
     {

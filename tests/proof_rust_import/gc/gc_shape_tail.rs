@@ -143,12 +143,30 @@ definition rust_shape_tail_slice :: "nat \<Rightarrow> nat \<Rightarrow> nat lis
     .into())
 }
 
-/// Pin the complete compact backing transaction and its mandatory preflight.
-/// The associated HOL model treats allocator outcomes and exact capacities as
-/// assumptions; matching syntax alone does not prove allocator semantics.
-pub fn translate_backing(rows: &str, memory: &str) -> Result<String, String> {
+/// Pin the non-reserved compact backing path and mandatory preflight.
+/// Reserved staged branches are checked for dispatch, but their publication and
+/// rollback are not covered by this projection. Allocator outcomes and exact
+/// capacities remain assumptions.
+pub fn translate_backing(
+    rows: &str,
+    memory: &str,
+    mandatory_nodes: &str,
+) -> Result<String, String> {
     let rows = syn::parse_file(rows).map_err(|e| e.to_string())?;
     let memory = syn::parse_file(memory).map_err(|e| e.to_string())?;
+    let mandatory_nodes = syn::parse_file(mandatory_nodes).map_err(|e| e.to_string())?;
+    let module: syn::ItemMod = parse_quote!(
+        mod mandatory_nodes;
+    );
+    if memory
+        .items
+        .iter()
+        .filter(|item| matches!(item, Item::Mod(m) if *m == module))
+        .count()
+        != 1
+    {
+        return Err("mandatory-node module registration".into());
+    }
     fn find<'a>(file: &'a syn::File, name: &str) -> Result<&'a syn::ImplItemFn, String> {
         let matches: Vec<_> = file
             .items
@@ -195,19 +213,97 @@ pub fn translate_backing(rows: &str, memory: &str) -> Result<String, String> {
         let signature = &actual.sig;
         let visibility = &actual.vis;
         let statements = &actual.block.stmts;
-        reviewed.update(quote::quote!(#visibility #signature #(#statements)*).to_string());
+        let legacy: Vec<_> = if name == "try_reserve_exact" {
+            let staged: Stmt = parse_quote!(
+                #[cfg(feature = "reserved-gc-step")]
+                if let Some(mut preparation) = preparation::PreparedRows::begin(self, additional)? {
+                    loop {
+                        let mut budget = 4096;
+                        if preparation.poll(self, &mut budget)? {
+                            break;
+                        }
+                    }
+                    let mut budget = 4096;
+                    return preparation
+                        .commit(self, &mut budget)?
+                        .then_some(())
+                        .ok_or(());
+                }
+            );
+            if statements.iter().filter(|stmt| **stmt == staged).count() != 1 {
+                return Err("staged row preparation changed".into());
+            }
+            statements
+                .iter()
+                .filter(|stmt| **stmt != staged)
+                .cloned()
+                .collect()
+        } else {
+            statements.to_vec()
+        };
+        reviewed.update(quote::quote!(#visibility #signature #(#legacy)*).to_string());
         reviewed.update([0]);
     }
-    // Bind full callers as well: this detects shadowing and writes between
-    // the structurally checked accounting, admission and reservation steps.
-    for name in [
+    // The staged path is a distinct transaction. Check its branch exactly,
+    // then pin only the legacy fallthrough that backs the existing row model.
+    let reservation = method(
+        &memory,
+        "HashLifeEngine",
         "mandatory_shape_batch_reservation",
+    )?;
+    reviewed.update(quote::quote!(#(#reservation)*).to_string());
+    reviewed.update([0]);
+    let growth = method(
+        &mandatory_nodes,
+        "HashLifeEngine",
         "prepare_mandatory_node_growth_inner",
-    ] {
-        let statements = method(&memory, "HashLifeEngine", name)?;
-        reviewed.update(quote::quote!(#(#statements)*).to_string());
-        reviewed.update([0]);
+    )?;
+    let staged: Stmt = parse_quote!(
+        #[cfg(feature = "reserved-gc-step")]
+        if let Some(prepared) =
+            self.try_atomic_node_batch(additional, arena_additional, shape.metadata_extra)
+        {
+            if prepared {
+                return true;
+            }
+            if self.poll_advance_cancellation() {
+                return false;
+            }
+            return self.reject_allocation(candidate);
+        }
+    );
+    if growth.iter().filter(|stmt| **stmt == staged).count() != 1 {
+        return Err("atomic batch admission changed".into());
     }
+    let index_staged: Stmt = parse_quote!(
+        #[cfg(feature = "reserved-gc-step")]
+        let shape_intern_result = self.reserve_compact_index_pair_bounded(additional);
+    );
+    let index_fallback: Stmt = parse_quote!(
+        #[cfg(not(feature = "reserved-gc-step"))]
+        let shape_intern_result = self.reserve_shape_index(additional);
+    );
+    if !growth
+        .windows(2)
+        .any(|pair| pair == [index_staged.clone(), index_fallback.clone()])
+    {
+        return Err("staged index and fallback ordering".into());
+    }
+    let old_index: Stmt =
+        parse_quote!(let shape_intern_result = self.reserve_shape_index(additional););
+    let legacy: Vec<_> = growth
+        .iter()
+        .filter(|stmt| **stmt != staged && **stmt != index_staged)
+        .map(|stmt| {
+            if *stmt == index_fallback {
+                old_index.clone()
+            } else {
+                stmt.clone()
+            }
+        })
+        .collect();
+    reviewed.update(quote::quote!(#(#legacy)*).to_string());
+    reviewed.update([0]);
     let pin = reviewed.finalize();
     if pin.as_slice()
         != [
@@ -276,7 +372,7 @@ pub fn translate_backing(rows: &str, memory: &str) -> Result<String, String> {
         return Err("compact backing reservation result".into());
     }
     let growth = method(
-        &memory,
+        &mandatory_nodes,
         "HashLifeEngine",
         "prepare_mandatory_node_growth_inner",
     )?;

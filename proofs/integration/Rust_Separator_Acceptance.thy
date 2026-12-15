@@ -207,7 +207,7 @@ rust_checked parent_empty_peer_success parent_empty_peer_success_implies_zero pa
     rust_reserved_failure_cleanup_safe
     rust_reserved_error_restores_session
     rust_reserved_failed_rollback_excludes_gc
-    rust_reserved_publication
+    rust_reserved_late_result_retained rust_reserved_late_cancellation_preserves_root rust_reserved_publication
     rust_prepared_admission_identity
     rust_prepared_stale_identity_refused
     rust_prepared_return_exact

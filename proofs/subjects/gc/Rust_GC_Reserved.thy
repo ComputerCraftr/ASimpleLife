@@ -129,6 +129,21 @@ theorem rust_reserved_failed_rollback_excludes_gc:
     (Some root,x,y,generation_word,centered,None,None)"
   by (simp_all add: rust_reserved_poll_def rust_reserved_safe_def rust_gc_restore_segment_def)
 
+text \<open>The source checks cancellation after a bounded build and before
+clearing scheduler ownership or publishing a new root. The old root remains
+published and the owned stream stays active until the owner handles cancellation.\<close>
+
+theorem rust_reserved_late_cancellation_preserves_root:
+  "rust_reserved_after_build True result root gen ep = (True,root,gen,ep)"
+  "rust_reserved_after_build False result root gen ep = (False,result,Suc gen,ep+1)"
+  by (simp_all add: rust_reserved_after_build_def rust_reserved_poll_def)
+
+theorem rust_reserved_late_result_retained:
+  "rust_reserved_result_cache True result = Some result"
+  "rust_reserved_ready (rust_reserved_result_cache True result) built = Some result"
+  "rust_reserved_result_cache False result = None"
+  by (simp_all add: rust_reserved_result_cache_def rust_reserved_ready_def)
+
 theorem rust_reserved_publication:
   "rust_reserved_poll False False (Some result) root gen ep = (False,result,Suc gen,ep+1)"
   by (simp add: rust_reserved_poll_def)

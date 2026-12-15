@@ -142,7 +142,7 @@ fn refusal_and_publication_are_bound_to_the_stream() -> Result<(), String> {
         .ok_or("missing reserved owner dispatch")?;
     for (before, after) in [
         (
-            "let Some(result) = cursor.poll(session) else {",
+            "let Some(result) = cursor.poll(session, self.cancellation.as_ref()) else {",
             "let Some(result) = None else {",
         ),
         ("self.phase = Phase::Mark;", "self.phase = Phase::Reclaim;"),

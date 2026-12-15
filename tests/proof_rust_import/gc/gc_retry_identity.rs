@@ -25,6 +25,7 @@ use syn::{Expr, Item, Stmt, parse_quote};
 
 pub fn translate(
     memory: &str,
+    mandatory_nodes: &str,
     lifetime: &str,
     growth: &str,
     session: &str,
@@ -33,6 +34,19 @@ pub fn translate(
 ) -> Result<String, String> {
     let parse = |s| syn::parse_file(s).map_err(|e| e.to_string());
     let memory = parse(memory)?;
+    let mandatory_nodes = parse(mandatory_nodes)?;
+    let module: syn::ItemMod = parse_quote!(
+        mod mandatory_nodes;
+    );
+    if memory
+        .items
+        .iter()
+        .filter(|item| matches!(item, Item::Mod(m) if *m == module))
+        .count()
+        != 1
+    {
+        return Err("mandatory-node module registration".into());
+    }
     let lifetime = parse(lifetime)?;
     let growth = parse(growth)?;
     let session = parse(session)?;
@@ -140,7 +154,12 @@ pub fn translate(
             self.note_budget_denial();
             return false;
         });
-        if !method(&memory, "HashLifeEngine", name)?.contains(&guard) {
+        let source = if name == "prepare_mandatory_node_growth_inner" {
+            &mandatory_nodes
+        } else {
+            &memory
+        };
+        if !method(source, "HashLifeEngine", name)?.contains(&guard) {
             return Err(format!("{name} budget provenance"));
         }
     }
@@ -389,8 +408,13 @@ pub fn translate(
     if pressure_names(&memory)
         != (PressureNames {
             fields: 1,
-            markers: 5,
+            markers: 4,
         })
+        || pressure_names(&mandatory_nodes)
+            != (PressureNames {
+                fields: 0,
+                markers: 1,
+            })
         || pressure_names(&growth)
             != (PressureNames {
                 fields: 1,

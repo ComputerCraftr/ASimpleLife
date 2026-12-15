@@ -12,6 +12,10 @@ use super::{
 #[cfg(feature = "resumable-gc")]
 use super::{ProbeRetainCursor, load64};
 use crate::RequiredExt;
+#[cfg(feature = "reserved-gc-step")]
+mod rehash;
+#[cfg(feature = "reserved-gc-step")]
+pub(crate) use rehash::ShapeHandleRehash;
 
 #[derive(Default)]
 pub(crate) struct ShapeHandleTable {
@@ -211,21 +215,36 @@ impl ShapeHandleTable {
         additional: usize,
         mut fingerprint_of: impl FnMut(u32) -> Option<u64>,
     ) -> Result<(), ProbeReserveError> {
-        let Some(slots) = self.rehash_slots_for(additional)? else {
-            return Ok(());
-        };
-        let mut next = Self::try_with_slots(slots)?;
-        for index in 0..self.handles.len() {
-            if !is_full(self.control(index)) {
-                continue;
+        #[cfg(feature = "reserved-gc-step")]
+        {
+            let Some(mut state) = self.begin_rehash(additional)? else {
+                return Ok(());
+            };
+            loop {
+                let mut budget = 4096;
+                if self.poll_rehash(&mut state, &mut budget, &mut fingerprint_of)? {
+                    return self.commit_rehash(state);
+                }
             }
-            let handle = self.handle(index);
-            let fingerprint = fingerprint_of(handle).ok_or(ProbeReserveError::Full)?;
-            next.insert_unique_no_grow(handle, fingerprint)?;
         }
-        next.revision = self.revision.saturating_add(1);
-        *self = next;
-        Ok(())
+        #[cfg(not(feature = "reserved-gc-step"))]
+        {
+            let Some(slots) = self.rehash_slots_for(additional)? else {
+                return Ok(());
+            };
+            let mut next = Self::try_with_slots(slots)?;
+            for index in 0..self.handles.len() {
+                if !is_full(self.control(index)) {
+                    continue;
+                }
+                let handle = self.handle(index);
+                let fingerprint = fingerprint_of(handle).ok_or(ProbeReserveError::Full)?;
+                next.insert_unique_no_grow(handle, fingerprint)?;
+            }
+            next.revision = self.revision.saturating_add(1);
+            *self = next;
+            Ok(())
+        }
     }
     pub(crate) fn insert_reserved(
         &mut self,

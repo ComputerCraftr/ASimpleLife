@@ -1,6 +1,10 @@
 use super::CanonicalShapeMeta;
 use crate::RequiredExt;
 use std::ops::{Index, IndexMut};
+#[cfg(feature = "reserved-gc-step")]
+mod preparation;
+#[cfg(feature = "reserved-gc-step")]
+pub(in crate::hashlife) use preparation::PreparedRows;
 
 const ROWS_PER_SEGMENT: usize = 4096;
 pub(super) const COMPACT_ROWS_PER_SEGMENT: usize = 4096;
@@ -21,6 +25,13 @@ pub(super) struct SegmentedRows<
 
 pub(super) type ShapeRows =
     SegmentedRows<CanonicalShapeMeta, COMPACT_ROWS_PER_SEGMENT, COMPACT_FIRST_ROWS>;
+
+#[cfg(feature = "segmented-transform-storage")]
+pub(super) type CompactTransformNodes =
+    SegmentedRows<super::PackedTransformNode, COMPACT_ROWS_PER_SEGMENT, COMPACT_FIRST_ROWS>;
+#[cfg(feature = "segmented-transform-storage")]
+pub(super) type CompactTransformRoots =
+    SegmentedRows<super::TransformRootSlot, COMPACT_ROWS_PER_SEGMENT, COMPACT_FIRST_ROWS>;
 
 impl<T: Copy, const PAGE: usize, const FIRST: usize> Default for SegmentedRows<T, PAGE, FIRST> {
     fn default() -> Self {
@@ -100,6 +111,20 @@ impl<T: Copy, const PAGE: usize, const FIRST: usize> SegmentedRows<T, PAGE, FIRS
             .checked_add((rows as u128).checked_mul(std::mem::size_of::<T>() as u128)?)
     }
     pub(super) fn try_reserve_exact(&mut self, additional: usize) -> Result<(), ()> {
+        #[cfg(feature = "reserved-gc-step")]
+        if let Some(mut preparation) = preparation::PreparedRows::begin(self, additional)? {
+            loop {
+                let mut budget = 4096;
+                if preparation.poll(self, &mut budget)? {
+                    break;
+                }
+            }
+            let mut budget = 4096;
+            return preparation
+                .commit(self, &mut budget)?
+                .then_some(())
+                .ok_or(());
+        }
         self.try_reserve_with(
             additional,
             |directory, count| directory.try_reserve_exact(count).map_err(|_| ()),
@@ -281,6 +306,20 @@ mod tests {
             stabilizer: 255,
             h2_empty: false,
         }
+    }
+
+    #[cfg(feature = "segmented-transform-storage")]
+    #[test]
+    fn transform_roots_grow_from_a_compact_first_page() {
+        let mut roots = super::CompactTransformRoots::new();
+        roots.try_reserve_exact(1).or_invariant("first page");
+        assert_eq!(roots.capacity(), COMPACT_FIRST_ROWS);
+        for _ in 0..(COMPACT_FIRST_ROWS + 1) {
+            roots.try_reserve_exact(1).or_invariant("grow page");
+            roots.push(None);
+        }
+        assert!(roots.capacity() > COMPACT_FIRST_ROWS);
+        assert!((0..roots.len()).all(|index| roots[index].is_none()));
     }
 
     #[test]

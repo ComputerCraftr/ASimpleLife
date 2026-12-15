@@ -7,6 +7,12 @@ use crate::hashing::{hash_leaf_population, hash_u64_words_with_level};
 use super::{CanonicalNodeRef, NodeId, PackedNodeKey, PopulationCount, PopulationStat};
 
 #[cfg(feature = "reserved-gc-step")]
+mod prepared_columns;
+#[cfg(feature = "reserved-gc-step")]
+pub(in crate::hashlife) use prepared_columns::PreparedNodeColumns;
+#[cfg(feature = "reserved-gc-step")]
+mod prepared_segment;
+#[cfg(feature = "reserved-gc-step")]
 mod slot_search;
 #[cfg(feature = "reserved-gc-step")]
 pub(in crate::hashlife) use slot_search::{ReusableSlotCursor, SlotSearchPoll};
@@ -237,7 +243,48 @@ impl NodeColumns {
     pub(super) fn try_reserve_nodes_with_receipt(
         &mut self,
         additional: usize,
-    ) -> (Result<(), TryReserveError>, NodeAllocationReceipt) {
+    ) -> (Result<(), ()>, NodeAllocationReceipt) {
+        #[cfg(feature = "reserved-gc-step")]
+        {
+            let required = self.len.saturating_add(additional);
+            let missing = required
+                .saturating_sub(self.capacity())
+                .div_ceil(NODE_SEGMENT_LEN);
+            let target = self.segments.len().saturating_add(missing);
+            if target > self.segments.capacity() && target <= prepared_columns::COMMIT_SEGMENT_LIMIT
+            {
+                let mut receipt = NodeAllocationReceipt::default();
+                let mut preparation = match prepared_columns::PreparedNodeColumns::begin(
+                    self,
+                    additional,
+                    &mut receipt,
+                ) {
+                    Ok(Some(preparation)) => preparation,
+                    Ok(None) => return (Ok(()), receipt),
+                    Err(()) => return (Err(()), receipt),
+                };
+                loop {
+                    let mut budget = NODE_SEGMENT_LEN;
+                    match preparation.poll(self, &mut budget, &mut receipt) {
+                        Ok(true) => break,
+                        Ok(false) => {}
+                        Err(()) => return (Err(()), receipt),
+                    }
+                }
+                let mut budget = NODE_SEGMENT_LEN;
+                return match preparation.commit(self, &mut budget) {
+                    Ok(true) => (Ok(()), receipt),
+                    Ok(false) | Err(()) => (Err(()), receipt),
+                };
+            }
+        }
+        self.try_reserve_nodes_synchronously(additional)
+    }
+
+    fn try_reserve_nodes_synchronously(
+        &mut self,
+        additional: usize,
+    ) -> (Result<(), ()>, NodeAllocationReceipt) {
         let mut receipt = NodeAllocationReceipt::default();
         let required = self.len.saturating_add(additional);
         if required <= self.capacity() {
@@ -252,8 +299,8 @@ impl NodeColumns {
         }
         let old_header_bytes =
             (self.segments.capacity() as u128).saturating_mul(size_of::<NodeSegment>() as u128);
-        if let Err(error) = self.segments.try_reserve_exact(missing_segments) {
-            return (Err(error), receipt);
+        if self.segments.try_reserve_exact(missing_segments).is_err() {
+            return (Err(()), receipt);
         }
         let new_header_bytes =
             (self.segments.capacity() as u128).saturating_mul(size_of::<NodeSegment>() as u128);
@@ -264,7 +311,7 @@ impl NodeColumns {
         for _ in 0..missing_segments {
             let segment = match NodeSegment::try_new(&mut receipt) {
                 Ok(segment) => segment,
-                Err(error) => return (Err(error), receipt),
+                Err(_) => return (Err(()), receipt),
             };
             self.segments.push(segment);
         }

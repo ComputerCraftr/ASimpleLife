@@ -132,7 +132,7 @@ impl HashLifeEngine {
             .max(projected);
     }
 
-    pub(super) fn record_transient_replacement(&mut self, old: u128, new: u128) {
+    pub(in crate::hashlife) fn record_transient_replacement(&mut self, old: u128, new: u128) {
         if !TRACK_ENGINE_LIFETIMES {
             return;
         }

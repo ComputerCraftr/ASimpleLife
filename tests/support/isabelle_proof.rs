@@ -148,6 +148,10 @@ const DONORS: &[(&str, &str)] = &[
     ),
     ("memory.rs", "src/hashlife/memory.rs"),
     (
+        "mandatory_nodes.rs",
+        "src/hashlife/memory/mandatory_nodes.rs",
+    ),
+    (
         "tail_advance.rs",
         "src/hashlife/session/collection/tail_advance.rs",
     ),
@@ -492,6 +496,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         mandatory,
         discovery_arena,
         memory,
+        mandatory_nodes,
         owner,
         cache_lifecycle,
         conversion,
@@ -607,7 +612,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::bf_read::translate(qft_read)?,
         rust_import::bf_ram::translate(layout, otca, qft_read)?,
         rust_import::gc_shape_tail::translate(shape_rows, shape_trim, gc)?,
-        rust_import::gc_shape_tail::translate_backing(shape_rows, memory)?,
+        rust_import::gc_shape_tail::translate_backing(shape_rows, memory, mandatory_nodes)?,
         rust_import::gc_pages::verify_result_owners(cache_lifecycle)?,
         rust_import::gc_pages::translate(bounded_release, transform, dense, tail, shape_reclaim)?,
         rust_import::gc_pages::translate_owned(tail, root_walk)?,
@@ -659,6 +664,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::gc_backoff::translate(pressure_retry, session_source)?,
         rust_import::gc_retry_identity::translate(
             memory,
+            mandatory_nodes,
             memory_lifetime,
             transform_growth,
             session_source,

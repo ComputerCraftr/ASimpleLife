@@ -399,7 +399,7 @@ impl HashLifeOwnedAdvance {
                 };
                 #[cfg(feature = "reserved-gc-step")]
                 if let Some(cursor) = &mut self.stream {
-                    let Some(result) = cursor.poll(session) else {
+                    let Some(result) = cursor.poll(session, self.cancellation.as_ref()) else {
                         return HashLifeAdvancePoll::Pending;
                     };
                     match result {

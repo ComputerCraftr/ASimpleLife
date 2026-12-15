@@ -249,7 +249,14 @@ impl HashLifeEngine {
         {
             self.intern.try_reserve(additional)
         }
-        #[cfg(feature = "compact-node-index")]
+        #[cfg(feature = "reserved-gc-step")]
+        {
+            self.reserve_compact_index_bounded(
+                crate::hashlife::memory::CompactIndexKind::Node,
+                additional,
+            )
+        }
+        #[cfg(all(feature = "compact-node-index", not(feature = "reserved-gc-step")))]
         {
             if self.poll_advance_cancellation() {
                 return Err(ProbeReserveError::Full);

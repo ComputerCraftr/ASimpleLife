@@ -690,11 +690,11 @@ type TransformRootSlot = Option<NodeId>;
 #[cfg(not(feature = "segmented-transform-storage"))]
 type TransformNodes = Vec<PackedTransformNode>;
 #[cfg(feature = "segmented-transform-storage")]
-type TransformNodes = shape_rows::SegmentedRows<PackedTransformNode>;
+type TransformNodes = shape_rows::CompactTransformNodes;
 #[cfg(not(feature = "segmented-transform-storage"))]
 type TransformRoots = Vec<TransformRootSlot>;
 #[cfg(feature = "segmented-transform-storage")]
-type TransformRoots = shape_rows::SegmentedRows<TransformRootSlot>;
+type TransformRoots = shape_rows::CompactTransformRoots;
 
 #[derive(Debug)]
 struct TransformState {

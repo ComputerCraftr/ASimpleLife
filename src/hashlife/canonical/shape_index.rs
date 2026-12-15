@@ -188,7 +188,14 @@ impl HashLifeEngine {
         {
             self.canonical_caches.shape_intern.try_reserve(additional)
         }
-        #[cfg(feature = "compact-shape-index")]
+        #[cfg(feature = "reserved-gc-step")]
+        {
+            self.reserve_compact_index_bounded(
+                crate::hashlife::memory::CompactIndexKind::Shape,
+                additional,
+            )
+        }
+        #[cfg(all(feature = "compact-shape-index", not(feature = "reserved-gc-step")))]
         {
             if self.poll_advance_cancellation() {
                 return Err(crate::probe_table::ProbeReserveError::Full);
