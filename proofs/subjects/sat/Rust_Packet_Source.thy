@@ -10,7 +10,7 @@ factor aggregation and scheduler publication are separate obligations.\<close>
 
 definition packet_source_cell :: "64 word \<Rightarrow> nat list \<Rightarrow> 8 word \<Rightarrow> nat \<Rightarrow> bool" where
   "packet_source_cell word ports assignment index =
-    (if index \<in> set ports then bit assignment (List.index ports index) else bit word index)"
+    (if index \<in> set ports then bit assignment (length (takeWhile (\<lambda>i. i \<noteq> index) ports)) else bit word index)"
 
 definition packet_world :: "64 word \<Rightarrow> nat list \<Rightarrow> 8 word \<Rightarrow> (int \<times> int) \<Rightarrow> bool" where
   "packet_world word ports assignment p =
@@ -33,7 +33,7 @@ definition packet_source_factor :: "64 word \<Rightarrow> nat list \<Rightarrow>
          get (8*(y+1)+(x-1)), get (8*(y+1)+x), get (8*(y+1)+(x+1))])"
 
 lemma packet_actual_source_cell:
-  assumes "\<And>p. p \<in> set ports \<Longrightarrow> bit word p = bit assignment (List.index ports p)"
+  assumes "\<And>p. p \<in> set ports \<Longrightarrow> bit word p = bit assignment (length (takeWhile (\<lambda>i. i \<noteq> p) ports))"
   shows "packet_source_cell word ports assignment i = bit word i"
   using assms by (auto simp: packet_source_cell_def)
 
@@ -42,8 +42,11 @@ lemma packet_factor_is_synchronous_life:
   shows "packet_source_factor word ports assignment receiver =
     synchronous_step (packet_world word ports assignment)
       (int (receiver mod 4 + 2), int (receiver div 4 + 2))"
-  using assms
-  by (interval_cases receiver; simp add: packet_source_factor_def packet_world_def synchronous_step_def Let_def)
+proof -
+  have cases: "receiver = 0 \<or> receiver = 1 \<or> receiver = 2 \<or> receiver = 3 \<or> receiver = 4 \<or> receiver = 5 \<or> receiver = 6 \<or> receiver = 7 \<or> receiver = 8 \<or> receiver = 9 \<or> receiver = 10 \<or> receiver = 11 \<or> receiver = 12 \<or> receiver = 13 \<or> receiver = 14 \<or> receiver = 15" using assms by arith
+  from cases show ?thesis
+    by (elim disjE; simp add: packet_source_factor_def packet_world_def synchronous_step_def Let_def)
+qed
 
 lemma packet_independent_port_incidence:
   "map (\<lambda>r. filter (\<lambda>p. p \<in> set (packet_input_indices r)) rust_packet_independent_ports) [0..<16] =
