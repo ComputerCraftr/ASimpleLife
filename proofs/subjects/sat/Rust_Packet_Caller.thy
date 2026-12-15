@@ -10,29 +10,29 @@ source and owner guards; its verifier count must still be bound to the physical
 source factors, and it does not prove frame, epoch, or rollback invariants.\<close>
 
 lemma packet_eligible_has_checked_zero:
-  assumes "rust_packet_decide count verified witness stable replay = Packet_Eligible"
-  shows "count = Some 0 \<and> verified = Some True \<and> witness = None \<and> stable"
-  using assms by (cases count; cases verified; cases witness; auto split: if_splits)
+  assumes "rust_packet_decide pkt_count pkt_verified pkt_witness pkt_stable pkt_replay = Packet_Eligible"
+  shows "pkt_count = Some 0 \<and> pkt_verified = Some True \<and> pkt_witness = None \<and> pkt_stable"
+  using assms by (cases pkt_count; cases pkt_verified; cases pkt_witness; auto split: if_splits)
 
 lemma packet_unknown_refuses:
-  "rust_packet_decide None verified witness stable replay = Packet_Refused"
-  "rust_packet_decide (Some count) None witness stable replay = Packet_Refused"
+  "rust_packet_decide None pkt_verified pkt_witness pkt_stable pkt_replay = Packet_Refused"
+  "rust_packet_decide (Some pkt_count) None pkt_witness pkt_stable pkt_replay = Packet_Refused"
   by simp_all
 
 lemma packet_disagreement_needs_replayed_witness:
-  assumes "rust_packet_decide count verified witness stable replay = Packet_Different"
-  shows "\<exists>n w. count = Some n \<and> n \<noteq> 0 \<and> witness = Some w \<and>
-    verified = Some True \<and> stable \<and> replay"
-  using assms by (cases count; cases verified; cases witness; auto split: if_splits)
+  assumes "rust_packet_decide pkt_count pkt_verified pkt_witness pkt_stable pkt_replay = Packet_Different"
+  shows "\<exists>n w. pkt_count = Some n \<and> n \<noteq> 0 \<and> pkt_witness = Some w \<and>
+    pkt_verified = Some True \<and> pkt_stable \<and> pkt_replay"
+  using assms by (cases pkt_count; cases pkt_verified; cases pkt_witness; auto split: if_splits)
 
 lemma packet_bad_witness_refuses:
-  "rust_packet_decide (Some 0) (Some True) (Some w) stable replay = Packet_Refused"
-  "rust_packet_decide (Some (Suc n)) (Some True) (Some w) stable False = Packet_Refused"
+  "rust_packet_decide (Some 0) (Some True) (Some w) pkt_stable pkt_replay = Packet_Refused"
+  "rust_packet_decide (Some (Suc n)) (Some True) (Some w) pkt_stable False = Packet_Refused"
   by simp_all
 
 theorem packet_independent_eligible_life_crop:
-  assumes eligible: "rust_packet_decide count verified witness stable replay = Packet_Eligible"
-      and binding: "count = Some (packet_independent_verifier_count left right)"
+  assumes eligible: "rust_packet_decide pkt_count pkt_verified pkt_witness pkt_stable pkt_replay = Packet_Eligible"
+      and binding: "pkt_count = Some (packet_independent_verifier_count left right)"
       and bounds: "r < 16" "a < 16"
   shows "synchronous_step (packet_world left rust_packet_independent_ports (of_nat a))
       (int (r mod 4 + 2), int (r div 4 + 2)) =
@@ -42,8 +42,8 @@ theorem packet_independent_eligible_life_crop:
     packet_eligible_has_checked_zero[OF eligible] binding by auto
 
 theorem packet_correlated_eligible_life_crop:
-  assumes eligible: "rust_packet_decide count verified witness stable replay = Packet_Eligible"
-      and binding: "count = Some (packet_correlated_verifier_count left right)"
+  assumes eligible: "rust_packet_decide pkt_count pkt_verified pkt_witness pkt_stable pkt_replay = Packet_Eligible"
+      and binding: "pkt_count = Some (packet_correlated_verifier_count left right)"
       and bounds: "r < 16" "a < 16"
   shows "synchronous_step (packet_world left rust_packet_correlated_ports (of_nat a))
       (int (r mod 4 + 2), int (r div 4 + 2)) =

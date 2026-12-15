@@ -815,13 +815,13 @@ pub fn translate(
     Ok(r#"datatype rust_packet_decision = Packet_Refused | Packet_Different | Packet_Eligible
 
 fun rust_packet_decide :: "nat option \<Rightarrow> bool option \<Rightarrow> nat option \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> rust_packet_decision" where
-  "rust_packet_decide None verified witness stable replay = Packet_Refused"
-| "rust_packet_decide (Some count) None witness stable replay = Packet_Refused"
-| "rust_packet_decide (Some count) (Some valid) witness stable replay =
-    (if \<not> valid \<or> \<not> stable then Packet_Refused
-     else if count \<noteq> 0 then
-       (case witness of None \<Rightarrow> Packet_Refused
-        | Some w \<Rightarrow> if replay then Packet_Different else Packet_Refused)
-     else if witness \<noteq> None then Packet_Refused else Packet_Eligible)"
+  "rust_packet_decide None pkt_verified pkt_witness pkt_stable pkt_replay = Packet_Refused"
+| "rust_packet_decide (Some pkt_count) None pkt_witness pkt_stable pkt_replay = Packet_Refused"
+| "rust_packet_decide (Some pkt_count) (Some pkt_valid) pkt_witness pkt_stable pkt_replay =
+    (if \<not> pkt_valid \<or> \<not> pkt_stable then Packet_Refused
+     else if pkt_count \<noteq> 0 then
+       (case pkt_witness of None \<Rightarrow> Packet_Refused
+        | Some w \<Rightarrow> if pkt_replay then Packet_Different else Packet_Refused)
+     else if pkt_witness \<noteq> None then Packet_Refused else Packet_Eligible)"
 "#.into())
 }
