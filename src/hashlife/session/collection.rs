@@ -256,6 +256,24 @@ mod tests {
         BitGrid, HashLifeEngine, HashLifeLimits, HashLifeSession, PopulationCount, RequiredExt,
     };
 
+    #[cfg(all(feature = "compact-node-index", not(feature = "reserved-gc-step")))]
+    #[test]
+    fn small_session_defers_empty_tables_before_first_load() {
+        let limits = HashLifeLimits {
+            soft_memory_bytes: 225_000,
+            hard_memory_bytes: 300_000,
+        };
+        let mut session = HashLifeSession::with_limits(limits);
+        assert_eq!(session.engine.result_caches.bounds.allocated_bytes(), 0);
+        assert!(session.allocated_bytes() <= limits.hard_memory_bytes);
+        let grid = BitGrid::from_cells(&[(4, 5), (5, 5), (6, 5)]);
+        session
+            .try_load_grid(&grid)
+            .or_invariant("small board fits");
+        assert_eq!(session.bounds(), Some((4, 5, 6, 5)));
+        assert!(session.allocated_bytes() <= limits.hard_memory_bytes);
+    }
+
     #[cfg(feature = "resumable-gc")]
     #[test]
     fn empty_optional_table_releases_in_one_foreground_poll() {

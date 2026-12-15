@@ -167,14 +167,14 @@ impl<K: Copy + Eq, V: Copy> Clone for ProbeTable<K, V> {
 }
 
 impl<K: Copy + Eq, V: Copy> ProbeTable<K, V> {
-    #[cfg(any(
-        test,
-        feature = "experimental-future",
-        all(
-            feature = "pressure-sharded-active",
-            not(feature = "pressure-dense-active")
-        )
-    ))]
+    pub(crate) fn optional(mode: ProbeMode, defer_storage: bool) -> Self {
+        if defer_storage {
+            Self::empty(mode)
+        } else {
+            Self::new(mode)
+        }
+    }
+
     pub(crate) const fn empty(mode: ProbeMode) -> Self {
         Self {
             mode,

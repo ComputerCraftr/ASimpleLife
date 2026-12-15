@@ -125,11 +125,17 @@ pub struct HashLifeSession {
 
 impl Default for HashLifeSession {
     fn default() -> Self {
+        Self::with_limits(HashLifeLimits::default())
+    }
+}
+
+impl HashLifeSession {
+    pub fn with_limits(limits: HashLifeLimits) -> Self {
         static NEXT_CHECKPOINT_SESSION: AtomicU64 = AtomicU64::new(1);
 
         let engine = HashLifeEngine {
             allocation_hard_limit: DEFAULT_HARD_MEMORY_BYTES,
-            ..HashLifeEngine::default()
+            ..HashLifeEngine::with_initial_budget(limits.hard_memory_bytes)
         };
         // Diagnostic opt-in used by the public headless comparison. The
         // bounded constraint solver remains unavailable in ordinary builds.
@@ -148,7 +154,7 @@ impl Default for HashLifeSession {
         let retained = wide_allocated_bytes(engine.allocated_bytes());
         let mut memory_budget = HashLifeMemoryBudget::new(DEFAULT_HARD_MEMORY_BYTES);
         memory_budget.sync_retained(retained);
-        Self {
+        let mut session = Self {
             engine,
             #[cfg(feature = "resumable-gc")]
             pending_shape_reclaim: None,
@@ -177,19 +183,13 @@ impl Default for HashLifeSession {
             sample_materializations: 0,
             #[cfg(test)]
             checkpoint_profile: HashLifeCheckpointProfile::default(),
-        }
-    }
-}
-
-impl HashLifeSession {
-    pub fn new() -> Self {
-        Self::with_id_capacity_headroom(usize::MAX, usize::MAX)
-    }
-
-    pub fn with_limits(limits: HashLifeLimits) -> Self {
-        let mut session = Self::default();
+        };
         session.set_limits(limits);
         session
+    }
+
+    pub fn new() -> Self {
+        Self::with_id_capacity_headroom(usize::MAX, usize::MAX)
     }
 
     pub fn limits(&self) -> HashLifeLimits {

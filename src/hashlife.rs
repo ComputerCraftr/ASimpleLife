@@ -785,8 +785,19 @@ struct EmbeddedJump {
 
 impl Default for HashLifeEngine {
     fn default() -> Self {
+        Self::with_initial_budget(u128::MAX)
+    }
+}
+
+impl HashLifeEngine {
+    fn with_initial_budget(hard_limit: u128) -> Self {
+        // If the cap cannot even fit two arena segments, keep optional
+        // tables in their post-reclamation state until the first insertion.
+        let node_columns = NodeColumns::default();
+        let defer =
+            hard_limit < node_columns.growth_reservation_bytes_for(arena::NODE_SEGMENT_LEN + 1);
         let mut oracle = Self {
-            node_columns: NodeColumns::default(),
+            node_columns,
             #[cfg(not(feature = "compact-node-index"))]
             intern: ProbeTable::new(ProbeMode::AppendOnly),
             #[cfg(feature = "compact-node-index")]
@@ -799,21 +810,21 @@ impl Default for HashLifeEngine {
                 scheduler_resident_request: None,
                 #[cfg(feature = "pressure-result-reclaim")]
                 suppress_resident_jump_cache: false,
-                jump: ProbeTable::new(ProbeMode::RebuildOnGc),
-                root: ProbeTable::new(ProbeMode::RebuildOnGc),
-                overlap: ProbeTable::new(ProbeMode::RebuildOnGc),
-                oriented: ProbeTable::new(ProbeMode::RebuildOnGc),
-                materialized_packed: ProbeTable::new(ProbeMode::RebuildOnGc),
-                structural_fast_path: ProbeTable::new(ProbeMode::RebuildOnGc),
-                packed_structural_fast_path: ProbeTable::new(ProbeMode::RebuildOnGc),
-                shells: ProbeTable::new(ProbeMode::RebuildOnGc),
-                bounds: ProbeTable::new(ProbeMode::RebuildOnGc),
+                jump: ProbeTable::optional(ProbeMode::RebuildOnGc, defer),
+                root: ProbeTable::optional(ProbeMode::RebuildOnGc, defer),
+                overlap: ProbeTable::optional(ProbeMode::RebuildOnGc, defer),
+                oriented: ProbeTable::optional(ProbeMode::RebuildOnGc, defer),
+                materialized_packed: ProbeTable::optional(ProbeMode::RebuildOnGc, defer),
+                structural_fast_path: ProbeTable::optional(ProbeMode::RebuildOnGc, defer),
+                packed_structural_fast_path: ProbeTable::optional(ProbeMode::RebuildOnGc, defer),
+                shells: ProbeTable::optional(ProbeMode::RebuildOnGc, defer),
+                bounds: ProbeTable::optional(ProbeMode::RebuildOnGc, defer),
             },
             active_jump_results: ActiveResults::new(ProbeMode::Mutable),
             transform_state: TransformState {
                 #[cfg(test)]
                 cache: ProbeTable::with_capacity(ProbeMode::Scratch, 64),
-                canonical_cache: ProbeTable::new(ProbeMode::RebuildOnGc),
+                canonical_cache: ProbeTable::optional(ProbeMode::RebuildOnGc, defer),
                 #[cfg(not(feature = "compact-transform-index"))]
                 intern: ProbeTable::new(ProbeMode::AppendOnly),
                 #[cfg(feature = "compact-transform-index")]
@@ -839,17 +850,17 @@ impl Default for HashLifeEngine {
                 shapes: Vec::new(),
                 #[cfg(feature = "compact-shape-index")]
                 shapes: shape_rows::ShapeRows::new(),
-                node: ProbeTable::new(ProbeMode::RebuildOnGc),
-                packed: ProbeTable::new(ProbeMode::RebuildOnGc),
-                hot_packed: ProbeTable::new(ProbeMode::Mutable),
+                node: ProbeTable::optional(ProbeMode::RebuildOnGc, defer),
+                packed: ProbeTable::optional(ProbeMode::RebuildOnGc, defer),
+                hot_packed: ProbeTable::optional(ProbeMode::Mutable, defer),
                 hot_packed_budget: 0,
-                oriented: ProbeTable::new(ProbeMode::RebuildOnGc),
-                hot_oriented: ProbeTable::new(ProbeMode::Mutable),
+                oriented: ProbeTable::optional(ProbeMode::RebuildOnGc, defer),
+                hot_oriented: ProbeTable::optional(ProbeMode::Mutable, defer),
                 hot_oriented_budget: 0,
-                direct_parent: ProbeTable::new(ProbeMode::RebuildOnGc),
-                hot_direct_parent: ProbeTable::new(ProbeMode::Mutable),
+                direct_parent: ProbeTable::optional(ProbeMode::RebuildOnGc, defer),
+                hot_direct_parent: ProbeTable::optional(ProbeMode::Mutable, defer),
                 hot_direct_parent_budget: 0,
-                symmetry_refs: ProbeTable::new(ProbeMode::RebuildOnGc),
+                symmetry_refs: ProbeTable::optional(ProbeMode::RebuildOnGc, defer),
             },
             future_state: future::FutureState::new(0),
             embed_layout_cache: HashMap::new(),
