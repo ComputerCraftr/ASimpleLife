@@ -1,5 +1,5 @@
 theory Rust_Packet_Recovery
-  imports Rust_Packet_Precision
+  imports Rust_Packet_Precision "HOL-Library.Code_Target_Numeral"
 begin
 
 text \<open>The Rust source importer binds the actual modular add, multiply and
