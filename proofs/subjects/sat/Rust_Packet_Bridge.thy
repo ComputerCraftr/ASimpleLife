@@ -166,26 +166,38 @@ proof -
         case row0
         have inputs: "a = 0 \<or> a = 1 \<or> a = 2 \<or> a = 3"
           using domain row0 by (simp add: packet_correlated_domain_def)
-        from inputs row0 show ?thesis
-          by (auto simp: equal[THEN conjunct2, simplified packet_joint_view_def])
+        from inputs row0
+          equal[THEN conjunct2, THEN conjunct1]
+          equal[THEN conjunct2, THEN conjunct2, THEN conjunct1]
+          equal[THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct1]
+          equal[THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct1]
+        show ?thesis by (auto simp: packet_joint_view_def)
       next
         case row1
         have inputs: "a = 0 \<or> a = 1 \<or> a = 2 \<or> a = 3"
           using domain row1 by (simp add: packet_correlated_domain_def)
-        from inputs row1 show ?thesis
-          by (auto simp: equal[THEN conjunct2, simplified packet_joint_view_def])
+        from inputs row1
+          equal[THEN conjunct2, THEN conjunct1]
+          equal[THEN conjunct2, THEN conjunct2, THEN conjunct1]
+          equal[THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct1]
+          equal[THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct1]
+        show ?thesis by (auto simp: packet_joint_view_def)
       next
         case row12
         have inputs: "a = 0 \<or> a = 4"
           using domain row12 by (simp add: packet_correlated_domain_def)
-        from inputs row12 show ?thesis
-          by (auto simp: equal[THEN conjunct2, simplified packet_joint_view_def])
+        from inputs row12
+          equal[THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct1]
+          equal[THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct1]
+        show ?thesis by (auto simp: packet_joint_view_def)
       next
         case row15
         have inputs: "a = 0 \<or> a = 8"
           using domain row15 by (simp add: packet_correlated_domain_def)
-        from inputs row15 show ?thesis
-          by (auto simp: equal[THEN conjunct2, simplified packet_joint_view_def])
+        from inputs row15
+          equal[THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct1]
+          equal[THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct2]
+        show ?thesis by (auto simp: packet_joint_view_def)
       qed
     next
       case False
