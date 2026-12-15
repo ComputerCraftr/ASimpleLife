@@ -400,4 +400,129 @@ proof -
       rust_uniform_quad_perms_def rust_d4_inverse_code_def min_def)
 qed
 
+text \<open>The importer checks the production label-order comparison loop and
+emits its four-field strict comparison and winner update. These facts describe
+complete comparisons and their fold in action order. They do not yet discharge
+slice resumption, live-owner epochs, or the correspondence of a stored label
+to the physical child.\<close>
+
+lemma rust_parent_label_scan_complete:
+  "rust_parent_label_scan 5 a b 0 = Some (rust_parent_tuple_less a b)"
+  by (auto simp: numeral_eq_Suc rust_parent_label_scan.simps rust_parent_tuple_less_def)
+
+lemma rust_parent_tuple_le_refl:
+  "rust_parent_tuple_le a a"
+  by (simp add: rust_parent_tuple_le_def)
+
+lemma rust_parent_tuple_less_le:
+  "rust_parent_tuple_less a b \<Longrightarrow> rust_parent_tuple_le a b"
+  by (auto simp: rust_parent_tuple_less_def rust_parent_tuple_le_def)
+
+lemma rust_parent_tuple_le_trans:
+  "rust_parent_tuple_le a b \<Longrightarrow> rust_parent_tuple_le b c \<Longrightarrow>
+   rust_parent_tuple_le a c"
+  by (auto simp: rust_parent_tuple_le_def; fastforce)
+
+lemma rust_parent_tuple_le_total:
+  "rust_parent_tuple_le a b \<or> rust_parent_tuple_le b a"
+  by (auto simp: rust_parent_tuple_le_def; fastforce)
+
+lemma rust_parent_tuple_not_less_le:
+  "\<not> rust_parent_tuple_less a b \<Longrightarrow> rust_parent_tuple_le b a"
+  by (auto simp: rust_parent_tuple_less_def rust_parent_tuple_le_def; fastforce)
+
+lemma rust_parent_tuple_choose_retains_tie:
+  assumes "\<And>i. i < 4 \<Longrightarrow> key candidate ! i = key best ! i"
+  shows "rust_parent_tuple_choose key active best candidate = best"
+  using assms by (simp add: rust_parent_tuple_choose_def rust_parent_tuple_less_def)
+
+lemma rust_parent_tuple_choose_le_best:
+  "rust_parent_tuple_le (key (rust_parent_tuple_choose key active best candidate)) (key best)"
+  by (auto simp: rust_parent_tuple_choose_def rust_parent_tuple_le_refl
+      intro: rust_parent_tuple_less_le)
+
+lemma rust_parent_tuple_choose_le_candidate:
+  assumes "active candidate"
+  shows "rust_parent_tuple_le (key (rust_parent_tuple_choose key active best candidate)) (key candidate)"
+  using assms rust_parent_tuple_not_less_le
+  by (auto simp: rust_parent_tuple_choose_def rust_parent_tuple_le_refl)
+
+lemma rust_parent_tuple_fold_le_initial:
+  "rust_parent_tuple_le (key (foldl (rust_parent_tuple_choose key active) best xs)) (key best)"
+proof (induction xs arbitrary: best)
+  case Nil
+  then show ?case by (simp add: rust_parent_tuple_le_refl)
+next
+  case (Cons x xs)
+  have a: "rust_parent_tuple_le (key (foldl (rust_parent_tuple_choose key active)
+      (rust_parent_tuple_choose key active best x) xs))
+      (key (rust_parent_tuple_choose key active best x))" by (rule Cons.IH)
+  have b: "rust_parent_tuple_le (key (rust_parent_tuple_choose key active best x)) (key best)"
+    by (rule rust_parent_tuple_choose_le_best)
+  have result: "rust_parent_tuple_le (key (foldl (rust_parent_tuple_choose key active)
+      (rust_parent_tuple_choose key active best x) xs)) (key best)"
+    by (rule rust_parent_tuple_le_trans[OF a b])
+  show ?case using result by simp
+qed
+
+lemma rust_parent_tuple_fold_le_active:
+  assumes "candidate \<in> set xs" "active candidate"
+  shows "rust_parent_tuple_le (key (foldl (rust_parent_tuple_choose key active) best xs)) (key candidate)"
+  using assms
+proof (induction xs arbitrary: best)
+  case Nil
+  then show ?case by simp
+next
+  case (Cons x xs)
+  show ?case
+  proof (cases "candidate = x")
+    case True
+    have a: "rust_parent_tuple_le (key (foldl (rust_parent_tuple_choose key active)
+        (rust_parent_tuple_choose key active best x) xs))
+        (key (rust_parent_tuple_choose key active best x))"
+      by (rule rust_parent_tuple_fold_le_initial)
+    have b: "rust_parent_tuple_le (key (rust_parent_tuple_choose key active best x)) (key candidate)"
+      using Cons.prems True by (simp add: rust_parent_tuple_choose_le_candidate)
+    show ?thesis using rust_parent_tuple_le_trans[OF a b] by simp
+  next
+    case False
+    then show ?thesis using Cons.IH Cons.prems by auto
+  qed
+qed
+
+lemma rust_parent_tuple_le_excludes_less:
+  "rust_parent_tuple_le a b \<Longrightarrow> \<not> rust_parent_tuple_less b a"
+  by (auto simp: rust_parent_tuple_le_def rust_parent_tuple_less_def; fastforce)
+
+lemma rust_parent_tuple_fold_retains_first_minimum:
+  assumes "\<And>candidate. candidate \<in> set xs \<Longrightarrow> active candidate \<Longrightarrow>
+      rust_parent_tuple_le (key best) (key candidate)"
+  shows "foldl (rust_parent_tuple_choose key active) best xs = best"
+  using assms
+proof (induction xs)
+  case Nil
+  then show ?case by simp
+next
+  case (Cons x xs)
+  have keep: "rust_parent_tuple_choose key active best x = best"
+  proof (cases "active x")
+    case True
+    have "rust_parent_tuple_le (key best) (key x)" by (rule Cons.prems) (use True in auto)
+    then show ?thesis using rust_parent_tuple_le_excludes_less
+      by (simp add: rust_parent_tuple_choose_def)
+  next
+    case False
+    then show ?thesis by (simp add: rust_parent_tuple_choose_def)
+  qed
+  have rest: "foldl (rust_parent_tuple_choose key active) best xs = best"
+    by (rule Cons.IH) (use Cons.prems in auto)
+  show ?case using keep rest by simp
+qed
+
+lemma rust_parent_tuple_completed_slices:
+  "foldl (rust_parent_tuple_choose key active)
+      (foldl (rust_parent_tuple_choose key active) best xs) ys =
+    foldl (rust_parent_tuple_choose key active) best (xs @ ys)"
+  by simp
+
 end

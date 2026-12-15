@@ -688,6 +688,20 @@ pub fn render(
 definition rust_corner_choose :: "(nat \<Rightarrow> nat) \<Rightarrow> (nat \<Rightarrow> bool) \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat" where
   "rust_corner_choose key active best candidate =
     (if active candidate \<and> key candidate < key best then candidate else best)"
+definition rust_parent_tuple_less :: "nat list \<Rightarrow> nat list \<Rightarrow> bool" where
+  "rust_parent_tuple_less a b \<longleftrightarrow>
+    a ! 0 < b ! 0 \<or> (a ! 0 = b ! 0 \<and>
+      (a ! 1 < b ! 1 \<or> (a ! 1 = b ! 1 \<and>
+        (a ! 2 < b ! 2 \<or> (a ! 2 = b ! 2 \<and> a ! 3 < b ! 3)))))"
+fun rust_parent_label_scan :: "nat \<Rightarrow> nat list \<Rightarrow> nat list \<Rightarrow> nat \<Rightarrow> bool option" where
+  "rust_parent_label_scan 0 a b child = None" |
+  "rust_parent_label_scan (Suc fuel) a b child =
+    (if child \<ge> 4 then Some False
+     else if a ! child = b ! child then rust_parent_label_scan fuel a b (child + 1)
+     else Some (a ! child < b ! child))"
+definition rust_parent_tuple_choose :: "(nat \<Rightarrow> nat list) \<Rightarrow> (nat \<Rightarrow> bool) \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat" where
+  "rust_parent_tuple_choose key active best candidate =
+    (if active candidate \<and> rust_parent_tuple_less (key candidate) (key best) then candidate else best)"
 definition rust_corner_stabilizer_step :: "(nat \<Rightarrow> bool) \<Rightarrow> (nat \<Rightarrow> bool) \<Rightarrow> (nat \<Rightarrow> nat) \<Rightarrow> nat set \<Rightarrow> nat \<Rightarrow> nat set" where
   "rust_corner_stabilizer_step active equal fixed bits i =
     (if active i \<and> equal i then insert (fixed i) bits else bits)"

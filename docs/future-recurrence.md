@@ -30,9 +30,10 @@ each smallest child orbit to the northwest, then compares the surviving
 four-label tuples. Equal tuples retain every stabilizer action. Lookup and
 rebuilding use the same order. Orbit IDs are local to the current shape epoch;
 they are not stable identifiers across reclamation. Smaller packed tiles keep
-their complete-word order. The source-linked proof checks the screen and its
-tuple-minimum model; the live-owner and resumable-scan refinements remain
-separate obligations.
+their complete-word order. The [source-linked proof](../proofs/subjects/d4/Rust_D4_Uniform.thy)
+checks the screen, four-label comparison model and first minimum across
+completed comparisons. It assumes valid child labels in one epoch. Ownership
+across collection and interruption within a comparison remain open obligations.
 
 Dependency discovery checks the completed future cache before opening more
 work. A hit is pinned in the active result table so the caller can use it even
