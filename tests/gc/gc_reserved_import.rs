@@ -91,10 +91,7 @@ fn refusal_and_publication_are_bound_to_the_stream() -> Result<(), String> {
         ),
         ("s.clear_cached_samples();", "s.current_root = None;"),
         ("let result = ready?;", "let result = Some(root)?;"),
-        (
-            "self.deferred = Some(Err(err));",
-            "self.deferred = None;",
-        ),
+        ("self.deferred = Some(Err(err));", "self.deferred = None;"),
         (
             "cleanup_failed_stream(s);",
             "s.engine.scheduler_active = false;",
