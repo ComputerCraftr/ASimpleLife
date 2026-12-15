@@ -176,6 +176,10 @@ fn compare_bound(session: &mut HashLifeSession, chart: CostChart) -> Result<(), 
 fn parent_cost_pairs() -> Result<(), String> {
     use std::{hint::black_box, time::Instant};
     let live = [0, 8, 13, 21, 22, 23, 27, 31, 35, 37, 43, 56, 60, 76];
+    println!(
+        "cost-parent-bytes {}",
+        std::mem::size_of::<a_simple_life::hashlife::CostParent>()
+    );
     for (case, rows, columns) in [
         ("ordered", [1, 0, 2, 3], [1, 3, 2, 0]),
         ("fallback", [0, 1, 2, 3], [0, 1, 2, 3]),
@@ -237,6 +241,48 @@ fn parent_cost_pairs() -> Result<(), String> {
                 }
             }
         }
+    }
+    Ok(())
+}
+
+#[test]
+fn parent_reweights_all_binary_mark_costs_after_latent_elimination() -> Result<(), String> {
+    let live = [0, 8, 13, 21, 22, 23, 27, 31, 35, 37, 43, 56, 60, 76];
+    let board = BitGrid::from_cells(&live.map(|i| world(5, (3 + i % 9, 3 + i / 9))));
+    let mut session = HashLifeSession::new();
+    session
+        .try_load_grid(&board)
+        .map_err(|e| format!("{e:?}"))?;
+    let mut parent = session.cost_parent();
+    for (rows, columns) in [([1, 0, 2, 3], [1, 3, 2, 0]), ([0, 1, 2, 3], [0, 1, 2, 3])] {
+        let mut demand = chart(5, CostSector::Latent { rows, columns }, [3, 5]);
+        parent.query(demand, 10000, false).ok_or("acquisition")?;
+        for a in 0..=u8::MAX {
+            for b in 0..=u8::MAX {
+                demand.weights = [a, b];
+                let mut direct = parent.query(demand, 0, false).ok_or("scan")?;
+                let guarded = parent.query(demand, 0, true).ok_or("reuse")?;
+                // Independent adjacent inequalities on the two literal tick-four words.
+                let cell = |r: usize, c: usize| {
+                    let lane = 2 * (4 * rows[r] + columns[c]);
+                    let cost = |i: u8| {
+                        u16::from(a) * u16::from((0xcc12_0345_u32 >> i) & 1 != 0)
+                            + u16::from(b) * u16::from((0x6112_4105_u32 >> i) & 1 != 0)
+                    };
+                    cost(lane).min(cost(lane + 1))
+                };
+                direct.certified = (0..3).all(|r| {
+                    (0..3)
+                        .all(|c| cell(r, c) + cell(r + 1, c + 1) <= cell(r + 1, c) + cell(r, c + 1))
+                });
+                assert_eq!(guarded, direct, "weights {a},{b}");
+            }
+        }
+        demand.sector = CostSector::Latent {
+            rows: [0; 4],
+            columns,
+        };
+        assert!(parent.query(demand, 0, true).is_none());
     }
     Ok(())
 }

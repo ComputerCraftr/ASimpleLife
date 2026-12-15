@@ -215,6 +215,7 @@ rust_checked parent_empty_peer_success parent_empty_peer_success_implies_zero pa
     rust_prepared_retry_revalidates
     rust_monge_summary_attempt_exact
     rust_monge_physical_summary_caller
+    rust_cost_class_bounds rust_cost_class_comparison
     rust_monge_session_read_charge rust_monge_session_cancelled
     rust_monge_session_debit_refusal rust_monge_session_epoch_refusal
     rust_monge_session_solver_refusal rust_monge_session_success

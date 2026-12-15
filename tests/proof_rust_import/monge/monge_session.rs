@@ -167,9 +167,42 @@ pub fn physical_frame(source: &str) -> Result<String, String> {
     }
     super::check_rust_namespace_allow(
         &file,
-        &["CostChart", "u8", "point", "Coord", "Some", "Option"],
-        &[("CostChart", "struct")],
+        &[
+            "CostChart",
+            "u8",
+            "u16",
+            "usize",
+            "point",
+            "Coord",
+            "Some",
+            "Option",
+            "weight_class",
+        ],
+        &[("CostChart", "struct"), ("weight_class", "fn")],
     )?;
+    let expected_class: Item = parse_quote! {
+        fn weight_class([x, y]: [u8; 2]) -> usize {
+            let a = u16::from(x);
+            let b = u16::from(y);
+            if a == 0 && b == 0 { 0 }
+            else if a == 0 { 1 }
+            else if b == 0 { 2 }
+            else if 2*a < b { 3 }
+            else if 2*a == b { 4 }
+            else if a < b { 5 }
+            else if a == b { 6 }
+            else if a < 2*b { 7 }
+            else if a == 2*b { 8 }
+            else { 9 }
+        }
+    };
+    let mut classifiers = file
+        .items
+        .iter()
+        .filter(|item| matches!(item, Item::Fn(f) if f.sig.ident == "weight_class"));
+    if classifiers.next() != Some(&expected_class) || classifiers.next().is_some() {
+        return Err("unsupported binary mark weight classifier".into());
+    }
     let mut methods = file
         .items
         .iter()
@@ -219,7 +252,12 @@ pub fn physical_frame(source: &str) -> Result<String, String> {
     let ports = coords(ports, "PORTS", 6)?;
     let marks = coords(marks, "MARKS", 2)?;
     Ok(format!(
-        r#"definition rust_cost_matches :: "int \<Rightarrow> int \<Rightarrow> (int \<times> int) list \<Rightarrow> (int \<times> int) list \<Rightarrow> nat \<Rightarrow> bool" where
+        r#"definition rust_cost_class :: "int \<Rightarrow> int \<Rightarrow> nat" where
+  "rust_cost_class a b =
+    (if a = 0 \<and> b = 0 then 0 else if a = 0 then 1 else if b = 0 then 2
+     else if 2*a < b then 3 else if 2*a = b then 4 else if a < b then 5
+     else if a = b then 6 else if a < 2*b then 7 else if a = 2*b then 8 else 9)"
+definition rust_cost_matches :: "int \<Rightarrow> int \<Rightarrow> (int \<times> int) list \<Rightarrow> (int \<times> int) list \<Rightarrow> nat \<Rightarrow> bool" where
   "rust_cost_matches x y ports marks f =
     (let physical = (\<lambda>p. map_option (\<lambda>(a,b). (x+int a, y+int b)) (rust_chart_point f p))
      in map physical [{ports}] = map Some ports \<and> map physical [{marks}] = map Some marks)"

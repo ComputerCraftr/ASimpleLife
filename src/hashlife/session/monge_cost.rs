@@ -134,7 +134,102 @@ pub struct CostParent<'a> {
     bound: Option<BoundResponse>,
 }
 
+// A comparison after eliminating the latent bit uses differences of
+// at most two copies of each weight. Its only positive breakpoints
+// are a/b = 1/2, 1 and 2. Keep equality and both axes separate.
+fn weight_class([x, y]: [u8; 2]) -> usize {
+    let a = u16::from(x);
+    let b = u16::from(y);
+    if a == 0 && b == 0 {
+        0
+    } else if a == 0 {
+        1
+    } else if b == 0 {
+        2
+    } else if 2 * a < b {
+        3
+    } else if 2 * a == b {
+        4
+    } else if a < b {
+        5
+    } else if a == b {
+        6
+    } else if a < 2 * b {
+        7
+    } else if a == 2 * b {
+        8
+    } else {
+        9
+    }
+}
+
+fn values([a, b]: [u8; 2]) -> [u16; 4] {
+    [0, u16::from(a), u16::from(b), u16::from(a) + u16::from(b)]
+}
+
+// One fixed order per binding. Cache actual winners after the guard or
+// its exact fallback. A numeric minimum cannot be reused across weights.
+#[derive(Clone, Copy)]
+struct Winners {
+    witnesses: u32,
+    rows: [u8; 4],
+    selector: u8,
+    certified: bool,
+}
+
+#[derive(Default)]
+struct Orders {
+    rows: [u8; 4],
+    columns: [u8; 4],
+    entries: [Option<Winners>; 10],
+}
+
+impl Orders {
+    fn lookup(&self, demand: CostDemand) -> Option<FourTickCost> {
+        if self.rows != demand.rows || self.columns != demand.columns {
+            return None;
+        }
+        let weights = demand.chart.weights;
+        let entry = self.entries[weight_class(weights)]?;
+        Some(FourTickCost {
+            minimum: *values(weights).get(usize::from(entry.selector))?,
+            witnesses: entry.witnesses,
+            row_minima: Some(entry.rows),
+            certified: entry.certified,
+            source_reads: 0,
+            work_bound: 0,
+            carry_minors: None,
+        })
+    }
+
+    fn record(&mut self, demand: CostDemand, result: FourTickCost) {
+        let weights = demand.chart.weights;
+        let Some(rows) = result.row_minima else {
+            return;
+        };
+        let Some(selector) = values(weights)
+            .iter()
+            .position(|v| *v == result.minimum)
+            .and_then(|i| u8::try_from(i).ok())
+        else {
+            return;
+        };
+        if self.rows != demand.rows || self.columns != demand.columns {
+            self.rows = demand.rows;
+            self.columns = demand.columns;
+            self.entries.fill(None);
+        }
+        self.entries[weight_class(weights)] = Some(Winners {
+            witnesses: result.witnesses,
+            rows,
+            selector,
+            certified: result.certified,
+        });
+    }
+}
+
 struct BoundResponse {
+    orders: Orders,
     root: super::NodeId,
     epoch: u64,
     origin: (Coord, Coord),
@@ -169,6 +264,12 @@ impl CostParent<'_> {
             {
                 return None;
             }
+            if guarded
+                && !b.carry
+                && let Some(answer) = b.orders.lookup(demand)
+            {
+                return (!self.session.engine.poll_advance_cancellation()).then_some(answer);
+            }
             if guarded {
                 let scan = if b.carry {
                     cost::summarize_carry
@@ -191,6 +292,7 @@ impl CostParent<'_> {
         }
         if self.bound.is_none() {
             self.bound = Some(BoundResponse {
+                orders: Orders::default(),
                 root,
                 epoch,
                 origin: chart.origin,
@@ -199,7 +301,11 @@ impl CostParent<'_> {
                 factors: value.factors,
             });
         }
-        Some(FourTickCost::report(value, demand))
+        let result = FourTickCost::report(value, demand);
+        if guarded && !demand.carry_sector {
+            self.bound.as_mut()?.orders.record(demand, result);
+        }
+        Some(result)
     }
 }
 
@@ -233,6 +339,7 @@ fn retained_cost_does_not_reopen_source_or_accept_stale_binding() -> Result<(), 
         (false, 92, 72),
         (false, 0, 72),
         (true, 0, 132),
+        (true, 0, 0),
         (false, 0, 72),
     ] {
         let result = parent.query(chart, 10000, guarded).ok_or("valid parent")?;
@@ -249,12 +356,16 @@ fn retained_cost_does_not_reopen_source_or_accept_stale_binding() -> Result<(), 
     let fallback = parent.query(chart, 0, true).ok_or("exact fallback")?;
     assert!(!fallback.certified);
     assert_eq!((CELL_READS.replace(0), completion_audit::take()), (0, 104));
+    assert_eq!(parent.query(chart, 0, true), Some(fallback));
+    assert_eq!((CELL_READS.replace(0), completion_audit::take()), (0, 0));
     let b = parent.bound.as_mut().ok_or("binding")?;
     b.epoch = b.epoch.wrapping_add(1);
+    assert!(parent.query(chart, 10000, true).is_none());
     assert!(parent.query(chart, 10000, false).is_none());
     let b = parent.bound.as_mut().ok_or("binding")?;
     b.epoch = parent.session.engine.arena_epoch;
     b.root = super::NodeId::ZERO;
+    assert!(parent.query(chart, 10000, true).is_none());
     assert!(parent.query(chart, 10000, false).is_none());
     assert_eq!(CELL_READS.get(), 0);
     Ok(())

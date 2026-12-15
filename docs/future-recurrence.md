@@ -253,10 +253,15 @@ the two marked bit sets at both times. Later calls may change the weights
 or the row and column order. They refuse a different placement, frame or
 sector. Set the last argument to `false` for a full scan of the stored
 factors. A fresh `four_tick_cost_direct` query opens the source every time.
-The [paired test](../tests/monge/physical_cost.rs) found that reusing
-the factors saved time while checking the Monge order added work. The
-source-linked scan proof assumes the supplied factors. Session tests check
-the binding and invalidation separately.
+For guarded latent queries, the binding remembers the last requested order
+and up to ten weight classes. The first query in a class checks curvature
+after minimizing over the latent bit and keeps the winners from either
+the guarded search or its exact fallback. Subsequent queries recompute the
+numeric minimum with the new weights. The axes, origin and positive ratios
+of 1/2, 1 and 2 separate classes because each minor compares sums of two
+binary-mark costs. The arithmetic proof covers these comparisons for fixed
+factors. The [session tests](../tests/monge/physical_cost.rs) check reuse
+and order changes. These marked costs cannot certify an entire evolved tile.
 
 The four-tick sector carries both values of one latent cell across 32 projected
 seam assignments. The requested row and column orders are checked as
