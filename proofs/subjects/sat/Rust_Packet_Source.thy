@@ -116,4 +116,86 @@ lemma packet_correlated_factor_projection:
       (of_nat (packet_correlated_projection r a)) r"
   by (rule packet_projection_general[OF _ assms]; eval)
 
+definition packet_independent_domain :: "nat \<Rightarrow> nat list" where
+  "packet_independent_domain r =
+    (if r = 0 then [0,1] else if r = 3 then [0,2]
+     else if r = 12 then [0,4] else if r = 15 then [0,8] else [0])"
+
+definition packet_correlated_domain :: "nat \<Rightarrow> nat list" where
+  "packet_correlated_domain r =
+    (if r = 0 \<or> r = 1 then [0,1,2,3]
+     else if r = 12 then [0,4] else if r = 15 then [0,8] else [0])"
+
+definition packet_factor_agreement :: "nat list \<Rightarrow> (nat \<Rightarrow> nat list) \<Rightarrow> 64 word \<Rightarrow> 64 word \<Rightarrow> bool" where
+  "packet_factor_agreement ports domain left right \<longleftrightarrow>
+    (\<forall>r<16. \<forall>a\<in>set (domain r).
+      packet_source_factor left ports (of_nat a) r =
+      packet_source_factor right ports (of_nat a) r)"
+
+lemma packet_independent_projection_in_domain:
+  assumes "r < 16" "a < 16"
+  shows "packet_independent_projection r a \<in> set (packet_independent_domain r)"
+proof -
+  have finite: "\<forall>i \<in> set [0..<16]. \<forall>j \<in> set [0..<16].
+      packet_independent_projection i j \<in> set (packet_independent_domain i)" by eval
+  have rr: "r \<in> set [0..<16]" and aa: "a \<in> set [0..<16]" using assms by simp_all
+  show ?thesis by (rule bspec[OF bspec[OF finite rr] aa])
+qed
+
+lemma packet_correlated_projection_in_domain:
+  assumes "r < 16" "a < 16"
+  shows "packet_correlated_projection r a \<in> set (packet_correlated_domain r)"
+proof -
+  have finite: "\<forall>i \<in> set [0..<16]. \<forall>j \<in> set [0..<16].
+      packet_correlated_projection i j \<in> set (packet_correlated_domain i)" by eval
+  have rr: "r \<in> set [0..<16]" and aa: "a \<in> set [0..<16]" using assms by simp_all
+  show ?thesis by (rule bspec[OF bspec[OF finite rr] aa])
+qed
+
+lemma packet_independent_agreement_covers_crop:
+  assumes "r < 16" "a < 16"
+    "packet_factor_agreement rust_packet_independent_ports packet_independent_domain left right"
+  shows "packet_source_factor left rust_packet_independent_ports (of_nat a) r =
+    packet_source_factor right rust_packet_independent_ports (of_nat a) r"
+proof -
+  have obs: "packet_source_factor left rust_packet_independent_ports (of_nat (packet_independent_projection r a)) r =
+      packet_source_factor right rust_packet_independent_ports (of_nat (packet_independent_projection r a)) r"
+    using assms(3)[unfolded packet_factor_agreement_def, rule_format, OF assms(1)
+      packet_independent_projection_in_domain[OF assms(1,2)]] .
+  show ?thesis using obs by (simp only: packet_independent_factor_projection[OF assms(1,2)])
+qed
+
+lemma packet_correlated_agreement_covers_crop:
+  assumes "r < 16" "a < 16"
+    "packet_factor_agreement rust_packet_correlated_ports packet_correlated_domain left right"
+  shows "packet_source_factor left rust_packet_correlated_ports (of_nat a) r =
+    packet_source_factor right rust_packet_correlated_ports (of_nat a) r"
+proof -
+  have obs: "packet_source_factor left rust_packet_correlated_ports (of_nat (packet_correlated_projection r a)) r =
+      packet_source_factor right rust_packet_correlated_ports (of_nat (packet_correlated_projection r a)) r"
+    using assms(3)[unfolded packet_factor_agreement_def, rule_format, OF assms(1)
+      packet_correlated_projection_in_domain[OF assms(1,2)]] .
+  show ?thesis using obs by (simp only: packet_correlated_factor_projection[OF assms(1,2)])
+qed
+
+lemma packet_independent_agreement_implies_life:
+  assumes "r < 16" "a < 16"
+    "packet_factor_agreement rust_packet_independent_ports packet_independent_domain left right"
+  shows "synchronous_step (packet_world left rust_packet_independent_ports (of_nat a))
+      (int (r mod 4 + 2), int (r div 4 + 2)) =
+    synchronous_step (packet_world right rust_packet_independent_ports (of_nat a))
+      (int (r mod 4 + 2), int (r div 4 + 2))"
+  using packet_independent_agreement_covers_crop[OF assms]
+    by (simp only: packet_factor_is_synchronous_life[OF assms(1)])
+
+lemma packet_correlated_agreement_implies_life:
+  assumes "r < 16" "a < 16"
+    "packet_factor_agreement rust_packet_correlated_ports packet_correlated_domain left right"
+  shows "synchronous_step (packet_world left rust_packet_correlated_ports (of_nat a))
+      (int (r mod 4 + 2), int (r div 4 + 2)) =
+    synchronous_step (packet_world right rust_packet_correlated_ports (of_nat a))
+      (int (r mod 4 + 2), int (r div 4 + 2))"
+  using packet_correlated_agreement_covers_crop[OF assms]
+    by (simp only: packet_factor_is_synchronous_life[OF assms(1)])
+
 end
