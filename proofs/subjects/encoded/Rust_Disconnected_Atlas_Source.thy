@@ -8,9 +8,10 @@ reader while holding the session borrow. This theory does not prove the
 engine primitive, cancellation implementation, or Rust lifetime compiler.\<close>
 
 lemma rust_atlas_source_coordinate_bounds:
+  fixes chart x y :: nat
   assumes "chart < 12" "x < 7" "y < 7"
   shows "(chart mod 4) * 7 + x < 28" "(chart div 4) * 7 + y < 21"
-  using assms by (interval_cases chart; simp; arith)+
+  using assms by presburger+
 
 lemma rust_atlas_mark_matches_life:
   "rust_atlas_mark reader chart = life_rule (rust_atlas_cell reader chart 3 3)
