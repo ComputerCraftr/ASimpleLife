@@ -929,6 +929,8 @@ pub mod miter_tri;
 pub mod packet_correlated;
 #[path = "sat/packet_precision.rs"]
 pub mod packet_precision;
+#[path = "sat/packet_product.rs"]
+pub mod packet_product;
 #[path = "sat/packet_recovery.rs"]
 pub mod packet_recovery;
 #[path = "sat/packet_verifier.rs"]

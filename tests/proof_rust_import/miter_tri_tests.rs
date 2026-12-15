@@ -112,3 +112,11 @@ fn packet_recovery_source_binding_covers_actual_loop() -> Result<(), String> {
     );
     Ok(())
 }
+
+#[test]
+fn packet_product_imports_real_source() -> Result<(), String> {
+    lowering::packet_product::translate(include_str!(
+        "../../src/hashlife/scheduler/packed_parent/deep_constraint/compact_miter/hermite_wire.rs"
+    ))
+    .map(|_| ())
+}
