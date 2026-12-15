@@ -118,4 +118,12 @@ lemma rust_corner_pair_routes:
        ! (rust_corner_routes ! 7 ! i)) [0..<64]) [0..<8]) [0..<4]"
   by eval
 
+text \<open>In the source-pinned large-parent branch, the first stored word is
+always the leading physical child's first word. This does not establish that
+the child's prefix is correct or that the shape and frame are live.\<close>
+
+theorem rust_large_parent_first_word:
+  "fst (rust_large_parent_prefix_words level left right) = fst left"
+  by (simp add: rust_large_parent_prefix_words_def)
+
 end

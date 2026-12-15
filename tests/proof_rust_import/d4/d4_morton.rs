@@ -97,6 +97,41 @@ pub fn translate(source: &str) -> Result<String, String> {
     {
         return Err("changed shallow prefix selection".into());
     }
+    let deeper: syn::Block = parse_quote!({
+        if meta.key.level == 4 {
+            return self.physical_parent_prefix(4, self.oriented_shape_children(shape));
+        }
+        let leading = meta.key.children[frame.quadrant_perm()[0]];
+        shape = self.apply_shape_frame(leading, frame);
+    });
+    if body.body.stmts.get(shallow.stmts.len()..) != Some(deeper.stmts.as_slice()) {
+        return Err("changed recursive prefix descent".into());
+    }
+    let mut parents = file.items.iter().filter_map(|item| match item {
+        Item::Impl(owner) if owner.trait_.is_none() && owner.attrs.is_empty() &&
+            matches!(&*owner.self_ty, syn::Type::Path(p) if p.path.is_ident("HashLifeEngine")) => Some(&owner.items),
+        _ => None,
+    }).flatten().filter_map(|item| match item {
+        ImplItem::Fn(function) if function.sig.ident == "physical_parent_prefix" => Some(function),
+        _ => None,
+    });
+    let parent: syn::ImplItemFn = parse_quote! {
+        #[cfg(feature = "authoritative-d4")]
+        fn physical_parent_prefix(&self, level: u32, children: [CanonicalNodeRef; 4],) -> SemanticPrefix {
+            match level {
+                1..=3 => SemanticPrefix::parent(children.map(|child| self.canonical_prefix(child))),
+                4 => {
+                    let left = self.canonical_prefix(children[0]);
+                    let right = self.canonical_prefix(children[1]);
+                    SemanticPrefix { words: [left.words[0], right.words[0]], bit_len: 128, complete: false, }
+                }
+                _ => SemanticPrefix { complete: false, ..self.canonical_prefix(children[0]) },
+            }
+        }
+    };
+    if parents.next() != Some(&parent) || parents.next().is_some() {
+        return Err("changed physical parent prefix".into());
+    }
     let mut action = "w".to_owned();
     for e in &array.elems {
         let Expr::Tuple(pair) = e else {
@@ -114,6 +149,9 @@ pub fn translate(source: &str) -> Result<String, String> {
     }
     Ok(format!(
         r#"
+definition rust_large_parent_prefix_words :: "nat \<Rightarrow> (64 word \<times> 64 word) \<Rightarrow> (64 word \<times> 64 word) \<Rightarrow> (64 word \<times> 64 word)" where
+  "rust_large_parent_prefix_words level left right =
+    (if level = 4 then (fst left, fst right) else left)"
 definition rust_morton_digit :: "nat \<Rightarrow> 64 word \<Rightarrow> nat \<Rightarrow> 64 word \<Rightarrow> 64 word" where
   "rust_morton_digit s m f w = foldr (\<lambda>q acc.
     push_bit ((3-q)*s) (drop_bit ((3-(rust_uniform_quad_perms ! f ! q))*s) w AND m) OR acc)
