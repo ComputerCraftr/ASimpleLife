@@ -266,6 +266,10 @@ pub fn render(
         }
     }
     let generated: Stmt = parse_quote!(while *budget > 0 && self.generated < 8 {
+        if self.active & (1 << self.generated) == 0 {
+            self.generated += 1;
+            continue;
+        }
         let action = Symmetry::ALL[self.generated];
         let source = action.inverse().quadrant_perm()[self.generated_child];
         self.candidates[self.generated][self.generated_child] = store
@@ -293,6 +297,55 @@ pub fn render(
         || step.block.stmts.first() != Some(&generated)
     {
         return Err("generic parent child transport changed".into());
+    }
+    let screen = method(&store, "HashLifeEngine", "corner_minima")?;
+    let expected: syn::ImplItemFn = parse_quote!(
+        fn corner_minima(&self, key: CanonicalStructKey) -> u8 {
+            use crate::hashlife::kernels::d4_tile::{framed_corner, transpose};
+            let mut minimum = u64::MAX;
+            let mut ties = 0_u8;
+            for index in 0..4 {
+                let pullback = Symmetry::ALL[index].inverse();
+                let mut child = key.children[pullback.quadrant_perm()[0]];
+                let mut frame = child.frame().then(pullback);
+                for _ in 4..key.level {
+                    let data = &self.canonical_caches.shapes[child.index()];
+                    child = data.key.children[frame.quadrant_perm()[0]];
+                    frame = child.frame().then(frame);
+                }
+                let meta = &self.canonical_caches.shapes[child.index()];
+                debug_assert_eq!(meta.key.level, 3);
+                #[cfg(feature = "pressure-short-prefix")]
+                let word = meta.prefix;
+                #[cfg(not(feature = "pressure-short-prefix"))]
+                let word = meta.prefix.words[0];
+                let a = framed_corner(word, frame);
+                let b = transpose(a);
+                let value = a.min(b);
+                // Forward rotation indices 0,1,2,3 pair with 7,6,5,4.
+                if value <= minimum {
+                    if value < minimum {
+                        minimum = value;
+                        ties = 0;
+                    }
+                    ties |= (u8::from(a <= b) << index) | (u8::from(b <= a) << (7 - index));
+                }
+            }
+            ties
+        }
+    );
+    if screen.sig != expected.sig || screen.block != expected.block {
+        return Err("D4 corner prefix or paired minimum reduction changed".into());
+    }
+    let admission: Stmt = parse_quote!(if !reclaim && key.level >= 4 {
+        let charge = 64 + 4 * key.level as usize;
+        if *budget >= charge {
+            *budget -= charge;
+            cursor.retain_minima(self.corner_minima(key));
+        }
+    });
+    if intern.block.stmts.get(2) != Some(&admission) {
+        return Err("D4 corner admission changed".into());
     }
     let insertion = method(&store, "EngineStore", "intern_step")?;
     let insertion_signature: syn::ImplItemFn = parse_quote!(
@@ -374,6 +427,8 @@ pub fn render(
         return Err("uniform generic child action changed".into());
     }
     Ok(r#"
+definition rust_corner_screen :: "(nat \<Rightarrow> nat) \<Rightarrow> nat set" where
+  "rust_corner_screen prefix = {i. i < 8 \<and> (\<forall>j<8. prefix i \<le> prefix j)}"
 definition rust_uniform_parent_guard :: "bool \<Rightarrow> nat \<Rightarrow> 'a list \<Rightarrow> bool" where
   "rust_uniform_parent_guard reclaim budget children \<longleftrightarrow>
     \<not> reclaim \<and> budget > 0 \<and> length children = 4 \<and> list_all (\<lambda>child. child = hd children) children"

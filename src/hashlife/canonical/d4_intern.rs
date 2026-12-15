@@ -81,6 +81,7 @@ pub(super) enum NormalizeError<E> {
 pub(super) struct ParentCursor<P> {
     input: Children,
     candidates: [Children; 8],
+    active: u8,
     generated: usize,
     generated_child: usize,
     candidate: usize,
@@ -97,6 +98,7 @@ impl<P> ParentCursor<P> {
         Self {
             input,
             candidates: [input; 8],
+            active: u8::MAX,
             generated: 0,
             generated_child: 0,
             candidate: 1,
@@ -109,12 +111,31 @@ impl<P> ParentCursor<P> {
         }
     }
 
+    // The screen only removes strict losers. Exact comparisons break every
+    // remaining prefix tie in the original Symmetry::ALL order.
+    pub(super) fn retain_minima(&mut self, active: u8) {
+        debug_assert_ne!(active, 0);
+        self.active = active;
+        self.best = active.trailing_zeros() as usize;
+        self.candidate = self.best + 1;
+        self.generated = self.best;
+    }
+
+    #[cfg(test)]
+    pub(super) fn selection(&self) -> (usize, u8) {
+        (self.best, self.stabilizer)
+    }
+
     pub(super) fn step<S: OrbitStore<Probe = P>>(
         &mut self,
         store: &mut S,
         budget: &mut usize,
     ) -> Result<Option<Occurrence>, NormalizeError<S::Error>> {
         while *budget > 0 && self.generated < 8 {
+            if self.active & (1 << self.generated) == 0 {
+                self.generated += 1;
+                continue;
+            }
             let action = Symmetry::ALL[self.generated];
             // `quadrant_perm` is a pullback; this interface uses forward actions.
             let source = action.inverse().quadrant_perm()[self.generated_child];
@@ -129,6 +150,10 @@ impl<P> ParentCursor<P> {
             }
         }
         while *budget > 0 && self.generated == 8 && self.candidate < 8 {
+            if self.active & (1 << self.candidate) == 0 {
+                self.candidate += 1;
+                continue;
+            }
             let left = self.candidates[self.candidate][self.child];
             let right = self.candidates[self.best][self.child];
             if left == right {
@@ -174,7 +199,9 @@ impl<P> ParentCursor<P> {
             }
         }
         while *budget > 0 && self.candidate == 8 && self.checked < 8 {
-            if self.candidates[self.checked] == self.candidates[self.best] {
+            if self.active & (1 << self.checked) != 0
+                && self.candidates[self.checked] == self.candidates[self.best]
+            {
                 let fixed = Symmetry::ALL[self.checked].then(Symmetry::ALL[self.best].inverse());
                 self.stabilizer |= 1 << fixed.fingerprint_code();
             }

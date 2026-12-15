@@ -42,12 +42,29 @@ fn mx(x: u64) -> u64 {
     swap(swap(swap(x, 1, mask(1)), 4, mask(4)), 16, mask(16))
 }
 #[inline]
-fn transpose(x: u64) -> u64 {
+pub(in crate::hashlife) fn transpose(x: u64) -> u64 {
     swap(
         swap(swap(x, 1, transpose_mask(1)), 4, transpose_mask(4)),
         16,
         transpose_mask(16),
     )
+}
+
+#[cfg(feature = "authoritative-d4")]
+/// Pull back a complete MSB-first 8×8 Morton corner without opening cells.
+#[inline]
+pub(in crate::hashlife) fn framed_corner(word: u64, frame: crate::hashlife::Symmetry) -> u64 {
+    use crate::hashlife::Symmetry;
+    match frame {
+        Symmetry::Identity => word,
+        Symmetry::Rotate90 => mx(transpose(word)).reverse_bits(),
+        Symmetry::Rotate180 => word.reverse_bits(),
+        Symmetry::Rotate270 => mx(transpose(word)),
+        Symmetry::MirrorX => mx(word),
+        Symmetry::MirrorXRotate90 => transpose(word).reverse_bits(),
+        Symmetry::MirrorXRotate180 => mx(word).reverse_bits(),
+        Symmetry::MirrorXRotate270 => transpose(word),
+    }
 }
 
 const fn spread3(value: usize) -> usize {

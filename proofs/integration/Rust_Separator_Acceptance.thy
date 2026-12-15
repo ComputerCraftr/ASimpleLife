@@ -330,6 +330,11 @@ rust_checked parent_empty_peer_success parent_empty_peer_success_implies_zero pa
     rust_d4_physical_member_conjugate
     rust_d4_conjugation_matches_physical_action
     rust_d4_guarded_identity_reuse
+    rust_corner_all_routes
+    rust_corner_pair_routes
+    rust_corner_pair_ties
+    rust_corner_pair_sources
+    rust_corner_full_minima
     rust_uniform_parent_guard_exact
     rust_uniform_parent_action_repeats_child
     rust_uniform_parent_stabilizer_is_child_stabilizer

@@ -100,4 +100,22 @@ proof (rule rust_encoded_tree_read[OF _ x y])
       canonical[OF bounds, unfolded Let_def])
 qed
 
+
+text \<open>The importer traces each XOR swap backwards to its unique input bit.
+The first check compares all stored-frame reads with the existing packed
+Morton implementation. The second checks that the reflected partner reads
+the same corner with the two local axes transposed.\<close>
+
+lemma rust_corner_all_routes:
+  "list_all (\<lambda>f. list_all (\<lambda>i. morton_origins f i =
+      [rust_corner_routes ! f ! i]) [0..<64]) [0..<8]"
+  by eval
+
+lemma rust_corner_pair_routes:
+  "list_all (\<lambda>r. list_all (\<lambda>f. list_all (\<lambda>i.
+    rust_corner_routes ! (rust_d4_composition_table ! f ! (7 - r)) ! i =
+    rust_corner_routes ! (rust_d4_composition_table ! f ! rust_d4_inverse_code r)
+       ! (rust_corner_routes ! 7 ! i)) [0..<64]) [0..<8]) [0..<4]"
+  by eval
+
 end

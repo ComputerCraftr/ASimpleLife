@@ -40,6 +40,8 @@ pub mod crop;
 pub mod d4_composition;
 #[path = "d4/d4_coordinates.rs"]
 pub mod d4_coordinates;
+#[path = "d4/d4_corner.rs"]
+pub mod d4_corner;
 #[path = "d4/d4_morton.rs"]
 pub mod d4_morton;
 #[path = "d4/d4_normalization.rs"]

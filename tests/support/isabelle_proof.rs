@@ -155,6 +155,7 @@ const DONORS: &[(&str, &str)] = &[
     ("conversion.rs", "src/hashlife/session/conversion.rs"),
     ("shapes.rs", "src/hashlife/canonical/shapes.rs"),
     ("d4_store.rs", "src/hashlife/canonical/d4_store.rs"),
+    ("d4_tile.rs", "src/hashlife/kernels/d4_tile.rs"),
     ("d4_intern.rs", "src/hashlife/canonical/d4_intern.rs"),
     (
         "jump_collection.rs",
@@ -496,6 +497,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         conversion,
         shapes,
         d4_store,
+        d4_tile,
         d4_intern,
         jump_collection,
         jump_error,
@@ -633,6 +635,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::d4_uniform::render(
             d4_store, d4_intern, symmetry, adapters, canonical, occurrence,
         )?,
+        rust_import::d4_corner::translate(d4_tile)?,
         rust_import::d4_morton::translate(shapes)?,
         rust_import::eight_crop::translate(eight_crop)?,
         rust_import::active_answer::translate(active, dense, manifest)?,

@@ -23,6 +23,15 @@ relative crop, adapting the result to the caller's orientation. Structural
 identity still determines current-state inspection, population, snapshots,
 and overlap construction.
 
+When a new tile of size 16×16 or larger needs a spatial ID, the
+[interner](../src/hashlife/canonical/d4_store.rs) compares the first 8×8
+corner in each orientation. A larger leading word rules out that orientation.
+All ties continue to the exact comparison, which preserves the winning frame
+and every symmetry that fixes the tile. The [bit routing proof](../proofs/subjects/d4/Rust_D4_Morton.thy)
+checks the packed transforms. The [pruning proof](../proofs/subjects/d4/Rust_D4_Uniform.thy)
+assumes each corner is the leading word of its correctly framed tile.
+Reclamation keeps the full comparison.
+
 Dependency discovery checks the completed future cache before opening more
 work. A hit is pinned in the active result table so the caller can use it even
 when optional cache publication is denied. A parent with four known, correctly

@@ -376,6 +376,43 @@ impl HashLifeEngine {
             .map(from_occurrence)
     }
 
+    /// Each rotation brings a different source corner to NW. Its reflected
+    /// partner transposes that same corner. Compare just the first 64 bits,
+    /// so equal prefixes (including incomplete keys) retain every possible tie.
+    fn corner_minima(&self, key: CanonicalStructKey) -> u8 {
+        use crate::hashlife::kernels::d4_tile::{framed_corner, transpose};
+        let mut minimum = u64::MAX;
+        let mut ties = 0_u8;
+        for index in 0..4 {
+            let pullback = Symmetry::ALL[index].inverse();
+            let mut child = key.children[pullback.quadrant_perm()[0]];
+            let mut frame = child.frame().then(pullback);
+            for _ in 4..key.level {
+                let data = &self.canonical_caches.shapes[child.index()];
+                child = data.key.children[frame.quadrant_perm()[0]];
+                frame = child.frame().then(frame);
+            }
+            let meta = &self.canonical_caches.shapes[child.index()];
+            debug_assert_eq!(meta.key.level, 3);
+            #[cfg(feature = "pressure-short-prefix")]
+            let word = meta.prefix;
+            #[cfg(not(feature = "pressure-short-prefix"))]
+            let word = meta.prefix.words[0];
+            let a = framed_corner(word, frame);
+            let b = transpose(a);
+            let value = a.min(b);
+            // Forward rotation indices 0,1,2,3 pair with 7,6,5,4.
+            if value <= minimum {
+                if value < minimum {
+                    minimum = value;
+                    ties = 0;
+                }
+                ties |= (u8::from(a <= b) << index) | (u8::from(b <= a) << (7 - index));
+            }
+        }
+        ties
+    }
+
     pub(super) fn intern_d4_shape(
         &mut self,
         key: CanonicalStructKey,
@@ -415,6 +452,13 @@ impl HashLifeEngine {
             return CanonicalNodeRef::DEAD;
         }
         let mut cursor = ParentCursor::new(key.children.map(to_occurrence));
+        if !reclaim && key.level >= 4 {
+            let charge = 64 + 4 * key.level as usize;
+            if *budget >= charge {
+                *budget -= charge;
+                cursor.retain_minima(self.corner_minima(key));
+            }
+        }
         let metadata_reserve = if reclaim && !cfg!(feature = "compact-shape-index") {
             64_usize.saturating_add(
                 32_usize.saturating_mul(usize::try_from(key.level).or_invariant("level")),
@@ -480,6 +524,95 @@ mod tests {
         CanonicalNodeRef, EngineAllocationFailure, EngineIdCapacity, HashLifeEngine, RequiredExt,
         Symmetry,
     };
+
+    #[test]
+    fn corner_screen_preserves_full_winner_and_stabilizer() {
+        use crate::hashlife::scheduler::packed_parent::tile_node;
+        let mut engine = HashLifeEngine::default();
+        let mut seed = 0x57ed_48ab_d30d_d598_u64;
+        let mut unique = 0;
+        let mut tied = 0;
+        for trial in 0..96 {
+            let mut children = std::array::from_fn(|_| {
+                seed ^= seed << 13;
+                seed ^= seed >> 7;
+                seed ^= seed << 17;
+                let bits = match trial % 4 {
+                    0 => seed,
+                    1 => seed & 0x8040_2010_0804_0201,
+                    2 => 0x1818_0000_0018_1800,
+                    _ => 1 << (seed & 63),
+                };
+                let node = tile_node(&mut engine, bits, 8);
+                engine.node_columns.identity_ref(node)
+            });
+            for level in 4..=8 {
+                let mut images = [CanonicalNodeRef::DEAD; 8];
+                for (index, frame) in Symmetry::ALL.into_iter().enumerate() {
+                    let physical = frame
+                        .quadrant_perm()
+                        .map(|slot| engine.apply_shape_frame(children[slot], frame));
+                    let key = engine.canonical_parent_key(level, physical);
+                    let mask = engine.corner_minima(key);
+                    let mut expected = 0_u8;
+                    let mut minimum = u64::MAX;
+                    for (i, action) in Symmetry::ALL.into_iter().enumerate() {
+                        let inverse = action.inverse();
+                        let nw =
+                            engine.apply_shape_frame(physical[inverse.quadrant_perm()[0]], inverse);
+                        let prefix = engine.canonical_prefix(nw).words[0];
+                        if prefix < minimum {
+                            minimum = prefix;
+                            expected = 0;
+                        }
+                        if prefix == minimum {
+                            expected |= 1 << i;
+                        }
+                    }
+                    assert_eq!(
+                        mask, expected,
+                        "trial {trial}, level {level}, frame {frame:?}"
+                    );
+                    unique += usize::from(mask.count_ones() == 1);
+                    tied += usize::from(mask.count_ones() > 1);
+                    let mut cursor = ParentCursor::new(physical.map(to_occurrence));
+                    let mut budget = GC_SLICE_UNITS;
+                    let exact = cursor
+                        .step(
+                            &mut EngineStore {
+                                engine: &mut engine,
+                                level,
+                                reclaim: false,
+                                lookup_only: false,
+                            },
+                            &mut budget,
+                        )
+                        .or_invariant("exact cursor")
+                        .or_invariant("full slice");
+                    let mut screened = ParentCursor::new(physical.map(to_occurrence));
+                    screened.retain_minima(mask);
+                    let mut budget = GC_SLICE_UNITS;
+                    let result = screened
+                        .step(
+                            &mut EngineStore {
+                                engine: &mut engine,
+                                level,
+                                reclaim: false,
+                                lookup_only: false,
+                            },
+                            &mut budget,
+                        )
+                        .or_invariant("screened cursor")
+                        .or_invariant("full slice");
+                    assert_eq!(result, exact);
+                    assert_eq!(cursor.selection(), screened.selection());
+                    images[index] = from_occurrence(result);
+                }
+                children = [images[1], images[3], images[5], images[6]];
+            }
+        }
+        assert!(unique > 0 && tied > 0);
+    }
 
     #[test]
     fn uniform_parent_fast_path_matches_complete_orbit_and_frame() {

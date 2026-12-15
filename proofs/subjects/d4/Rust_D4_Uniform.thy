@@ -173,4 +173,59 @@ theorem rust_engine_store_missing_owner_refuses:
   shows "rust_engine_store_direct False occurrence action mask = None"
   by (simp add: rust_engine_store_direct_def)
 
+
+text \<open>Each pair contains a rotation and its reflected partner. The screen
+uses the first complete corner word. The premise on prefix order connects
+the word to the full ordered occurrence, including when low bits are unknown.
+The result is equality of all minimizing frames, so both the first frame and
+every stabilizer contribution survive.\<close>
+
+lemma rust_corner_pair_ties:
+  fixes a b m :: nat
+  assumes "m \<le> a" "m \<le> b"
+  shows "(min a b \<le> m \<and> a \<le> b) = (a = m)"
+        "(min a b \<le> m \<and> b \<le> a) = (b = m)"
+  using assms by auto
+
+lemma rust_corner_pair_sources:
+  assumes "r < 4"
+  shows "rust_uniform_quad_perms ! rust_d4_inverse_code r ! 0 =
+         rust_uniform_quad_perms ! rust_d4_inverse_code (7 - r) ! 0"
+proof -
+  have "r = 0 \<or> r = 1 \<or> r = 2 \<or> r = 3" using assms by arith
+  then show ?thesis by (auto simp: rust_uniform_quad_perms_def rust_d4_inverse_code_def)
+qed
+
+lemma rust_corner_full_minima:
+  fixes key :: "nat \<Rightarrow> 'a::linorder" and prefix :: "nat \<Rightarrow> nat"
+  assumes order: "\<And>i j. i < 8 \<Longrightarrow> j < 8 \<Longrightarrow> key i \<le> key j \<Longrightarrow> prefix i \<le> prefix j"
+  shows "{i. i < 8 \<and> (\<forall>j<8. key i \<le> key j)} =
+         {i. i \<in> rust_corner_screen prefix \<and> (\<forall>j\<in>rust_corner_screen prefix. key i \<le> key j)}"
+proof -
+  show ?thesis
+  proof (rule set_eqI, rule iffI)
+    fix i assume "i \<in> {i. i < 8 \<and> (\<forall>j<8. key i \<le> key j)}"
+    then show "i \<in> {i. i \<in> rust_corner_screen prefix \<and> (\<forall>j\<in>rust_corner_screen prefix. key i \<le> key j)}"
+      unfolding rust_corner_screen_def using order by blast
+  next
+    fix i assume i: "i \<in> {i. i \<in> rust_corner_screen prefix \<and> (\<forall>j\<in>rust_corner_screen prefix. key i \<le> key j)}"
+    have im: "i \<in> rust_corner_screen prefix" using i by blast
+    have il: "i < 8" using im unfolding rust_corner_screen_def by blast
+    have all: "\<forall>j<8. key i \<le> key j"
+    proof (intro allI impI)
+      fix j assume jl: "j < 8"
+      show "key i \<le> key j"
+      proof (rule ccontr)
+        assume "\<not> key i \<le> key j"
+        then have ji: "key j \<le> key i" by (meson linear)
+        have pi: "prefix j \<le> prefix i" by (rule order[OF jl il ji])
+        have jm: "j \<in> rust_corner_screen prefix"
+          using im jl pi unfolding rust_corner_screen_def by (auto intro: order_trans)
+        show False using jm i \<open>\<not> key i \<le> key j\<close> by blast
+      qed
+    qed
+    then show "i \<in> {i. i < 8 \<and> (\<forall>j<8. key i \<le> key j)}" using il by simp
+  qed
+qed
+
 end
