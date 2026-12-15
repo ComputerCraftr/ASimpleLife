@@ -949,9 +949,12 @@ fn semantic_parent_prefix_cuts_at_the_first_128_literal_cells() {
             let bits = grid.transformed(frame).morton_bits();
             let mut layer: Vec<_> = bits.iter().copied().map(SemanticPrefix::leaf).collect();
             while layer.len() > 1 {
-                layer = layer
-                    .chunks_exact(4)
-                    .map(|q| SemanticPrefix::parent([q[0], q[1], q[2], q[3]]))
+                let (parents, remainder) = layer.as_chunks::<4>();
+                assert!(remainder.is_empty());
+                layer = parents
+                    .iter()
+                    .copied()
+                    .map(SemanticPrefix::parent)
                     .collect();
             }
             let actual = layer[0];

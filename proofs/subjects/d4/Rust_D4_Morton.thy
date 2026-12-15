@@ -175,8 +175,10 @@ lemma rust_prefix_assembly_small:
 proof -
   consider "n = 1" | "n = 4" | "n = 16" using assms by auto
   then show ?thesis
-    by cases (simp_all add: rust_prefix_assembly_def rust_prefix_append_def
-      rust_equal_prefix_parent_def Let_def; simp only: numeral_2_eq_2 numeral_3_eq_3 One_nat_def)
+    apply cases
+    apply (simp_all add: rust_prefix_assembly_def rust_prefix_append_def
+      rust_equal_prefix_parent_def Let_def)
+    by (simp_all only: numeral_2_eq_2 numeral_3_eq_3 One_nat_def)
 qed
 
 lemma rust_prefix_assembly_saturated:
