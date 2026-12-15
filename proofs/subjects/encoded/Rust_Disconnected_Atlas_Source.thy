@@ -11,13 +11,18 @@ lemma rust_atlas_source_coordinate_bounds:
   fixes chart x y :: nat
   assumes "chart < 12" "x < 7" "y < 7"
   shows "(chart mod 4) * 7 + x < 28" "(chart div 4) * 7 + y < 21"
-  using assms by presburger+
+proof -
+  have col: "chart mod 4 < 4" by simp
+  have row: "chart div 4 < 3" using assms(1) by (simp add: div_less_iff_less_mult)
+  show "(chart mod 4) * 7 + x < 28" using col assms(2) by linarith
+  show "(chart div 4) * 7 + y < 21" using row assms(3) by linarith
+qed
 
 lemma rust_atlas_mark_matches_life:
   "rust_atlas_mark reader chart = life_rule (rust_atlas_cell reader chart 3 3)
      (map (\<lambda>(x,y). rust_atlas_cell reader chart x y)
        [(2,2),(3,2),(4,2),(2,3),(4,3),(2,4),(3,4),(4,4)])"
-  by (simp add: rust_atlas_mark_def rust_atlas_life_matches_rule)
+  by (simp only: rust_atlas_mark_def rust_atlas_life_matches_rule)
 
 lemma rust_atlas_bind_refuses_bad_guard:
   assumes "\<not> preflight_ok \<or> 588 * (level + 1) + 108 > budget \<or> cancel_during \<or>

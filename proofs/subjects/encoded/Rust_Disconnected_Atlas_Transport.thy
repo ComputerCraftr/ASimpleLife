@@ -29,7 +29,7 @@ next
   proof (cases "i = j")
     case True
     have fresh: "\<forall>q\<in>set js. f q \<noteq> f i"
-      using Cons.prems(1) True by auto
+      using Cons.prems(1) True by (auto simp: image_iff)
     have keep: "(foldl (\<lambda>v q. v[f q := payload q])
         (initial_list[f j := payload j]) js) ! f i = (initial_list[f j := payload j]) ! f i"
       by (rule atlas_fold_update_preserves) (use Cons.prems(3) fresh in auto)
@@ -87,8 +87,15 @@ theorem rust_atlas_golay_steps_transport_marks:
       unat (rust_encoded_cycle ! rust_atlas_destination source 2) \<and>
     fst (rust_atlas_move marks weights 2) ! rust_atlas_destination source 2 = marks ! source \<and>
     snd (rust_atlas_move marks weights 2) ! rust_atlas_destination source 2 = weights ! source"
-  using rust_atlas_destination_h_and_square rust_atlas_move_preserves_marked_chart[where source=source and shift=1 and marks=marks and weights=weights]
-    rust_atlas_move_preserves_marked_chart[where source=source and shift=2 and marks=marks and weights=weights] assms
-  by (auto simp: list_all_iff)
+proof -
+  have member: "source \<in> set [0..<12]" using assms by simp
+  have cycle = bspec[OF rust_atlas_destination_h_and_square[unfolded list_all_iff] member]
+  have one: "(1::nat) < 12" by simp
+  have two: "(2::nat) < 12" by simp
+  show ?thesis
+    using cycle rust_atlas_move_preserves_marked_chart[OF assms one, where marks=marks and weights=weights]
+      rust_atlas_move_preserves_marked_chart[OF assms two, where marks=marks and weights=weights]
+    by blast
+qed
 
 end
