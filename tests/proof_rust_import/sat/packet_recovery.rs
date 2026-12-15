@@ -44,6 +44,41 @@ fn arithmetic(file: &syn::File, name: &str, multiply: bool) -> Result<(), String
     Ok(())
 }
 
+fn wire(file: &syn::File) -> Result<(), String> {
+    let mut matches = file.items.iter().filter_map(|item| match item {
+        Item::Fn(f) if f.sig.ident == "wire" => Some(f),
+        _ => None,
+    });
+    let f = matches.next().ok_or("missing packet wire")?;
+    let expected: syn::ItemFn = syn::parse_quote! {
+        fn wire<F: FnMut() -> bool>(t: i128, x: usize, y: usize, budget: &mut Budget<'_, F>,) -> Option<Jet> {
+            let difference = y as i128 - x as i128;
+            let mut p = [0_i128; Q];
+            p[0] = 1;
+            for q in [-2_i128, -1, 0, 1] {
+                if q == difference { continue; }
+                let mut next = [0; Q];
+                for i in 0..Q {
+                    budget.charge()?;
+                    next[i] += p[i] * (t - q);
+                    if i + 1 < Q { next[i + 1] += 4 * p[i]; }
+                }
+                p = next;
+            }
+            for value in &mut p {
+                budget.charge()?;
+                if *value % 2 != 0 { return None; }
+                *value = (-*value / 2).rem_euclid(MODULUS);
+            }
+            Some(p)
+        }
+    };
+    if matches.next().is_some() || *f != expected {
+        return Err("packet wire polynomial changed".into());
+    }
+    Ok(())
+}
+
 fn weight(file: &syn::File) -> Result<(), String> {
     let mut matches = file.items.iter().filter_map(|item| match item {
         Item::Fn(f) if f.sig.ident == "weight" => Some(f),
@@ -104,6 +139,7 @@ pub fn translate(source: &str) -> Result<String, String> {
     arithmetic(&file, "add", false)?;
     arithmetic(&file, "mul", true)?;
     weight(&file)?;
+    wire(&file)?;
     let mut fs = file.items.iter().filter_map(|item| match item {
         Item::Fn(f) if f.sig.ident == "analyze" => Some(f),
         _ => None,
@@ -206,6 +242,9 @@ pub fn translate(source: &str) -> Result<String, String> {
   "rust_packet_add a b = (a+b) mod int rust_packet_modulus"
 definition rust_packet_mul :: "int \<Rightarrow> int \<Rightarrow> int" where
   "rust_packet_mul a b = (a*b) mod int rust_packet_modulus"
+definition rust_packet_wire_numerator :: "int \<Rightarrow> int \<Rightarrow> int \<Rightarrow> int" where
+  "rust_packet_wire_numerator t x y =
+    -(\<Prod>q \<in> set [-2,-1,0,1] - {y-x}. t-q)"
 definition rust_packet_weight :: "nat \<Rightarrow> nat" where
   "rust_packet_weight j = snd (foldl (\<lambda>(b,s) k.
     let next = (if k = 0 then b else b * (11 + k) div k)

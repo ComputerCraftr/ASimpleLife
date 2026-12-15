@@ -8,6 +8,12 @@ weights through degree 23. The recovery theorem still assumes its lift
 congruence; jet construction and absence of Rust signed overflow remain open. A successful `u8::try_from`
 is represented by the bounded nonnegative residue in this theorem.\<close>
 
+lemma packet_wire_zero_is_scaled_equality:
+  fixes x y :: int
+  assumes "x \<in> {0,1}" "y \<in> {0,1}"
+  shows "rust_packet_wire_numerator 0 x y = (if x = y then 2 else 0)"
+  using assms by (auto simp: rust_packet_wire_numerator_def)
+
 definition packet_monomial_reconstruction :: "nat \<Rightarrow> int" where
   "packet_monomial_reconstruction k =
     (\<Sum>j<12. if j \<le> k then
