@@ -57,6 +57,34 @@ proof -
   show ?thesis using rearrange packet_interpolation_linear_combination by simp
 qed
 
+definition packet_wire_coefficient :: "int \<Rightarrow> int \<Rightarrow> nat \<Rightarrow> int" where
+  "packet_wire_coefficient x y k =
+    (if k = 3 then -1 else if k = 2 then
+       (if y-x = -1 then -1 else if y-x = 0 then -2 else -3)
+     else if k = 1 then (if y-x = -1 then 2 else if y-x = 0 then 1 else -2)
+     else if k = 0 \<and> x = y then 2 else 0)"
+
+definition packet_wire_raw_jet :: "int \<Rightarrow> int \<Rightarrow> int \<Rightarrow> nat \<Rightarrow> int" where
+  "packet_wire_raw_jet t x y =
+    foldl (\<lambda>p q. if q = y-x then p else
+      (\<lambda>i. p i * (t-q) + (if i=0 then 0 else 4 * p (i-1))))
+      (\<lambda>i. if i=0 then 1 else 0) [-2,-1,0,1]"
+
+lemma packet_wire_source_coefficients:
+  fixes t x y :: int
+  assumes "t \<in> {-1,1}" "x \<in> {0,1}" "y \<in> {0,1}" "j < 12"
+  shows "- packet_wire_raw_jet t x y j = packet_coefficient_jet (packet_wire_coefficient x y) t j"
+    and "packet_wire_raw_jet t x y j mod 2 = 0"
+proof -
+  have finite: "\<forall>t \<in> set [-1,1]. \<forall>x \<in> set [0,1]. \<forall>y \<in> set [0,1].
+      \<forall>j \<in> set [0..<12].
+       - packet_wire_raw_jet t x y j = packet_coefficient_jet (packet_wire_coefficient x y) t j \<and>
+       packet_wire_raw_jet t x y j mod 2 = 0" by eval
+  show "- packet_wire_raw_jet t x y j = packet_coefficient_jet (packet_wire_coefficient x y) t j"
+    using finite assms by auto
+  show "packet_wire_raw_jet t x y j mod 2 = 0" using finite assms by auto
+qed
+
 lemma rust_packet_discrepancy_lift_below_modulus:
   fixes d :: nat
   assumes "d \<le> 16"
