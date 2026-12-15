@@ -247,4 +247,75 @@ theorem rust_corner_stabilizer_scan:
    initial \<union> fixed ` {i \<in> set xs. active i \<and> equal i}"
   by (induction xs arbitrary: initial) (auto simp: rust_corner_stabilizer_step_def)
 
+text \<open>A normalized occurrence may use a different frame from the raw
+composed frame. If the stored stabilizer really fixes the owner, the inverse
+pullback produces the same physical cells. This fact is one step of the
+leading-path invariant; it does not establish metadata or node liveness.\<close>
+
+lemma rust_corner_inverse_tables_finite:
+  "list_all (\<lambda>a. list_all (\<lambda>b.
+    rust_d4_inverse_code (rust_d4_composition_table ! a ! b) =
+      rust_d4_composition_table ! rust_d4_inverse_code b ! rust_d4_inverse_code a \<and>
+    (rust_d4_composition_table ! a ! b = 0 \<longrightarrow> rust_d4_inverse_code a = b))
+    [0..<8]) [0..<8]"
+  by eval
+
+lemma rust_corner_inverse_tables:
+  assumes "a < 8" "b < 8"
+  shows "rust_d4_inverse_code (rust_d4_composition_table ! a ! b) =
+      rust_d4_composition_table ! rust_d4_inverse_code b ! rust_d4_inverse_code a"
+    and "rust_d4_composition_table ! a ! b = 0 \<Longrightarrow> rust_d4_inverse_code a = b"
+proof -
+  have aa: "a \<in> set [0..<8]" using assms(1) by simp
+  have bb: "b \<in> set [0..<8]" using assms(2) by simp
+  have row: "list_all (\<lambda>b.
+    rust_d4_inverse_code (rust_d4_composition_table ! a ! b) =
+      rust_d4_composition_table ! rust_d4_inverse_code b ! rust_d4_inverse_code a \<and>
+    (rust_d4_composition_table ! a ! b = 0 \<longrightarrow> rust_d4_inverse_code a = b)) [0..<8]"
+    using rust_corner_inverse_tables_finite[unfolded list_all_iff, THEN bspec, OF aa]
+    by (simp only: list_all_iff)
+  have entry: "rust_d4_inverse_code (rust_d4_composition_table ! a ! b) =
+      rust_d4_composition_table ! rust_d4_inverse_code b ! rust_d4_inverse_code a \<and>
+    (rust_d4_composition_table ! a ! b = 0 \<longrightarrow> rust_d4_inverse_code a = b)"
+    using row[unfolded list_all_iff, THEN bspec, OF bb] .
+  then show "rust_d4_inverse_code (rust_d4_composition_table ! a ! b) =
+      rust_d4_composition_table ! rust_d4_inverse_code b ! rust_d4_inverse_code a" by simp
+  from entry show "rust_d4_composition_table ! a ! b = 0 \<Longrightarrow> rust_d4_inverse_code a = b" by simp
+qed
+
+theorem rust_corner_normalized_frame_preserves_cells:
+  fixes owner :: "(int \<times> int) \<Rightarrow> bool" and l x y :: int
+  assumes bounds: "m < 256" "f < 8" "d4_mask_is_subgroup m"
+    and fixed: "\<And>h p. h \<in> set (d4_mask_members m) \<Longrightarrow>
+      owner (integer_square_map (rust_d4_action h) l p) = owner p"
+  shows "owner (integer_square_map
+    (rust_d4_action (rust_d4_inverse_code (rust_d4_normalized_table ! m ! f))) l (x,y)) =
+    owner (integer_square_map (rust_d4_action (rust_d4_inverse_code f)) l (x,y))"
+proof -
+  obtain h where h: "h \<in> set (d4_mask_members m)"
+    "rust_d4_normalized_table ! m ! f = rust_d4_composition_table ! f ! h"
+    using rust_d4_valid_mask_least_representative(1)[OF bounds] by blast
+  have hb: "h < 8" using h(1) unfolding d4_mask_members_def
+    by (simp only: set_filter; auto)
+  have inverses: "d4_mask_has_inverses m" by (rule d4_valid_masks_have_inverses[OF bounds(1,3)])
+  have he: "list_ex (\<lambda>b. rust_d4_composition_table ! h ! b = 0 \<and>
+      rust_d4_composition_table ! b ! h = 0) (d4_mask_members m)"
+    using inverses[unfolded d4_mask_has_inverses_def list_all_iff, THEN bspec, OF h(1)] .
+  obtain g where g: "g \<in> set (d4_mask_members m)" "rust_d4_composition_table ! h ! g = 0"
+    using he by (auto simp: list_ex_iff)
+  have gb: "g < 8" using g(1) unfolding d4_mask_members_def
+    by (simp only: set_filter; auto)
+  have inverse_h: "rust_d4_inverse_code h = g" using rust_corner_inverse_tables(2)[OF hb gb] g(2) by simp
+  have fcases: "f = 0 \<or> f = 1 \<or> f = 2 \<or> f = 3 \<or>
+      f = 4 \<or> f = 5 \<or> f = 6 \<or> f = 7" using bounds(2) by arith
+  have inverse_f: "rust_d4_inverse_code f < 8"
+    using fcases by (auto simp: rust_d4_inverse_code_def)
+  have transport: "rust_d4_inverse_code (rust_d4_normalized_table ! m ! f) =
+      rust_d4_composition_table ! g ! rust_d4_inverse_code f"
+    using rust_corner_inverse_tables(1)[OF bounds(2) hb] h(2) inverse_h by simp
+  show ?thesis
+    using rust_d4_composition_matches_geometry[OF gb inverse_f, of l x y] fixed[OF g(1)] transport
+    by simp
+qed
+
 end
