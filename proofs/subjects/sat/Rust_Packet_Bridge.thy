@@ -47,14 +47,30 @@ proof -
   show ?thesis unfolding packet_factor_agreement_def
   proof (intro allI impI ballI)
     fix r a
-    assume "r < 16" and "a \<in> set (packet_independent_domain r)"
-    then show "packet_source_factor left rust_packet_independent_ports (of_nat a) r =
+    assume bounded: "r < 16" and domain: "a \<in> set (packet_independent_domain r)"
+    show "packet_source_factor left rust_packet_independent_ports (of_nat a) r =
       packet_source_factor right rust_packet_independent_ports (of_nat a) r"
-      using equal[THEN conjunct1]
-        view_agreement[of 0 False] view_agreement[of 0 True] view_agreement[of 1 False] view_agreement[of 1 True]
-        view_agreement[of 2 False] view_agreement[of 2 True] view_agreement[of 3 False] view_agreement[of 3 True]
-      by (auto simp: packet_independent_domain_def packet_independent_fixed_difference_def
-        packet_independent_view_def Let_def split: if_splits)
+    proof (cases "r \<in> {0,3,12,15}")
+      case True
+      then have choices: "r = 0 \<or> r = 3 \<or> r = 12 \<or> r = 15" by simp
+      from choices domain show ?thesis
+        by (elim disjE; simp_all add: packet_independent_domain_def;
+          elim disjE; simp add: view_agreement[of 0 False, simplified packet_independent_view_def Let_def]
+            view_agreement[of 0 True, simplified packet_independent_view_def Let_def]
+            view_agreement[of 1 False, simplified packet_independent_view_def Let_def]
+            view_agreement[of 1 True, simplified packet_independent_view_def Let_def]
+            view_agreement[of 2 False, simplified packet_independent_view_def Let_def]
+            view_agreement[of 2 True, simplified packet_independent_view_def Let_def]
+            view_agreement[of 3 False, simplified packet_independent_view_def Let_def]
+            view_agreement[of 3 True, simplified packet_independent_view_def Let_def])
+    next
+      case False
+      with domain have a: "a = 0" by (auto simp: packet_independent_domain_def)
+      have same: "packet_source_factor left rust_packet_independent_ports 0 r =
+          packet_source_factor right rust_packet_independent_ports 0 r"
+        using equal[THEN conjunct1] False bounded unfolding packet_independent_fixed_difference_def by blast
+      show ?thesis by (simp add: a same)
+    qed
   qed
 qed
 
@@ -121,8 +137,9 @@ proof -
     proof (cases "r \<in> {0,1,12,15}")
       case True
       then have choices: "r = 0 \<or> r = 1 \<or> r = 12 \<or> r = 15" by simp
-      from choices domain equal[THEN conjunct2] show ?thesis
-        by (elim disjE; simp_all add: packet_correlated_domain_def packet_joint_view_def; (elim disjE; simp))
+      from choices domain show ?thesis
+        by (elim disjE; simp_all add: packet_correlated_domain_def;
+          elim disjE; simp add: equal[THEN conjunct2, simplified packet_joint_view_def])
     next
       case False
       with domain have a: "a = 0" by (auto simp: packet_correlated_domain_def)
