@@ -14,10 +14,17 @@ lemma packet_wire_zero_is_scaled_equality:
   shows "rust_packet_wire_numerator 0 x y = (if x = y then 2 else 0)"
   using assms by (auto simp: rust_packet_wire_numerator_def)
 
+definition packet_choose :: "nat \<Rightarrow> nat \<Rightarrow> nat" where
+  "packet_choose k j = (k choose j)"
+
+lemma packet_choose_eval [code]:
+  "packet_choose k j = (if j \<le> k then fact k div (fact j * fact (k-j)) else 0)"
+  by (auto simp: packet_choose_def binomial_fact')
+
 definition packet_monomial_reconstruction :: "nat \<Rightarrow> int" where
   "packet_monomial_reconstruction k =
     (\<Sum>j<12. if j \<le> k then
-      int (rust_packet_weight j) * int (k choose j) * 4 ^ j *
+      int (rust_packet_weight j) * int (packet_choose k j) * 4 ^ j *
         ((-1) ^ (k-j) + (-1) ^ j) else 0)"
 
 lemma packet_exact_monomial_interpolation:
@@ -28,7 +35,8 @@ proof -
   have finite: "\<forall>i \<in> set [0..<24]. packet_monomial_reconstruction i =
       (if i = 0 then int rust_packet_scale else 0)"
     by eval
-  show ?thesis using finite assms by simp
+  have member: "k \<in> set [0..<24]" using assms by simp
+  show ?thesis by (rule bspec[OF finite member])
 qed
 
 lemma packet_interpolation_linear_combination:
@@ -39,7 +47,7 @@ lemma packet_interpolation_linear_combination:
 
 definition packet_coefficient_jet :: "(nat \<Rightarrow> int) \<Rightarrow> int \<Rightarrow> nat \<Rightarrow> int" where
   "packet_coefficient_jet c t j =
-    (\<Sum>k<24. if j \<le> k then c k * int (k choose j) * t ^ (k-j) * 4 ^ j else 0)"
+    (\<Sum>k<24. if j \<le> k then c k * int (packet_choose k j) * t ^ (k-j) * 4 ^ j else 0)"
 
 definition packet_two_node_interpolate :: "(nat \<Rightarrow> int) \<Rightarrow> int" where
   "packet_two_node_interpolate c =
@@ -53,7 +61,11 @@ proof -
       (\<Sum>k<24. c k * packet_monomial_reconstruction k)"
     unfolding packet_two_node_interpolate_def packet_coefficient_jet_def
       packet_monomial_reconstruction_def
-    by (simp add: sum.distrib sum_distrib_left sum_distrib_right sum.swap algebra_simps)
+    apply (simp only: sum_distrib_left sum.distrib[symmetric])
+    apply (subst sum.swap)
+    apply (rule sum.cong[OF refl])
+    apply (rule sum.cong[OF refl])
+    by (simp add: algebra_simps split: if_splits)
   show ?thesis using rearrange packet_interpolation_linear_combination by simp
 qed
 
@@ -80,9 +92,13 @@ proof -
       \<forall>j \<in> set [0..<12].
        - packet_wire_raw_jet t x y j = packet_coefficient_jet (packet_wire_coefficient x y) t j \<and>
        packet_wire_raw_jet t x y j mod 2 = 0" by eval
+  have tm: "t \<in> set [-1,1]" and xm: "x \<in> set [0,1]"
+    and ym: "y \<in> set [0,1]" and jm: "j \<in> set [0..<12]"
+    using assms by simp_all
+  note pair = bspec[OF bspec[OF bspec[OF bspec[OF finite tm] xm] ym] jm]
   show "- packet_wire_raw_jet t x y j = packet_coefficient_jet (packet_wire_coefficient x y) t j"
-    using finite assms by auto
-  show "packet_wire_raw_jet t x y j mod 2 = 0" using finite assms by auto
+    by (rule pair[THEN conjunct1])
+  show "packet_wire_raw_jet t x y j mod 2 = 0" by (rule pair[THEN conjunct2])
 qed
 
 lemma rust_packet_discrepancy_lift_below_modulus:
