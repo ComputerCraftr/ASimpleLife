@@ -44,7 +44,7 @@ theorem rust_atlas_admission_and_readout:
         (disconnected_trace_spec placed carried False [0..<12] prior,
          disconnected_trace_spec placed carried True [0..<12] prior), reads, 0)"
   using rust_atlas_bind_success_has_clear_source_and_marks[OF binding]
-    rust_atlas_readout_publishes_ordered_marks[OF demand]
+    rust_atlas_readout_publishes_ordered_marks[OF demand, where marks=marks and reads=reads]
   by (auto simp: placed_def carried_def)
 
 end

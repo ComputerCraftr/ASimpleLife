@@ -19,6 +19,7 @@ lemma rust_atlas_index_order_and_inverse:
   by eval
 
 theorem rust_atlas_readout_publishes_ordered_marks:
+  fixes marks :: "bool list"
   assumes "shift < 12" "prior < 8" "\<forall>w\<in>set weights. w < 8"
   defines "placed \<equiv> fst (rust_atlas_move marks weights shift)"
     and "carried \<equiv> snd (rust_atlas_move marks weights shift)"
