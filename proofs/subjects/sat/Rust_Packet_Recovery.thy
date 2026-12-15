@@ -12,7 +12,11 @@ lemma packet_wire_zero_is_scaled_equality:
   fixes x y :: int
   assumes "x \<in> {0,1}" "y \<in> {0,1}"
   shows "rust_packet_wire_numerator 0 x y = (if x = y then 2 else 0)"
-  using assms by (auto simp: rust_packet_wire_numerator_def)
+proof -
+  have finite: "\<forall>i \<in> set [0,1]. \<forall>j \<in> set [0,1].
+    rust_packet_wire_numerator 0 i j = (if i = j then 2 else 0)" by eval
+  show ?thesis using finite assms by auto
+qed
 
 definition packet_choose :: "nat \<Rightarrow> nat \<Rightarrow> nat" where
   "packet_choose k j = (k choose j)"
@@ -43,7 +47,12 @@ lemma packet_interpolation_linear_combination:
   fixes c :: "nat \<Rightarrow> int"
   shows "(\<Sum>k<24. c k * packet_monomial_reconstruction k) =
     int rust_packet_scale * c 0"
-  by (simp add: packet_exact_monomial_interpolation mult.commute)
+proof -
+  have "(\<Sum>k<24. c k * packet_monomial_reconstruction k) =
+      (\<Sum>k<24. if k = 0 then c 0 * int rust_packet_scale else 0)"
+    by (rule sum.cong[OF refl]) (simp add: packet_exact_monomial_interpolation split: if_splits)
+  then show ?thesis by (simp add: mult.commute)
+qed
 
 definition packet_coefficient_jet :: "(nat \<Rightarrow> int) \<Rightarrow> int \<Rightarrow> nat \<Rightarrow> int" where
   "packet_coefficient_jet c t j =

@@ -15,7 +15,7 @@ lemma packet_pruned_convolution_sound:
 proof -
   have terms: "(\<Sum>i\<le>n. (if keep i then a i * b (n-i) else 0) mod rust_packet_modulus) =
       (\<Sum>i\<le>n. (a i * b (n-i)) mod rust_packet_modulus)"
-    by (rule sum.cong; auto simp: zero)
+    by (rule sum.cong; auto simp: zero split: if_splits)
   show ?thesis
     unfolding rust_packet_pruned_convolution_def rust_packet_jet_convolution_def
     using terms by (metis mod_sum_eq)
@@ -29,7 +29,7 @@ proof -
   have factors: "2 ^ (i+j) dvd a*b"
     using mult_dvd_mono[OF assms(1,2)] by (simp only: power_add)
   have prefix: "(2::nat) ^ 39 dvd 2 ^ (i+j)"
-    using assms(3) by (rule power_le_dvd)
+    by (rule power_le_dvd[OF dvd_refl assms(3)])
   have "rust_packet_modulus dvd a*b"
     unfolding rust_packet_modulus_def using dvd_trans[OF prefix factors] by simp
   then show ?thesis by simp
@@ -46,7 +46,10 @@ definition packet_squarefree_eval :: "(nat \<Rightarrow> nat) \<Rightarrow> bool
 lemma packet_squarefree_group_preserves_product:
   "packet_squarefree_eval (packet_squarefree_combine a b) x y =
     packet_squarefree_eval a x y * packet_squarefree_eval b x y"
-  by (cases x; cases y; simp add: packet_squarefree_eval_def packet_squarefree_combine_def
-      sum.lessThan_Suc; algebra)
+proof -
+  have four: "{..<4::nat} = {0,1,2,3}" by (auto simp: lessThan_Suc_eq_insert numeral_eq_Suc)
+  show ?thesis by (cases x; cases y; simp add: packet_squarefree_eval_def
+    packet_squarefree_combine_def four; algebra)
+qed
 
 end
