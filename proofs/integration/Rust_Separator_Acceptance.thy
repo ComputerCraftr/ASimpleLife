@@ -7,7 +7,7 @@ begin
 text \<open>The full build requires the scalar source contracts, including guarded
 composition and the action on the resulting center.\<close>
 
-rust_checked packet_pruned_convolution_sound packet_squarefree_group_preserves_product
+rust_checked packet_valuation_prune_divisible packet_pruned_convolution_sound packet_squarefree_group_preserves_product
     packet_wire_source_coefficients packet_wire_zero_is_scaled_equality packet_two_node_interpolate_polynomial packet_exact_monomial_interpolation packet_interpolation_linear_combination
     packet_eligible_has_checked_zero packet_unknown_refuses
     packet_disagreement_needs_replayed_witness packet_bad_witness_refuses

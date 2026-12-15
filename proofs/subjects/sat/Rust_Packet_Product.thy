@@ -21,6 +21,20 @@ proof -
     using terms by (metis mod_sum_eq)
 qed
 
+lemma packet_valuation_prune_divisible:
+  fixes a b :: nat
+  assumes "2 ^ i dvd a" "2 ^ j dvd b" "39 \<le> i + j"
+  shows "(a * b) mod rust_packet_modulus = 0"
+proof -
+  have factors: "2 ^ (i+j) dvd a*b"
+    using mult_dvd_mono[OF assms(1,2)] by (simp only: power_add)
+  have prefix: "(2::nat) ^ 39 dvd 2 ^ (i+j)"
+    using assms(3) by (rule power_le_dvd)
+  have "rust_packet_modulus dvd a*b"
+    unfolding rust_packet_modulus_def using dvd_trans[OF prefix factors] by simp
+  then show ?thesis by simp
+qed
+
 definition packet_squarefree_combine :: "(nat \<Rightarrow> nat) \<Rightarrow> (nat \<Rightarrow> nat) \<Rightarrow> nat \<Rightarrow> nat" where
   "packet_squarefree_combine a b k =
     (\<Sum>i<4. \<Sum>j<4. if (i OR j) = k then a i * b j else 0)"
