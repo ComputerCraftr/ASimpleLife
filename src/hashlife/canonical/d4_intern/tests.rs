@@ -397,3 +397,60 @@ fn parent_only_order_is_exact_and_does_not_open_children() {
     assert_eq!(orbits.len(), 8548);
     assert_eq!(store.records.len() - before, orbits.len());
 }
+
+#[test]
+fn parent_label_polls_preserve_first_minimum_and_stabilizer() {
+    let mut store = FixtureStore::new();
+    let tiles = [0_usize, 1, 3, 6, 8, 14, 15].map(|bits| {
+        store.parent(
+            std::array::from_fn(|i| FixtureStore::leaf(bits & (1 << i) != 0)),
+            256,
+        )
+    });
+    store.forbid_expansion = true;
+    let mut stopped_at = [false; 4];
+    for mut pattern in 0..tiles.len().pow(4) {
+        let input = std::array::from_fn(|_| {
+            let tile = tiles[pattern % tiles.len()];
+            pattern /= tiles.len();
+            tile
+        });
+        // Compare all eight actions, without the northwest screen or a cursor.
+        let keys = Symmetry::ALL.map(|action| {
+            action.inverse().quadrant_perm().map(|q| {
+                store
+                    .transform(input[q], action)
+                    .or_invariant("frame")
+                    .raw()
+            })
+        });
+        let best = (0..8).min_by_key(|&i| keys[i]).or_invariant("D4");
+        let mut stabilizer = 0_u8;
+        for (i, key) in keys.iter().enumerate() {
+            if *key == keys[best] {
+                let fixed = Symmetry::ALL[i].then(Symmetry::ALL[best].inverse());
+                stabilizer |= 1 << fixed.fingerprint_code();
+            }
+        }
+        let mut published = None;
+        for schedule in [&[0, 1][..], &[3, 0, 2, 4], &[256]] {
+            let mut cursor = ParentCursor::<_, true>::new(input);
+            cursor.use_parent_label_order();
+            let mut result = None;
+            for mut budget in schedule.iter().copied().cycle().take(160) {
+                result = cursor.step(&mut store, &mut budget).or_invariant("poll");
+                if result.is_some() {
+                    break;
+                }
+                assert_eq!(budget, 0);
+                if cursor.generated == 8 && cursor.candidate < 8 {
+                    stopped_at[cursor.child] = true;
+                }
+            }
+            let occurrence = result.or_invariant("bounded polls");
+            assert_eq!(cursor.selection(), (best, stabilizer));
+            assert_eq!(*published.get_or_insert(occurrence), occurrence);
+        }
+    }
+    assert_eq!(stopped_at, [true; 4]);
+}

@@ -342,6 +342,8 @@ rust_checked parent_empty_peer_success parent_empty_peer_success_implies_zero pa
     rust_corner_pair_ties
     rust_parent_tuple_minimum_survives_orbit_screen rust_parent_first_slots rust_parent_screen_keeps_equal_quadrants rust_corner_pair_sources
     rust_parent_label_scan_complete
+    rust_parent_label_scan_split rust_parent_resume_concat
+    rust_parent_resume_decision rust_parent_resumed_selection
     rust_parent_tuple_fold_le_initial rust_parent_tuple_fold_le_active
     rust_parent_tuple_fold_retains_first_minimum rust_parent_tuple_choose_retains_tie
     rust_parent_tuple_completed_slices

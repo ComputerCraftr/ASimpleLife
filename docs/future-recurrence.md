@@ -31,9 +31,11 @@ four-label tuples. Equal tuples retain every stabilizer action. Lookup and
 rebuilding use the same order. Orbit IDs are local to the current shape epoch;
 they are not stable identifiers across reclamation. Smaller packed tiles keep
 their complete-word order. The [source-linked proof](../proofs/subjects/d4/Rust_D4_Uniform.thy)
-checks the screen, four-label comparison model and first minimum across
-completed comparisons. It assumes valid child labels in one epoch. Ownership
-across collection and interruption within a comparison remain open obligations.
+checks the screen and selection of the first minimum. For stable child labels,
+splitting a comparison across polls preserves the winner, including when a
+poll ends on the fourth equal label. The proof assumes each active comparison
+can consume up to four units. It leaves ownership across collection and the
+scheduler's supply of work budgets open.
 
 Dependency discovery checks the completed future cache before opening more
 work. A hit is pinned in the active result table so the caller can use it even

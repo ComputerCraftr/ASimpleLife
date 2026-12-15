@@ -360,8 +360,8 @@ proof -
 qed
 
 text \<open>The following lexicographic model captures comparison of four
-complete occurrence labels. The connection from the cursor's resumable loop to
-this model and the live owner/frame invariant remain separate obligations.\<close>
+complete occurrence labels. The comparison assumes that each raw label
+denotes a live occurrence in the current owner epoch.\<close>
 
 definition rust_parent_tuple_le :: "nat list \<Rightarrow> nat list \<Rightarrow> bool" where
   "rust_parent_tuple_le a b \<longleftrightarrow>
@@ -402,13 +402,90 @@ qed
 
 text \<open>The importer checks the production label-order comparison loop and
 emits its four-field strict comparison and winner update. These facts describe
-complete comparisons and their fold in action order. They do not yet discharge
-slice resumption, live-owner epochs, or the correspondence of a stored label
-to the physical child.\<close>
+comparisons of stable labels and their fold in action order. Live-owner
+epochs and the correspondence of a stored label to the physical child
+are separate obligations.\<close>
 
 lemma rust_parent_label_scan_complete:
   "rust_parent_label_scan 5 a b 0 = Some (rust_parent_tuple_less a b)"
   by (auto simp: numeral_eq_Suc rust_parent_label_scan.simps rust_parent_tuple_less_def)
+
+text \<open>A slice charges one unit per label. A mismatch commits the
+decision immediately. Exhaustion inside an equal prefix saves the next child
+index. Reaching the fourth equal label commits a tie without another charge,
+even when the budget has just reached zero. The list of budgets is local to
+this comparison, after generation and before subsequent candidates.\<close>
+
+fun rust_parent_resume :: "nat list \<Rightarrow> nat list \<Rightarrow> nat list \<Rightarrow> nat \<Rightarrow> bool option" where
+  "rust_parent_resume [] a b i = (if i \<ge> 4 then Some False else None)" |
+  "rust_parent_resume (n # ns) a b i =
+     (case rust_parent_label_scan n a b i of
+        None \<Rightarrow> rust_parent_resume ns a b (i + n)
+      | Some result \<Rightarrow> Some result)"
+
+lemma rust_parent_label_scan_split:
+  "rust_parent_label_scan (n + m) a b i =
+    (case rust_parent_label_scan n a b i of
+       None \<Rightarrow> rust_parent_label_scan m a b (i + n)
+     | Some result \<Rightarrow> Some result)"
+  by (induction n arbitrary: i) (auto simp: add.assoc split: option.splits)
+
+lemma rust_parent_resume_concat:
+  "rust_parent_resume ns a b i =
+    (case rust_parent_label_scan (sum_list ns) a b i of
+       None \<Rightarrow> if i + sum_list ns \<ge> 4 then Some False else None
+     | Some result \<Rightarrow> Some result)"
+proof (induction ns arbitrary: i)
+  case Nil
+  then show ?case by simp
+next
+  case (Cons n ns)
+  show ?case
+    by (cases "rust_parent_label_scan n a b i")
+       (simp_all add: rust_parent_label_scan_split[of n "sum_list ns"] Cons.IH add.assoc)
+qed
+
+theorem rust_parent_resume_decision:
+  assumes "4 \<le> sum_list ns"
+  shows "rust_parent_resume ns a b 0 = Some (rust_parent_tuple_less a b)"
+proof -
+  have whole: "rust_parent_label_scan (sum_list ns + 1) a b 0 =
+      Some (rust_parent_tuple_less a b)"
+  proof -
+    have eq: "sum_list ns + 1 = 5 + (sum_list ns - 4)" using assms by arith
+    show ?thesis
+      by (subst eq, subst rust_parent_label_scan_split)
+         (simp only: rust_parent_label_scan_complete option.case)
+  qed
+  show ?thesis
+    using whole[unfolded rust_parent_label_scan_split[of "sum_list ns" 1]]
+    by (simp add: rust_parent_resume_concat assms split: option.splits)
+qed
+
+theorem rust_parent_resumed_selection:
+  assumes budget: "\<And>i. i \<in> set xs \<Longrightarrow> active i \<Longrightarrow> 4 \<le> sum_list (slices i)"
+  shows "foldl (\<lambda>best i. if active i \<and>
+           rust_parent_resume (slices i) (key i) (key best) 0 = Some True then i else best)
+           best xs = foldl (rust_parent_tuple_choose key active) best xs"
+  using budget
+proof (induction xs arbitrary: best)
+  case Nil
+  then show ?case by simp
+next
+  case (Cons i xs)
+  have choice: "(if active i \<and>
+      rust_parent_resume (slices i) (key i) (key best) 0 = Some True then i else best)
+      = rust_parent_tuple_choose key active best i"
+  proof (cases "active i")
+    case True
+    have fuel: "4 \<le> sum_list (slices i)" by (rule Cons.prems) (use True in auto)
+    show ?thesis by (simp add: rust_parent_resume_decision[OF fuel] rust_parent_tuple_choose_def)
+  next
+    case False
+    then show ?thesis by (simp add: rust_parent_tuple_choose_def)
+  qed
+  show ?case by (simp only: foldl_Cons choice, rule Cons.IH) (use Cons.prems in auto)
+qed
 
 lemma rust_parent_tuple_le_refl:
   "rust_parent_tuple_le a a"
