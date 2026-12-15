@@ -348,3 +348,129 @@ fn public_session_refuses_bad_sources_and_wrong_seams_without_mutation() -> Resu
     assert_eq!(session.generation(), 0);
     Ok(())
 }
+
+#[test]
+fn public_reflected_charts_preserve_weighted_chronology_and_crop() -> Result<(), String> {
+    let origin = (-73, -19);
+    // Raw square charts, including a reflection. These are physical chart
+    // permutations and are not the order-twelve encoded label action.
+    let charts = [[0_u8, 3, 2, 1], [1, 2, 3, 0]];
+    for action in 0..8 {
+        let (physical_seam, _) = seam(action);
+        for reverse in [false, true] {
+            let frames = if reverse {
+                [charts[1], charts[0]]
+            } else {
+                charts
+            };
+            let literal_frames = frames.map(|frame| frame.map(usize::from));
+            for (covector, modulus, prior) in [
+                ([3, -5, 7, -5], 16_u16, 7_u16),
+                ([i16::MAX, i16::MIN, 1, 0], 256_u16, 255_u16),
+            ] {
+                let demand = ThroughSeamDemand {
+                    frames,
+                    covector,
+                    modulus,
+                    prior,
+                    physical_seam,
+                };
+                let mut expected = [([0_u16; 2], [0_u64; 4]); 16];
+                let mut no_hit = [0_u16; 2];
+                for (mask, entry) in expected.iter_mut().enumerate() {
+                    *entry = literal(
+                        u8::try_from(mask).map_err(|e| e.to_string())?,
+                        action,
+                        literal_frames,
+                        covector,
+                        modulus,
+                        prior,
+                    );
+                    if entry.0[0] == 0 {
+                        no_hit[0] |= 1_u16 << mask;
+                        if entry.0[1] == 0 {
+                            no_hit[1] |= 1_u16 << mask;
+                        }
+                    }
+                }
+                for mask in [1_u8, 5, 10, 15] {
+                    let mut session = HashLifeSession::new();
+                    session
+                        .try_load_grid(&source(mask, origin))
+                        .map_err(|e| format!("load: {e:?}"))?;
+                    let response = session
+                        .through_seam_query(origin, demand, 1_000_000)
+                        .ok_or("admitted reflected chart")?;
+                    let (values, crop) = expected[usize::from(mask)];
+                    assert_eq!(response.source_mask, mask);
+                    assert_eq!(
+                        response.values, values,
+                        "action {action}, reverse {reverse}"
+                    );
+                    assert_eq!(response.no_hit_masks, no_hit);
+                    assert_eq!(response.crop, crop);
+                    assert_eq!(
+                        response.first_hit,
+                        values
+                            .iter()
+                            .position(|&value| value != 0)
+                            .and_then(|index| u8::try_from(index).ok())
+                    );
+                    assert_eq!(response.encoded_powers, None);
+                    assert_eq!(session.generation(), 0);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn public_seam_rejects_mixed_charts_and_bad_priors_before_reuse() -> Result<(), String> {
+    let origin = (11, -37);
+    let mut session = HashLifeSession::new();
+    session
+        .try_load_grid(&source(5, origin))
+        .map_err(|e| format!("load: {e:?}"))?;
+    let base = ThroughSeamDemand {
+        frames: [[0, 3, 2, 1], [1, 2, 3, 0]],
+        covector: [3, -5, 7, -5],
+        modulus: 16,
+        prior: 7,
+        physical_seam: [0, 3, 2, 1],
+    };
+    assert!(
+        session
+            .through_seam_query(origin, base, 1_000_000)
+            .is_some()
+    );
+    for invalid in [
+        ThroughSeamDemand { prior: 0, ..base },
+        ThroughSeamDemand { prior: 16, ..base },
+        ThroughSeamDemand {
+            modulus: 12,
+            ..base
+        },
+        ThroughSeamDemand {
+            frames: [[0, 3, 2, 1], [0, 20, 13, 17]],
+            ..base
+        },
+        ThroughSeamDemand {
+            physical_seam: [1, 0, 2, 3],
+            ..base
+        },
+    ] {
+        assert!(
+            session
+                .through_seam_query(origin, invalid, 1_000_000)
+                .is_none()
+        );
+    }
+    assert_eq!(session.generation(), 0);
+    assert!(
+        session
+            .through_seam_query(origin, base, 1_000_000)
+            .is_some()
+    );
+    Ok(())
+}
