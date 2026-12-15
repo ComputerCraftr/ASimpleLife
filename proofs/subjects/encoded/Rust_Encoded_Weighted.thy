@@ -293,4 +293,74 @@ proof -
     by (simp add: rust_physical_first_hit_def split: if_splits)
 qed
 
+text \<open>Both orders are checked against the same physical Life source and
+square seam. Reversing observations does not reverse physical Life. The
+source and ambient hypotheses are unchanged; this theorem does not widen the
+runtime admission guard or establish a general encoded-port symmetry.\<close>
+
+definition seam_weighted_ordered_values ::
+  "nat \<Rightarrow> ((int \<times> int) \<Rightarrow> bool) \<Rightarrow> 16 word \<Rightarrow> 8 word list \<Rightarrow> 8 word list \<Rightarrow> 16 word list \<Rightarrow> 16 word \<Rightarrow> (16 word \<times> 16 word)" where
+  "seam_weighted_ordered_values a world prior f g w d =
+    (let first = seam_read (\<lambda>j. synchronous_ticks 4 world (encoded_marker f j 1)) prior w d;
+         second = seam_read (\<lambda>j. seam_continue a world (seam_sample a f g j)) first w d
+     in (first,second))"
+
+theorem rust_physical_weighted_both_orders_and_crop:
+  fixes prior :: "16 word"
+  assumes source: "rust_source_authenticate words = Some (of_nat i)"
+    and inlet: "i < 16" and action: "a < 8"
+    and charts: "f \<in> set encoded_legal_charts" "g \<in> set encoded_legal_charts"
+    and weights: "length w = 4" and modulus: "unat d > 0"
+    and ambient: "\<And>q. seam_inside 0 q \<Longrightarrow>
+      world q = encoded_parent_read words (nat (fst q)) (nat (snd q))"
+    and crop_bounds: "x < 16" "y < 16"
+  shows "\<exists>u v. (u,v) = seam_weighted_ordered_values a world prior f g w d \<and>
+    rust_physical_values (of_nat i) prior f g
+      (encoded_inverse_seam (encoded_square_seams ! a)) w d = Some (u,v) \<and>
+    (bit (rust_physical_nohit_mask (\<lambda>j. rust_physical_first_nohit prior f w d (of_nat j))) i \<longleftrightarrow> u = 0) \<and>
+    (bit (rust_physical_nohit_mask (\<lambda>j. rust_physical_second_nohit prior f g
+      (encoded_inverse_seam (encoded_square_seams ! a)) w d (of_nat j))) i \<longleftrightarrow> u = 0 \<and> v = 0) \<and>
+    map_option (\<lambda>j. 4 * Suc j) (rust_physical_first_hit (u,v)) =
+      (if u \<noteq> 0 then Some 4 else if v \<noteq> 0 then Some 8 else None)"
+    and "\<exists>u v. (u,v) = seam_weighted_ordered_values a world prior g f w d \<and>
+    rust_physical_values (of_nat i) prior g f
+      (encoded_inverse_seam (encoded_square_seams ! a)) w d = Some (u,v) \<and>
+    (bit (rust_physical_nohit_mask (\<lambda>j. rust_physical_first_nohit prior g w d (of_nat j))) i \<longleftrightarrow> u = 0) \<and>
+    (bit (rust_physical_nohit_mask (\<lambda>j. rust_physical_second_nohit prior g f
+      (encoded_inverse_seam (encoded_square_seams ! a)) w d (of_nat j))) i \<longleftrightarrow> u = 0 \<and> v = 0) \<and>
+    map_option (\<lambda>j. 4 * Suc j) (rust_physical_first_hit (u,v)) =
+      (if u \<noteq> 0 then Some 4 else if v \<noteq> 0 then Some 8 else None)"
+    and "rust_physical_crop_coord a (int x) (int y) = encoded_crop_action a (int x, int y)"
+    and "synchronous_ticks 4
+      (\<lambda>p. p \<in> set (map (encoded_square_action a) (encoded_shift_cells 1 (rust_source_cells (of_nat i)))))
+      (fst (encoded_crop_action a (int x, int y)) + 8, snd (encoded_crop_action a (int x, int y)) + 8) \<longleftrightarrow>
+      synchronous_ticks 8 (\<lambda>p. p \<in> set (rust_source_cells (of_nat i))) (int x + 8, int y + 8)"
+proof -
+  show "\<exists>u v. (u,v) = seam_weighted_ordered_values a world prior f g w d \<and>
+    rust_physical_values (of_nat i) prior f g
+      (encoded_inverse_seam (encoded_square_seams ! a)) w d = Some (u,v) \<and>
+    (bit (rust_physical_nohit_mask (\<lambda>j. rust_physical_first_nohit prior f w d (of_nat j))) i \<longleftrightarrow> u = 0) \<and>
+    (bit (rust_physical_nohit_mask (\<lambda>j. rust_physical_second_nohit prior f g
+      (encoded_inverse_seam (encoded_square_seams ! a)) w d (of_nat j))) i \<longleftrightarrow> u = 0 \<and> v = 0) \<and>
+    map_option (\<lambda>j. 4 * Suc j) (rust_physical_first_hit (u,v)) =
+      (if u \<noteq> 0 then Some 4 else if v \<noteq> 0 then Some 8 else None)"
+    using rust_physical_weighted_life(1-4)[OF source inlet action charts weights modulus ambient] by (auto simp: seam_weighted_ordered_values_def Let_def)
+  show "\<exists>u v. (u,v) = seam_weighted_ordered_values a world prior g f w d \<and>
+    rust_physical_values (of_nat i) prior g f
+      (encoded_inverse_seam (encoded_square_seams ! a)) w d = Some (u,v) \<and>
+    (bit (rust_physical_nohit_mask (\<lambda>j. rust_physical_first_nohit prior g w d (of_nat j))) i \<longleftrightarrow> u = 0) \<and>
+    (bit (rust_physical_nohit_mask (\<lambda>j. rust_physical_second_nohit prior g f
+      (encoded_inverse_seam (encoded_square_seams ! a)) w d (of_nat j))) i \<longleftrightarrow> u = 0 \<and> v = 0) \<and>
+    map_option (\<lambda>j. 4 * Suc j) (rust_physical_first_hit (u,v)) =
+      (if u \<noteq> 0 then Some 4 else if v \<noteq> 0 then Some 8 else None)"
+    using rust_physical_weighted_life(1-4)[OF source inlet action charts(2,1) weights modulus ambient] by (auto simp: seam_weighted_ordered_values_def Let_def)
+  show "rust_physical_crop_coord a (int x) (int y) = encoded_crop_action a (int x, int y)"
+    using rust_encoded_physical_crop_after_seam(2)[OF source action inlet crop_bounds] by simp
+  show "synchronous_ticks 4
+      (\<lambda>p. p \<in> set (map (encoded_square_action a) (encoded_shift_cells 1 (rust_source_cells (of_nat i)))))
+      (fst (encoded_crop_action a (int x, int y)) + 8, snd (encoded_crop_action a (int x, int y)) + 8) \<longleftrightarrow>
+      synchronous_ticks 8 (\<lambda>p. p \<in> set (rust_source_cells (of_nat i))) (int x + 8, int y + 8)"
+    using rust_encoded_physical_crop_after_seam(4)[OF source action inlet crop_bounds] by simp
+qed
+
 end
