@@ -260,9 +260,10 @@ that this option is faster on every board.
 ### Keeping the root answer across long jumps
 
 The optional `pressure-root-resident` feature keeps intermediate jump
-answers in the active scheduler table. For requests of eight ticks or
-more, only the requested root is eligible for a second copy in the
-resident jump cache. Existing resident entries can still answer probes.
+answers in the active scheduler table. With a finite memory cap and a request of
+eight ticks or more, only the requested root is eligible for a second copy in the
+resident jump cache. Uncapped runs retain intermediate answers for reuse.
+Existing resident entries can still answer probes.
 The scheduler captures the root key during its ordinary lookup and clears
 it on return, including cancellation.
 
