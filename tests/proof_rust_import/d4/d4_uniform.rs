@@ -67,6 +67,7 @@ pub fn render(
     }
     let apply_frame: syn::ImplItemFn = parse_quote!(
         #[cfg(feature = "authoritative-d4")]
+        #[inline(always)]
         pub(in crate::hashlife) fn apply_shape_frame(
             &self,
             shape: CanonicalNodeRef,

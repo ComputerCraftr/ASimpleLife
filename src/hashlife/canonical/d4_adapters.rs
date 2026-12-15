@@ -6,6 +6,7 @@ use crate::hashlife::{RequiredExt, Symmetry};
 impl HashLifeEngine {
     /// Apply an engine pullback action to an occurrence in the current epoch.
     #[cfg(feature = "authoritative-d4")]
+    #[inline(always)]
     pub(in crate::hashlife) fn apply_shape_frame(
         &self,
         shape: CanonicalNodeRef,
