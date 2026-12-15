@@ -24,13 +24,15 @@ identity still determines current-state inspection, population, snapshots,
 and overlap construction.
 
 When a new tile of size 16×16 or larger needs a spatial ID, the
-[interner](../src/hashlife/canonical/d4_store.rs) compares the first 8×8
-corner in each orientation. A larger leading word rules out that orientation.
-All ties continue to the exact comparison, which preserves the winning frame
-and every symmetry that fixes the tile. The [bit routing proof](../proofs/subjects/d4/Rust_D4_Morton.thy)
-checks the packed transforms. The [pruning proof](../proofs/subjects/d4/Rust_D4_Uniform.thy)
-assumes each corner is the leading word of its correctly framed tile.
-Reclamation keeps the full comparison.
+[interner](../src/hashlife/canonical/d4_store.rs) compares its four exact
+child orbit IDs and normalized frames. It keeps both square actions that bring
+each smallest child orbit to the northwest, then compares the surviving
+four-label tuples. Equal tuples retain every stabilizer action. Lookup and
+rebuilding use the same order. Orbit IDs are local to the current shape epoch;
+they are not stable identifiers across reclamation. Smaller packed tiles keep
+their complete-word order. The source-linked proof checks the screen and its
+tuple-minimum model; the live-owner and resumable-scan refinements remain
+separate obligations.
 
 Dependency discovery checks the completed future cache before opening more
 work. A hit is pinned in the active result table so the caller can use it even

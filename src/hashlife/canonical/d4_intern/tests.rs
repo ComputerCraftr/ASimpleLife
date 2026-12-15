@@ -16,6 +16,7 @@ struct FixtureStore {
     records: Vec<Record>,
     keys: HashMap<Children, u32>,
     collide: bool,
+    forbid_expansion: bool,
     inconsistent_complete: bool,
     collision_keys: Vec<(Children, u32)>,
 }
@@ -32,6 +33,7 @@ impl FixtureStore {
             ],
             keys: HashMap::new(),
             collide: false,
+            forbid_expansion: false,
             inconsistent_complete: false,
             collision_keys: Vec::new(),
         }
@@ -42,7 +44,7 @@ impl FixtureStore {
     }
 
     fn parent(&mut self, children: Children, slice: usize) -> Occurrence {
-        let mut cursor = ParentCursor::new(children);
+        let mut cursor = ParentCursor::<_, false>::new(children);
         let mut steps = 0;
         loop {
             steps += 1;
@@ -87,6 +89,7 @@ impl OrbitStore for FixtureStore {
     type Error = ();
 
     fn expand(&self, occurrence: Occurrence) -> Option<Expanded<Occurrence>> {
+        assert!(!self.forbid_expansion, "parent key opened a child");
         let record = self
             .records
             .get(usize::try_from(occurrence.orbit()).ok()?)?;
@@ -237,7 +240,7 @@ fn parent_action_generation_resumes_at_each_child() {
     let mut store = FixtureStore::new();
     let a = FixtureStore::leaf(false);
     let b = FixtureStore::leaf(true);
-    let mut cursor = ParentCursor::new([a, b, b, b]);
+    let mut cursor = ParentCursor::<_, false>::new([a, b, b, b]);
     for action in 0..8 {
         for child in 0..4 {
             let mut budget = 1;
@@ -318,7 +321,7 @@ fn inconsistent_complete_prefix_never_publishes_an_orbit() {
     store.inconsistent_complete = true;
     let a = FixtureStore::leaf(false);
     let b = FixtureStore::leaf(true);
-    let mut cursor = ParentCursor::new([a, b, b, b]);
+    let mut cursor = ParentCursor::<_, false>::new([a, b, b, b]);
     let mut budget = 256;
     assert_eq!(
         cursor.step(&mut store, &mut budget),
@@ -333,7 +336,7 @@ fn unsupported_complete_comparison_preserves_bounded_parent_lookup() {
     let mut store = FixtureStore::new();
     let a = FixtureStore::leaf(false);
     let b = FixtureStore::leaf(true);
-    let mut cursor = ParentCursor::new([a, b, b, b]);
+    let mut cursor = ParentCursor::<_, false>::new([a, b, b, b]);
     let mut budget = 256;
     let result = cursor.step(&mut store, &mut budget);
     assert!(
@@ -344,4 +347,53 @@ fn unsupported_complete_comparison_preserves_bounded_parent_lookup() {
         budget >= 64,
         "unavailable comparator must not consume a 64-unit reservation"
     );
+}
+
+#[test]
+fn parent_only_order_is_exact_and_does_not_open_children() {
+    let mut store = FixtureStore::new();
+    let tiles: [Occurrence; 16] = std::array::from_fn(|bits| {
+        store.parent(
+            std::array::from_fn(|i| FixtureStore::leaf(bits & (1 << i) != 0)),
+            256,
+        )
+    });
+    let before = store.records.len();
+    let mut orbits = HashMap::new();
+    for bits in 0..=u16::MAX {
+        let children = std::array::from_fn(|q| {
+            let mut sub = 0_usize;
+            for i in 0..4 {
+                let x = (q % 2) * 2 + i % 2;
+                let y = (q / 2) * 2 + i / 2;
+                sub |= usize::from((bits >> (y * 4 + x)) & 1) << i;
+            }
+            tiles[sub]
+        });
+        store.forbid_expansion = true;
+        let mut cursor = ParentCursor::<_, true>::new(children);
+        cursor.use_parent_label_order();
+        let result = loop {
+            let mut budget = 3;
+            if let Some(result) = cursor
+                .step(&mut store, &mut budget)
+                .or_invariant("labelled parent")
+            {
+                break result;
+            }
+        };
+        store.forbid_expansion = false;
+        assert_eq!(store.bits(result, 4), u64::from(bits));
+        let literal = Symmetry::ALL
+            .into_iter()
+            .map(|g| transform4(u64::from(bits), g))
+            .min()
+            .or_invariant("D4");
+        assert_eq!(
+            *orbits.entry(literal).or_insert(result.orbit()),
+            result.orbit()
+        );
+    }
+    assert_eq!(orbits.len(), 8548);
+    assert_eq!(store.records.len() - before, orbits.len());
 }

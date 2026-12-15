@@ -337,7 +337,7 @@ rust_checked parent_empty_peer_success parent_empty_peer_success_implies_zero pa
     rust_large_parent_first_word rust_corner_all_routes
     rust_corner_pair_routes
     rust_corner_pair_ties
-    rust_corner_pair_sources
+    rust_parent_tuple_minimum_survives_orbit_screen rust_parent_first_slots rust_parent_screen_keeps_equal_quadrants rust_corner_pair_sources
     rust_corner_normalized_frame_preserves_cells rust_corner_choose_retains_equal rust_corner_choose_least_step rust_corner_stabilizer_scan rust_corner_numeric_prefix_minima rust_corner_full_minima
     rust_uniform_parent_guard_exact
     rust_uniform_parent_action_repeats_child

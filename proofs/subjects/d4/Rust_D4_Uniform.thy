@@ -329,4 +329,75 @@ proof -
     by simp
 qed
 
+text \<open>The active filter uses epoch-local orbit labels as an order key,
+not as a persistent identity across rebuilding. The following finite fact
+checks the two preimages of each source quadrant; correctness of the owner
+and normalized child frame is an explicit engine invariant.\<close>
+
+lemma rust_parent_first_slots:
+  "map rust_parent_first_slot [0..<8] = [0,2,3,1,1,3,2,0]"
+  by (eval)
+
+theorem rust_parent_screen_keeps_equal_quadrants:
+  assumes "length ids = 4" "q < 4"
+    "ids ! q = min (min (ids ! 0) (ids ! 1)) (min (ids ! 2) (ids ! 3))"
+  shows "card {i. i \<in> rust_parent_orbit_screen ids \<and> rust_parent_first_slot i = q} = 2"
+proof -
+  have qc: "q = 0 \<or> q = 1 \<or> q = 2 \<or> q = 3" using assms(2) by arith
+  have slots: "{i. i < 8 \<and> rust_parent_first_slot i = q} =
+      (if q = 0 then {0,7} else if q = 1 then {3,4} else if q = 2 then {1,6} else {2,5})"
+  proof (rule set_eqI)
+    fix j :: nat
+    have jc: "j < 8 \<Longrightarrow> j = 0 \<or> j = 1 \<or> j = 2 \<or> j = 3 \<or> j = 4 \<or> j = 5 \<or> j = 6 \<or> j = 7" by arith
+    show "j \<in> {i. i < 8 \<and> rust_parent_first_slot i = q} \<longleftrightarrow>
+      j \<in> (if q = 0 then {0,7} else if q = 1 then {3,4} else if q = 2 then {1,6} else {2,5})"
+      using qc jc by (auto simp: rust_parent_first_slot_def rust_uniform_quad_perms_def rust_d4_inverse_code_def)
+  qed
+  have same: "{i. i \<in> rust_parent_orbit_screen ids \<and> rust_parent_first_slot i = q} =
+    {i. i < 8 \<and> rust_parent_first_slot i = q}"
+    using assms(3) by (auto simp: rust_parent_orbit_screen_def)
+  show ?thesis using slots same qc by simp
+qed
+
+text \<open>The following lexicographic model captures comparison of four
+complete occurrence labels. The connection from the cursor's resumable loop to
+this model and the live owner/frame invariant remain separate obligations.\<close>
+
+definition rust_parent_tuple_le :: "nat list \<Rightarrow> nat list \<Rightarrow> bool" where
+  "rust_parent_tuple_le a b \<longleftrightarrow>
+    a ! 0 < b ! 0 \<or> (a ! 0 = b ! 0 \<and>
+      (a ! 1 < b ! 1 \<or> (a ! 1 = b ! 1 \<and>
+        (a ! 2 < b ! 2 \<or> (a ! 2 = b ! 2 \<and> a ! 3 \<le> b ! 3)))))"
+
+theorem rust_parent_tuple_minimum_survives_orbit_screen:
+  fixes candidate :: "nat \<Rightarrow> nat list" and ids :: "nat list" and i :: nat
+  assumes index: "i < 8"
+    and first: "\<And>j. j < 8 \<Longrightarrow>
+      candidate j ! 0 div 8 = ids ! rust_parent_first_slot j"
+    and minimum: "\<And>j. j < 8 \<Longrightarrow> rust_parent_tuple_le (candidate i) (candidate j)"
+  shows "i \<in> rust_parent_orbit_screen ids"
+proof -
+  have all: "ids ! rust_parent_first_slot i \<le> ids ! rust_parent_first_slot j" if "j < 8" for j
+  proof -
+    have head: "candidate i ! 0 \<le> candidate j ! 0"
+      using minimum[OF that] by (auto simp: rust_parent_tuple_le_def)
+    have "candidate i ! 0 div 8 \<le> candidate j ! 0 div 8"
+      by (rule div_le_mono[OF head])
+    then show ?thesis using first[OF index] first[OF that] by simp
+  qed
+  have a: "ids ! rust_parent_first_slot i \<le> ids ! 0"
+    using all[of 0] by (simp add: rust_parent_first_slot_def rust_uniform_quad_perms_def rust_d4_inverse_code_def)
+  have b: "ids ! rust_parent_first_slot i \<le> ids ! 1"
+    using all[of 3] by (simp add: rust_parent_first_slot_def rust_uniform_quad_perms_def rust_d4_inverse_code_def)
+  have c: "ids ! rust_parent_first_slot i \<le> ids ! 2"
+    using all[of 1] by (simp add: rust_parent_first_slot_def rust_uniform_quad_perms_def rust_d4_inverse_code_def)
+  have d: "ids ! rust_parent_first_slot i \<le> ids ! 3"
+    using all[of 2] by (simp add: rust_parent_first_slot_def rust_uniform_quad_perms_def rust_d4_inverse_code_def)
+  have cases: "i = 0 \<or> i = 1 \<or> i = 2 \<or> i = 3 \<or> i = 4 \<or> i = 5 \<or> i = 6 \<or> i = 7"
+    using index by arith
+  show ?thesis using index a b c d cases
+    by (auto simp: rust_parent_orbit_screen_def rust_parent_first_slot_def
+      rust_uniform_quad_perms_def rust_d4_inverse_code_def min_def)
+qed
+
 end

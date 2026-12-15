@@ -224,13 +224,59 @@ pub fn render(
     {
         return Err("uniform owner signature changed".into());
     }
-    if intern.block.stmts.first() != Some(&fast)
-        || intern.block.stmts.get(1)
-            != Some(
-                &parse_quote!(let mut cursor = ParentCursor::new(key.children.map(to_occurrence));),
-            )
+    let fallback: syn::Expr =
+        parse_quote!(self.intern_d4_shape_general(key, reclaim, budget, started));
+    if intern.block.stmts.len() != 2
+        || intern.block.stmts.first() != Some(&fast)
+        || intern.block.stmts.get(1) != Some(&Stmt::Expr(fallback, None))
     {
         return Err("uniform owner guard or generic fallback changed".into());
+    }
+    let general = method(&store, "HashLifeEngine", "intern_d4_shape_general")?;
+    let general_signature: syn::ImplItemFn = parse_quote!(
+        #[inline(never)]
+        fn intern_d4_shape_general(
+            &mut self,
+            key: CanonicalStructKey,
+            reclaim: bool,
+            budget: &mut usize,
+            started: &mut std::time::Instant,
+        ) -> CanonicalNodeRef {
+        }
+    );
+    let dispatch: syn::Expr = parse_quote!(if key.level >= 4 {
+        self.intern_d4_shape_cursor::<true>(key, reclaim, budget, started)
+    } else {
+        self.intern_d4_shape_cursor::<false>(key, reclaim, budget, started)
+    });
+    if general.sig != general_signature.sig
+        || general.vis != general_signature.vis
+        || general.attrs != general_signature.attrs
+        || general.block.stmts != vec![Stmt::Expr(dispatch, None)]
+    {
+        return Err("D4 general owner dispatch changed".into());
+    }
+    let general_cursor = method(&store, "HashLifeEngine", "intern_d4_shape_cursor")?;
+    let cursor_signature: syn::ImplItemFn = parse_quote!(
+        #[inline(never)]
+        fn intern_d4_shape_cursor<const LABEL_ORDER: bool>(
+            &mut self,
+            key: CanonicalStructKey,
+            reclaim: bool,
+            budget: &mut usize,
+            started: &mut std::time::Instant,
+        ) -> CanonicalNodeRef {
+        }
+    );
+    if general_cursor.sig != cursor_signature.sig
+        || general_cursor.vis != cursor_signature.vis
+        || general_cursor.attrs != cursor_signature.attrs
+        || general_cursor.block.stmts.first()
+            != Some(
+                &parse_quote!(let mut cursor = ParentCursor::<_, LABEL_ORDER>::new(key.children.map(to_occurrence));),
+            )
+    {
+        return Err("D4 general cursor signature changed".into());
     }
     for (name, expected) in [
         (
@@ -282,6 +328,47 @@ pub fn render(
             self.generated_child = 0;
         }
     });
+    let expected_cursor: syn::ItemStruct = parse_quote! {
+        pub(super) struct ParentCursor<P, const LABEL_ORDER: bool = false> {
+            input: Children,
+            candidates: [Children; 8],
+            active: u8,
+            generated: usize,
+            generated_child: usize,
+            candidate: usize,
+            best: usize,
+            child: usize,
+            compare: Option<MortonCompare<Occurrence>>,
+            stabilizer: u8,
+            checked: usize,
+            probe: Option<P>,
+        }
+    };
+    if cursor
+        .items
+        .iter()
+        .filter(|item| matches!(item, Item::Struct(value) if *value == expected_cursor))
+        .count()
+        != 1
+    {
+        return Err("D4 cursor layout or specialization changed".into());
+    }
+    let cursor_impl: syn::ItemImpl = parse_quote! {
+        impl<P, const LABEL_ORDER: bool> ParentCursor<P, LABEL_ORDER> {}
+    };
+    if cursor
+        .items
+        .iter()
+        .filter(|item| {
+            matches!(item, Item::Impl(value)
+                if value.generics == cursor_impl.generics && value.self_ty == cursor_impl.self_ty
+            )
+        })
+        .count()
+        != 1
+    {
+        return Err("D4 cursor specialization binding changed".into());
+    }
     let step = method(&cursor, "ParentCursor", "step")?;
     let step_signature: syn::ImplItemFn = parse_quote!(
         pub(super) fn step<S: OrbitStore<Probe = P>>(
@@ -326,6 +413,10 @@ pub fn render(
             if left == right {
                 self.child += 1;
                 *budget -= 1;
+            } else if LABEL_ORDER {
+                *budget -= 1;
+                if left.raw() < right.raw() { self.best = self.candidate; }
+                self.child = 4;
             } else {
                 if self.compare.is_none() && store.supports_complete_comparison() && *budget >= 64 {
                     *budget -= 64;
@@ -409,15 +500,110 @@ pub fn render(
     if screen.sig != expected.sig || screen.block != expected.block {
         return Err("D4 corner prefix or paired minimum reduction changed".into());
     }
-    let admission: Stmt = parse_quote!(if !reclaim && key.level >= 4 {
-        let charge = 64 + 4 * key.level as usize;
-        if *budget >= charge {
-            *budget -= charge;
-            cursor.retain_minima(self.corner_minima(key));
+    let selection = method(&cursor, "ParentCursor", "use_parent_label_order")?;
+    let expected_selection: syn::ImplItemFn = parse_quote! {
+        pub(super) fn use_parent_label_order(&mut self) {
+            const fn action_masks() -> [u8; 4] {
+                let mut masks = [0; 4];
+                let mut i = 0;
+                while i < 8 {
+                    let source = Symmetry::ALL[i].inverse().quadrant_perm()[0];
+                    masks[source] |= 1 << i;
+                    i += 1;
+                }
+                masks
+            }
+            const MASKS: [u8; 4] = action_masks();
+            let ids = self.input.map(Occurrence::orbit);
+            let minimum = ids[0].min(ids[1]).min(ids[2]).min(ids[3]);
+            let mut active = 0;
+            for (q, mask) in MASKS.into_iter().enumerate() {
+                if ids[q] == minimum { active |= mask; }
+            }
+            self.retain_minima(active);
         }
+    };
+    if selection.sig != expected_selection.sig
+        || selection.vis != expected_selection.vis
+        || selection.block != expected_selection.block
+        || selection.attrs.iter().any(|a| !a.path().is_ident("doc"))
+    {
+        return Err("D4 parent label selection changed".into());
+    }
+    let admission: Stmt = parse_quote!(if LABEL_ORDER {
+        if *budget < LABEL_SELECTION_WORK {
+            if reclaim {
+                self.record_gc_engine_slice(GC_SLICE_UNITS, *budget);
+                self.stats.gc.record_slice_elapsed(*started);
+            }
+            std::thread::yield_now();
+            *budget = GC_SLICE_UNITS;
+            *started = std::time::Instant::now();
+        }
+        *budget -= LABEL_SELECTION_WORK;
+        cursor.use_parent_label_order();
     });
-    if intern.block.stmts.get(2) != Some(&admission) {
-        return Err("D4 corner admission changed".into());
+    if general_cursor.block.stmts.get(1) != Some(&admission) {
+        return Err("D4 parent insertion order changed".into());
+    }
+    let selection_cost: syn::ItemConst = parse_quote!(
+        const LABEL_SELECTION_WORK: usize = 12;
+    );
+    if store
+        .items
+        .iter()
+        .filter(|item| matches!(item, Item::Const(value) if *value == selection_cost))
+        .count()
+        != 1
+    {
+        return Err("D4 parent selection charge changed".into());
+    }
+    let lookup = method(&store, "HashLifeEngine", "lookup_owned_shape")?;
+    let lookup_dispatch: syn::Expr = parse_quote!(if key.level >= 4 {
+        self.lookup_owned_shape_cursor::<true>(key)
+    } else {
+        self.lookup_owned_shape_cursor::<false>(key)
+    });
+    let lookup_hit: Stmt = parse_quote!(if let Some(found) = self.find_canonical_shape(&key) {
+        return Some(found);
+    });
+    let leaf_refusal: Stmt = parse_quote!(if key.level == 0 {
+        return None;
+    });
+    if lookup.block.stmts != vec![lookup_hit, leaf_refusal, Stmt::Expr(lookup_dispatch, None)] {
+        return Err("D4 lookup dispatch changed".into());
+    }
+    let lookup_cursor = method(&store, "HashLifeEngine", "lookup_owned_shape_cursor")?;
+    let lookup_signature: syn::ImplItemFn = parse_quote!(
+        #[inline(never)]
+        fn lookup_owned_shape_cursor<const LABEL_ORDER: bool>(
+            &mut self,
+            key: CanonicalStructKey,
+        ) -> Option<CanonicalNodeRef> {
+        }
+    );
+    if lookup_cursor.sig != lookup_signature.sig
+        || lookup_cursor.vis != lookup_signature.vis
+        || lookup_cursor.attrs != lookup_signature.attrs
+        || lookup_cursor.block.stmts.first()
+            != Some(
+                &parse_quote!(let mut cursor = ParentCursor::<_, LABEL_ORDER>::new(key.children.map(to_occurrence));),
+            )
+    {
+        return Err("D4 lookup cursor signature changed".into());
+    }
+    let lookup_admission: Stmt = parse_quote!(if LABEL_ORDER {
+        budget -= LABEL_SELECTION_WORK;
+        cursor.use_parent_label_order();
+    });
+    let budget: Stmt = parse_quote!(let mut budget = if key.level <= 4 { 512 } else { 256 };);
+    if !lookup_cursor
+        .block
+        .stmts
+        .windows(2)
+        .any(|window| window == [budget.clone(), lookup_admission.clone()])
+    {
+        return Err("D4 parent lookup order or charge changed".into());
     }
     let insertion = method(&store, "EngineStore", "intern_step")?;
     let insertion_signature: syn::ImplItemFn = parse_quote!(
@@ -513,6 +699,11 @@ definition rust_uniform_parent_guard :: "bool \<Rightarrow> nat \<Rightarrow> 'a
 definition rust_uniform_quad_perms :: "nat list list" where
   "rust_uniform_quad_perms = [[0,1,2,3],[1,3,0,2],[3,2,1,0],[2,0,3,1],
     [1,0,3,2],[3,1,2,0],[2,3,0,1],[0,2,1,3]]"
+definition rust_parent_first_slot :: "nat \<Rightarrow> nat" where
+  "rust_parent_first_slot i = rust_uniform_quad_perms ! rust_d4_inverse_code i ! 0"
+definition rust_parent_orbit_screen :: "nat list \<Rightarrow> nat set" where
+  "rust_parent_orbit_screen ids = {i. i < 8 \<and> ids ! rust_parent_first_slot i =
+    min (min (ids ! 0) (ids ! 1)) (min (ids ! 2) (ids ! 3))}"
 definition rust_uniform_parent_action :: "(nat \<Rightarrow> 'a \<Rightarrow> 'a) \<Rightarrow> nat \<Rightarrow> 'a list \<Rightarrow> 'a list" where
   "rust_uniform_parent_action transform action children = map (\<lambda>i. transform action (children ! i)) (rust_uniform_quad_perms ! rust_d4_inverse_code action)"
 definition rust_uniform_parent_frame :: "nat \<Rightarrow> nat \<Rightarrow> nat" where

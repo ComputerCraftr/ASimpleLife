@@ -78,7 +78,7 @@ pub(super) enum NormalizeError<E> {
     NoProgress,
 }
 
-pub(super) struct ParentCursor<P> {
+pub(super) struct ParentCursor<P, const LABEL_ORDER: bool = false> {
     input: Children,
     candidates: [Children; 8],
     active: u8,
@@ -93,7 +93,7 @@ pub(super) struct ParentCursor<P> {
     probe: Option<P>,
 }
 
-impl<P> ParentCursor<P> {
+impl<P, const LABEL_ORDER: bool> ParentCursor<P, LABEL_ORDER> {
     pub(super) fn new(input: Children) -> Self {
         Self {
             input,
@@ -109,6 +109,32 @@ impl<P> ParentCursor<P> {
             checked: 0,
             probe: None,
         }
+    }
+
+    /// Keep both square actions that bring each minimum orbit to NW.
+    /// The orbit IDs and normalized frames are meaningful only within this
+    /// owner epoch; every parent at a given level uses this same order.
+    pub(super) fn use_parent_label_order(&mut self) {
+        const fn action_masks() -> [u8; 4] {
+            let mut masks = [0; 4];
+            let mut i = 0;
+            while i < 8 {
+                let source = Symmetry::ALL[i].inverse().quadrant_perm()[0];
+                masks[source] |= 1 << i;
+                i += 1;
+            }
+            masks
+        }
+        const MASKS: [u8; 4] = action_masks();
+        let ids = self.input.map(Occurrence::orbit);
+        let minimum = ids[0].min(ids[1]).min(ids[2]).min(ids[3]);
+        let mut active = 0;
+        for (q, mask) in MASKS.into_iter().enumerate() {
+            if ids[q] == minimum {
+                active |= mask;
+            }
+        }
+        self.retain_minima(active);
     }
 
     // The screen only removes strict losers. Exact comparisons break every
@@ -159,6 +185,12 @@ impl<P> ParentCursor<P> {
             if left == right {
                 self.child += 1;
                 *budget -= 1;
+            } else if LABEL_ORDER {
+                *budget -= 1;
+                if left.raw() < right.raw() {
+                    self.best = self.candidate;
+                }
+                self.child = 4;
             } else {
                 if self.compare.is_none() && store.supports_complete_comparison() && *budget >= 64 {
                     // Charge both packed-prefix transforms in this slice.

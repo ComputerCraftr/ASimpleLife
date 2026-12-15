@@ -9,6 +9,8 @@ use crate::hashlife::{
     SemanticPrefix, ShapeInsertCursor, Symmetry,
 };
 
+const LABEL_SELECTION_WORK: usize = 12;
+
 fn to_occurrence(shape: CanonicalNodeRef) -> Occurrence {
     Occurrence::new(shape.raw(), shape.frame().inverse()).or_invariant("valid shape")
 }
@@ -358,11 +360,24 @@ impl HashLifeEngine {
         if key.level == 0 {
             return None;
         }
-        let mut cursor = ParentCursor::new(key.children.map(to_occurrence));
-        // Keep all eight comparisons available for a shallow physical key
-        // after charging each expansion pair. Deep speculative lookups
-        // retain their smaller admission bound.
+        if key.level >= 4 {
+            self.lookup_owned_shape_cursor::<true>(key)
+        } else {
+            self.lookup_owned_shape_cursor::<false>(key)
+        }
+    }
+
+    #[inline(never)]
+    fn lookup_owned_shape_cursor<const LABEL_ORDER: bool>(
+        &mut self,
+        key: CanonicalStructKey,
+    ) -> Option<CanonicalNodeRef> {
+        let mut cursor = ParentCursor::<_, LABEL_ORDER>::new(key.children.map(to_occurrence));
         let mut budget = if key.level <= 4 { 512 } else { 256 };
+        if LABEL_ORDER {
+            budget -= LABEL_SELECTION_WORK;
+            cursor.use_parent_label_order();
+        }
         let mut store = EngineStore {
             engine: self,
             level: key.level,
@@ -379,6 +394,7 @@ impl HashLifeEngine {
     /// Each rotation brings a different source corner to NW. Its reflected
     /// partner transposes that same corner. Compare just the first 64 bits,
     /// so equal prefixes (including incomplete keys) retain every possible tie.
+    #[cfg(test)]
     fn corner_minima(&self, key: CanonicalStructKey) -> u8 {
         use crate::hashlife::kernels::d4_tile::{framed_corner, transpose};
         let mut minimum = u64::MAX;
@@ -451,13 +467,45 @@ impl HashLifeEngine {
             }
             return CanonicalNodeRef::DEAD;
         }
-        let mut cursor = ParentCursor::new(key.children.map(to_occurrence));
-        if !reclaim && key.level >= 4 {
-            let charge = 64 + 4 * key.level as usize;
-            if *budget >= charge {
-                *budget -= charge;
-                cursor.retain_minima(self.corner_minima(key));
+        self.intern_d4_shape_general(key, reclaim, budget, started)
+    }
+
+    #[inline(never)]
+    fn intern_d4_shape_general(
+        &mut self,
+        key: CanonicalStructKey,
+        reclaim: bool,
+        budget: &mut usize,
+        started: &mut std::time::Instant,
+    ) -> CanonicalNodeRef {
+        if key.level >= 4 {
+            self.intern_d4_shape_cursor::<true>(key, reclaim, budget, started)
+        } else {
+            self.intern_d4_shape_cursor::<false>(key, reclaim, budget, started)
+        }
+    }
+
+    #[inline(never)]
+    fn intern_d4_shape_cursor<const LABEL_ORDER: bool>(
+        &mut self,
+        key: CanonicalStructKey,
+        reclaim: bool,
+        budget: &mut usize,
+        started: &mut std::time::Instant,
+    ) -> CanonicalNodeRef {
+        let mut cursor = ParentCursor::<_, LABEL_ORDER>::new(key.children.map(to_occurrence));
+        if LABEL_ORDER {
+            if *budget < LABEL_SELECTION_WORK {
+                if reclaim {
+                    self.record_gc_engine_slice(GC_SLICE_UNITS, *budget);
+                    self.stats.gc.record_slice_elapsed(*started);
+                }
+                std::thread::yield_now();
+                *budget = GC_SLICE_UNITS;
+                *started = std::time::Instant::now();
             }
+            *budget -= LABEL_SELECTION_WORK;
+            cursor.use_parent_label_order();
         }
         let metadata_reserve = if reclaim && !cfg!(feature = "compact-shape-index") {
             64_usize.saturating_add(
@@ -526,6 +574,51 @@ mod tests {
     };
 
     #[test]
+    fn parent_order_lookup_and_rebuild_preserve_physical_frames() {
+        use crate::hashlife::scheduler::packed_parent::tile_node;
+        let mut engine = HashLifeEngine::default();
+        engine.begin_allocation_transaction(u128::MAX);
+        let tiles = [
+            0x1908_2642_1102_8041,
+            0x8040_2010_0804_0201,
+            0x1818_0000_0018_1800,
+            0x0040_2008_0000_0003,
+        ]
+        .map(|bits| tile_node(&mut engine, bits, 8));
+        let root = engine.join(tiles[0], tiles[1], tiles[2], tiles[3]);
+        let variants = Symmetry::ALL.map(|action| engine.transform_node(root, action));
+        let physical = variants.map(|node| {
+            (0..16_i64)
+                .flat_map(|y| (0..16_i64).map(move |x| (x, y)))
+                .map(|(x, y)| engine.node_cell_alive(node, 0, 0, x, y))
+                .collect::<Vec<_>>()
+        });
+        let check = |engine: &mut HashLifeEngine| {
+            let first = engine.node_columns.identity_ref(variants[0]);
+            for (index, node) in variants.into_iter().enumerate() {
+                let identity = engine.node_columns.identity_ref(node);
+                assert_eq!(identity.index(), first.index(), "orbit action {index}");
+                let key = engine.oriented_shape_key(identity);
+                assert_eq!(
+                    engine.lookup_owned_shape(key),
+                    Some(identity),
+                    "lookup action {index}"
+                );
+                let actual: Vec<_> = (0..16_i64)
+                    .flat_map(|y| (0..16_i64).map(move |x| (x, y)))
+                    .map(|(x, y)| engine.node_cell_alive(node, 0, 0, x, y))
+                    .collect();
+                assert_eq!(actual, physical[index], "physical action {index}");
+            }
+        };
+        check(&mut engine);
+        let epoch = engine.canonical_caches.shape_epoch;
+        engine.rebuild_canonical_shapes_sliced();
+        assert!(engine.canonical_caches.shape_epoch > epoch);
+        check(&mut engine);
+    }
+
+    #[test]
     fn corner_screen_preserves_full_winner_and_stabilizer() {
         use crate::hashlife::scheduler::packed_parent::tile_node;
         let mut engine = HashLifeEngine::default();
@@ -575,7 +668,7 @@ mod tests {
                     );
                     unique += usize::from(mask.count_ones() == 1);
                     tied += usize::from(mask.count_ones() > 1);
-                    let mut cursor = ParentCursor::new(physical.map(to_occurrence));
+                    let mut cursor = ParentCursor::<_, false>::new(physical.map(to_occurrence));
                     let mut budget = GC_SLICE_UNITS;
                     let exact = cursor
                         .step(
@@ -589,7 +682,7 @@ mod tests {
                         )
                         .or_invariant("exact cursor")
                         .or_invariant("full slice");
-                    let mut screened = ParentCursor::new(physical.map(to_occurrence));
+                    let mut screened = ParentCursor::<_, false>::new(physical.map(to_occurrence));
                     screened.retain_minima(mask);
                     let mut budget = GC_SLICE_UNITS;
                     let result = screened
@@ -635,7 +728,7 @@ mod tests {
                     before + 1
                 );
                 let expected = {
-                    let mut cursor = ParentCursor::new(key.children.map(to_occurrence));
+                    let mut cursor = ParentCursor::<_, false>::new(key.children.map(to_occurrence));
                     let mut store = EngineStore {
                         engine: &mut engine,
                         level: key.level,

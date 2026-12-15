@@ -50,7 +50,7 @@ pub(in crate::hashlife) fn transpose(x: u64) -> u64 {
     )
 }
 
-#[cfg(feature = "authoritative-d4")]
+#[cfg(all(test, feature = "authoritative-d4"))]
 /// Pull back a complete MSB-first 8×8 Morton corner without opening cells.
 #[inline]
 pub(in crate::hashlife) fn framed_corner(word: u64, frame: crate::hashlife::Symmetry) -> u64 {
