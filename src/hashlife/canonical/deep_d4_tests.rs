@@ -207,6 +207,41 @@ fn oracle_stabilizer(canonical: &OracleGrid) -> u8 {
         })
 }
 
+// Recover the epoch's child labels independently from literal cell grids.
+// Enumerate all images, including ties, without the parent cursor's screen.
+#[cfg(feature = "authoritative-d4")]
+fn label_winner(engine: &HashLifeEngine, root: NodeId, candidates: &[OracleGrid; 8]) -> usize {
+    let side = candidates[0].side / 2;
+    let owners = engine.node_columns.quadrants(root).map(|child| {
+        let id = engine.node_columns.identity_ref(child).raw();
+        let grid = grid_from_occurrence(engine, CanonicalShapeId::from_raw(id), side);
+        (id, grid)
+    });
+    let key = |candidate: &OracleGrid| {
+        [0, 1, 2, 3].map(|q| {
+            let mut quadrant = OracleGrid::empty(side);
+            for y in 0..side {
+                for x in 0..side {
+                    quadrant.set(x, y, candidate.get(x + side * (q % 2), y + side * (q / 2)));
+                }
+            }
+            Symmetry::ALL
+                .into_iter()
+                .find_map(|frame| {
+                    let image = quadrant.transformed(frame);
+                    owners
+                        .iter()
+                        .find(|(_, grid)| *grid == image)
+                        .map(|(id, _)| (*id, frame))
+                })
+                .or_invariant("every rotated quadrant has an exact owner")
+        })
+    };
+    (0..8)
+        .min_by_key(|&i| key(&candidates[i]))
+        .or_invariant("eight images")
+}
+
 fn assert_deep_case(case: &str, grid: &OracleGrid) {
     for base in Symmetry::ALL {
         // A fresh engine makes canonicalize_packed_direct exercise the cold resolver path.
@@ -225,18 +260,32 @@ fn assert_deep_case(case: &str, grid: &OracleGrid) {
             assert_eq!(engine.stats.transform.d4_semantic_prefix_cache_bypasses, 1);
             assert_eq!(engine.stats.transform.d4_candidate_requests, 0);
         }
+        let selected = winner_index;
+        #[cfg(feature = "authoritative-d4")]
+        let selected = if packed.level >= 4 {
+            label_winner(&engine, root, &candidates)
+        } else {
+            selected
+        };
         assert_eq!(
             result.node.symmetry,
-            Symmetry::ALL[winner_index],
+            Symmetry::ALL[selected],
             "case={case} base={base:?}"
         );
         let canonical_node = engine.materialize_packed_node_key(result.node.packed);
         assert_eq!(
             grid_from_node(&engine, canonical_node, grid.side),
-            *canonical,
+            candidates[selected],
             "canonical materialization: case={case} base={base:?}"
         );
 
+        let inverse_node = engine.transform_node(canonical_node, result.node.symmetry.inverse());
+        assert_eq!(
+            grid_from_node(&engine, inverse_node, grid.side),
+            grid.transformed(base)
+        );
+
+        // The exhaustive Morton fallback retains its independent ordering.
         let (winner, entry, structures) =
             engine.scan_canonical_transform_winner(packed, base, false);
         assert_eq!(
@@ -290,7 +339,8 @@ fn assert_deep_case(case: &str, grid: &OracleGrid) {
             grid.transformed(base),
             "winner inverse: case={case} base={base:?}"
         );
-        let inverse_node = engine.transform_node(canonical_node, winner.inverse());
+        let morton_node = engine.transform_node(root, base.then(winner));
+        let inverse_node = engine.transform_node(morton_node, winner.inverse());
         assert_eq!(
             grid_from_node(&engine, inverse_node, grid.side),
             grid.transformed(base),

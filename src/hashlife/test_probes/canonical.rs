@@ -603,7 +603,24 @@ impl HashLifeEngine {
                     false,
                 );
                 let winner_id = self.transform_packed_node_key(packed, winner);
-                if winner != transformed_canonical.node.symmetry {
+                let selected = winner;
+                #[cfg(feature = "authoritative-d4")]
+                let selected = if packed.level >= 4 {
+                    // Compare complete physical child tuples in this epoch.
+                    Symmetry::ALL
+                        .into_iter()
+                        .min_by_key(|&action| {
+                            let image = self.transform_node(transformed, action);
+                            self.node_columns.quadrants(image).map(|child| {
+                                let label = self.node_columns.identity_ref(child);
+                                (label.raw(), label.frame().inverse())
+                            })
+                        })
+                        .or_invariant("eight physical candidates")
+                } else {
+                    selected
+                };
+                if selected != transformed_canonical.node.symmetry {
                     return false;
                 }
                 for candidate in crate::symmetry::D4Symmetry::ALL {

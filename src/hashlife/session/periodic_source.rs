@@ -207,6 +207,10 @@ mod tests {
             Symmetry::MirrorXRotate180,
         ];
         let mut seen = [false; 4];
+        // Keep the child orbit IDs fixed across the four physical placements.
+        let mut session = HashLifeSession::new();
+        session.try_load_grid(&base).map_err(|e| format!("{e:?}"))?;
+        let original = session.current_root.ok_or("missing root")?;
         for action in frames {
             let mut cells = Vec::new();
             for y in 0..16 {
@@ -224,11 +228,7 @@ mod tests {
                 }
             }
             let board = BitGrid::from_cells(&cells);
-            let mut session = HashLifeSession::new();
-            session
-                .try_load_grid(&board)
-                .map_err(|e| format!("{e:?}"))?;
-            let root = session.current_root.ok_or("missing root")?;
+            let root = session.engine.transform_node(original, action);
             let origin = (session.current_origin_x, session.current_origin_y);
             let source = session
                 .periodic_source_16(root, origin)
