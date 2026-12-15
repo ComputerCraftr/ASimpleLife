@@ -344,10 +344,10 @@ theorem rust_physical_source_crop_and_both_hits:
     and bounds: "inlet < 16" "1 \<le> prior" "prior < 8" "a < 8" "x < 16" "y < 16"
     and charts: "f \<in> set encoded_legal_charts" "g \<in> set encoded_legal_charts"
   defines "seam_inv \<equiv> encoded_inverse_seam (encoded_square_seams ! a)"
-    and "forward \<equiv> encoded_literal_seam_values (of_nat inlet) (of_nat prior) f g seam_inv"
-    and "reverse \<equiv> encoded_literal_seam_values (of_nat inlet) (of_nat prior) g f seam_inv"
+    and "forward \<equiv> encoded_literal_seam_values (of_nat inlet) (of_nat prior) f g (encoded_inverse_seam (encoded_square_seams ! a))"
+    and "reverse \<equiv> encoded_literal_seam_values (of_nat inlet) (of_nat prior) g f (encoded_inverse_seam (encoded_square_seams ! a))"
     and "cells \<equiv> rust_source_cells (of_nat inlet)"
-    and "after_four \<equiv> map (encoded_square_action a) (encoded_shift_cells 1 cells)"
+    and "after_four \<equiv> map (encoded_square_action a) (encoded_shift_cells 1 (rust_source_cells (of_nat inlet)))"
     and "crop \<equiv> encoded_crop_action a (int x, int y)"
   shows "words = rust_source_pack cells \<and>
     rust_physical_admit (encoded_square_seams ! a) = Some (a, seam_inv) \<and>
