@@ -205,6 +205,10 @@ const DONORS: &[(&str, &str)] = &[
         "src/hashlife/scheduler/packed_parent/deep_constraint/wide_miter_source.rs",
     ),
     (
+        "parent_empty_peer.rs",
+        "src/hashlife/scheduler/packed_parent/parent_extinction/empty_peer.rs",
+    ),
+    (
         "parent_extinction.rs",
         "src/hashlife/scheduler/packed_parent/parent_extinction.rs",
     ),
@@ -508,6 +512,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         compact_miter,
         hermite_wire,
         wide_miter_source,
+        parent_empty_peer,
         parent_extinction,
         parent_extinction_shared_exterior,
         correlated,
@@ -558,6 +563,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::packet_verifier::translate(hermite_wire)?,
         rust_import::packet_source::translate(wide_miter_source)?,
         rust_import::parent_extinction_guard::translate(parent_extinction)?,
+        rust_import::parent_empty_peer::translate(parent_empty_peer, parent_extinction)?,
         rust_import::parent_extinction_geometry::translate(parent_extinction_shared_exterior)?,
         rust_import::packet_caller::translate(parent_miter, constraint_wave, step0, discovery)?,
         rust_import::packet_recovery::translate(hermite_wire)?,

@@ -152,6 +152,8 @@ pub mod packet_caller;
 pub mod packet_source;
 #[path = "packed/parent.rs"]
 pub mod parent;
+#[path = "sat/parent_empty_peer.rs"]
+pub mod parent_empty_peer;
 #[path = "sat/parent_extinction_geometry.rs"]
 pub mod parent_extinction_geometry;
 #[path = "sat/parent_extinction_guard.rs"]

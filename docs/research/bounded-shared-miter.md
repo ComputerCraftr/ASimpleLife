@@ -95,8 +95,8 @@ recover the needed cells from two packed words before opening child rows.
 Two variable inputs share the upper seam. The checker keeps their joint
 assignment when combining affected outputs. Each lower corner has a separate
 input. The empty result is valid only when all fixed receivers stay dead
-and the independent verifier confirms zero differences across the 16 legal
-assignments. Refusal leaves the ordinary scheduler in charge. Cancellation
+and every joint and corner response is dead. This [direct zero check](../../src/hashlife/scheduler/packed_parent/parent_extinction/empty_peer.rs)
+covers all 16 legal assignments without computing Hermite coefficients. Refusal leaves the ordinary scheduler in charge. Cancellation
 and allocation failure retain their existing error handling.
 
 The [coordinate proof](../../proofs/subjects/sat/Rust_Parent_Extinction_Prefix.thy)
@@ -104,8 +104,7 @@ assumes the stored prefix, child frames and stabilizer describe the actual
 board. The [receiver proof](../../proofs/subjects/sat/Rust_Parent_Extinction_Verifier.thy)
 checks a successful traversal under the stated incidence conditions. Neither
 establishes arena lifetime or scheduler publication. The experiment remains
-off by default because the saved child reads did not cover the cost of
-constructing and checking the certificate in cold trials.
+off by default pending independent performance and pressure checks.
 
 Run the [scheduler controls](../../src/hashlife/scheduler/packed_parent/parent_extinction.rs)
 and [session regressions](../../src/hashlife/session/measurement.rs) with

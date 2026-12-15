@@ -7,6 +7,8 @@ mod syntax_path_fixtures;
 mod packet_caller_tests;
 #[path = "proof_rust_import/packet_source_tests.rs"]
 mod packet_source_tests;
+#[path = "proof_rust_import/parent_empty_peer_tests.rs"]
+mod parent_empty_peer_tests;
 #[path = "proof_rust_import/parent_extinction_geometry_tests.rs"]
 mod parent_extinction_geometry_tests;
 
