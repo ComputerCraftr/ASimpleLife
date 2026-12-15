@@ -11,8 +11,11 @@ const EXPECTED: &str = r###"    pub(in crate::hashlife) fn try_monge_four_tick(
     ) -> Option<
         crate::hashlife::scheduler::packed_parent::deep_constraint::monge_four_tick::CostResult,
     > {
-        let options = &self.engine.future_state.experimental.constraint_separator;
-        if !enabled || budget > options.read_limit || self.engine.poll_advance_cancellation() {
+        #[cfg(any(test, feature = "experimental-future"))]
+        let limit = self.engine.future_state.experimental.constraint_separator.read_limit;
+        #[cfg(not(any(test, feature = "experimental-future")))]
+        let limit = usize::MAX;
+        if !enabled || budget > limit || self.engine.poll_advance_cancellation() {
             return None;
         }
         origin.0.checked_add(15)?;
@@ -31,7 +34,6 @@ const EXPECTED: &str = r###"    pub(in crate::hashlife) fn try_monge_four_tick(
         )?;
         let remaining = budget.checked_sub(node_work)?;
         #[cfg(all(
-            feature = "experimental-future",
             feature = "authoritative-d4",
             not(feature = "pressure-short-prefix")
         ))]
@@ -39,7 +41,6 @@ const EXPECTED: &str = r###"    pub(in crate::hashlife) fn try_monge_four_tick(
             .then(|| self.periodic_source_16(root, origin))
             .flatten();
         #[cfg(all(
-            feature = "experimental-future",
             feature = "authoritative-d4",
             feature = "packed-leaf",
             not(feature = "pressure-short-prefix")
@@ -58,7 +59,6 @@ const EXPECTED: &str = r###"    pub(in crate::hashlife) fn try_monge_four_tick(
             )
         };
         #[cfg(all(
-            feature = "experimental-future",
             feature = "authoritative-d4",
             not(feature = "pressure-short-prefix")
         ))]
@@ -95,7 +95,6 @@ const EXPECTED: &str = r###"    pub(in crate::hashlife) fn try_monge_four_tick(
             )
         }?;
         #[cfg(not(all(
-            feature = "experimental-future",
             feature = "authoritative-d4",
             not(feature = "pressure-short-prefix")
         )))]
@@ -116,15 +115,9 @@ pub fn translate(source: &str) -> Result<String, String> {
         Item::Impl(i) if i.trait_.is_none() && matches!(i.self_ty.as_ref(),syn::Type::Path(p) if p.qself.is_none() && p.path.is_ident("HashLifeSession")) => Some(i), _=>None,
     }).flat_map(|i| i.items.iter().filter_map(move |item|match item {ImplItem::Fn(f) if f.sig.ident=="try_monge_four_tick" =>Some((i,f)), _=>None}));
     let (owner, actual) = methods.next().ok_or("Monge session missing")?;
-    let required: syn::Attribute =
-        syn::parse_quote!(#[cfg(any(test, feature = "experimental-future"))]);
     if methods.next().is_some()
         || !owner.attrs.is_empty()
-        || actual
-            .attrs
-            .iter()
-            .filter(|a| !a.path().is_ident("doc"))
-            .ne([&required])
+        || actual.attrs.iter().any(|a| !a.path().is_ident("doc"))
     {
         return Err("configured or ambiguous Monge session".into());
     }

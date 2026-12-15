@@ -80,7 +80,7 @@ fn parameters<'a>(
         return Err("ambiguous Monge function".into());
     };
     let s = &f.sig;
-    if !experimental_cfg(&f.attrs)
+    if !f.attrs.is_empty()
         || s.constness.is_some()
         || s.asyncness.is_some()
         || !matches!(s.safety, syn::Safety::Default)
@@ -433,7 +433,7 @@ pub fn fallback_definition(source: &str) -> Result<String, String> {
         return Err("missing carry sector".into());
     };
     if functions.next().is_some()
-        || !experimental_cfg(&f.attrs)
+        || !f.attrs.is_empty()
         || file.attrs.iter().any(|a| !a.path().is_ident("doc"))
         || !branch.attrs.is_empty()
         || branch.else_branch.is_some()
@@ -584,7 +584,7 @@ pub fn witness_definition(source: &str) -> Result<String, String> {
     let init = flags.init.as_ref().ok_or("missing witness call")?;
     let args = arguments(&init.expr, "eliminate", 2)?;
     if functions.next().is_some()
-        || !experimental_cfg(&f.attrs)
+        || !f.attrs.is_empty()
         || file.attrs.iter().any(|a| !a.path().is_ident("doc"))
         || !matches!(zero,Expr::Lit(l) if l.attrs.is_empty() && matches!(&l.lit,syn::Lit::Int(i) if i.suffix()=="u32" && i.base10_parse::<u32>().ok()==Some(0)))
         || !flags.attrs.is_empty()

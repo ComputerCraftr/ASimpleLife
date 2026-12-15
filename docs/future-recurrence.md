@@ -221,7 +221,8 @@ It has no bearing on ordinary advancement, full response counts, or
 chronological first-hit witnesses. An independent local Life oracle checks
 the measured result. The existing four-tick continuation owns its separate
 ordered observation and first-hit contracts.
-With `experimental-future`, call
+
+In a default build, call
 [`HashLifeSession::four_tick_cost`](../src/hashlife/session/monge_cost.rs)
 to read a four-tick cost directly from the current universe. Supply the
 16×16 chart origin, six ordered inlet coordinates and two ordered mark
@@ -230,6 +231,12 @@ reflection. It refuses inconsistent labels, cancellation and insufficient
 budget. A valid chart that fails the cost inequality still returns an exact
 answer with `certified = false`. Certification alone does not promise a
 speedup. Checking the ordering can cost more than a full scan.
+
+For an aligned 16×16 or 32×32 source, the query first checks whether the
+stored prefix and framed quadrant identities determine the whole chart.
+If they do, it reads the marks without opening child rows. Otherwise the
+default build uses packed tiles for an aligned chart and exact cell reads
+elsewhere. Ordinary Life advancement never issues a cost query.
 
 For repeated costs on one board, `session.cost_parent()` borrows the
 session until the binding is dropped. Its first successful `query` stores

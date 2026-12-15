@@ -1,9 +1,7 @@
 //! Four-tick Life seam minima with one latent initial cell.
-#[cfg(any(test, feature = "experimental-future"))]
 use super::super::faq_four_tick::{self, Demand};
 
 #[derive(Clone, Copy)]
-#[cfg(any(test, feature = "experimental-future"))]
 pub(in crate::hashlife) struct CostDemand {
     pub(in crate::hashlife) chart: Demand,
     pub(in crate::hashlife) rows: [u8; 4],
@@ -12,7 +10,6 @@ pub(in crate::hashlife) struct CostDemand {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg(any(test, feature = "experimental-future"))]
 pub(in crate::hashlife) struct CostResult {
     pub(in crate::hashlife) min_cost: u16,
     /// Two latent winner bits per natural physical row/column assignment.
@@ -28,7 +25,6 @@ pub(in crate::hashlife) struct CostResult {
     pub(in crate::hashlife) certified: bool,
 }
 
-#[cfg(any(test, feature = "experimental-future"))]
 fn valid_order(order: [u8; 4]) -> bool {
     let mut used = 0_u8;
     for item in order {
@@ -40,7 +36,6 @@ fn valid_order(order: [u8; 4]) -> bool {
     true
 }
 
-#[cfg(any(test, feature = "experimental-future"))]
 fn lane(row: usize, column: usize, latent: usize) -> usize {
     (row * 4 + column) * 2 + latent
 }
@@ -68,7 +63,6 @@ pub(in crate::hashlife::scheduler::packed_parent) fn completion_cost(
         + u16::from((factors[1] >> index) & 1 != 0) * u16::from(weights[1])
 }
 
-#[cfg(any(test, feature = "experimental-future"))]
 pub(in crate::hashlife) fn solve<F: FnMut(u8, u8) -> bool>(
     demand: CostDemand,
     guarded: bool,
@@ -109,7 +103,6 @@ pub(in crate::hashlife) fn solve<F: FnMut(u8, u8) -> bool>(
     Some(result)
 }
 
-#[cfg(any(test, feature = "experimental-future"))]
 pub(in crate::hashlife) fn exact_result(
     demand: CostDemand,
     factors: [[u64; 2]; 2],
@@ -121,7 +114,6 @@ pub(in crate::hashlife) fn exact_result(
     }
 }
 
-#[cfg(any(test, feature = "experimental-future"))]
 pub(in crate::hashlife) fn summarize_carry(
     demand: CostDemand,
     factors: [[u64; 2]; 2],
@@ -161,12 +153,10 @@ pub(in crate::hashlife) fn summarize_carry(
     })
 }
 
-#[cfg(any(test, feature = "experimental-future"))]
 fn eliminate(first: u16, second: u16) -> (u16, bool, bool) {
     (first.min(second), first <= second, second <= first)
 }
 
-#[cfg(any(test, feature = "experimental-future"))]
 pub(in crate::hashlife) fn summarize(
     demand: CostDemand,
     factors: [[u64; 2]; 2],

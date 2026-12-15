@@ -534,12 +534,19 @@ pub fn packed_selection(source: &str) -> Result<String, String> {
             _ => None,
         });
         let f = items.next().ok_or("missing packed cost function")?;
-        if items.next().is_some() || f.attrs.iter().any(|a| !a.path().is_ident("doc")) {
+        let configured: Vec<_> = f
+            .attrs
+            .iter()
+            .filter(|a| !a.path().is_ident("doc"))
+            .cloned()
+            .collect();
+        if items.next().is_some() || !super::monge::experimental_cfg(&configured) {
             return Err("configured or ambiguous packed cost function");
         }
         Ok(f)
     };
     let cost: syn::ItemFn = syn::parse_quote! {
+        #[cfg(any(test, feature = "experimental-future"))]
         fn cost(factors: [u16; 2], weights: [u8; 2], row: usize, col: usize) -> u16 {
             let bit = row * 4 + col;
             ((factors[0] >> bit) & 1) * u16::from(weights[0])

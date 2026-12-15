@@ -14,7 +14,7 @@ fn monge_session_rejects_debit_epoch_and_reader_mutations() -> Result<(), String
         + start;
     for (before, after) in [
         ("!enabled", "enabled"),
-        ("budget > options.read_limit", "budget < options.read_limit"),
+        ("budget > limit", "budget < limit"),
         ("if demand.carry_sector", "if !demand.carry_sector"),
         ("origin.0.checked_add(15)?", "origin.0.checked_add(14)?"),
         ("origin.1.checked_add(15)?", "origin.1.checked_add(14)?"),

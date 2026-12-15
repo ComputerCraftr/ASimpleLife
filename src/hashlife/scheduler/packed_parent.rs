@@ -17,8 +17,9 @@ pub(in crate::hashlife) mod faq_six_tick;
 // The explicit marked-query API needs only these existing shared donors.
 // The experimental parent is used unchanged when that feature is enabled.
 #[cfg(not(any(test, feature = "experimental-future")))]
-mod deep_constraint {
+pub(in crate::hashlife) mod deep_constraint {
     pub(in crate::hashlife) mod faq_ai;
+    pub(in crate::hashlife) mod monge;
     pub(in crate::hashlife) mod monge_four_tick;
 }
 #[cfg(test)]

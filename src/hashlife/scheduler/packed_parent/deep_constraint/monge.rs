@@ -1,9 +1,12 @@
 //! A source-bound, one-tick minimum over a four-inlet Life seam.
 //! Rows and columns are physical inlet assignments in binary order.
+#[cfg(any(test, feature = "experimental-future"))]
 use super::faq_ai::{self, Demand, MarkedSeam};
 
+#[cfg(any(test, feature = "experimental-future"))]
 const PORT_MASKS: [u16; 6] = [0xf0f0, 0xaaaa, 0xcccc, 0, 0, 0xff00];
 
+#[cfg(any(test, feature = "experimental-future"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::hashlife) struct Minimum {
     pub(in crate::hashlife) cost: u16,
@@ -13,6 +16,7 @@ pub(in crate::hashlife) struct Minimum {
     pub(in crate::hashlife) certified: bool,
 }
 
+#[cfg(any(test, feature = "experimental-future"))]
 fn add(planes: &mut [u16; 4], input: u16) {
     let mut carry = input;
     for plane in planes {
@@ -22,6 +26,7 @@ fn add(planes: &mut [u16; 4], input: u16) {
     }
 }
 
+#[cfg(any(test, feature = "experimental-future"))]
 fn source_factors(seam: MarkedSeam) -> [u16; 2] {
     std::array::from_fn(|mark| {
         let mut planes = [0_u16; 4];
@@ -46,6 +51,7 @@ fn source_factors(seam: MarkedSeam) -> [u16; 2] {
     })
 }
 
+#[cfg(any(test, feature = "experimental-future"))]
 fn cost(factors: [u16; 2], weights: [u8; 2], row: usize, col: usize) -> u16 {
     let bit = row * 4 + col;
     ((factors[0] >> bit) & 1) * u16::from(weights[0])
@@ -104,6 +110,7 @@ pub(super) fn row_minima<F: Fn(usize, usize) -> u16>(
     [first, second, third, fourth]
 }
 
+#[cfg(any(test, feature = "experimental-future"))]
 /// Exact guarded Monge contraction for cost-only demands. Inputs 3 and 4
 /// are fixed dead. Other guards and witness semantics use the exact route.
 pub(in crate::hashlife) fn solve<F: FnMut(u8, u8) -> bool>(

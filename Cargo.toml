@@ -332,7 +332,6 @@ path = "tests/gc/gc_task_slots_import.rs"
 [[test]]
 name = "physical_cost"
 path = "tests/monge/physical_cost.rs"
-required-features = ["experimental-future"]
 
 [[test]]
 name = "monge_import"

@@ -11,7 +11,6 @@ thread_local! {
 
 impl HashLifeSession {
     /// A four-tick minimum over ordered seam states and one latent cell.
-    #[cfg(any(test, feature = "experimental-future"))]
     pub(in crate::hashlife) fn try_monge_four_tick(
         &mut self,
         enabled: bool,
@@ -22,8 +21,16 @@ impl HashLifeSession {
     ) -> Option<
         crate::hashlife::scheduler::packed_parent::deep_constraint::monge_four_tick::CostResult,
     > {
-        let options = &self.engine.future_state.experimental.constraint_separator;
-        if !enabled || budget > options.read_limit || self.engine.poll_advance_cancellation() {
+        #[cfg(any(test, feature = "experimental-future"))]
+        let limit = self
+            .engine
+            .future_state
+            .experimental
+            .constraint_separator
+            .read_limit;
+        #[cfg(not(any(test, feature = "experimental-future")))]
+        let limit = usize::MAX;
+        if !enabled || budget > limit || self.engine.poll_advance_cancellation() {
             return None;
         }
         origin.0.checked_add(15)?;
@@ -41,16 +48,11 @@ impl HashLifeSession {
                 .checked_add(1)?,
         )?;
         let remaining = budget.checked_sub(node_work)?;
-        #[cfg(all(
-            feature = "experimental-future",
-            feature = "authoritative-d4",
-            not(feature = "pressure-short-prefix")
-        ))]
+        #[cfg(all(feature = "authoritative-d4", not(feature = "pressure-short-prefix")))]
         let periodic = guarded
             .then(|| self.periodic_source_16(root, origin))
             .flatten();
         #[cfg(all(
-            feature = "experimental-future",
             feature = "authoritative-d4",
             feature = "packed-leaf",
             not(feature = "pressure-short-prefix")
@@ -68,11 +70,7 @@ impl HashLifeSession {
                 origin.1 + Coord::from(y),
             )
         };
-        #[cfg(all(
-            feature = "experimental-future",
-            feature = "authoritative-d4",
-            not(feature = "pressure-short-prefix")
-        ))]
+        #[cfg(all(feature = "authoritative-d4", not(feature = "pressure-short-prefix")))]
         let mut result = if let Some(words) = periodic {
             crate::hashlife::scheduler::packed_parent::deep_constraint::monge_four_tick::solve(
                 demand,
@@ -105,11 +103,7 @@ impl HashLifeSession {
                 demand, guarded, remaining, reader,
             )
         }?;
-        #[cfg(not(all(
-            feature = "experimental-future",
-            feature = "authoritative-d4",
-            not(feature = "pressure-short-prefix")
-        )))]
+        #[cfg(not(all(feature = "authoritative-d4", not(feature = "pressure-short-prefix"))))]
         let mut result =
             crate::hashlife::scheduler::packed_parent::deep_constraint::monge_four_tick::solve(
                 demand, guarded, remaining, reader,

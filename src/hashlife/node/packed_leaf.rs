@@ -34,7 +34,6 @@ impl HashLifeEngine {
 
 #[cfg(test)]
 thread_local! {
-    #[cfg(feature = "experimental-future")]
     pub(in crate::hashlife) static CELL_READS: std::cell::Cell<usize> = const {std::cell::Cell::new(0)};
     static PACKED_ACQUISITIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static REJECT_COORDINATE_UNPACKING: std::cell::Cell<bool> = const {
@@ -55,7 +54,6 @@ fn record_packed_acquisition() {
 
 #[cfg(test)]
 pub(super) fn assert_coordinate_unpacking_allowed() {
-    #[cfg(feature = "experimental-future")]
     CELL_READS.with(|n| n.set(n.get() + 1));
     REJECT_COORDINATE_UNPACKING.with(|reject| {
         assert!(
