@@ -44,6 +44,32 @@ fn arithmetic(file: &syn::File, name: &str, multiply: bool) -> Result<(), String
     Ok(())
 }
 
+fn weight(file: &syn::File) -> Result<(), String> {
+    let mut matches = file.items.iter().filter_map(|item| match item {
+        Item::Fn(f) if f.sig.ident == "weight" => Some(f),
+        _ => None,
+    });
+    let f = matches.next().ok_or("missing packet weight")?;
+    let expected: syn::ItemFn = syn::parse_quote! {
+        fn weight<F: FnMut() -> bool>(j: usize, budget: &mut Budget<'_, F>) -> Option<i128> {
+            let mut binomial = 1_i128;
+            let mut sum = 0;
+            for k in 0..=(11 - j) {
+                budget.charge()?;
+                if k > 0 {
+                    binomial = binomial * (11 + k) as i128 / k as i128;
+                }
+                sum += binomial * (1_i128 << k) * (1_i128 << (2 * (11 - j - k)));
+            }
+            Some(sum)
+        }
+    };
+    if matches.next().is_some() || *f != expected {
+        return Err("packet interpolation weight changed".into());
+    }
+    Ok(())
+}
+
 pub fn translate(source: &str) -> Result<String, String> {
     // Pins constants, Certificate layout and the independent verifier as well.
     super::packet_precision::translate(source)?;
@@ -77,6 +103,7 @@ pub fn translate(source: &str) -> Result<String, String> {
     )?;
     arithmetic(&file, "add", false)?;
     arithmetic(&file, "mul", true)?;
+    weight(&file)?;
     let mut fs = file.items.iter().filter_map(|item| match item {
         Item::Fn(f) if f.sig.ident == "analyze" => Some(f),
         _ => None,
@@ -179,6 +206,10 @@ pub fn translate(source: &str) -> Result<String, String> {
   "rust_packet_add a b = (a+b) mod int rust_packet_modulus"
 definition rust_packet_mul :: "int \<Rightarrow> int \<Rightarrow> int" where
   "rust_packet_mul a b = (a*b) mod int rust_packet_modulus"
+definition rust_packet_weight :: "nat \<Rightarrow> nat" where
+  "rust_packet_weight j = snd (foldl (\<lambda>(b,s) k.
+    let next = (if k = 0 then b else b * (11 + k) div k)
+    in (next, s + next * 2 ^ k * 4 ^ (11 - j - k))) (1,0) [0..<12-j])"
 definition rust_packet_recover :: "nat \<Rightarrow> nat option" where
   "rust_packet_recover residue = (if residue mod rust_packet_scale = 0 \<and> residue div rust_packet_scale \<le> 16 then Some (residue div rust_packet_scale) else None)"
 "#.into())

@@ -22,6 +22,18 @@ const MODULUS: i128 = 1 << 39;
 const RECOVERY_SCALE: i128 = 1 << 34;
 fn add(x:i128,y:i128)->i128 {(x+y).rem_euclid(MODULUS)}
 fn mul(x:i128,y:i128)->i128 {(x*y).rem_euclid(MODULUS)}
+fn weight<F: FnMut() -> bool>(j: usize, budget: &mut Budget<'_, F>) -> Option<i128> {
+    let mut binomial = 1_i128;
+    let mut sum = 0;
+    for k in 0..=(11 - j) {
+        budget.charge()?;
+        if k > 0 {
+            binomial = binomial * (11 + k) as i128 / k as i128;
+        }
+        sum += binomial * (1_i128 << k) * (1_i128 << (2 * (11 - j - k)));
+    }
+    Some(sum)
+}
 pub(super) fn analyze<F:FnMut()->bool>(p:&Ports, precision:u8, limit:usize, mut stop:F)->Option<Certificate> {
     if precision != 39 {return None;}
     let mut meter=Budget {left:limit,used:0,cancel:&mut stop,};

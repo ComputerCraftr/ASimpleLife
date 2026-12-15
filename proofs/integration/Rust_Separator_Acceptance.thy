@@ -7,7 +7,8 @@ begin
 text \<open>The full build requires the scalar source contracts, including guarded
 composition and the action on the resulting center.\<close>
 
-rust_checked packet_eligible_has_checked_zero packet_unknown_refuses
+rust_checked packet_exact_monomial_interpolation packet_interpolation_linear_combination
+    packet_eligible_has_checked_zero packet_unknown_refuses
     packet_disagreement_needs_replayed_witness packet_bad_witness_refuses
     packet_independent_eligible_life_crop packet_correlated_eligible_life_crop
     rust_packet_discrepancy_lift_below_modulus rust_packet_recover_lifted_discrepancy rust_packet_lifted_zero_exact
