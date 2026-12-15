@@ -298,6 +298,78 @@ pub fn render(
     {
         return Err("generic parent child transport changed".into());
     }
+    let retain = method(&cursor, "ParentCursor", "retain_minima")?;
+    let retain_expected: syn::ImplItemFn = parse_quote! {
+        pub(super) fn retain_minima(&mut self, active: u8) {
+            debug_assert_ne!(active, 0);
+            self.active = active;
+            self.best = active.trailing_zeros() as usize;
+            self.candidate = self.best + 1;
+            self.generated = self.best;
+        }
+    };
+    if retain.sig != retain_expected.sig
+        || retain.vis != retain_expected.vis
+        || !retain.attrs.is_empty()
+        || retain.block != retain_expected.block
+    {
+        return Err("corner survivor initialization changed".into());
+    }
+    let compare: Stmt = parse_quote! {
+        while *budget > 0 && self.generated == 8 && self.candidate < 8 {
+            if self.active & (1 << self.candidate) == 0 {
+                self.candidate += 1;
+                continue;
+            }
+            let left = self.candidates[self.candidate][self.child];
+            let right = self.candidates[self.best][self.child];
+            if left == right {
+                self.child += 1;
+                *budget -= 1;
+            } else {
+                if self.compare.is_none() && store.supports_complete_comparison() && *budget >= 64 {
+                    *budget -= 64;
+                    if let Some(order) = store.compare_complete(left, right) {
+                        if order == Ordering::Equal {
+                            return Err(NormalizeError::Compare(CompareError::InvalidEquality));
+                        }
+                        if order == Ordering::Less { self.best = self.candidate; }
+                        self.child = 4;
+                        self.candidate += 1;
+                        self.child = 0;
+                        continue;
+                    }
+                }
+                let compare = self.compare.get_or_insert_with(|| MortonCompare::new(left, right));
+                match compare.step_with(budget, |a, b| store.compare_visit(a, b)).map_err(NormalizeError::Compare)? {
+                    None => return Ok(None),
+                    Some(order) => {
+                        self.compare = None;
+                        if order == Ordering::Less { self.best = self.candidate; }
+                        self.child = 4;
+                    }
+                }
+            }
+            if self.child == 4 {
+                self.candidate += 1;
+                self.child = 0;
+            }
+        }
+    };
+    let stabilizer: Stmt = parse_quote! {
+        while *budget > 0 && self.candidate == 8 && self.checked < 8 {
+            if self.active & (1 << self.checked) != 0
+                && self.candidates[self.checked] == self.candidates[self.best] {
+                let fixed = Symmetry::ALL[self.checked].then(Symmetry::ALL[self.best].inverse());
+                self.stabilizer |= 1 << fixed.fingerprint_code();
+            }
+            self.checked += 1;
+            *budget -= 1;
+        }
+    };
+    if step.block.stmts.get(1) != Some(&compare) || step.block.stmts.get(2) != Some(&stabilizer) {
+        return Err("corner survivor comparison or stabilizer scan changed".into());
+    }
     let screen = method(&store, "HashLifeEngine", "corner_minima")?;
     let expected: syn::ImplItemFn = parse_quote!(
         fn corner_minima(&self, key: CanonicalStructKey) -> u8 {
@@ -427,6 +499,12 @@ pub fn render(
         return Err("uniform generic child action changed".into());
     }
     Ok(r#"
+definition rust_corner_choose :: "(nat \<Rightarrow> nat) \<Rightarrow> (nat \<Rightarrow> bool) \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat" where
+  "rust_corner_choose key active best candidate =
+    (if active candidate \<and> key candidate < key best then candidate else best)"
+definition rust_corner_stabilizer_step :: "(nat \<Rightarrow> bool) \<Rightarrow> (nat \<Rightarrow> bool) \<Rightarrow> (nat \<Rightarrow> nat) \<Rightarrow> nat set \<Rightarrow> nat \<Rightarrow> nat set" where
+  "rust_corner_stabilizer_step active equal fixed bits i =
+    (if active i \<and> equal i then insert (fixed i) bits else bits)"
 definition rust_corner_screen :: "(nat \<Rightarrow> nat) \<Rightarrow> nat set" where
   "rust_corner_screen prefix = {i. i < 8 \<and> (\<forall>j<8. prefix i \<le> prefix j)}"
 definition rust_uniform_parent_guard :: "bool \<Rightarrow> nat \<Rightarrow> 'a list \<Rightarrow> bool" where

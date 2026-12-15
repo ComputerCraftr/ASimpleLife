@@ -228,4 +228,23 @@ proof -
   qed
 qed
 
+text \<open>These step facts bind the screened cursor's strict comparison and
+stabilizer loop. They assume successful, exact comparison and a correct frame
+mapping; they do not establish the recursive prefix invariant.\<close>
+
+theorem rust_corner_choose_retains_equal:
+  assumes "key candidate = key best"
+  shows "rust_corner_choose key active best candidate = best"
+  using assms by (simp add: rust_corner_choose_def)
+
+theorem rust_corner_choose_least_step:
+  "key (rust_corner_choose key active best candidate) \<le> key best"
+  "active candidate \<Longrightarrow> key (rust_corner_choose key active best candidate) \<le> key candidate"
+  by (auto simp: rust_corner_choose_def)
+
+theorem rust_corner_stabilizer_scan:
+  "foldl (rust_corner_stabilizer_step active equal fixed) initial xs =
+   initial \<union> fixed ` {i \<in> set xs. active i \<and> equal i}"
+  by (induction xs arbitrary: initial) (auto simp: rust_corner_stabilizer_step_def)
+
 end

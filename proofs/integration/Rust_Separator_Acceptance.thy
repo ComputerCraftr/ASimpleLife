@@ -334,7 +334,7 @@ rust_checked parent_empty_peer_success parent_empty_peer_success_implies_zero pa
     rust_corner_pair_routes
     rust_corner_pair_ties
     rust_corner_pair_sources
-    rust_corner_full_minima
+    rust_corner_choose_retains_equal rust_corner_choose_least_step rust_corner_stabilizer_scan rust_corner_full_minima
     rust_uniform_parent_guard_exact
     rust_uniform_parent_action_repeats_child
     rust_uniform_parent_stabilizer_is_child_stabilizer
