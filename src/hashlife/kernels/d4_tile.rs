@@ -239,9 +239,9 @@ unsafe fn neon_pair(input: [u64; 2]) -> [TileMinimum; 2] {
 mod tests {
     #[cfg(target_arch = "aarch64")]
     use super::normalize_neon;
+    use super::{TileMinimum, normalize_scalar, row_major_to_morton};
     #[cfg(feature = "authoritative-d4")]
     use super::{expand_shallow_morton, scalar};
-    use super::{TileMinimum, normalize_scalar, row_major_to_morton};
     use crate::hashlife::Symmetry;
 
     fn index(x: usize, y: usize) -> usize {

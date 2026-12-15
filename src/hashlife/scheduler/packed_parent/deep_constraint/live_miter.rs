@@ -143,7 +143,7 @@ pub(in crate::hashlife) fn witness_tiles(a: u16, b: u16, witness: u32) -> Option
 #[cfg(test)]
 mod tests {
     use super::super::compact_miter::{Gate, Limits, Outcome, Verification, analyze, verify};
-    use super::encode;
+    use super::{encode, witness_tiles};
 
     fn crop(board: u16) -> u8 {
         let mut result = 0;
@@ -270,14 +270,19 @@ mod tests {
                 for (i, bit) in [0, 3, 12, 15].into_iter().enumerate() {
                     physical |= u16::from((assignment >> i) & 1) << bit;
                 }
+                let tiles = witness_tiles(a, b, u32::from(assignment)).ok_or("valid witness")?;
+                assert_eq!(tiles[0], (a & !0x9009) | physical);
+                assert_eq!(tiles[1], (b & !0x9009) | physical);
+                assert_eq!(tiles[2..], [0; 6]);
                 assert_eq!(
                     evaluate(graph.nodes, graph.discrepancy, assignment),
-                    crop((a & !0x9009) | physical) != crop((b & !0x9009) | physical)
+                    crop(tiles[0]) != crop(tiles[1])
                 );
                 tested += 1;
             }
         }
         assert_eq!(tested, 64);
+        assert!(witness_tiles(0, 0, 16).is_none());
         assert!(encode(0, 1).is_none(), "shared port values must agree");
         Ok(())
     }
