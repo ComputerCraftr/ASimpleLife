@@ -189,6 +189,10 @@ const DONORS: &[(&str, &str)] = &[
     ),
     ("through_session.rs", "src/hashlife/session/through_seam.rs"),
     (
+        "disconnected_atlas.rs",
+        "src/hashlife/session/disconnected_atlas.rs",
+    ),
+    (
         "compact_miter.rs",
         "src/hashlife/scheduler/packed_parent/deep_constraint/compact_miter.rs",
     ),
@@ -492,6 +496,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         planar_tick,
         parent_polynomial,
         through_session,
+        disconnected_atlas,
         compact_miter,
         hermite_wire,
         wide_miter_source,
@@ -532,6 +537,9 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::encoded_physical_seam::render(physical_seam, glider)?,
         rust_import::encoded_physical_workload::render(physical_workload)?,
         rust_import::encoded_session::render(through_session, bitgrid)?,
+        rust_import::atlas_arithmetic::translate(disconnected_atlas)?,
+        rust_import::atlas_trace::translate(disconnected_atlas)?,
+        rust_import::atlas_admission::translate(disconnected_atlas)?,
         rust_import::miter_tri::translate(compact_miter)?,
         rust_import::miter_dispatch::replay_rules(compact_miter)?,
         rust_import::packet_precision::translate(hermite_wire)?,

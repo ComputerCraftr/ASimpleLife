@@ -1,0 +1,191 @@
+//! Public planar controls and current twelve-chart admission boundary.
+use a_simple_life::bitgrid::BitGrid;
+use a_simple_life::hashlife::{HashLifeSession, MarkedParentRequest};
+
+fn fixture() -> (BitGrid, [(i64, i64); 12]) {
+    let mut grid = BitGrid::empty();
+    let marks = std::array::from_fn(|i| {
+        let x = 3 + i64::try_from(i % 4).unwrap_or_default() * 7;
+        let y = 3 + i64::try_from(i / 4).unwrap_or_default() * 7;
+        let shapes: [&[(i64, i64)]; 4] = [
+            &[(-1, 0), (0, 0), (1, 0)],
+            &[(0, -1), (0, 0), (0, 1)],
+            &[(0, 0), (1, 0), (0, 1), (1, 1)],
+            &[(0, 0)],
+        ];
+        for &(dx, dy) in shapes[i % shapes.len()] {
+            grid.set(x + dx, y + dy, true);
+        }
+        (x, y)
+    });
+    (grid, marks)
+}
+
+fn literal_next(grid: &BitGrid, (x, y): (i64, i64)) -> bool {
+    let mut neighbors = 0;
+    for dy in -1..=1 {
+        for dx in -1..=1 {
+            if dx != 0 || dy != 0 {
+                neighbors += usize::from(grid.get(x + dx, y + dy));
+            }
+        }
+    }
+    neighbors == 3 || (neighbors == 2 && grid.get(x, y))
+}
+
+#[test]
+fn public_planar_marks_match_literal_and_disconnected_parent_join_refuses() -> Result<(), String> {
+    let (grid, marks) = fixture();
+    let mut session = HashLifeSession::new();
+    session
+        .try_load_grid(&grid)
+        .map_err(|e| format!("load: {e:?}"))?;
+    // The four synthetic ports are deliberately outside every dependency cone.
+    // The public query is an exact one-tick marked observation, not an atlas hit.
+    let ports = [(100, 100), (102, 100), (104, 100), (106, 100)];
+    for &(x, y) in &marks {
+        for offset in -3..=3 {
+            assert!(!grid.get(x + offset, y - 3));
+            assert!(!grid.get(x + offset, y + 3));
+            assert!(!grid.get(x - 3, y + offset));
+            assert!(!grid.get(x + 3, y + offset));
+        }
+    }
+    for group in marks.as_chunks::<4>().0 {
+        let group = [group[0], group[1], group[2], group[3]];
+        let response = session
+            .planar_tick_one(ports, group, [None; 4], 1_000_000)
+            .ok_or("planar marked query")?;
+        for (lane, mark) in group.into_iter().enumerate() {
+            assert_eq!(
+                response.marks[lane],
+                if literal_next(&grid, mark) {
+                    u16::MAX
+                } else {
+                    0
+                }
+            );
+        }
+    }
+    assert_eq!(session.generation(), 0);
+
+    // The existing parent owner binds eight open six-tick actions. It neither
+    // owns twelve actions nor treats disjoint charts as a shared physical seam.
+    let mut parent = session.marked_parent().ok_or("parent context")?;
+    let mut handles = Vec::new();
+    for i in 0..8_i64 {
+        handles.push(parent.bind((i * 16, 0), 0, 100_000).ok_or("parent bind")?);
+    }
+    assert!(parent.bind((128, 0), 0, 100_000).is_none());
+    let request = MarkedParentRequest {
+        private: [0, 0],
+        outer: [false, false],
+        shared: false,
+        weights: [[1, 1], [1, 1]],
+        prior: [1, 2],
+    };
+    assert!(
+        parent
+            .join(handles[0], handles[1], request, 100_000)
+            .is_none()
+    );
+    Ok(())
+}
+
+fn trace(marks: &[bool; 12], weights: &[u8; 12], prior: u8, reverse: bool) -> (Option<u8>, u8) {
+    let mut state = prior;
+    let mut first = None;
+    for step in 0..12 {
+        let i = if reverse { 11 - step } else { step };
+        state = (state + if marks[i] { weights[i] } else { 0 }) % 8;
+        if state != 0 && first.is_none() {
+            first = u8::try_from(step + 1).ok();
+        }
+    }
+    (first, state)
+}
+
+#[test]
+fn disconnected_context_binds_once_and_transports_marked_orders() -> Result<(), String> {
+    let (mut grid, marks) = fixture();
+    // The exterior is not assumed dead; its nearest cell is outside the
+    // one-tick dependency cone of every marked center.
+    grid.set(-1, 3, true);
+    let expected = marks.map(|mark| literal_next(&grid, mark));
+    assert!(expected.contains(&true) && expected.contains(&false));
+    let weights = [0, 1, 2, 3, 4, 5, 6, 7, 1, 3, 5, 7];
+    let mut session = HashLifeSession::new();
+    session
+        .try_load_grid(&grid)
+        .map_err(|e| format!("load: {e:?}"))?;
+    let polls = std::cell::Cell::new(0);
+    let cancel_during_read = || {
+        polls.set(polls.get() + 1);
+        polls.get() == 5
+    };
+    assert!(
+        session
+            .disconnected_atlas_cancellable((0, 0), 1_000_000, &cancel_during_read)
+            .is_none()
+    );
+    assert_eq!(polls.get(), 5);
+    assert!(session.disconnected_atlas((0, 0), 0).is_none());
+    assert!(
+        session
+            .disconnected_atlas((i64::MAX, 0), 1_000_000)
+            .is_none()
+    );
+    {
+        let mut atlas = session
+            .disconnected_atlas((0, 0), 1_000_000)
+            .ok_or("atlas")?;
+        for shift in 0_u8..12 {
+            let result = atlas.readout(shift, weights, 7).ok_or("readout")?;
+            let mut moved = [false; 12];
+            let mut moved_weights = [0; 12];
+            for i in 0..12 {
+                let dest = (i + usize::from(shift)) % 12;
+                moved[dest] = expected[i];
+                moved_weights[dest] = weights[i];
+            }
+            assert_eq!((result.marks, result.weights), (moved, moved_weights));
+            assert_eq!(
+                (result.forward_first, result.forward_final),
+                trace(&moved, &moved_weights, 7, false)
+            );
+            assert_eq!(
+                (result.reverse_first, result.reverse_final),
+                trace(&moved, &moved_weights, 7, true)
+            );
+            assert_eq!(
+                (result.admission_source_reads, result.reuse_source_reads),
+                (588, 0)
+            );
+        }
+        assert!(atlas.readout(12, weights, 7).is_none());
+        assert!(atlas.readout(0, weights, 8).is_none());
+        let mut bad = weights;
+        bad[4] = 8;
+        assert!(atlas.readout(0, bad, 7).is_none());
+        assert!(atlas.readout(0, weights, 7).is_some());
+    }
+    let cancelled = std::cell::Cell::new(false);
+    let check = || cancelled.get();
+    {
+        let mut atlas = session
+            .disconnected_atlas_cancellable((0, 0), 1_000_000, &check)
+            .ok_or("cancellable atlas")?;
+        cancelled.set(true);
+        assert!(atlas.readout(0, weights, 7).is_none());
+        cancelled.set(false);
+        assert!(atlas.readout(0, weights, 7).is_some());
+    }
+    assert_eq!(session.generation(), 0);
+    grid.set(0, 0, true);
+    session
+        .try_load_grid(&grid)
+        .map_err(|e| format!("reload: {e:?}"))?;
+    assert!(session.disconnected_atlas((0, 0), 1_000_000).is_none());
+    assert_eq!(session.sample_cell(0, 0), Some(true));
+    Ok(())
+}

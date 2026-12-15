@@ -2,6 +2,12 @@
 
 mod syntax_path;
 
+#[path = "encoded/atlas_admission.rs"]
+pub mod atlas_admission;
+#[path = "encoded/atlas_arithmetic.rs"]
+pub mod atlas_arithmetic;
+#[path = "encoded/atlas_trace.rs"]
+pub mod atlas_trace;
 #[path = "bf/bf_cpu.rs"]
 pub mod bf_cpu;
 #[path = "bf/bf_ram.rs"]

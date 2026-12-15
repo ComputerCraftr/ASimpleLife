@@ -1,0 +1,24 @@
+const COUNT: usize = 12;
+fn atlas_destination(index: usize, offset: u8) -> usize {
+    (index + usize::from(offset)) % COUNT
+}
+fn atlas_step(state: u8, active: bool, coefficient: u8) -> u8 {
+    (state + if active { coefficient } else { 0 }) % 8
+}
+fn atlas_trace(bits: [bool; COUNT], factors: [u8; COUNT], start: u8, backwards: bool) -> (Option<u8>, u8) {
+    let mut current = start;
+    let mut witness = None;
+    for event in 0..COUNT {
+        let position = if backwards { COUNT - 1 - event } else { event };
+        current = atlas_step(current, bits[position], factors[position]);
+        if current != 0 && witness.is_none() { witness = u8::try_from(event + 1).ok(); }
+    }
+    (witness, current)
+}
+const SIDE: usize = 7;
+fn atlas_border(a: usize, b: usize) -> bool {
+    a == 0 || b == 0 || a == SIDE - 1 || b == SIDE - 1
+}
+fn atlas_life(cell: bool, n: usize) -> bool {
+    n == 3 || (n == 2 && cell)
+}

@@ -246,6 +246,19 @@ name = "encoded_dispatch"
 path = "tests/encoded/encoded_dispatch.rs"
 
 [[test]]
+name = "encoded_planar_atlas_boundary"
+path = "tests/encoded/planar_atlas_boundary.rs"
+required-features = ["experimental-future"]
+
+[[test]]
+name = "encoded_atlas_import"
+path = "tests/encoded/atlas_import.rs"
+
+[[test]]
+name = "encoded_atlas_graph"
+path = "tests/encoded/atlas_graph.rs"
+
+[[test]]
 name = "through_seam_session"
 path = "tests/encoded/through_seam_session.rs"
 

@@ -28,6 +28,10 @@ pub use collection::{
     HashLifeShapeReclaimPoll, HashLifeShapeReclamation, HashLifeTailPoll, HashLifeTailReclamation,
 };
 mod conversion;
+#[cfg(feature = "experimental-future")]
+mod disconnected_atlas;
+#[cfg(feature = "experimental-future")]
+pub use disconnected_atlas::{DisconnectedAtlas, DisconnectedAtlasReadout};
 mod faq_demand;
 #[cfg(feature = "experimental-future")]
 mod faq_six_demand;
