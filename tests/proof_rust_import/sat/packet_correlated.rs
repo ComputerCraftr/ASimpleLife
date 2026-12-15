@@ -196,6 +196,6 @@ definition rust_corr_choice :: "bool \<Rightarrow> bool \<Rightarrow> bool \<Rig
 definition rust_corr_product :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat" where
   "rust_corr_product joint c0 c1 = (joint*c0)*c1"
 definition rust_corr_difference :: "bool \<Rightarrow> nat \<Rightarrow> nat" where
-  "rust_corr_difference fixed prod = (if fixed then 16 else 16-prod)"
+  "rust_corr_difference fixed agreements = (if fixed then 16 else 16-agreements)"
 "#.into())
 }

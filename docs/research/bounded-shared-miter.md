@@ -51,7 +51,7 @@ executable checks and replayed certificates have that narrower scope.
 
 The separate `miterParent` measurement switch compares an 8×8 tile with a
 completed tile in the same scheduler wave. It reads the complete packed
-prefix for each tile. Four positions, at the intersections of rows and
+prefix for each tile. In the first layout, four positions, at the intersections of rows and
 columns 1 and 6 counting from zero, must have the same values in both tiles.
 Each position can affect just one corner of the centered 4×4 result after
 one tick. The other twelve outputs are fixed. The
@@ -62,10 +62,19 @@ The [packet kernel](../../src/hashlife/scheduler/packed_parent/deep_constraint/c
 uses two pairs of wires and twelve coefficients at each of two evaluation
 points. It keeps 39 bits before dividing by the scale of 2^34. Five bits
 are enough for the resulting count of 0 through 16. A separate check counts
-how many common assignments agree at each variable receiver and multiplies
+how many assignments agree at each independent receiver and multiplies
 those counts. Any fixed disagreement rules out reuse. A zero count of
 **disagreements** authorizes only this one centered step. A failed check
 or insufficient budget leaves the exact scheduler responsible for the result.
+
+When the first layout fails its position check, a second layout can use
+positions (1,1), (2,1), (1,6) and (6,6). The first two bits influence
+overlapping receivers. The [joint verifier](../../src/hashlife/scheduler/packed_parent/deep_constraint/compact_miter/hermite_wire/correlated.rs)
+compares both outputs together for each of the four local inputs before
+combining that count with the other two independent receivers. For example,
+two actions that swap the answers for inputs 01 and 10 can have identical
+output totals and still disagree on the same input. A disagreement at any
+fixed receiver also prevents reuse.
 
 Both switches default to off. The experiment requires packed leaves and
 authoritative D4. Run the [session tests](../../tests/faq/sat_simd_public.rs)
