@@ -126,4 +126,78 @@ theorem rust_large_parent_first_word:
   "fst (rust_large_parent_prefix_words level left right) = fst left"
   by (simp add: rust_large_parent_prefix_words_def)
 
+text \<open>For complete children of 1, 4, or 16 bits, the source-checked
+concatenation places each child's bits in one disjoint Morton quadrant. This
+covers parent levels one through three, before the 128-bit cutoff.\<close>
+
+definition packet_prefix_sources :: "nat \<Rightarrow> nat \<Rightarrow> nat list" where
+  "packet_prefix_sources n k = filter (\<lambda>r. k + r*n < 128 \<and> 128-n \<le> k + r*n) [0,1,2,3]"
+
+lemma packet_equal_prefix_parent_union:
+  assumes "k < 128"
+  shows "bit (rust_equal_prefix_parent n words) k =
+    (\<exists>r\<in>set (packet_prefix_sources n k). bit (words ! r) (k + r*n))"
+  using assms unfolding rust_equal_prefix_parent_def packet_prefix_sources_def
+  by (auto simp: bit_or_iff bit_and_iff bit_not_iff bit_mask_iff bit_drop_bit_eq bit_push_bit_iff add.commute)
+
+lemma packet_equal_prefix_parent_routes:
+  "list_all (\<lambda>n. list_all (\<lambda>q. list_all (\<lambda>i.
+    packet_prefix_sources n (127-(q*n+i)) = [q] \<and>
+    127-(q*n+i) < 128 \<and> 127-(q*n+i) + q*n = 127-i)
+      [0..<n]) [0..<4]) [1,4,16]"
+  by eval
+
+lemma packet_equal_prefix_parent_bit:
+  assumes width: "n \<in> {1,4,16}" and quadrant: "q < 4" and offset: "i < n"
+  shows "bit (rust_equal_prefix_parent n words) (127 - (q*n+i)) =
+    bit (words ! q) (127-i)"
+proof -
+  have route: "packet_prefix_sources n (127-(q*n+i)) = [q]"
+      "127-(q*n+i) < 128" "127-(q*n+i) + q*n = 127-i"
+    using packet_equal_prefix_parent_routes width quadrant offset
+    by (auto simp: list_all_iff)
+  show ?thesis using packet_equal_prefix_parent_union[OF route(2), where words=words] route
+    by simp
+qed
+
+text \<open>After saturation every remaining step has zero count, so the fold
+models the early break without evaluating a shift by 128 in the Rust path.
+The last two widths cover the first two 64-bit children, or the first
+128-bit child alone. No completeness is inferred from a truncated prefix.\<close>
+
+lemma rust_prefix_stopped:
+  "rust_prefix_append n child (prefix,128) = (prefix,128)"
+  by (simp add: rust_prefix_append_def)
+
+lemma rust_prefix_assembly_small:
+  assumes "n \<in> {1,4,16}"
+  shows "rust_prefix_assembly n words = (rust_equal_prefix_parent n words, 4*n)"
+  using assms by (auto simp: rust_prefix_assembly_def rust_prefix_append_def
+      rust_equal_prefix_parent_def Let_def)
+
+lemma rust_prefix_assembly_saturated:
+  "rust_prefix_assembly 64 words =
+    ((words ! 0 AND push_bit 64 (-1::128 word)) OR
+      drop_bit 64 (words ! 1 AND push_bit 64 (-1::128 word)), 128)"
+  "rust_prefix_assembly 128 words = (words ! 0, 128)"
+  by (simp_all add: rust_prefix_assembly_def rust_prefix_append_def Let_def)
+
+lemma rust_prefix_assembly_bit:
+  assumes width: "n \<in> {1,4,16,64,128}" and quadrant: "q < 4" and offset: "i < n"
+      and kept: "q*n+i < 128"
+  shows "bit (fst (rust_prefix_assembly n words)) (127 - (q*n+i)) =
+    bit (words ! q) (127-i)"
+proof (cases "n \<in> {1,4,16}")
+  case True
+  show ?thesis using packet_equal_prefix_parent_bit[OF True quadrant offset, where words=words]
+    by (simp only: rust_prefix_assembly_small[OF True] fst_conv)
+next
+  case False
+  have cases: "n = 64 \<and> (q = 0 \<or> q = 1) \<or> n = 128 \<and> q = 0"
+    using width False kept by (auto; presburger)
+  then show ?thesis using offset kept
+    by (auto simp: rust_prefix_assembly_saturated bit_or_iff bit_and_iff bit_not_iff
+        bit_drop_bit_eq bit_push_bit_iff; presburger)
+qed
+
 end

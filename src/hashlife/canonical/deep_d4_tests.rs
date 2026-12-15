@@ -914,9 +914,10 @@ fn grouped_owner_hits_preserve_all_frames_and_blocked_fallback() {
     assert_eq!(blocked.stats.scheduler.frames.grouped_owned_probes, 0);
 }
 
-#[cfg(feature = "pressure-short-prefix")]
+#[cfg(feature = "authoritative-d4")]
 #[test]
 fn deferred_high_prefix_agrees_with_literal_morton_cells_in_every_frame() {
+    #[cfg(feature = "pressure-short-prefix")]
     assert!(size_of::<CanonicalShapeMeta>() <= 56);
     let mut engine = HashLifeEngine::default();
     for level in 0..=7 {
@@ -934,6 +935,36 @@ fn deferred_high_prefix_agrees_with_literal_morton_cells_in_every_frame() {
             assert_eq!(prefix.words, words, "level {level} {action:?}");
             assert_eq!(usize::from(prefix.bit_len), bits.len().min(128));
             assert_eq!(prefix.complete, bits.len() <= 128);
+        }
+    }
+}
+
+#[test]
+fn semantic_parent_prefix_cuts_at_the_first_128_literal_cells() {
+    use crate::hashlife::SemanticPrefix;
+    for level in 1..=6 {
+        let side = 1 << level;
+        let grid = random_grid(side, 0x6ab9_c915, 117);
+        for frame in Symmetry::ALL {
+            let bits = grid.transformed(frame).morton_bits();
+            let mut layer: Vec<_> = bits.iter().copied().map(SemanticPrefix::leaf).collect();
+            while layer.len() > 1 {
+                layer = layer
+                    .chunks_exact(4)
+                    .map(|q| SemanticPrefix::parent([q[0], q[1], q[2], q[3]]))
+                    .collect();
+            }
+            let actual = layer[0];
+            assert_eq!(actual.complete, bits.len() <= 128);
+            assert_eq!(usize::from(actual.bit_len), bits.len().min(128));
+            for i in 0..128 {
+                let bit = (actual.words[i / 64] >> (63 - i % 64)) & 1;
+                assert_eq!(
+                    bit != 0,
+                    bits.get(i).copied().unwrap_or(false),
+                    "level {level} frame {frame:?} offset {i}"
+                );
+            }
         }
     }
 }

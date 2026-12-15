@@ -646,6 +646,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         )?,
         rust_import::d4_corner::translate(d4_tile)?,
         rust_import::d4_morton::translate(shapes)?,
+        rust_import::d4_prefix_parent::translate(hashlife)?,
         rust_import::eight_crop::translate(eight_crop)?,
         rust_import::active_answer::translate(active, dense, manifest)?,
         rust_import::d4_group_probe::translate(builders, d4_results)?,

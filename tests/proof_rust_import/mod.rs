@@ -54,6 +54,8 @@ pub mod d4_occurrence_methods;
 pub mod d4_occurrence_new;
 #[path = "d4/d4_physical.rs"]
 pub mod d4_physical;
+#[path = "d4/d4_prefix_parent.rs"]
+pub mod d4_prefix_parent;
 #[path = "d4/d4_task_frame.rs"]
 pub mod d4_task_frame;
 #[path = "d4/d4_uniform.rs"]

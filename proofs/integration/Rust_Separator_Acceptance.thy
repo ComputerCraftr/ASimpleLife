@@ -603,6 +603,8 @@ rust_checked parent_empty_peer_success parent_empty_peer_success_implies_zero pa
     rust_slot_polls_preserve_first_hit
     rust_slot_selected_claim_is_dead_and_after_child
     rust_d4_morton_coordinate
+    packet_equal_prefix_parent_bit rust_prefix_stopped rust_prefix_assembly_small
+    rust_prefix_assembly_saturated rust_prefix_assembly_bit
     rust_encoded_framed_tree_read
     rust_encoded_tree_sector_receipt_iff
     rust_encoded_authenticated_prefix_source_cell

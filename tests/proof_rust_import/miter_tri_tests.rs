@@ -132,3 +132,8 @@ fn periodic_monge_source_imports_actual_callers() -> Result<(), String> {
     ))?;
     Ok(())
 }
+
+#[test]
+fn canonical_prefix_parent_imports_real_source() -> Result<(), String> {
+    lowering::d4_prefix_parent::translate(include_str!("../../src/hashlife.rs")).map(|_| ())
+}
