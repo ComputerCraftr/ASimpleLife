@@ -328,5 +328,23 @@ fn public_session_refuses_bad_sources_and_wrong_seams_without_mutation() -> Resu
     );
     assert_eq!(session.generation(), 0);
     assert_eq!(session.sample_cell(2, 2), Some(true));
+
+    // A complete glider sector at the wrong location is not the same source
+    // as the sector authenticated at `origin`.
+    let displaced = source(1, (1, 0));
+    session
+        .try_load_grid(&displaced)
+        .map_err(|e| format!("load displaced: {e:?}"))?;
+    assert!(
+        session
+            .through_seam_query(origin, demand, 1_000_000)
+            .is_none()
+    );
+    assert!(
+        session
+            .through_seam_query((1, 0), demand, 1_000_000)
+            .is_some()
+    );
+    assert_eq!(session.generation(), 0);
     Ok(())
 }
