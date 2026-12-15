@@ -115,10 +115,22 @@ proof -
   show ?thesis unfolding packet_factor_agreement_def
   proof (intro allI impI ballI)
     fix r a
-    assume "r < 16" and "a \<in> set (packet_correlated_domain r)"
-    then show "packet_source_factor left rust_packet_correlated_ports (of_nat a) r =
+    assume bounded: "r < 16" and domain: "a \<in> set (packet_correlated_domain r)"
+    show "packet_source_factor left rust_packet_correlated_ports (of_nat a) r =
       packet_source_factor right rust_packet_correlated_ports (of_nat a) r"
-      using equal by (auto simp: packet_correlated_domain_def packet_fixed_difference_def packet_joint_view_def split: if_splits)
+    proof (cases "r \<in> {0,1,12,15}")
+      case True
+      then have choices: "r = 0 \<or> r = 1 \<or> r = 12 \<or> r = 15" by simp
+      from choices domain equal[THEN conjunct2] show ?thesis
+        by (elim disjE; simp_all add: packet_correlated_domain_def packet_joint_view_def; (elim disjE; simp))
+    next
+      case False
+      with domain have a: "a = 0" by (auto simp: packet_correlated_domain_def)
+      have same: "packet_source_factor left rust_packet_correlated_ports 0 r =
+          packet_source_factor right rust_packet_correlated_ports 0 r"
+        using equal[THEN conjunct1] False bounded unfolding packet_fixed_difference_def by blast
+      show ?thesis by (simp add: a same)
+    qed
   qed
 qed
 
