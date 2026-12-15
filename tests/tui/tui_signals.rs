@@ -17,6 +17,8 @@ use nix::unistd::Pid;
 #[cfg(feature = "resumable-gc")]
 #[path = "../support/gc_macrocell_fixture.rs"]
 mod gc_macrocell_fixture;
+#[cfg(target_os = "macos")]
+mod macos_resize;
 #[path = "../support/pty_session.rs"]
 mod pty_session;
 
@@ -320,20 +322,6 @@ fn repeated_pty_resizing_redraws_layout_and_remains_interactive() -> TestResult 
     }
     process.master.write_all(b"q")?;
     process.finish(0)
-}
-
-#[cfg(target_os = "macos")]
-#[test]
-fn one_quit_key_survives_simultaneous_resize_readiness() -> TestResult {
-    // Exercise the race between the signal pipe and terminal input. Waiting
-    // for a redraw here would serialize them and mask a lost readiness edge.
-    for _ in 0..8 {
-        let mut process = TerminalProcess::start(true)?;
-        process.signal(Signal::SIGWINCH)?;
-        process.master.write_all(b"q")?;
-        process.finish(0)?;
-    }
-    Ok(())
 }
 
 #[test]
