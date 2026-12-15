@@ -600,6 +600,11 @@ returns `None` without publishing a partial context.
 weights together. Shifts are 0–11, each weight and the prior are 0–7, and the
 forward and reverse first-hit results use the first nonzero accumulated sum
 modulo eight in their respective event orders. Reuse reads no source cells.
+The [transport proof](../proofs/subjects/encoded/Rust_Disconnected_Atlas_Transport.thy)
+tracks arbitrary powers of the twelve-label action. Its square has order six.
+Two shifts compose by addition modulo twelve when both the chart marks and
+observer weights move together. The forward and reverse traces are evaluated
+after placement. Individual mark patterns can repeat sooner than the labels.
 An invalid shift, weight or prior, or cancellation, returns `None`; retry is
 possible. The cycle is a label operation on this bounded observation, not a
 physical seam, a twelve-fold symmetry of Life, a full successor cache, or an

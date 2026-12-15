@@ -238,3 +238,78 @@ fn disconnected_context_binds_once_and_transports_marked_orders() -> Result<(), 
     assert_eq!(session.sample_cell(0, 0), Some(true));
     Ok(())
 }
+
+#[test]
+fn composed_chart_shifts_match_rebuilt_physical_sources_and_both_event_orders() -> Result<(), String>
+{
+    let (mut original, centers) = fixture();
+    // Break the four-chart repetition and use a birth in an asymmetric patch.
+    original.set(centers[0].0, centers[0].1, false);
+    let (x, y) = centers[7];
+    original.set(x, y, false);
+    for (dx, dy) in [(-1, -1), (1, 0), (0, 1)] {
+        original.set(x + dx, y + dy, true);
+    }
+    let weights = [0, 1, 5, 7, 3, 4, 2, 6, 3, 6, 5, 1];
+    let mut owner = HashLifeSession::new();
+    owner
+        .try_load_grid(&original)
+        .map_err(|e| format!("{e:?}"))?;
+    let mut bound = owner
+        .disconnected_atlas((0, 0), 1_000_000)
+        .ok_or("source")?;
+    let mut chronology_changes = 0;
+    let mut fixed_weight_errors = 0;
+    for a in 0_u8..12 {
+        let mut moved = BitGrid::empty();
+        let mut carried = weights;
+        for (i, &(sx, sy)) in centers.iter().enumerate() {
+            let target = (i + usize::from(a)) % 12;
+            let (dx, dy) = centers[target];
+            carried[target] = weights[i];
+            for v in -2..=2 {
+                for u in -2..=2 {
+                    // Distinct local frames preserve the center and its neighbors.
+                    let (p, q) = match i % 4 {
+                        0 => (u, v),
+                        1 => (-v, u),
+                        2 => (u, -v),
+                        _ => (v, u),
+                    };
+                    if original.get(sx + u, sy + v) {
+                        moved.set(dx + p, dy + q, true);
+                    }
+                }
+            }
+        }
+        let mut second = HashLifeSession::new();
+        second.try_load_grid(&moved).map_err(|e| format!("{e:?}"))?;
+        let mut rebound = second
+            .disconnected_atlas((0, 0), 1_000_000)
+            .ok_or("moved")?;
+        let physical = centers.map(|p| literal_next(&moved, p));
+        for b in 0_u8..12 {
+            let mut expected = physical;
+            let mut observer = carried;
+            expected.rotate_right(usize::from(b));
+            observer.rotate_right(usize::from(b));
+            for prior in 0..8 {
+                let answer = bound
+                    .readout((a + b) % 12, weights, prior)
+                    .ok_or("combined")?;
+                assert_eq!(Some(answer), rebound.readout(b, carried, prior));
+                assert_eq!((answer.marks, answer.weights), (expected, observer));
+                assert_eq!(answer.reuse_source_reads, 0);
+                let forward = trace(&expected, &observer, prior, false);
+                let reverse = trace(&expected, &observer, prior, true);
+                assert_eq!((answer.forward_first, answer.forward_final), forward);
+                assert_eq!((answer.reverse_first, answer.reverse_final), reverse);
+                chronology_changes += usize::from(forward.0 != reverse.0);
+                fixed_weight_errors +=
+                    usize::from(forward != trace(&expected, &weights, prior, false));
+            }
+        }
+    }
+    assert!(chronology_changes > 0 && fixed_weight_errors > 0);
+    Ok(())
+}
