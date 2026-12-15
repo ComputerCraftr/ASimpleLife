@@ -22,9 +22,15 @@ lemma parent_zero_left_success:
 lemma parent_empty_peer_success:
   assumes "fst (rust_parent_empty_check fixed right left limit cancelled) = Some True"
   shows "\<not> fixed \<and> (\<forall>b\<in>set right. \<not> b) \<and> (\<forall>b\<in>set left. \<not> b)"
-  using assms parent_zero_right_success parent_zero_left_success
-  unfolding rust_parent_empty_check_def
-  by (auto split: option.splits prod.splits if_splits)
+proof -
+  obtain initial consumed where ok: "\<not> fixed"
+    and rhs: "rust_parent_zero_right right limit cancelled initial = (True, consumed)"
+    and lhs: "fst (rust_parent_zero_left left limit cancelled consumed) = Some True"
+    using assms unfolding rust_parent_empty_check_def
+    by (auto split: option.splits prod.splits if_splits)
+  have checked: "fst (rust_parent_zero_right right limit cancelled initial)" using rhs by simp
+  show ?thesis using ok parent_zero_right_success[OF checked] parent_zero_left_success[OF lhs] by blast
+qed
 
 theorem parent_empty_peer_success_implies_zero:
   assumes success: "fst (rust_parent_empty_check fixed right (map table [0..<12]) limit cancelled) = Some True"
