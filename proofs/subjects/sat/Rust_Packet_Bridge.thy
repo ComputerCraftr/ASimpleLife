@@ -52,17 +52,37 @@ proof -
       packet_source_factor right rust_packet_independent_ports (of_nat a) r"
     proof (cases "r \<in> {0,3,12,15}")
       case True
-      then have choices: "r = 0 \<or> r = 3 \<or> r = 12 \<or> r = 15" by simp
-      from choices domain show ?thesis
-        by (elim disjE; simp_all add: packet_independent_domain_def;
-          elim disjE; simp add: view_agreement[of 0 False, simplified packet_independent_view_def Let_def]
-            view_agreement[of 0 True, simplified packet_independent_view_def Let_def]
-            view_agreement[of 1 False, simplified packet_independent_view_def Let_def]
-            view_agreement[of 1 True, simplified packet_independent_view_def Let_def]
-            view_agreement[of 2 False, simplified packet_independent_view_def Let_def]
-            view_agreement[of 2 True, simplified packet_independent_view_def Let_def]
-            view_agreement[of 3 False, simplified packet_independent_view_def Let_def]
-            view_agreement[of 3 True, simplified packet_independent_view_def Let_def])
+      consider (row0) "r = 0"
+        | (row3) "r = 3"
+        | (row12) "r = 12"
+        | (row15) "r = 15"
+        using True by auto
+      then show ?thesis
+      proof cases
+        case row0
+        have inputs: "a = 0 \<or> a = 1"
+          using domain row0 by (simp add: packet_independent_domain_def)
+        from inputs row0 view_agreement[of 0 False] view_agreement[of 0 True]
+        show ?thesis by (auto simp: packet_independent_view_def Let_def)
+      next
+        case row3
+        have inputs: "a = 0 \<or> a = 2"
+          using domain row3 by (simp add: packet_independent_domain_def)
+        from inputs row3 view_agreement[of 1 False] view_agreement[of 1 True]
+        show ?thesis by (auto simp: packet_independent_view_def Let_def)
+      next
+        case row12
+        have inputs: "a = 0 \<or> a = 4"
+          using domain row12 by (simp add: packet_independent_domain_def)
+        from inputs row12 view_agreement[of 2 False] view_agreement[of 2 True]
+        show ?thesis by (auto simp: packet_independent_view_def Let_def)
+      next
+        case row15
+        have inputs: "a = 0 \<or> a = 8"
+          using domain row15 by (simp add: packet_independent_domain_def)
+        from inputs row15 view_agreement[of 3 False] view_agreement[of 3 True]
+        show ?thesis by (auto simp: packet_independent_view_def Let_def)
+      qed
     next
       case False
       with domain have a: "a = 0" by (auto simp: packet_independent_domain_def)
@@ -136,10 +156,37 @@ proof -
       packet_source_factor right rust_packet_correlated_ports (of_nat a) r"
     proof (cases "r \<in> {0,1,12,15}")
       case True
-      then have choices: "r = 0 \<or> r = 1 \<or> r = 12 \<or> r = 15" by simp
-      from choices domain show ?thesis
-        by (elim disjE; simp_all add: packet_correlated_domain_def;
-          elim disjE; simp add: equal[THEN conjunct2, simplified packet_joint_view_def])
+      consider (row0) "r = 0"
+        | (row1) "r = 1"
+        | (row12) "r = 12"
+        | (row15) "r = 15"
+        using True by auto
+      then show ?thesis
+      proof cases
+        case row0
+        have inputs: "a = 0 \<or> a = 1 \<or> a = 2 \<or> a = 3"
+          using domain row0 by (simp add: packet_correlated_domain_def)
+        from inputs row0 show ?thesis
+          by (auto simp: equal[THEN conjunct2, simplified packet_joint_view_def])
+      next
+        case row1
+        have inputs: "a = 0 \<or> a = 1 \<or> a = 2 \<or> a = 3"
+          using domain row1 by (simp add: packet_correlated_domain_def)
+        from inputs row1 show ?thesis
+          by (auto simp: equal[THEN conjunct2, simplified packet_joint_view_def])
+      next
+        case row12
+        have inputs: "a = 0 \<or> a = 4"
+          using domain row12 by (simp add: packet_correlated_domain_def)
+        from inputs row12 show ?thesis
+          by (auto simp: equal[THEN conjunct2, simplified packet_joint_view_def])
+      next
+        case row15
+        have inputs: "a = 0 \<or> a = 8"
+          using domain row15 by (simp add: packet_correlated_domain_def)
+        from inputs row15 show ?thesis
+          by (auto simp: equal[THEN conjunct2, simplified packet_joint_view_def])
+      qed
     next
       case False
       with domain have a: "a = 0" by (auto simp: packet_correlated_domain_def)
