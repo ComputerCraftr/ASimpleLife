@@ -3,8 +3,7 @@ use syn::{ImplItem, Item, Stmt};
 
 // Reuse the repository's scope-aware normalizer; do not introduce another
 // syntax visitor for alpha-equivalent bodies.
-#[path = "../../../src/test_support/source_policy/source_policy_duplicates_alpha.rs"]
-mod alpha;
+use super::source_policy_alpha as alpha;
 
 pub fn translate(planar: &str, faq: &str) -> Result<String, String> {
     // The widened adapter calls the separately lowered, checked FAQ circuit.

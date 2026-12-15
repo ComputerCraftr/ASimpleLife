@@ -540,6 +540,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::atlas_arithmetic::translate(disconnected_atlas)?,
         rust_import::atlas_trace::translate(disconnected_atlas)?,
         rust_import::atlas_admission::translate(disconnected_atlas)?,
+        rust_import::atlas_caller::translate(disconnected_atlas)?,
         rust_import::miter_tri::translate(compact_miter)?,
         rust_import::miter_dispatch::replay_rules(compact_miter)?,
         rust_import::packet_precision::translate(hermite_wire)?,

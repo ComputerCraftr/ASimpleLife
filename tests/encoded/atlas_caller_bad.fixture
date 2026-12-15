@@ -1,0 +1,6 @@
+const COUNT: usize = 12;
+impl DisconnectedAtlas<'_> {
+    pub fn readout(&mut self, shift: u8, weights: [u8; COUNT], prior: u8) -> Option<DisconnectedAtlasReadout> {
+        None
+    }
+}

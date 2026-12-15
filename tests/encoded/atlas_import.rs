@@ -45,3 +45,13 @@ fn atlas_admission_import_checks_renamed_predicates() -> Result<(), String> {
     assert!(asl_proof_import::atlas_admission::translate(unsupported).is_err());
     Ok(())
 }
+
+#[test]
+fn atlas_caller_import_rejects_unchecked_publication() -> Result<(), String> {
+    let source = include_str!("../../src/hashlife/session/disconnected_atlas.rs");
+    let unsupported = include_str!("atlas_caller_bad.fixture");
+    let result = asl_proof_import::atlas_caller::translate(source)?;
+    assert!(result.contains("rust_atlas_readout"));
+    assert!(asl_proof_import::atlas_caller::translate(unsupported).is_err());
+    Ok(())
+}

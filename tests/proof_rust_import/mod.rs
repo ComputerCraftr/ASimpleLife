@@ -1,11 +1,15 @@
 //! Narrow, fail-closed syntax-directed importer for the separator port geometry.
 
+#[path = "../../src/test_support/source_policy/source_policy_duplicates_alpha.rs"]
+mod source_policy_alpha;
 mod syntax_path;
 
 #[path = "encoded/atlas_admission.rs"]
 pub mod atlas_admission;
 #[path = "encoded/atlas_arithmetic.rs"]
 pub mod atlas_arithmetic;
+#[path = "encoded/atlas_caller.rs"]
+pub mod atlas_caller;
 #[path = "encoded/atlas_trace.rs"]
 pub mod atlas_trace;
 #[path = "bf/bf_cpu.rs"]
