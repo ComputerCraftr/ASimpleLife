@@ -35,6 +35,12 @@ mod faq_six_demand;
 mod marked_parent;
 #[cfg(feature = "experimental-future")]
 mod monge_cost;
+#[cfg(all(
+    feature = "experimental-future",
+    feature = "authoritative-d4",
+    not(feature = "pressure-short-prefix")
+))]
+mod periodic_source;
 #[cfg(feature = "experimental-future")]
 pub use monge_cost::{CostChart, CostParent, CostSector, FourTickCost};
 #[cfg(feature = "experimental-future")]

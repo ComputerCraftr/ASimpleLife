@@ -120,3 +120,12 @@ fn packet_product_imports_real_source() -> Result<(), String> {
     ))
     .map(|_| ())
 }
+
+#[test]
+fn periodic_monge_source_imports_actual_callers() -> Result<(), String> {
+    lowering::periodic_source::translate(include_str!(
+        "../../src/hashlife/session/periodic_source.rs"
+    ))?;
+    lowering::monge_session::translate(include_str!("../../src/hashlife/session/faq_demand.rs"))?;
+    Ok(())
+}

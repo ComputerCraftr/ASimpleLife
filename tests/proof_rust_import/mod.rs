@@ -140,6 +140,8 @@ pub mod packet_caller;
 pub mod packet_source;
 #[path = "packed/parent.rs"]
 pub mod parent;
+#[path = "monge/periodic_source.rs"]
+pub mod periodic_source;
 #[path = "faq/planar_circuit.rs"]
 pub mod planar_circuit;
 #[path = "sat/sat_caller.rs"]

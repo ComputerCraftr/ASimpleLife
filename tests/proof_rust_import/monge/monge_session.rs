@@ -30,20 +30,78 @@ const EXPECTED: &str = r###"    pub(in crate::hashlife) fn try_monge_four_tick(
                 .checked_add(1)?,
         )?;
         let remaining = budget.checked_sub(node_work)?;
-        let mut result =
+        #[cfg(all(
+            feature = "experimental-future",
+            feature = "authoritative-d4",
+            not(feature = "pressure-short-prefix")
+        ))]
+        let periodic = guarded
+            .then(|| self.periodic_source_16(root, origin))
+            .flatten();
+        #[cfg(all(
+            feature = "experimental-future",
+            feature = "authoritative-d4",
+            feature = "packed-leaf",
+            not(feature = "pressure-short-prefix")
+        ))]
+        let packed_geometry = guarded
+            && periodic.is_none()
+            && origin == (self.current_origin_x, self.current_origin_y)
+            && matches!(self.engine.node_columns.level(root), 4 | 5);
+        let reader = |x, y| {
+            self.engine.node_cell_alive(
+                root,
+                self.current_origin_x,
+                self.current_origin_y,
+                origin.0 + Coord::from(x),
+                origin.1 + Coord::from(y),
+            )
+        };
+        #[cfg(all(
+            feature = "experimental-future",
+            feature = "authoritative-d4",
+            not(feature = "pressure-short-prefix")
+        ))]
+        let mut result = if let Some(words) = periodic {
             crate::hashlife::scheduler::packed_parent::deep_constraint::monge_four_tick::solve(
                 demand,
                 guarded,
                 remaining,
-                |x, y| {
-                    self.engine.node_cell_alive(
-                        root,
-                        self.current_origin_x,
-                        self.current_origin_y,
-                        origin.0 + Coord::from(x),
-                        origin.1 + Coord::from(y),
-                    )
-                },
+                |x, y| super::periodic_source::read_periodic_16(words, x, y),
+            )
+        } else {
+            #[cfg(feature = "packed-leaf")]
+            if packed_geometry {
+                let mut packed = None;
+                crate::hashlife::scheduler::packed_parent::deep_constraint::monge_four_tick::solve(
+                    demand,
+                    guarded,
+                    remaining,
+                    |x, y| {
+                        let words = *packed.get_or_insert_with(|| {
+                            super::periodic_source::packed_source_16(self, root)
+                        });
+                        super::periodic_source::read_packed_16(words, x, y)
+                    },
+                )
+            } else {
+                crate::hashlife::scheduler::packed_parent::deep_constraint::monge_four_tick::solve(
+                    demand, guarded, remaining, reader,
+                )
+            }
+            #[cfg(not(feature = "packed-leaf"))]
+            crate::hashlife::scheduler::packed_parent::deep_constraint::monge_four_tick::solve(
+                demand, guarded, remaining, reader,
+            )
+        }?;
+        #[cfg(not(all(
+            feature = "experimental-future",
+            feature = "authoritative-d4",
+            not(feature = "pressure-short-prefix")
+        )))]
+        let mut result =
+            crate::hashlife::scheduler::packed_parent::deep_constraint::monge_four_tick::solve(
+                demand, guarded, remaining, reader,
             )?;
         result.work_bound = result.work_bound.checked_add(node_work)?;
         if self.engine.arena_epoch != epoch || self.engine.poll_advance_cancellation() {

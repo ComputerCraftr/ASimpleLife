@@ -213,6 +213,10 @@ const DONORS: &[(&str, &str)] = &[
         "src/hashlife/scheduler/discovery/constraint_wave.rs",
     ),
     ("step0.rs", "src/hashlife/scheduler/discovery/step0.rs"),
+    (
+        "periodic_source.rs",
+        "src/hashlife/session/periodic_source.rs",
+    ),
 ];
 
 pub(super) fn run() -> Result<()> {
@@ -495,6 +499,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         parent_miter,
         constraint_wave,
         step0,
+        periodic_source,
     ] = contents.as_slice()
     else {
         return Err("missing Rust donor".into());
@@ -564,6 +569,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::faq_response::translate(faq)?,
         rust_import::faq_schedule::translate(faq)?,
         rust_import::monge_session::translate(faq_session)?,
+        rust_import::periodic_source::translate(periodic_source)?,
         rust_import::faq_chart_world::translate(faq_session, faq_ai, faq, bitgrid)?,
         rust_import::monge_receiver::translate(faq_ai, monge)?,
         rust_import::bf_rom::translate(bf_rom)?,
