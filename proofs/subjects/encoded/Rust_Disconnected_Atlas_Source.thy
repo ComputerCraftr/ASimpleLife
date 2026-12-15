@@ -1,5 +1,5 @@
 theory Rust_Disconnected_Atlas_Source
-  imports Rust_Disconnected_Atlas_Caller
+  imports Rust_Disconnected_Atlas_Caller Rust_Faq_Reader
 begin
 
 text \<open>The reader is an abstract view of node_cell_alive at coordinates
@@ -100,6 +100,52 @@ proof -
   show ?thesis using mark rust_atlas_mark_is_physical_life[OF reader] by simp
 qed
 
+
+text \<open>The existing source-checked physical reader refines an independent
+immutable tree world when zero population implies empty descendants. This
+connects that reader to the admitted atlas marks. The arena child/population
+invariant, Rust lifetime and the integer-width correspondence remain explicit
+assumptions.\<close>
+
+theorem rust_atlas_bound_reader_marks_are_tree_life:
+  fixes root :: nat and root_x root_y atlas_x atlas_y :: int
+  assumes level: "level < 127"
+    and coordinates: "-9223372036854775808 \<le> root_x" "root_x \<le> 9223372036854775807"
+      "-9223372036854775808 \<le> root_y" "root_y \<le> 9223372036854775807"
+      "-9223372036854775808 \<le> atlas_x" "atlas_x + 27 \<le> 9223372036854775807"
+      "-9223372036854775808 \<le> atlas_y" "atlas_y + 20 \<le> 9223372036854775807"
+    and children: "\<And>node i. pop node = 0 \<Longrightarrow> i < 4 \<Longrightarrow> pop (child node i) = 0"
+    and binding: "rust_atlas_bind
+      (\<lambda>x y. rust_faq_node_sample pop child level root root_x root_y
+        (atlas_x + int x) (atlas_y + int y))
+      level budget preflight_ok cancel_during epoch_ok cancel_after = Some (marks, reads)"
+    and chart: "chart < 12"
+  shows "marks ! chart = synchronous_step
+    (\<lambda>p. faq_tree_world pop child level root root_x root_y (fst p) (snd p))
+    (atlas_x + int ((chart mod 4) * 7) + 3, atlas_y + int ((chart div 4) * 7) + 3)"
+proof -
+  let ?reader = "\<lambda>x y. rust_faq_node_sample pop child level root root_x root_y
+    (atlas_x + int x) (atlas_y + int y)"
+  let ?world = "\<lambda>p. faq_tree_world pop child level root root_x root_y (fst p) (snd p)"
+  have sample: "rust_faq_node_sample pop child level root root_x root_y x y =
+      faq_tree_world pop child level root root_x root_y x y" for x y
+  proof (rule rust_faq_physical_reader_local_population)
+    show "level < 127" by (rule level)
+  next
+    fix node i :: nat
+    assume "pop node = 0" "i < 4"
+    then show "pop (child node i) = 0" by (rule children)
+  qed
+  have mapped: "rust_atlas_cell ?reader chart x y =
+      ?world (atlas_x + int ((chart mod 4) * 7) + int x,
+             atlas_y + int ((chart div 4) * 7) + int y)" for x y
+    using sample[of "atlas_x + int ((chart mod 4) * 7 + x)"
+      "atlas_y + int ((chart div 4) * 7 + y)"]
+    by (simp add: rust_atlas_cell_def of_nat_add algebra_simps)
+  show ?thesis
+    by (rule rust_atlas_bound_marks_are_physical_life[OF binding chart])
+      (use mapped in auto)
+qed
 
 theorem rust_atlas_admission_and_readout:
   assumes binding: "rust_atlas_bind reader level budget preflight_ok cancel_during epoch_ok cancel_after = Some (marks, reads)"
