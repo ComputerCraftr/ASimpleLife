@@ -332,6 +332,43 @@ lemma rust_physical_first_hit_complete:
   "rust_physical_first_hit values = None \<longleftrightarrow> fst values = 0 \<and> snd values = 0"
   by (auto simp: rust_physical_first_hit_def)
 
+text \<open>For a source accepted by the imported guard, the same checked square
+seam supplies both ordered observations and the physical crop. The two
+orders refer to observation order; neither asserts reverse Life evolution.
+This statement retains the finite four-glider and fixed-covector bounds of
+the preceding lemmas.\<close>
+
+theorem rust_physical_source_crop_and_both_hits:
+  fixes words :: "64 word list"
+  assumes source: "rust_source_authenticate words = Some (of_nat inlet)"
+    and bounds: "inlet < 16" "1 \<le> prior" "prior < 8" "a < 8" "x < 16" "y < 16"
+    and charts: "f \<in> set encoded_legal_charts" "g \<in> set encoded_legal_charts"
+  defines "seam_inv \<equiv> encoded_inverse_seam (encoded_square_seams ! a)"
+    and "forward \<equiv> encoded_literal_seam_values (of_nat inlet) (of_nat prior) f g seam_inv"
+    and "reverse \<equiv> encoded_literal_seam_values (of_nat inlet) (of_nat prior) g f seam_inv"
+    and "cells \<equiv> rust_source_cells (of_nat inlet)"
+    and "after_four \<equiv> map (encoded_square_action a) (encoded_shift_cells 1 cells)"
+    and "crop \<equiv> encoded_crop_action a (int x, int y)"
+  shows "words = rust_source_pack cells \<and>
+    rust_physical_admit (encoded_square_seams ! a) = Some (a, seam_inv) \<and>
+    rust_physical_values (of_nat inlet) (of_nat prior) f g seam_inv [1,-1,0,0] 8 = Some forward \<and>
+    rust_physical_values (of_nat inlet) (of_nat prior) g f seam_inv [1,-1,0,0] 8 = Some reverse \<and>
+    (rust_physical_first_hit forward = Some 0 \<longleftrightarrow> fst forward \<noteq> 0) \<and>
+    (rust_physical_first_hit forward = Some 1 \<longleftrightarrow> fst forward = 0 \<and> snd forward \<noteq> 0) \<and>
+    (rust_physical_first_hit forward = None \<longleftrightarrow> fst forward = 0 \<and> snd forward = 0) \<and>
+    (rust_physical_first_hit reverse = Some 0 \<longleftrightarrow> fst reverse \<noteq> 0) \<and>
+    (rust_physical_first_hit reverse = Some 1 \<longleftrightarrow> fst reverse = 0 \<and> snd reverse \<noteq> 0) \<and>
+    (rust_physical_first_hit reverse = None \<longleftrightarrow> fst reverse = 0 \<and> snd reverse = 0) \<and>
+    rust_physical_crop_coord a (int x) (int y) = crop \<and>
+    (synchronous_ticks 4 (\<lambda>p. p \<in> set after_four) (fst crop + 8, snd crop + 8) \<longleftrightarrow>
+      synchronous_ticks 8 (\<lambda>p. p \<in> set cells) (int x + 8, int y + 8))"
+  using rust_source_admission_exact_patches(3)[OF source]
+    rust_physical_seam_checked_action[OF bounds(4)]
+    rust_physical_both_ordered_values[OF bounds(2,3,1,4) charts]
+    rust_encoded_physical_crop_after_seam[OF source bounds(4,1,5,6)]
+  by (auto simp: seam_inv_def forward_def reverse_def cells_def after_four_def crop_def
+      rust_physical_first_hit_def)
+
 lemma rust_physical_mod4_quarter_turn_order_and_nohit_witness:
   "rust_physical_values 5 1 [1,2,3,0] [0,1,2,3] [3,0,1,2] [1,-1,0,0] 4 = Some (0,1) \<and>
    rust_physical_values 5 1 [0,1,2,3] [1,2,3,0] [3,0,1,2] [1,-1,0,0] 4 = Some (2,3) \<and>
