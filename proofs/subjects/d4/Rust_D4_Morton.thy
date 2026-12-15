@@ -172,8 +172,12 @@ lemma rust_prefix_stopped:
 lemma rust_prefix_assembly_small:
   assumes "n \<in> {1,4,16}"
   shows "rust_prefix_assembly n words = (rust_equal_prefix_parent n words, 4*n)"
-  using assms by (auto simp: rust_prefix_assembly_def rust_prefix_append_def
-      rust_equal_prefix_parent_def Let_def)
+proof -
+  consider "n = 1" | "n = 4" | "n = 16" using assms by auto
+  then show ?thesis
+    by cases (simp_all add: rust_prefix_assembly_def rust_prefix_append_def
+      rust_equal_prefix_parent_def Let_def; simp only: numeral_2_eq_2 numeral_3_eq_3 One_nat_def)
+qed
 
 lemma rust_prefix_assembly_saturated:
   "rust_prefix_assembly 64 words =
@@ -181,6 +185,19 @@ lemma rust_prefix_assembly_saturated:
       drop_bit 64 (words ! 1 AND push_bit 64 (-1::128 word)), 128)"
   "rust_prefix_assembly 128 words = (words ! 0, 128)"
   by (simp_all add: rust_prefix_assembly_def rust_prefix_append_def Let_def)
+
+lemma rust_prefix_assembly_large:
+  assumes "n = 64 \<or> n = 128"
+  shows "fst (rust_prefix_assembly n words) = rust_equal_prefix_parent n words"
+  using assms by (elim disjE; hypsubst;
+    simp add: rust_prefix_assembly_saturated rust_equal_prefix_parent_def)
+
+lemma rust_prefix_large_routes:
+  "list_all (\<lambda>n. list_all (\<lambda>q. list_all (\<lambda>i.
+    q*n+i < 128 \<longrightarrow> packet_prefix_sources n (127-(q*n+i)) = [q] \<and>
+    127-(q*n+i) < 128 \<and> 127-(q*n+i) + q*n = 127-i)
+      [0..<n]) [0..<4]) [64,128]"
+  by eval
 
 lemma rust_prefix_assembly_bit:
   assumes width: "n \<in> {1,4,16,64,128}" and quadrant: "q < 4" and offset: "i < n"
@@ -193,11 +210,16 @@ proof (cases "n \<in> {1,4,16}")
     by (simp only: rust_prefix_assembly_small[OF True] fst_conv)
 next
   case False
-  have cases: "n = 64 \<and> (q = 0 \<or> q = 1) \<or> n = 128 \<and> q = 0"
-    using width False kept by (auto; presburger)
-  then show ?thesis using offset kept
-    by (auto simp: rust_prefix_assembly_saturated bit_or_iff bit_and_iff bit_not_iff
-        bit_drop_bit_eq bit_push_bit_iff; presburger)
+  have large: "n = 64 \<or> n = 128" using width False by auto
+  have ns: "n \<in> set [64,128]" using large by simp
+  have qs: "q \<in> set [0..<4]" using quadrant by simp
+  have iset: "i \<in> set [0..<n]" using offset by simp
+  note nr = bspec[OF rust_prefix_large_routes[unfolded list_all_iff] ns]
+  note qr = bspec[OF nr qs]
+  note route = mp[OF bspec[OF qr iset] kept]
+  have bound: "127-(q*n+i) < 128" using route by blast
+  show ?thesis using packet_equal_prefix_parent_union[OF bound, where words=words and n=n] route
+    by (simp add: rust_prefix_assembly_large[OF large])
 qed
 
 end
