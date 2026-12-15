@@ -38,20 +38,40 @@ pub(super) fn write_report(path: &Path, bytes: &[u8]) -> Result<(), String> {
         .map_err(|error| format!("cannot create report {}: {error}", temporary.display()))?;
     let written = file.write_all(bytes).and_then(|()| file.sync_all());
     drop(file);
-    // Publish complete bytes without replacing an earlier run, even on Unix.
-    let published = written.and_then(|()| fs::hard_link(&temporary, path));
-    let cleaned = fs::remove_file(&temporary);
-    published
-        .and(cleaned)
-        .map_err(|error| format!("cannot finish report {}: {error}", path.display()))
+    let published = written.and_then(|()| publish_new_report(&temporary, path));
+    if published.is_err() {
+        // Retain the publication error even if removing the staging file fails.
+        let _ = fs::remove_file(&temporary);
+    }
+    published.map_err(|error| format!("cannot finish report {}: {error}", path.display()))
+}
+
+fn publish_new_report(temporary: &Path, path: &Path) -> std::io::Result<()> {
+    // Android app policies can deny hard links even in a writable directory.
+    // Rename without replacement keeps both atomic publication and no-clobber.
+    #[cfg(any(target_os = "android", target_os = "linux", target_os = "macos"))]
+    {
+        use rustix::fs::{CWD, RenameFlags, renameat_with};
+        use rustix::io::Errno;
+
+        match renameat_with(CWD, temporary, CWD, path, RenameFlags::NOREPLACE) {
+            Ok(()) => return Ok(()),
+            // Retain the hard-link path on filesystems without exclusive rename.
+            Err(Errno::NOSYS | Errno::INVAL | Errno::OPNOTSUPP) => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    fs::hard_link(temporary, path)?;
+    fs::remove_file(temporary)
 }
 
 #[test]
 fn report_publication_preserves_previous_results() -> Result<(), String> {
     use crate::test_support::compiled_c::IsolatedProcessWorkspace;
 
-    let workspace = IsolatedProcessWorkspace::create(&root().join("output-work"))
-        .map_err(|error| error.to_string())?;
+    let workspace =
+        IsolatedProcessWorkspace::create(&std::env::temp_dir().join("asl-report-tests"))
+            .map_err(|error| error.to_string())?;
     let directory = workspace.path.join("reports");
     let report = directory.join("report.json");
     write_report(&report, b"first")?;
