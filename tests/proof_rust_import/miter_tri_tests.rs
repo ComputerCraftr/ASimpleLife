@@ -90,3 +90,25 @@ fn correlated_verifier_binding_rejects_wrong_joint_receiver() -> Result<(), Stri
     );
     Ok(())
 }
+
+#[test]
+fn packet_recovery_source_binding_covers_actual_loop() -> Result<(), String> {
+    let actual = include_str!(
+        "../../src/hashlife/scheduler/packed_parent/deep_constraint/compact_miter/hermite_wire.rs"
+    );
+    let definitions = lowering::packet_recovery::translate(actual)?;
+    assert!(definitions.contains("rust_packet_recover"));
+    assert_eq!(
+        definitions,
+        lowering::packet_recovery::translate(include_str!(
+            "fixtures/packet_recovery_renamed.fixture"
+        ))?
+    );
+    assert!(
+        lowering::packet_recovery::translate(include_str!(
+            "fixtures/packet_recovery_wrong.fixture"
+        ))
+        .is_err()
+    );
+    Ok(())
+}

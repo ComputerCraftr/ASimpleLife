@@ -520,6 +520,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::packet_precision::translate(hermite_wire)?,
         rust_import::packet_verifier::translate(hermite_wire)?,
         rust_import::packet_source::translate(wide_miter_source)?,
+        rust_import::packet_recovery::translate(hermite_wire)?,
         rust_import::packet_correlated::translate(correlated)?,
         rust_import::encoded_interval::translate_nohit(glider)?,
         rust_import::encoded_interval::admission::translate_seam(glider)?,
