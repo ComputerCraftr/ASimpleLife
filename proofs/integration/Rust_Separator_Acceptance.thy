@@ -530,6 +530,7 @@ rust_checked parent_empty_peer_success parent_empty_peer_success_implies_zero pa
     rust_spatial_guard_horizon
     spatial_axis_projection_halo
     rust_spatial_projection_locality
+    rust_batch_owner_disposition
     rust_shape_backing_checked_exact
     rust_shape_backing_checked_page_overflow
     rust_shape_backing_checked_first_and_directory

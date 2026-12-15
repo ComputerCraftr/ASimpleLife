@@ -147,6 +147,7 @@ const DONORS: &[(&str, &str)] = &[
         "src/hashlife/scheduler/discovery/arena.rs",
     ),
     ("memory.rs", "src/hashlife/memory.rs"),
+    ("batch_prepare.rs", "src/hashlife/memory/batch_prepare.rs"),
     (
         "mandatory_nodes.rs",
         "src/hashlife/memory/mandatory_nodes.rs",
@@ -496,6 +497,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         mandatory,
         discovery_arena,
         memory,
+        batch_prepare,
         mandatory_nodes,
         owner,
         cache_lifecycle,
@@ -613,6 +615,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::bf_ram::translate(layout, otca, qft_read)?,
         rust_import::gc_shape_tail::translate(shape_rows, shape_trim, gc)?,
         rust_import::gc_shape_tail::translate_backing(shape_rows, memory, mandatory_nodes)?,
+        rust_import::gc_batch_owner::translate(batch_prepare, memory)?,
         rust_import::gc_pages::verify_result_owners(cache_lifecycle)?,
         rust_import::gc_pages::translate(bounded_release, transform, dense, tail, shape_reclaim)?,
         rust_import::gc_pages::translate_owned(tail, root_walk)?,

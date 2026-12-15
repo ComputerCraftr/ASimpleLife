@@ -94,3 +94,14 @@ fn compact_backing_transaction_rejects_ownership_and_charge_mutations() -> Resul
     }
     Ok(())
 }
+
+#[test]
+fn staged_batch_owner_source_is_checked() -> Result<(), String> {
+    let source = include_str!("../../src/hashlife/memory/batch_prepare.rs");
+    let definitions = asl_proof_import::gc_batch_owner::translate(
+        source,
+        include_str!("../../src/hashlife/memory.rs"),
+    )?;
+    assert!(definitions.contains("rust_batch_disposition"));
+    Ok(())
+}

@@ -395,4 +395,14 @@ theorem rust_idle_trim_restart:
   "rust_idle_restart None table_changed rows_changed = None"
   by (simp_all add: rust_idle_restart_def)
 
+text \<open>Owner-control projection only. Helper correctness, uninterrupted publication,
+and preservation of live contents and accounting are independent obligations.\<close>
+
+theorem rust_batch_owner_disposition:
+  "rust_batch_disposition False poll_failed valid = 0"
+  "rust_batch_disposition True True valid = 1"
+  "rust_batch_disposition True False False = 1"
+  "rust_batch_disposition True False True = 2"
+  by (simp_all add: rust_batch_disposition_def)
+
 end
