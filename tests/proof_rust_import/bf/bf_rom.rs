@@ -137,9 +137,44 @@ pub fn translate(source: &str) -> Result<String, String> {
             return Err(format!("unsupported QFT ROM {name} AST"));
         }
     }
+    // Project the checked builder at a single program counter. A later
+    // address write overwrites an earlier one. Abstract both in-place sorts
+    // by a permutation of whole groups, never of the two columns separately.
     Ok(r#"
 definition rust_bf_rom_row :: "bool list \<Rightarrow> bool list \<Rightarrow> bool list \<Rightarrow> bool list \<Rightarrow> bool list \<Rightarrow> bool list \<Rightarrow> bool list \<Rightarrow> bool list" where
   "rust_bf_rom_row op v1 m1 v2 m2 v3 m3 =
     rev op @ rev v1 @ rev m1 @ rev v2 @ rev m2 @ rev v3 @ rev m3"
+
+fun rust_bf_blank :: "bool list \<Rightarrow> bool option list" where
+  "rust_bf_blank [] = []"
+| "rust_bf_blank (b # bs) =
+    (if b \<or> bs = [] then map Some (b # bs) else None # rust_bf_blank bs)"
+
+fun rust_bf_group :: "nat \<times> 'a \<Rightarrow> ('a \<times> nat list) list \<Rightarrow> ('a \<times> nat list) list" where
+  "rust_bf_group p [] = [(snd p, [fst p])]"
+| "rust_bf_group p (g # gs) =
+    (if fst g = snd p then (fst g, snd g @ [fst p]) # gs
+     else g # rust_bf_group p gs)"
+
+definition rust_bf_groups :: "bool list list \<Rightarrow> (bool option list \<times> nat list) list" where
+  "rust_bf_groups rows = foldl (\<lambda>gs p. rust_bf_group p gs) []
+    (zip [0..<length rows] (map rust_bf_blank rows))"
+
+fun rust_bf_address :: "('a \<times> nat list) list \<Rightarrow> nat \<Rightarrow> nat option" where
+  "rust_bf_address [] pc = None"
+| "rust_bf_address (g # gs) pc =
+    (case rust_bf_address gs pc of Some h \<Rightarrow> Some (Suc h)
+     | None \<Rightarrow> if pc \<in> set (snd g) then Some 0 else None)"
+
+fun rust_bf_lsb :: "nat \<Rightarrow> nat \<Rightarrow> nat list" where
+  "rust_bf_lsb 0 n = []"
+| "rust_bf_lsb (Suc k) n = n mod 2 # rust_bf_lsb k (n div 2)"
+
+definition rust_bf_addr_bits :: "('a \<times> nat list) list \<Rightarrow> nat \<Rightarrow> nat list option" where
+  "rust_bf_addr_bits gs pc = map_option (rust_bf_lsb 10) (rust_bf_address gs pc)"
+
+definition rust_bf_word_at :: "(bool option list \<times> nat list) list \<Rightarrow> nat \<Rightarrow> bool option list" where
+  "rust_bf_word_at gs h =
+    (let w = fst (gs ! h) in if h < 10 then map (\<lambda>b. Some (b = Some True)) w else w)"
 "#.into())
 }

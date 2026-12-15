@@ -104,3 +104,36 @@ fn selected_rom_words_decode_to_original_fields() -> Result<(), String> {
     }
     Ok(())
 }
+
+#[test]
+fn every_address_selects_its_word_after_both_rom_sorts() -> Result<(), String> {
+    // 36 distinct instructions. The first four recur ten times each, so
+    // frequency ties and the separately sorted tail both affect placement.
+    let mut source = String::new();
+    let mut expected = Vec::new();
+    for pc in 0..72 {
+        let id = if pc < 36 { (pc * 13) % 36 } else { pc % 4 };
+        let literal = id * 1025;
+        source.push_str(&format!("{pc}. MNZ 0 {literal} 0\n"));
+        expected.push(literal);
+    }
+    let rom = qft_rom::encode(&source)?;
+    assert_eq!(rom.words.len(), 36);
+    assert_eq!(rom.addresses.len(), expected.len());
+    let mut visited = std::collections::BTreeSet::new();
+    for (pc, (addr, literal)) in rom.addresses.iter().zip(expected).enumerate() {
+        assert_eq!(addr.len(), 10);
+        let index = usize::try_from(read_field(addr.as_bytes())?).map_err(|e| e.to_string())?;
+        visited.insert(index);
+        let row = rom.words.get(index).ok_or("invalid hash address")?;
+        assert_eq!(row.len(), 41);
+        assert_eq!(row.starts_with(' '), index >= 10);
+        let bits = row.replace(' ', "0");
+        let bytes = bits.as_bytes();
+        assert_eq!(read_field(&bytes[..13])?, 0);
+        assert_eq!(read_field(&bytes[13..29])?, literal, "wrong word at {pc}");
+        assert_eq!(read_field(&bytes[29..])?, 0);
+    }
+    assert_eq!(visited.len(), rom.words.len());
+    Ok(())
+}

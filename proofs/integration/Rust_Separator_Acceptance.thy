@@ -233,6 +233,7 @@ rust_checked parent_empty_peer_success parent_empty_peer_success_implies_zero pa
     rust_faq_memo_cancelled_or_epoch_changed
     rust_bf_rom_row_width
     rust_bf_rom_decoder_inverse
+    rust_bf_grouping_exact rust_bf_rom_two_table_lookup rust_bf_rom_fetch_fields
     rust_pressure_success_fits
     rust_pressure_release_success_fits
     rust_pressure_insufficient_refusal

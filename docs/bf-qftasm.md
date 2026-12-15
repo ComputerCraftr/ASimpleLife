@@ -187,7 +187,7 @@ built or a Conway simulation has reached READY.
 These checks exercise the compiler and readout.
 
 ```sh
-cargo test --locked --test bf_qftasm
+cargo test --locked --test bf_qftasm --test bf_rom_import
 cargo test --locked --test bf_register_cli public_qftasm
 ASL_QFT_DEVKIT="$QFT_DEVKIT" cargo test --locked --lib physical_ram_template_all_diagonals -- --ignored
 ASL_QFT_DEVKIT="$QFT_DEVKIT" cargo test --release --locked --test bf_headless native_qft -- --ignored --nocapture --test-threads=1
@@ -199,6 +199,8 @@ uses the sampled pixel values as a premise for reading back the initial byte.
 The native register sweep builds each of the 256 input bytes and checks the
 saved board for that byte, a zero program counter, zero output and clear READY
 and HALT flags before any ticks.
+
+The ROM test decodes all 72 addresses in a program with repeated words and frequency ties. The table proof checks that each address selects the original instruction fields, assuming omitted leading columns read as zero and sorting preserves whole groups.
 
 The instruction-level tests exercise the loop example across all byte inputs,
 including wraparound, and check unsupported cases. They are not a proof of the
