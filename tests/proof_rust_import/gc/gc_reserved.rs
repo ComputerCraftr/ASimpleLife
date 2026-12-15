@@ -133,7 +133,8 @@ pub fn translate(stream: &str, memory: &str, owner: &str, errors: &str) -> Resul
     else {
         return Err("reserved poll flow".into());
     };
-    let expected_deferred: Stmt = parse_quote!(if let Some(error) = self.pending_failure.take() {
+    let expected_deferred: Stmt = parse_quote!(if let Some(Err(error)) = self.deferred {
+        self.deferred = None;
         cleanup_failed_stream(s);
         self.started = false;
         return Some(Err(error));
@@ -209,9 +210,9 @@ pub fn translate(stream: &str, memory: &str, owner: &str, errors: &str) -> Resul
         || *cap != parse_quote!(let cap=s.allocated_bytes().min(s.limits.hard_memory_bytes);)
         || *begin != parse_quote!(s.engine.begin_allocation_transaction(cap);)
         || *build
-            != parse_quote!(let ready = match self.completed_result {
-            Some(result) => Some(result),
-            None => self.build(&mut s.engine, root),
+            != parse_quote!(let ready = match self.deferred {
+            Some(Ok(result)) => Some(result),
+            _ => self.build(&mut s.engine, root),
         };)
         || *check
             != parse_quote!(let failure=s.take_reserved_segment_allocation_error(saved,start,1);)
@@ -219,7 +220,7 @@ pub fn translate(stream: &str, memory: &str, owner: &str, errors: &str) -> Resul
         || !matches!(&*failed.cond,Expr::Let(l) if l.attrs.is_empty() && *l.pat==parse_quote!(Some(err)) && *l.expr==parse_quote!(failure))
         || failed.else_branch.is_some()
         || !failed.attrs.is_empty()
-        || *store_failure != parse_quote!(self.pending_failure = Some(err);)
+        || *store_failure != parse_quote!(self.deferred = Some(Err(err));)
         || *finish != parse_quote!(self.started=false;)
         || *ret != parse_quote!(return None;)
         || *pending != parse_quote!(let result=ready?;)
@@ -229,10 +230,10 @@ pub fn translate(stream: &str, memory: &str, owner: &str, errors: &str) -> Resul
                     .iter()
                     .any(|token| token.load(std::sync::atomic::Ordering::Relaxed))
             }) {
-                self.completed_result = Some(result);
+                self.deferred = Some(Ok(result));
                 return None;
             })
-        || *clear_completed != parse_quote!(self.completed_result = None;)
+        || *clear_completed != parse_quote!(self.deferred = None;)
         || *publish != parse_quote!(s.current_root=Some(result);)
         || *retain != parse_quote!(s.engine.record_retained_root(result);)
         || *x != parse_quote!(s.current_origin_x = self.origin.0;)

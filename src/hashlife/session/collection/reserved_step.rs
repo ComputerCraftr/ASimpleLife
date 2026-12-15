@@ -66,10 +66,9 @@ pub(super) struct Stream {
     source_epoch: u64,
     source_generation: u32,
     started: bool,
-    pending_failure: Option<HashLifeAdvanceError>,
-    // A completed but not yet published root, retained across a late cancel
-    // observation until the owner cancels or a later poll safely publishes it.
-    completed_result: Option<NodeId>,
+    // A failed transaction needs cleanup, while a completed root may await
+    // publication after late cancellation. These outcomes are exclusive.
+    deferred: Option<Result<NodeId, HashLifeAdvanceError>>,
     // Completed Morton siblings at each unfinished level. The fourth
     // child triggers an immediate join and a carry to the next level.
     siblings: [[NodeId; 3]; 11],
@@ -259,8 +258,7 @@ impl Stream {
             source_epoch: 0,
             source_generation: 0,
             started: false,
-            pending_failure: None,
-            completed_result: None,
+            deferred: None,
             siblings: [[root; 3]; 11],
             phase: BuildPhase::Tile { checked: false },
             workspace_started: false,
@@ -272,7 +270,7 @@ impl Stream {
     }
 
     pub(super) fn has_pending_failure(&self) -> bool {
-        self.pending_failure.is_some()
+        matches!(self.deferred, Some(Err(_)))
     }
 
     fn tile(level: u32, engine: &HashLifeEngine, mut node: NodeId, x: u32, y: u32) -> u16 {
@@ -559,7 +557,8 @@ impl Stream {
         s: &mut HashLifeSession,
         cancellation: Option<&[Arc<AtomicBool>; 2]>,
     ) -> Option<Result<SessionAdvanceStats, HashLifeAdvanceError>> {
-        if let Some(error) = self.pending_failure.take() {
+        if let Some(Err(error)) = self.deferred {
+            self.deferred = None;
             cleanup_failed_stream(s);
             self.started = false;
             return Some(Err(error));
@@ -610,14 +609,14 @@ impl Stream {
         // a root and no collection can run while the cursor owns the session.
         let cap = s.allocated_bytes().min(s.limits.hard_memory_bytes);
         s.engine.begin_allocation_transaction(cap);
-        let ready = match self.completed_result {
-            Some(result) => Some(result),
-            None => self.build(&mut s.engine, root),
+        let ready = match self.deferred {
+            Some(Ok(result)) => Some(result),
+            _ => self.build(&mut s.engine, root),
         };
         let failure = s.take_reserved_segment_allocation_error(saved, start, 1);
         s.engine.allocation_hard_limit = s.limits.hard_memory_bytes;
         if let Some(err) = failure {
-            self.pending_failure = Some(err);
+            self.deferred = Some(Err(err));
             return None;
         }
         let result = ready?;
@@ -629,10 +628,10 @@ impl Stream {
                 .iter()
                 .any(|token| token.load(std::sync::atomic::Ordering::Relaxed))
         }) {
-            self.completed_result = Some(result);
+            self.deferred = Some(Ok(result));
             return None;
         }
-        self.completed_result = None;
+        self.deferred = None;
         s.engine.scheduler_active = false;
         self.started = false;
         s.current_root = Some(result);

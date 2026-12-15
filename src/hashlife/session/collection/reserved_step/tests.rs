@@ -114,7 +114,7 @@ fn failed_stream_defers_cleanup_and_preserves_exact_error() {
     assert!(session.engine.scheduler_active);
     assert!(session.engine.result_caches.bounds.get(&root).is_some());
     stream.started = true;
-    stream.pending_failure = Some(error);
+    stream.deferred = Some(Err(error));
     assert_eq!(stream.poll(&mut session, None), Some(Err(error)));
     assert!(session.engine.at_gc_safepoint());
     assert!(session.engine.result_caches.bounds.get(&root).is_none());
