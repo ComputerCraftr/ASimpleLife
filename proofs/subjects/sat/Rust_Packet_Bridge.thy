@@ -35,7 +35,7 @@ proof -
       (\<forall>x::nat \<Rightarrow> bool. \<forall>i<4.
         packet_independent_view left i (x i) = packet_independent_view right i (x i))"
     using assms unfolding packet_independent_verifier_count_def Let_def rust_packet_zero_iff_joint .
-  have values: "\<And>i b. i < 4 \<Longrightarrow>
+  have view_agreement: "\<And>i b. i < 4 \<Longrightarrow>
       packet_independent_view left i b = packet_independent_view right i b"
   proof -
     fix i :: nat and b :: bool
@@ -51,8 +51,8 @@ proof -
     then show "packet_source_factor left rust_packet_independent_ports (of_nat a) r =
       packet_source_factor right rust_packet_independent_ports (of_nat a) r"
       using equal[THEN conjunct1]
-        values[of 0 False] values[of 0 True] values[of 1 False] values[of 1 True]
-        values[of 2 False] values[of 2 True] values[of 3 False] values[of 3 True]
+        view_agreement[of 0 False] view_agreement[of 0 True] view_agreement[of 1 False] view_agreement[of 1 True]
+        view_agreement[of 2 False] view_agreement[of 2 True] view_agreement[of 3 False] view_agreement[of 3 True]
       by (auto simp: packet_independent_domain_def packet_independent_fixed_difference_def
         packet_independent_view_def Let_def split: if_splits)
   qed
