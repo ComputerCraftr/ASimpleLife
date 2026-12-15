@@ -81,3 +81,32 @@ authoritative D4. Run the [session tests](../../tests/faq/sat_simd_public.rs)
 with `cargo test --locked --features future-memory-audit --test faq_public_query sat_simd_public`.
 Only an audited build measures child-row reads. These checks do not establish
 general correlated-seam contraction, unbounded equivalence or a speedup.
+
+## Checking a repeated parent against an empty crop
+
+With the ordered separator and `miterParent` enabled, the scheduler can also
+ask whether the middle of a repeated 16×16 or 32×32 tile will be empty after
+one tick. It checks the stored child identities **including their frames**.
+A 16×16 tile must repeat its upper quadrants below. A 32×32 tile must repeat
+one quadrant four times and be invariant under vertical reversal. These
+conditions let the [reader](../../src/hashlife/scheduler/packed_parent/parent_extinction/shared_exterior.rs)
+recover the needed cells from two packed words before opening child rows.
+
+Two variable inputs share the upper seam. The checker keeps their joint
+assignment when combining affected outputs. Each lower corner has a separate
+input. The empty result is valid only when all fixed receivers stay dead
+and the independent verifier confirms zero differences across the 16 legal
+assignments. Refusal leaves the ordinary scheduler in charge. Cancellation
+and allocation failure retain their existing error handling.
+
+The [coordinate proof](../../proofs/subjects/sat/Rust_Parent_Extinction_Prefix.thy)
+assumes the stored prefix, child frames and stabilizer describe the actual
+board. The [receiver proof](../../proofs/subjects/sat/Rust_Parent_Extinction_Verifier.thy)
+checks a successful traversal under the stated incidence conditions. Neither
+establishes arena lifetime or scheduler publication. The experiment remains
+off by default because the saved child reads did not cover the cost of
+constructing and checking the certificate in cold trials.
+
+Run the [scheduler controls](../../src/hashlife/scheduler/packed_parent/parent_extinction.rs)
+and [session regressions](../../src/hashlife/session/measurement.rs) with
+`cargo test --locked --release --features future-memory-audit --lib extinction`.
