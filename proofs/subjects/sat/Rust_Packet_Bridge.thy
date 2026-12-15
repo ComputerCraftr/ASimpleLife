@@ -166,38 +166,82 @@ proof -
         case row0
         have inputs: "a = 0 \<or> a = 1 \<or> a = 2 \<or> a = 3"
           using domain row0 by (simp add: packet_correlated_domain_def)
-        from inputs row0
-          equal[THEN conjunct2, THEN conjunct1]
-          equal[THEN conjunct2, THEN conjunct2, THEN conjunct1]
-          equal[THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct1]
-          equal[THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct1]
-        show ?thesis by (auto simp: packet_joint_view_def)
+        consider (input0) "a = 0" | (input1) "a = 1" | (input2) "a = 2" | (input3) "a = 3"
+          using inputs by blast
+        then show ?thesis
+        proof cases
+          case input0
+          show ?thesis using arg_cong[where f=fst, OF equal[THEN conjunct2, THEN conjunct1]]
+            by (simp add: packet_joint_view_def input0 row0)
+        next
+          case input1
+          show ?thesis using arg_cong[where f=fst, OF equal[THEN conjunct2, THEN conjunct2, THEN conjunct1]]
+            by (simp add: packet_joint_view_def input1 row0)
+        next
+          case input2
+          show ?thesis using arg_cong[where f=fst, OF equal[THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct1]]
+            by (simp add: packet_joint_view_def input2 row0)
+        next
+          case input3
+          show ?thesis using arg_cong[where f=fst, OF equal[THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct1]]
+            by (simp add: packet_joint_view_def input3 row0)
+        qed
       next
         case row1
         have inputs: "a = 0 \<or> a = 1 \<or> a = 2 \<or> a = 3"
           using domain row1 by (simp add: packet_correlated_domain_def)
-        from inputs row1
-          equal[THEN conjunct2, THEN conjunct1]
-          equal[THEN conjunct2, THEN conjunct2, THEN conjunct1]
-          equal[THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct1]
-          equal[THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct1]
-        show ?thesis by (auto simp: packet_joint_view_def)
+        consider (input0) "a = 0" | (input1) "a = 1" | (input2) "a = 2" | (input3) "a = 3"
+          using inputs by blast
+        then show ?thesis
+        proof cases
+          case input0
+          show ?thesis using arg_cong[where f=snd, OF equal[THEN conjunct2, THEN conjunct1]]
+            by (simp add: packet_joint_view_def input0 row1)
+        next
+          case input1
+          show ?thesis using arg_cong[where f=snd, OF equal[THEN conjunct2, THEN conjunct2, THEN conjunct1]]
+            by (simp add: packet_joint_view_def input1 row1)
+        next
+          case input2
+          show ?thesis using arg_cong[where f=snd, OF equal[THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct1]]
+            by (simp add: packet_joint_view_def input2 row1)
+        next
+          case input3
+          show ?thesis using arg_cong[where f=snd, OF equal[THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct1]]
+            by (simp add: packet_joint_view_def input3 row1)
+        qed
       next
         case row12
         have inputs: "a = 0 \<or> a = 4"
           using domain row12 by (simp add: packet_correlated_domain_def)
-        from inputs row12
-          equal[THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct1]
-          equal[THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct1]
-        show ?thesis by (auto simp: packet_joint_view_def)
+        consider (input0) "a = 0" | (input4) "a = 4"
+          using inputs by blast
+        then show ?thesis
+        proof cases
+          case input0
+          show ?thesis using equal[THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct1]
+            by (simp add: packet_joint_view_def input0 row12)
+        next
+          case input4
+          show ?thesis using equal[THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct1]
+            by (simp add: packet_joint_view_def input4 row12)
+        qed
       next
         case row15
         have inputs: "a = 0 \<or> a = 8"
           using domain row15 by (simp add: packet_correlated_domain_def)
-        from inputs row15
-          equal[THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct1]
-          equal[THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct2]
-        show ?thesis by (auto simp: packet_joint_view_def)
+        consider (input0) "a = 0" | (input8) "a = 8"
+          using inputs by blast
+        then show ?thesis
+        proof cases
+          case input0
+          show ?thesis using equal[THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct1]
+            by (simp add: packet_joint_view_def input0 row15)
+        next
+          case input8
+          show ?thesis using equal[THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct2, THEN conjunct2]
+            by (simp add: packet_joint_view_def input8 row15)
+        qed
       qed
     next
       case False
