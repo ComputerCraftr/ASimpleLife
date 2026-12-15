@@ -531,7 +531,10 @@ The two supplied dihedral frames separately relabel chart coordinates. The
 receipt retains the original source mask, both ordered residues, both complete
 16-state no-hit masks, and the first-hit interval and tick. The reported
 eight-tick centered crop includes the physical seam and is checked against
-scalar Life with the seam applied between intervals.
+scalar Life with the seam applied between intervals. The caller reads the
+first observation at tick four before applying the seam. It reads the
+transported channels at tick eight. A different read order can change the
+first hit even when the final cells agree.
 
 Rust callers with `experimental-future` can use
 `HashLifeSession::through_seam_query` on a loaded board. The result contains

@@ -474,3 +474,128 @@ fn public_seam_rejects_mixed_charts_and_bad_priors_before_reuse() -> Result<(), 
     );
     Ok(())
 }
+
+#[test]
+fn boundary_read_order_changes_first_hit_and_unsupported_source_refuses() -> Result<(), String> {
+    use std::collections::{BTreeMap, BTreeSet};
+    type Cells = BTreeSet<(i64, i64)>;
+    fn step(cells: &Cells) -> Cells {
+        let mut counts = BTreeMap::new();
+        for &(x, y) in cells {
+            for dy in -1..=1 {
+                for dx in -1..=1 {
+                    if dx != 0 || dy != 0 {
+                        *counts.entry((x + dx, y + dy)).or_insert(0_u8) += 1;
+                    }
+                }
+            }
+        }
+        counts
+            .into_iter()
+            .filter_map(|(p, n)| (n == 3 || (n == 2 && cells.contains(&p))).then_some(p))
+            .collect()
+    }
+    fn simulate(turn_before_read: bool) -> (Option<usize>, Cells) {
+        let mut cells: Cells = [(-2, -3), (-1, -2), (-3, -1), (-2, -1), (-1, -1)].into();
+        let mut first = None;
+        for t in 1..=32 {
+            cells = step(&cells);
+            if t == 16 && turn_before_read {
+                cells = cells.into_iter().map(|(x, y)| (27 - x, 20 - y)).collect();
+            }
+            if first.is_none() && cells.contains(&(24, 17)) {
+                first = Some(t);
+            }
+            if t == 16 && !turn_before_read {
+                cells = cells.into_iter().map(|(x, y)| (27 - x, 20 - y)).collect();
+            }
+        }
+        (first, cells)
+    }
+    let (before_hit, before_end) = simulate(true);
+    let (after_hit, after_end) = simulate(false);
+    assert_eq!((before_hit, after_hit), (Some(16), Some(17)));
+    assert_eq!(before_end, after_end);
+    let mut grid = BitGrid::empty();
+    for (x, y) in [(-2, -3), (-1, -2), (-3, -1), (-2, -1), (-1, -1)] {
+        grid.set(x, y, true);
+    }
+    let mut session = HashLifeSession::new();
+    session
+        .try_load_grid(&grid)
+        .map_err(|e| format!("load: {e:?}"))?;
+    let demand = ThroughSeamDemand {
+        frames: [[0, 20, 13, 17], [0, 20, 13, 17]],
+        covector: [1, -1, 0, 0],
+        modulus: 4,
+        prior: 1,
+        physical_seam: seam(2).0,
+    };
+    // This API samples only its fixed two four-tick channels and cannot express
+    // a tick-16 seam or single-cell mark. This source is outside that sector.
+    assert!(
+        session
+            .through_seam_query((-16, -16), demand, 1_000_000)
+            .is_none()
+    );
+    Ok(())
+}
+
+#[test]
+fn admitted_four_tick_boundary_observes_before_half_turn() -> Result<(), String> {
+    let origin = (-41, 27);
+    let demand = ThroughSeamDemand {
+        frames: [[0, 1, 2, 3], [0, 1, 2, 3]],
+        covector: [-1, 1, 0, 0],
+        modulus: 4,
+        prior: 1,
+        physical_seam: seam(2).0,
+    };
+    let mut board = initial(1);
+    for _ in 0..4 {
+        board = tick(&board);
+    }
+    let mut before = [0_i32; 4];
+    let mut after = [0_i32; 4];
+    let turned = transformed(&board, 2);
+    for (source, (px, py)) in PORTS.into_iter().enumerate() {
+        before[source] = i32::from(
+            GLIDER
+                .into_iter()
+                .all(|(dx, dy)| board[py + dy + 1][px + dx + 1]),
+        );
+        let destination = usize::from(demand.physical_seam[source]);
+        after[destination] = i32::from(GLIDER.into_iter().all(|(dx, dy)| {
+            let (x, y) = point(px + dx + 1, py + dy + 1, 2);
+            turned[y][x]
+        }));
+    }
+    let observe = |channels: [i32; 4]| {
+        (i32::from(demand.prior)
+            + channels
+                .into_iter()
+                .zip(demand.covector)
+                .map(|(v, weight)| v * i32::from(weight))
+                .sum::<i32>())
+        .rem_euclid(4)
+    };
+    assert_eq!((observe(before), observe(after)), (0, 1));
+    let (values, crop) = literal(1, 2, [[0, 1, 2, 3]; 2], demand.covector, 4, 1);
+    let mut session = HashLifeSession::new();
+    session
+        .try_load_grid(&source(1, origin))
+        .map_err(|e| format!("load: {e:?}"))?;
+    let result = session
+        .through_seam_query(origin, demand, 1_000_000)
+        .ok_or("admission")?;
+    assert_eq!(result.values, values);
+    assert_eq!(result.values[0], 0);
+    let literal_first_hit = values
+        .iter()
+        .position(|&value| value != 0)
+        .and_then(|index| u8::try_from(index).ok());
+    assert_eq!(literal_first_hit, None);
+    assert_eq!(result.first_hit, literal_first_hit);
+    assert_eq!(result.crop, crop);
+    Ok(())
+}
