@@ -264,8 +264,9 @@ impl TerminalProcess {
             }
             if Instant::now() >= deadline {
                 return Err(format!(
-                    "TUI did not shut down; output={:?}",
-                    String::from_utf8_lossy(&self.output)
+                    "TUI did not shut down after {} bytes, final screen={:?}",
+                    self.output.len(),
+                    self.screen.screen().contents()
                 )
                 .into());
             }
@@ -319,6 +320,20 @@ fn repeated_pty_resizing_redraws_layout_and_remains_interactive() -> TestResult 
     }
     process.master.write_all(b"q")?;
     process.finish(0)
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn one_quit_key_survives_simultaneous_resize_readiness() -> TestResult {
+    // Exercise the race between the signal pipe and terminal input. Waiting
+    // for a redraw here would serialize them and mask a lost readiness edge.
+    for _ in 0..8 {
+        let mut process = TerminalProcess::start(true)?;
+        process.signal(Signal::SIGWINCH)?;
+        process.master.write_all(b"q")?;
+        process.finish(0)?;
+    }
+    Ok(())
 }
 
 #[test]

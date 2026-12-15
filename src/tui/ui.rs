@@ -252,6 +252,10 @@ fn run_prepared_session(
             .interval()
             .saturating_sub(next_draw.elapsed())
             .min(Duration::from_millis(25));
+        // Crossterm's poll-based Unix reader skips even buffered input
+        // for a zero timeout. Give it a turn when drawing used the frame.
+        #[cfg(target_os = "macos")]
+        let timeout = timeout.max(Duration::from_millis(1));
         if event::poll(timeout).map_err(|error| format!("terminal input poll failed: {error}"))? {
             match event::read().map_err(|error| format!("terminal input failed: {error}"))? {
                 Event::Key(key) if key.kind != crossterm::event::KeyEventKind::Release => {
