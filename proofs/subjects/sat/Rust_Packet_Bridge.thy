@@ -34,7 +34,7 @@ proof -
   have equal: "\<not> packet_independent_fixed_difference left right \<and>
       (\<forall>x::nat \<Rightarrow> bool. \<forall>i<4.
         packet_independent_view left i (x i) = packet_independent_view right i (x i))"
-    using assms by (simp add: Let_def packet_independent_verifier_count_def rust_packet_zero_iff_joint)
+    using assms unfolding packet_independent_verifier_count_def Let_def rust_packet_zero_iff_joint .
   have values: "\<And>i b. i < 4 \<Longrightarrow>
       packet_independent_view left i b = packet_independent_view right i b"
   proof -

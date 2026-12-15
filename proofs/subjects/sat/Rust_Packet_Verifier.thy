@@ -32,20 +32,19 @@ definition packet_choices where
 
 theorem rust_packet_zero_iff_joint:
   fixes L R :: "nat \<Rightarrow> bool \<Rightarrow> bool"
-  defines "C \<equiv> packet_choices L R"
-  shows "rust_packet_discrepancy fixed (rust_packet_product (C 0) (C 1) (C 2) (C 3)) = 0
+  shows "rust_packet_discrepancy fixed (rust_packet_product (packet_choices L R 0) (packet_choices L R 1) (packet_choices L R 2) (packet_choices L R 3)) = 0
     \<longleftrightarrow> (\<not> fixed \<and> (\<forall>x::nat \<Rightarrow> bool. \<forall>i<4. L i (x i) = R i (x i)))"
 proof -
-  have bound: "\<And>i. C i \<le> 2"
-    unfolding C_def packet_choices_def by (rule rust_packet_choice_exact(1))
-  have exact: "\<And>i. C i = 2 \<longleftrightarrow> (\<forall>b. L i b = R i b)"
-    unfolding C_def packet_choices_def by (auto simp: rust_packet_choice_exact(2) all_bool_eq)
-  have product: "rust_packet_product (C 0) (C 1) (C 2) (C 3) \<le> 16 \<and>
-    (rust_packet_product (C 0) (C 1) (C 2) (C 3) = 16 \<longleftrightarrow>
-    C 0 = 2 \<and> C 1 = 2 \<and> C 2 = 2 \<and> C 3 = 2)"
+  have bound: "\<And>i. packet_choices L R i \<le> 2"
+    unfolding packet_choices_def by (rule rust_packet_choice_exact(1))
+  have exact: "\<And>i. packet_choices L R i = 2 \<longleftrightarrow> (\<forall>b. L i b = R i b)"
+    unfolding packet_choices_def by (auto simp: rust_packet_choice_exact(2) all_bool_eq)
+  have product: "rust_packet_product (packet_choices L R 0) (packet_choices L R 1) (packet_choices L R 2) (packet_choices L R 3) \<le> 16 \<and>
+    (rust_packet_product (packet_choices L R 0) (packet_choices L R 1) (packet_choices L R 2) (packet_choices L R 3) = 16 \<longleftrightarrow>
+    packet_choices L R 0 = 2 \<and> packet_choices L R 1 = 2 \<and> packet_choices L R 2 = 2 \<and> packet_choices L R 3 = 2)"
     by (rule rust_packet_product_bound; rule bound)
-  have zero: "rust_packet_discrepancy fixed (rust_packet_product (C 0) (C 1) (C 2) (C 3)) = 0
-    \<longleftrightarrow> (\<not> fixed \<and> C 0 = 2 \<and> C 1 = 2 \<and> C 2 = 2 \<and> C 3 = 2)"
+  have zero: "rust_packet_discrepancy fixed (rust_packet_product (packet_choices L R 0) (packet_choices L R 1) (packet_choices L R 2) (packet_choices L R 3)) = 0
+    \<longleftrightarrow> (\<not> fixed \<and> packet_choices L R 0 = 2 \<and> packet_choices L R 1 = 2 \<and> packet_choices L R 2 = 2 \<and> packet_choices L R 3 = 2)"
     using product unfolding rust_packet_discrepancy_def by (cases fixed; auto)
   have range: "\<And>i::nat. i < 4 \<longleftrightarrow> i = 0 \<or> i = 1 \<or> i = 2 \<or> i = 3" by arith
   have common: "(\<forall>x::nat \<Rightarrow> bool. \<forall>i<4. L i (x i) = R i (x i))
