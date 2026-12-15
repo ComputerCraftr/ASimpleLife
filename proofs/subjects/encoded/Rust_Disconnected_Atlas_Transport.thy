@@ -89,7 +89,7 @@ theorem rust_atlas_golay_steps_transport_marks:
     snd (rust_atlas_move marks weights 2) ! rust_atlas_destination source 2 = weights ! source"
 proof -
   have member: "source \<in> set [0..<12]" using assms by simp
-  have cycle = bspec[OF rust_atlas_destination_h_and_square[unfolded list_all_iff] member]
+  note cycle = bspec[OF rust_atlas_destination_h_and_square[unfolded list_all_iff] member]
   have one: "(1::nat) < 12" by simp
   have two: "(2::nat) < 12" by simp
   show ?thesis
