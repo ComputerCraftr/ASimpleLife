@@ -39,6 +39,35 @@ theorem rust_atlas_mark_is_physical_life:
     reader[of 2 4] reader[of 3 4] reader[of 4 4]
   by (simp add: rust_atlas_mark_matches_life synchronous_step_def algebra_simps)
 
+text \<open>The admission preflight checks the maximum coordinate offsets.
+The following bounds justify both the chart-origin and cell-coordinate
+additions in signed 64-bit arithmetic. They do not establish the node reader.\<close>
+
+theorem rust_atlas_checked_coordinate_additions:
+  fixes ox oy :: int and chart x y :: nat
+  assumes chart: "chart < 12" and xy: "x < 7" "y < 7"
+    and lower: "-9223372036854775808 \<le> ox" "-9223372036854775808 \<le> oy"
+    and upper: "ox + 27 \<le> 9223372036854775807" "oy + 20 \<le> 9223372036854775807"
+  shows "-9223372036854775808 \<le> ox + int ((chart mod 4) * 7) \<and>
+    ox + int ((chart mod 4) * 7) \<le> 9223372036854775807 \<and>
+    -9223372036854775808 \<le> oy + int ((chart div 4) * 7) \<and>
+    oy + int ((chart div 4) * 7) \<le> 9223372036854775807 \<and>
+    -9223372036854775808 \<le> ox + int ((chart mod 4) * 7) + int x \<and>
+    ox + int ((chart mod 4) * 7) + int x \<le> 9223372036854775807 \<and>
+    -9223372036854775808 \<le> oy + int ((chart div 4) * 7) + int y \<and>
+    oy + int ((chart div 4) * 7) + int y \<le> 9223372036854775807"
+proof -
+  have bx: "(chart mod 4) * 7 + x < 28"
+    by (rule rust_atlas_source_coordinate_bounds(1)[OF chart xy])
+  have by_bound: "(chart div 4) * 7 + y < 21"
+    by (rule rust_atlas_source_coordinate_bounds(2)[OF chart xy])
+  have ix: "int ((chart mod 4) * 7 + x) < 28" using bx by simp
+  have iy: "int ((chart div 4) * 7 + y) < 21" using by_bound by simp
+  have xn: "0 \<le> int x" and yn: "0 \<le> int y" by simp_all
+  have cn: "0 \<le> int ((chart mod 4) * 7)" "0 \<le> int ((chart div 4) * 7)" by simp_all
+  show ?thesis using lower upper ix iy xn yn cn by (simp only: of_nat_add; linarith)
+qed
+
 lemma rust_atlas_bind_refuses_bad_guard:
   assumes "\<not> preflight_ok \<or> 588 * (level + 1) + 108 > budget \<or> cancel_during \<or>
     \<not> epoch_ok \<or> cancel_after \<or> (\<exists>chart<12. \<not> rust_atlas_clear reader chart)"
