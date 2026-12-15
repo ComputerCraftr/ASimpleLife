@@ -3,10 +3,11 @@ theory Rust_Packet_Source
 begin
 
 text \<open>The port lists below are emitted from the checked Rust constants. The
-importer also checks the paired-source guard, row-major coordinates, and all
-nine inputs built by the Rust source constructor. These lemmas establish the
-physical one-tick factor and its port incidence. The later Rust unary/joint
-factor aggregation and scheduler publication are separate obligations.\<close>
+importer also checks the paired-source guard, row-major coordinates, all
+nine inputs built by the Rust source constructor, and the unary/joint readout
+loops. These lemmas establish the physical one-tick factor, port incidence,
+and input projections. Connecting the checked verifier to publication and
+frame/epoch ownership remains a separate obligation.\<close>
 
 definition packet_source_cell :: "64 word \<Rightarrow> nat list \<Rightarrow> 8 word \<Rightarrow> nat \<Rightarrow> bool" where
   "packet_source_cell word ports assignment index =
@@ -57,5 +58,43 @@ lemma packet_correlated_port_incidence:
   "map (\<lambda>r. filter (\<lambda>p. p \<in> set (packet_input_indices r)) rust_packet_correlated_ports) [0..<16] =
     [[9,10], [10], [], [], [], [], [], [], [], [], [], [], [49], [], [], [54]]"
   by eval
+
+text \<open>The following bounded projections retain exactly the shared inputs
+that can reach each receiver. They express the readout domains used by the
+checked Rust unary and joint-output loops. They do not assert scheduler or
+frame correctness.\<close>
+
+definition packet_independent_projection :: "nat \<Rightarrow> nat \<Rightarrow> nat" where
+  "packet_independent_projection r a =
+    (if r = 0 then a mod 2
+     else if r = 3 then (a div 2 mod 2) * 2
+     else if r = 12 then (a div 4 mod 2) * 4
+     else if r = 15 then (a div 8 mod 2) * 8 else 0)"
+
+definition packet_correlated_projection :: "nat \<Rightarrow> nat \<Rightarrow> nat" where
+  "packet_correlated_projection r a =
+    (if r = 0 \<or> r = 1 then a mod 4
+     else if r = 12 then (a div 4 mod 2) * 4
+     else if r = 15 then (a div 8 mod 2) * 8 else 0)"
+
+lemma packet_independent_factor_projection:
+  assumes "r < 16" "a < 16"
+  shows "packet_source_factor word rust_packet_independent_ports (of_nat a) r =
+    packet_source_factor word rust_packet_independent_ports
+      (of_nat (packet_independent_projection r a)) r"
+  using assms
+  by (interval_cases r; interval_cases a;
+      simp add: packet_source_factor_def packet_source_cell_def
+        packet_independent_projection_def rust_packet_independent_ports_def Let_def bit_simps)
+
+lemma packet_correlated_factor_projection:
+  assumes "r < 16" "a < 16"
+  shows "packet_source_factor word rust_packet_correlated_ports (of_nat a) r =
+    packet_source_factor word rust_packet_correlated_ports
+      (of_nat (packet_correlated_projection r a)) r"
+  using assms
+  by (interval_cases r; interval_cases a;
+      simp add: packet_source_factor_def packet_source_cell_def
+        packet_correlated_projection_def rust_packet_correlated_ports_def Let_def bit_simps)
 
 end

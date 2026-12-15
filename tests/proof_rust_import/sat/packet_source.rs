@@ -195,6 +195,166 @@ fn check_source_constructor(methods: &[&syn::ImplItemFn]) -> Result<(), String> 
     Ok(())
 }
 
+fn nested_receivers(stmt: &Stmt) -> Result<&[Stmt], String> {
+    let Stmt::Expr(Expr::ForLoop(side), None) = stmt else {
+        return Err("packet side loop".into());
+    };
+    if !side.attrs.is_empty()
+        || side.label.is_some()
+        || side.pat != parse_quote!(side)
+        || *side.expr != parse_quote!(0..2)
+    {
+        return Err("changed packet side traversal".into());
+    }
+    let [Stmt::Expr(Expr::ForLoop(receivers), None)] = side.body.stmts.as_slice() else {
+        return Err("packet receiver loop".into());
+    };
+    if !receivers.attrs.is_empty()
+        || receivers.label.is_some()
+        || receivers.pat != parse_quote!((receiver, factor))
+        || *receivers.expr != parse_quote!(self.factors[side].iter().enumerate())
+    {
+        return Err("changed packet receiver traversal".into());
+    }
+    Ok(&receivers.body.stmts)
+}
+
+fn check_aggregation(methods: &[&syn::ImplItemFn]) -> Result<(), String> {
+    let independent = method(methods, "ports")?;
+    let correlated = method(methods, "correlated_ports")?;
+    let independent_sig: syn::Signature = parse_quote!(fn ports(&self) -> Option<Ports>);
+    let correlated_sig: syn::Signature =
+        parse_quote!(fn correlated_ports(&self) -> Option<CorrelatedPorts>);
+    if independent.sig != independent_sig
+        || correlated.sig != correlated_sig
+        || independent.vis != parse_quote!(pub(in crate::hashlife))
+        || correlated.vis != independent.vis
+    {
+        return Err("changed packet aggregation signature".into());
+    }
+    let [outputs, seen, fixed, loop_, guard, returned] = independent.block.stmts.as_slice() else {
+        return Err("changed independent aggregation".into());
+    };
+    if *outputs != parse_quote!(let mut outputs = [[[false; 2]; 4]; 2];)
+        || *seen != parse_quote!(let mut seen = [[None; 4]; 2];)
+        || *fixed != parse_quote!(let mut fixed = [[false; 16]; 2];)
+        || *guard
+            != parse_quote!(
+                if seen[0] != seen[1] || seen[0].iter().any(Option::is_none) {
+                    return None;
+                }
+            )
+        || *returned
+            != Stmt::Expr(
+                parse_quote!(Some(Ports {
+                    left: outputs[0],
+                    right: outputs[1],
+                    fixed_disagreement: fixed[0] != fixed[1],
+                })),
+                None,
+            )
+    {
+        return Err("changed independent accumulation or return".into());
+    }
+    let [port, scan, eval, store] = nested_receivers(loop_)? else {
+        return Err("changed independent receiver".into());
+    };
+    if *port != parse_quote!(let mut port = None;)
+        || *scan
+            != parse_quote!(for input in
+                std::iter::once(&factor.center).chain(factor.neighbours.iter())
+            {
+                if let Input::Shared(id) = *input {
+                    if id >= 4 || port.is_some() {
+                        return None;
+                    }
+                    port = Some(id);
+                }
+            })
+        || *eval
+            != parse_quote!(let eval = |bit| {
+            let value = |input| match input { Input::Fixed(v) => v, Input::Shared(_) => bit, };
+            let count = factor.neighbours.iter().filter(|&&v| value(v)).count();
+            count == 3 || (count == 2 && value(factor.center))
+        };)
+        || *store
+            != parse_quote!(if let Some(id) = port {
+                if seen[side][id].replace(receiver).is_some() {
+                    return None;
+                }
+                outputs[side][id] = [eval(false), eval(true)];
+            } else {
+                fixed[side][receiver] = eval(false);
+            })
+    {
+        return Err("changed independent source factor readout".into());
+    }
+    let [joint, unary, fixed, loop_, returned] = correlated.block.stmts.as_slice() else {
+        return Err("changed correlated aggregation".into());
+    };
+    if *joint != parse_quote!(let mut joint = [[[false; 2]; 4]; 2];)
+        || *unary != parse_quote!(let mut unary = [[[false; 2]; 2]; 2];)
+        || *fixed != parse_quote!(let mut fixed = [[false; 16]; 2];)
+        || *returned
+            != Stmt::Expr(
+                parse_quote!(Some(CorrelatedPorts {
+                    left: joint[0],
+                    right: joint[1],
+                    unary_left: unary[0],
+                    unary_right: unary[1],
+                    fixed_disagreement: fixed[0] != fixed[1],
+                })),
+                None,
+            )
+    {
+        return Err("changed correlated accumulation or return".into());
+    }
+    let [mask, scan, expected, guard, eval, store] = nested_receivers(loop_)? else {
+        return Err("changed correlated receiver".into());
+    };
+    if *mask != parse_quote!(let mut mask = 0_u8;)
+        || *scan
+            != parse_quote!(for input in
+                std::iter::once(&factor.center).chain(factor.neighbours.iter())
+            {
+                if let Input::Shared(id) = *input {
+                    if id >= 4 || mask & (1 << id) != 0 {
+                        return None;
+                    }
+                    mask |= 1 << id;
+                }
+            })
+        || *expected
+            != parse_quote!(let expected = match receiver { 0 => 3, 1 => 2, 12 => 4, 15 => 8, _ => 0, };)
+        || *guard
+            != parse_quote!(if mask != expected {
+                return None;
+            })
+        || *eval
+            != parse_quote!(let eval = |assignment: u8| {
+            let value = |input| match input { Input::Fixed(v) => v, Input::Shared(id) => assignment & (1 << id) != 0, };
+            let count = factor.neighbours.iter().filter(|&&v| value(v)).count();
+            count == 3 || (count == 2 && value(factor.center))
+        };)
+        || *store
+            != parse_quote!(match receiver {
+                0 | 1 => {
+                    for (assignment, output) in joint[side].iter_mut().enumerate() {
+                        output[receiver] = eval(u8::try_from(assignment).ok()?);
+                    }
+                }
+                12 | 15 => {
+                    let port = usize::from(receiver == 15);
+                    unary[side][port] = [eval(0), eval(1 << (port + 2))];
+                }
+                _ => fixed[side][receiver] = eval(0),
+            })
+    {
+        return Err("changed correlated source factor readout".into());
+    }
+    Ok(())
+}
+
 pub fn extract_ports(source: &str) -> Result<([u64; 4], [u64; 4]), String> {
     if source.len() > 1_000_000 {
         return Err("packet source too large".into());
@@ -214,9 +374,27 @@ pub fn extract_ports(source: &str) -> Result<([u64; 4], [u64; 4]), String> {
     let expected_pair: syn::ItemStruct = parse_quote! {
         pub(in crate::hashlife) struct SourcePair { factors: [[LifeFactor; 16]; 2], }
     };
+    let expected_ports: syn::ItemStruct = parse_quote! {
+        pub(in crate::hashlife) struct Ports {
+            pub(in crate::hashlife) left: [[bool; 2]; 4],
+            pub(in crate::hashlife) right: [[bool; 2]; 4],
+            pub(in crate::hashlife) fixed_disagreement: bool,
+        }
+    };
+    let expected_correlated: syn::ItemStruct = parse_quote! {
+        pub(in crate::hashlife) struct CorrelatedPorts {
+            pub(in crate::hashlife) left: [[bool; 2]; 4],
+            pub(in crate::hashlife) right: [[bool; 2]; 4],
+            pub(in crate::hashlife) unary_left: [[bool; 2]; 2],
+            pub(in crate::hashlife) unary_right: [[bool; 2]; 2],
+            pub(in crate::hashlife) fixed_disagreement: bool,
+        }
+    };
     let mut input = 0;
     let mut factor = 0;
     let mut pair = 0;
+    let mut ports_type = 0;
+    let mut correlated_type = 0;
     for item in &file.items {
         let declared = match item {
             Item::Fn(f) => Some(&f.sig.ident),
@@ -231,10 +409,14 @@ pub fn extract_ports(source: &str) -> Result<([u64; 4], [u64; 4]), String> {
                 "Input",
                 "LifeFactor",
                 "SourcePair",
+                "Ports",
+                "CorrelatedPorts",
                 "Option",
                 "Some",
                 "None",
                 "u64",
+                "u8",
+                "bool",
                 "usize",
                 "std",
             ]
@@ -262,6 +444,47 @@ pub fn extract_ports(source: &str) -> Result<([u64; 4], [u64; 4]), String> {
                 }
                 pair += 1;
             }
+            Item::Struct(s) if s.ident == "Ports" => {
+                if *s != expected_ports {
+                    return Err("changed packet result type".into());
+                }
+                ports_type += 1;
+            }
+            Item::Struct(s) if s.ident == "CorrelatedPorts" => {
+                if *s != expected_correlated {
+                    return Err("changed correlated result type".into());
+                }
+                correlated_type += 1;
+            }
+            Item::Struct(s)
+                if [
+                    "Option", "Some", "None", "u64", "u8", "bool", "usize", "std",
+                ]
+                .iter()
+                .any(|n| s.ident == *n) =>
+            {
+                return Err("shadowed packet struct".into());
+            }
+            Item::Enum(e)
+                if [
+                    "LifeFactor",
+                    "SourcePair",
+                    "Ports",
+                    "CorrelatedPorts",
+                    "Option",
+                    "Some",
+                    "None",
+                    "u64",
+                    "u8",
+                    "bool",
+                    "usize",
+                    "std",
+                ]
+                .iter()
+                .any(|n| e.ident == *n) =>
+            {
+                return Err("shadowed packet enum".into());
+            }
             Item::Use(_)
             | Item::Macro(_)
             | Item::ForeignMod(_)
@@ -272,8 +495,14 @@ pub fn extract_ports(source: &str) -> Result<([u64; 4], [u64; 4]), String> {
                     "Input",
                     "LifeFactor",
                     "SourcePair",
+                    "Ports",
+                    "CorrelatedPorts",
                     "Option",
+                    "Some",
+                    "None",
                     "u64",
+                    "u8",
+                    "bool",
                     "usize",
                     "std",
                 ]
@@ -283,21 +512,31 @@ pub fn extract_ports(source: &str) -> Result<([u64; 4], [u64; 4]), String> {
                 return Err("shadowed packet type".into());
             }
             Item::Mod(m)
-                if ["Input", "LifeFactor", "SourcePair", "Option", "std"]
-                    .iter()
-                    .any(|n| m.ident == *n) =>
+                if [
+                    "Input",
+                    "LifeFactor",
+                    "SourcePair",
+                    "Ports",
+                    "CorrelatedPorts",
+                    "Option",
+                    "std",
+                ]
+                .iter()
+                .any(|n| m.ident == *n) =>
             {
                 return Err("shadowed packet module".into());
             }
             _ => (),
         }
     }
-    if (input, factor, pair) != (1, 1, 1) {
+    if (input, factor, pair, ports_type, correlated_type) != (1, 1, 1, 1, 1) {
         return Err("packet type declarations missing or duplicated".into());
     }
     let independent = ports(&file, "PORTS")?;
     let correlated = ports(&file, "CORRELATED_PORTS")?;
-    check_source_constructor(&methods(&file)?)?;
+    let source_methods = methods(&file)?;
+    check_source_constructor(&source_methods)?;
+    check_aggregation(&source_methods)?;
     Ok((independent, correlated))
 }
 
