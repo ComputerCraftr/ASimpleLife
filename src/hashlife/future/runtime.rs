@@ -502,15 +502,32 @@ impl HashLifeEngine {
         state.trace.record(key, 2);
     }
 
+    fn packed_child_frame(&self, child: CanonicalShapeId) -> Option<Frame> {
+        let state = &self.future_state.experimental;
+        let owner = self.canonical_caches.shapes.get(child.index())?;
+        // A jump recorded in the representative chart must first undo
+        // this child's placement inside the parent.
+        #[cfg(feature = "authoritative-d4")]
+        if child.frame() != Symmetry::Identity {
+            if let Some((_, Some(cached))) = state.input_slot(owner.key) {
+                return Some(Frame {
+                    id: cached.id,
+                    to_canonical: child.frame().inverse().then(cached.to_canonical),
+                });
+            }
+            return state.input_slot(self.oriented_shape_key(child))?.1;
+        }
+        state.input_slot(owner.key)?.1
+    }
+
     fn resolve_packed_parent(&mut self, key: CanonicalJumpKey, horizon: u32) -> Option<Frame> {
-        let children = self.future_state.experimental.registry.parent_children(
-            &self.future_state.experimental,
-            key.structural.children,
-            |child| {
-                self.canonical_caches.shapes.get(child.index())?;
-                Some(self.oriented_shape_key(child))
-            },
-        )?;
+        let mut children = [Frame {
+            id: FutureClass(0),
+            to_canonical: Symmetry::Identity,
+        }; 4];
+        for (child, frame) in key.structural.children.into_iter().zip(&mut children) {
+            *frame = self.packed_child_frame(child)?;
+        }
         let bound = if horizon == 1 {
             H1_CREDIT * 2
         } else {

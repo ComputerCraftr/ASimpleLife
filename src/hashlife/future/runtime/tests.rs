@@ -535,6 +535,32 @@ fn cold_h2_runtime_denial_is_bounded_and_publishes_nothing() -> Result<(), Strin
     Ok(())
 }
 
+#[cfg(feature = "authoritative-d4")]
+#[test]
+fn composed_parent_resolves_each_asymmetric_child_in_its_own_frame() -> Result<(), String> {
+    use super::super::orientation::transform_square;
+    let mut engine = HashLifeEngine::default();
+    engine.future_state.experimental.profile = ExecutionProfile::ComposedParentH2;
+    let _ = fund_symbolic_integration_with_ordinary_work(&mut engine)?;
+    let bits = 0x1908_2642_1102_8041;
+    let node = tile_node(&mut engine, bits, 8);
+    let key = engine.canonical_jump_probe((node, 1)).key;
+    let _ = engine.lookup_parametric_jump_result(key);
+    let child = engine.node_columns.identity_ref(node);
+    let base = engine.packed_child_frame(child).ok_or("missing child")?;
+    let canonical = transform_square(bits, 8, base.to_canonical);
+    for action in Symmetry::ALL {
+        let placed = engine.apply_shape_frame(child, action);
+        let frame = engine
+            .packed_child_frame(placed)
+            .ok_or("missing placed child")?;
+        assert_eq!(frame.id, base.id);
+        let physical = transform_square(bits, 8, action);
+        assert_eq!(transform_square(physical, 8, frame.to_canonical), canonical);
+    }
+    Ok(())
+}
+
 #[test]
 fn parent_h2_runtime_serves_exact_alias_from_legitimate_ordinary_credits() -> Result<(), String> {
     use crate::hashlife::future::promotion::WorkPhaseV1;
@@ -566,7 +592,8 @@ fn parent_h2_runtime_serves_exact_alias_from_legitimate_ordinary_credits() -> Re
             .is_some()
     );
     let _ = fund_symbolic_integration_with_ordinary_work(&mut engine)?;
-    let _ = engine.advance_pow2(first_root, 1);
+    let first = engine.advance_pow2(first_root, 1);
+    assert_eq!(tile_bits(&engine, first, 8)?, 0);
     assert!(!engine.allocation_failed());
     let _ = fund_symbolic_integration_with_ordinary_work(&mut engine)?;
     let changed_key = engine.canonical_jump_probe((changed, 1)).key;
@@ -581,7 +608,8 @@ fn parent_h2_runtime_serves_exact_alias_from_legitimate_ordinary_credits() -> Re
     );
     let _ = fund_symbolic_integration_with_ordinary_work(&mut engine)?;
 
-    let _ = engine.advance_pow2(second_root, 1);
+    let second = engine.advance_pow2(second_root, 1);
+    assert_eq!(tile_bits(&engine, second, 8)?, 0);
     assert!(!engine.allocation_failed());
 
     let candidate_work = engine.future_state.experimental.operations;

@@ -1,7 +1,4 @@
-use super::{
-    CanonicalShapeId, CanonicalStructKey, ExperimentalState, FutureClass, PackedSymmetryKey,
-    ProbeMode, ProbeTable, h1, hash_words, packed_h2,
-};
+use super::{FutureClass, PackedSymmetryKey, ProbeMode, ProbeTable, h1, hash_words, packed_h2};
 use crate::hashlife::Symmetry;
 use std::cmp::Ordering;
 
@@ -99,23 +96,6 @@ impl Registry {
             id = record.next;
         }
         Some(None)
-    }
-
-    pub(super) fn parent_children(
-        &self,
-        state: &ExperimentalState,
-        children: [CanonicalShapeId; 4],
-        mut exact_key: impl FnMut(CanonicalShapeId) -> Option<CanonicalStructKey>,
-    ) -> Option<[Frame; 4]> {
-        let mut frames = [Frame {
-            id: FutureClass(0),
-            to_canonical: Symmetry::Identity,
-        }; 4];
-        for (child, frame) in children.into_iter().zip(&mut frames) {
-            let exact = exact_key(child)?;
-            *frame = state.input_slot(exact)?.1?;
-        }
-        Some(frames)
     }
 
     pub(super) fn canonical_parent(
