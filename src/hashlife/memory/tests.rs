@@ -7,6 +7,29 @@ use crate::RequiredExt;
 use crate::hashlife::future::promotion::WorkPhaseV1;
 
 #[test]
+fn rounded_transient_capacity_is_charged_or_denied() {
+    let mut engine = HashLifeEngine::default();
+    let retained = wide_allocated_bytes(engine.allocated_bytes());
+    engine.begin_allocation_transaction(retained + 16);
+    assert!(engine.reserve_transient_bytes(8));
+    assert!(engine.charge_rounded_transient_capacity(8, 12));
+    assert_eq!(engine.allocation_transient_reserved, 12);
+    assert!(!engine.charge_rounded_transient_capacity(8, 13));
+    assert!(engine.take_allocation_failure().is_some());
+}
+
+#[test]
+fn rounded_replacement_includes_old_buffer_in_peak() {
+    let mut engine = HashLifeEngine::default();
+    let retained = wide_allocated_bytes(engine.allocated_bytes());
+    engine.begin_allocation_transaction(retained + 15);
+    assert!(engine.reserve_transient_bytes(4)); // Old buffer.
+    assert!(engine.reserve_transient_bytes(8)); // Requested replacement.
+    assert!(!engine.charge_rounded_transient_capacity(8, 12));
+    assert!(engine.take_allocation_failure().is_some());
+}
+
+#[test]
 fn optional_cache_growth_respects_limit_after_transaction_ends() {
     let mut engine = HashLifeEngine::default();
     engine.result_caches.bounds.release_storage();

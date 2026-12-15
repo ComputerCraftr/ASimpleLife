@@ -214,11 +214,20 @@ impl HashLifeEngine {
             self.reject_allocation(bytes);
             return None;
         }
-        self.record_transient_replacement(
-            0,
-            (values.capacity() as u128).saturating_mul(size_of::<T>() as u128),
-        );
+        let actual_bytes = (values.capacity() as u128).saturating_mul(size_of::<T>() as u128);
+        self.record_transient_replacement(0, actual_bytes);
+        if !self.charge_rounded_transient_capacity(bytes, actual_bytes) {
+            self.allocation_transient_reserved -= bytes;
+            return None;
+        }
         Some(values)
+    }
+
+    // `try_reserve_exact` permits capacity greater than requested. Record the
+    // actual allocation before failing if that extra capacity cannot fit.
+    fn charge_rounded_transient_capacity(&mut self, requested: u128, actual: u128) -> bool {
+        let extra = actual.saturating_sub(requested);
+        extra == 0 || self.reserve_transient_bytes(extra)
     }
 
     pub(super) fn try_reserve_transient_vec<T>(
@@ -250,10 +259,11 @@ impl HashLifeEngine {
         }
         // A reserve may extend in place or reallocate; without allocator-level
         // hooks neither the attempt count nor copied words are observable here.
-        self.allocation_transient_reserved -= old_bytes;
         let actual_bytes = (values.capacity() as u128).saturating_mul(size_of::<T>() as u128);
         self.record_transient_replacement(old_bytes, actual_bytes);
-        true
+        let fits = self.charge_rounded_transient_capacity(bytes, actual_bytes);
+        self.allocation_transient_reserved -= old_bytes;
+        fits
     }
 
     pub(super) fn try_push_transient<T>(&mut self, values: &mut Vec<T>, value: T) -> bool {
