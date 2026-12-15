@@ -127,5 +127,8 @@ fn periodic_monge_source_imports_actual_callers() -> Result<(), String> {
         "../../src/hashlife/session/periodic_source.rs"
     ))?;
     lowering::monge_session::translate(include_str!("../../src/hashlife/session/faq_demand.rs"))?;
+    lowering::monge_session::retained_key(include_str!(
+        "../../src/hashlife/session/monge_cost.rs"
+    ))?;
     Ok(())
 }

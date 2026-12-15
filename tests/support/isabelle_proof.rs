@@ -623,6 +623,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::faq_fallback::translate(faq_workload, faq_session)?,
         rust_import::monge_literal::translate(monge_workload, faq_session)?,
         rust_import::monge_session::physical_frame(monge_cost)?,
+        rust_import::monge_session::retained_key(monge_cost)?,
         rust_import::sat_phases::translate(sat)?,
         rust_import::sat_scalar::translate(sat)?,
         rust_import::sat_packed::translate(sat)?,

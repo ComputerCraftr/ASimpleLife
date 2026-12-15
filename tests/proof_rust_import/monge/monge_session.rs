@@ -268,3 +268,71 @@ definition rust_cost_frame where
 "#
     ))
 }
+
+/// Lower the common retained-response key from the checked Rust predicate.
+/// This checks only the key; source-factor content and liveness are separate.
+pub fn retained_key(source: &str) -> Result<String, String> {
+    use syn::{BinOp, Expr, Stmt, parse_quote};
+    let file = syn::parse_file(source).map_err(|e| e.to_string())?;
+    let mut methods = file
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Impl(i) if i.trait_.is_none() && *i.self_ty == parse_quote!(BoundResponse) => {
+                Some(i)
+            }
+            _ => None,
+        })
+        .flat_map(|i| {
+            i.items.iter().filter_map(|item| match item {
+                ImplItem::Fn(f) if f.sig.ident == "matches" => Some(f),
+                _ => None,
+            })
+        });
+    let f = methods.next().ok_or("missing retained key")?;
+    if methods.next().is_some()
+        || !f.attrs.is_empty()
+        || !matches!(f.vis, syn::Visibility::Inherited)
+        || f.sig
+            != parse_quote!(fn matches(&self, root: super::NodeId, epoch: u64, origin: (Coord, Coord), frame: u8, carry: bool,) -> bool)
+    {
+        return Err("unsupported retained key signature".into());
+    }
+    let [Stmt::Expr(expr, None)] = f.block.stmts.as_slice() else {
+        return Err("unsupported retained key body".into());
+    };
+    let mut pending = vec![expr];
+    let mut checks = [false; 5];
+    while let Some(expr) = pending.pop() {
+        match expr {
+            Expr::Binary(b) if b.attrs.is_empty() && matches!(b.op, BinOp::And(_)) => {
+                pending.push(&b.left);
+                pending.push(&b.right);
+            }
+            Expr::Binary(b) if b.attrs.is_empty() && matches!(b.op, BinOp::Eq(_)) => {
+                let pairs: [(Expr, Expr); 5] = [
+                    (parse_quote!(self.root), parse_quote!(root)),
+                    (parse_quote!(self.epoch), parse_quote!(epoch)),
+                    (parse_quote!(self.origin), parse_quote!(origin)),
+                    (parse_quote!(self.frame), parse_quote!(frame)),
+                    (parse_quote!(self.carry), parse_quote!(carry)),
+                ];
+                let index = pairs
+                    .iter()
+                    .position(|(a, c)| *b.left == *a && *b.right == *c)
+                    .ok_or("unsupported retained key equality")?;
+                if std::mem::replace(&mut checks[index], true) {
+                    return Err("duplicate retained key equality".into());
+                }
+            }
+            _ => return Err("unsupported retained key expression".into()),
+        }
+    }
+    if !checks.into_iter().all(|value| value) {
+        return Err("incomplete retained key".into());
+    }
+    Ok(r#"definition rust_monge_retained_key :: "nat \<Rightarrow> nat \<Rightarrow> (int \<times> int) \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> (int \<times> int) \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> bool" where
+  "rust_monge_retained_key saved_root saved_epoch saved_origin saved_frame saved_carry root epoch origin frame carry =
+    (saved_root = root \<and> saved_epoch = epoch \<and> saved_origin = origin \<and> saved_frame = frame \<and> saved_carry = carry)"
+"#.into())
+}

@@ -336,4 +336,15 @@ proof -
     by (simp only: monge_packed_membership[OF lane] eq[OF lane, symmetric] f_def)
 qed
 
+text \<open>The retained key authenticates only the stored coordinates and
+owner token. Equality between stored factors and the live physical source,
+slot liveness and the scheduler's transfer remain separate obligations.\<close>
+
+lemma rust_monge_retained_key_components:
+  assumes "rust_monge_retained_key saved_root saved_epoch saved_origin saved_frame saved_carry
+    root epoch origin frame carry"
+  shows "saved_root = root \<and> saved_epoch = epoch \<and> saved_origin = origin \<and>
+    saved_frame = frame \<and> saved_carry = carry"
+  using assms by (simp add: rust_monge_retained_key_def)
+
 end

@@ -238,6 +238,23 @@ struct BoundResponse {
     factors: [[u64; 2]; 2],
 }
 
+impl BoundResponse {
+    fn matches(
+        &self,
+        root: super::NodeId,
+        epoch: u64,
+        origin: (Coord, Coord),
+        frame: u8,
+        carry: bool,
+    ) -> bool {
+        self.root == root
+            && self.epoch == epoch
+            && self.origin == origin
+            && self.frame == frame
+            && self.carry == carry
+    }
+}
+
 impl CostParent<'_> {
     /// Read a chart with a source-acquisition budget. A hit consumes no
     /// acquisition work. A different frame, placement or sector is refused.
@@ -256,12 +273,13 @@ impl CostParent<'_> {
             return None;
         }
         let value = if let Some(b) = &self.bound {
-            if b.root != root
-                || b.epoch != epoch
-                || b.origin != chart.origin
-                || b.frame != demand.chart.frame
-                || b.carry != demand.carry_sector
-            {
+            if !b.matches(
+                root,
+                epoch,
+                chart.origin,
+                demand.chart.frame,
+                demand.carry_sector,
+            ) {
                 return None;
             }
             if guarded
@@ -368,5 +386,141 @@ fn retained_cost_does_not_reopen_source_or_accept_stale_binding() -> Result<(), 
     assert!(parent.query(chart, 10000, true).is_none());
     assert!(parent.query(chart, 10000, false).is_none());
     assert_eq!(CELL_READS.get(), 0);
+    Ok(())
+}
+
+#[cfg(all(test, feature = "packed-leaf"))]
+#[test]
+fn retained_carry_binds_physical_frame_and_keeps_distinguishing_outputs() -> Result<(), String> {
+    use crate::hashlife::node::CELL_READS;
+
+    let fixed = [
+        (8, 6),
+        (4, 6),
+        (3, 6),
+        (5, 5),
+        (8, 8),
+        (9, 9),
+        (8, 7),
+        (6, 6),
+        (9, 6),
+    ];
+    let first = [
+        (3, 3),
+        (3, 4),
+        (8, 4),
+        (7, 5),
+        (8, 5),
+        (9, 5),
+        (4, 6),
+        (5, 6),
+        (4, 7),
+        (5, 7),
+        (11, 8),
+        (3, 9),
+        (5, 9),
+        (8, 9),
+        (10, 9),
+        (6, 10),
+        (9, 10),
+        (4, 11),
+        (5, 11),
+        (10, 11),
+    ];
+    let second = [
+        (7, 3),
+        (10, 3),
+        (7, 4),
+        (11, 4),
+        (3, 6),
+        (11, 6),
+        (3, 7),
+        (7, 7),
+        (8, 7),
+        (9, 7),
+        (8, 8),
+        (9, 9),
+        (6, 10),
+        (10, 10),
+        (11, 10),
+        (3, 11),
+        (5, 11),
+        (11, 11),
+    ];
+    let cases = [
+        (fixed.to_vec(), 0_u16, 4_u32, [5, 2, 0, 2]),
+        (
+            fixed.into_iter().chain([(6, 8)]).collect(),
+            2,
+            8,
+            [7, 7, 7, 2],
+        ),
+        (first.to_vec(), 0, 5, [0, 5, 0, 5]),
+        (second.to_vec(), 0, 5, [0, 2, 0, 2]),
+    ];
+    for frame in 0..8 {
+        for (points, minimum, witnesses, costs) in &cases {
+            let transform = |p| {
+                point(frame, p)
+                    .map(|(x, y)| (i64::from(x), i64::from(y)))
+                    .ok_or("frame")
+            };
+            let cells = points
+                .iter()
+                .copied()
+                .map(transform)
+                .collect::<Result<Vec<_>, _>>()?;
+            let board = crate::bitgrid::BitGrid::from_cells(&cells);
+            let mut session = HashLifeSession::new();
+            session
+                .try_load_grid(&board)
+                .map_err(|e| format!("{e:?}"))?;
+            let ports = [(5, 4), (9, 4), (5, 7), (9, 7), (5, 10), (9, 10)]
+                .map(|p| transform(p).unwrap_or((-1, -1)));
+            let marks = [(6, 7), (8, 7)].map(|p| transform(p).unwrap_or((-1, -1)));
+            let chart = CostChart {
+                origin: (0, 0),
+                ports,
+                marks,
+                weights: [2, 5],
+                sector: CostSector::Carry,
+            };
+            let mut parent = session.cost_parent();
+            let first_query = parent.query(chart, 10000, true).ok_or("physical chart")?;
+            assert_eq!(
+                (first_query.minimum, first_query.witnesses),
+                (*minimum, *witnesses)
+            );
+            let factors = parent.bound.as_ref().ok_or("retained owner")?.factors[1];
+            let observed = std::array::from_fn::<_, 4, _>(|lane| {
+                2 * u16::from((factors[0] >> lane) & 1 != 0)
+                    + 5 * u16::from((factors[1] >> lane) & 1 != 0)
+            });
+            assert_eq!(observed, *costs, "frame {frame}");
+            CELL_READS.set(0);
+            let repeated = parent.query(chart, 0, true).ok_or("retained query")?;
+            assert_eq!(
+                (repeated.minimum, repeated.witnesses),
+                (*minimum, *witnesses)
+            );
+            assert_eq!(CELL_READS.get(), 0, "reopened target on frame {frame}");
+            let mut displaced = chart;
+            displaced.origin.0 += 1;
+            displaced.ports.iter_mut().for_each(|p| p.0 += 1);
+            displaced.marks.iter_mut().for_each(|p| p.0 += 1);
+            assert!(parent.query(displaced, 10000, true).is_none());
+            let other = (frame + 1) % 8;
+            let rotate = |p| {
+                point(other, p)
+                    .map(|(x, y)| (i64::from(x), i64::from(y)))
+                    .unwrap_or((-1, -1))
+            };
+            let mut wrong_frame = chart;
+            wrong_frame.ports = [(5, 4), (9, 4), (5, 7), (9, 7), (5, 10), (9, 10)].map(rotate);
+            wrong_frame.marks = [(6, 7), (8, 7)].map(rotate);
+            assert!(parent.query(wrong_frame, 10000, true).is_none());
+            assert_eq!(CELL_READS.get(), 0, "refusal read source on frame {frame}");
+        }
+    }
     Ok(())
 }

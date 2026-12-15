@@ -136,7 +136,7 @@ rust_checked parent_empty_peer_success parent_empty_peer_success_implies_zero pa
     rust_monge_one_tick_factor_transport
     rust_monge_one_tick_reader_transport
     rust_monge_one_tick_reader_all_minimizers
-    rust_monge_one_tick_tree_cost rust_monge_one_tick_tree_minimizers
+    rust_monge_one_tick_tree_cost rust_monge_one_tick_tree_minimizers rust_monge_retained_key_components
     rust_monge_one_tick_all_life_minimizers
     rust_monge_packed_all_minimizers
     rust_monge_inlet_certificate
