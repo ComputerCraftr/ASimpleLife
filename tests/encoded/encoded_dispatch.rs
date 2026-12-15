@@ -44,8 +44,8 @@ fn check(source: &str, deep: &str, leaf: &str) -> Result<String, String> {
             "let x = (quadrant % 2) * 2 + local / 2;",
         ),
         (
-            "self.node_columns.level(node) != 5",
-            "self.node_columns.level(node) != 4",
+            "options.read_limit < deep_constraint::VALUE_READ_BOUND\n            || self.node_columns.level(node) != 5",
+            "options.read_limit < deep_constraint::VALUE_READ_BOUND\n            || self.node_columns.level(node) != 4",
         ),
         (
             "options.read_limit < deep_constraint::VALUE_READ_BOUND",
