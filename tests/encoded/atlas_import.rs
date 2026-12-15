@@ -55,3 +55,13 @@ fn atlas_caller_import_rejects_unchecked_publication() -> Result<(), String> {
     assert!(asl_proof_import::atlas_caller::translate(unsupported).is_err());
     Ok(())
 }
+
+#[test]
+fn atlas_bind_import_rejects_unchecked_source() -> Result<(), String> {
+    let source = include_str!("../../src/hashlife/session/disconnected_atlas.rs");
+    let unsupported = include_str!("atlas_bind_bad.fixture");
+    let result = asl_proof_import::atlas_bind::translate(source)?;
+    assert!(result.contains("rust_atlas_bind"));
+    assert!(asl_proof_import::atlas_bind::translate(unsupported).is_err());
+    Ok(())
+}

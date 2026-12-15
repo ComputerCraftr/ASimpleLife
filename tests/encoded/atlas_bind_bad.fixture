@@ -1,0 +1,6 @@
+const COUNT: usize = 12;
+const SIDE: usize = 7;
+const READS: usize = COUNT * SIDE * SIDE;
+impl HashLifeSession {
+    fn bind_disconnected_atlas(&mut self) -> Option<()> { Some(()) }
+}

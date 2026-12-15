@@ -8,6 +8,8 @@ mod syntax_path;
 pub mod atlas_admission;
 #[path = "encoded/atlas_arithmetic.rs"]
 pub mod atlas_arithmetic;
+#[path = "encoded/atlas_bind.rs"]
+pub mod atlas_bind;
 #[path = "encoded/atlas_caller.rs"]
 pub mod atlas_caller;
 #[path = "encoded/atlas_trace.rs"]
