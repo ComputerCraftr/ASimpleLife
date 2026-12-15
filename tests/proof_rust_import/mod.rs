@@ -152,6 +152,10 @@ pub mod packet_caller;
 pub mod packet_source;
 #[path = "packed/parent.rs"]
 pub mod parent;
+#[path = "sat/parent_extinction_geometry.rs"]
+pub mod parent_extinction_geometry;
+#[path = "sat/parent_extinction_guard.rs"]
+pub mod parent_extinction_guard;
 #[path = "monge/periodic_source.rs"]
 pub mod periodic_source;
 #[path = "faq/planar_circuit.rs"]

@@ -51,7 +51,7 @@ fn some_dead(block: &syn::Block) -> bool {
 fn cancel(s: &Stmt) -> bool {
     matches!(s,Stmt::Expr(Expr::If(i),None) if i.attrs.is_empty() && i.else_branch.is_none() && method(&i.cond,"self","poll_advance_cancellation",0).is_some() && some_dead(&i.then_branch))
 }
-fn local<'a>(s: &'a Stmt, name: &str) -> Option<&'a Expr> {
+pub(crate) fn local<'a>(s: &'a Stmt, name: &str) -> Option<&'a Expr> {
     match s {
         Stmt::Local(l)
             if l.attrs.is_empty()
@@ -131,7 +131,7 @@ fn closed_condition(root: &Expr) -> bool {
     false
 }
 
-fn method_item<'a>(f: &'a syn::File, n: &str) -> Result<&'a syn::ImplItemFn, String> {
+pub(crate) fn method_item<'a>(f: &'a syn::File, n: &str) -> Result<&'a syn::ImplItemFn, String> {
     method_item_with_attrs(f, n, &[])
 }
 
@@ -209,6 +209,7 @@ fn check_entry_path(file: &syn::File) -> Result<(), String> {
         Stmt::Expr(Expr::If(first), None),
         Stmt::Expr(Expr::If(second), None),
         Stmt::Expr(Expr::If(target), None),
+        extinction,
         ordered_fallback,
         packed_fallback,
         ..,
@@ -223,6 +224,26 @@ fn check_entry_path(file: &syn::File) -> Result<(), String> {
     let expected_experimental: Stmt = syn::parse_quote! {
         #[cfg(any(test, feature = "experimental-future"))]
         let (ordered, packed) = (self.future_state.experimental.exact_separator_join, self.future_state.experimental.exact_parent_join_h1);
+    };
+    // The additional one-tick search must be disjoint from the four-tick
+    // action even on refusal. Check the whole branch including its feature gate.
+    let expected_extinction: Stmt = syn::parse_quote! {
+        #[cfg(all(
+            feature = "experimental-future",
+            feature = "packed-leaf",
+            feature = "authoritative-d4",
+            not(feature = "pressure-short-prefix")
+        ))]
+        if ordered && step_exp == 0 && self.node_columns.level(node) == 4
+            && self.future_state.experimental.constraint_separator.miter_parent
+        {
+            if let Some(result) = self.try_parent_extinction(node) {
+                return Some(result);
+            }
+            if self.allocation_failed() {
+                return Some(self.dead_leaf);
+            }
+        }
     };
     // When the level-4/exponent-2 action refuses, these two source
     // branches skip the ordered shortcut and return None to the scheduler.
@@ -243,6 +264,7 @@ fn check_entry_path(file: &syn::File) -> Result<(), String> {
         if self.future_state.experimental.constraint_separator.enabled && step_exp == 2 && self.node_columns.level(node) == 5 && let Some(result) = self.try_deep_constraint_parent(node) { return Some(result); }
     };
     if *ordered_default != expected_default
+        || *extinction != expected_extinction
         || *ordered_fallback != expected_ordered_fallback
         || *packed_fallback != expected_packed_fallback
         || normalize_tuple_statement(ordered_experimental)
