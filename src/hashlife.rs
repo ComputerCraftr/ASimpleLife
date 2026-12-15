@@ -898,17 +898,6 @@ impl HashLifeEngine {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) fn with_symmetry_gate_for_tests(max_level: u32, max_population: u64) -> Self {
-        let mut oracle = Self {
-            symmetry_gate_override: Some((max_level, max_population)),
-            ..Self::default()
-        };
-        oracle.clear_transient_state(false);
-        oracle.stats = HashLifeStats::default();
-        oracle
-    }
-
     fn node_count(&self) -> usize {
         self.node_columns.len()
     }

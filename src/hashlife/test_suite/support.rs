@@ -1,7 +1,9 @@
 use crate::RequiredExt;
 use crate::bitgrid::{BitGrid, Coord};
 use crate::generators::{pattern_by_name, random_soup};
-use crate::hashlife::{HashLifeDiagnosticSummary, HashLifeRuntimeStats};
+use crate::hashlife::{
+    HashLifeDiagnosticSummary, HashLifeEngine, HashLifeRuntimeStats, HashLifeStats,
+};
 use crate::life::{GameOfLife, step_grid};
 use crate::normalize::normalize;
 
@@ -314,4 +316,16 @@ pub(crate) fn assert_stepper_matches_single_step(grid: &BitGrid) {
         &advanced,
         &step_grid(grid),
     );
+}
+
+impl HashLifeEngine {
+    pub(crate) fn with_symmetry_gate_for_tests(max_level: u32, max_population: u64) -> Self {
+        let mut oracle = Self {
+            symmetry_gate_override: Some((max_level, max_population)),
+            ..Self::default()
+        };
+        oracle.clear_transient_state(false);
+        oracle.stats = HashLifeStats::default();
+        oracle
+    }
 }
