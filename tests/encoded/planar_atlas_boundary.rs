@@ -164,9 +164,23 @@ fn disconnected_context_binds_once_and_transports_marked_orders() -> Result<(), 
         }
         assert!(atlas.readout(12, weights, 7).is_none());
         assert!(atlas.readout(0, weights, 8).is_none());
-        let mut bad = weights;
-        bad[4] = 8;
-        assert!(atlas.readout(0, bad, 7).is_none());
+        for lane in 0..12 {
+            let mut bad = weights;
+            bad[lane] = 8;
+            assert!(atlas.readout(0, bad, 7).is_none());
+        }
+        let mut changed = weights;
+        changed[0] = (changed[0] + 1) % 8;
+        let updated = atlas.readout(1, changed, 7).ok_or("updated observer")?;
+        let mut moved_weights = [0; 12];
+        for (i, &weight) in changed.iter().enumerate() {
+            moved_weights[(i + 1) % 12] = weight;
+        }
+        assert_eq!(updated.weights, moved_weights);
+        assert_eq!(
+            (updated.forward_first, updated.forward_final),
+            trace(&updated.marks, &moved_weights, 7, false)
+        );
         assert!(atlas.readout(0, weights, 7).is_some());
     }
     let cancelled = std::cell::Cell::new(false);
@@ -180,7 +194,42 @@ fn disconnected_context_binds_once_and_transports_marked_orders() -> Result<(), 
         cancelled.set(false);
         assert!(atlas.readout(0, weights, 7).is_some());
     }
+    // Force cancellation at the final readout check, then retry the same
+    // borrowed context. No partial observation may escape.
+    let armed = std::cell::Cell::new(false);
+    let reads = std::cell::Cell::new(0);
+    let late_cancel = || {
+        if armed.get() {
+            reads.set(reads.get() + 1);
+            reads.get() == 2
+        } else {
+            false
+        }
+    };
+    {
+        let mut atlas = session
+            .disconnected_atlas_cancellable((0, 0), 1_000_000, &late_cancel)
+            .ok_or("late-cancel atlas")?;
+        armed.set(true);
+        assert!(atlas.readout(1, weights, 7).is_none());
+        assert_eq!(reads.get(), 2);
+        armed.set(false);
+        assert!(atlas.readout(1, weights, 7).is_some());
+    }
     assert_eq!(session.generation(), 0);
+    // A new context must bind the changed owner rather than reuse old marks.
+    grid.set(2, 3, false);
+    session
+        .try_load_grid(&grid)
+        .map_err(|e| format!("load changed source: {e:?}"))?;
+    {
+        let mut atlas = session
+            .disconnected_atlas((0, 0), 1_000_000)
+            .ok_or("changed source")?;
+        let rebound = atlas.readout(0, weights, 7).ok_or("changed readout")?;
+        assert_eq!(rebound.marks, marks.map(|mark| literal_next(&grid, mark)));
+        assert_ne!(rebound.marks[0], expected[0]);
+    }
     grid.set(0, 0, true);
     session
         .try_load_grid(&grid)

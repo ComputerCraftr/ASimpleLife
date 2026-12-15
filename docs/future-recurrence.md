@@ -571,6 +571,26 @@ does not qualify a general simulator speedup, a pressure limit, a physical
 seam transport, or an XOR-complement quotient at higher moduli. The sector
 and the separate packed-parity experiment remain disabled by default.
 
+## Experimental disconnected chart readout
+
+This query lets a caller inspect twelve separated patches once, then reuse the
+result with a different order and weights. It does not move cells or advance
+the universe. With `experimental-future`, `HashLifeSession::disconnected_atlas`
+checks a fixed 4×3 arrangement of twelve 7×7 charts and requires every chart's
+outer rim to be dead. It samples the source once and stores each center's
+one-tick B3/S23 result. The context keeps an exclusive session borrow until it
+is dropped; cancellation, an invalid origin, inadequate budget or a live rim
+returns `None` without publishing a partial context.
+
+`readout` virtually cycles those twelve complete chart results and their
+weights together. Shifts are 0–11, each weight and the prior are 0–7, and the
+forward and reverse first-hit results use the first nonzero accumulated sum
+modulo eight in their respective event orders. Reuse reads no source cells.
+An invalid shift, weight or prior, or cancellation, returns `None`; retry is
+possible. The cycle is a label operation on this bounded observation, not a
+physical seam, a twelve-fold symmetry of Life, a full successor cache, or an
+ordinary HashLife advance. See the [public scalar and refusal checks](../tests/encoded/planar_atlas_boundary.rs).
+
 ## One-tick joint queries
 
 With `experimental-future`, `HashLifeSession::planar_tick_one` varies four
