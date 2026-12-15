@@ -134,6 +134,8 @@ pub mod monge_receiver;
 pub mod monge_schedule;
 #[path = "monge/monge_session.rs"]
 pub mod monge_session;
+#[path = "sat/packet_source.rs"]
+pub mod packet_source;
 #[path = "packed/parent.rs"]
 pub mod parent;
 #[path = "faq/planar_circuit.rs"]

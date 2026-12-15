@@ -3,6 +3,9 @@ use asl_proof_import as lowering;
 #[path = "proof_rust_import/syntax_path.rs"]
 mod syntax_path_fixtures;
 
+#[path = "proof_rust_import/packet_source_tests.rs"]
+mod packet_source_tests;
+
 #[path = "proof_rust_import/suite.rs"]
 mod import;
 

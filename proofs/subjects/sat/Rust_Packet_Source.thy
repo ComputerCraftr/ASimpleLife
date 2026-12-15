@@ -1,0 +1,58 @@
+theory Rust_Packet_Source
+  imports Rust_Import Packed_Join.Packed_Join
+begin
+
+text \<open>The port lists below are emitted from the checked Rust constants. The
+importer also checks the paired-source guard, row-major coordinates, and all
+nine inputs built by the Rust source constructor. These lemmas establish the
+physical one-tick factor and its port incidence. The later Rust unary/joint
+factor aggregation and scheduler publication are separate obligations.\<close>
+
+definition packet_source_cell :: "64 word \<Rightarrow> nat list \<Rightarrow> 8 word \<Rightarrow> nat \<Rightarrow> bool" where
+  "packet_source_cell word ports assignment index =
+    (if index \<in> set ports then bit assignment (List.index ports index) else bit word index)"
+
+definition packet_world :: "64 word \<Rightarrow> nat list \<Rightarrow> 8 word \<Rightarrow> (int \<times> int) \<Rightarrow> bool" where
+  "packet_world word ports assignment p =
+    (case p of (x,y) \<Rightarrow> packet_source_cell word ports assignment (8 * nat y + nat x))"
+
+definition packet_input_indices :: "nat \<Rightarrow> nat list" where
+  "packet_input_indices receiver =
+    (let x = receiver mod 4 + 2; y = receiver div 4 + 2 in
+      [8*(y-1)+(x-1), 8*(y-1)+x, 8*(y-1)+(x+1),
+       8*y+(x-1), 8*y+x, 8*y+(x+1),
+       8*(y+1)+(x-1), 8*(y+1)+x, 8*(y+1)+(x+1)])"
+
+definition packet_source_factor :: "64 word \<Rightarrow> nat list \<Rightarrow> 8 word \<Rightarrow> nat \<Rightarrow> bool" where
+  "packet_source_factor word ports assignment receiver =
+    (let x = receiver mod 4 + 2; y = receiver div 4 + 2;
+         get = packet_source_cell word ports assignment in
+      life_rule (get (8*y+x))
+        [get (8*(y-1)+(x-1)), get (8*(y-1)+x), get (8*(y-1)+(x+1)),
+         get (8*y+(x-1)), get (8*y+(x+1)),
+         get (8*(y+1)+(x-1)), get (8*(y+1)+x), get (8*(y+1)+(x+1))])"
+
+lemma packet_actual_source_cell:
+  assumes "\<And>p. p \<in> set ports \<Longrightarrow> bit word p = bit assignment (List.index ports p)"
+  shows "packet_source_cell word ports assignment i = bit word i"
+  using assms by (auto simp: packet_source_cell_def)
+
+lemma packet_factor_is_synchronous_life:
+  assumes "receiver < 16"
+  shows "packet_source_factor word ports assignment receiver =
+    synchronous_step (packet_world word ports assignment)
+      (int (receiver mod 4 + 2), int (receiver div 4 + 2))"
+  using assms
+  by (interval_cases receiver; simp add: packet_source_factor_def packet_world_def synchronous_step_def Let_def)
+
+lemma packet_independent_port_incidence:
+  "map (\<lambda>r. filter (\<lambda>p. p \<in> set (packet_input_indices r)) rust_packet_independent_ports) [0..<16] =
+    [[9], [], [], [14], [], [], [], [], [], [], [], [], [49], [], [], [54]]"
+  by eval
+
+lemma packet_correlated_port_incidence:
+  "map (\<lambda>r. filter (\<lambda>p. p \<in> set (packet_input_indices r)) rust_packet_correlated_ports) [0..<16] =
+    [[9,10], [10], [], [], [], [], [], [], [], [], [], [], [49], [], [], [54]]"
+  by eval
+
+end
