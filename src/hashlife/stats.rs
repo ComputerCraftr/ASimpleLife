@@ -115,6 +115,8 @@ pub(crate) struct ParentMiterStats {
     pub(crate) correlated_hits: usize,
     pub(crate) extinction_hits: usize,
     pub(crate) extinction_level5_hits: usize,
+    pub(crate) extinction_zero_hits: usize,
+    pub(crate) extinction_zero_work: usize,
     pub(crate) extinction_factor_work: usize,
     pub(crate) source_reads: usize,
     pub(crate) hits: usize,

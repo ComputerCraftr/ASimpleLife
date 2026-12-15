@@ -2,9 +2,9 @@
 //! The four common exterior cells are in canonical coordinates. Two straddle
 //! the upper internal seam. At most two shared neighbours can reach a cell,
 //! so the empty peer always yields a dead crop, including at the corners.
-use super::deep_constraint::compact_miter::hermite_wire::correlated::{analyze, verify};
 use super::{HashLifeEngine, NodeId};
 
+mod empty_peer;
 mod shared_exterior;
 
 // These worst-case construction debits bound the charged receiver, physical
@@ -81,16 +81,15 @@ impl HashLifeEngine {
             .extinction_factor_work
             .saturating_add(factor_work);
         let ports = ports?;
-        let certificate = analyze(&ports, 39, remaining, || self.poll_advance_cancellation())?;
-        self.stats.miter.parent.analyze_work += certificate.work;
-        let checked = verify(
-            &ports,
-            &certificate,
-            remaining.checked_sub(certificate.work)?,
-            || self.poll_advance_cancellation(),
-        )?;
-        self.stats.miter.parent.verify_work += checked.work;
-        if !checked.valid || certificate.count != 0 || self.poll_advance_cancellation() {
+        let (zero, proof_work) =
+            empty_peer::check(&ports, remaining, || self.poll_advance_cancellation());
+        self.stats.miter.parent.extinction_zero_work = self
+            .stats
+            .miter
+            .parent
+            .extinction_zero_work
+            .saturating_add(proof_work);
+        if zero != Some(true) || self.poll_advance_cancellation() {
             return None;
         }
         // No frame conversion is needed for the all-dead output. The
@@ -99,6 +98,7 @@ impl HashLifeEngine {
             return None;
         }
         self.stats.miter.parent.extinction_hits += 1;
+        self.stats.miter.parent.extinction_zero_hits += 1;
         self.stats.miter.parent.extinction_level5_hits += usize::from(level == 5);
         #[cfg(feature = "future-memory-audit")]
         {
