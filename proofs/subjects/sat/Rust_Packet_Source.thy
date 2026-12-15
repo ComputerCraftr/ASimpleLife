@@ -77,24 +77,43 @@ definition packet_correlated_projection :: "nat \<Rightarrow> nat \<Rightarrow> 
      else if r = 12 then (a div 4 mod 2) * 4
      else if r = 15 then (a div 8 mod 2) * 8 else 0)"
 
+definition packet_projection_preserves :: "nat list \<Rightarrow> (nat \<Rightarrow> nat \<Rightarrow> nat) \<Rightarrow> bool" where
+  "packet_projection_preserves ports proj =
+    (\<forall>r \<in> set [0..<16]. \<forall>a \<in> set [0..<16].
+      map (packet_source_cell 0 ports (of_nat a)) (packet_input_indices r) =
+      map (packet_source_cell 0 ports (of_nat (proj r a))) (packet_input_indices r))"
+
+lemma packet_projection_general:
+  assumes checked: "packet_projection_preserves ports proj"
+      and r: "r < 16" and a: "a < 16"
+  shows "packet_source_factor word ports (of_nat a) r =
+    packet_source_factor word ports (of_nat (proj r a)) r"
+proof -
+  have rr: "r \<in> set [0..<16]" using r by simp
+  have aa: "a \<in> set [0..<16]" using a by simp
+  have on_zero: "map (packet_source_cell 0 ports (of_nat a)) (packet_input_indices r) =
+       map (packet_source_cell 0 ports (of_nat (proj r a))) (packet_input_indices r)"
+    using checked[unfolded packet_projection_preserves_def] rr aa by blast
+  have same: "\<And>i. i \<in> set (packet_input_indices r) \<Longrightarrow>
+     packet_source_cell word ports (of_nat a) i =
+     packet_source_cell word ports (of_nat (proj r a)) i"
+    using on_zero by (auto simp: map_eq_conv packet_source_cell_def split: if_splits)
+  show ?thesis
+    by (simp add: packet_source_factor_def Let_def same packet_input_indices_def)
+qed
+
 lemma packet_independent_factor_projection:
   assumes "r < 16" "a < 16"
   shows "packet_source_factor word rust_packet_independent_ports (of_nat a) r =
     packet_source_factor word rust_packet_independent_ports
       (of_nat (packet_independent_projection r a)) r"
-  using assms
-  by (interval_cases r; interval_cases a;
-      simp add: packet_source_factor_def packet_source_cell_def
-        packet_independent_projection_def rust_packet_independent_ports_def Let_def bit_simps)
+  by (rule packet_projection_general[OF _ assms]; eval)
 
 lemma packet_correlated_factor_projection:
   assumes "r < 16" "a < 16"
   shows "packet_source_factor word rust_packet_correlated_ports (of_nat a) r =
     packet_source_factor word rust_packet_correlated_ports
       (of_nat (packet_correlated_projection r a)) r"
-  using assms
-  by (interval_cases r; interval_cases a;
-      simp add: packet_source_factor_def packet_source_cell_def
-        packet_correlated_projection_def rust_packet_correlated_ports_def Let_def bit_simps)
+  by (rule packet_projection_general[OF _ assms]; eval)
 
 end
