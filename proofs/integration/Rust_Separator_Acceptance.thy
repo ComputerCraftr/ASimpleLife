@@ -597,6 +597,7 @@ rust_checked tile_scalar_scan_complete_ties tile_candidate_actions tile_morton_c
     rust_bf_ram_paired_marker_step
     rust_bf_input_bits_reassemble
     rust_bf_ram_input_writer_reader_agreement
+    rust_bf_halt_marker_readout
     rust_gc_mark_clear_step_exact
     rust_gc_mark_clear_slice_at_most_4096_writes
     rust_encoded_authenticated_parent_read

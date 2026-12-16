@@ -16,35 +16,35 @@ lemma rust_bf_ram_coordinates:
 
 lemma rust_bf_ram_paired_marker_step:
   assumes first: "cell (rust_bf_chart_world_x (rust_bf_writer_chart_x (int i) 0))
-      (rust_bf_chart_world_y (rust_bf_writer_chart_y 3)) = Some (rust_bf_writer_state input i = 6)"
+      (rust_bf_chart_world_y (rust_bf_writer_chart_y address)) = Some (rust_bf_writer_state input i = 6)"
     and second: "cell (rust_bf_chart_world_x (rust_bf_writer_chart_x (int i) 1))
-      (rust_bf_chart_world_y (rust_bf_writer_chart_y 3)) = Some (rust_bf_writer_state input i = 6)"
-  shows "rust_bf_marker_step cell 3 i (Some accumulator) =
+      (rust_bf_chart_world_y (rust_bf_writer_chart_y address)) = Some (rust_bf_writer_state input i = 6)"
+  shows "rust_bf_marker_step cell address i (Some accumulator) =
     Some ((2 * accumulator + (input div 2^(15-i)) mod 2) mod 65536)"
 proof -
   have bit_bound: "(input div 2^(15-i)) mod 2 < 2" by simp
   have bit: "(input div 2^(15-i)) mod 2 = 0 \<or> (input div 2^(15-i)) mod 2 = 1"
     using bit_bound by arith
-  show ?thesis using first second bit rust_bf_ram_coordinates(1,2)[of i] rust_bf_ram_coordinates(3)[of 3]
+  show ?thesis using first second bit rust_bf_ram_coordinates(1,2)[of i] rust_bf_ram_coordinates(3)[of address]
     by (auto simp: rust_bf_marker_step_def rust_bf_writer_state_def Let_def)
 qed
 
 lemma rust_bf_input_bits_certificate:
   "list_all (\<lambda>input. foldl (\<lambda>acc i. (2 * acc + (input div 2^(15-i)) mod 2) mod 65536)
-     0 [0..<16] = input) [0..<256]"
+     0 [0..<16] = input) (65535 # [0..<256])"
   by eval
 
 lemma rust_bf_input_bits_reassemble:
-  assumes "(input::nat) < 256"
+  assumes "(input::nat) < 256 \<or> input = 65535"
   shows "foldl (\<lambda>acc i. (2 * acc + (input div 2^(15-i)) mod 2) mod 65536) 0 [0..<16] = input"
   using rust_bf_input_bits_certificate assms by (auto simp: list_all_iff)
 
 lemma rust_bf_ram_marker_fold:
   assumes first: "\<And>i. i \<in> set indices \<Longrightarrow> cell (rust_bf_chart_world_x (rust_bf_writer_chart_x (int i) 0))
-      (rust_bf_chart_world_y (rust_bf_writer_chart_y 3)) = Some (rust_bf_writer_state input i = 6)"
+      (rust_bf_chart_world_y (rust_bf_writer_chart_y address)) = Some (rust_bf_writer_state input i = 6)"
     and second: "\<And>i. i \<in> set indices \<Longrightarrow> cell (rust_bf_chart_world_x (rust_bf_writer_chart_x (int i) 1))
-      (rust_bf_chart_world_y (rust_bf_writer_chart_y 3)) = Some (rust_bf_writer_state input i = 6)"
-  shows "foldl (\<lambda>acc i. rust_bf_marker_step cell 3 i acc) (Some accumulator) indices =
+      (rust_bf_chart_world_y (rust_bf_writer_chart_y address)) = Some (rust_bf_writer_state input i = 6)"
+  shows "foldl (\<lambda>acc i. rust_bf_marker_step cell address i acc) (Some accumulator) indices =
     Some (foldl (\<lambda>acc i. (2 * acc + (input div 2^(15-i)) mod 2) mod 65536) accumulator indices)"
   using first second
 proof (induction indices arbitrary: accumulator)
@@ -52,14 +52,29 @@ proof (induction indices arbitrary: accumulator)
   then show ?case by simp
 next
   case (Cons i rest)
-  have step: "rust_bf_marker_step cell 3 i (Some accumulator) = Some ((2 * accumulator + (input div 2^(15-i)) mod 2) mod 65536)"
+  have step: "rust_bf_marker_step cell address i (Some accumulator) = Some ((2 * accumulator + (input div 2^(15-i)) mod 2) mod 65536)"
     by (rule rust_bf_ram_paired_marker_step) (use Cons.prems in auto)
-  have tail: "foldl (\<lambda>acc i. rust_bf_marker_step cell 3 i acc)
+  have tail: "foldl (\<lambda>acc i. rust_bf_marker_step cell address i acc)
       (Some ((2 * accumulator + (input div 2^(15-i)) mod 2) mod 65536)) rest =
     Some (foldl (\<lambda>acc i. (2 * acc + (input div 2^(15-i)) mod 2) mod 65536)
       ((2 * accumulator + (input div 2^(15-i)) mod 2) mod 65536) rest)"
     by (rule Cons.IH) (use Cons.prems in auto)
   show ?case using step tail by simp
+qed
+
+theorem rust_bf_register_marker_agreement:
+  assumes "(input::nat) < 256 \<or> input = 65535"
+    and first: "\<And>i. i < 16 \<Longrightarrow> cell (rust_bf_chart_world_x (rust_bf_writer_chart_x (int i) 0))
+      (rust_bf_chart_world_y (rust_bf_writer_chart_y address)) = Some (rust_bf_writer_state input i = 6)"
+    and second: "\<And>i. i < 16 \<Longrightarrow> cell (rust_bf_chart_world_x (rust_bf_writer_chart_x (int i) 1))
+      (rust_bf_chart_world_y (rust_bf_writer_chart_y address)) = Some (rust_bf_writer_state input i = 6)"
+  shows "rust_bf_read_word cell address = Some input"
+proof -
+  have fold: "foldl (\<lambda>acc i. rust_bf_marker_step cell address i acc) (Some 0) [0..<16] =
+    Some (foldl (\<lambda>acc i. (2 * acc + (input div 2^(15-i)) mod 2) mod 65536) 0 [0..<16])"
+    by (rule rust_bf_ram_marker_fold) (use first second in auto)
+  show ?thesis using fold rust_bf_input_bits_reassemble[OF assms(1)]
+    by (simp add: rust_bf_read_word_def)
 qed
 
 theorem rust_bf_ram_input_writer_reader_agreement:
@@ -69,12 +84,40 @@ theorem rust_bf_ram_input_writer_reader_agreement:
     and second: "\<And>i. i < 16 \<Longrightarrow> cell (rust_bf_chart_world_x (rust_bf_writer_chart_x (int i) 1))
       (rust_bf_chart_world_y (rust_bf_writer_chart_y 3)) = Some (rust_bf_writer_state input i = 6)"
   shows "rust_bf_read_word cell 3 = Some input"
+  by (rule rust_bf_register_marker_agreement) (use assms in auto)
+
+text \<open>At an aligned phase the paired active-low markers determine the
+public HALT result for any input and output bytes. The cell premises refer
+to one stable snapshot. They do not establish that a CPU run reaches it.\<close>
+theorem rust_bf_halt_marker_readout:
+  fixes registers :: "int \<Rightarrow> nat"
+  assumes format: "format = BfMacrocell \<or> format = BfBinary"
+    and phase: "generation mod rust_bf_read_period = 0"
+    and pc: "registers 0 = 65535" and ready: "registers 5 = 1"
+    and input_bound: "registers 3 < 256" and output_bound: "registers 4 < 256"
+    and markers: "\<And>a i j. a \<in> {0,3,4,5} \<Longrightarrow> i < 16 \<Longrightarrow> j \<in> {0,1} \<Longrightarrow>
+      cell (rust_bf_chart_world_x (rust_bf_writer_chart_x (int i) j))
+        (rust_bf_chart_world_y (rust_bf_writer_chart_y a)) =
+        Some (rust_bf_writer_state (registers a) i = 6)"
+  shows "rust_bf_public_read format True generation cell =
+    Some [65535, registers 3, registers 4, 1]"
 proof -
-  have fold: "foldl (\<lambda>acc i. rust_bf_marker_step cell 3 i acc) (Some 0) [0..<16] =
-    Some (foldl (\<lambda>acc i. (2 * acc + (input div 2^(15-i)) mod 2) mod 65536) 0 [0..<16])"
-    by (rule rust_bf_ram_marker_fold) (use first second in auto)
-  show ?thesis using fold rust_bf_input_bits_reassemble[OF assms(1)]
-    by (simp add: rust_bf_read_word_def)
+  have word: "\<And>a. a \<in> {0,3,4,5} \<Longrightarrow> rust_bf_read_word cell a = Some (registers a)"
+  proof -
+    fix a :: int
+    assume addr: "a \<in> {0,3,4,5}"
+    have range: "registers a < 256 \<or> registers a = 65535"
+      using addr input_bound output_bound pc ready by auto
+    show "rust_bf_read_word cell a = Some (registers a)"
+      by (rule rust_bf_register_marker_agreement[OF range]) (use markers[OF addr] in auto)
+  qed
+  have words: "rust_bf_read_word cell 0 = Some (registers 0)"
+    "rust_bf_read_word cell 3 = Some (registers 3)"
+    "rust_bf_read_word cell 4 = Some (registers 4)"
+    "rust_bf_read_word cell 5 = Some (registers 5)"
+    by (rule word, simp)+
+  show ?thesis using format phase words pc ready input_bound output_bound
+    by (auto simp: rust_bf_public_read_def rust_bf_readout_def)
 qed
 
 text \<open>A chart cell is a level-11 tile. The emitter consumes the low
