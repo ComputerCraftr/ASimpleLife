@@ -279,3 +279,11 @@ fn split_repack_binds_quadrants_and_packed_lanes() -> Result<(), String> {
     assert!(asl_proof_import::gc_pool_repack::verify_split_repack(&arena, wrong).is_err());
     Ok(())
 }
+
+#[test]
+fn active_shape_marker_is_source_bound() -> Result<(), String> {
+    asl_proof_import::gc_shape_active::translate(include_str!(
+        "../../src/hashlife/gc/shape_mark.rs"
+    ))
+    .map(drop)
+}
