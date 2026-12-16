@@ -30,37 +30,45 @@ pub(super) fn encode_session_rle(
 }
 
 pub fn prepare_config_source(config: &Config) -> Result<PreparedSource, String> {
-    let mut prepared = if let Some(path) = config.load.as_deref() {
-        prepare_file_with_limits(path, config.hashlife_limits)?
+    let mut prepared = prepare_initial_source(config)?;
+    #[cfg(feature = "future-memory-audit")]
+    prepared.session.trace_hashlife_memory("loaded");
+    if let Some(target) = config.target_generation {
+        advance_source_to(&mut prepared, target)?;
+    }
+    Ok(prepared)
+}
+
+fn prepare_initial_source(config: &Config) -> Result<PreparedSource, String> {
+    if let Some(path) = config.load.as_deref() {
+        prepare_file_with_limits(path, config.hashlife_limits)
     } else if let Some(request) = &config.qft {
         let board = crate::bf::qft_board::compile(request)?;
         prepare_hashlife_file("QFT CPU", config.hashlife_limits, |session| {
             session.load_hashlife_macrocell_reader(board.as_slice())
-        })?
+        })
     } else {
         prepare_grid(
             initial_grid(config)?,
             config.pattern.clone(),
             0,
             config.hashlife_limits,
-        )?
-    };
-    #[cfg(feature = "future-memory-audit")]
-    prepared.session.trace_hashlife_memory("loaded");
-    if let Some(target) = config.target_generation {
-        let current = prepared.session.hashlife_generation();
-        if target < current {
-            return Err(format!(
-                "target generation {target} is before loaded generation {current}"
-            ));
-        }
-        let outcome = prepared.session.advance_hashlife_root(target - current);
-        #[cfg(feature = "future-memory-audit")]
-        prepared.session.trace_hashlife_memory("target");
-        outcome
-            .map_err(|error| format!("failed to reach target generation {target}: {error:?}"))?;
+        )
     }
-    Ok(prepared)
+}
+
+fn advance_source_to(prepared: &mut PreparedSource, target: u64) -> Result<(), String> {
+    let current = prepared.session.hashlife_generation();
+    if target < current {
+        return Err(format!(
+            "target generation {target} is before loaded generation {current}"
+        ));
+    }
+    let outcome = prepared.session.advance_hashlife_root(target - current);
+    #[cfg(feature = "future-memory-audit")]
+    prepared.session.trace_hashlife_memory("target");
+    outcome.map_err(|error| format!("failed to reach target generation {target}: {error:?}"))?;
+    Ok(())
 }
 
 pub fn prepare_named_source(name: &str, config: &Config) -> Result<PreparedSource, String> {

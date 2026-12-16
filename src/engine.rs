@@ -162,7 +162,13 @@ impl SimulationSession {
             hashlife_session: HashLifeSlot::new(HashLifeSession::with_limits(limits)),
             #[cfg(not(feature = "resumable-gc"))]
             hashlife_session: HashLifeSession::with_limits(limits),
-            ..Self::default()
+            preferred_backend: None,
+            authority: SimulationAuthority::Unloaded,
+            state_revision: 0,
+            cell_memo: Memo::default(),
+            cell_workspace: CellStepWorkspace::default(),
+            recurrence_lineage: Lineage::default(),
+            cell_recurrence: None,
         }
     }
 
