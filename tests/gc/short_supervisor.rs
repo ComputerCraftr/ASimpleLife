@@ -1,7 +1,5 @@
 #[path = "../support/cli_benchmark_guard.rs"]
 mod cli_benchmark_guard;
-#[path = "../../src/test_support/compiled_c/process_core.rs"]
-mod process;
 
 #[test]
 fn short_supervisor_checks_real_paths_digests_and_output_directory()
@@ -9,7 +7,8 @@ fn short_supervisor_checks_real_paths_digests_and_output_directory()
     use sha2::{Digest, Sha256};
     let checkout = std::fs::canonicalize(env!("CARGO_MANIFEST_DIR"))?;
     let root = checkout
-        .join("target/short-continuation-v1")
+        .join("target")
+        .join("short-continuation-v1")
         .join(format!("{:040x}", std::process::id()));
     std::fs::create_dir_all(root.parent().ok_or("missing parent")?)?;
     std::fs::create_dir(&root)?;
@@ -127,7 +126,7 @@ fn short_supervisor_accepts_only_registered_shapes_and_versioned_roles() {
         "--hashlife-memory-mib",
         "32",
         "--export-rle",
-        "/tmp/out",
+        concat!(env!("CARGO_MANIFEST_DIR"), "/out.rle"),
     ]
     .map(str::to_owned);
     assert!(cli_benchmark_guard::short_continuation_grammar(&args));

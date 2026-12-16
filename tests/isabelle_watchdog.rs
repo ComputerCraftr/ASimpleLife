@@ -14,6 +14,9 @@ mod watchdog_process_memory;
 #[cfg(target_os = "macos")]
 #[path = "support/cli_benchmark_guard.rs"]
 mod cli_benchmark_guard;
+#[cfg(target_os = "macos")]
+#[path = "support/darwin_cli.rs"]
+mod darwin_cli;
 
 fn run_isabelle(
     command: &mut Command,
