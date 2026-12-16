@@ -151,20 +151,12 @@ impl ShapeMarkCursor {
         Some(self.stack.last().copied())
     }
 
-    fn stack_set_top(&mut self, columns: &mut NodeColumns, frame: ShapeFrame) -> Option<()> {
+    fn stack_len(&self) -> usize {
         #[cfg(feature = "pooled-loader-scratch")]
-        if let Some((claim, capacity, _, len)) = self.pooled_words {
-            if len == 0 {
-                return None;
-            }
-            let offset = capacity
-                .checked_add((len - 1).checked_mul(2)?)?
-                .checked_add(1)?;
-            return columns.set_shape_pool_word(claim, offset, u64::from(frame.next_child));
+        if let Some((_, _, _, len)) = self.pooled_words {
+            return len;
         }
-        let _ = columns;
-        *self.stack.last_mut()? = frame;
-        Some(())
+        self.stack.len()
     }
 
     fn stack_pop(&mut self) -> Option<()> {
@@ -550,100 +542,165 @@ impl HashLifeEngine {
         if cursor.words_len() != cursor.words_needed {
             return HashLifeShapeMarkPoll::Pending;
         }
+        // The active frame stays local while we visit siblings.
+        // Only suspended parents and the poll boundary need pool writes.
+        let mut active: Option<ShapeFrame> = None;
         while *budget >= SHAPE_STEP_UNITS {
             *budget -= SHAPE_STEP_UNITS;
-            let Some(top) = cursor.stack_top(&self.node_columns) else {
-                return HashLifeShapeMarkPoll::Unavailable;
-            };
-            if let Some(mut frame) = top {
-                if frame.next_child > 4 {
+            if active.is_none() {
+                let Some(top) = cursor.stack_top(&self.node_columns) else {
+                    return HashLifeShapeMarkPoll::Unavailable;
+                };
+                if top.is_some() && cursor.stack_pop().is_none() {
                     return HashLifeShapeMarkPoll::Unavailable;
                 }
+                active = top;
+            }
+            let shape = if let Some(frame) = &mut active {
                 if frame.next_child == 4 {
-                    if cursor.stack_pop().is_none() {
-                        return HashLifeShapeMarkPoll::Unavailable;
-                    }
+                    active = None;
                     continue;
-                }
-                let index = usize::from(frame.next_child);
-                frame.next_child += 1;
-                if cursor
-                    .stack_set_top(&mut self.node_columns, frame)
-                    .is_none()
-                {
-                    return HashLifeShapeMarkPoll::Unavailable;
                 }
                 let Some(child) = self
                     .canonical_caches
                     .shapes
                     .get(frame.shape)
-                    .and_then(|shape| shape.key.children.get(index))
-                    .map(|child| child.index())
+                    .and_then(|shape| shape.key.children.get(usize::from(frame.next_child)))
                 else {
                     return HashLifeShapeMarkPoll::Unavailable;
                 };
-                if !self.mark_shape_row(cursor, child) {
-                    return HashLifeShapeMarkPoll::Unavailable;
-                }
+                frame.next_child += 1;
+                child.index()
             } else if cursor.seed < 2 {
                 let seed = cursor.seed;
                 cursor.seed += 1;
-                if !self.mark_shape_row(cursor, seed) {
-                    return HashLifeShapeMarkPoll::Unavailable;
-                }
+                seed
             } else if cursor.node_cursor < self.node_count() {
                 let index = cursor.node_cursor;
                 cursor.node_cursor += 1;
-                if self.node_columns.is_marked(index) {
-                    let Ok(node) = NodeId::try_from(index) else {
-                        return HashLifeShapeMarkPoll::Unavailable;
-                    };
-                    if !self.mark_shape_row(cursor, self.node_columns.identity_ref(node).index()) {
-                        return HashLifeShapeMarkPoll::Unavailable;
-                    }
+                if !self.node_columns.is_marked(index) {
+                    continue;
                 }
+                let Ok(node) = NodeId::try_from(index) else {
+                    return HashLifeShapeMarkPoll::Unavailable;
+                };
+                self.node_columns.identity_ref(node).index()
             } else {
                 return HashLifeShapeMarkPoll::Complete {
                     live: cursor.live,
                     total: cursor.snapshot.shape_count,
                 };
+            };
+            let Some(descend) = self.visit_shape_row(cursor, shape) else {
+                return HashLifeShapeMarkPoll::Unavailable;
+            };
+            if descend {
+                if let Some(parent) = active
+                    && cursor.stack_push(&mut self.node_columns, parent).is_none()
+                {
+                    return HashLifeShapeMarkPoll::Unavailable;
+                }
+                // The local frame also counts towards the depth limit.
+                if cursor.stack_len() >= SHAPE_STACK_LIMIT {
+                    return HashLifeShapeMarkPoll::Unavailable;
+                }
+                active = Some(ShapeFrame {
+                    shape,
+                    next_child: 0,
+                });
             }
+        }
+        if let Some(frame) = active
+            && cursor.stack_push(&mut self.node_columns, frame).is_none()
+        {
+            return HashLifeShapeMarkPoll::Unavailable;
         }
         HashLifeShapeMarkPoll::Pending
     }
 
-    fn mark_shape_row(&mut self, cursor: &mut ShapeMarkCursor, shape: usize) -> bool {
-        let Some(internal) = self
-            .canonical_caches
-            .shapes
-            .get(shape)
-            .map(|meta| meta.key.level != 0)
-        else {
-            return false;
-        };
+    // Only a newly marked internal row needs a stack frame.
+    fn visit_shape_row(&mut self, cursor: &mut ShapeMarkCursor, shape: usize) -> Option<bool> {
         let bit = 1_u64 << (shape % 64);
-        let Some(word) = cursor.word(&self.node_columns, shape / 64) else {
-            return false;
-        };
+        let word = cursor.word(&self.node_columns, shape / 64)?;
+        let meta = self.canonical_caches.shapes.get(shape)?;
         if word & bit != 0 {
-            return true;
+            return Some(false);
         }
-        if cursor
-            .set_word(&mut self.node_columns, shape / 64, word | bit)
-            .is_none()
-        {
-            return false;
-        }
+        cursor.set_word(&mut self.node_columns, shape / 64, word | bit)?;
         cursor.live += 1;
-        !internal
-            || cursor
-                .stack_push(
-                    &mut self.node_columns,
-                    ShapeFrame {
-                        shape,
-                        next_child: 0,
-                    },
-                )
-                .is_some()
+        Some(meta.key.level != 0)
+    }
+}
+
+#[cfg(test)]
+mod frame_tests {
+    use super::{HashLifeEngine, HashLifeShapeMarkPoll, SHAPE_STEP_UNITS};
+    use crate::RequiredExt;
+    use std::collections::HashSet;
+
+    #[test]
+    fn paused_shape_mark_charges_each_edge_and_pop_once() {
+        let mut engine = HashLifeEngine::default();
+        let mut a = engine.live_leaf;
+        let mut b = engine.dead_leaf;
+        for _ in 0..8 {
+            (a, b) = (engine.join(a, b, a, a), engine.join(b, b, a, b));
+        }
+        engine.node_columns.mark(a);
+        let snapshot = engine.mark_snapshot();
+        let mut pending = vec![0, 1];
+        for index in 0..engine.node_count() {
+            if engine.node_columns.is_marked(index) {
+                pending.push(
+                    engine
+                        .node_columns
+                        .identity_ref(super::NodeId::try_from(index).or_invariant("test node"))
+                        .index(),
+                );
+            }
+        }
+        let mut expected = HashSet::new();
+        let mut steps = 2 + engine.node_count() + 1; // seeds, physical rows, completion
+        while let Some(id) = pending.pop() {
+            let key = engine.canonical_caches.shapes[id].key;
+            if expected.insert(id) && key.level != 0 {
+                steps += 5;
+                pending.extend(key.children.map(|child| child.index()));
+            }
+        }
+        assert!(steps > engine.node_count() + 40);
+        for stride in [1, 2, 3, 5, 11, 64] {
+            let mut cursor = engine
+                .new_shape_mark_cursor(snapshot, u128::MAX, snapshot.shape_count, false)
+                .or_invariant("test cursor");
+            let mut remaining = cursor.words_needed + steps * SHAPE_STEP_UNITS;
+            while remaining > 0 {
+                let mut budget = stride * SHAPE_STEP_UNITS + 1;
+                let granted = budget;
+                let status = engine.shape_mark_slice(&mut cursor, &mut budget);
+                assert!(
+                    budget < SHAPE_STEP_UNITS
+                        || matches!(status, HashLifeShapeMarkPoll::Complete { .. })
+                );
+                remaining -= granted - budget;
+                if remaining == 0 {
+                    assert_eq!(
+                        status,
+                        HashLifeShapeMarkPoll::Complete {
+                            live: expected.len(),
+                            total: snapshot.shape_count
+                        }
+                    );
+                } else {
+                    assert_eq!(status, HashLifeShapeMarkPoll::Pending);
+                }
+            }
+            for id in 0..snapshot.shape_count {
+                assert_eq!(
+                    cursor.contains(&engine.node_columns, id),
+                    expected.contains(&id)
+                );
+            }
+        }
     }
 }
