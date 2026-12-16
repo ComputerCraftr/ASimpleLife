@@ -1,8 +1,8 @@
-use super::{BuildPhase, HashLifeEngine, NodeId, Stream};
+#[cfg(feature = "pooled-loader-scratch")]
+use super::with_relocation;
+use super::{BuildPhase, HashLifeEngine, NodeId, Stream, poll_relocation_with_budget};
 #[cfg(not(feature = "pooled-loader-scratch"))]
 use super::{JoinWorkspace, with_join};
-#[cfg(feature = "pooled-loader-scratch")]
-use super::{poll_relocation_with_budget, with_relocation};
 impl Stream {
     /// Start an exclusive relocation preflight from the actual in-flight
     /// physical identifiers. A later normal poll discards the preflight.
