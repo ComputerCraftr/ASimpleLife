@@ -6,7 +6,7 @@ fn sample_words(mut read: impl FnMut(usize, usize) -> Option<bool>) -> Option<[u
     for y in 0_usize..32 {
         for x in 0_usize..32 {
             if read(x, y)? {
-                words[(y / 8) * 4 + x / 8] |= 1_u64 << ((y % 8) * 8 + y % 8);
+                words[crate::hashlife::tile_layout::slot(4, x, y)] |= 1_u64 << crate::hashlife::tile_layout::bit(y, y);
             }
         }
     }

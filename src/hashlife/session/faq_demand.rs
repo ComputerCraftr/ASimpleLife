@@ -417,7 +417,9 @@ pub(in crate::hashlife) fn literal(words: [u64; 4], demand: Demand) -> Option<Re
         let mut board = [[false; 16]; 16];
         for (y, row) in board.iter_mut().enumerate() {
             for (x, cell) in row.iter_mut().enumerate() {
-                *cell = words[(y / 8) * 2 + x / 8] & (1_u64 << ((y % 8) * 8 + x % 8)) != 0;
+                *cell = words[crate::hashlife::tile_layout::slot(2, x, y)]
+                    & (1_u64 << crate::hashlife::tile_layout::bit(x, y))
+                    != 0;
             }
         }
         for (i, (x, y)) in ports.into_iter().enumerate() {
@@ -474,13 +476,20 @@ pub(in crate::hashlife) fn sample_chart(
     let mut words = [0_u64; 4];
     for y in 0..16_usize {
         for x in 0..16_usize {
-            let px = origin.0 + i64::try_from(x).map_err(|_| "chart x")?;
-            let py = origin.1 + i64::try_from(y).map_err(|_| "chart y")?;
+            let px = origin
+                .0
+                .checked_add(i64::try_from(x).map_err(|_| "chart x")?)
+                .ok_or("chart x")?;
+            let py = origin
+                .1
+                .checked_add(i64::try_from(y).map_err(|_| "chart y")?)
+                .ok_or("chart y")?;
             if session
                 .sample_cell(px, py)
                 .ok_or("chart source unavailable")?
             {
-                words[(y / 8) * 2 + x / 8] |= 1_u64 << ((y % 8) * 8 + x % 8);
+                words[crate::hashlife::tile_layout::slot(2, x, y)] |=
+                    1_u64 << crate::hashlife::tile_layout::bit(x, y);
             }
         }
     }

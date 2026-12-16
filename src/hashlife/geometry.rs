@@ -135,3 +135,39 @@ mod tests {
         ));
     }
 }
+
+#[cfg(test)]
+mod packed_layout_tests {
+    use crate::hashlife::tile_layout::{bit, slot};
+    use crate::symmetry::D4Symmetry;
+
+    #[test]
+    fn physical_square_tiles_match_literal_word_walk_in_all_frames() {
+        for width in [2_usize, 4, 8, 16, 32, 64, 128] {
+            let side = width.div_ceil(8);
+            let mut expected = vec![vec![(0, 0); width]; width];
+            for (word, (left, top)) in (0..width)
+                .step_by(8)
+                .flat_map(|y| (0..width).step_by(8).map(move |x| (x, y)))
+                .enumerate()
+            {
+                for (index, (x, y)) in (top..top + 8)
+                    .flat_map(|y| (left..left + 8).map(move |x| (x, y)))
+                    .enumerate()
+                {
+                    if x < width && y < width {
+                        expected[y][x] = (word, index);
+                    }
+                }
+            }
+            for frame in D4Symmetry::ALL {
+                for row in 0..width {
+                    for column in 0..width {
+                        let (x, y) = frame.transform_coords(column, row, width - 1);
+                        assert_eq!((slot(side, x, y), bit(x, y)), expected[y][x]);
+                    }
+                }
+            }
+        }
+    }
+}

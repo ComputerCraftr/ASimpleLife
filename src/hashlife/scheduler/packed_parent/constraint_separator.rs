@@ -86,8 +86,8 @@ fn intermediate_index(x: usize, y: usize) -> usize {
     SOURCE + (y - 3) * INTERMEDIATE_SIDE + x - 3
 }
 fn source_value(tiles: [u64; 4], x: usize, y: usize) -> u8 {
-    let tile = tiles[(y / 8) * 2 + x / 8];
-    u8::from((tile & (1_u64 << ((y % 8) * 8 + x % 8))) != 0)
+    let tile = tiles[crate::hashlife::tile_layout::slot(2, x, y)];
+    u8::from((tile & (1_u64 << crate::hashlife::tile_layout::bit(x, y))) != 0)
 }
 
 fn factor(

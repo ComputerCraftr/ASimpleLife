@@ -44,7 +44,9 @@ fn literal(words: [u64; 4], demand: Demand) -> Option<([u16; 4], u64)> {
             if let Some(i) = ports.iter().position(|p| *p == (x, y)) {
                 assignment & (1 << i) != 0
             } else {
-                words[(y / 8) * 2 + x / 8] & (1_u64 << ((y % 8) * 8 + x % 8)) != 0
+                words[crate::hashlife::tile_layout::slot(2, x, y)]
+                    & (1_u64 << crate::hashlife::tile_layout::bit(x, y))
+                    != 0
             }
         };
         let output = marks.map(|(x, y)| {

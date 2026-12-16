@@ -39,7 +39,10 @@ fn check_fallback_mutations(source: &str, session: &str) -> Result<(), String> {
             "board[y][x] = assignment & (1 << i) != 0",
             "board[y][x] = false",
         ),
-        ("words[(y / 8) * 2 + x / 8]", "words[(y / 8) * 2 + y / 8]"),
+        (
+            "words[crate::hashlife::tile_layout::slot(2, x, y)]",
+            "words[crate::hashlife::tile_layout::slot(2, y, y)]",
+        ),
         (
             "board[y][x] = assignment & (1 << i) != 0",
             "board[x][y] = assignment & (1 << i) != 0",
@@ -57,8 +60,8 @@ fn check_fallback_mutations(source: &str, session: &str) -> Result<(), String> {
         ),
         (".sample_cell(px, py)", ".sample_cell(py, px)"),
         (
-            "words[(y / 8) * 2 + x / 8] |=",
-            "words[(y / 8) * 2 + y / 8] |=",
+            "words[crate::hashlife::tile_layout::slot(2, x, y)] |=",
+            "words[crate::hashlife::tile_layout::slot(2, y, y)] |=",
         ),
         (
             "literal(chart.ok_or(\"chart unavailable\")?, demand)",

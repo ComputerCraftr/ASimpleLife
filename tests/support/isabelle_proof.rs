@@ -194,6 +194,7 @@ const DONORS: &[(&str, &str)] = &[
         "parent_polynomial.rs",
         "src/hashlife/session/parent_polynomial.rs",
     ),
+    ("tile_layout.rs", "src/hashlife/tile_layout.rs"),
     ("through_session.rs", "src/hashlife/session/through_seam.rs"),
     (
         "disconnected_atlas.rs",
@@ -518,6 +519,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         marked_parent,
         planar_tick,
         parent_polynomial,
+        tile_layout,
         through_session,
         disconnected_atlas,
         compact_miter,
@@ -535,7 +537,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
     else {
         return Err("missing Rust donor".into());
     };
-    let mut generated = rust_import::render_theory(separator, h1, parent)?;
+    let mut generated = rust_import::render_theory(separator, h1, parent, tile_layout)?;
     let mut h2_definition = rust_import::h2_guard::translate(h2)?;
     h2_definition.push_str(&rust_import::dense_extinction::translate(dense_extinction)?);
     let d4_definition = rust_import::d4_composition::render_composition(symmetry)?;

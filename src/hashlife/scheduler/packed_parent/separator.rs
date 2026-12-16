@@ -119,8 +119,8 @@ fn joined_step(children: [u64; 4]) -> Option<[u64; 4]> {
             if (1..=16).contains(&gx) && (1..=16).contains(&gy) {
                 let x = gx - 1;
                 let y = gy - 1;
-                let source = (y / 8) * 2 + x / 8;
-                *port = ((children[source] >> ((y % 8) * 8 + x % 8)) & 1) as u8;
+                let source = crate::hashlife::tile_layout::slot(2, x, y);
+                *port = ((children[source] >> crate::hashlife::tile_layout::bit(x, y)) & 1) as u8;
             }
         }
         next[quadrant] = separator_step_8(children[quadrant], 1, ports)?;

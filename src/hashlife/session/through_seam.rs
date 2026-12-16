@@ -42,7 +42,8 @@ fn sample_words(mut read: impl FnMut(usize, usize) -> Option<bool>) -> Option<[u
     for y in 0_usize..32 {
         for x in 0_usize..32 {
             if read(x, y)? {
-                words[(y / 8) * 4 + x / 8] |= 1_u64 << ((y % 8) * 8 + x % 8);
+                words[crate::hashlife::tile_layout::slot(4, x, y)] |=
+                    1_u64 << crate::hashlife::tile_layout::bit(x, y);
             }
         }
     }
@@ -126,11 +127,12 @@ impl HashLifeSession {
         let mut crop = [0_u64; 4];
         for y in 0_usize..16 {
             for x in 0_usize..16 {
-                let tile = (y / 8) * 2 + x / 8;
-                let bit = (y % 8) * 8 + x % 8;
+                let tile = crate::hashlife::tile_layout::slot(2, x, y);
+                let bit = crate::hashlife::tile_layout::bit(x, y);
                 if unframed_crop[tile] & (1_u64 << bit) != 0 {
                     let (tx, ty) = physical.action.transform_coords(x, y, 15);
-                    crop[(ty / 8) * 2 + tx / 8] |= 1_u64 << ((ty % 8) * 8 + tx % 8);
+                    crop[crate::hashlife::tile_layout::slot(2, tx, ty)] |=
+                        1_u64 << crate::hashlife::tile_layout::bit(tx, ty);
                 }
             }
         }

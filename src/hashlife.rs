@@ -46,6 +46,7 @@ mod signature;
 mod simd;
 mod snapshot;
 mod stats;
+mod tile_layout;
 mod transform_index;
 mod work;
 #[cfg(feature = "future-memory-audit")]

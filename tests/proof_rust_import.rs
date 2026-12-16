@@ -1,4 +1,5 @@
 use asl_proof_import as lowering;
+const TILE_LAYOUT: &str = include_str!("../src/hashlife/tile_layout.rs");
 
 #[path = "proof_rust_import/syntax_path.rs"]
 mod syntax_path_fixtures;
@@ -191,8 +192,8 @@ fn separator_port_assignment_import_tracks_source() -> Result<(), String> {
     assert_ne!(original, lowering::join::translate(&mask)?);
     let shifted = SOURCE.replacen("children[source] >>", "children[source] <<", 1);
     assert!(lowering::join::translate(&shifted).is_err());
-    let wrong_divisor = SOURCE.replacen("(y % 8) * 8", "(y % 0) * 8", 1);
-    assert!(lowering::join::translate(&wrong_divisor).is_err());
+    let wrong_divisor = TILE_LAYOUT.replacen("(y % 8) * 8", "(y % 0) * 8", 1);
+    assert!(lowering::tile_layout::translate(&wrong_divisor).is_err());
     Ok(())
 }
 
@@ -272,15 +273,15 @@ fn separator_center_accepts_crop_loop_alpha_renaming() -> Result<(), String> {
         .replacen("<< (y * 8)", "<< (row_index * 8)", 1);
     let renamed_source = format!("{}{}{}", &SOURCE[..start], renamed, &SOURCE[end..]);
     assert_eq!(
-        lowering::render_theory(SOURCE, H1_SOURCE, PARENT_SOURCE)?,
-        lowering::render_theory(&renamed_source, H1_SOURCE, PARENT_SOURCE)?
+        lowering::render_theory(SOURCE, H1_SOURCE, PARENT_SOURCE, TILE_LAYOUT)?,
+        lowering::render_theory(&renamed_source, H1_SOURCE, PARENT_SOURCE, TILE_LAYOUT)?
     );
     Ok(())
 }
 
 #[test]
 fn separator_step_and_join_accept_lexical_alpha_renaming() -> Result<(), String> {
-    let original = lowering::render_theory(SOURCE, H1_SOURCE, PARENT_SOURCE)?;
+    let original = lowering::render_theory(SOURCE, H1_SOURCE, PARENT_SOURCE, TILE_LAYOUT)?;
     let step_start = SOURCE
         .find("pub(super) fn separator_step_8")
         .ok_or("step missing")?;
@@ -297,7 +298,7 @@ fn separator_step_and_join_accept_lexical_alpha_renaming() -> Result<(), String>
     );
     assert_eq!(
         original,
-        lowering::render_theory(&step_source, H1_SOURCE, PARENT_SOURCE)?
+        lowering::render_theory(&step_source, H1_SOURCE, PARENT_SOURCE, TILE_LAYOUT)?
     );
 
     let join_start = SOURCE.find("fn joined_step").ok_or("joined step missing")?;
@@ -314,7 +315,7 @@ fn separator_step_and_join_accept_lexical_alpha_renaming() -> Result<(), String>
     );
     assert_eq!(
         original,
-        lowering::render_theory(&join_source, H1_SOURCE, PARENT_SOURCE)?
+        lowering::render_theory(&join_source, H1_SOURCE, PARENT_SOURCE, TILE_LAYOUT)?
     );
     Ok(())
 }
@@ -568,7 +569,9 @@ fn emit_checked_out_theory_when_requested() -> Result<(), String> {
     let parent_source =
         std::fs::read_to_string(root.join("src/hashlife/scheduler/packed_parent.rs"))
             .map_err(|e| e.to_string())?;
-    let theory = lowering::render_theory(&source, &h1_source, &parent_source)?;
+    let layout = std::fs::read_to_string(root.join("src/hashlife/tile_layout.rs"))
+        .map_err(|e| e.to_string())?;
+    let theory = lowering::render_theory(&source, &h1_source, &parent_source, &layout)?;
     std::fs::write(output, theory).map_err(|e| e.to_string())?;
     Ok(())
 }

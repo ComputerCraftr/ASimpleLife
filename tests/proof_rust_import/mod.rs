@@ -3,6 +3,7 @@
 #[path = "../../src/test_support/source_policy/source_policy_duplicates_alpha.rs"]
 mod source_policy_alpha;
 mod syntax_path;
+pub mod tile_layout;
 
 #[path = "encoded/atlas_admission.rs"]
 pub mod atlas_admission;
@@ -357,7 +358,9 @@ pub fn render_theory(
     separator_source: &str,
     h1_source: &str,
     parent_source: &str,
+    layout_source: &str,
 ) -> Result<String, String> {
+    let layout = tile_layout::translate(layout_source)?;
     verify_geometry(separator_source)?;
     let index = translate(separator_source, "port_index", Contract::Perimeter)?;
     let position = translate(separator_source, "port_position", Contract::PortIndex)?;
@@ -370,7 +373,7 @@ pub fn render_theory(
     let joined = joined_full::translate(separator_source)?;
     let center = center_full::translate(separator_source)?;
     Ok(format!(
-        "theory Rust_Import\n  imports \"HOL-Library.Word\"\nbegin\n\nunbundle bit_operations_syntax\n\n{index}\n{position}\n{h1}\n{parent}\n{separator}\n{counts}\n{crop}\n{join}\n{joined}\n{center}\nend\n"
+        "theory Rust_Import\n  imports \"HOL-Library.Word\"\nbegin\n\nunbundle bit_operations_syntax\n\n{layout}\n{index}\n{position}\n{h1}\n{parent}\n{separator}\n{counts}\n{crop}\n{join}\n{joined}\n{center}\nend\n"
     ))
 }
 

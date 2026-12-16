@@ -24,8 +24,8 @@ fn importer_checks_complete_source_admission() -> Result<(), String> {
             "put(&mut expected, 4, px + y, py + x)",
         ),
         (
-            "1_u64 << ((y % 8) * 8 + x % 8)",
-            "1_u64 << ((x % 8) * 8 + y % 8)",
+            "1_u64 << crate::hashlife::tile_layout::bit(x, y)",
+            "1_u64 << crate::hashlife::tile_layout::bit(y, x)",
         ),
         ("fn authenticate(", "#[cfg(test)] fn authenticate("),
     ] {

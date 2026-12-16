@@ -51,7 +51,8 @@ fn sample_contract(file: &syn::File) -> Result<(), String> {
         return Err("sample cell statement".into());
     };
     let expected_cell: Stmt = syn::parse_quote!(if read(x, y)? {
-        words[(y / 8) * 4 + x / 8] |= 1_u64 << ((y % 8) * 8 + x % 8);
+        words[crate::hashlife::tile_layout::slot(4, x, y)] |=
+            1_u64 << crate::hashlife::tile_layout::bit(x, y);
     });
     if *sample_cell != expected_cell {
         return Err("sample cell packing".into());
@@ -223,11 +224,12 @@ fn verify_caller(file: &syn::File) -> Result<(), String> {
     }
     let crop_stmt: Stmt = syn::parse_quote!(for y in 0_usize..16 {
         for x in 0_usize..16 {
-            let tile = (y / 8) * 2 + x / 8;
-            let bit = (y % 8) * 8 + x % 8;
+            let tile = crate::hashlife::tile_layout::slot(2, x, y);
+            let bit = crate::hashlife::tile_layout::bit(x, y);
             if unframed_crop[tile] & (1_u64 << bit) != 0 {
                 let (tx, ty) = physical.action.transform_coords(x, y, 15);
-                crop[(ty / 8) * 2 + tx / 8] |= 1_u64 << ((ty % 8) * 8 + tx % 8);
+                crop[crate::hashlife::tile_layout::slot(2, tx, ty)] |=
+                    1_u64 << crate::hashlife::tile_layout::bit(tx, ty);
             }
         }
     });
@@ -311,11 +313,11 @@ pub fn render(source: &str, bitgrid: &str) -> Result<String, String> {
         return Err("unsupported checked work".into());
     }
     Ok(r#"definition rust_through_sample_step :: "(nat \<Rightarrow> nat \<Rightarrow> bool option) \<Rightarrow> 64 word list option \<Rightarrow> nat \<times> nat \<Rightarrow> 64 word list option" where
-  "rust_through_sample_step reader state yx = (case state of None \<Rightarrow> None | Some words \<Rightarrow> (let y = fst yx; x = snd yx; tile = (y div 8) * 4 + x div 8; bit_index = (y mod 8) * 8 + x mod 8 in case reader x y of None \<Rightarrow> None | Some alive \<Rightarrow> Some (if alive then words[tile := words ! tile OR push_bit bit_index 1] else words)))"
+  "rust_through_sample_step reader state yx = (case state of None \<Rightarrow> None | Some words \<Rightarrow> (let y = fst yx; x = snd yx; tile = rust_tile_slot 4 x y; bit_index = rust_tile_bit x y in case reader x y of None \<Rightarrow> None | Some alive \<Rightarrow> Some (if alive then words[tile := words ! tile OR push_bit bit_index 1] else words)))"
 definition rust_through_sample_words :: "(nat \<Rightarrow> nat \<Rightarrow> bool option) \<Rightarrow> 64 word list option" where
   "rust_through_sample_words reader = foldl (rust_through_sample_step reader) (Some (replicate 16 0)) (concat (map (\<lambda>y. map (\<lambda>x. (y,x)) [0..<32]) [0..<32]))"
 definition rust_through_sample_location :: "nat \<Rightarrow> nat \<Rightarrow> nat \<times> nat" where
-  "rust_through_sample_location x y = ((y div 8) * 4 + x div 8, (y mod 8) * 8 + x mod 8)"
+  "rust_through_sample_location x y = (rust_tile_slot 4 x y, rust_tile_bit x y)"
 definition rust_through_session_publish :: "bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> 'a \<Rightarrow> 'a option" where
   "rust_through_session_publish root_ok pre_ok seam_ok work_ok sample_ok hit_ok crop_ok mask_ok stable_ok post_ok payload = (if root_ok \<and> pre_ok \<and> seam_ok \<and> work_ok \<and> sample_ok \<and> hit_ok \<and> crop_ok \<and> mask_ok \<and> stable_ok \<and> post_ok then Some payload else None)"
 definition rust_through_checked_work :: "int \<Rightarrow> int \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat option" where

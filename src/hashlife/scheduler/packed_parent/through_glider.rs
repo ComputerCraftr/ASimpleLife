@@ -159,7 +159,8 @@ pub(super) fn first_hit(words: [u64; 16], demand: Demand) -> Option<FirstHit> {
 }
 
 fn put<const N: usize>(tiles: &mut [u64; N], side: usize, x: usize, y: usize) {
-    tiles[(y / 8) * side + x / 8] |= 1_u64 << ((y % 8) * 8 + x % 8);
+    tiles[crate::hashlife::tile_layout::slot(side, x, y)] |=
+        1_u64 << crate::hashlife::tile_layout::bit(x, y);
 }
 
 /// Accept exactly the 16 source masks, including the complete dead halo.
@@ -168,7 +169,8 @@ fn authenticate(words: [u64; 16]) -> Option<u8> {
     let mut mask = 0_u8;
     for (i, (px, py)) in PORTS.into_iter().enumerate() {
         let marker_x = px + 1;
-        let marker = words[(py / 8) * 4 + marker_x / 8] & (1_u64 << ((py % 8) * 8 + marker_x % 8));
+        let marker = words[crate::hashlife::tile_layout::slot(4, marker_x, py)]
+            & (1_u64 << crate::hashlife::tile_layout::bit(marker_x, py));
         if marker == 0 {
             continue;
         }

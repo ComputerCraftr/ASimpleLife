@@ -111,7 +111,7 @@ pub(super) fn literal_counts(literal: &syn::ItemFn) -> Result<(u8, u8), String> 
     let expected_populate: Stmt = parse_quote! {
         for (y,row) in board.iter_mut().enumerate() {
             for (x,cell) in row.iter_mut().enumerate() {
-                *cell = words[(y / 8) * 2 + x / 8] & (1_u64 << ((y % 8) * 8 + x % 8)) != 0;
+                *cell = words[crate::hashlife::tile_layout::slot(2, x, y)] & (1_u64 << crate::hashlife::tile_layout::bit(x, y)) != 0;
             }
         }
     };
@@ -280,10 +280,10 @@ pub fn translate(source: &str, session: &str) -> Result<String, String> {
             let mut words = [0_u64;4];
             for y in 0..16_usize {
                 for x in 0..16_usize {
-                    let px = origin.0 + i64::try_from(x).map_err(|_| "chart x")?;
-                    let py = origin.1 + i64::try_from(y).map_err(|_| "chart y")?;
+                    let px = origin.0.checked_add(i64::try_from(x).map_err(|_| "chart x")?).ok_or("chart x")?;
+                    let py = origin.1.checked_add(i64::try_from(y).map_err(|_| "chart y")?).ok_or("chart y")?;
                     if session.sample_cell(px,py).ok_or("chart source unavailable")? {
-                        words[(y / 8) * 2 + x / 8] |= 1_u64 << ((y % 8) * 8 + x % 8);
+                        words[crate::hashlife::tile_layout::slot(2, x, y)] |= 1_u64 << crate::hashlife::tile_layout::bit(x, y);
                     }
                 }
             }
@@ -520,10 +520,10 @@ definition rust_faq_sample_points :: "(nat \<times> nat) list" where
   "rust_faq_sample_points = concat (map (\<lambda>y. map (\<lambda>x. (x,y)) [0..<16]) [0..<16])"
 
 definition rust_faq_sample_slot :: "nat \<times> nat \<Rightarrow> nat" where
-  "rust_faq_sample_slot p = (snd p div 8) * 2 + fst p div 8"
+  "rust_faq_sample_slot p = rust_tile_slot 2 (fst p) (snd p)"
 
 definition rust_faq_sample_bit :: "nat \<times> nat \<Rightarrow> nat" where
-  "rust_faq_sample_bit p = (snd p mod 8) * 8 + fst p mod 8"
+  "rust_faq_sample_bit p = rust_tile_bit (fst p) (snd p)"
 
 definition rust_faq_sample_write :: "(nat \<times> nat \<Rightarrow> bool) \<Rightarrow> 64 word list \<Rightarrow> nat \<times> nat \<Rightarrow> 64 word list" where
   "rust_faq_sample_write reader words p =
@@ -535,7 +535,7 @@ definition rust_faq_sample_words :: "(nat \<times> nat \<Rightarrow> bool) \<Rig
 
 definition rust_literal_initial :: "64 word list \<Rightarrow> nat \<times> nat \<Rightarrow> bool" where
   "rust_literal_initial words p =
-    bit (words ! ((snd p div 8) * 2 + fst p div 8)) ((snd p mod 8) * 8 + fst p mod 8)"
+    bit (words ! (rust_tile_slot 2 (fst p) (snd p))) (rust_tile_bit (fst p) (snd p))"
 
 definition rust_literal_board :: "nat \<Rightarrow> 64 word list \<Rightarrow> nat \<Rightarrow> (int \<times> int \<Rightarrow> bool)" where
   "rust_literal_board frame words assignment =

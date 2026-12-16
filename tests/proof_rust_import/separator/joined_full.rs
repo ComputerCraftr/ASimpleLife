@@ -111,7 +111,13 @@ fn rename_bindings(
                     }
                 }
                 Expr::Call(e) => {
-                    tasks.push(RenameTask::Expression(&mut e.func));
+                    // Only local names are alpha-renamed. The exact qualified calls
+                    // and arguments are checked in the joined port importer.
+                    if *e.func != syn::parse_quote!(crate::hashlife::tile_layout::slot)
+                        && *e.func != syn::parse_quote!(crate::hashlife::tile_layout::bit)
+                    {
+                        tasks.push(RenameTask::Expression(&mut e.func));
+                    }
                     for arg in &mut e.args {
                         tasks.push(RenameTask::Expression(arg));
                     }
@@ -858,7 +864,7 @@ fn port_assignment(stmt: &Stmt) -> Result<(), String> {
         return Err("unsupported port shift".into());
     }
     expect_ident(indexed(&shift.left, "children")?, "source")?;
-    if natural(&shift.right, &["x", "y"])? != "(((y mod 8) * 8) + (x mod 8))" {
+    if *shift.right != syn::parse_quote!(crate::hashlife::tile_layout::bit(x, y)) {
         return Err("port shift safety contract not established".into());
     }
     // The checked assignment expression is lowered by join::translate.
@@ -924,7 +930,7 @@ fn joined_lower(function: &ItemFn) -> Result<String, String> {
     };
     let x = natural(local(x, "x", false)?, &["gx"])?;
     let y = natural(local(y, "y", false)?, &["gy"])?;
-    let source = natural(local(source, "source", false)?, &["x", "y"])?;
+    let source = local(source, "source", false)?;
     port_assignment(port)?;
     next_assignment(assignment)?;
     let call = plain_call(tail(result)?, "Some", 1)?;
@@ -940,7 +946,7 @@ fn joined_lower(function: &ItemFn) -> Result<String, String> {
         || gy != "(oy + py)"
         || x != "(gx - 1)"
         || y != "(gy - 1)"
-        || source != "(((y div 8) * 2) + (x div 8))"
+        || *source != syn::parse_quote!(crate::hashlife::tile_layout::slot(2, x, y))
         || guard != expected_guard
     {
         return Err("joined-step index safety contract not established".into());
@@ -950,7 +956,7 @@ fn joined_lower(function: &ItemFn) -> Result<String, String> {
   "rust_joined_port children quadrant index =
     (let ox = {ox}; oy = {oy}; position = rust_port_position (of_nat index);
          px = unat (fst position); py = unat (snd position); gx = {gx}; gy = {gy}
-     in if {guard} then let x = {x}; y = {y}; source = {source}
+     in if {guard} then let x = {x}; y = {y}; source = rust_tile_slot 2 x y
        in rust_separator_port_value children source x y else 0)"
 
 definition rust_joined_step :: "64 word list \<Rightarrow> 64 word list option" where

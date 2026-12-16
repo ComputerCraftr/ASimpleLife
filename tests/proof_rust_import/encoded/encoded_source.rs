@@ -28,15 +28,6 @@ fn binary(
 fn add(e: &Expr, a: impl Fn(&Expr) -> bool, b: impl Fn(&Expr) -> bool) -> bool {
     binary(e, |o| matches!(o, BinOp::Add(_)), a, b)
 }
-fn mul(e: &Expr, a: impl Fn(&Expr) -> bool, b: impl Fn(&Expr) -> bool) -> bool {
-    binary(e, |o| matches!(o, BinOp::Mul(_)), a, b)
-}
-fn div(e: &Expr, a: impl Fn(&Expr) -> bool, b: impl Fn(&Expr) -> bool) -> bool {
-    binary(e, |o| matches!(o, BinOp::Div(_)), a, b)
-}
-fn rem(e: &Expr, a: impl Fn(&Expr) -> bool, b: impl Fn(&Expr) -> bool) -> bool {
-    binary(e, |o| matches!(o, BinOp::Rem(_)), a, b)
-}
 fn idx(e: &Expr, base: &str, index: impl Fn(&Expr) -> bool) -> bool {
     matches!(strip(e),Expr::Index(i) if i.attrs.is_empty() && path(&i.expr,base) && index(&i.index))
 }
@@ -87,11 +78,15 @@ fn func<'a>(file: &'a syn::File, label: &str) -> Result<&'a ItemFn, String> {
     Ok(f)
 }
 fn packed_index(e: &Expr, x: &str, y: &str, side: impl Fn(&Expr) -> bool) -> bool {
-    add(
-        e,
-        |a| mul(a, |a| div(a, |a| path(a, y), |a| n(a, 8, "")), &side),
-        |b| div(b, |a| path(a, x), |a| n(a, 8, "")),
-    )
+    let Expr::Call(call) = strip(e) else {
+        return false;
+    };
+    call.attrs.is_empty()
+        && *call.func == syn::parse_quote!(crate::hashlife::tile_layout::slot)
+        && call.args.len() == 3
+        && side(&call.args[0])
+        && path(&call.args[1], x)
+        && path(&call.args[2], y)
 }
 fn packed_bit(e: &Expr, x: &str, y: &str) -> bool {
     binary(
@@ -99,17 +94,14 @@ fn packed_bit(e: &Expr, x: &str, y: &str) -> bool {
         |o| matches!(o, BinOp::Shl(_)),
         |a| n(a, 1, "u64"),
         |b| {
-            add(
-                b,
-                |a| {
-                    mul(
-                        a,
-                        |a| rem(a, |a| path(a, y), |a| n(a, 8, "")),
-                        |b| n(b, 8, ""),
-                    )
-                },
-                |b| rem(b, |a| path(a, x), |a| n(a, 8, "")),
-            )
+            let Expr::Call(call) = strip(b) else {
+                return false;
+            };
+            call.attrs.is_empty()
+                && *call.func == syn::parse_quote!(crate::hashlife::tile_layout::bit)
+                && call.args.len() == 2
+                && path(&call.args[0], x)
+                && path(&call.args[1], y)
         },
     )
 }

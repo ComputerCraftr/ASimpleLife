@@ -154,7 +154,9 @@ pub(super) fn transpose_words<const N: usize>(words: [u64; N], tiles_per_side: u
 // read, separately from the factor-value read budget.
 fn normalize_guarded_corners(words: [u64; 16]) -> ([u64; 16], bool) {
     let bit = |x: usize, y: usize| -> bool {
-        words[(y / 8) * 4 + x / 8] & (1_u64 << ((y % 8) * 8 + x % 8)) != 0
+        words[crate::hashlife::tile_layout::slot(4, x, y)]
+            & (1_u64 << crate::hashlife::tile_layout::bit(x, y))
+            != 0
     };
     let mut result = words;
     let mut removed = 0;
@@ -174,7 +176,8 @@ fn normalize_guarded_corners(words: [u64; 16]) -> ([u64; 16], bool) {
             }
         }
         if !occupied_inner && other <= 1 {
-            result[(cy / 8) * 4 + cx / 8] &= !(1_u64 << ((cy % 8) * 8 + cx % 8));
+            result[crate::hashlife::tile_layout::slot(4, cx, cy)] &=
+                !(1_u64 << crate::hashlife::tile_layout::bit(cx, cy));
             removed += 1;
         }
     }
@@ -192,7 +195,9 @@ fn normalize_guarded_corners(words: [u64; 16]) -> ([u64; 16], bool) {
 #[cfg(test)]
 fn normalize_isolated_pair(mut words: [u64; 16]) -> ([u64; 16], bool) {
     let bit = |x: usize, y: usize| -> bool {
-        words[(y / 8) * 4 + x / 8] & (1_u64 << ((y % 8) * 8 + x % 8)) != 0
+        words[crate::hashlife::tile_layout::slot(4, x, y)]
+            & (1_u64 << crate::hashlife::tile_layout::bit(x, y))
+            != 0
     };
     for (cx, cy) in [(11_usize, 11_usize), (19, 11)] {
         if !bit(cx, cy) {
@@ -215,7 +220,8 @@ fn normalize_isolated_pair(mut words: [u64; 16]) -> ([u64; 16], bool) {
         }
     }
     for (x, y) in [(11_usize, 11_usize), (19, 11)] {
-        words[(y / 8) * 4 + x / 8] &= !(1_u64 << ((y % 8) * 8 + x % 8));
+        words[crate::hashlife::tile_layout::slot(4, x, y)] &=
+            !(1_u64 << crate::hashlife::tile_layout::bit(x, y));
     }
     (words, true)
 }
@@ -566,8 +572,9 @@ pub(super) fn solve_with_memo(
     let mut crop = [0_u64; 4];
     for y in 0..16 {
         for x in 0..16 {
-            let q = (y / 8) * 2 + x / 8;
-            crop[q] |= u64::from(previous[(y + 8) * SIDE + x + 8]) << ((y % 8) * 8 + x % 8);
+            let q = crate::hashlife::tile_layout::slot(2, x, y);
+            crop[q] |= u64::from(previous[(y + 8) * SIDE + x + 8])
+                << crate::hashlife::tile_layout::bit(x, y);
         }
     }
     *memo = Some(Memo {

@@ -151,7 +151,8 @@ fn literal_authenticate(words: [u64; 16], demand: Demand) -> Option<u8> {
             for (dx, dy) in GLIDER {
                 let x = px + dx;
                 let y = py + dy;
-                expected[(y / 8) * 4 + x / 8] |= 1_u64 << ((y % 8) * 8 + x % 8);
+                expected[crate::hashlife::tile_layout::slot(4, x, y)] |=
+                    1_u64 << crate::hashlife::tile_layout::bit(x, y);
             }
         }
         if expected == words {
@@ -356,7 +357,10 @@ pub(super) fn measure(
     let mut grid = BitGrid::empty();
     for y in 0..32 {
         for x in 0..32 {
-            if words[(y / 8) * 4 + x / 8] & (1_u64 << ((y % 8) * 8 + x % 8)) != 0 {
+            if words[crate::hashlife::tile_layout::slot(4, x, y)]
+                & (1_u64 << crate::hashlife::tile_layout::bit(x, y))
+                != 0
+            {
                 grid.set(
                     i64::try_from(x).map_err(|_| "x")?,
                     i64::try_from(y).map_err(|_| "y")?,

@@ -503,3 +503,23 @@ fn faq_recycled_owner_slot_cannot_accept_stale_memo() -> Result<(), String> {
     );
     Ok(())
 }
+
+#[test]
+fn signed_chart_packs_cells_in_physical_row_order_and_rejects_overflow() {
+    let mut session = HashLifeSession::default();
+    session
+        .try_load_grid(&BitGrid::from_cells(&[
+            (-7, -6),
+            (-6, -7),
+            (0, -8),
+            (-8, 0),
+            (7, 7),
+        ]))
+        .or_invariant("negative chart loads");
+    assert_eq!(
+        super::sample_chart(&session, (-8, -8)).or_invariant("chart"),
+        [(1 << 17) | (1 << 10), 1, 1, 1 << 63]
+    );
+    assert!(super::sample_chart(&session, (i64::MAX - 14, 0)).is_err());
+    assert!(super::sample_chart(&session, (0, i64::MAX - 14)).is_err());
+}

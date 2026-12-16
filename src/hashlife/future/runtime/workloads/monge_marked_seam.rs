@@ -46,7 +46,11 @@ fn literal(words: [u64; 4], demand: Demand) -> Option<(u16, u16)> {
         ];
         let cell = |x: usize, y: usize| {
             ports.iter().position(|p| *p == (x, y)).map_or_else(
-                || words[(y / 8) * 2 + x / 8] & (1_u64 << ((y % 8) * 8 + x % 8)) != 0,
+                || {
+                    words[crate::hashlife::tile_layout::slot(2, x, y)]
+                        & (1_u64 << crate::hashlife::tile_layout::bit(x, y))
+                        != 0
+                },
                 |index| inlet[index],
             )
         };
@@ -111,7 +115,9 @@ pub(super) fn measure(
     };
     for y in 0..16 {
         for x in 0..16 {
-            let value = words[(y / 8) * 2 + x / 8] & (1_u64 << ((y % 8) * 8 + x % 8)) != 0;
+            let value = words[crate::hashlife::tile_layout::slot(2, x, y)]
+                & (1_u64 << crate::hashlife::tile_layout::bit(x, y))
+                != 0;
             grid.set(
                 offset + i64::try_from(x).map_err(|_| "x")?,
                 offset + i64::try_from(y).map_err(|_| "y")?,

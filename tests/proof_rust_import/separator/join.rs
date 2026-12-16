@@ -90,7 +90,10 @@ fn word(expr: &Expr) -> Result<String, String> {
                 Ok(format!("({value} :: 64 word)"))
             }
             Expr::Binary(b) if b.attrs.is_empty() && matches!(b.op, BinOp::Shr(_)) => {
-                Ok(format!("(drop_bit {} {})", natural(&b.right)?, args[0]))
+                if *b.right != syn::parse_quote!(crate::hashlife::tile_layout::bit(x, y)) {
+                    return Err("expected bounded tile bit".into());
+                }
+                Ok(format!("(drop_bit (rust_tile_bit x y) {})", args[0]))
             }
             Expr::Binary(b) if b.attrs.is_empty() && matches!(b.op, BinOp::BitAnd(_)) => {
                 Ok(format!("({} AND {})", args[0], args[1]))
