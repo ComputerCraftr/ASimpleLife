@@ -870,9 +870,16 @@ mod tests {
             .through_sector_hits;
         let mut wrong_frame_differs = false;
         for (action, variant) in Symmetry::ALL.into_iter().zip(variants) {
+            #[cfg(feature = "authoritative-d4")]
+            let owned = engine
+                .try_owned_exact_jump_hit((variant, 3))
+                .or_invariant("authoritative owned hit")
+                .or_invariant("owned hit materialized");
             let actual = engine
                 .cached_jump_result((variant, 3))
                 .or_invariant("framed cache hit");
+            #[cfg(feature = "authoritative-d4")]
+            assert_eq!(actual, owned);
             assert_eq!(
                 engine
                     .stats
