@@ -49,6 +49,12 @@ impl GcTrace {
                 "GC_RELEASED_{released_bytes}"
             )));
             self.release_announced = true;
+            // The file-controlled trace follows one collection to release.
+            // Subsequent advances can otherwise overwrite this measurement
+            // with a new pending notice before the terminal even redraws.
+            if self.unthrottled {
+                self.enabled = false;
+            }
         }
     }
 

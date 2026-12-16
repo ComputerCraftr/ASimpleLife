@@ -439,6 +439,11 @@ fn near_cap_gc_pending_handles_resize_pause_save_and_reload() -> TestResult {
     let replacement = dir.join("replacement.rle");
     // Compact handles retain fewer bytes per row. Keep the same pressure floor.
     let side: usize = if cfg!(all(
+        feature = "pooled-loader-scratch",
+        feature = "compact-node-index"
+    )) {
+        2944
+    } else if cfg!(all(
         feature = "compact-node-index",
         feature = "pressure-short-prefix"
     )) {
@@ -476,19 +481,13 @@ fn near_cap_gc_pending_handles_resize_pause_save_and_reload() -> TestResult {
         .ok_or("fixture pressure trace")?;
     println!("gc_pending_pty_owned_bytes={pressure}");
     process.wait_for_text(b"GC_PENDING_1")?;
-    let first_screen = process.screen.screen().contents();
-    let first_origin = first_screen
-        .lines()
-        .find(|line| line.contains("GC_PENDING_1"))
-        .and_then(|line| line.split_once("anchor="))
-        .map(|(_, origin)| {
-            origin
-                .split('│')
-                .next()
-                .unwrap_or(origin)
-                .trim()
-                .to_string()
-        })
+    let pending_origin = |screen: &str, marker: &str| {
+        screen
+            .lines()
+            .find_map(|line| line.split_once(marker))
+            .map(|(_, origin)| origin.split('│').next().unwrap_or(origin).trim().to_owned())
+    };
+    let first_origin = pending_origin(&process.screen.screen().contents(), "GC_PENDING_1 anchor=")
         .ok_or("first trace origin")?;
     assert!(
         first_origin.starts_with("Some("),
@@ -496,19 +495,7 @@ fn near_cap_gc_pending_handles_resize_pause_save_and_reload() -> TestResult {
     );
     process.resize(20, 100, "Universe")?;
     process.wait_for_text(b"GC_PENDING_2")?;
-    let second_screen = process.screen.screen().contents();
-    let second_origin = second_screen
-        .lines()
-        .find(|line| line.contains("GC_PENDING_2"))
-        .and_then(|line| line.split_once("anchor="))
-        .map(|(_, origin)| {
-            origin
-                .split('│')
-                .next()
-                .unwrap_or(origin)
-                .trim()
-                .to_string()
-        })
+    let second_origin = pending_origin(&process.screen.screen().contents(), "GC_PENDING_2 anchor=")
         .ok_or("second trace origin")?;
     assert_eq!(
         first_origin, second_origin,
@@ -551,15 +538,17 @@ fn near_cap_gc_pending_handles_resize_pause_save_and_reload() -> TestResult {
     process.wait_for_text(b"GC_PENDING_4")?;
     process.master.write_all(b"o")?;
     process.wait_for_text(b"Open>")?;
+    // The compact layout hides the source row. A subsequent GC notice can
+    // replace the transient load notice before the next terminal redraw.
+    process.resize(32, 160, "Open>")?;
     process
         .master
         .write_all(replacement.to_str().ok_or("replacement path")?.as_bytes())?;
     process.master.write_all(b"\r")?;
+    let loaded_source = format!("source={}", replacement.display());
     process.wait_until("replacement loaded", |p| {
-        p.screen
-            .screen()
-            .contents()
-            .contains(replacement.to_string_lossy().as_ref())
+        let screen = p.screen.screen().contents();
+        screen.contains(&loaded_source) && screen.contains("population=4")
     })?;
     process.master.write_all(b"q")?;
     process.finish(0)?;
@@ -578,6 +567,16 @@ fn near_cap_gc_pending_handles_resize_pause_save_and_reload() -> TestResult {
     // The pending state has been observed; let real collection finish at its
     // ordinary polling speed while retaining the positive release assertion.
     std::fs::write(&unthrottle, b"go")?;
+    // Observe the release after the worker has had time to start another
+    // advance. A one-frame notification can be lost on a busy terminal.
+    completed.wait_until("two committed generations after reclaim", |p| {
+        p.screen.screen().contents().lines().any(|line| {
+            line.split_once("generation=")
+                .and_then(|(_, rest)| rest.split_whitespace().next())
+                .and_then(|value| value.parse::<u64>().ok())
+                .is_some_and(|generation| generation >= 2)
+        })
+    })?;
     completed.wait_for_text(b"GC_RELEASED_")?;
     let screen = completed.screen.screen().contents();
     let released = screen
