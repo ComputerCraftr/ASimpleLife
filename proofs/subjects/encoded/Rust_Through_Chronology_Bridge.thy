@@ -199,4 +199,31 @@ proof -
     using rust_physical_weighted_both_orders_and_crop(2)[OF source inlet action charts weights modulus ambient zero_bound zero_bound] by blast
 qed
 
+text \<open>The producer returns a dead leaf on an epoch mismatch without setting
+the allocation-failure flag. Consequently cache safety requires an external
+epoch-stability guarantee; the mismatch branch alone is not a refusal.\<close>
+
+lemma rust_encoded_parent_producer_refusal:
+  assumes "\<not> enabled \<or> \<not> sector \<or> limit < 20000 \<or> level \<noteq> 5"
+  shows "rust_encoded_parent_produce enabled sector limit level before old_epoch new_epoch after crop failed dead result = (None, False)"
+  using assms by (auto simp: rust_encoded_parent_produce_def)
+
+lemma rust_encoded_parent_producer_failure_sticky:
+  assumes admitted: "enabled" "sector" "20000 \<le> limit" "level = 5"
+    and stable: "new_epoch = old_epoch"
+    and failure: "before \<or> (crop \<noteq> None \<and> (after \<or> failed))"
+  shows "rust_encoded_parent_produce enabled sector limit level before old_epoch new_epoch after crop failed dead result = (Some dead, True)"
+  using admitted stable failure by (auto simp: rust_encoded_parent_produce_def split: option.splits)
+
+lemma rust_encoded_parent_epoch_change_requires_exclusion:
+  assumes "enabled" "sector" "20000 \<le> limit" "level = 5" "\<not> before" "new_epoch \<noteq> old_epoch" "crop \<noteq> None"
+  shows "rust_encoded_parent_produce enabled sector limit level before old_epoch new_epoch after crop failed dead result = (Some dead, False)"
+  using assms by (auto simp: rust_encoded_parent_produce_def split: option.splits)
+
+lemma rust_encoded_parent_producer_success:
+  assumes "enabled" "sector" "20000 \<le> limit" "level = 5" "\<not> before"
+    "new_epoch = old_epoch" "\<not> after" "crop \<noteq> None" "\<not> failed"
+  shows "rust_encoded_parent_produce enabled sector limit level before old_epoch new_epoch after crop failed dead result = (Some result, False)"
+  using assms by (auto simp: rust_encoded_parent_produce_def split: option.splits)
+
 end

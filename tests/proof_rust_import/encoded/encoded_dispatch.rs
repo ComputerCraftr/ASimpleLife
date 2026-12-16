@@ -103,9 +103,38 @@ pub fn render(source: &str, deep_source: &str, leaf_source: &str) -> Result<Stri
             Some(result)
         }
     };
+    let producer: syn::ImplItemFn = parse_quote! {
+        pub(in crate::hashlife) fn try_through_eight_parent(&mut self, node: NodeId) -> Option<NodeId> {
+            let options = &self.future_state.experimental.constraint_separator;
+            if !options.enabled || !options.through_sector
+                || options.read_limit < deep_constraint::VALUE_READ_BOUND
+                || self.node_columns.level(node) != 5 { return None; }
+            if self.poll_advance_cancellation() { return Some(self.dead_leaf); }
+            let epoch = self.arena_epoch;
+            let (crop, _) = through_glider::solve(self.packed_level_five_words(node), 8)?;
+            if self.arena_epoch != epoch || self.poll_advance_cancellation() { return Some(self.dead_leaf); }
+            let mut children = [self.dead_leaf; 4];
+            for (out, bits) in children.iter_mut().zip(crop) {
+                *out = tile_node(self, bits, 8);
+                if self.allocation_failed() { return Some(self.dead_leaf); }
+            }
+            let result = self.join(children[0], children[1], children[2], children[3]);
+            if self.allocation_failed() || self.poll_advance_cancellation() { return Some(self.dead_leaf); }
+            #[cfg(test)]
+            if let Some(target) = crate::hashlife::future::POISON_DEEP_KEY.with(|slot| slot.get())
+                && self.canonical_jump_probe((node, 3)).key == target
+            {
+                crate::hashlife::future::DEEP_TARGET_SOLVED.with(|slot| slot.set(true));
+                crate::hashlife::future::DEEP_TARGET_THROUGH.with(|slot| slot.set(true));
+            }
+            self.stats.scheduler.constraint_separator.through_sector_hits += 1;
+            Some(result)
+        }
+    };
     for (name, expected) in [
         ("packed_level_five_words", words),
         ("try_through_first_hit", dispatch),
+        ("try_through_eight_parent", producer),
     ] {
         let actual = method(&file, name)?;
         let expected_cfg: syn::Attribute = if name == "packed_level_five_words" {
@@ -147,6 +176,15 @@ definition rust_encoded_dispatch :: "bool \<Rightarrow> bool \<Rightarrow> nat \
     (if \<not> enabled \<or> \<not> sector \<or> limit < 20000 \<or> level \<noteq> 5 \<or> cancelled_before then None
      else case selected of None \<Rightarrow> None | Some value \<Rightarrow>
        if epoch_after \<noteq> epoch_before \<or> cancelled_after then None else Some value)"
+text \<open>The failure flag represents the actual sticky allocation or cancellation failure. Interning and joining are abstract callbacks; the model does not establish their lifetime or frame invariants.\<close>
+definition rust_encoded_parent_produce :: "bool \<Rightarrow> bool \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> 'a option \<Rightarrow> bool \<Rightarrow> 'b \<Rightarrow> 'b \<Rightarrow> ('b option \<times> bool)" where
+  "rust_encoded_parent_produce enabled sector limit level cancel_before epoch_before epoch_after cancel_solved crop failed dead result =
+    (if \<not> enabled \<or> \<not> sector \<or> limit < 20000 \<or> level \<noteq> 5 then (None, False)
+     else if cancel_before then (Some dead, True)
+     else case crop of None \<Rightarrow> (None, False) | Some _ \<Rightarrow>
+       if epoch_after \<noteq> epoch_before then (Some dead, False)
+       else if cancel_solved \<or> failed then (Some dead, True)
+       else (Some result, False))"
 "#.to_string())
 }
 
