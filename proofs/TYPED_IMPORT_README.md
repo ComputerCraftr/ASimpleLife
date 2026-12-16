@@ -17,6 +17,16 @@ The full entry point and proof obligations are in the [proof README](README.md).
 The `syntax` mode checks source dependency registration and HOL definition
 elaboration. The `typed` mode requires the separator correctness results.
 
+[Coordinate layout](subjects/layout/Coordinate_Layout.thy) separates row-major
+tile words (northwest at bit zero) from reversed Morton prefixes (northwest at
+bit 63). H2, SAT and encoded readers share the three-bit coordinate model
+inside an 8×8 chart. The encoded extension differs outside it, so chart
+membership matters. Signed world positions must first be relative to the origin.
+The separator importer specializes the shared clockwise perimeter helper to a
+10×10 square. Decision templates store their halo in row order and use the
+clockwise rank for variable ordering. Their other widths have separate Rust
+tests against an enumerated walk.
+
 The supported Rust target uses 64-bit `usize`, `u64` tile words, `u16` packed
 child words, and `u8` ports, counts, and tick horizons. The port index accepts a
 coordinate on the 10×10 ring. The inverse accepts indices below 36.

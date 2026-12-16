@@ -273,10 +273,12 @@ impl ComposableTemplate {
         tick: usize,
         ring: usize,
     ) -> Result<u16, Exhaustion> {
+        if tick >= self.horizon() || ring >= self.ring_len {
+            return Err(Exhaustion::IdentifierSpace);
+        }
         self.exterior_variables
             .get(tick * self.ring_len + ring)
             .copied()
-            .filter(|_| tick < self.horizon() && ring < self.ring_len)
             .ok_or(Exhaustion::IdentifierSpace)
     }
 
@@ -445,6 +447,14 @@ mod topology_tests {
                     .chain((0..=w).rev().map(|x| (x, w)))
                     .chain((0..=w).rev().map(|y| (-1, y)))
                     .collect();
+                for (tick, ring) in [
+                    (usize::MAX, 1),
+                    (1, usize::MAX),
+                    (0, perimeter.len()),
+                    (usize::from(horizon), 0),
+                ] {
+                    assert!(template.exterior_variable(tick, ring).is_err());
+                }
                 let mut row_order = perimeter.clone();
                 row_order.sort_by_key(|&(x, y)| (y, x));
                 assert_eq!(template.ring_len(), perimeter.len());

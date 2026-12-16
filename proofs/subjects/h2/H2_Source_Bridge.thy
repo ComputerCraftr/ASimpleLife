@@ -1,5 +1,5 @@
 theory H2_Source_Bridge
-  imports H2_Base_Certificate Rust_Import Rust_D4_Math
+  imports H2_Base_Certificate Rust_Import Rust_D4_Math Coordinate_Layout
 begin
 
 text \<open>The generated Rust definitions come from a bounded AST importer. Its
@@ -8,8 +8,7 @@ remain trusted; this theory checks the resulting finite masks against an
 independently stated geometric construction.\<close>
 
 definition h2_morton :: "nat \<Rightarrow> nat \<Rightarrow> nat" where
-  "h2_morton x y = ((y div 4 mod 2) * 2 + (x div 4 mod 2)) * 16 +
-     ((y div 2 mod 2) * 2 + (x div 2 mod 2)) * 4 + (y mod 2) * 2 + x mod 2"
+  "h2_morton x y = layout_morton3 x y"
 
 definition h2_holes_nat :: "(nat \<times> nat) list" where
   "h2_holes_nat = [(2,2), (3,3), (4,4), (5,2)]"

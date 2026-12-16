@@ -397,6 +397,7 @@ enum Op {
     Var(usize),
     Num(u64),
     Add,
+    Mul,
     Sub,
     Eq,
     Lt,
@@ -511,7 +512,7 @@ fn children(expr: &Expr) -> Result<Vec<&Expr>, String> {
     }
 }
 
-fn build(expr: &Expr, names: &[String]) -> Result<Vec<Node>, String> {
+fn build(expr: &Expr, names: &[String], last: Option<u64>) -> Result<Vec<Node>, String> {
     let mut tasks = vec![Task::Visit(expr)];
     let mut values: Vec<usize> = Vec::new();
     let mut nodes: Vec<Node> = Vec::new();
@@ -556,6 +557,16 @@ fn build(expr: &Expr, names: &[String]) -> Result<Vec<Node>, String> {
                         if !matches!(p.path.segments[0].arguments, syn::PathArguments::None) {
                             return Err("path arguments unsupported".into());
                         }
+                        if let Some(n) = last.filter(|_| name == "last") {
+                            values.push(nodes.len());
+                            nodes.push(Node {
+                                op: Op::Num(n),
+                                args,
+                                ty: Ty::Word,
+                                hol: format!("({n} :: 64 word)"),
+                            });
+                            continue;
+                        }
                         let index = names
                             .iter()
                             .position(|n| *n == name)
@@ -589,6 +600,7 @@ fn build(expr: &Expr, names: &[String]) -> Result<Vec<Node>, String> {
                             return Err("binary operand types".into());
                         }
                         let (op, symbol, ty) = match b.op {
+                            BinOp::Mul(_) if last.is_some() => (Op::Mul, "*", Ty::Word),
                             BinOp::Add(_) => (Op::Add, "+", Ty::Word),
                             BinOp::Sub(_) => (Op::Sub, "-", Ty::Word),
                             BinOp::Eq(_) => (Op::Eq, "=", Ty::Bool),
@@ -690,6 +702,7 @@ fn evaluate(nodes: &[Node], vars: &[u64]) -> Result<Value, String> {
                     return Err("bad operand".into());
                 };
                 let value = match nodes[i].op {
+                    Op::Mul => Value::Word(a.checked_mul(b).ok_or("multiplication overflow")?),
                     Op::Add => Value::Word(a.checked_add(b).ok_or("addition overflow")?),
                     Op::Sub => Value::Word(a.checked_sub(b).ok_or("subtraction overflow")?),
                     Op::Eq => Value::Bool(a == b),
@@ -757,7 +770,11 @@ fn parse_donor(source: &str, name: &str, contract: Contract) -> Result<Vec<Node>
         return Err("ambiguous donor".into());
     }
     let names = signature(function, contract)?;
-    let nodes = build(block_expr(&function.block)?, &names)?;
+    let body = block_expr(&function.block)?;
+    let nodes = match contract {
+        Contract::Perimeter => tile_layout::port_nodes(body, &names)?,
+        Contract::PortIndex => build(body, &names, None)?,
+    };
     let root = nodes.last().ok_or("empty body")?;
     let expected = match contract {
         Contract::Perimeter => Ty::Word,

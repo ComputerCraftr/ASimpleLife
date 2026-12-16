@@ -37,18 +37,13 @@ impl Square {
 
     fn perimeter(self, (x, y): (i16, i16)) -> Result<usize, Exhaustion> {
         self.ring_index(x, y)?;
-        let last = i16::from(self.0) + 1;
-        let (u, v) = (x + 1, y + 1);
-        let rank = if v == 0 {
-            u
-        } else if u == last {
-            last + v
-        } else if v == last {
-            3 * last - u
-        } else {
-            4 * last - v
-        };
-        usize::try_from(rank).map_err(|_| IdentifierSpace)
+        let u = usize::try_from(x + 1).map_err(|_| IdentifierSpace)?;
+        let v = usize::try_from(y + 1).map_err(|_| IdentifierSpace)?;
+        Ok(crate::hashlife::tile_layout::perimeter(
+            usize::from(self.0) + 1,
+            u,
+            v,
+        ))
     }
 
     pub(super) fn initialize(

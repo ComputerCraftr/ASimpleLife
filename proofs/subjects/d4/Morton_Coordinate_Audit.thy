@@ -146,7 +146,7 @@ theorem packet_physical_tree_prefix_bit:
 proof (induction level arbitrary: node x y)
   case 0
   then have "x = 0" "y = 0" by auto
-  then show ?case by (simp add: rust_semantic_prefix_leaf_def encoded_morton_def bit_push_bit_iff bit_exp_iff)
+  then show ?case by (simp add: rust_semantic_prefix_leaf_def encoded_morton_def layout_morton_extended_def layout_morton3_def bit_push_bit_iff bit_exp_iff)
 next
   case (Suc level)
   have level: "level \<in> {0,1,2}" using Suc.prems(1) by auto

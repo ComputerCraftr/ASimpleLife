@@ -11,3 +11,17 @@ pub(super) const fn slot(side: usize, x: usize, y: usize) -> usize {
 pub(super) const fn bit(x: usize, y: usize) -> usize {
     (y % 8) * 8 + x % 8
 }
+
+// The caller checks membership on the perimeter, including both corners.
+// last is the largest coordinate of the square including its halo.
+pub(super) const fn perimeter(last: usize, x: usize, y: usize) -> usize {
+    if y == 0 {
+        x
+    } else if x == last {
+        last + y
+    } else if y == last {
+        3 * last - x
+    } else {
+        4 * last - y
+    }
+}

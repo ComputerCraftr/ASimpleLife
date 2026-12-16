@@ -15,15 +15,7 @@ pub(super) const SEPARATOR_PORT_PROBES_PER_TILE_BOUND: usize = 28 * 8;
 // Coordinates are in the 10x10 tile-plus-halo square. The perimeter starts
 // at the northwest corner and runs clockwise without duplicating corners.
 fn port_index(x: usize, y: usize) -> usize {
-    if y == 0 {
-        x
-    } else if x == 9 {
-        9 + y
-    } else if y == 9 {
-        27 - x
-    } else {
-        36 - y
-    }
+    crate::hashlife::tile_layout::perimeter(9, x, y)
 }
 
 /// Adds explicit external neighbor counts to H1's local counts. Counts are

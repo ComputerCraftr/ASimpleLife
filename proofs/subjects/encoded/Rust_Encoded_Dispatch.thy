@@ -1,5 +1,5 @@
 theory Rust_Encoded_Dispatch
-  imports Rust_Encoded_Shortcut_Receipt
+  imports Rust_Encoded_Shortcut_Receipt Coordinate_Layout
 begin
 
 text \<open>The imported caller reads sixteen physical tile words before the
@@ -21,8 +21,7 @@ lemma encoded_swap_at:
     bit_xor_iff bit_and_iff bit_drop_bit_eq bit_push_bit_iff possible_bit_word split: if_splits)
 
 definition encoded_morton :: "nat \<Rightarrow> nat \<Rightarrow> nat" where
-  "encoded_morton x y = x mod 2 + 2*(y mod 2) + 4*(x div 2 mod 2) + 8*(y div 2 mod 2)
-    + 16*(x div 4) + 32*(y div 4)"
+  "encoded_morton x y = layout_morton_extended x y"
 
 lemma encoded_routes:
   "list_all (\<lambda>i. let j = swap_source 4 0x00f000f000f000f0 i;

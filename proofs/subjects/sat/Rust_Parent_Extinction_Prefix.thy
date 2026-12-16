@@ -1,5 +1,5 @@
 theory Rust_Parent_Extinction_Prefix
-  imports Rust_Parent_Extinction_Geometry Rust_D4_Morton
+  imports Rust_Parent_Extinction_Geometry Rust_D4_Morton Coordinate_Layout
 begin
 
 text \<open>The following layout lemma separates the two-word Morton lookup
@@ -9,10 +9,7 @@ canonical child identities and stabilizer; they are not assumed by the Rust
 runtime itself. Coordinates are relative to the canonical parent.\<close>
 
 definition parent_independent_morton :: "nat \<Rightarrow> nat \<Rightarrow> nat" where
-  "parent_independent_morton x y =
-    x mod 2 + 2 * (y mod 2) + 4 * ((x div 2) mod 2) +
-    8 * ((y div 2) mod 2) + 16 * ((x div 4) mod 2) +
-    32 * ((y div 4) mod 2)"
+  "parent_independent_morton x y = layout_morton3 x y"
 
 definition parent_two_word_cell :: "64 word \<Rightarrow> 64 word \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool" where
   "parent_two_word_cell w0 w1 x y =
@@ -34,7 +31,7 @@ qed
 
 lemma parent_morton_spread_is_independent:
   "rust_parent_spread x + 2 * rust_parent_spread y = parent_independent_morton x y"
-  by (simp add: rust_parent_spread_def parent_independent_morton_def algebra_simps)
+  by (simp add: rust_parent_spread_def parent_independent_morton_def layout_morton3_def algebra_simps)
 
 lemma parent_source_bit_reads_normalized_prefix:
   "rust_parent_source_bit w0 w1 level x y =
