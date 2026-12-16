@@ -872,3 +872,90 @@ fn miri_probe_table_storage_lifecycle_preserves_initialized_slots() {
     table.insert(900, 901);
     assert_eq!(table.get(&900), Some(901));
 }
+
+#[cfg(feature = "resumable-gc")]
+#[test]
+fn bounded_tombstone_cleanup_keeps_full_wrap_collisions() {
+    let mut table = ProbeTable::with_capacity(ProbeMode::Mutable, 40);
+    for key in 0..40_u64 {
+        table
+            .try_insert_with_fingerprint(key, 3, key + 1)
+            .or_invariant("insert");
+    }
+    let scan = |table: &mut ProbeTable<u64, u64>, remove_odd: bool| {
+        let mut cursor = super::ProbeRetainCursor::default();
+        loop {
+            let mut budget = 64;
+            let done = table.retain_for_gc_bounded(
+                &mut cursor,
+                &mut budget,
+                &mut super::ProbeWorkReceipt::default(),
+                |key, _| !remove_odd || key % 2 == 0,
+            );
+            for key in (0..40_u64).step_by(2) {
+                assert_eq!(table.get_with_fingerprint(&key, 3), Some(key + 1));
+            }
+            if done {
+                break;
+            }
+        }
+    };
+    scan(&mut table, true);
+    let before = table.deleted;
+    assert!(before > 0);
+    scan(&mut table, false);
+    assert!(table.deleted < before);
+    assert!(
+        table.deleted > 0,
+        "full collision groups must keep tombstones"
+    );
+    let capacity = table.allocated_bytes();
+    for key in 100..108_u64 {
+        table
+            .try_insert_with_fingerprint(key, 3, key + 1)
+            .or_invariant("reuse");
+    }
+    assert_eq!(table.allocated_bytes(), capacity);
+    for key in (0..40_u64).step_by(2) {
+        assert_eq!(table.get_with_fingerprint(&key, 3), Some(key + 1));
+    }
+}
+
+#[cfg(feature = "resumable-gc")]
+#[test]
+fn bounded_tombstone_cleanup_preserves_full_generic_table() {
+    let mut table = ProbeTable::with_capacity(ProbeMode::Mutable, 40);
+    let slots = table.controls.len() * super::GROUP_WIDTH;
+    for key in 0..slots as u64 {
+        table
+            .insert_known_unique_no_grow(Entry {
+                key,
+                value: key + 1,
+                fingerprint: 3,
+            })
+            .or_invariant("fill table");
+    }
+    for remove_odd in [true, false] {
+        let mut cursor = super::ProbeRetainCursor::default();
+        loop {
+            let mut budget = 64;
+            let done = table.retain_for_gc_bounded(
+                &mut cursor,
+                &mut budget,
+                &mut super::ProbeWorkReceipt::default(),
+                |key, _| !remove_odd || key % 2 == 0,
+            );
+            for key in (0..slots as u64).step_by(2) {
+                assert_eq!(table.get_with_fingerprint(&key, 3), Some(key + 1));
+            }
+            if done {
+                break;
+            }
+        }
+    }
+    assert_eq!(
+        table.deleted,
+        slots / 2,
+        "no empty group can authorize cleanup"
+    );
+}

@@ -341,3 +341,103 @@ fn full_wrap_terminates_and_reservation_cleans_tombstones() {
         );
     }
 }
+
+#[cfg(feature = "resumable-gc")]
+#[test]
+fn bounded_tombstone_cleanup_preserves_collisions_and_wrap() {
+    let mut table = ShapeHandleTable::new();
+    table
+        .try_reserve_with(40, |_| Some(3))
+        .or_invariant("reserve");
+    for id in 0..40_u32 {
+        table.insert_reserved(id, 3).or_invariant("insert");
+    }
+    let scan = |table: &mut ShapeHandleTable, remove_odd: bool| {
+        let mut cursor = ProbeRetainCursor::default();
+        loop {
+            let mut budget = 64;
+            let done = table.retain_for_gc_bounded(
+                &mut cursor,
+                &mut budget,
+                &mut ProbeWorkReceipt::default(),
+                |id| !remove_odd || id % 2 == 0,
+            );
+            for id in (0..40_u32).step_by(2) {
+                assert_eq!(
+                    table.get_matching_fingerprint(3, |value| value == id),
+                    Some(id)
+                );
+            }
+            if done {
+                break;
+            }
+        }
+    };
+    scan(&mut table, true);
+    let before = table.deleted;
+    assert!(before > 0);
+    scan(&mut table, false);
+    assert!(
+        table.deleted < before,
+        "partial groups should release tombstones"
+    );
+    assert!(
+        table.deleted > 0,
+        "full collision groups must keep tombstones"
+    );
+    let capacity = table.allocated_bytes();
+    for id in 100..108_u32 {
+        table.insert_reserved(id, 3).or_invariant("reuse");
+    }
+    assert_eq!(table.allocated_bytes(), capacity);
+    for id in (0..40_u32).step_by(2) {
+        assert_eq!(
+            table.get_matching_fingerprint(3, |value| value == id),
+            Some(id)
+        );
+    }
+    for id in 100..108_u32 {
+        assert_eq!(
+            table.get_matching_fingerprint(3, |value| value == id),
+            Some(id)
+        );
+    }
+}
+
+#[cfg(feature = "resumable-gc")]
+#[test]
+fn bounded_tombstone_cleanup_preserves_full_table_wrap() {
+    let mut table = ShapeHandleTable::try_with_slots(64).or_invariant("table");
+    for id in 0..64_u32 {
+        table
+            .insert_unique_no_grow(id, 3)
+            .or_invariant("fill table");
+    }
+    for remove_odd in [true, false] {
+        let mut cursor = ProbeRetainCursor::default();
+        loop {
+            let mut budget = 64;
+            let done = table.retain_for_gc_bounded(
+                &mut cursor,
+                &mut budget,
+                &mut ProbeWorkReceipt::default(),
+                |id| !remove_odd || id % 2 == 0,
+            );
+            for id in (0..64_u32).step_by(2) {
+                assert_eq!(
+                    table.get_matching_fingerprint(3, |value| value == id),
+                    Some(id)
+                );
+            }
+            if done {
+                break;
+            }
+        }
+    }
+    assert_eq!(table.deleted, 32, "no empty group can authorize cleanup");
+    table.insert_unique_no_grow(99, 3).or_invariant("reuse");
+    assert_eq!(
+        table.get_matching_fingerprint(3, |value| value == 99),
+        Some(99)
+    );
+}

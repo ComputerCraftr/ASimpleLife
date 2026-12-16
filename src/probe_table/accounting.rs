@@ -480,6 +480,28 @@ impl<K: Copy + Eq, V: Copy> ProbeTable<K, V> {
                 if *budget < GROUP_UNITS {
                     break false;
                 }
+                let controls = self.controls[cursor.next_group];
+                let mut reclaimable = if controls.matching(EMPTY) != 0 {
+                    controls.matching(DELETED)
+                } else {
+                    0
+                };
+                let cost = GROUP_UNITS + usize::from(reclaimable != 0) * GROUP_UNITS;
+                if *budget < cost {
+                    break false;
+                }
+                if reclaimable != 0 {
+                    *budget -= GROUP_UNITS;
+                    receipt.add(control_compare, GROUP_WIDTH as u128);
+                    while reclaimable != 0 {
+                        let lane = reclaimable.trailing_zeros() as usize;
+                        reclaimable &= reclaimable - 1;
+                        self.set_control(cursor.next_group * GROUP_WIDTH + lane, EMPTY);
+                        self.deleted -= 1;
+                        receipt.add(|p| &mut p.word_store_64, 1);
+                        receipt.add(arithmetic, 1);
+                    }
+                }
                 cursor.active_group = cursor.next_group;
                 cursor.next_group += 1;
                 cursor.remaining = self.controls[cursor.active_group].occupied();
