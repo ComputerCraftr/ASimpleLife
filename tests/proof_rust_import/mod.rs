@@ -153,6 +153,8 @@ pub mod gc_pool_shape;
 pub mod gc_pool_spare;
 #[path = "gc/gc_pressure.rs"]
 pub mod gc_pressure;
+#[path = "gc/gc_publication.rs"]
+pub mod gc_publication;
 #[path = "gc/gc_reserved.rs"]
 pub mod gc_reserved;
 #[path = "gc/gc_reserved_join.rs"]

@@ -287,3 +287,12 @@ fn active_shape_marker_is_source_bound() -> Result<(), String> {
     ))
     .map(drop)
 }
+
+#[test]
+fn pooled_publication_dispatch_is_source_bound() -> Result<(), String> {
+    asl_proof_import::gc_publication::translate(
+        include_str!("../../src/hashlife.rs"),
+        include_str!("../../src/hashlife/arena/storage.rs"),
+    )?;
+    Ok(())
+}

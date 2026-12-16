@@ -695,6 +695,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::gc_pool_routes::translate(prepared_segment, arena)?,
         rust_import::gc_pool_layout::translate(prepared_segment)?,
         rust_import::gc_pool_packed::translate(arena, handles)?,
+        rust_import::gc_publication::translate(hashlife, arena_storage)?,
         rust_import::gc_shape_coverage::translate(shape_mark)?,
         rust_import::gc_shape_active::translate(shape_mark)?,
         rust_import::gc_pool_epoch::translate(arena)?,

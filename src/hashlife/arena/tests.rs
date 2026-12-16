@@ -422,3 +422,39 @@ fn shape_pool_claim_is_disjoint_and_stale_claims_fail_closed() {
     assert!(columns.claim_shape_pool(1).is_none());
     assert!(columns.release_unused_loader_pool() > 0);
 }
+
+#[cfg(all(feature = "resumable-gc", feature = "authoritative-d4"))]
+#[test]
+fn pooled_append_and_reuse_publish_children_and_frame_without_touching_neighbor() {
+    use crate::symmetry::D4Symmetry;
+
+    let mut columns = NodeColumns::default();
+    for _ in 0..4 {
+        push_leaf(&mut columns, false);
+    }
+    let children = [node_id(0), node_id(1), node_id(2), node_id(3)];
+    let neighbor_identity = CanonicalNodeRef::from_raw(17).with_frame(D4Symmetry::Rotate90);
+    let other_identity = CanonicalNodeRef::from_raw(23).with_frame(D4Symmetry::MirrorX);
+    columns.push(1, PopulationStat::exact(0), children, neighbor_identity);
+    columns.push(1, PopulationStat::exact(0), children, other_identity);
+    let neighbor = node_id(4);
+    let reused = node_id(5);
+    assert_eq!(columns.quadrants(neighbor), children);
+    assert_eq!(columns.identity_ref(neighbor), neighbor_identity);
+    assert_eq!(columns.quadrants(reused), children);
+    assert_eq!(columns.identity_ref(reused), other_identity);
+    for index in 0..5 {
+        columns.mark(node_id(index));
+    }
+    let mut cursor = 0;
+    while !columns.publish_free_slots_slice(&mut cursor, &mut 64) {}
+    assert_eq!(columns.reusable_node_after(0).0, Some(reused));
+    let replacement = [node_id(3), node_id(2), node_id(1), node_id(0)];
+    let identity = CanonicalNodeRef::from_raw(31).with_frame(D4Symmetry::MirrorXRotate270);
+    columns.commit_reusable_node(reused, 1, PopulationStat::exact(0), replacement, identity);
+    assert_eq!(columns.slot_generation(reused), 2);
+    assert_eq!(columns.quadrants(reused), replacement);
+    assert_eq!(columns.identity_ref(reused), identity);
+    assert_eq!(columns.quadrants(neighbor), children);
+    assert_eq!(columns.identity_ref(neighbor), neighbor_identity);
+}

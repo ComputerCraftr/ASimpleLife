@@ -233,4 +233,53 @@ proof -
       read_flags flag_cast by simp
 qed
 
+
+text \<open>The four independent child columns and identity words are initialized
+  and disjoint, and the row is exclusively owned. The source checks bind both
+  successful append and reuse to the same write_node body. Slot liveness,
+  capacity, and the physical meaning of the child IDs remain premises.\<close>
+theorem rust_gc_published_row_components:
+  fixes a b c d wa wb wc wd wi flag_word orbit flags :: "64 word"
+  assumes av: "a AND mask 32 = a" and bv: "b AND mask 32 = b"
+    and cv: "c AND mask 32 = c" and dv: "d AND mask 32 = d"
+    and orbit: "orbit AND mask 32 = orbit" and flags: "flags AND mask 8 = flags"
+  shows "(rust_gc_packed_read (rust_gc_packed_write wa row a) row,
+          rust_gc_packed_read (rust_gc_packed_write wb row b) row,
+          rust_gc_packed_read (rust_gc_packed_write wc row c) row,
+          rust_gc_packed_read (rust_gc_packed_write wd row d) row,
+          rust_gc_packed_read (rust_gc_packed_write wi row orbit) row,
+          rust_gc_byte_read (rust_gc_byte_write flag_word row flags) row) = (a,b,c,d,orbit,flags)"
+  using av bv cv dv orbit flags
+  by (simp add: rust_gc_packed_read_after_write rust_gc_byte_read_after_write)
+
+
+text \<open>The route is emitted only after checking the engine dispatch and
+  append body; the existing source import checks the reused-slot commit and
+  shared write_node body. Successful execution additionally requires checked
+  revision arithmetic, valid allocation, initialized disjoint columns, and
+  exclusive row ownership; those facts are not proved here.\<close>
+theorem rust_gc_publication_returns_written_row:
+  assumes "rust_gc_publication_admitted pooled gc len slot capacity free generation revision_ok initialized exclusive"
+  shows "fst (rust_gc_publication_route gc len slot) =
+         snd (rust_gc_publication_route gc len slot)"
+  using assms by (cases slot) (auto simp: rust_gc_publication_route_def
+      rust_gc_publication_admitted_def split: if_splits)
+
+theorem rust_gc_publication_ordered_components:
+  fixes a b c d wa wb wc wd wi flag_word orbit flags :: "64 word"
+  assumes admission: "rust_gc_publication_admitted pooled gc len slot capacity free generation revision_ok initialized exclusive"
+    and av: "a AND mask 32 = a" and bv: "b AND mask 32 = b"
+    and cv: "c AND mask 32 = c" and dv: "d AND mask 32 = d"
+    and orbit: "orbit AND mask 32 = orbit" and flags: "flags AND mask 8 = flags"
+  defines "row \<equiv> fst (rust_gc_publication_route gc len slot)"
+  shows "(rust_gc_packed_read (rust_gc_publication_child gc len slot wa a) row,
+          rust_gc_packed_read (rust_gc_publication_child gc len slot wb b) row,
+          rust_gc_packed_read (rust_gc_publication_child gc len slot wc c) row,
+          rust_gc_packed_read (rust_gc_publication_child gc len slot wd d) row,
+          rust_gc_packed_read (rust_gc_publication_child gc len slot wi orbit) row,
+          rust_gc_byte_read (rust_gc_publication_flag gc len slot flag_word flags) row) = (a,b,c,d,orbit,flags)"
+  using rust_gc_publication_returns_written_row[OF admission] av bv cv dv orbit flags
+  by (simp add: row_def rust_gc_publication_child_def rust_gc_publication_flag_def
+      rust_gc_packed_read_after_write rust_gc_byte_read_after_write)
+
 end
