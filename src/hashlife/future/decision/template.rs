@@ -14,6 +14,9 @@ use super::manager::{
 #[cfg(test)]
 use crate::symmetry::D4Symmetry;
 use std::mem::size_of;
+#[path = "template_layout.rs"]
+mod layout;
+use layout::Square;
 #[cfg(test)]
 const MAX_CELLS: usize = 64;
 #[cfg(test)]
@@ -226,10 +229,19 @@ impl ContractTemplate {
             }; MAX_RING],
             exterior_variables: [0; MAX_INPUTS],
         };
-        template.initialize_ring()?;
-        template.initialize_cells()?;
-        template.initialize_observations()?;
-        template.initialize_variables(order)?;
+        let layout = Square(width);
+        template.ring_len = layout.initialize(
+            &mut template.ring,
+            &mut template.cells,
+            &mut template.observations,
+            |_| {},
+        )?;
+        layout.variables(
+            &template.ring[..template.ring_len],
+            horizon,
+            order,
+            &mut template.exterior_variables,
+        )?;
         Ok(template)
     }
 
@@ -382,162 +394,14 @@ impl ContractTemplate {
         Ok(next)
     }
 
-    fn initialize_ring(&mut self) -> Result<(), Exhaustion> {
-        let width = i16::from(self.width);
-        for y in -1..=width {
-            for x in -1..=width {
-                if x == -1 || y == -1 || x == width || y == width {
-                    let slot = self
-                        .ring
-                        .get_mut(self.ring_len)
-                        .ok_or(Exhaustion::IdentifierSpace)?;
-                    *slot = (x, y);
-                    self.ring_len += 1;
-                }
-            }
-        }
-        Ok(())
-    }
-
-    fn initialize_cells(&mut self) -> Result<(), Exhaustion> {
-        for y in 0..self.width {
-            for x in 0..self.width {
-                let cell = usize::from(y) * usize::from(self.width) + usize::from(x);
-                let mut neighbor_index = 0;
-                for dy in -1..=1 {
-                    for dx in -1..=1 {
-                        if dx == 0 && dy == 0 {
-                            continue;
-                        }
-                        let (nx, ny) = (i16::from(x) + dx, i16::from(y) + dy);
-                        self.cells[cell].neighbors[neighbor_index] = if self.inside(nx, ny) {
-                            Neighbor::Interior(self.cell_index(nx, ny)?)
-                        } else {
-                            Neighbor::Exterior(self.ring_index(nx, ny)?)
-                        };
-                        neighbor_index += 1;
-                    }
-                }
-            }
-        }
-        Ok(())
-    }
-
-    fn initialize_observations(&mut self) -> Result<(), Exhaustion> {
-        for ring in 0..self.ring_len {
-            let (x, y) = self.ring[ring];
-            for dy in -1..=1 {
-                for dx in -1..=1 {
-                    let (nx, ny) = (x + dx, y + dy);
-                    if self.inside(nx, ny) {
-                        let cell = self.cell_index(nx, ny)?;
-                        let topology = &mut self.observations[ring];
-                        let index = usize::from(topology.len);
-                        topology.cells[index] = cell;
-                        topology.len += 1;
-                    }
-                }
-            }
-        }
-        Ok(())
-    }
-
-    fn initialize_variables(&mut self, order: VariableOrder) -> Result<(), Exhaustion> {
-        for tick in 0..self.horizon {
-            for ring in 0..self.ring_len {
-                let logical = usize::from(tick) * self.ring_len + ring;
-                let rank = match order {
-                    VariableOrder::TimeMajorRowMajor => logical,
-                    VariableOrder::MortonWithTimeCopies => {
-                        self.spatial_rank(ring, SpatialOrder::Morton)? * usize::from(self.horizon)
-                            + usize::from(tick)
-                    }
-                    VariableOrder::PerimeterWithTimeCopies => {
-                        self.spatial_rank(ring, SpatialOrder::Perimeter)?
-                            * usize::from(self.horizon)
-                            + usize::from(tick)
-                    }
-                };
-                self.exterior_variables[logical] =
-                    u16::try_from(rank).map_err(|_| Exhaustion::IdentifierSpace)?;
-            }
-        }
-        Ok(())
-    }
-
-    fn spatial_rank(&self, ring: usize, order: SpatialOrder) -> Result<usize, Exhaustion> {
-        let target = spatial_key(self.ring[ring], self.width, order)?;
-        Ok(self.ring[..self.ring_len]
-            .iter()
-            .filter(|&&coordinate| {
-                spatial_key(coordinate, self.width, order).is_ok_and(|key| key < target)
-            })
-            .count())
-    }
-
     fn exterior_variable(&self, tick: u8, ring: u8) -> u16 {
         self.exterior_variables[usize::from(tick) * self.ring_len + usize::from(ring)]
-    }
-
-    fn inside(&self, x: i16, y: i16) -> bool {
-        x >= 0 && y >= 0 && x < i16::from(self.width) && y < i16::from(self.width)
-    }
-
-    fn cell_index(&self, x: i16, y: i16) -> Result<u8, Exhaustion> {
-        let x = u8::try_from(x).map_err(|_| Exhaustion::IdentifierSpace)?;
-        let y = u8::try_from(y).map_err(|_| Exhaustion::IdentifierSpace)?;
-        y.checked_mul(self.width)
-            .and_then(|row| row.checked_add(x))
-            .ok_or(Exhaustion::IdentifierSpace)
-    }
-
-    fn ring_index(&self, x: i16, y: i16) -> Result<u8, Exhaustion> {
-        self.ring[..self.ring_len]
-            .iter()
-            .position(|&coordinate| coordinate == (x, y))
-            .and_then(|index| u8::try_from(index).ok())
-            .ok_or(Exhaustion::IdentifierSpace)
     }
 }
 
 #[path = "template_v2.rs"]
 mod template_v2;
 pub(super) use template_v2::ComposableTemplate;
-
-#[derive(Clone, Copy)]
-enum SpatialOrder {
-    #[cfg(test)]
-    Morton,
-    Perimeter,
-}
-
-fn spatial_key(
-    coordinate: (i16, i16),
-    width: u8,
-    order: SpatialOrder,
-) -> Result<(u16, u16), Exhaustion> {
-    let (x, y) = coordinate;
-    let shifted_x = u16::try_from(x + 1).map_err(|_| Exhaustion::IdentifierSpace)?;
-    let shifted_y = u16::try_from(y + 1).map_err(|_| Exhaustion::IdentifierSpace)?;
-    Ok(match order {
-        #[cfg(test)]
-        SpatialOrder::Morton => (morton(shifted_x, shifted_y), 0),
-        SpatialOrder::Perimeter => {
-            let side = u16::from(width) + 2;
-            let last = side - 1;
-            let position = if shifted_y == 0 {
-                shifted_x
-            } else if shifted_x == last {
-                last + shifted_y
-            } else if shifted_y == last {
-                3 * last - shifted_x
-            } else {
-                4 * last - shifted_y
-            };
-            (position, 0)
-        }
-    })
-}
 
 #[cfg(test)]
 fn integer_count(manager: &mut DecisionManager, inputs: &[NodeId]) -> Result<NodeId, Exhaustion> {

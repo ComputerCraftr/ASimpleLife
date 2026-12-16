@@ -2,10 +2,10 @@ use super::{
     AssignmentIdentity, BoundaryCellContract, CellTopology, ContractAssignment, ContractScope,
     ContractVersion, CountRepresentation, D4Permutation, D4Symmetry, DecisionManager, Exhaustion,
     FutureContract, MAX_LIMBS, MAX_WIDTH, Neighbor, NodeId, ObservationTopology, ScratchBudget,
-    ScratchCharge, SpatialOrder, TemplateToken, V2_MAX_BOUNDARY, V2_MAX_CELLS, V2_MAX_INPUTS,
+    ScratchCharge, Square, TemplateToken, V2_MAX_BOUNDARY, V2_MAX_CELLS, V2_MAX_INPUTS,
     V2_MAX_OUTGOING, V2_MAX_PORTS, V2_MAX_RING, V2CountRoots, VariableOrder, boolean_count,
     boolean_equals, integer_count, limb_bit, new_template_token, reject_unused_bits, size_of,
-    spatial_key, transform_cell, transform_exterior, v2_count,
+    transform_cell, transform_exterior, v2_count,
 };
 
 pub(in crate::hashlife::future::decision) struct ComposableTemplate {
@@ -223,7 +223,8 @@ impl ComposableTemplate {
         for tick in 0..self.horizon() {
             for ring in 0..self.ring_len {
                 let transformed = transform_exterior(self.ring[ring], self.width(), symmetry)?;
-                let destination_ring = self.ring_index(transformed.0, transformed.1)?;
+                let destination_ring =
+                    Square(self.width).ring_index(transformed.0, transformed.1)?;
                 let source = usize::from(self.exterior_variable(tick, ring)?);
                 permutation.inputs[source] =
                     self.exterior_variable(tick, usize::from(destination_ring))?;
@@ -264,7 +265,7 @@ impl ComposableTemplate {
         x: i16,
         y: i16,
     ) -> Result<usize, Exhaustion> {
-        self.ring_index(x, y).map(usize::from)
+        Square(self.width).ring_index(x, y).map(usize::from)
     }
 
     pub(in crate::hashlife::future::decision) fn exterior_variable(
@@ -325,91 +326,22 @@ impl ComposableTemplate {
     }
 
     fn initialize(&mut self) -> Result<(), Exhaustion> {
-        let width = i16::from(self.width);
-        for y in -1..=width {
-            for x in -1..=width {
-                if x == -1 || y == -1 || x == width || y == width {
-                    self.ring[self.ring_len] = (x, y);
-                    self.ring_len += 1;
-                }
-            }
-        }
-        for y in 0..self.width {
-            for x in 0..self.width {
-                let cell = usize::from(y) * self.width() + usize::from(x);
-                if x == 0 || y == 0 || x + 1 == self.width || y + 1 == self.width {
-                    self.boundary_cells[self.boundary_len] =
-                        u8::try_from(cell).map_err(|_| Exhaustion::IdentifierSpace)?;
-                    self.boundary_len += 1;
-                }
-                let mut neighbor_index = 0;
-                for dy in -1..=1 {
-                    for dx in -1..=1 {
-                        if dx == 0 && dy == 0 {
-                            continue;
-                        }
-                        let (nx, ny) = (i16::from(x) + dx, i16::from(y) + dy);
-                        self.cells[cell].neighbors[neighbor_index] = if self.inside(nx, ny) {
-                            Neighbor::Interior(self.cell_index(nx, ny)?)
-                        } else {
-                            Neighbor::Exterior(self.ring_index(nx, ny)?)
-                        };
-                        neighbor_index += 1;
-                    }
-                }
-            }
-        }
-        for ring in 0..self.ring_len {
-            let (x, y) = self.ring[ring];
-            for dy in -1..=1 {
-                for dx in -1..=1 {
-                    let (nx, ny) = (x + dx, y + dy);
-                    if self.inside(nx, ny) {
-                        let cell = self.cell_index(nx, ny)?;
-                        let topology = &mut self.observations[ring];
-                        topology.cells[usize::from(topology.len)] = cell;
-                        topology.len += 1;
-                    }
-                }
-            }
-        }
-        self.initialize_variables()
-    }
-
-    fn initialize_variables(&mut self) -> Result<(), Exhaustion> {
-        for tick in 0..self.horizon() {
-            for ring in 0..self.ring_len {
-                let logical = tick * self.ring_len + ring;
-                let rank = match self.order {
-                    #[cfg(test)]
-                    VariableOrder::TimeMajorRowMajor => logical,
-                    #[cfg(test)]
-                    VariableOrder::MortonWithTimeCopies => {
-                        self.spatial_rank(ring, SpatialOrder::Morton)? * self.horizon() + tick
-                    }
-                    VariableOrder::PerimeterWithTimeCopies => {
-                        usize::from(
-                            spatial_key(self.ring[ring], self.width, SpatialOrder::Perimeter)?.0,
-                        ) * self.horizon()
-                            + tick
-                    }
-                };
-                self.exterior_variables[logical] =
-                    u16::try_from(rank).map_err(|_| Exhaustion::IdentifierSpace)?;
-            }
-        }
-        Ok(())
-    }
-
-    #[cfg(test)]
-    fn spatial_rank(&self, ring: usize, order: SpatialOrder) -> Result<usize, Exhaustion> {
-        let target = spatial_key(self.ring[ring], self.width, order)?;
-        Ok(self.ring[..self.ring_len]
-            .iter()
-            .filter(|&&coordinate| {
-                spatial_key(coordinate, self.width, order).is_ok_and(|key| key < target)
-            })
-            .count())
+        let layout = Square(self.width);
+        self.ring_len = layout.initialize(
+            &mut self.ring,
+            &mut self.cells,
+            &mut self.observations,
+            |cell| {
+                self.boundary_cells[self.boundary_len] = cell;
+                self.boundary_len += 1;
+            },
+        )?;
+        layout.variables(
+            &self.ring[..self.ring_len],
+            self.horizon,
+            self.order,
+            &mut self.exterior_variables,
+        )
     }
 
     fn capture_boundary(
@@ -485,41 +417,11 @@ impl ComposableTemplate {
         }
         Ok(next)
     }
-
-    fn inside(&self, x: i16, y: i16) -> bool {
-        x >= 0 && y >= 0 && x < i16::from(self.width) && y < i16::from(self.width)
-    }
-
-    fn cell_index(&self, x: i16, y: i16) -> Result<u8, Exhaustion> {
-        let index = usize::try_from(y).map_err(|_| Exhaustion::IdentifierSpace)? * self.width()
-            + usize::try_from(x).map_err(|_| Exhaustion::IdentifierSpace)?;
-        u8::try_from(index).map_err(|_| Exhaustion::IdentifierSpace)
-    }
-
-    fn ring_index(&self, x: i16, y: i16) -> Result<u8, Exhaustion> {
-        let width = i16::from(self.width);
-        if !(-1..=width).contains(&x) || !(-1..=width).contains(&y) {
-            return Err(Exhaustion::IdentifierSpace);
-        }
-        // initialize emits the top row, paired left/right sides, then bottom row.
-        let index = if y == -1 {
-            x + 1
-        } else if y == width {
-            width + 2 + 2 * width + x + 1
-        } else if x == -1 {
-            width + 2 + 2 * y
-        } else if x == width {
-            width + 2 + 2 * y + 1
-        } else {
-            return Err(Exhaustion::IdentifierSpace);
-        };
-        u8::try_from(index).map_err(|_| Exhaustion::IdentifierSpace)
-    }
 }
 
 #[cfg(test)]
 mod topology_tests {
-    use super::{ComposableTemplate, MAX_WIDTH, ScratchBudget, SpatialOrder, VariableOrder};
+    use super::{ComposableTemplate, MAX_WIDTH, ScratchBudget, VariableOrder};
     use crate::RequiredExt;
     use crate::hashlife::future::decision::manager::HARD_MAX_SCRATCH_BYTES;
 
@@ -536,11 +438,23 @@ mod topology_tests {
                     &mut scratch,
                 )
                 .or_invariant("bounded topology");
-                for (index, &(x, y)) in template.ring[..template.ring_len].iter().enumerate() {
-                    assert_eq!(template.ring_index(x, y).map(usize::from), Ok(index));
-                    let rank = template
-                        .spatial_rank(index, SpatialOrder::Perimeter)
-                        .or_invariant("enumerated rank");
+                let w = i16::try_from(width).or_invariant("bounded width");
+                let perimeter: Vec<_> = (-1..w)
+                    .map(|x| (x, -1))
+                    .chain((-1..w).map(|y| (w, y)))
+                    .chain((0..=w).rev().map(|x| (x, w)))
+                    .chain((0..=w).rev().map(|y| (-1, y)))
+                    .collect();
+                let mut row_order = perimeter.clone();
+                row_order.sort_by_key(|&(x, y)| (y, x));
+                assert_eq!(template.ring_len(), perimeter.len());
+                assert_eq!(&template.ring[..template.ring_len], row_order);
+                for (index, &(x, y)) in row_order.iter().enumerate() {
+                    assert_eq!(template.ring_index_of(x, y), Ok(index));
+                    let rank = perimeter
+                        .iter()
+                        .position(|&p| p == (x, y))
+                        .or_invariant("exterior point");
                     for tick in 0..usize::from(horizon) {
                         assert_eq!(
                             template.exterior_variable(tick, index).map(usize::from),
@@ -549,7 +463,7 @@ mod topology_tests {
                     }
                 }
                 for (x, y) in [(0, 0), (i16::MIN, 0), (0, i16::MAX), (-2, -1)] {
-                    assert!(template.ring_index(x, y).is_err());
+                    assert!(template.ring_index_of(x, y).is_err());
                 }
             }
         }
