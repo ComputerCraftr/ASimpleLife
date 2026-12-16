@@ -1,0 +1,98 @@
+theory Rust_GC_Shape_Retention
+  imports Rust_GC_Retry_Identity
+begin
+
+text \<open>The source importer checks the three actual loop bodies. These laws
+assume exact control-byte matching, disjoint live/deleted/empty_lanes lanes and an
+exclusive table owner while the saved mask is live. They do not establish a
+caller lifetime, the SWAR mask implementation, or that a callback is pure.\<close>
+
+lemma rust_shape_full_group_untouched:
+  "rust_shape_cleanup_mask {} deleted = {}"
+  by (simp add: rust_shape_cleanup_mask_def)
+
+lemma rust_shape_mask_only_deleted:
+  "rust_shape_cleanup_mask empty_lanes deleted \<subseteq> deleted"
+  by (auto simp: rust_shape_cleanup_mask_def)
+
+lemma rust_shape_cleanup_probe_unchanged:
+  assumes "lane \<in> rust_shape_cleanup_mask empty_lanes deleted"
+    and "lane \<notin> matches"
+  shows "rust_shape_probe matches (rust_shape_cleanup_empty empty_lanes lane) =
+    rust_shape_probe matches empty_lanes"
+  using assms by (auto simp: rust_shape_cleanup_mask_def rust_shape_cleanup_empty_def rust_shape_probe_def)
+
+lemma rust_shape_cleanup_once:
+  assumes "lane \<in> deleted"
+  shows "lane \<notin> rust_shape_cleanup_deleted deleted lane"
+    and "rust_shape_cleanup_deleted deleted lane \<subset> deleted"
+  using assms by (auto simp: rust_shape_cleanup_deleted_def psubsetI)
+
+lemma rust_shape_cleanup_budget:
+  assumes "4 \<le> budget"
+  shows "budget - rust_shape_cleanup_cost < budget"
+  using assms by (simp add: rust_shape_cleanup_cost_def)
+
+lemma rust_shape_chain_unchanged:
+  assumes "\<And>i. i < length groups \<Longrightarrow> before (groups ! i) = after (groups ! i)"
+  shows "map before groups = map after groups"
+  using assms by (simp add: list_eq_iff_nth_eq)
+
+text \<open>If an insertion changes a lane saved for later clearing, a stale
+mask can erase it. The source relies on exclusive ownership and cursor discard
+before release; no concurrent insert safety is claimed.\<close>
+lemma rust_shape_stale_mask_unsafe:
+  "rust_shape_cleanup_empty {} lane = {lane}"
+  by (simp add: rust_shape_cleanup_empty_def)
+
+
+lemma rust_shape_live_controls_preserved:
+  assumes index: "lane < length controls" and deleted: "controls ! lane = 254"
+    and live_tag: "tag \<noteq> 254" "tag \<noteq> 128"
+  shows "rust_shape_matching (rust_shape_clear_lane controls lane) tag =
+    rust_shape_matching controls tag"
+  using assms by (auto simp: rust_shape_matching_def rust_shape_clear_lane_def nth_list_update)
+
+lemma rust_shape_existing_empty_preserved:
+  assumes "lane < length controls" "rust_shape_matching controls 128 \<noteq> {}"
+  shows "rust_shape_matching (rust_shape_clear_lane controls lane) 128 \<noteq> {}"
+  using assms by (auto simp: rust_shape_matching_def rust_shape_clear_lane_def nth_list_update)
+
+lemma rust_shape_stale_insert_erased:
+  assumes "lane < length controls" "tag \<noteq> 128"
+  shows "lane \<in> rust_shape_matching (controls[lane := tag]) tag"
+    and "lane \<notin> rust_shape_matching (rust_shape_clear_lane (controls[lane := tag]) lane) tag"
+  using assms by (auto simp: rust_shape_matching_def rust_shape_clear_lane_def nth_list_update)
+
+
+text \<open>These compose group observations through the same first-resolved
+lookup structure. The candidate-order and callback results must remain stable;
+the source's low-bit iteration and callback purity remain separate premises.\<close>
+lemma rust_shape_group_result_preserved:
+  assumes "lane < length controls" "controls ! lane = 254"
+    "tag \<noteq> 254" "tag \<noteq> 128" "rust_shape_matching controls 128 \<noteq> {}"
+  shows "rust_shape_group_result (rust_shape_matching (rust_shape_clear_lane controls lane) tag) hits
+      (rust_shape_matching (rust_shape_clear_lane controls lane) 128) =
+    rust_shape_group_result (rust_shape_matching controls tag) hits (rust_shape_matching controls 128)"
+  using rust_shape_live_controls_preserved[OF assms(1-4)]
+    rust_shape_existing_empty_preserved[OF assms(1,5)] assms(5)
+  by (simp add: rust_shape_group_result_def)
+
+lemma rust_shape_lookup_replaced_group:
+  assumes "i < length groups" "groups ! i = replacement"
+  shows "rust_shape_lookup_groups (groups[i := replacement]) = rust_shape_lookup_groups groups"
+proof -
+  have "groups[i := replacement] = groups"
+    using assms by (metis list_update_id)
+  then show ?thesis by simp
+qed
+
+
+text \<open>The owned-return source check covers the Session arm in either
+shape phase. It does not by itself establish that no other owner exposes the
+same table or that a stale cursor cannot be copied elsewhere.\<close>
+lemma rust_shape_return_discards_cursor:
+  "rust_shape_return_cursor True cursor = None"
+  by (simp add: rust_shape_return_cursor_def)
+
+end

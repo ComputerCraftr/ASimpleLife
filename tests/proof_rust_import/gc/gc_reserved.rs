@@ -20,7 +20,6 @@ pub(super) fn method_with_cfg<'a>(
     };
     method_with_attrs(file, ty, name, &expected)
 }
-
 pub(super) fn method_with_attrs<'a>(
     file: &'a syn::File,
     ty: &str,
@@ -32,7 +31,6 @@ pub(super) fn method_with_attrs<'a>(
         .stmts
         .as_slice())
 }
-
 pub(super) fn method_item_with_attrs<'a>(
     file: &'a syn::File,
     ty: &str,
@@ -62,7 +60,6 @@ pub(super) fn method_item_with_attrs<'a>(
     }
     found.ok_or_else(|| format!("missing {name}"))
 }
-
 fn assertion(s: &Stmt, expected: &[Expr]) -> Result<(), String> {
     use syn::parse::Parser;
     let Stmt::Macro(m) = s else {
@@ -87,7 +84,6 @@ fn assertion(s: &Stmt, expected: &[Expr]) -> Result<(), String> {
     }
     Ok(())
 }
-
 fn flag(s: &Stmt) -> Result<&'static str, String> {
     if *s == parse_quote!(s.engine.scheduler_active = true;) {
         Ok("True")
@@ -125,7 +121,6 @@ pub fn translate_block_stack(
     super::gc_reserved_join::verify_lease(stream, arena_pool.0, arena_pool.1)?;
     translate_for(stream, memory, owner, errors, Some(arena_pool), true)
 }
-
 fn translate_for(
     stream: &str,
     memory: &str,
@@ -689,10 +684,11 @@ fn translate_for(
     {
         return Err("prepared return policy".into());
     }
-    let Some(Expr::Match(returned)) = binding.init.as_ref().map(|init| init.expr.as_ref()) else {
+    let Some(Expr::Match(return_match)) = binding.init.as_ref().map(|init| init.expr.as_ref())
+    else {
         return Err("owned return".into());
     };
-    let Some(arm) = returned.arms.first() else {
+    let Some(arm) = return_match.arms.first() else {
         return Err("owned session arm".into());
     };
     let Expr::Block(block) = arm.body.as_ref() else {
@@ -713,8 +709,15 @@ fn translate_for(
             session.engine.allocation_hard_limit = session.limits.hard_memory_bytes;
         }
     );
-    if block.block.stmts.first() != Some(&expected_return_abort)
+    let shape_phase: Stmt = parse_quote!(let shape_mark = matches!(owner.phase, Phase::ShapeMark | Phase::ShapeReclaim););
+    let shape_release: Stmt = parse_quote!(if shape_mark {
+        super::shape_reclaim::clear_mark(&mut session);
+        session.pending_shape_reclaim = None;
+    });
+    if !returned.contains(&shape_phase)
+        || block.block.stmts.first() != Some(&expected_return_abort)
         || block.block.stmts.get(1) != Some(&expected_return_cleanup)
+        || block.block.stmts.get(2) != Some(&shape_release)
     {
         return Err("owned return failure cleanup".into());
     }

@@ -17,6 +17,9 @@ mod parent_extinction_geometry_tests;
 #[path = "proof_rust_import/suite.rs"]
 mod import;
 
+#[path = "proof_rust_import/gc/gc_shape_retention_tests.rs"]
+mod gc_shape_retention_tests;
+
 #[path = "proof_rust_import/sector_tests.rs"]
 mod sector_tests;
 

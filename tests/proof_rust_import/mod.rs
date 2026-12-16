@@ -169,6 +169,8 @@ pub mod gc_retry_identity;
 pub mod gc_shape_active;
 #[path = "gc/gc_shape_coverage.rs"]
 pub mod gc_shape_coverage;
+#[path = "gc/gc_shape_retention.rs"]
+pub mod gc_shape_retention;
 #[path = "gc/gc_shape_tail.rs"]
 pub mod gc_shape_tail;
 #[path = "gc/gc_short_continuation.rs"]
