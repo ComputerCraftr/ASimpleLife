@@ -433,8 +433,8 @@ fn bounded_tombstone_cleanup_can_restart_mid_group() {
         }
     }
     // Cancellation abandons this mask before the table can be mutated.
-    let old_slot =
-        cursor.active_group * GROUP_WIDTH + cursor.shape_cleanup_mask.trailing_zeros() as usize;
+    let old_slot = cursor.active_group * super::GROUP_WIDTH
+        + cursor.shape_cleanup_mask.trailing_zeros() as usize;
     table
         .insert_reserved(99, 3)
         .or_invariant("reuse after cancellation");
