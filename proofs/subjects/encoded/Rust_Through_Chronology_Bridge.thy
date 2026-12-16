@@ -307,4 +307,50 @@ proof -
     by (rule rust_group_adapter_geometry[OF bounds(4,5)])
 qed
 
+text \<open>This binds the authoritative scalar hit's selected packed payload
+and stored frame to the source-derived adapter. The cache's exact key, live
+owner, and the materializer's physical frame relation remain assumptions.\<close>
+
+lemma rust_encoded_owned_hit_selects_entry:
+  assumes "allowed" "\<not> failed" "retained = Some (payload, cached) \<or>
+    (retained = None \<and> active = Some (payload, cached))"
+  shows "rust_encoded_owned_hit allowed retained active representative failed inv_fn materialize =
+    Some (Some (materialize payload cached (inv_fn representative)))"
+  using assms by (auto simp: rust_encoded_owned_hit_def)
+
+lemma rust_encoded_owned_hit_refuses:
+  "rust_encoded_owned_hit False retained active representative failed inv_fn materialize = None"
+  "rust_encoded_owned_hit True None None representative failed inv_fn materialize = None"
+  by (simp_all add: rust_encoded_owned_hit_def)
+
+lemma rust_encoded_owned_hit_failed_materialization:
+  assumes "allowed" "retained \<noteq> None \<or> active \<noteq> None"
+  shows "rust_encoded_owned_hit allowed retained active representative True inv_fn materialize = Some None"
+  using assms by (auto simp: rust_encoded_owned_hit_def split: option.splits prod.splits)
+
+theorem rust_encoded_owned_hit_glider_crop:
+  fixes materialize :: "'p \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> ((int \<times> int) \<Rightarrow> bool)"
+  assumes selected: "retained = Some (payload,cached) \<or>
+    (retained = None \<and> active = Some (payload,cached))"
+    and source: "rust_source_authenticate words = Some (of_nat inlet)"
+    and bounds: "inlet < 16" "x < 16" "y < 16" "cached < 8" "requested < 8"
+    and requested: "requested = rust_d4_inverse_code representative"
+    and physical: "materialize payload cached requested
+      (integer_square_map (rust_d4_action (rust_group_adapter cached requested)) 15 (int x,int y)) =
+      encoded_crop_bit (rust_glider_crop (of_nat inlet) 2) x y"
+  shows "rust_encoded_owned_hit True retained active representative False rust_d4_inverse_code materialize =
+      Some (Some (materialize payload cached requested))"
+    and "materialize payload cached requested
+      (integer_square_map (rust_d4_action (rust_group_adapter cached requested)) 15 (int x,int y)) =
+      synchronous_ticks 8 (\<lambda>p. p \<in> set (rust_source_cells (of_nat inlet))) (int x+8,int y+8)"
+proof -
+  show "rust_encoded_owned_hit True retained active representative False rust_d4_inverse_code materialize =
+      Some (Some (materialize payload cached requested))"
+    using selected requested by (auto simp: rust_encoded_owned_hit_def)
+  show "materialize payload cached requested
+      (integer_square_map (rust_d4_action (rust_group_adapter cached requested)) 15 (int x,int y)) =
+      synchronous_ticks 8 (\<lambda>p. p \<in> set (rust_source_cells (of_nat inlet))) (int x+8,int y+8)"
+    using rust_encoded_cached_crop_frame(2)[where materialized="materialize payload cached requested", OF source bounds physical] .
+qed
+
 end

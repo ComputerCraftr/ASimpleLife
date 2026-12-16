@@ -562,6 +562,105 @@ pub fn verify_tail_owner(tail: &str, walk: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Bind the scalar authoritative hit and its materializer. Payload validity,
+/// table lookup correctness and the physical transform remain separate facts.
+pub fn render_owned_hit(results: &str) -> Result<String, String> {
+    let file = syn::parse_file(results).map_err(|e| e.to_string())?;
+    let expected: syn::ImplItemFn = parse_quote! {
+        #[cfg(feature = "authoritative-d4")]
+        pub(in crate::hashlife) fn try_owned_exact_jump_hit(
+            &mut self, request: (NodeId, u32),
+        ) -> Option<Option<NodeId>> {
+            if !self.should_symmetry_canonicalize_jump_node(request.0) { return None; }
+            let occurrence = self.node_columns.identity_ref(request.0);
+            let structural = self.canonical_caches.shapes[occurrence.index()].key;
+            let key = CanonicalJumpKey { structural, step_exp: request.1, symmetry_admitted: true, };
+            let fingerprint = key.fingerprint();
+            let (retained, retained_work) = self.result_caches.jump.get_with_fingerprint_metered(&key, fingerprint);
+            self.future_state.admission.record_probe_receipt(WorkPhase::AdmissionProbing, retained_work);
+            let result = if let Some(found) = retained { Some(found) } else {
+                let (active, active_work) = self.active_jump_results.get_with_fingerprint_metered(&key, fingerprint);
+                self.future_state.admission.record_probe_receipt(WorkPhase::AdmissionProbing, active_work);
+                active
+            }?;
+            let symmetry = self.owned_representative_action(occurrence);
+            self.record_symmetry_gate_decision(request.0);
+            self.record_fingerprint_probe(symmetry == Symmetry::Identity, 1);
+            self.stats.result_cache.jump_result_cache_lookups += 1;
+            if retained.is_some() { self.stats.result_cache.jump_result_cache_hits += 1; }
+            if symmetry != Symmetry::Identity { self.stats.result_cache.symmetric_jump_result_cache_hits += 1; }
+            let materialized = self.materialize_oriented_packed_result(result.packed, result.symmetry, symmetry.inverse(),);
+            #[cfg(any(test, feature = "experimental-future"))]
+            if !self.future_state.experimental.exact_warm_hit {
+                self.finish_parametric_adapter(key, !self.allocation_failed());
+            }
+            Some((!self.allocation_failed()).then_some(materialized))
+        }
+    };
+    let actual = method(&file, "try_owned_exact_jump_hit")?;
+    let attrs: Vec<_> = actual
+        .attrs
+        .iter()
+        .filter(|a| !a.path().is_ident("doc"))
+        .collect();
+    if actual.sig != expected.sig
+        || actual.vis != expected.vis
+        || actual.block != expected.block
+        || attrs != expected.attrs.iter().collect::<Vec<_>>()
+    {
+        let mismatch = actual
+            .block
+            .stmts
+            .iter()
+            .zip(&expected.block.stmts)
+            .position(|(a, b)| a != b);
+        return Err(format!("encoded owned hit dataflow changed: {mismatch:?}"));
+    }
+    let lookup = method(&file, "cached_jump_result")?;
+    let start: [syn::Stmt; 2] = [
+        parse_quote!(if self.allocation_failed() {
+            return None;
+        }),
+        parse_quote!(
+            #[cfg(feature = "authoritative-d4")]
+            if let Some(result) = self.try_owned_exact_jump_hit(key) {
+                return result;
+            }
+        ),
+    ];
+    if !lookup.block.stmts.starts_with(&start) {
+        return Err("encoded owned hit dispatch changed".into());
+    }
+    let materializer = method(&file, "materialize_oriented_packed_result")?;
+    let expected: syn::ImplItemFn = parse_quote! {
+        #[inline]
+        pub(in crate::hashlife) fn materialize_oriented_packed_result(
+            &mut self, packed: PackedNodeKey, cached_result_symmetry: Symmetry, output_symmetry: Symmetry,
+        ) -> NodeId {
+            #[cfg(all(feature = "experimental-future", feature = "authoritative-d4", feature = "packed-leaf", not(feature = "pressure-short-prefix")))]
+            if packed.level == 4
+                && self.future_state.experimental.constraint_separator.miter_parent
+                && let Some([child, result]) = self.empty_by_level.get(3..5)
+                && packed.children == [*child; 4] && !self.allocation_failed()
+            { return *result; }
+            let oriented_packed = self.oriented_packed_result(packed, cached_result_symmetry, output_symmetry);
+            if self.allocation_failed() { return self.dead_leaf; }
+            self.materialize_packed_node_key(oriented_packed)
+        }
+    };
+    if materializer != &expected {
+        return Err("encoded owned materializer changed".into());
+    }
+    Ok(r#"
+text \<open>The cache callbacks return an opaque packed payload and its stored frame. Lookup validity, liveness and the materializer implementation remain separate contracts.\<close>
+definition rust_encoded_owned_hit :: "bool \<Rightarrow> ('p \<times> nat) option \<Rightarrow> ('p \<times> nat) option \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> (nat \<Rightarrow> nat) \<Rightarrow> ('p \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> 'a) \<Rightarrow> 'a option option" where
+  "rust_encoded_owned_hit allowed retained active representative failed inv_fn materialize =
+    (if \<not> allowed then None else
+      case (if retained = None then active else retained) of None \<Rightarrow> None
+       | Some (payload, frame) \<Rightarrow> Some (if failed then None else Some (materialize payload frame (inv_fn representative))))"
+"#.into())
+}
+
 /// Bind the bounded direct-chart demand guard and its chart-decoding callees.
 pub fn render_direct_admission(source: &str) -> Result<String, String> {
     let file = syn::parse_file(source).map_err(|e| e.to_string())?;

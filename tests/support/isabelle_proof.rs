@@ -610,6 +610,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::encoded_shortcut_receipt::render(shortcut)?,
         rust_import::encoded_dispatch::render(parent, deep_constraint, packed_leaf)?,
         rust_import::encoded_dispatch::render_scheduler(advance, constraint_wave, gc)?,
+        rust_import::encoded_dispatch::render_owned_hit(d4_results)?,
         rust_import::encoded_dispatch::render_direct_admission(glider)?,
         rust_import::encoded_interval::translate(glider)?,
         rust_import::encoded_physical_seam::render(physical_seam, glider)?,
