@@ -129,7 +129,10 @@ fn same_level_alignment_preserves_bounds_and_refuses_impossible_origins() {
 
 #[test]
 fn unaligned_input_is_returned_for_exact_fallback() {
-    let grid = BitGrid::from_cells(&[(-23, 40), (-8, 40), (-23, 55)]);
+    // A root spanning the entire supported width cannot grow another
+    // level to align the left edge. The ordinary loader accepts that edge.
+    let span = 1_i64 << crate::hashlife::MAX_COORD_ROOT_LEVEL;
+    let grid = BitGrid::from_cells(&[(1, 40), (span, 40), (1, 55)]);
     let mut owner = HashLifeSession::new().into_grid_preparation(grid.clone());
     let mut rejected = false;
     for _ in 0..1000 {
@@ -680,9 +683,21 @@ fn prepared_loader_grows_in_place_and_cancellation_preserves_root() {
 #[cfg(feature = "pooled-loader-scratch")]
 #[test]
 fn bounded_grid_enlarges_root_for_chunk_alignment() {
+    check_enlarged_root(BitGrid::from_cells(&[(-23, 40), (-8, 40), (-23, 55)]));
+    check_enlarged_root(BitGrid::from_cells(&[
+        (1, 1),
+        (8, 1),
+        (16, 1),
+        (1, 8),
+        (1, 16),
+        (16, 16),
+    ]));
+}
+
+#[cfg(feature = "pooled-loader-scratch")]
+fn check_enlarged_root(grid: BitGrid) {
     use std::sync::atomic::AtomicBool;
 
-    let grid = BitGrid::from_cells(&[(1, 1), (8, 1), (16, 1), (1, 8), (1, 16), (16, 16)]);
     let mut owner = prepared(HashLifeSession::new().into_grid_preparation(grid.clone()));
     assert_eq!(
         owner.geometry.or_invariant("aligned geometry").level.get(),
