@@ -109,7 +109,29 @@ pub fn translate(source: &str, helper: &str) -> Result<String, String> {
             return Err(format!("changed packed source {}", expected.sig.ident));
         }
     }
-    Ok(r#"definition rust_periodic_read :: "(nat \<Rightarrow> nat \<Rightarrow> bool) \<Rightarrow> ((nat \<times> nat) \<Rightarrow> (nat \<times> nat)) \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool" where
+    Ok(r#"definition rust_monge_prefix_admitted :: "bool \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> bool" where
+  "rust_monge_prefix_admitted origin_ok level width nw ne sw se vertical =
+    (origin_ok \<and> (level = 4 \<or> level = 5) \<and> width = 128 \<and>
+     (if level = 4 then \<not> (nw \<noteq> sw \<or> ne \<noteq> se)
+      else \<not> ((\<exists>c \<in> set [nw,ne,sw,se]. c \<noteq> nw) \<or> \<not> vertical)))"
+
+definition rust_monge_prefix_bit :: "64 word \<Rightarrow> 64 word \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool" where
+  "rust_monge_prefix_bit w0 w1 level x y =
+    (let xx = x mod 16; yy = y mod 16;
+         row = (if level = 4 then yy mod 8 else if yy \<ge> 8 then 15 - yy else yy)
+     in case rust_morton_address (xx mod 8) row of None \<Rightarrow> False
+        | Some offset \<Rightarrow> bit (if xx div 8 = 0 then w0 else w1) (63 - offset))"
+
+definition rust_monge_owner_xy :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<times> nat" where
+  "rust_monge_owner_xy level f x y =
+    (case rust_d4_coordinate f (int (2^level - (1::nat))) (int x) (int y) of
+      (u,v) \<Rightarrow> (nat u,nat v))"
+
+definition rust_monge_framed_bit :: "64 word \<Rightarrow> 64 word \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool" where
+  "rust_monge_framed_bit w0 w1 level f x y =
+     (case rust_monge_owner_xy level f x y of (u,v) \<Rightarrow> rust_monge_prefix_bit w0 w1 level u v)"
+
+definition rust_periodic_read :: "(nat \<Rightarrow> nat \<Rightarrow> bool) \<Rightarrow> ((nat \<times> nat) \<Rightarrow> (nat \<times> nat)) \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool" where
   "rust_periodic_read upper_rows physical_to_owner x y = (case physical_to_owner (x,y) of (u,v) \<Rightarrow> upper_rows u (v mod 8))"
 definition rust_packed_parent_read :: "(nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool) \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool" where
   "rust_packed_parent_read tiles x y = tiles (2 * (y div 8) + x div 8) (x mod 8) (y mod 8)"

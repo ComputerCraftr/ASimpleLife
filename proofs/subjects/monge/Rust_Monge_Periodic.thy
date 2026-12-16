@@ -1,5 +1,5 @@
 theory Rust_Monge_Periodic
-  imports Rust_Monge_Session Rust_D4_Morton
+  imports Rust_Monge_Session Rust_D4_Morton Rust_Parent_Extinction_Prefix
 begin
 
 text \<open>The importer checks the actual level, origin, framed-child and prefix
@@ -94,6 +94,83 @@ proof -
   have a: "x mod 8 < 8" and b: "y mod 8 < 8" by simp_all
   show ?thesis using tile[OF q a b] parent[OF bounds]
     by (simp add: rust_packed_parent_read_def)
+qed
+
+
+text \<open>The checked Monge reader uses the same two Morton words as the
+separator. Admission compares complete framed child handles. At level five the
+vertical bit denotes reflection of the whole owner. The storage interpretation
+and the lifetime of that owner remain premises.\<close>
+
+lemma monge_admission_matches_parent:
+  "rust_monge_prefix_admitted origin_ok level width nw ne sw se vertical =
+    (origin_ok \<and> rust_parent_shape_guard level nw ne sw se vertical width)"
+  by (auto simp: rust_monge_prefix_admitted_def rust_parent_shape_guard_def split: if_splits)
+
+lemma monge_morton_word_read:
+  "rust_monge_prefix_bit w0 w1 level x y = rust_parent_source_bit w0 w1 level x y"
+proof -
+  have address: "rust_morton_address (x mod 16 mod 8) (parent_normalized_y level y) =
+    Some (layout_morton3 (x mod 16 mod 8) (parent_normalized_y level y))"
+    using layout_imported_morton parent_normalized_y_bounded[of level y]
+    by (auto simp: list_all_iff)
+  show ?thesis
+    unfolding rust_monge_prefix_bit_def parent_source_bit_reads_normalized_prefix
+      parent_two_word_cell_def parent_independent_morton_def
+    by (simp add: Let_def address[unfolded parent_normalized_y_def Let_def]
+          parent_normalized_y_def)
+qed
+
+lemma monge_chart_coordinate_certificate:
+  "list_all (\<lambda>l. list_all (\<lambda>f. list_all (\<lambda>x. list_all (\<lambda>y.
+    let (a,b) = rust_d4_coordinate f (int (2^l - (1::nat))) (int x) (int y)
+    in 0 \<le> a \<and> 0 \<le> b \<and> nat a < (2::nat)^l \<and> nat b < (2::nat)^l)
+    [0..<(16::nat)]) [0..<(16::nat)]) [0..<8]) [4,5]"
+  by eval
+
+lemma monge_owner_xy_bounds:
+  assumes "level = 4 \<or> level = 5" "f < 8" "x < 16" "y < 16"
+  shows "fst (rust_monge_owner_xy level f x y) < (2::nat)^level"
+    "snd (rust_monge_owner_xy level f x y) < (2::nat)^level"
+proof -
+  have cert: "\<forall>l \<in> set [4,5]. \<forall>g \<in> set [0..<8]. \<forall>i \<in> set [0..<(16::nat)]. \<forall>j \<in> set [0..<(16::nat)].
+    (let (a,b) = rust_d4_coordinate g (int (2^l - (1::nat))) (int i) (int j)
+     in 0 \<le> a \<and> 0 \<le> b \<and> nat a < (2::nat)^l \<and> nat b < (2::nat)^l)"
+    using monge_chart_coordinate_certificate by (simp only: list_all_iff)
+  have l: "level \<in> set [4,5]" and g: "f \<in> set [0..<8]"
+    and i: "x \<in> set [0..<16]" and j: "y \<in> set [0..<16]" using assms by auto
+  from cert[THEN bspec, OF l, THEN bspec, OF g, THEN bspec, OF i, THEN bspec, OF j]
+  show "fst (rust_monge_owner_xy level f x y) < (2::nat)^level"
+    "snd (rust_monge_owner_xy level f x y) < (2::nat)^level"
+    by (auto simp: rust_monge_owner_xy_def case_prod_beta Let_def)
+qed
+
+theorem monge_framed_prefix_exact:
+  assumes admitted: "rust_monge_prefix_admitted origin_ok level width nw ne sw se vertical"
+    and chart: "f < 8" "x < 16" "y < 16"
+    and tree: "\<And>u v. board u v = parent_join_read (2^(level - 1)) child nw ne sw se u v"
+    and top: "\<And>u v. u < 16 \<Longrightarrow> v < 8 \<Longrightarrow> board u v = parent_two_word_cell w0 w1 u v"
+    and mirror: "\<And>u v. level = 5 \<Longrightarrow> vertical \<Longrightarrow> u < 32 \<Longrightarrow> v < 32 \<Longrightarrow> board u v = board u (31-v)"
+  shows "rust_monge_framed_bit w0 w1 level f x y =
+    (case rust_monge_owner_xy level f x y of (u,v) \<Rightarrow> board u v)"
+proof -
+  have levels: "level = 4 \<or> level = 5" using admitted by (simp add: rust_monge_prefix_admitted_def)
+  have guard: "rust_parent_shape_guard level nw ne sw se vertical width"
+    using admitted by (simp add: monge_admission_matches_parent)
+  obtain u v where xy: "rust_monge_owner_xy level f x y = (u,v)" by (cases "rust_monge_owner_xy level f x y") simp
+  have bounds: "u < (2::nat)^level" "v < (2::nat)^level"
+    using monge_owner_xy_bounds[OF levels chart] by (simp_all add: xy)
+  have read: "rust_parent_source_bit w0 w1 level u v = board u v"
+  proof (rule disjE[OF levels])
+    assume L: "level = 4"
+    show ?thesis unfolding L
+      by (rule parent_guard_level4_read[OF guard[unfolded L] tree[unfolded L, simplified] top]; simp add: bounds[unfolded L, simplified])
+  next
+    assume L: "level = 5"
+    show ?thesis unfolding L
+      by (rule parent_guard_level5_read[OF guard[unfolded L] tree[unfolded L, simplified] mirror[OF L] top]; simp add: bounds[unfolded L, simplified])
+  qed
+  show ?thesis using read by (simp add: rust_monge_framed_bit_def xy monge_morton_word_read)
 qed
 
 end
