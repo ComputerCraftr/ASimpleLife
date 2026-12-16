@@ -568,7 +568,7 @@ fn headless_terminal_failures_return_an_error() -> Result<(), Box<dyn std::error
 
 #[cfg(all(feature = "future-memory-audit", feature = "pooled-loader-scratch"))]
 #[test]
-fn headless_small_grid_falls_back_exactly_and_preserves_nonzero_generation()
+fn headless_small_grid_routes_exactly_and_preserves_nonzero_generation()
 -> Result<(), Box<dyn std::error::Error>> {
     let dir = std::env::temp_dir().join(format!("asl-cli-bounded-small-{}", std::process::id()));
     fs::create_dir_all(&dir)?;
@@ -594,11 +594,11 @@ fn headless_small_grid_falls_back_exactly_and_preserves_nonzero_generation()
     let trace = String::from_utf8_lossy(&result.stderr);
     assert!(result.status.success(), "{trace}");
     assert!(
-        trace.contains("\"kind\":\"bounded_loader_started\""),
+        trace.contains("\"kind\":\"bounded_loader_small_exact\""),
         "{trace}"
     );
     assert!(
-        trace.contains("\"kind\":\"bounded_loader_fallback\""),
+        !trace.contains("\"kind\":\"bounded_loader_started\""),
         "{trace}"
     );
     let initial = [(-2, 4), (-1, 5), (-3, 6), (-2, 6), (-1, 6)]
@@ -641,6 +641,53 @@ fn headless_small_grid_falls_back_exactly_and_preserves_nonzero_generation()
         .load_binary_snapshot_reader(fs::File::open(&output)?)
         .map_err(|error| format!("binary snapshot reload: {error:?}"))?;
     assert_eq!(session.generation(), 17);
+    fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
+#[cfg(all(feature = "future-memory-audit", feature = "pooled-loader-scratch"))]
+#[test]
+fn headless_loader_refusal_preserves_existing_output_without_replay()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = std::env::temp_dir().join(format!("asl-cli-bounded-refusal-{}", std::process::id()));
+    fs::create_dir_all(&dir)?;
+    let input = dir.join("input.grid");
+    let output = dir.join("output.hldb");
+    let grid = a_simple_life::generators::random_soup(512, 512, 37, 0x9ac1);
+    let mut file = fs::File::create(&input)?;
+    a_simple_life::persistence::serialize_life_grid_to_writer(&grid, &mut file)?;
+    drop(file);
+    fs::write(&output, b"existing output")?;
+    let original_input = fs::read(&input)?;
+    let result = Command::new(env!("CARGO_BIN_EXE_a_simple_life"))
+        .args(["--headless", "--load"])
+        .arg(&input)
+        .args([
+            "--hashlife-memory-mib",
+            "1",
+            "--target-generation",
+            "1",
+            "--export-binary",
+        ])
+        .arg(&output)
+        .env("ASL_TRACE_HASHLIFE_RECEIPT", "1")
+        .output()?;
+    let trace = String::from_utf8_lossy(&result.stderr);
+    assert!(!result.status.success(), "{trace}");
+    assert!(
+        trace.contains("\"kind\":\"bounded_loader_started\""),
+        "{trace}"
+    );
+    assert!(
+        trace.contains("\"kind\":\"bounded_loader_refused\""),
+        "{trace}"
+    );
+    assert!(
+        !trace.contains("\"kind\":\"bounded_loader_fallback\""),
+        "{trace}"
+    );
+    assert_eq!(fs::read(output)?, b"existing output");
+    assert_eq!(fs::read(input)?, original_input);
     fs::remove_dir_all(dir)?;
     Ok(())
 }

@@ -615,3 +615,111 @@ fn tight_cap_uses_tile_only_scratch_and_preserves_prior_root() {
     assert_eq!(returned, expected);
     assert_eq!(session.sample_grid().or_invariant("prior root"), previous);
 }
+
+#[cfg(feature = "pooled-loader-scratch")]
+#[test]
+fn prepared_loader_grows_in_place_and_cancellation_preserves_root() {
+    use std::sync::atomic::AtomicBool;
+
+    let previous = BitGrid::from_cells(&[(0, 0), (1, 0), (0, 1), (1, 1)]);
+    let grid = crate::generators::random_soup(256, 256, 37, 814);
+    for cancel_growth in [false, true] {
+        let mut session = HashLifeSession::with_limits(HashLifeLimits {
+            soft_memory_bytes: 20 * 1024 * 1024,
+            hard_memory_bytes: 32 * 1024 * 1024,
+        });
+        session.try_load_grid(&previous).or_invariant("prior root");
+        let mut owner = prepared(session.into_grid_preparation(grid.clone()));
+        assert!(owner.begin_reserved_admission());
+        owner
+            .admission
+            .as_mut()
+            .or_invariant("admission")
+            .limit_test_batch(4);
+        for _ in 0..100_000 {
+            match owner.poll_reserved_admission(false) {
+                None => {}
+                Some(Ok(true)) => break,
+                result => crate::invariant_failure!("admission: {result:?}"),
+            }
+        }
+        assert!(owner.begin_bounded_build());
+        let cancelled = AtomicBool::new(false);
+        let mut saw_growth = false;
+        let mut completed = false;
+        for _ in 0..1_000_000 {
+            if owner.admission.is_some() {
+                saw_growth = true;
+                if cancel_growth {
+                    cancelled.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+            }
+            match owner.poll_bounded_build(&cancelled) {
+                None => assert!(owner.last_build_work() <= 4096),
+                Some(Ok(true)) if !cancel_growth => {
+                    completed = true;
+                    break;
+                }
+                Some(Err(GridPreparationError::Cancelled)) if cancel_growth => {
+                    completed = true;
+                    break;
+                }
+                result => crate::invariant_failure!("build: {result:?}"),
+            }
+        }
+        assert!(saw_growth && completed, "must actually grow and finish");
+        let (mut session, returned) = owner.into_parts();
+        assert_eq!(returned, grid);
+        assert_eq!(
+            session.sample_grid().or_invariant("committed root"),
+            if cancel_growth {
+                previous.clone()
+            } else {
+                grid.clone()
+            }
+        );
+    }
+}
+
+#[cfg(feature = "pooled-loader-scratch")]
+#[test]
+fn bounded_grid_enlarges_root_for_chunk_alignment() {
+    use std::sync::atomic::AtomicBool;
+
+    let grid = BitGrid::from_cells(&[(1, 1), (8, 1), (16, 1), (1, 8), (1, 16), (16, 16)]);
+    let mut owner = prepared(HashLifeSession::new().into_grid_preparation(grid.clone()));
+    assert_eq!(
+        owner.geometry.or_invariant("aligned geometry").level.get(),
+        5
+    );
+    assert!(owner.begin_reserved_admission());
+    let mut admitted = false;
+    for _ in 0..100_000 {
+        match owner.poll_reserved_admission(false) {
+            None => {}
+            Some(Ok(true)) => {
+                admitted = true;
+                break;
+            }
+            result => crate::invariant_failure!("admission: {result:?}"),
+        }
+    }
+    assert!(admitted);
+    assert!(owner.begin_bounded_build());
+    let cancelled = AtomicBool::new(false);
+    let mut finished = false;
+    for _ in 0..100_000 {
+        match owner.poll_bounded_build(&cancelled) {
+            None => {}
+            Some(Ok(true)) => {
+                finished = true;
+                break;
+            }
+            result => crate::invariant_failure!("build: {result:?}"),
+        }
+    }
+    assert!(finished);
+    let (mut session, original) = owner.into_parts();
+    assert_eq!(original, grid);
+    assert_eq!(session.sample_grid().or_invariant("loaded grid"), grid);
+}

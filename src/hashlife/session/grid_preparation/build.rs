@@ -82,9 +82,11 @@ impl GridBuild {
         children: [NodeId; 4],
         budget: &mut usize,
     ) -> Option<NodeId> {
-        let join = self
-            .join
-            .get_or_insert_with(|| ReservedJoin::new(engine, children));
+        let join = self.join.get_or_insert_with(|| {
+            let mut join = ReservedJoin::new(engine, children);
+            join.enable_bounded_growth();
+            join
+        });
         let node = join.poll(engine, budget)?;
         self.join = None;
         Some(node)
@@ -378,6 +380,53 @@ impl HashLifeGridPreparation {
         }
         let mut build = self.build.take()?;
         let limit = self.admitted_limit?;
+        if self.admission.is_some()
+            || build
+                .join
+                .as_ref()
+                .is_some_and(ReservedJoin::needs_capacity)
+        {
+            if self.admission.is_none() {
+                #[cfg(feature = "future-memory-audit")]
+                {
+                    self.growth_events = self.growth_events.saturating_add(1);
+                }
+                self.session.engine.begin_allocation_transaction(limit);
+                self.admission = Some(super::admission::GridAdmission::growth(limit));
+            }
+            let mut budget = SLICE_UNITS;
+            let result = self
+                .admission
+                .as_mut()?
+                .poll_growth(&mut self.session, &mut budget);
+            self.build_last_work = SLICE_UNITS - budget;
+            self.peak_owned = self.peak_owned.max(self.owned_bytes());
+            match result {
+                Ok(false) if self.peak_owned <= self.session.limits.hard_memory_bytes => {
+                    self.build = Some(build);
+                    return None;
+                }
+                Ok(true) if self.peak_owned <= self.session.limits.hard_memory_bytes => {
+                    self.admission = None;
+                    let failure = self.session.engine.take_allocation_failure();
+                    self.session.engine.allocation_hard_limit =
+                        self.session.limits.hard_memory_bytes;
+                    if failure.is_none() {
+                        build.join.as_mut()?.restart_after_growth();
+                        self.build = Some(build);
+                        return None;
+                    }
+                }
+                _ => {
+                    self.abort_admission();
+                    let _ = self.session.engine.take_allocation_failure();
+                    self.session.engine.allocation_hard_limit =
+                        self.session.limits.hard_memory_bytes;
+                }
+            }
+            self.session.engine.scheduler_active = false;
+            return Some(Err(GridPreparationError::AllocationFailed));
+        }
         self.session.engine.begin_allocation_transaction(limit);
         let mut budget = SLICE_UNITS;
         let result = build.poll(self, &mut budget);
@@ -389,7 +438,7 @@ impl HashLifeGridPreparation {
             self.session.engine.scheduler_active = false;
             return Some(Err(GridPreparationError::MemoryBudgetExceeded));
         }
-        if allocation_failure || result.is_err() {
+        if allocation_failure {
             self.session.engine.scheduler_active = false;
             return Some(Err(GridPreparationError::AllocationFailed));
         }
@@ -425,7 +474,10 @@ impl HashLifeGridPreparation {
                 self.loaded = true;
                 Some(Ok(true))
             }
-            Err(error) => Some(Err(error)),
+            Err(error) => {
+                self.session.engine.scheduler_active = false;
+                Some(Err(error))
+            }
         }
     }
 }

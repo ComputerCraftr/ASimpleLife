@@ -24,23 +24,18 @@ enum Phase {
     Build,
 }
 
-pub(in crate::tui) struct GridFallback {
-    pub(in crate::tui) grid: BitGrid,
-    pub(in crate::tui) label: String,
-    pub(in crate::tui) limits: HashLifeLimits,
-}
-
 pub(in crate::tui) struct BoundedGridSource {
     owner: Option<HashLifeGridPreparation>,
     label: String,
     limits: HashLifeLimits,
     phase: Phase,
+    #[cfg(feature = "future-memory-audit")]
+    reported_growth: usize,
 }
 
 pub(in crate::tui) enum GridPoll {
     Pending,
     Ready(Box<PreparedSource>),
-    Fallback(GridFallback),
     Failed(String),
 }
 
@@ -75,22 +70,17 @@ impl BoundedGridSource {
             label,
             limits,
             phase: Phase::Prepare,
+            #[cfg(feature = "future-memory-audit")]
+            reported_growth: 0,
         })
     }
 
-    fn fallback(&mut self) -> GridPoll {
+    fn refused(reason: &str) -> GridPoll {
         #[cfg(feature = "future-memory-audit")]
-        trace_bounded("fallback");
-        let Some(owner) = self.owner.take() else {
-            return GridPoll::Failed("source preparation already finished".to_string());
-        };
-        let (session, grid) = owner.into_parts();
-        drop(session);
-        GridPoll::Fallback(GridFallback {
-            grid,
-            label: std::mem::take(&mut self.label),
-            limits: self.limits,
-        })
+        trace_bounded("refused");
+        GridPoll::Failed(format!(
+            "bounded HashLife source preparation refused: {reason}"
+        ))
     }
 
     /// Poll one bounded step, leaving the input and unpublished session owned here.
@@ -110,12 +100,12 @@ impl BoundedGridSource {
             Ok(GridPreparationPoll::Pending { .. }) => GridPoll::Pending,
             Ok(GridPreparationPoll::Prepared { .. }) => {
                 if !owner.begin_reserved_admission() {
-                    return self.fallback();
+                    return Self::refused("capacity admission unavailable");
                 }
                 self.phase = Phase::Admit;
                 GridPoll::Pending
             }
-            Err(_) => self.fallback(),
+            Err(error) => Self::refused(&format!("{error:?}")),
         }
     }
 
@@ -129,7 +119,9 @@ impl BoundedGridSource {
                 self.phase = Phase::Build;
                 GridPoll::Pending
             }
-            Some(_) => self.fallback(),
+            Some(Ok(false)) => Self::refused("capacity admission unavailable"),
+            Some(Err(error)) => Self::refused(&format!("{error:?}")),
+            Some(Ok(true)) => Self::refused("bounded build unavailable"),
         }
     }
 
@@ -137,7 +129,13 @@ impl BoundedGridSource {
         let Some(owner) = self.owner.as_mut() else {
             return GridPoll::Failed("source preparation already finished".to_string());
         };
-        match owner.poll_bounded_build(&AtomicBool::new(false)) {
+        let result = owner.poll_bounded_build(&AtomicBool::new(false));
+        #[cfg(feature = "future-memory-audit")]
+        if owner.audit_growth_events() > self.reported_growth {
+            self.reported_growth = owner.audit_growth_events();
+            trace_bounded("growth");
+        }
+        match result {
             None => GridPoll::Pending,
             Some(Ok(true)) => {
                 let Some(owner) = self.owner.take() else {
@@ -154,7 +152,8 @@ impl BoundedGridSource {
                     label: std::mem::take(&mut self.label),
                 }))
             }
-            Some(_) => self.fallback(),
+            Some(Ok(false)) => Self::refused("bounded build unavailable"),
+            Some(Err(error)) => Self::refused(&format!("{error:?}")),
         }
     }
 }
@@ -198,7 +197,6 @@ mod tests {
                     assert_eq!(actual, grid);
                     return Ok(());
                 }
-                GridPoll::Fallback(_) => return Err("supported grid unexpectedly fell back".into()),
                 GridPoll::Failed(error) => return Err(error),
             }
         }

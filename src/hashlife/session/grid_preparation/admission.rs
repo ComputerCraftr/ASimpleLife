@@ -12,6 +12,12 @@ pub(super) struct GridAdmission {
 }
 
 impl GridAdmission {
+    #[cfg(all(test, feature = "pooled-loader-scratch"))]
+    pub(super) fn limit_test_batch(&mut self, maximum: usize) {
+        self.low = 0;
+        self.high = self.high.min(maximum);
+    }
+
     #[cfg(test)]
     pub(super) fn has_active_batch(&self) -> bool {
         self.batch.is_some()
@@ -77,6 +83,71 @@ impl GridAdmission {
                 .memory_budget
                 .sync_retained(session.allocated_bytes());
         }
+    }
+
+    // Continue a private join without discarding its already constructed nodes.
+    pub(super) fn growth(limit: u128) -> Self {
+        Self {
+            low: 0,
+            high: 0,
+            limit,
+            batch: None,
+            provisioned: false,
+            ready: false,
+        }
+    }
+
+    pub(super) fn poll_growth(
+        &mut self,
+        session: &mut HashLifeSession,
+        budget: &mut usize,
+    ) -> Result<bool, GridPreparationError> {
+        const QUOTA: usize = 256;
+        let engine = &mut session.engine;
+        if self.batch.is_none() {
+            let shapes = QUOTA.saturating_sub(engine.canonical_caches.free_shape_count);
+            let arena = usize::from(engine.node_count() >= engine.node_columns.capacity());
+            if engine
+                .node_count()
+                .checked_add(arena)
+                .is_none_or(|n| n > engine.id_capacity.node_count)
+                || engine
+                    .canonical_caches
+                    .shapes
+                    .len()
+                    .checked_add(shapes)
+                    .is_none_or(|n| n > engine.id_capacity.canonical_count)
+            {
+                return Err(GridPreparationError::AllocationFailed);
+            }
+            self.batch = engine
+                .begin_atomic_node_batch(QUOTA, arena, shapes)
+                .map_err(|_| GridPreparationError::AllocationFailed)?;
+            if self.batch.is_none() {
+                return Err(GridPreparationError::AllocationFailed);
+            }
+            return Ok(false);
+        }
+        let batch = self
+            .batch
+            .as_mut()
+            .ok_or(GridPreparationError::AllocationFailed)?;
+        if !self.provisioned {
+            self.provisioned = engine
+                .poll_batch_provision(batch, budget)
+                .map_err(|_| GridPreparationError::AllocationFailed)?;
+            return Ok(false);
+        }
+        if !self.ready {
+            self.ready = engine
+                .poll_atomic_node_batch(batch, budget)
+                .map_err(|_| GridPreparationError::AllocationFailed)?;
+            return Ok(false);
+        }
+        if !engine.publish_atomic_node_batch(&mut self.batch, budget) {
+            return Err(GridPreparationError::AllocationFailed);
+        }
+        Ok(true)
     }
 
     fn poll(&mut self, session: &mut HashLifeSession) -> Option<bool> {
@@ -153,7 +224,7 @@ impl GridAdmission {
 
 impl HashLifeGridPreparation {
     /// Begin staging capacity for a prepared grid. This does not construct or
-    /// publish any grid nodes. `false` retains the existing exact fallback.
+    /// publish any grid nodes. `false` retains the prior session and source.
     pub fn begin_reserved_admission(&mut self) -> bool {
         if !matches!(self.phase, Phase::Prepared)
             || self.admission.is_some()
@@ -176,7 +247,7 @@ impl HashLifeGridPreparation {
         // Limit speculative reservations to the scale of the prepared source:
         // four quadrants per tile and tree level, plus one scheduler slice of
         // headroom. This is an acquisition heuristic, not a correctness bound;
-        // an insufficient batch still takes the exact fallback.
+        // later joins may request bounded growth without rescanning the source.
         let Some(geometry) = self.geometry else {
             return false;
         };
@@ -216,7 +287,7 @@ impl HashLifeGridPreparation {
 
     /// Poll one reservation slice. `Some(Ok(true))` means capacity was
     /// published, not that a grid was loaded. `Some(Ok(false))` declines the
-    /// reservation and retains the prior session and source for exact fallback.
+    /// reservation and retains the prior session and source for the caller.
     pub fn poll_reserved_admission(
         &mut self,
         cancelled: bool,

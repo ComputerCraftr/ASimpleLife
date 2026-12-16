@@ -205,45 +205,31 @@ fn prepare_grid(
     limits: HashLifeLimits,
 ) -> Result<PreparedSource, String> {
     #[cfg(feature = "pooled-loader-scratch")]
-    if generation == 0 && BoundedGridSource::can_start(&label, limits) {
-        // Drop the bounded loader's stack frame before building a second
-        // session. Both constructors together can exhaust the MSVC main stack.
-        return match prepare_grid_bounded(grid, label, limits)? {
-            GridAdmission::Ready(prepared) => Ok(*prepared),
-            GridAdmission::Fallback(source) => {
-                prepare_grid_exact(source.grid, source.label, 0, source.limits)
-            }
-        };
+    if generation == 0 && grid.chunk_count() > 4 && BoundedGridSource::can_start(&label, limits) {
+        return prepare_grid_bounded(grid, label, limits).map(|prepared| *prepared);
+    }
+    #[cfg(all(feature = "pooled-loader-scratch", feature = "future-memory-audit"))]
+    if generation == 0 && grid.chunk_count() <= 4 {
+        trace_bounded("small_exact");
     }
     prepare_grid_exact(grid, label, generation, limits)
 }
 
-#[cfg(feature = "pooled-loader-scratch")]
-enum GridAdmission {
-    Ready(Box<PreparedSource>),
-    Fallback(bounded::GridFallback),
-}
-
-// The CLI is synchronous, but each preparation step retains the same bounded
-// cursor used by the bounded grid owner. A refused admission restores the
-// original source and continues through the existing exact loader.
+// The CLI polls the private owner until publication or a bounded refusal.
 #[cfg(feature = "pooled-loader-scratch")]
 #[inline(never)]
 fn prepare_grid_bounded(
     grid: crate::bitgrid::BitGrid,
     label: String,
     limits: HashLifeLimits,
-) -> Result<GridAdmission, String> {
+) -> Result<Box<PreparedSource>, String> {
     let mut source = BoundedGridSource::new(grid, label, limits)?;
     #[cfg(feature = "future-memory-audit")]
     trace_bounded("started");
     loop {
         match source.poll() {
             GridPoll::Pending => {}
-            GridPoll::Ready(prepared) => return Ok(GridAdmission::Ready(prepared)),
-            GridPoll::Fallback(fallback) => {
-                return Ok(GridAdmission::Fallback(fallback));
-            }
+            GridPoll::Ready(prepared) => return Ok(prepared),
             GridPoll::Failed(error) => return Err(error),
         }
     }

@@ -133,6 +133,8 @@ pub struct HashLifeGridPreparation {
     loaded: bool,
     #[cfg(feature = "reserved-gc-step")]
     build_last_work: usize,
+    #[cfg(all(feature = "reserved-gc-step", feature = "future-memory-audit"))]
+    growth_events: usize,
 }
 
 impl HashLifeSession {
@@ -189,6 +191,8 @@ impl HashLifeSession {
             loaded: false,
             #[cfg(feature = "reserved-gc-step")]
             build_last_work: 0,
+            #[cfg(all(feature = "reserved-gc-step", feature = "future-memory-audit"))]
+            growth_events: 0,
         }
     }
 }
@@ -233,6 +237,12 @@ impl HashLifeGridPreparation {
             return None;
         }
         self.session.sample_cell(x, y)
+    }
+
+    /// Capacity-growth attempts within the same prepared source, for audit receipts.
+    #[cfg(all(feature = "reserved-gc-step", feature = "future-memory-audit"))]
+    pub fn audit_growth_events(&self) -> usize {
+        self.growth_events
     }
 
     /// Number of tile payloads converted by the bounded build.
@@ -525,25 +535,21 @@ impl HashLifeGridPreparation {
                     let Some(root_size) = span.checked_next_power_of_two() else {
                         return self.fail(GridPreparationError::CoordinateRangeExceeded);
                     };
-                    let level = root_size.max(4).trailing_zeros();
-                    let Ok(geometry) =
-                        RootGeometry::containing_bounds(level, min_x, min_y, max_x, max_y)
-                    else {
-                        return self.fail(GridPreparationError::CoordinateRangeExceeded);
-                    };
-                    if level < 3 {
-                        return self.fail(GridPreparationError::UnsupportedGeometry);
-                    }
-                    let Some(span) = 1_i128.checked_shl(level) else {
-                        return self.fail(GridPreparationError::UnsupportedGeometry);
-                    };
-                    let (Some(x), Some(y)) = (
-                        aligned_axis(min_x, max_x, geometry.origin_x, span),
-                        aligned_axis(min_y, max_y, geometry.origin_y, span),
-                    ) else {
-                        return self.fail(GridPreparationError::UnsupportedGeometry);
-                    };
-                    let Ok(geometry) = RootGeometry::new(level, x, y) else {
+                    // A tile root must start on an 8-cell boundary.  A minimal
+                    // bounding square can straddle that boundary; one larger
+                    // power of two is enough if a representable root exists.
+                    let minimum_level = root_size.max(8).trailing_zeros();
+                    let geometry =
+                        (minimum_level..=minimum_level.saturating_add(1)).find_map(|level| {
+                            let centered =
+                                RootGeometry::containing_bounds(level, min_x, min_y, max_x, max_y)
+                                    .ok()?;
+                            let span = 1_i128.checked_shl(level)?;
+                            let x = aligned_axis(min_x, max_x, centered.origin_x, span)?;
+                            let y = aligned_axis(min_y, max_y, centered.origin_y, span)?;
+                            RootGeometry::new(level, x, y).ok()
+                        });
+                    let Some(geometry) = geometry else {
                         return self.fail(GridPreparationError::UnsupportedGeometry);
                     };
                     self.geometry = Some(geometry);
