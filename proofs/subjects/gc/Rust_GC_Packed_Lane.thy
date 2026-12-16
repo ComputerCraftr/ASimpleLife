@@ -170,6 +170,33 @@ lemma rust_gc_identity_flag_zero_extension:
   shows "(ucast flags_val :: 64 word) AND mask 8 = ucast flags_val"
   by (rule bit_eqI) (auto simp: bit_and_iff bit_ucast_iff Word.bit_mask_iff possible_bit_word dest: bit_imp_possible_bit)
 
+text \<open>For an in-place dense scan, a write to an earlier row sharing a
+  physical word must not alter the later unread row. Distinct words require
+  the separate pool-address and ownership premises.\<close>
+lemma rust_gc_orbit_write_preserves_later_same_word:
+  assumes earlier: "target < source" and same: "target div 2 = source div 2"
+    and val: "orbit_val AND mask 32 = orbit_val"
+  shows "rust_gc_packed_read (rust_gc_packed_write word_val target orbit_val) source =
+    rust_gc_packed_read word_val source"
+proof -
+  have t: "target = (target div 2) * 2 + target mod 2" by (simp add: div_mult_mod_eq)
+  have s: "source = (source div 2) * 2 + source mod 2" by (simp add: div_mult_mod_eq)
+  have lanes: "target mod 2 \<noteq> source mod 2" using earlier same t s by linarith
+  show ?thesis by (rule rust_gc_packed_write_other_lane[OF lanes val])
+qed
+
+lemma rust_gc_flags_write_preserves_later_same_word:
+  assumes earlier: "target < source" and same: "target div 8 = source div 8"
+    and val: "flags_val AND mask 8 = flags_val"
+  shows "rust_gc_byte_read (rust_gc_byte_write word_val target flags_val) source =
+    rust_gc_byte_read word_val source"
+proof -
+  have t: "target = (target div 8) * 8 + target mod 8" by (simp add: div_mult_mod_eq)
+  have s: "source = (source div 8) * 8 + source mod 8" by (simp add: div_mult_mod_eq)
+  have lanes: "target mod 8 \<noteq> source mod 8" using earlier same t s by linarith
+  show ?thesis by (rule rust_gc_byte_write_other_lane[OF lanes val])
+qed
+
 text \<open>These are single initialized-word operations. The scan, pool
   ownership, address non-aliasing, and row lifetime are separate premises
   of a whole-arena relocation argument.\<close>
