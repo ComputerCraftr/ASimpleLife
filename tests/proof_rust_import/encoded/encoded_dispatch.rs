@@ -190,7 +190,7 @@ definition rust_encoded_parent_produce :: "bool \<Rightarrow> bool \<Rightarrow>
 
 /// Bind the synchronous scheduler exclusion and the level-five wave's
 /// failure barrier. Callees remain separate source-linked obligations.
-pub fn render_scheduler(advance: &str, wave: &str) -> Result<String, String> {
+pub fn render_scheduler(advance: &str, wave: &str, gc: &str) -> Result<String, String> {
     let advance = syn::parse_file(advance).map_err(|e| e.to_string())?;
     let expected: syn::ImplItemFn = parse_quote! {
         pub(super) fn advance_pow2(&mut self, node: NodeId, step_exp: u32) -> NodeId {
@@ -226,6 +226,21 @@ pub fn render_scheduler(advance: &str, wave: &str) -> Result<String, String> {
     let actual = method(&advance, "advance_pow2")?;
     if actual.sig != expected.sig || actual.vis != expected.vis || actual.block != expected.block {
         return Err("encoded scheduler lifetime bracket changed".into());
+    }
+    let gc = syn::parse_file(gc).map_err(|e| e.to_string())?;
+    let compact = method(&gc, "compact_marked_nodes")?;
+    let compact_signature: syn::Signature = parse_quote!(fn compact_marked_nodes(&mut self));
+    let compact_visibility: syn::Visibility = parse_quote!(pub(super));
+    let guard: syn::Stmt = parse_quote!(assert!(
+        self.at_gc_safepoint(),
+        "HashLife arena repacking requires an explicit quiescent safepoint"
+    ););
+    if compact.sig != compact_signature
+        || compact.vis != compact_visibility
+        || !compact.attrs.is_empty()
+        || compact.block.stmts.first() != Some(&guard)
+    {
+        return Err("encoded compaction safepoint guard changed".into());
     }
     let wave = syn::parse_file(wave).map_err(|e| e.to_string())?;
     let actual = method(&wave, "complete_constraint_wave")?;

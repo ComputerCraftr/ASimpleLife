@@ -7,16 +7,18 @@ const SOURCE: &str = include_str!("../../src/hashlife/scheduler/packed_parent.rs
 const DEEP: &str = include_str!("../../src/hashlife/scheduler/packed_parent/deep_constraint.rs");
 const ADVANCE: &str = include_str!("../../src/hashlife/advance.rs");
 const WAVE: &str = include_str!("../../src/hashlife/scheduler/discovery/constraint_wave.rs");
+const GC: &str = include_str!("../../src/hashlife/gc.rs");
 
 #[test]
 fn importer_checks_scheduler_exclusion_and_publication() -> Result<(), String> {
-    let definitions = encoded_dispatch::render_scheduler(ADVANCE, WAVE)?;
+    let definitions = encoded_dispatch::render_scheduler(ADVANCE, WAVE, GC)?;
     assert!(definitions.contains("definition rust_encoded_wave_publish"));
     assert_eq!(
         definitions,
         encoded_dispatch::render_scheduler(
             &donor_mutation::alternate_endings(ADVANCE),
             &donor_mutation::alternate_endings(WAVE),
+            &donor_mutation::alternate_endings(GC),
         )?
     );
     Ok(())

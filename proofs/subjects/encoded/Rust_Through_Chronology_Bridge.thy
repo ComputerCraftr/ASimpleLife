@@ -227,7 +227,8 @@ lemma rust_encoded_parent_producer_success:
   using assms by (auto simp: rust_encoded_parent_produce_def split: option.splits)
 
 text \<open>The source-linked scheduler sets its active flag around the
-nonempty recursive call. The epoch conclusion additionally requires the
+nonempty recursive call, and dense compaction starts with an asserted
+safepoint. The epoch conclusion additionally requires the
 caller-provided transition rule: an epoch change must require a GC safepoint.
 This does not establish that rule for every arena writer or prove cache frames.\<close>
 
