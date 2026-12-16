@@ -1,5 +1,6 @@
 theory Rust_Through_Chronology_Bridge
   imports Rust_Through_Session_Total Rust_Encoded_Weighted Rust_Encoded_Leaf_Refinement
+    Rust_D4_Group_Probe
 begin
 
 text \<open>This bridge connects the checked sampler to the already checked
@@ -272,6 +273,38 @@ proof -
   have "new_epoch = old_epoch" by (rule rust_encoded_scheduler_epoch_stable[OF transition])
   then show ?thesis
     by (auto simp: produced_def rust_encoded_parent_produce_def rust_encoded_wave_publish_def split: option.splits)
+qed
+
+text \<open>The source-derived D4 adapter and packed glider crop meet here.
+The selected payload and the physical materializer's frame relation are
+explicit assumptions; this is not a cache-liveness or ownership proof.
+An epoch equality alone does not authenticate an arbitrary cache payload.\<close>
+
+theorem rust_encoded_cached_crop_frame:
+  fixes materialized :: "(int \<times> int) \<Rightarrow> bool"
+  assumes source: "rust_source_authenticate words = Some (of_nat inlet)"
+    and bounds: "inlet < 16" "x < 16" "y < 16" "cached < 8" "requested < 8"
+    and frame: "materialized (integer_square_map (rust_d4_action (rust_group_adapter cached requested))
+        15 (int x, int y)) = encoded_crop_bit (rust_glider_crop (of_nat inlet) 2) x y"
+  shows "rust_glider_solve words 8 = Some (rust_glider_crop (of_nat inlet) 2, of_nat inlet)"
+    and "materialized (integer_square_map (rust_d4_action (rust_group_adapter cached requested))
+        15 (int x, int y)) =
+      synchronous_ticks 8 (\<lambda>p. p \<in> set (rust_source_cells (of_nat inlet))) (int x + 8, int y + 8)"
+    and "integer_square_map (rust_d4_action (rust_group_adapter cached requested)) 15 (int x, int y) =
+      integer_square_map (rust_d4_action (rust_d4_inverse_code cached)) 15
+        (integer_square_map (rust_d4_action requested) 15 (int x, int y))"
+proof -
+  note crop = rust_glider_packed_crop_exact[OF source bounds(1-3), where n=8]
+  show "rust_glider_solve words 8 = Some (rust_glider_crop (of_nat inlet) 2, of_nat inlet)"
+    using crop(1) by simp
+  show "materialized (integer_square_map (rust_d4_action (rust_group_adapter cached requested))
+        15 (int x, int y)) =
+      synchronous_ticks 8 (\<lambda>p. p \<in> set (rust_source_cells (of_nat inlet))) (int x + 8, int y + 8)"
+    using crop(3) frame by simp
+  show "integer_square_map (rust_d4_action (rust_group_adapter cached requested)) 15 (int x, int y) =
+      integer_square_map (rust_d4_action (rust_d4_inverse_code cached)) 15
+        (integer_square_map (rust_d4_action requested) 15 (int x, int y))"
+    by (rule rust_group_adapter_geometry[OF bounds(4,5)])
 qed
 
 end

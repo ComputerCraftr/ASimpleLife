@@ -775,6 +775,169 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn eight_tick_cache_frames_survive_only_the_current_epoch() {
+        use crate::hashlife::Symmetry;
+        // `transform_node` consumes the output-to-input quadrant permutation;
+        // this independent table maps each input coordinate to its output.
+        let physical_point = |action, x: usize, y: usize, max: usize| match action {
+            Symmetry::Identity => (x, y),
+            Symmetry::Rotate90 => (y, max - x),
+            Symmetry::Rotate180 => (max - x, max - y),
+            Symmetry::Rotate270 => (max - y, x),
+            Symmetry::MirrorX => (max - x, y),
+            Symmetry::MirrorXRotate90 => (max - y, max - x),
+            Symmetry::MirrorXRotate180 => (x, max - y),
+            Symmetry::MirrorXRotate270 => (y, x),
+        };
+        let mut words = [0_u64; 16];
+        let mut cells = Vec::new();
+        for (x, y) in GLIDER {
+            put(&mut words, 4, 8 + x, 8 + y);
+            cells.push((
+                i64::try_from(8 + x).or_invariant("x"),
+                i64::try_from(8 + y).or_invariant("y"),
+            ));
+        }
+        let source = BitGrid::from_cells(&cells);
+        let mut literal = source.clone();
+        for _ in 0..8 {
+            literal = crate::life::step_grid(&literal);
+        }
+        let mut engine = HashLifeEngine::with_symmetry_gate_for_tests(u32::MAX, u64::MAX);
+        engine.future_state.experimental.h2_empty_guard = false;
+        engine
+            .future_state
+            .experimental
+            .constraint_separator
+            .enabled = true;
+        engine
+            .future_state
+            .experimental
+            .constraint_separator
+            .through_sector = true;
+        let tiles = words.map(|bits| tile_node(&mut engine, bits, 8));
+        let children: [NodeId; 4] = std::array::from_fn(|i| {
+            let x = (i % 2) * 2;
+            let y = (i / 2) * 2;
+            engine.join(
+                tiles[y * 4 + x],
+                tiles[y * 4 + x + 1],
+                tiles[(y + 1) * 4 + x],
+                tiles[(y + 1) * 4 + x + 1],
+            )
+        });
+        let root = engine.join(children[0], children[1], children[2], children[3]);
+        let variants = Symmetry::ALL.map(|action| engine.transform_node(root, action));
+        for (action, variant) in Symmetry::ALL.into_iter().zip(variants) {
+            for y in 0..32 {
+                for x in 0..32 {
+                    let (tx, ty) = physical_point(action, x, y, 31);
+                    assert_eq!(
+                        engine.node_cell_alive(
+                            variant,
+                            0,
+                            0,
+                            i64::try_from(tx).or_invariant("tx"),
+                            i64::try_from(ty).or_invariant("ty")
+                        ),
+                        source.get(
+                            i64::try_from(x).or_invariant("x"),
+                            i64::try_from(y).or_invariant("y")
+                        ),
+                        "source frame {action:?} ({x},{y})"
+                    );
+                }
+            }
+        }
+        engine.begin_allocation_transaction(u128::MAX);
+        let result = engine.advance_pow2(root, 3);
+        assert!(!engine.allocation_failed());
+        assert!(
+            engine
+                .stats
+                .scheduler
+                .constraint_separator
+                .through_sector_hits
+                > 0
+        );
+        engine.insert_jump_result((root, 3), result);
+        let hits = engine
+            .stats
+            .scheduler
+            .constraint_separator
+            .through_sector_hits;
+        let mut wrong_frame_differs = false;
+        for (action, variant) in Symmetry::ALL.into_iter().zip(variants) {
+            let actual = engine
+                .cached_jump_result((variant, 3))
+                .or_invariant("framed cache hit");
+            assert_eq!(
+                engine
+                    .stats
+                    .scheduler
+                    .constraint_separator
+                    .through_sector_hits,
+                hits
+            );
+            for y in 0..16 {
+                for x in 0..16 {
+                    let (tx, ty) = physical_point(action, x, y, 15);
+                    let expected = literal.get(
+                        i64::try_from(x + 8).or_invariant("x"),
+                        i64::try_from(y + 8).or_invariant("y"),
+                    );
+                    assert_eq!(
+                        engine.node_cell_alive(
+                            actual,
+                            0,
+                            0,
+                            i64::try_from(tx).or_invariant("tx"),
+                            i64::try_from(ty).or_invariant("ty")
+                        ),
+                        expected,
+                        "{action:?} ({x},{y})"
+                    );
+                    if action == Symmetry::Rotate90 {
+                        wrong_frame_differs |= engine.node_cell_alive(
+                            actual,
+                            0,
+                            0,
+                            i64::try_from(x).or_invariant("x"),
+                            i64::try_from(y).or_invariant("y"),
+                        ) != literal.get(
+                            i64::try_from(x + 8).or_invariant("x"),
+                            i64::try_from(y + 8).or_invariant("y"),
+                        );
+                    }
+                }
+            }
+        }
+        assert!(
+            wrong_frame_differs,
+            "fixture must reject an untransported crop"
+        );
+        assert_eq!(engine.take_allocation_failure(), None);
+        engine.record_retained_root(root);
+        let epoch = engine.arena_epoch;
+        engine.mark_live_nodes();
+        engine.compact_marked_nodes();
+        assert!(engine.arena_epoch > epoch);
+        assert_eq!(engine.result_caches.jump.len(), 0);
+        let current_root = engine.retained_roots[0];
+        engine.begin_allocation_transaction(u128::MAX);
+        let refreshed = engine.advance_pow2(current_root, 3);
+        assert!(!engine.allocation_failed());
+        for y in 0..16 {
+            for x in 0..16 {
+                assert_eq!(
+                    engine.node_cell_alive(refreshed, 0, 0, x, y),
+                    literal.get(x + 8, y + 8)
+                );
+            }
+        }
+    }
     #[test]
     fn rejected_seam_or_prior_never_acquires_source_words() {
         use super::super::faq_four_tick::POISON_FAQ_PACKED;
