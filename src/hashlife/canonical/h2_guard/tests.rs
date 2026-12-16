@@ -158,17 +158,19 @@ fn reclaimed_node_and_shape_handles_do_not_reuse_old_guard_facts() {
 
 #[test]
 fn morton_matches_recursive_physical_quadrants() {
-    fn quadrant_address(x: u32, y: u32, side: u32) -> u32 {
-        if side == 1 {
-            return 0;
+    fn quadrant_address(mut x: u32, mut y: u32) -> u32 {
+        let mut address = 0;
+        for half in [4, 2, 1] {
+            let quadrant = u32::from(x >= half) + 2 * u32::from(y >= half);
+            address += quadrant * half * half;
+            x %= half;
+            y %= half;
         }
-        let half = side / 2;
-        let quadrant = u32::from(x >= half) + 2 * u32::from(y >= half);
-        quadrant * half * half + quadrant_address(x % half, y % half, half)
+        address
     }
     for y in 0..8 {
         for x in 0..8 {
-            assert_eq!(super::morton_index(x, y), quadrant_address(x, y, 8));
+            assert_eq!(super::morton_index(x, y), quadrant_address(x, y));
         }
     }
     assert_eq!(super::morton_index(1, 2), 9);
