@@ -432,8 +432,16 @@ fn bounded_tombstone_cleanup_can_restart_mid_group() {
             break;
         }
     }
-    // Dropping a partially cleaned cursor models cancellation; surviving
-    // lookups must remain valid before and throughout the next scan.
+    // Cancellation abandons this mask before the table can be mutated.
+    let old_slot =
+        cursor.active_group * GROUP_WIDTH + cursor.shape_cleanup_mask.trailing_zeros() as usize;
+    table
+        .insert_reserved(99, 3)
+        .or_invariant("reuse after cancellation");
+    assert!(
+        super::is_full(table.control(old_slot)),
+        "fixture must reuse a saved slot"
+    );
     let mut retry = ProbeRetainCursor::default();
     loop {
         for id in (0..12_u32).step_by(2) {
@@ -447,13 +455,12 @@ fn bounded_tombstone_cleanup_can_restart_mid_group() {
             &mut retry,
             &mut budget,
             &mut ProbeWorkReceipt::default(),
-            |id| id % 2 == 0,
+            |id| id % 2 == 0 || id == 99,
         ) {
             break;
         }
     }
     assert_eq!(table.deleted, 0);
-    table.insert_reserved(99, 3).or_invariant("reuse");
     assert_eq!(
         table.get_matching_fingerprint(3, |value| value == 99),
         Some(99)
