@@ -5,6 +5,7 @@ edition = "2024"
 
 [features]
 default = [
+    "bounded-stream-continuation",
     "pooled-loader-scratch",
     "packed-leaf",
     "spatial-jump",

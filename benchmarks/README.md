@@ -25,4 +25,8 @@ Run it once for each planned case, then use `finish` to recheck all evidence,
 including dispatch, allocation, memory, scalar outputs and paired timings. Its
 result covers timing and memory; source proof, cancellation, and platform checks
 remain separate.
+After the continuation becomes default, the version 2 registration builds stock
+with `--no-default-features` and the remaining default roots explicitly enabled.
+It checks Cargo’s resolved feature sets to reject mislabeled arms. Version 1
+receipts retain their original build semantics at their registered revision.
 Keep the resulting machine-local registration and evidence in ignored storage.

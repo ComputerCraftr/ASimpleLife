@@ -13,6 +13,7 @@ import shutil
 import statistics
 import subprocess
 import tempfile
+import tomllib
 from typing import Any, cast
 
 from . import hashlife_cutover as cutover
@@ -27,12 +28,71 @@ SHAPES = {
     "pressure": (1728, 1024, 2, 32, "control"),
 }
 ROLES = ("stock", "candidate", "stock-audit", "candidate-audit")
-FEATURES = {
-    "stock": "",
-    "candidate": "bounded-stream-continuation",
-    "stock-audit": "future-memory-audit",
-    "candidate-audit": "future-memory-audit,bounded-stream-continuation",
-}
+
+
+def build_specs(root: Path) -> dict[str, list[str]]:
+    features = tomllib.loads((root / "Cargo.toml").read_text())["features"]
+    raw_defaults: object = features["default"]
+    if not isinstance(raw_defaults, list):
+        raise ValueError("default must be an array")
+    defaults = cast(list[str], raw_defaults)
+    target = "bounded-stream-continuation"
+    if type(defaults) is not list or defaults.count(target) != 1:
+        raise ValueError(
+            "default must directly include bounded-stream-continuation once"
+        )
+    if any(
+        type(item) is not str or item.startswith("dep:") or "/" in item
+        for item in defaults
+    ):
+        raise ValueError("unsupported default feature root")
+    stock = [x for x in defaults if x != target]
+    specs = {
+        "stock": ["--no-default-features", "--features", ",".join(stock)],
+        "candidate": [],
+        "stock-audit": [
+            "--no-default-features",
+            "--features",
+            ",".join([*stock, "future-memory-audit"]),
+        ],
+        "candidate-audit": ["--features", "future-memory-audit"],
+    }
+    closures: dict[str, set[str]] = {}
+    for role, args in specs.items():
+        cmd = [
+            "cargo",
+            "metadata",
+            "--locked",
+            "--offline",
+            "--format-version",
+            "1",
+            *args,
+        ]
+        data: dict[str, Any] = json.loads(
+            subprocess.check_output(cmd, cwd=root, text=True)
+        )
+        root_id = data["resolve"]["root"]
+        roots = [n for n in data["resolve"]["nodes"] if n["id"] == root_id]
+        if len(roots) != 1:
+            raise ValueError("metadata missing unique root")
+        closures[role] = set(roots[0]["features"]) - {"default"}
+    if (
+        closures["candidate"] - closures["stock"] != {target}
+        or closures["stock"] - closures["candidate"]
+    ):
+        raise ValueError("stock and candidate differ by more than the target feature")
+    audit_delta = closures["stock-audit"] - closures["stock"]
+    if (
+        "future-memory-audit" not in audit_delta
+        or target in audit_delta
+        or closures["stock"] - closures["stock-audit"]
+        or closures["candidate"] - closures["candidate-audit"]
+        or closures["candidate-audit"] - closures["candidate"] != audit_delta
+        or closures["candidate-audit"] - closures["stock-audit"] != {target}
+        or closures["stock-audit"] - closures["candidate-audit"]
+    ):
+        raise ValueError("audit arm feature closures differ")
+    return specs
 
 
 def build() -> None:
@@ -47,17 +107,17 @@ def build() -> None:
     ):
         if os.environ.get(key):
             raise ValueError(f"unset {key} before building registered artifacts")
-    parent = cutover.ROOT / "target" / "short-continuation-v1"
+    parent = cutover.ROOT / "target" / "short-continuation-v2"
     parent.mkdir(parents=True, exist_ok=True)
     destination = parent / revision
     if destination.exists():
         raise ValueError("versioned artifact directory already exists")
     staging = Path(tempfile.mkdtemp(prefix=".building-", dir=parent))
     artifacts: dict[str, str] = {}
-    for role, feature in FEATURES.items():
+    features = build_specs(cutover.ROOT)
+    for role, feature in features.items():
         command = ["cargo", "build", "--locked", "--release", "--bin", "a_simple_life"]
-        if feature:
-            command += ["--features", feature]
+        command += feature
         subprocess.run(command, cwd=cutover.ROOT, check=True)
         binary = staging / role / "a_simple_life"
         binary.parent.mkdir()
@@ -99,7 +159,7 @@ def build() -> None:
         "schemaVersion": 1,
         "revision": revision,
         "driverSha256": cutover.digest(Path(__file__)),
-        "features": FEATURES,
+        "features": features,
         "artifacts": artifacts,
         "supervisorSha256": cutover.digest(supervisor),
         "rustc": subprocess.check_output(["rustc", "-vV"], text=True),
@@ -352,7 +412,7 @@ def register(plan_path: Path, supervisor: Path, output: Path) -> None:
     plan_path = plan_path.resolve(strict=True)
     plan = cast(dict[str, Any], json.loads(plan_path.read_text()))
     validate_plan(plan)
-    root = (cutover.ROOT / "target" / "short-continuation-v1" / revision).resolve(
+    root = (cutover.ROOT / "target" / "short-continuation-v2" / revision).resolve(
         strict=True
     )
     supervisor = supervisor.resolve(strict=True)
@@ -369,7 +429,7 @@ def register(plan_path: Path, supervisor: Path, output: Path) -> None:
         type(manifest.get("schemaVersion")) is not int
         or manifest.get("schemaVersion") != 1
         or manifest.get("revision") != revision
-        or manifest.get("features") != FEATURES
+        or manifest.get("features") != build_specs(cutover.ROOT)
         or manifest.get("driverSha256") != cutover.digest(Path(__file__))
         or manifest.get("supervisorSha256") != cutover.digest(supervisor)
     ):
@@ -423,7 +483,7 @@ def verify(registration: Path) -> tuple[dict[str, Any], dict[str, Any], Path]:
         != (promotion.TRIALS, promotion.WARMUPS, promotion.PAIRS)
     ):
         raise ValueError("stale registration")
-    root = (cutover.ROOT / "target" / "short-continuation-v1" / revision).resolve(
+    root = (cutover.ROOT / "target" / "short-continuation-v2" / revision).resolve(
         strict=True
     )
     if not registration.is_relative_to(root):

@@ -1,10 +1,11 @@
 """Fail-closed controls for the supervised short-continuation registration."""
 
 import json
+import subprocess
 from collections.abc import Mapping
 from pathlib import Path
 import tempfile
-from typing import Any
+from typing import Any, cast
 import unittest
 from unittest import mock
 
@@ -32,6 +33,58 @@ def plan() -> dict[str, Any]:
 
 
 class ShortPromotionTests(unittest.TestCase):
+    def test_default_and_stock_feature_closures_are_distinct(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "Cargo.toml").write_text(
+                '[features]\ndefault = ["base", "bounded-stream-continuation"]\n'
+            )
+
+            def metadata(*args: Any, **kwargs: Any) -> str:
+                command = cast(list[str], args[0])
+                enabled = {"base"}
+                if "--no-default-features" not in command:
+                    enabled.add("bounded-stream-continuation")
+                if "future-memory-audit" in ",".join(command):
+                    enabled.add("future-memory-audit")
+                return json.dumps(
+                    {
+                        "resolve": {
+                            "root": "id",
+                            "nodes": [{"id": "id", "features": sorted(enabled)}],
+                        }
+                    }
+                )
+
+            with mock.patch.object(
+                subprocess, "check_output", side_effect=metadata
+            ):
+                specs = short.build_specs(root)
+                self.assertIn("--no-default-features", specs["stock"])
+                self.assertEqual(specs["candidate"], [])
+
+            def mislabeled(*args: Any, **kwargs: Any) -> str:
+                del args, kwargs
+                return json.dumps(
+                    {
+                        "resolve": {
+                            "root": "id",
+                            "nodes": [
+                                {
+                                    "id": "id",
+                                    "features": ["base", "bounded-stream-continuation"],
+                                }
+                            ],
+                        }
+                    }
+                )
+
+            with mock.patch.object(
+                subprocess, "check_output", side_effect=mislabeled
+            ):
+                with self.assertRaises(ValueError):
+                    short.build_specs(root)
+
     def test_finish_rejects_missing_case_evidence(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -48,7 +101,7 @@ class ShortPromotionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             revision = "a" * 40
-            artifacts = root / "target" / "short-continuation-v1" / revision
+            artifacts = root / "target" / "short-continuation-v2" / revision
             for role in short.ROLES:
                 path = artifacts / role / "a_simple_life"
                 path.parent.mkdir(parents=True)
@@ -62,7 +115,7 @@ class ShortPromotionTests(unittest.TestCase):
                         "schemaVersion": 1,
                         "revision": revision,
                         "driverSha256": cutover.digest(Path(short.__file__)),
-                        "features": short.FEATURES,
+                        "features": {"stock": ["stock"]},
                         "artifacts": {
                             role: cutover.digest(artifacts / role / "a_simple_life")
                             for role in short.ROLES
@@ -77,6 +130,9 @@ class ShortPromotionTests(unittest.TestCase):
             output = artifacts / "run"
             with (
                 mock.patch.object(cutover, "ROOT", root),
+                mock.patch.object(
+                    short, "build_specs", return_value={"stock": ["stock"]}
+                ),
                 mock.patch.object(promotion, "source_revision", return_value=revision),
             ):
                 short.register(plan_path, supervisor, output)

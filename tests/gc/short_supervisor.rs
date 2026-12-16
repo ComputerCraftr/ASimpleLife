@@ -89,13 +89,19 @@ fn short_supervisor_checks_real_paths_digests_and_output_directory()
 fn short_supervisor_accepts_only_registered_shapes_and_versioned_roles() {
     let target = std::path::Path::new("/tmp/target");
     let prefix = "/tmp/target/short-continuation-v1/0123456789abcdef0123456789abcdef01234567";
-    for role in ["stock", "candidate", "stock-audit", "candidate-audit"] {
-        assert!(cli_benchmark_guard::versioned_short_path(
-            std::path::Path::new(&format!("{prefix}/{role}/a_simple_life")),
-            target,
-        ));
+    for version in ["short-continuation-v1", "short-continuation-v2"] {
+        for role in ["stock", "candidate", "stock-audit", "candidate-audit"] {
+            let path = format!(
+                "/tmp/target/{version}/0123456789abcdef0123456789abcdef01234567/{role}/a_simple_life"
+            );
+            assert!(cli_benchmark_guard::versioned_short_path(
+                std::path::Path::new(&path),
+                target,
+            ));
+        }
     }
     for path in [
+        "/tmp/target/short-continuation-v3/0123456789abcdef0123456789abcdef01234567/candidate/a_simple_life".into(),
         format!("{prefix}/other/a_simple_life"),
         format!("{prefix}/candidate/extra/a_simple_life"),
         format!("{prefix}/candidate/other"),

@@ -117,14 +117,14 @@ pub(super) fn short_continuation_grammar(args: &[String]) -> bool {
 }
 
 pub(super) fn versioned_short_path(program: &std::path::Path, target: &std::path::Path) -> bool {
-    program.strip_prefix(target.join("short-continuation-v1")).ok().is_some_and(|relative| {
+    ["short-continuation-v1", "short-continuation-v2"].into_iter().any(|version| program.strip_prefix(target.join(version)).ok().is_some_and(|relative| {
         let parts: Vec<_> = relative.components().collect();
         matches!(parts.as_slice(), [revision, role, file]
             if revision.as_os_str().to_str().is_some_and(|s| s.len() == 40
                 && s.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()))
             && matches!(role.as_os_str().to_str(), Some("stock" | "candidate" | "stock-audit" | "candidate-audit"))
             && file.as_os_str() == "a_simple_life")
-    })
+    }))
 }
 
 pub(super) fn validate_cli_benchmark(
