@@ -731,19 +731,21 @@ fn headless_edited_pressure_grid_matches_two_scalar_ticks_and_snapshot()
     assert!(result.status.success(), "{trace}");
     #[cfg(feature = "future-memory-audit")]
     {
-        assert!(
-            trace.contains("\"kind\":\"bounded_loader_started\""),
-            "{trace}"
-        );
-        assert!(
-            trace.contains("\"kind\":\"bounded_loader_complete\""),
-            "{trace}"
-        );
         let records: Vec<serde_json::Value> = trace
             .lines()
             .filter_map(|line| line.strip_prefix("hashlife_receipt "))
             .map(serde_json::from_str)
             .collect::<Result<_, _>>()?;
+        let loader_events: Vec<_> = records
+            .iter()
+            .filter_map(|r| r["kind"].as_str())
+            .filter(|kind| kind.starts_with("bounded_loader_") && *kind != "bounded_loader_growth")
+            .collect();
+        assert_eq!(
+            loader_events,
+            ["bounded_loader_started", "bounded_loader_complete"],
+            "{trace}"
+        );
         let mut audits = records.iter().filter(|r| r["kind"] == "advance_allocator");
         let audit = audits.next().ok_or("missing allocator receipt")?;
         assert!(audits.next().is_none());
@@ -802,6 +804,7 @@ fn headless_edited_pressure_grid_matches_two_scalar_ticks_and_snapshot()
                 "{field}: {window}"
             );
         }
+        assert!(window["shape_tombstones_cleared"].is_u64());
         assert_eq!(window["ordinary_polls"], 0);
         assert!(window["stream_polls"].as_u64().is_some_and(|n| n > 0));
         for field in ["staging_peak", "engine_scoped_peak"] {
