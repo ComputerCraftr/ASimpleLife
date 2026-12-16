@@ -607,6 +607,9 @@ impl ShapeHandleTable {
         Ok(None)
     }
     #[cfg(feature = "resumable-gc")]
+    // The caller must exclusively own the table until this cursor is dropped.
+    // A suspended cleanup mask is valid only while no insertion or rehash can
+    // change the group; cancellation must discard the cursor before release.
     pub(crate) fn retain_for_gc_bounded(
         &mut self,
         cursor: &mut ProbeRetainCursor,
@@ -620,29 +623,30 @@ impl ShapeHandleTable {
                     return false;
                 }
                 *budget -= 32;
-                receipt.add(control_compare, GROUP_WIDTH as u128);
+                receipt.add(control_compare, 2 * GROUP_WIDTH as u128);
                 let controls = self.controls[cursor.active_group];
-                let mut reclaimable = if controls.matching(EMPTY) != 0 {
+                cursor.shape_cleanup_mask = if controls.matching(EMPTY) != 0 {
                     controls.matching(DELETED)
                 } else {
                     0
                 };
-                if reclaimable != 0 {
-                    while reclaimable != 0 {
-                        let lane = reclaimable.trailing_zeros() as usize;
-                        reclaimable &= reclaimable - 1;
-                        self.set_control(cursor.active_group * GROUP_WIDTH + lane, EMPTY);
-                        self.deleted -= 1;
-                        #[cfg(feature = "future-memory-audit")]
-                        {
-                            cursor.reclaimed_tombstones =
-                                cursor.reclaimed_tombstones.saturating_add(1);
-                        }
-                        receipt.add(|p| &mut p.word_store_64, 1);
-                        receipt.add(arithmetic, 1);
-                    }
-                }
                 cursor.shape_cleanup_pending = false;
+            }
+            while cursor.shape_cleanup_mask != 0 {
+                if *budget < 4 {
+                    return false;
+                }
+                *budget -= 4;
+                let lane = cursor.shape_cleanup_mask.trailing_zeros() as usize;
+                cursor.shape_cleanup_mask &= cursor.shape_cleanup_mask - 1;
+                self.set_control(cursor.active_group * GROUP_WIDTH + lane, EMPTY);
+                self.deleted -= 1;
+                #[cfg(feature = "future-memory-audit")]
+                {
+                    cursor.reclaimed_tombstones = cursor.reclaimed_tombstones.saturating_add(1);
+                }
+                receipt.add(|p| &mut p.word_store_64, 1);
+                receipt.add(arithmetic, 1);
             }
             if cursor.remaining == 0 {
                 if cursor.next_group >= self.controls.len() {
@@ -652,32 +656,7 @@ impl ShapeHandleTable {
                     return false;
                 }
                 let controls = self.controls[cursor.next_group];
-                let mut reclaimable = if controls.matching(EMPTY) != 0 {
-                    controls.matching(DELETED)
-                } else {
-                    0
-                };
-                let cost = 32 + usize::from(reclaimable != 0) * 32;
-                if *budget < cost {
-                    return false;
-                }
-                if reclaimable != 0 {
-                    *budget -= 32;
-                    receipt.add(control_compare, GROUP_WIDTH as u128);
-                    while reclaimable != 0 {
-                        let lane = reclaimable.trailing_zeros() as usize;
-                        reclaimable &= reclaimable - 1;
-                        self.set_control(cursor.next_group * GROUP_WIDTH + lane, EMPTY);
-                        self.deleted -= 1;
-                        #[cfg(feature = "future-memory-audit")]
-                        {
-                            cursor.reclaimed_tombstones =
-                                cursor.reclaimed_tombstones.saturating_add(1);
-                        }
-                        receipt.add(|p| &mut p.word_store_64, 1);
-                        receipt.add(arithmetic, 1);
-                    }
-                }
+                cursor.shape_cleanup_pending = controls.matching(DELETED) != 0;
                 cursor.active_group = cursor.next_group;
                 cursor.next_group += 1;
                 cursor.remaining = self.controls[cursor.active_group].occupied();

@@ -355,7 +355,7 @@ fn bounded_tombstone_cleanup_preserves_collisions_and_wrap() {
     let scan = |table: &mut ShapeHandleTable, remove_odd: bool| {
         let mut cursor = ProbeRetainCursor::default();
         loop {
-            let mut budget = 64;
+            let mut budget = 32;
             let done = table.retain_for_gc_bounded(
                 &mut cursor,
                 &mut budget,
@@ -410,6 +410,58 @@ fn bounded_tombstone_cleanup_preserves_collisions_and_wrap() {
 
 #[cfg(feature = "resumable-gc")]
 #[test]
+fn bounded_tombstone_cleanup_can_restart_mid_group() {
+    let mut table = ShapeHandleTable::new();
+    table
+        .try_reserve_with(12, |_| Some(3))
+        .or_invariant("reserve");
+    for id in 0..12_u32 {
+        table.insert_reserved(id, 3).or_invariant("insert");
+    }
+    let mut cursor = ProbeRetainCursor::default();
+    loop {
+        let mut budget = 32;
+        let done = table.retain_for_gc_bounded(
+            &mut cursor,
+            &mut budget,
+            &mut ProbeWorkReceipt::default(),
+            |id| id % 2 == 0,
+        );
+        assert!(!done, "must pause with cleanup pending");
+        if cursor.shape_cleanup_mask != 0 {
+            break;
+        }
+    }
+    // Dropping a partially cleaned cursor models cancellation; surviving
+    // lookups must remain valid before and throughout the next scan.
+    let mut retry = ProbeRetainCursor::default();
+    loop {
+        for id in (0..12_u32).step_by(2) {
+            assert_eq!(
+                table.get_matching_fingerprint(3, |value| value == id),
+                Some(id)
+            );
+        }
+        let mut budget = 32;
+        if table.retain_for_gc_bounded(
+            &mut retry,
+            &mut budget,
+            &mut ProbeWorkReceipt::default(),
+            |id| id % 2 == 0,
+        ) {
+            break;
+        }
+    }
+    assert_eq!(table.deleted, 0);
+    table.insert_reserved(99, 3).or_invariant("reuse");
+    assert_eq!(
+        table.get_matching_fingerprint(3, |value| value == 99),
+        Some(99)
+    );
+}
+
+#[cfg(feature = "resumable-gc")]
+#[test]
 fn bounded_tombstone_cleanup_preserves_full_table_wrap() {
     let mut table = ShapeHandleTable::try_with_slots(64).or_invariant("table");
     for id in 0..64_u32 {
@@ -420,7 +472,7 @@ fn bounded_tombstone_cleanup_preserves_full_table_wrap() {
     for remove_odd in [true, false] {
         let mut cursor = ProbeRetainCursor::default();
         loop {
-            let mut budget = 64;
+            let mut budget = 32;
             let done = table.retain_for_gc_bounded(
                 &mut cursor,
                 &mut budget,

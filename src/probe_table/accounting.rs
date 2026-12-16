@@ -13,6 +13,7 @@ pub(crate) struct ProbeRetainCursor {
     pub(super) active_group: usize,
     pub(super) remaining: u16,
     pub(super) shape_cleanup_pending: bool,
+    pub(super) shape_cleanup_mask: u16,
     #[cfg(feature = "future-memory-audit")]
     pub(super) reclaimed_tombstones: u64,
 }
