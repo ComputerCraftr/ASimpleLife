@@ -804,7 +804,12 @@ fn headless_edited_pressure_grid_matches_two_scalar_ticks_and_snapshot()
                 "{field}: {window}"
             );
         }
-        assert!(window["shape_tombstones_cleared"].is_u64());
+        assert!(
+            window["shape_tombstones_cleared"]
+                .as_u64()
+                .is_some_and(|count| count > 0),
+            "shape_tombstones_cleared: {window}"
+        );
         assert_eq!(window["ordinary_polls"], 0);
         assert!(window["stream_polls"].as_u64().is_some_and(|n| n > 0));
         for field in ["staging_peak", "engine_scoped_peak"] {

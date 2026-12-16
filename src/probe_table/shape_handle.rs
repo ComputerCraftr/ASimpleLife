@@ -615,6 +615,35 @@ impl ShapeHandleTable {
         mut keep: impl FnMut(u32) -> bool,
     ) -> bool {
         loop {
+            if cursor.remaining == 0 && cursor.shape_cleanup_pending {
+                if *budget < 32 {
+                    return false;
+                }
+                *budget -= 32;
+                receipt.add(control_compare, GROUP_WIDTH as u128);
+                let controls = self.controls[cursor.active_group];
+                let mut reclaimable = if controls.matching(EMPTY) != 0 {
+                    controls.matching(DELETED)
+                } else {
+                    0
+                };
+                if reclaimable != 0 {
+                    while reclaimable != 0 {
+                        let lane = reclaimable.trailing_zeros() as usize;
+                        reclaimable &= reclaimable - 1;
+                        self.set_control(cursor.active_group * GROUP_WIDTH + lane, EMPTY);
+                        self.deleted -= 1;
+                        #[cfg(feature = "future-memory-audit")]
+                        {
+                            cursor.reclaimed_tombstones =
+                                cursor.reclaimed_tombstones.saturating_add(1);
+                        }
+                        receipt.add(|p| &mut p.word_store_64, 1);
+                        receipt.add(arithmetic, 1);
+                    }
+                }
+                cursor.shape_cleanup_pending = false;
+            }
             if cursor.remaining == 0 {
                 if cursor.next_group >= self.controls.len() {
                     return true;
@@ -672,6 +701,7 @@ impl ShapeHandleTable {
             receipt.key_equality_complete = false;
             if !keep(value) {
                 self.set_control(index, DELETED);
+                cursor.shape_cleanup_pending = true;
                 self.len -= 1;
                 self.deleted += 1;
                 receipt.add(|p| &mut p.word_store_64, 2);

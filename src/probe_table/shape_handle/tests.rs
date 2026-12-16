@@ -376,10 +376,14 @@ fn bounded_tombstone_cleanup_preserves_collisions_and_wrap() {
     scan(&mut table, true);
     let before = table.deleted;
     assert!(before > 0);
-    scan(&mut table, false);
     assert!(
-        table.deleted < before,
-        "partial groups should release tombstones"
+        before < 20,
+        "the first pass clears partial-group tombstones"
+    );
+    scan(&mut table, false);
+    assert_eq!(
+        table.deleted, before,
+        "full groups still require tombstones"
     );
     assert!(
         table.deleted > 0,
