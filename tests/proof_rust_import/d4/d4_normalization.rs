@@ -508,7 +508,7 @@ pub fn verify_module_links(hashlife: &str, canonical: &str) -> Result<(), String
     let top = syn::parse_file(hashlife).map_err(|e| e.to_string())?;
     // Also checks the unique pinned `D4Symmetry as Symmetry` import.
     super::d4_composition::import_fingerprint(hashlife)?;
-    for name in ["canonical", "morton", "tile_layout"] {
+    for name in ["canonical", "kernels", "morton", "tile_layout"] {
         let mut modules = top.items.iter().filter_map(|item| match item {
             Item::Mod(item) if item.ident == name => Some(item),
             _ => None,

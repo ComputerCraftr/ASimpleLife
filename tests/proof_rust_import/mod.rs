@@ -61,6 +61,8 @@ pub mod d4_physical;
 pub mod d4_prefix_parent;
 #[path = "d4/d4_task_frame.rs"]
 pub mod d4_task_frame;
+#[path = "d4/d4_packed_scalar.rs"]
+pub mod d4_packed_scalar;
 #[path = "d4/d4_uniform.rs"]
 pub mod d4_uniform;
 #[path = "packed/dense_extinction.rs"]

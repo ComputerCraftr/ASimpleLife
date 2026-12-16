@@ -63,21 +63,21 @@ fn routes(expression: &Expr) -> Result<Vec<usize>, String> {
     Ok(result)
 }
 
-pub fn translate(source: &str) -> Result<String, String> {
-    let file = syn::parse_file(source).map_err(|e| e.to_string())?;
-    let get = |name: &str| {
-        let mut matches = file.items.iter().filter_map(|item| match item {
-            Item::Fn(f) if f.sig.ident == name => Some(f),
-            _ => None,
-        });
-        let f = matches
-            .next()
-            .ok_or_else(|| format!("missing corner function {name}"))?;
-        if matches.next().is_some() {
-            return Err(format!("ambiguous corner function {name}"));
-        }
-        Ok(f)
-    };
+pub(super) fn function<'a>(file: &'a syn::File, name: &str) -> Result<&'a syn::ItemFn, String> {
+    let mut matches = file.items.iter().filter_map(|item| match item {
+        Item::Fn(f) if f.sig.ident == name => Some(f),
+        _ => None,
+    });
+    let f = matches
+        .next()
+        .ok_or_else(|| format!("missing corner function {name}"))?;
+    if matches.next().is_some() {
+        return Err(format!("ambiguous corner function {name}"));
+    }
+    Ok(f)
+}
+
+pub(super) fn check_primitives(file: &syn::File) -> Result<(), String> {
     let expected: syn::File = parse_quote! {
     const fn mask(shift: u32) -> u64 {
         let mut result = 0;
@@ -127,11 +127,17 @@ pub fn translate(source: &str) -> Result<String, String> {
         let Item::Fn(f) = item else {
             return Err("expected corner primitive".into());
         };
-        if get(&f.sig.ident.to_string())? != f {
+        if function(file, &f.sig.ident.to_string())? != f {
             return Err("corner primitive changed".into());
         }
     }
-    let f = get("framed_corner")?;
+    Ok(())
+}
+
+pub fn translate(source: &str) -> Result<String, String> {
+    let file = syn::parse_file(source).map_err(|e| e.to_string())?;
+    check_primitives(&file)?;
+    let f = function(&file, "framed_corner")?;
     let [_, syn::Stmt::Expr(Expr::Match(body), None)] = f.block.stmts.as_slice() else {
         return Err("missing corner match".into());
     };

@@ -161,6 +161,7 @@ const DONORS: &[(&str, &str)] = &[
     ("shapes.rs", "src/hashlife/canonical/shapes.rs"),
     ("d4_store.rs", "src/hashlife/canonical/d4_store.rs"),
     ("shape_index.rs", "src/hashlife/canonical/shape_index.rs"),
+    ("kernels.rs", "src/hashlife/kernels.rs"),
     ("d4_tile.rs", "src/hashlife/kernels/d4_tile.rs"),
     ("d4_intern.rs", "src/hashlife/canonical/d4_intern.rs"),
     (
@@ -508,6 +509,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         shapes,
         d4_store,
         shape_index,
+        kernels,
         d4_tile,
         d4_intern,
         jump_collection,
@@ -539,6 +541,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
     else {
         return Err("missing Rust donor".into());
     };
+    rust_import::d4_packed_scalar::translate_dispatch(kernels, shapes)?;
     let mut generated = rust_import::render_theory(separator, h1, parent, tile_layout)?;
     let mut h2_definition = rust_import::h2_guard::translate(h2, morton)?;
     h2_definition.push_str(&rust_import::dense_extinction::translate(dense_extinction)?);
@@ -655,6 +658,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::d4_uniform::render(
             d4_store, d4_intern, symmetry, adapters, canonical, occurrence,
         )?,
+        rust_import::d4_packed_scalar::translate(d4_tile)?,
         rust_import::d4_corner::translate(d4_tile)?,
         rust_import::d4_morton::translate(shapes)?,
         rust_import::d4_prefix_parent::translate(hashlife)?,

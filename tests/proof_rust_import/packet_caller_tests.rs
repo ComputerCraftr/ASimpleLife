@@ -25,3 +25,19 @@ fn source_append_imports_index_rollback() -> Result<(), String> {
     ))
     .map(|_| ())
 }
+
+#[test]
+fn packed_scalar_source_import() -> Result<(), String> {
+    asl_proof_import::d4_packed_scalar::translate(include_str!(
+        "../../src/hashlife/kernels/d4_tile.rs"
+    ))
+    .map(|_| ())
+}
+
+#[test]
+fn packed_singleton_dispatch_source_import() -> Result<(), String> {
+    asl_proof_import::d4_packed_scalar::translate_dispatch(
+        include_str!("../../src/hashlife/kernels.rs"),
+        include_str!("../../src/hashlife/canonical/shapes.rs"),
+    )
+}
