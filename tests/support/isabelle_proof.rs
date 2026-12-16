@@ -725,6 +725,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
             d4_store, d4_intern, symmetry, adapters, canonical, occurrence,
         )?,
         rust_import::d4_packed_scalar::translate(d4_tile)?,
+        rust_import::d4_packed_join::translate(parent, node, d4_store)?,
         rust_import::d4_corner::translate(d4_tile)?,
         rust_import::d4_morton::translate(shapes)?,
         rust_import::d4_prefix_parent::translate(hashlife)?,

@@ -55,6 +55,8 @@ pub mod d4_occurrence_access;
 pub mod d4_occurrence_methods;
 #[path = "d4/d4_occurrence_new.rs"]
 pub mod d4_occurrence_new;
+#[path = "d4/d4_packed_join.rs"]
+pub mod d4_packed_join;
 #[path = "d4/d4_packed_scalar.rs"]
 pub mod d4_packed_scalar;
 #[path = "d4/d4_physical.rs"]

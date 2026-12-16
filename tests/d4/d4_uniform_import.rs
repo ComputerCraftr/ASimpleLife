@@ -10,6 +10,16 @@ const OCCURRENCE: &str = include_str!("../../src/hashlife/canonical/d4_occurrenc
 const CANONICAL: &str = include_str!("../../src/hashlife/canonical/mod.rs");
 
 #[test]
+fn packed_physical_join_imports_checked_out_sources() -> Result<(), String> {
+    asl_proof_import::d4_packed_join::translate(
+        include_str!("../../src/hashlife/scheduler/packed_parent.rs"),
+        include_str!("../../src/hashlife/node.rs"),
+        STORE,
+    )?;
+    Ok(())
+}
+
+#[test]
 fn uniform_owner_import_checks_guard_stabilizer_and_relative_frame() -> Result<(), String> {
     let expected = check(STORE, CURSOR, SYMMETRY, ADAPTERS, CANONICAL, OCCURRENCE)?;
     let alternate = check(
