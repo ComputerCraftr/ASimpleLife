@@ -182,6 +182,8 @@ pub mod sat_scalar;
 pub mod sat_scheduler;
 #[path = "separator/separator.rs"]
 pub mod separator;
+#[path = "d4/source_reuse.rs"]
+pub mod source_reuse;
 
 use syn::{BinOp, Expr, FnArg, Item, ItemFn, Lit, Pat, ReturnType, Stmt, Type};
 

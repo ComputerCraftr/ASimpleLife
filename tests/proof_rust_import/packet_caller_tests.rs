@@ -9,3 +9,19 @@ fn packet_caller_imports_real_scheduler_paths() -> Result<(), String> {
     let recursive = include_str!("../../src/hashlife/scheduler/discovery.rs");
     packet_caller::translate(caller, publisher, step0, recursive).map(|_| ())
 }
+
+#[test]
+fn source_reuse_imports_transactional_row_update() -> Result<(), String> {
+    asl_proof_import::source_reuse::translate(include_str!(
+        "../../src/hashlife/canonical/shape_index.rs"
+    ))
+    .map(|_| ())
+}
+
+#[test]
+fn source_append_imports_index_rollback() -> Result<(), String> {
+    asl_proof_import::source_reuse::translate_append(include_str!(
+        "../../src/hashlife/canonical/shapes.rs"
+    ))
+    .map(|_| ())
+}
