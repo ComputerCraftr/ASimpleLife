@@ -630,12 +630,7 @@ fn prepared_loader_grows_in_place_and_cancellation_preserves_root() {
         });
         session.try_load_grid(&previous).or_invariant("prior root");
         let mut owner = prepared(session.into_grid_preparation(grid.clone()));
-        assert!(owner.begin_reserved_admission());
-        owner
-            .admission
-            .as_mut()
-            .or_invariant("admission")
-            .limit_test_batch(4);
+        assert!(owner.begin_admission_up_to(4));
         for _ in 0..100_000 {
             match owner.poll_reserved_admission(false) {
                 None => {}

@@ -13,12 +13,6 @@ pub(super) struct GridAdmission {
 
 impl GridAdmission {
     #[cfg(all(test, feature = "pooled-loader-scratch"))]
-    pub(super) fn limit_test_batch(&mut self, maximum: usize) {
-        self.low = 0;
-        self.high = self.high.min(maximum);
-    }
-
-    #[cfg(all(test, feature = "pooled-loader-scratch"))]
     pub(super) fn selected_growth_quota(&self) -> usize {
         self.low
     }
@@ -303,6 +297,10 @@ impl HashLifeGridPreparation {
     /// Begin staging capacity for a prepared grid. This does not construct or
     /// publish any grid nodes. `false` retains the prior session and source.
     pub fn begin_reserved_admission(&mut self) -> bool {
+        self.begin_admission_up_to(usize::MAX)
+    }
+
+    pub(super) fn begin_admission_up_to(&mut self, node_limit: usize) -> bool {
         if !matches!(self.phase, Phase::Prepared)
             || self.admission.is_some()
             || self.admitted_limit.is_some()
@@ -341,6 +339,7 @@ impl HashLifeGridPreparation {
         let high = usize::try_from(available)
             .unwrap_or(usize::MAX)
             .min(source_ceiling)
+            .min(node_limit)
             .min(
                 self.session
                     .engine

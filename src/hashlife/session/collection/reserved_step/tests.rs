@@ -838,3 +838,9 @@ fn partial_relocation_stage_cancels_into_the_original_session() {
         step_grid(&expected)
     );
 }
+
+impl Stream {
+    pub(in super::super) fn growth_is_pending(&self, engine: &HashLifeEngine) -> bool {
+        self.has_active_growth(engine)
+    }
+}

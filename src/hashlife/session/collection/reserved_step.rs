@@ -540,11 +540,6 @@ impl Stream {
         Ok(true)
     }
 
-    #[cfg(test)]
-    pub(super) fn growth_is_pending(&self, engine: &HashLifeEngine) -> bool {
-        self.has_active_growth(engine)
-    }
-
     pub(super) fn is_started(&self) -> bool {
         self.started
     }
