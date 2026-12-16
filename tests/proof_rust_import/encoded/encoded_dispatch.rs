@@ -362,6 +362,206 @@ definition rust_encoded_scheduler_window :: "bool \<Rightarrow> bool" where
 "#.into())
 }
 
+/// Check the private session owners and the safepoint gate used to create a
+/// tail cursor. Rust's checked exclusive borrow and move semantics are part
+/// of this boundary; they are not modeled as an Isabelle heap theorem.
+pub fn verify_tail_owner(tail: &str, walk: &str) -> Result<(), String> {
+    let tail = syn::parse_file(tail).map_err(|e| e.to_string())?;
+    let borrowed: syn::ItemStruct = parse_quote! {
+        pub struct HashLifeTailReclamation<'a> {
+            session: &'a mut HashLifeSession,
+            state: TailCursor,
+        }
+    };
+    let owned: syn::ItemStruct = parse_quote! {
+        pub struct HashLifeOwnedTailReclamation {
+            session: HashLifeSession,
+            state: Option<TailCursor>,
+        }
+    };
+    for expected in [&borrowed, &owned] {
+        let found: Vec<_> = tail
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Struct(value) if value.ident == expected.ident => Some(value),
+                _ => None,
+            })
+            .collect();
+        if !matches!(found.as_slice(), [value] if value.vis == expected.vis
+            && value.generics == expected.generics && value.fields == expected.fields
+            && value.attrs.iter().all(|a| a.path().is_ident("doc")))
+        {
+            return Err(format!("encoded tail owner changed: {}", expected.ident));
+        }
+    }
+    let expected: syn::ItemFn = parse_quote! {
+        pub(super) fn begin_owned(mut session: HashLifeSession) -> HashLifeOwnedTailReclamation {
+            let state = begin(&mut session).map(|guard| guard.state);
+            HashLifeOwnedTailReclamation { session, state }
+        }
+    };
+    let found: Vec<_> = tail
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Fn(value) if value.sig.ident == "begin_owned" => Some(value),
+            _ => None,
+        })
+        .collect();
+    if !matches!(found.as_slice(), [value] if value.sig == expected.sig
+        && value.vis == expected.vis && value.block == expected.block
+        && value.attrs.iter().all(|a| a.path().is_ident("doc")))
+    {
+        return Err("encoded owned tail creation changed".into());
+    }
+    for (name, signature) in [
+        (
+            "begin",
+            parse_quote!(fn begin(session: &mut HashLifeSession) -> Option<HashLifeTailReclamation<'_>>),
+        ),
+        (
+            "begin_scattered_owned",
+            parse_quote!(fn begin_scattered_owned(session: HashLifeSession) -> HashLifeOwnedTailReclamation),
+        ),
+    ] {
+        let found: Vec<_> = tail
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Fn(value) if value.sig.ident == name => Some(value),
+                _ => None,
+            })
+            .collect();
+        let visibility: syn::Visibility = parse_quote!(pub(super));
+        if !matches!(found.as_slice(), [value] if value.sig == signature && value.vis == visibility
+            && value.attrs.iter().all(|a| a.path().is_ident("doc")))
+        {
+            return Err(format!("encoded tail entry signature changed: {name}"));
+        }
+    }
+    for (name, methods) in [
+        ("HashLifeTailReclamation", &["poll", "released_bytes"][..]),
+        (
+            "HashLifeOwnedTailReclamation",
+            &[
+                "committed_generation",
+                "poll",
+                "released_bytes",
+                "into_session",
+            ][..],
+        ),
+    ] {
+        let implementations: Vec<_> = tail.items.iter().filter_map(|item| match item {
+            Item::Impl(value) if value.trait_.is_none()
+                && matches!(value.self_ty.as_ref(), syn::Type::Path(p) if p.qself.is_none() && p.path.segments.last().is_some_and(|s| s.ident == name)) => Some(value),
+            _ => None,
+        }).collect();
+        let [implementation] = implementations.as_slice() else {
+            return Err(format!("encoded tail owner impl changed: {name}"));
+        };
+        let names: Vec<_> = implementation
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                syn::ImplItem::Fn(value) => Some(value.sig.ident.to_string()),
+                _ => None,
+            })
+            .collect();
+        if names != methods || implementation.items.len() != methods.len() {
+            return Err(format!("encoded tail owner surface changed: {name}"));
+        }
+        let expected: Vec<syn::ImplItemFn> = if name == "HashLifeTailReclamation" {
+            vec![
+                parse_quote!(
+                    pub fn poll(&mut self) -> bool {
+                        self.state.poll(self.session)
+                    }
+                ),
+                parse_quote!(
+                    pub fn released_bytes(&self) -> usize {
+                        self.state.released_bytes
+                    }
+                ),
+            ]
+        } else {
+            vec![
+                parse_quote!(
+                    #[cfg(any(
+                        all(test, feature = "reserved-gc-step"),
+                        feature = "future-memory-audit"
+                    ))]
+                    pub(super) fn committed_generation(&self) -> u64 {
+                        self.session.current_generation
+                    }
+                ),
+                parse_quote!(
+                    pub fn poll(&mut self) -> HashLifeTailPoll {
+                        let Some(state) = self.state.as_mut() else {
+                            return HashLifeTailPoll::Unavailable;
+                        };
+                        let done = state.poll(&mut self.session);
+                        if done {
+                            HashLifeTailPoll::Complete
+                        } else {
+                            HashLifeTailPoll::Pending
+                        }
+                    }
+                ),
+                parse_quote!(
+                    pub fn released_bytes(&self) -> usize {
+                        self.state.map_or(0, |state| state.released_bytes)
+                    }
+                ),
+                parse_quote!(
+                    pub fn into_session(self) -> HashLifeSession {
+                        self.session
+                    }
+                ),
+            ]
+        };
+        for (item, expected) in implementation.items.iter().zip(expected) {
+            let syn::ImplItem::Fn(actual) = item else {
+                return Err(format!("encoded tail owner method changed: {name}"));
+            };
+            let actual_attrs: Vec<_> = actual
+                .attrs
+                .iter()
+                .filter(|a| !a.path().is_ident("doc"))
+                .collect();
+            if actual.sig != expected.sig
+                || actual.vis != expected.vis
+                || actual.block != expected.block
+                || actual_attrs != expected.attrs.iter().collect::<Vec<_>>()
+            {
+                return Err(format!(
+                    "encoded tail owner method changed: {name}::{}",
+                    actual.sig.ident
+                ));
+            }
+        }
+    }
+    let walk = syn::parse_file(walk).map_err(|e| e.to_string())?;
+    let expected: syn::ImplItemFn = parse_quote! {
+        #[cfg(feature = "resumable-gc")]
+        pub(in crate::hashlife) fn completed_dead_tail_cutoff(&self) -> Option<usize> {
+            if !self.at_gc_safepoint()
+                || self.retained_roots.len() > 1
+                || self.node_columns.has_free_slots()
+            { return None; }
+            let pending = self.last_collection.pending_mark.as_ref()?;
+            if !pending.complete || pending.snapshot != self.mark_snapshot() { return None; }
+            let cutoff = (pending.cursor.highest_live / crate::hashlife::arena::NODE_SEGMENT_LEN + 1)
+                .checked_mul(crate::hashlife::arena::NODE_SEGMENT_LEN)?;
+            (cutoff < self.node_count()).then_some(cutoff)
+        }
+    };
+    if method(&walk, "completed_dead_tail_cutoff")? != &expected {
+        return Err("encoded tail mark/safepoint guard changed".into());
+    }
+    Ok(())
+}
+
 /// Bind the bounded direct-chart demand guard and its chart-decoding callees.
 pub fn render_direct_admission(source: &str) -> Result<String, String> {
     let file = syn::parse_file(source).map_err(|e| e.to_string())?;

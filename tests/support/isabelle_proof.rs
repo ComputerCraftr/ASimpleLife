@@ -601,6 +601,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
     let candidate_fold = rust_import::candidate_fold::translate(candidate)?;
     let candidate_center = rust_import::candidate_center::translate(candidate)?;
     rust_import::miter_dispatch::check(compact_miter)?;
+    rust_import::encoded_dispatch::verify_tail_owner(tail, root_walk)?;
     let sector_definitions = [
         rust_import::encoded_port::render_decoder(ports, parent)?,
         rust_import::encoded_port::render_glider_positions(glider, parent)?,

@@ -8,6 +8,8 @@ const DEEP: &str = include_str!("../../src/hashlife/scheduler/packed_parent/deep
 const ADVANCE: &str = include_str!("../../src/hashlife/advance.rs");
 const WAVE: &str = include_str!("../../src/hashlife/scheduler/discovery/constraint_wave.rs");
 const GC: &str = include_str!("../../src/hashlife/gc.rs");
+const TAIL: &str = include_str!("../../src/hashlife/session/collection/tail.rs");
+const ROOT_WALK: &str = include_str!("../../src/hashlife/gc/root_walk.rs");
 
 #[test]
 fn importer_checks_scheduler_exclusion_and_publication() -> Result<(), String> {
@@ -22,6 +24,15 @@ fn importer_checks_scheduler_exclusion_and_publication() -> Result<(), String> {
         )?
     );
     Ok(())
+}
+
+#[test]
+fn importer_checks_exclusive_tail_owner() -> Result<(), String> {
+    encoded_dispatch::verify_tail_owner(TAIL, ROOT_WALK)?;
+    encoded_dispatch::verify_tail_owner(
+        &donor_mutation::alternate_endings(TAIL),
+        &donor_mutation::alternate_endings(ROOT_WALK),
+    )
 }
 
 #[test]
