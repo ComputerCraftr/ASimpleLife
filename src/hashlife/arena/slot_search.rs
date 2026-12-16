@@ -5,7 +5,7 @@ use super::{NODE_SEGMENT_LEN, NodeColumns, NodeId, RequiredExt, node_id};
 
 const VALIDATION_UNITS: usize = 32;
 const SEGMENT_UNITS: usize = 64;
-const MAX_SEGMENTS: usize = 4096;
+pub(super) const MAX_SEGMENTS: usize = 4096;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::hashlife) enum SlotSearchPoll {
@@ -210,5 +210,35 @@ mod tests {
             SlotSearchPoll::Invalidated
         );
         assert_eq!(budget, 4096 - VALIDATION_UNITS);
+    }
+    #[cfg(feature = "future-memory-audit")]
+    #[test]
+    fn eligibility_audit_distinguishes_earlier_free_slots() {
+        let mut columns = NodeColumns::default();
+        let total = NODE_SEGMENT_LEN + 3;
+        columns
+            .try_reserve_nodes_with_receipt(total)
+            .0
+            .or_invariant("storage");
+        for index in 0..total {
+            let id = node_id(index);
+            columns.push(0, PopulationStat::exact(0), [id; 4], CanonicalNodeRef::DEAD);
+            if index != 1 && index != total - 1 {
+                columns.mark(id);
+            }
+        }
+        let mut publication = 0;
+        while !columns.publish_free_slots_slice(&mut publication, &mut 4096) {}
+        let mut eligible = ReusableSlotCursor::new(total - 2);
+        assert_eq!(
+            eligible.poll(&columns, &mut 4096),
+            SlotSearchPoll::Complete(Some(node_id(total - 1)))
+        );
+        let mut too_late = ReusableSlotCursor::new(total - 1);
+        assert_eq!(
+            too_late.poll(&columns, &mut 4096),
+            SlotSearchPoll::Complete(None)
+        );
+        assert_eq!(columns.audit_failed_slot_search(total - 1), (2, true, true));
     }
 }

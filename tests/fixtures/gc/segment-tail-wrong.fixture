@@ -1,0 +1,7 @@
+impl NodeColumns {
+    #[cfg(feature = "pooled-loader-scratch")]
+    fn pool_segment_limit_words(&self) -> Option<usize> {
+        let words = self.loader_pool.len().checked_mul(2)?;
+        words.checked_sub(words / 8)
+    }
+}

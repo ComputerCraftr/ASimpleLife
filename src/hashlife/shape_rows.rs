@@ -110,6 +110,18 @@ impl<T: Copy, const PAGE: usize, const FIRST: usize> SegmentedRows<T, PAGE, FIRS
         (directory_bytes as u128)
             .checked_add((rows as u128).checked_mul(std::mem::size_of::<T>() as u128)?)
     }
+    #[cfg(feature = "reserved-gc-step")]
+    pub(super) fn staged_growth_reservation_bytes(&self, additional: usize) -> Option<u128> {
+        let (target, missing, first_new, directory) = self.growth_plan(additional)?;
+        let ordinary = self.growth_reservation_bytes(additional)?;
+        if (missing != 0 || first_new != 0) && !directory {
+            ordinary
+                .checked_add((target as u128).checked_mul(std::mem::size_of::<Vec<T>>() as u128)?)
+        } else {
+            Some(ordinary)
+        }
+    }
+
     pub(super) fn try_reserve_exact(&mut self, additional: usize) -> Result<(), ()> {
         #[cfg(feature = "reserved-gc-step")]
         if let Some(mut preparation) = preparation::PreparedRows::begin(self, additional)? {

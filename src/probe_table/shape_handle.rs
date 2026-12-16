@@ -253,6 +253,43 @@ impl ShapeHandleTable {
     ) -> Result<(), ProbeReserveError> {
         self.insert_unique_no_grow(value, fingerprint)
     }
+    /// A full group without a match leaves the probe unresolved.
+    #[inline]
+    fn probe_group(
+        &self,
+        group: usize,
+        fingerprint: u64,
+        equal: &mut impl FnMut(u32) -> bool,
+    ) -> Option<Option<u32>> {
+        let controls = self.controls[group];
+        let mut candidates = controls.matching(tag(fingerprint));
+        while candidates != 0 {
+            let index = group * GROUP_WIDTH + candidates.trailing_zeros() as usize;
+            let value = self.handle(index);
+            if equal(value) {
+                return Some(Some(value));
+            }
+            candidates &= candidates - 1;
+        }
+        (controls.matching(EMPTY) != 0).then_some(None)
+    }
+
+    #[cfg(feature = "compact-node-index")]
+    pub(crate) fn home_group_lookup(
+        &self,
+        fingerprint: u64,
+        mut equal: impl FnMut(u32) -> bool,
+    ) -> Option<Option<u32>> {
+        if self.controls.is_empty() {
+            return Some(None);
+        }
+        self.probe_group(
+            group_index(fingerprint, self.controls.len()),
+            fingerprint,
+            &mut equal,
+        )
+    }
+
     pub(crate) fn get_matching_fingerprint(
         &self,
         fingerprint: u64,
@@ -263,18 +300,8 @@ impl ShapeHandleTable {
         }
         let mut group = group_index(fingerprint, self.controls.len());
         for _ in 0..self.controls.len() {
-            let controls = self.controls[group];
-            let mut candidates = controls.matching(tag(fingerprint));
-            while candidates != 0 {
-                let index = group * GROUP_WIDTH + candidates.trailing_zeros() as usize;
-                let value = self.handle(index);
-                if equal(value) {
-                    return Some(value);
-                }
-                candidates &= candidates - 1;
-            }
-            if controls.matching(EMPTY) != 0 {
-                return None;
+            if let Some(result) = self.probe_group(group, fingerprint, &mut equal) {
+                return result;
             }
             group = (group + 1) & (self.controls.len() - 1);
         }
@@ -628,334 +655,4 @@ impl ShapeHandleTable {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{
-        DELETED, INDIRECT_GROUP_UNITS, ProbeKeyEqualityReceipt, ProbeReserveError, ShapeHandleTable,
-    };
-    #[cfg(feature = "reserved-gc-step")]
-    use super::{GROUP_WIDTH, PreparedLookup};
-    #[cfg(feature = "resumable-gc")]
-    use super::{ProbeRetainCursor, ProbeWorkReceipt};
-    use crate::RequiredExt;
-    use crate::probe_table::ProbePrimitiveReceipt;
-
-    #[cfg(feature = "reserved-gc-step")]
-    fn fixed_absent() -> ProbeKeyEqualityReceipt {
-        ProbeKeyEqualityReceipt {
-            equal: false,
-            primitives: ProbePrimitiveReceipt::default(),
-            complete: false,
-        }
-    }
-
-    #[test]
-    fn handle_table_preserves_exact_collisions_and_transactional_rehash() {
-        let mut table = ShapeHandleTable::new();
-        for id in 0..200_u32 {
-            table
-                .try_reserve_with(1, |_| Some(17))
-                .or_invariant("reserve");
-            table.insert_reserved(id, 17).or_invariant("insert");
-        }
-        for id in 0..200_u32 {
-            assert_eq!(
-                table.get_matching_fingerprint(17, |value| value == id),
-                Some(id)
-            );
-        }
-        let before = table.len();
-        let bytes = table.allocated_bytes();
-        let reserve = table
-            .reservation_bytes(table.capacity())
-            .or_invariant("reservation");
-        assert!(reserve > 0);
-        let mut copied = 0;
-        assert_eq!(
-            table.try_reserve_with(table.capacity(), |_| {
-                copied += 1;
-                (copied < 37).then_some(17)
-            }),
-            Err(ProbeReserveError::Full)
-        );
-        assert_eq!(copied, 37);
-        assert_eq!(table.len(), before);
-        assert_eq!(table.allocated_bytes(), bytes);
-        for id in 0..200_u32 {
-            assert_eq!(
-                table.get_matching_fingerprint(17, |value| value == id),
-                Some(id)
-            );
-        }
-        table
-            .try_reserve_with(table.capacity(), |_| Some(17))
-            .or_invariant("rehash");
-        for id in 0..200_u32 {
-            assert_eq!(
-                table.get_matching_fingerprint(17, |value| value == id),
-                Some(id)
-            );
-        }
-        let mut cursor = table.begin_insert_slice(17, 777).or_invariant("lookup");
-        cursor.set_read_only();
-        loop {
-            let mut budget = INDIRECT_GROUP_UNITS;
-            if let Some(found) = table
-                .insert_slice_matching(&mut cursor, &mut budget, |id| ProbeKeyEqualityReceipt {
-                    equal: id == 777,
-                    primitives: ProbePrimitiveReceipt::default(),
-                    complete: false,
-                })
-                .or_invariant("read-only probe")
-            {
-                assert_eq!(found, None);
-                break;
-            }
-        }
-        assert_eq!(table.len(), before);
-        #[cfg(feature = "resumable-gc")]
-        {
-            let mut cursor = ProbeRetainCursor::default();
-            loop {
-                let mut budget = 128;
-                if table.retain_for_gc_bounded(
-                    &mut cursor,
-                    &mut budget,
-                    &mut ProbeWorkReceipt::default(),
-                    |id| id % 2 == 0,
-                ) {
-                    break;
-                }
-            }
-            table
-                .try_reserve_with(1, |_| Some(17))
-                .or_invariant("reserve");
-            table.insert_reserved(999, 17).or_invariant("deleted slot");
-            assert_eq!(
-                table.get_matching_fingerprint(17, |id| id == 999),
-                Some(999)
-            );
-            assert_eq!(table.get_matching_fingerprint(17, |id| id == 199), None);
-        }
-    }
-
-    #[cfg(feature = "compact-node-index")]
-    #[test]
-    fn immutable_lookup_yields_on_collision_and_finishes_full_wrap() {
-        fn equality(equal: bool) -> ProbeKeyEqualityReceipt {
-            ProbeKeyEqualityReceipt {
-                equal,
-                primitives: ProbePrimitiveReceipt::default(),
-                complete: false,
-            }
-        }
-        let mut table = ShapeHandleTable::try_with_slots(256).or_invariant("table");
-        for id in 0..224_u32 {
-            table.insert_reserved(id, 17).or_invariant("insert");
-        }
-        let before = (table.len(), table.allocated_bytes());
-        let mut cursor = table.begin_insert_slice(17, 0).or_invariant("cursor");
-        let mut short = INDIRECT_GROUP_UNITS - 1;
-        assert_eq!(
-            table.lookup_slice_matching(&mut cursor, &mut short, |_| equality(false)),
-            None
-        );
-        assert_eq!(short, INDIRECT_GROUP_UNITS - 1);
-        let mut slices = 0;
-        let found = loop {
-            let mut budget = INDIRECT_GROUP_UNITS;
-            let result =
-                table.lookup_slice_matching(&mut cursor, &mut budget, |id| equality(id == 223));
-            assert!(budget <= INDIRECT_GROUP_UNITS);
-            slices += 1;
-            if let Some(found) = result {
-                break found;
-            }
-        };
-        assert_eq!(found, Some(223));
-        assert!(slices > 1);
-        assert_eq!((table.len(), table.allocated_bytes()), before);
-
-        let mut bounded = table
-            .begin_insert_slice(17, 0)
-            .or_invariant("bounded cursor");
-        let mut budget = 4096;
-        assert_eq!(
-            table.lookup_slice_matching(&mut bounded, &mut budget, |id| equality(id == 223)),
-            None
-        );
-        assert_eq!(budget, 0);
-        let mut budget = 4096;
-        assert_eq!(
-            table.lookup_slice_matching(&mut bounded, &mut budget, |id| equality(id == 223)),
-            Some(Some(223))
-        );
-        assert!(budget <= 4096);
-
-        let mut full = ShapeHandleTable::try_with_slots(32).or_invariant("full table");
-        for id in 0..32_u32 {
-            full.write(usize::try_from(id).or_invariant("id"), id, 17);
-        }
-        let mut miss = full.begin_insert_slice(17, 0).or_invariant("cursor");
-        for group in 0..2 {
-            let mut budget = INDIRECT_GROUP_UNITS;
-            let result = full.lookup_slice_matching(&mut miss, &mut budget, |_| equality(false));
-            assert_eq!(budget, 0);
-            assert_eq!(result, if group == 0 { None } else { Some(None) });
-        }
-        assert_eq!(full.len(), 32);
-    }
-
-    #[cfg(feature = "reserved-gc-step")]
-    #[test]
-    fn prepared_scan_charges_matching_lanes_and_retains_short_progress() {
-        let mut table = ShapeHandleTable::try_with_slots(32).or_invariant("table");
-        for id in 0..16_u32 {
-            table.insert_reserved(id, 17).or_invariant("insert");
-        }
-        let mut cursor = table.begin_insert_slice(17, 0).or_invariant("cursor");
-        // Validation + control load + group bookkeeping + all 16 lane checks.
-        let mut short = 32 + 32 + 64 + 16 * 32 - 1;
-        let mut calls = 0;
-        assert!(matches!(
-            table.prepare_slot_slice(&mut cursor, &mut short, |_| {
-                calls += 1;
-                fixed_absent()
-            }),
-            Ok(None)
-        ));
-        assert_eq!(calls, 0);
-        let mut budget = 4096;
-        assert!(matches!(
-            table.prepare_slot_slice(&mut cursor, &mut budget, |_| {
-                calls += 1;
-                fixed_absent()
-            }),
-            Ok(Some(PreparedLookup::Vacant(_)))
-        ));
-        assert_eq!(calls, 16);
-        assert!(budget < 4096 - 16 * 32);
-    }
-
-    #[cfg(feature = "reserved-gc-step")]
-    #[test]
-    fn prepared_vacancy_is_atomic_and_rejects_stale_table() {
-        let mut table = ShapeHandleTable::try_with_slots(256).or_invariant("table");
-        for id in 0..200_u32 {
-            table.insert_reserved(id, 17).or_invariant("insert");
-        }
-        let before = (table.len(), table.allocated_bytes());
-        let mut cursor = table.begin_insert_slice(17, 0).or_invariant("cursor");
-        let mut short = 31;
-        assert!(matches!(
-            table.prepare_slot_slice(&mut cursor, &mut short, |_| fixed_absent()),
-            Ok(None)
-        ));
-        assert_eq!(short, 31);
-        let slot = loop {
-            let mut budget = 4096;
-            let result = table
-                .prepare_slot_slice(&mut cursor, &mut budget, |_| fixed_absent())
-                .or_invariant("prepare");
-            assert!(budget <= 4096);
-            if let Some(PreparedLookup::Vacant(slot)) = result {
-                break slot;
-            }
-        };
-        assert_eq!((table.len(), table.allocated_bytes()), before);
-        table.commit_prepared(slot, 999).or_invariant("publish");
-        assert_eq!(
-            table.get_matching_fingerprint(17, |id| id == 999),
-            Some(999)
-        );
-
-        let mut stale = table.begin_insert_slice(17, 0).or_invariant("cursor");
-        let slot = loop {
-            let mut budget = 4096;
-            if let Some(PreparedLookup::Vacant(slot)) = table
-                .prepare_slot_slice(&mut stale, &mut budget, |_| fixed_absent())
-                .or_invariant("prepare")
-            {
-                break slot;
-            }
-        };
-        table
-            .insert_reserved(1000, 17)
-            .or_invariant("intervening insert");
-        let len = table.len();
-        assert_eq!(
-            table.commit_prepared(slot, 1001),
-            Err(ProbeReserveError::WorkLimitExceeded)
-        );
-        assert_eq!(table.len(), len);
-        assert_eq!(table.get_matching_fingerprint(17, |id| id == 1001), None);
-    }
-
-    #[cfg(feature = "reserved-gc-step")]
-    #[test]
-    fn handle_revision_invalidates_on_clear_and_never_wraps() {
-        let mut table = ShapeHandleTable::try_with_slots(32).or_invariant("table");
-        table.insert_reserved(7, 17).or_invariant("insert");
-        let before = table.revision().or_invariant("revision");
-        let mut cursor = 0;
-        let mut short = GROUP_WIDTH;
-        assert!(!table.clear_slice(&mut cursor, &mut short));
-        assert_eq!(cursor, 0);
-        assert_eq!(table.revision(), Some(before));
-        let mut budget = GROUP_WIDTH + 1;
-        assert!(!table.clear_slice(&mut cursor, &mut budget));
-        assert_eq!(budget, 0);
-        assert_ne!(table.revision(), Some(before));
-        let mut remainder = GROUP_WIDTH + 1;
-        assert!(table.clear_slice(&mut cursor, &mut remainder));
-        table.revision = u64::MAX - 1;
-        table.insert_reserved(8, 19).or_invariant("insert");
-        assert_eq!(table.revision(), None);
-    }
-
-    #[test]
-    fn full_wrap_terminates_and_reservation_cleans_tombstones() {
-        fn full_controls() -> ShapeHandleTable {
-            let mut table = ShapeHandleTable::try_with_slots(32).or_invariant("fixture");
-            for index in 0..32 {
-                table.write(index, u32::try_from(index).or_invariant("id"), 17);
-            }
-            for index in 0..5 {
-                table.set_control(index, DELETED);
-            }
-            table.len -= 5;
-            table.deleted += 5;
-            table
-        }
-        let mut table = full_controls();
-        assert_eq!(table.reservation_bytes(1), Ok(160));
-        let mut visited = 0;
-        assert_eq!(
-            table.get_matching_fingerprint(17, |_| {
-                visited += 1;
-                false
-            }),
-            None
-        );
-        assert_eq!(visited, 27);
-        table
-            .insert_reserved(999, 17)
-            .or_invariant("full-wrap tombstone");
-        assert_eq!(
-            table.get_matching_fingerprint(17, |id| id == 999),
-            Some(999)
-        );
-
-        let mut cleaned = full_controls();
-        cleaned
-            .try_reserve_with(1, |_| Some(17))
-            .or_invariant("same-size cleanup");
-        assert_eq!(cleaned.deleted, 0);
-        assert_eq!(cleaned.len(), 27);
-        for id in 5..32_u32 {
-            assert_eq!(
-                cleaned.get_matching_fingerprint(17, |value| value == id),
-                Some(id)
-            );
-        }
-    }
-}
+mod tests;

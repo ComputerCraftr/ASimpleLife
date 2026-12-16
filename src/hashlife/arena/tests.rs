@@ -50,7 +50,10 @@ fn slot_generations_are_initialized_and_counted_across_segments() {
     assert_eq!(columns.slot_generation(node_id(NODE_SEGMENT_LEN)), 1);
     let generation_bytes = NODE_SEGMENT_LEN * size_of::<u32>();
     let segment_bytes_without_generations = NODE_SEGMENT_LEN
-        * (size_of::<u8>() * 2 + size_of::<u64>() * 3 + size_of::<NodeId>() * 5 + size_of::<u32>())
+        * (size_of::<u8>() * 2
+            + size_of::<u64>() * (3 - usize::from(cfg!(feature = "compact-arena-fingerprint")))
+            + size_of::<NodeId>() * 5
+            + size_of::<u32>())
         + NODE_SEGMENT_LEN / 64 * size_of::<u64>();
     assert_eq!(
         NodeSegment::allocated_bytes(),
@@ -297,4 +300,125 @@ fn reclamation_cursors_honor_small_budgets() {
 fn child_read_audit_keeps_node_columns_sync() {
     fn requires_sync<T: Sync>() {}
     requires_sync::<NodeColumns>();
+}
+
+#[cfg(all(feature = "reserved-gc-step", feature = "future-memory-audit"))]
+#[test]
+fn staged_rows_reject_exhausted_or_stale_free_slots() {
+    let mut columns = NodeColumns::default();
+    for _ in 0..4 {
+        push_leaf(&mut columns, false);
+    }
+    #[cfg(not(feature = "pooled-loader-scratch"))]
+    {
+        columns.segments[0].generations[1] = super::SLOT_FREE - 1;
+    }
+    #[cfg(feature = "pooled-loader-scratch")]
+    columns.set_u32_word(1, true, super::SLOT_FREE - 1);
+    columns.mark(node_id(0));
+    columns.mark(node_id(3));
+    let mut cursor = 0;
+    while !columns.publish_free_slots_slice(&mut cursor, &mut 4096) {}
+    assert!(!columns.staging_slot_available(0));
+    assert!(!columns.staging_slot_available(1));
+    assert!(columns.staging_slot_available(2));
+    let generation = columns.slot_generation(node_id(2));
+    assert!(!columns.stage_node_copy(0, 1));
+    assert!(columns.stage_node_copy(0, 2));
+    assert_eq!(columns.slot_generation(node_id(2)), generation);
+    assert!(columns.staging_slot_available(2));
+    assert_eq!(
+        columns.population_stat(node_id(2)),
+        columns.population_stat(node_id(0))
+    );
+    assert!(columns.staging_slot_available(4));
+    columns.free_epoch += 1;
+    assert!(!columns.staging_slot_available(2));
+    assert!(columns.staging_slot_available(4));
+}
+
+#[test]
+fn fingerprints_follow_exact_children_after_rewrite_and_copy() {
+    let mut columns = NodeColumns::default();
+    push_leaf(&mut columns, false);
+    push_leaf(&mut columns, true);
+    let children = [node_id(0), node_id(1), node_id(1), node_id(0)];
+    columns.push(
+        1,
+        PopulationStat::exact(2),
+        children,
+        CanonicalNodeRef::DEAD,
+    );
+    let node = node_id(2);
+    let expected = crate::hashing::hash_u64_words_with_level(1, children.map(u64::from));
+    assert_eq!(columns.fingerprint(node), expected);
+    let next = [node_id(1), node_id(0), node_id(0), node_id(1)];
+    columns.set_quadrants(node, next);
+    let updated = crate::hashing::hash_u64_words_with_level(1, next.map(u64::from));
+    columns.set_fingerprint(node, updated);
+    assert_eq!(columns.fingerprint(node), updated);
+    columns.copy_node(2, 0);
+    assert_eq!(columns.fingerprint(node_id(0)), updated);
+}
+
+#[cfg(feature = "pooled-loader-scratch")]
+#[test]
+fn unused_loader_pool_is_reclaimed_at_a_safe_point() {
+    let mut engine = crate::hashlife::HashLifeEngine::default();
+    engine.node_columns.loader_pool = {
+        let mut pool = super::block_pool::BlockPool::default();
+        pool.reserve(2000).or_invariant("reserve pool");
+        while !pool.initialize(2000, &mut 4096) {}
+        for _ in 0..2000 {
+            pool.push(super::LoanTile {
+                key_words: [1, 2],
+                payload: 3,
+            })
+            .or_invariant("fill pool");
+        }
+        pool
+    };
+    let bytes = engine.allocated_bytes();
+    assert!(engine.at_gc_safepoint());
+    engine.release_optional_cache_storage();
+    assert_eq!(engine.node_columns.loader_pool.capacity(), 0);
+    assert!(engine.allocated_bytes() < bytes);
+    assert_eq!(engine.node_columns.population(engine.dead_leaf), 0);
+}
+
+#[cfg(feature = "pooled-loader-scratch")]
+#[test]
+fn shape_pool_claim_is_disjoint_and_stale_claims_fail_closed() {
+    let mut columns = NodeColumns::default();
+    let tile = super::LoanTile {
+        key_words: [7, 9],
+        payload: 11,
+    };
+    let mut storage = {
+        let mut pool = super::block_pool::BlockPool::default();
+        pool.reserve(10000).or_invariant("reserve pool");
+        while !pool.initialize(10000, &mut 4096) {}
+        for _ in 0..10000 {
+            pool.push(tile).or_invariant("fill pool");
+        }
+        pool
+    };
+    assert!(columns.install_unused_loader_pool(&mut storage));
+    let limit = columns.pool_segment_limit_words().or_invariant("limit");
+    let claim = columns.claim_shape_pool(3_000).or_invariant("claim");
+    assert_eq!(claim.offset, limit);
+    assert!(columns.claim_shape_pool(1).is_none());
+    assert_eq!(columns.take_unused_loader_pool().capacity(), 0);
+    assert_eq!(columns.set_shape_pool_word(claim, 0, 123), Some(()));
+    assert_eq!(columns.shape_pool_word(claim, 0), Some(123));
+    assert_eq!(columns.shape_pool_word(claim, 3_000), None);
+    assert!(columns.release_shape_pool(claim));
+    let replacement = columns.claim_shape_pool(3_000).or_invariant("replacement");
+    assert_ne!(claim, replacement);
+    assert!(!columns.release_shape_pool(claim));
+    assert_eq!(columns.shape_pool_word(claim, 0), None);
+    assert!(columns.release_shape_pool(replacement));
+    columns.shape_pool_serial = u64::MAX;
+    assert!(columns.claim_shape_pool(1).is_none());
+    assert!(columns.release_unused_loader_pool() > 0);
 }

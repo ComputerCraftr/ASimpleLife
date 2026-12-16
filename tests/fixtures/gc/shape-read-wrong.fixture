@@ -1,0 +1,14 @@
+impl NodeColumns {
+    #[cfg(feature = "pooled-loader-scratch")]
+    pub(in crate::hashlife) fn shape_pool_word(
+        &self,
+        claim: ShapePoolClaim,
+        word: usize,
+    ) -> Option<u64> {
+        if self.shape_pool_claim != Some(claim)
+            || self.pool_epoch != claim.epoch
+            || word > claim.words
+        { return None; }
+        Some(Self::pool_word(&self.loader_pool, claim.offset.checked_add(word)?))
+    }
+}

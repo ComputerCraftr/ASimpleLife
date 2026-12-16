@@ -565,3 +565,227 @@ fn headless_terminal_failures_return_an_error() -> Result<(), Box<dyn std::error
     }
     Ok(())
 }
+
+#[cfg(all(feature = "future-memory-audit", feature = "pooled-loader-scratch"))]
+#[test]
+fn headless_small_grid_falls_back_exactly_and_preserves_nonzero_generation()
+-> Result<(), Box<dyn std::error::Error>> {
+    let dir = std::env::temp_dir().join(format!("asl-cli-bounded-small-{}", std::process::id()));
+    fs::create_dir_all(&dir)?;
+    let input = dir.join("input.rle");
+    let output = dir.join("output.hldb");
+    fs::write(
+        &input,
+        "#CXRLE Pos=-3,4 Gen=0\nx = 3, y = 3, rule = B3/S23\nbo$2bo$3o!\n",
+    )?;
+    let result = Command::new(env!("CARGO_BIN_EXE_a_simple_life"))
+        .args(["--headless", "--load"])
+        .arg(&input)
+        .args([
+            "--hashlife-memory-mib",
+            "32",
+            "--target-generation",
+            "2",
+            "--export-binary",
+        ])
+        .arg(&output)
+        .env("ASL_TRACE_HASHLIFE_RECEIPT", "1")
+        .output()?;
+    let trace = String::from_utf8_lossy(&result.stderr);
+    assert!(result.status.success(), "{trace}");
+    assert!(
+        trace.contains("\"kind\":\"bounded_loader_started\""),
+        "{trace}"
+    );
+    assert!(
+        trace.contains("\"kind\":\"bounded_loader_fallback\""),
+        "{trace}"
+    );
+    let initial = [(-2, 4), (-1, 5), (-3, 6), (-2, 6), (-1, 6)]
+        .into_iter()
+        .collect();
+    let expected = scalar_life::scalar_tick(&scalar_life::scalar_tick(&initial));
+    let mut session = a_simple_life::hashlife::HashLifeSession::new();
+    session
+        .load_binary_snapshot_reader(fs::File::open(&output)?)
+        .map_err(|error| format!("binary snapshot reload: {error:?}"))?;
+    assert_eq!(session.generation(), 2);
+    for y in 0..11 {
+        for x in -7..4 {
+            assert_eq!(
+                session.sample_cell(x, y),
+                Some(expected.contains(&(x, y))),
+                "at {x},{y}"
+            );
+        }
+    }
+    fs::write(
+        &input,
+        "#CXRLE Pos=-3,4 Gen=17\nx = 3, y = 3, rule = B3/S23\nbo$2bo$3o!\n",
+    )?;
+    let legacy = Command::new(env!("CARGO_BIN_EXE_a_simple_life"))
+        .args(["--headless", "--load"])
+        .arg(&input)
+        .arg("--export-binary")
+        .arg(&output)
+        .env("ASL_TRACE_HASHLIFE_RECEIPT", "1")
+        .output()?;
+    let trace = String::from_utf8_lossy(&legacy.stderr);
+    assert!(legacy.status.success(), "{trace}");
+    assert!(
+        !trace.contains("\"kind\":\"bounded_loader_started\""),
+        "{trace}"
+    );
+    let mut session = a_simple_life::hashlife::HashLifeSession::new();
+    session
+        .load_binary_snapshot_reader(fs::File::open(&output)?)
+        .map_err(|error| format!("binary snapshot reload: {error:?}"))?;
+    assert_eq!(session.generation(), 17);
+    fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
+#[cfg(feature = "pooled-loader-scratch")]
+#[test]
+#[ignore = "non-release exhaustive sweep: compare every cell over two 32 MiB pressure ticks"]
+fn headless_edited_pressure_grid_matches_two_scalar_ticks_and_snapshot()
+-> Result<(), Box<dyn std::error::Error>> {
+    let side = 1728_i64;
+    let mut expected =
+        a_simple_life::generators::random_soup(side, side, 37, 0xc487_03ab_952e_61fd);
+    for i in 0_u64..4096 {
+        let x = (i.wrapping_mul(0x9e37_79b9_7f4a_7c15) % side.cast_unsigned()).cast_signed();
+        let y =
+            ((i.wrapping_mul(0xbf58_476d_1ce4_e5b9) >> 17) % side.cast_unsigned()).cast_signed();
+        expected.set(x, y, !expected.get(x, y));
+    }
+    let dir = std::env::temp_dir().join(format!("asl-cli-bounded-pressure-{}", std::process::id()));
+    fs::create_dir_all(&dir)?;
+    let input = dir.join("source.grid");
+    let output = dir.join("result.hldb");
+    let mut file = fs::File::create(&input)?;
+    a_simple_life::persistence::serialize_life_grid_to_writer(&expected, &mut file)?;
+    drop(file);
+    let result = Command::new(env!("CARGO_BIN_EXE_a_simple_life"))
+        .args(["--headless", "--load"])
+        .arg(&input)
+        .args([
+            "--hashlife-memory-mib",
+            "32",
+            "--target-generation",
+            "2",
+            "--export-binary",
+        ])
+        .arg(&output)
+        .env("ASL_TRACE_HASHLIFE_RECEIPT", "1")
+        .env("ASL_AUDIT_HEADLESS_ADVANCE", "1")
+        .output()?;
+    let trace = String::from_utf8_lossy(&result.stderr);
+    assert!(result.status.success(), "{trace}");
+    #[cfg(feature = "future-memory-audit")]
+    {
+        assert!(
+            trace.contains("\"kind\":\"bounded_loader_started\""),
+            "{trace}"
+        );
+        assert!(
+            trace.contains("\"kind\":\"bounded_loader_complete\""),
+            "{trace}"
+        );
+        let records: Vec<serde_json::Value> = trace
+            .lines()
+            .filter_map(|line| line.strip_prefix("hashlife_receipt "))
+            .map(serde_json::from_str)
+            .collect::<Result<_, _>>()?;
+        let mut audits = records.iter().filter(|r| r["kind"] == "advance_allocator");
+        let audit = audits.next().ok_or("missing allocator receipt")?;
+        assert!(audits.next().is_none());
+        println!("public_cli_allocator_receipt={audit}");
+        assert_eq!(audit["valid"], true);
+        for field in ["alloc", "alloc_zeroed", "realloc"] {
+            assert_eq!(audit[field], 0, "{audit}");
+        }
+        let target = records
+            .iter()
+            .find(|record| record["kind"] == "snapshot" && record["phase"] == "target")
+            .ok_or("missing target receipt")?;
+        assert_eq!(target["generation"], 2);
+        assert_eq!(target["hard_bytes"], 32 * 1024 * 1024);
+        assert!(
+            target["sampled_peak_bytes"]
+                .as_u64()
+                .is_some_and(|bytes| bytes <= 32 * 1024 * 1024)
+        );
+        let loaded = records
+            .iter()
+            .find(|r| r["kind"] == "snapshot" && r["phase"] == "loaded")
+            .ok_or("missing loaded receipt")?;
+        let mut windows = records.iter().filter(|r| r["kind"] == "advance_window");
+        let window = windows.next().ok_or("missing advance window")?;
+        assert!(windows.next().is_none());
+        println!("public_cli_window={window} loaded={loaded} target={target}");
+        assert_eq!(loaded["hard_bytes"], target["hard_bytes"]);
+        assert_eq!(loaded["generation"], 0);
+        assert!(
+            target["reclaimed_slot_reuses"]
+                .as_u64()
+                .ok_or("missing final reuses")?
+                > loaded["reclaimed_slot_reuses"]
+                    .as_u64()
+                    .ok_or("missing initial reuses")?
+        );
+        assert!(
+            window["gc_max_units"]
+                .as_u64()
+                .is_some_and(|units| (1..=4096).contains(&units))
+        );
+        assert!(window["shape_reuses"].as_u64().is_some_and(|n| n > 0));
+        assert_eq!(window["ordinary_polls"], 0);
+        assert!(window["stream_polls"].as_u64().is_some_and(|n| n > 0));
+        for field in ["staging_peak", "engine_scoped_peak"] {
+            assert!(
+                window[field]
+                    .as_u64()
+                    .is_some_and(|n| (1..=32 * 1024 * 1024).contains(&n)),
+                "{field} {window}"
+            );
+        }
+    }
+    for generation in 1..=2 {
+        let mut next = a_simple_life::bitgrid::BitGrid::empty();
+        for y in -generation..side + generation {
+            for x in -generation..side + generation {
+                let mut neighbors = 0_u8;
+                for dy in -1..=1 {
+                    for dx in -1..=1 {
+                        if dx != 0 || dy != 0 {
+                            neighbors += u8::from(expected.get(x + dx, y + dy));
+                        }
+                    }
+                }
+                if neighbors == 3 || (neighbors == 2 && expected.get(x, y)) {
+                    next.set(x, y, true);
+                }
+            }
+        }
+        expected = next;
+    }
+    let mut session = a_simple_life::hashlife::HashLifeSession::new();
+    session
+        .load_binary_snapshot_reader(fs::File::open(&output)?)
+        .map_err(|error| format!("binary snapshot reload: {error:?}"))?;
+    assert_eq!(session.generation(), 2);
+    let actual = session
+        .extract_grid(
+            a_simple_life::hashlife::GridExtractionPolicy::FullGridIfUnder {
+                max_population: 3_000_000,
+                max_chunks: 100_000,
+                max_bounds_span: 10_000,
+            },
+        )
+        .map_err(|error| format!("extract snapshot: {error:?}"))?;
+    assert_eq!(actual, expected);
+
+    fs::remove_dir_all(dir)?;
+    Ok(())
+}

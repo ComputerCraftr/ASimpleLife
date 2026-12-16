@@ -13,6 +13,13 @@ use crate::persistence::{
 
 use super::protocol::PreparedSource;
 
+#[cfg(feature = "pooled-loader-scratch")]
+mod bounded;
+#[cfg(all(feature = "pooled-loader-scratch", feature = "future-memory-audit"))]
+use bounded::trace_bounded;
+#[cfg(feature = "pooled-loader-scratch")]
+use bounded::{BoundedGridSource, GridPoll};
+
 mod save;
 pub(super) use save::{write_atomic_cancellable, write_atomic_stream};
 
@@ -30,11 +37,18 @@ pub(super) fn encode_session_rle(
 }
 
 pub fn prepare_config_source(config: &Config) -> Result<PreparedSource, String> {
+    prepare_observed(config, |_| {})
+}
+
+pub(super) fn prepare_observed(
+    config: &Config,
+    mut edge: impl FnMut(bool),
+) -> Result<PreparedSource, String> {
     let mut prepared = prepare_initial_source(config)?;
     #[cfg(feature = "future-memory-audit")]
     prepared.session.trace_hashlife_memory("loaded");
     if let Some(target) = config.target_generation {
-        advance_source_to(&mut prepared, target)?;
+        advance_source_to(&mut prepared, target, &mut edge)?;
     }
     Ok(prepared)
 }
@@ -57,14 +71,20 @@ fn prepare_initial_source(config: &Config) -> Result<PreparedSource, String> {
     }
 }
 
-fn advance_source_to(prepared: &mut PreparedSource, target: u64) -> Result<(), String> {
+fn advance_source_to(
+    prepared: &mut PreparedSource,
+    target: u64,
+    edge: &mut impl FnMut(bool),
+) -> Result<(), String> {
     let current = prepared.session.hashlife_generation();
     if target < current {
         return Err(format!(
             "target generation {target} is before loaded generation {current}"
         ));
     }
+    edge(true);
     let outcome = prepared.session.advance_hashlife_root(target - current);
+    edge(false);
     #[cfg(feature = "future-memory-audit")]
     prepared.session.trace_hashlife_memory("target");
     outcome.map_err(|error| format!("failed to reach target generation {target}: {error:?}"))?;
@@ -179,6 +199,57 @@ fn prepare_hashlife_file(
 }
 
 fn prepare_grid(
+    grid: crate::bitgrid::BitGrid,
+    label: String,
+    generation: u64,
+    limits: HashLifeLimits,
+) -> Result<PreparedSource, String> {
+    #[cfg(feature = "pooled-loader-scratch")]
+    if generation == 0 && BoundedGridSource::can_start(&label, limits) {
+        // Drop the bounded loader's stack frame before building a second
+        // session. Both constructors together can exhaust the MSVC main stack.
+        return match prepare_grid_bounded(grid, label, limits)? {
+            GridAdmission::Ready(prepared) => Ok(*prepared),
+            GridAdmission::Fallback(source) => {
+                prepare_grid_exact(source.grid, source.label, 0, source.limits)
+            }
+        };
+    }
+    prepare_grid_exact(grid, label, generation, limits)
+}
+
+#[cfg(feature = "pooled-loader-scratch")]
+enum GridAdmission {
+    Ready(Box<PreparedSource>),
+    Fallback(bounded::GridFallback),
+}
+
+// The CLI is synchronous, but each preparation step retains the same bounded
+// cursor used by the bounded grid owner. A refused admission restores the
+// original source and continues through the existing exact loader.
+#[cfg(feature = "pooled-loader-scratch")]
+#[inline(never)]
+fn prepare_grid_bounded(
+    grid: crate::bitgrid::BitGrid,
+    label: String,
+    limits: HashLifeLimits,
+) -> Result<GridAdmission, String> {
+    let mut source = BoundedGridSource::new(grid, label, limits)?;
+    #[cfg(feature = "future-memory-audit")]
+    trace_bounded("started");
+    loop {
+        match source.poll() {
+            GridPoll::Pending => {}
+            GridPoll::Ready(prepared) => return Ok(GridAdmission::Ready(prepared)),
+            GridPoll::Fallback(fallback) => {
+                return Ok(GridAdmission::Fallback(fallback));
+            }
+            GridPoll::Failed(error) => return Err(error),
+        }
+    }
+}
+
+fn prepare_grid_exact(
     grid: crate::bitgrid::BitGrid,
     label: String,
     generation: u64,

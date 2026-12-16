@@ -223,6 +223,14 @@ pub(crate) struct HashLifeCheckpointProfile {
 #[cfg(feature = "resumable-gc")]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HashLifeReclamationStats {
+    /// Slot-search audit: eligible hits, misses, complete misses, summed and
+    /// maximum earlier free slots, and misses with unused append capacity.
+    #[cfg(feature = "future-memory-audit")]
+    pub slot_eligibility: [u64; 6],
+    /// Optional canonical and non-jump secondary bytes, followed by resident
+    /// jump bytes (which can contain live answers and are not freely releasable).
+    #[cfg(feature = "future-memory-audit")]
+    pub optional_storage_bytes: (u128, u128, u128),
     /// Nonempty engine and cache reclamation slices recorded by this owner.
     #[cfg(feature = "future-memory-audit")]
     pub gc_slices: usize,

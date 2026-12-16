@@ -9,7 +9,7 @@ mod d4_intern;
 #[cfg(feature = "authoritative-d4")]
 mod d4_occurrence;
 #[cfg(feature = "authoritative-d4")]
-mod d4_store;
+pub(in crate::hashlife) mod d4_store;
 mod h2_guard;
 mod identity;
 pub(super) mod orientations;
@@ -17,7 +17,7 @@ mod parents;
 mod resident_policy;
 pub(super) mod results;
 mod shape_index;
-#[cfg(all(feature = "reserved-gc-step", not(feature = "authoritative-d4")))]
+#[cfg(feature = "reserved-gc-step")]
 pub(in crate::hashlife) mod shape_preflight;
 mod shapes;
 mod transform;

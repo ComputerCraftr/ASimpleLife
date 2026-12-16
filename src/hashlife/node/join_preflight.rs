@@ -4,6 +4,13 @@ use crate::hashlife::arena::{ReusableSlotCursor, SlotSearchPoll};
 use crate::hashlife::{CanonicalNodeRef, CanonicalStructKey};
 use crate::probe_table::{PreparedLookup, PreparedVacancy, ShapeHandleCursor};
 
+#[cfg(feature = "future-memory-audit")]
+pub(in crate::hashlife) type StreamFailureAudit = (
+    crate::hashlife::HashLifeAdvanceError,
+    Option<(&'static str, u32, u128, u128, u128)>,
+    Option<u8>,
+);
+
 /// One per reserved engine, allocated before pressure and reset on every tick.
 /// The slot is empty while the stream is polling, with capacity still charged.
 #[derive(Default)]
@@ -11,6 +18,16 @@ pub(in crate::hashlife) struct JoinWorkspace {
     pub(in crate::hashlife) nibbles: [Option<NodeId>; 16],
     pub(in crate::hashlife) empty_levels: [Option<NodeId>; 14],
     pub(in crate::hashlife) join: Option<ReservedJoin>,
+    pub(in crate::hashlife) siblings: [[NodeId; 3]; 11],
+    pub(in crate::hashlife) growth: Option<crate::hashlife::memory::BatchPreparation>,
+    #[cfg(all(
+        feature = "future-memory-audit",
+        not(feature = "pooled-loader-scratch")
+    ))]
+    pub(in crate::hashlife) relocation:
+        Option<crate::hashlife::gc::relocation_plan::RelocationPlan>,
+    #[cfg(feature = "future-memory-audit")]
+    pub(in crate::hashlife) first_stream_failure: Option<StreamFailureAudit>,
 }
 
 impl std::fmt::Debug for JoinWorkspace {
@@ -200,6 +217,15 @@ impl JoinPreflight {
 pub(in crate::hashlife) struct ReservedJoin {
     key: PackedNodeKey,
     cursor: JoinPreflight,
+    grow_on_demand: bool,
+    needs_capacity: bool,
+    growth_attempted: bool,
+    #[cfg(feature = "future-memory-audit")]
+    eligibility_recorded: bool,
+    #[cfg(feature = "authoritative-d4")]
+    d4: Option<crate::hashlife::canonical::d4_store::StrictD4Parent>,
+    #[cfg(feature = "authoritative-d4")]
+    d4_identity: Option<CanonicalNodeRef>,
     #[cfg(not(feature = "authoritative-d4"))]
     shape: Option<crate::hashlife::canonical::shape_preflight::ShapePreflight>,
     #[cfg(not(feature = "authoritative-d4"))]
@@ -213,10 +239,53 @@ impl ReservedJoin {
         Self {
             key,
             cursor: JoinPreflight::new(key),
+            grow_on_demand: false,
+            needs_capacity: false,
+            growth_attempted: false,
+            #[cfg(feature = "future-memory-audit")]
+            eligibility_recorded: false,
+            #[cfg(feature = "authoritative-d4")]
+            d4: None,
+            #[cfg(feature = "authoritative-d4")]
+            d4_identity: None,
             #[cfg(not(feature = "authoritative-d4"))]
             shape: None,
             #[cfg(not(feature = "authoritative-d4"))]
             shape_result: None,
+        }
+    }
+
+    #[cfg(feature = "future-memory-audit")]
+    pub(in crate::hashlife) fn pending_children(&self) -> [NodeId; 4] {
+        self.key.children
+    }
+
+    pub(in crate::hashlife) fn enable_bounded_growth(&mut self) {
+        self.grow_on_demand = true;
+    }
+
+    pub(in crate::hashlife) fn needs_capacity(&self) -> bool {
+        self.needs_capacity
+    }
+
+    /// A published batch invalidates all index probes; retain only the key.
+    pub(in crate::hashlife) fn restart_after_growth(&mut self) {
+        self.cursor = JoinPreflight::new(self.key);
+        self.needs_capacity = false;
+        self.growth_attempted = true;
+        #[cfg(feature = "future-memory-audit")]
+        {
+            self.eligibility_recorded = false;
+        }
+        #[cfg(feature = "authoritative-d4")]
+        {
+            self.d4 = None;
+            self.d4_identity = None;
+        }
+        #[cfg(not(feature = "authoritative-d4"))]
+        {
+            self.shape = None;
+            self.shape_result = None;
         }
     }
 
@@ -233,6 +302,45 @@ impl ReservedJoin {
                 index_slot,
                 examined,
             } => {
+                #[cfg(feature = "future-memory-audit")]
+                if self.grow_on_demand && !self.eligibility_recorded {
+                    self.eligibility_recorded = true;
+                    if node.is_some() {
+                        let counters = &mut engine.allocation_lifetime.slot_eligibility;
+                        counters[0] = counters[0].saturating_add(1);
+                    } else {
+                        let minimum = self
+                            .key
+                            .children
+                            .map(NodeId::index)
+                            .into_iter()
+                            .max()
+                            .unwrap_or(0);
+                        let (free, complete, append_room) =
+                            engine.node_columns.audit_failed_slot_search(minimum);
+                        let counters = &mut engine.allocation_lifetime.slot_eligibility;
+                        counters[1] = counters[1].saturating_add(1);
+                        if complete {
+                            counters[2] = counters[2].saturating_add(1);
+                            counters[3] = counters[3].saturating_add(
+                                u64::try_from(free).or_invariant("slot count fits u64"),
+                            );
+                            counters[4] = counters[4]
+                                .max(u64::try_from(free).or_invariant("slot count fits u64"));
+                        }
+                        if append_room {
+                            counters[5] = counters[5].saturating_add(1);
+                        }
+                    }
+                }
+                if self.grow_on_demand
+                    && !self.growth_attempted
+                    && node.is_none()
+                    && engine.node_count() >= engine.node_columns.capacity()
+                {
+                    self.needs_capacity = true;
+                    return None;
+                }
                 #[cfg(not(feature = "authoritative-d4"))]
                 let identity = {
                     use crate::hashlife::canonical::shape_preflight::{
@@ -255,7 +363,16 @@ impl ReservedJoin {
                         {
                             ShapePreflightPoll::Pending => return None,
                             ShapePreflightPoll::Invalidated => {
-                                crate::invariant_failure!("shape preflight invalidated")
+                                engine.reject_allocation(1);
+                                return Some(engine.dead_leaf);
+                            }
+                            ShapePreflightPoll::Unavailable => {
+                                if self.grow_on_demand && !self.growth_attempted {
+                                    self.needs_capacity = true;
+                                    return None;
+                                }
+                                engine.reject_allocation(1);
+                                return Some(engine.dead_leaf);
                             }
                             result => self.shape_result = Some(result),
                         }
@@ -266,7 +383,45 @@ impl ReservedJoin {
                     }
                 };
                 #[cfg(feature = "authoritative-d4")]
-                let identity = None;
+                let identity = {
+                    if self.d4_identity.is_none() {
+                        let refs = self
+                            .key
+                            .children
+                            .map(|child| engine.node_columns.identity_ref(child));
+                        let key = engine.canonical_parent_key(self.key.level, refs);
+                        let d4 = self.d4.get_or_insert_with(|| {
+                            crate::hashlife::canonical::d4_store::StrictD4Parent::new(key)
+                        });
+                        match d4.poll(engine, budget) {
+                            Ok(None) => return None,
+                            Ok(Some(shape)) => {
+                                self.d4_identity = Some(shape);
+                                // Publishing a shape changes the shape-index revision.
+                                self.cursor = JoinPreflight::new(self.key);
+                                return None;
+                            }
+                            Err(code) => {
+                                if self.grow_on_demand
+                                    && !self.growth_attempted
+                                    && matches!(code, 3 | 4)
+                                {
+                                    self.needs_capacity = true;
+                                    return None;
+                                }
+                                #[cfg(feature = "future-memory-audit")]
+                                {
+                                    engine.allocation_lifetime.strict_d4_failure = Some(code);
+                                }
+                                #[cfg(not(feature = "future-memory-audit"))]
+                                let _ = code;
+                                engine.reject_allocation(1);
+                                return Some(engine.dead_leaf);
+                            }
+                        }
+                    }
+                    self.d4_identity
+                };
                 #[cfg(not(feature = "authoritative-d4"))]
                 let prepared_shape = match self.shape_result {
                     Some(
@@ -278,34 +433,45 @@ impl ReservedJoin {
                 };
                 #[cfg(feature = "authoritative-d4")]
                 let prepared_shape = None;
-                // The D4 owner and growth fallbacks remain synchronous; this
-                // reservation does not bound their work.
+                // Only already-prepared storage may be published in this poll.
                 if *budget < 256 {
                     return None;
                 }
                 *budget -= 256;
                 engine.record_reusable_slot_search(examined);
-                Some(
-                    engine
-                        .intern_preselected_parent(
-                            self.key,
-                            node,
-                            index_slot,
-                            identity,
-                            prepared_shape,
-                        )
-                        .unwrap_or_else(|| engine.intern_parent(self.key)),
-                )
+                match engine.intern_preselected_parent(
+                    self.key,
+                    node,
+                    index_slot,
+                    identity,
+                    prepared_shape,
+                ) {
+                    Some(node) => Some(node),
+                    None => {
+                        if self.grow_on_demand && !self.growth_attempted {
+                            self.needs_capacity = true;
+                            return None;
+                        }
+                        engine.reject_allocation(1);
+                        Some(engine.dead_leaf)
+                    }
+                }
             }
             JoinPreflightPoll::Unavailable => {
+                if self.grow_on_demand && !self.growth_attempted {
+                    self.needs_capacity = true;
+                    return None;
+                }
                 if *budget < 256 {
                     return None;
                 }
                 *budget -= 256;
-                Some(engine.intern_parent(self.key))
+                engine.reject_allocation(1);
+                Some(engine.dead_leaf)
             }
             JoinPreflightPoll::Invalidated => {
-                crate::invariant_failure!("reserved join inputs changed during preflight")
+                engine.reject_allocation(1);
+                Some(engine.dead_leaf)
             }
         }
     }
@@ -395,10 +561,7 @@ impl HashLifeEngine {
         let identity = if let Some(shape) = known_identity {
             shape
         } else if let Some((shape_key, vacancy)) = prepared_shape {
-            match self.publish_prepared_shape(shape_key, vacancy) {
-                Some(shape) => shape,
-                None => return None,
-            }
+            self.publish_prepared_shape(shape_key, vacancy)?
         } else {
             self.build_node_identity_ref(key.level, key.children, population.value())
         };
@@ -539,6 +702,7 @@ mod tests {
     #[test]
     fn reserved_join_keeps_its_cursor_across_short_polls() {
         let mut engine = HashLifeEngine::default();
+        assert!(engine.prepare_mandatory_node_batch_growth(16));
         let children = [
             engine.live_leaf,
             engine.dead_leaf,
@@ -568,6 +732,159 @@ mod tests {
             engine.join(children[0], children[1], children[2], children[3]),
             node
         );
+        engine.scheduler_active = false;
+    }
+
+    #[test]
+    fn reserved_join_refuses_unavailable_physical_capacity() {
+        let mut engine = HashLifeEngine::default();
+        assert!(engine.prepare_mandatory_node_batch_growth(16));
+        engine.id_capacity.node_count = engine.node_count();
+        let before = engine.node_count();
+        let children = [
+            engine.live_leaf,
+            engine.dead_leaf,
+            engine.live_leaf,
+            engine.dead_leaf,
+        ];
+        engine.scheduler_active = true;
+        let mut task = ReservedJoin::new(&mut engine, children);
+        let mut finished = false;
+        for _ in 0..128 {
+            let mut budget = crate::hashlife::gc::GC_SLICE_UNITS;
+            if task.poll(&mut engine, &mut budget).is_some() {
+                finished = true;
+                break;
+            }
+        }
+        assert!(finished);
+        assert!(engine.allocation_failed());
+        assert_eq!(engine.node_count(), before);
+        engine.scheduler_active = false;
+    }
+
+    #[test]
+    fn bounded_growth_refuses_a_second_unproductive_retry() {
+        let mut engine = HashLifeEngine::default();
+        assert!(engine.prepare_mandatory_node_batch_growth(16));
+        engine.id_capacity.node_count = engine.node_count();
+        let children = [
+            engine.live_leaf,
+            engine.dead_leaf,
+            engine.live_leaf,
+            engine.dead_leaf,
+        ];
+        engine.scheduler_active = true;
+        let mut task = ReservedJoin::new(&mut engine, children);
+        task.enable_bounded_growth();
+        for _ in 0..128 {
+            let mut budget = crate::hashlife::gc::GC_SLICE_UNITS;
+            let _ = task.poll(&mut engine, &mut budget);
+            if task.needs_capacity() {
+                break;
+            }
+        }
+        assert!(task.needs_capacity());
+        assert!(!engine.allocation_failed());
+        task.restart_after_growth();
+        for _ in 0..128 {
+            let mut budget = crate::hashlife::gc::GC_SLICE_UNITS;
+            if task.poll(&mut engine, &mut budget).is_some() {
+                break;
+            }
+        }
+        assert!(!task.needs_capacity());
+        assert!(engine.allocation_failed());
+        engine.scheduler_active = false;
+    }
+
+    #[cfg(feature = "authoritative-d4")]
+    #[test]
+    fn reserved_d4_join_preserves_ties_in_all_frames() {
+        use crate::hashlife::Symmetry;
+
+        let mut expected = HashLifeEngine::default();
+        let mut actual = HashLifeEngine::default();
+        assert!(actual.prepare_mandatory_node_batch_growth(64));
+        actual.scheduler_active = true;
+        let bits = [true, false, true, false];
+        for frame in Symmetry::ALL {
+            let perm = frame.quadrant_perm();
+            let want = perm.map(|index| {
+                if bits[index] {
+                    expected.live_leaf
+                } else {
+                    expected.dead_leaf
+                }
+            });
+            let got = perm.map(|index| {
+                if bits[index] {
+                    actual.live_leaf
+                } else {
+                    actual.dead_leaf
+                }
+            });
+            let reference = expected.join(want[0], want[1], want[2], want[3]);
+            let mut task = ReservedJoin::new(&mut actual, got);
+            let mut result = None;
+            for _ in 0..128 {
+                let mut budget = crate::hashlife::gc::GC_SLICE_UNITS;
+                if let Some(node) = task.poll(&mut actual, &mut budget) {
+                    result = Some(node);
+                    break;
+                }
+            }
+            assert!(!actual.allocation_failed());
+            let node = result.or_invariant("bounded D4 join completes");
+            assert_eq!(
+                actual.node_columns.packed_key(node),
+                PackedNodeKey::new(1, got)
+            );
+            let expected_id = expected.node_columns.identity_ref(reference);
+            let actual_id = actual.node_columns.identity_ref(node);
+            assert!(
+                expected.canonical_caches.shapes[expected_id.index()]
+                    .stabilizer
+                    .count_ones()
+                    > 1
+            );
+            assert_eq!(
+                actual.canonical_caches.shapes[actual_id.index()].stabilizer,
+                expected.canonical_caches.shapes[expected_id.index()].stabilizer,
+            );
+            assert_eq!(actual_id.frame(), expected_id.frame());
+        }
+        actual.scheduler_active = false;
+    }
+
+    #[cfg(feature = "authoritative-d4")]
+    #[test]
+    fn reserved_d4_shape_denial_leaves_physical_node_unpublished() {
+        let mut engine = HashLifeEngine::default();
+        assert!(engine.prepare_mandatory_node_batch_growth(16));
+        engine.id_capacity.canonical_count = engine.canonical_caches.shapes.len();
+        engine.scheduler_active = true;
+        let before_nodes = engine.node_count();
+        let before_shapes = engine.canonical_caches.shapes.len();
+        let children = [
+            engine.live_leaf,
+            engine.dead_leaf,
+            engine.live_leaf,
+            engine.dead_leaf,
+        ];
+        let mut task = ReservedJoin::new(&mut engine, children);
+        let mut finished = false;
+        for _ in 0..128 {
+            let mut budget = crate::hashlife::gc::GC_SLICE_UNITS;
+            if task.poll(&mut engine, &mut budget).is_some() {
+                finished = true;
+                break;
+            }
+        }
+        assert!(finished);
+        assert!(engine.allocation_failed());
+        assert_eq!(engine.node_count(), before_nodes);
+        assert_eq!(engine.canonical_caches.shapes.len(), before_shapes);
         engine.scheduler_active = false;
     }
 }

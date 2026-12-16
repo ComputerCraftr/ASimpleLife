@@ -1,0 +1,19 @@
+#[cfg(feature = "pooled-loader-scratch")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::hashlife) struct ShapePoolClaim {
+    offset: usize, words: usize, epoch: u64, serial: u64,
+}
+impl NodeColumns {
+    #[cfg(feature = "pooled-loader-scratch")]
+    pub(in crate::hashlife) fn claim_shape_pool(&mut self, words: usize) -> Option<ShapePoolClaim> {
+        if words == 0 || self.shape_pool_claim.is_some() { return None; }
+        let total = self.loader_pool.len().checked_mul(3)?;
+        let offset = self.pool_segment_limit_words()?;
+        if self.pool_used_words > offset || words >= total.checked_sub(offset)? { return None; }
+        let serial = self.shape_pool_serial.checked_add(1)?;
+        let claim = ShapePoolClaim { offset, words, epoch: self.pool_epoch, serial };
+        self.shape_pool_serial = serial;
+        self.shape_pool_claim = Some(claim);
+        Some(claim)
+    }
+}

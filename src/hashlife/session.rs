@@ -28,6 +28,10 @@ pub use collection::{
     HashLifeShapeReclaimPoll, HashLifeShapeReclamation, HashLifeTailPoll, HashLifeTailReclamation,
 };
 mod conversion;
+#[cfg(feature = "resumable-gc")]
+mod grid_preparation;
+#[cfg(feature = "resumable-gc")]
+pub use grid_preparation::{GridPreparationError, GridPreparationPoll, HashLifeGridPreparation};
 #[cfg(feature = "experimental-future")]
 mod disconnected_atlas;
 #[cfg(feature = "experimental-future")]

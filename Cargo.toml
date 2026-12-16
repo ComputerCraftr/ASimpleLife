@@ -5,6 +5,7 @@ edition = "2024"
 
 [features]
 default = [
+    "pooled-loader-scratch",
     "packed-leaf",
     "spatial-jump",
     "authoritative-d4",
@@ -32,7 +33,9 @@ compact-node-index = ["compact-shape-index", "resumable-gc"]
 compact-transform-index = ["compact-node-index"]
 compact-transform-roots = ["compact-transform-index"]
 segmented-transform-storage = ["compact-transform-roots"]
-reserved-gc-step = ["segmented-transform-storage", "packed-leaf"]
+reserved-gc-step = ["segmented-transform-storage", "packed-leaf", "gc-between-jumps"]
+compact-arena-fingerprint = []
+pooled-loader-scratch = ["compact-arena-fingerprint", "reserved-gc-step"]
 authoritative-d4 = []
 pressure-short-prefix = ["authoritative-d4"]
 packed-leaf = []
@@ -381,3 +384,7 @@ path = "tests/core/recoverable_errors.rs"
 
 [workspace]
 members = ["tests/proof_rust_import"]
+
+[[test]]
+name = "gc_pool_address_import"
+path = "tests/gc/pool_address_import.rs"

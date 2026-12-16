@@ -17,6 +17,34 @@ use a_simple_life::render::{
 use a_simple_life::term::terminal_size;
 use a_simple_life::tui;
 
+#[cfg(all(feature = "future-memory-audit", feature = "resumable-gc", not(test)))]
+#[path = "bin/future_measure/allocation_audit.rs"]
+mod allocation_audit;
+
+fn headless(config: &cli::Config) -> Result<(), String> {
+    #[cfg(all(feature = "future-memory-audit", feature = "resumable-gc", not(test)))]
+    if std::env::var_os("ASL_AUDIT_HEADLESS_ADVANCE").as_deref() == Some(std::ffi::OsStr::new("1"))
+    {
+        use a_simple_life::hashlife::AllocationAuditCheckpoint;
+        let mut start = [0; 3];
+        return tui::run_headless_observed(config, |entering| {
+            if entering {
+                start = allocation_audit::attempts();
+                allocation_audit::checkpoint(AllocationAuditCheckpoint::BeforeSolver);
+            } else {
+                let valid =
+                    allocation_audit::checkpoint(AllocationAuditCheckpoint::AfterSolver).is_some();
+                let end = allocation_audit::attempts();
+                let [a, z, r] = std::array::from_fn(|i| end[i].wrapping_sub(start[i]));
+                eprintln!(
+                    r#"hashlife_receipt {{"version":1,"kind":"advance_allocator","valid":{valid},"alloc":{a},"alloc_zeroed":{z},"realloc":{r}}}"#
+                );
+            }
+        });
+    }
+    tui::run_headless_source(config)
+}
+
 fn main() {
     let config = match cli::parse_args() {
         Ok(config) => config,
@@ -58,7 +86,7 @@ fn main() {
         || config.export_life106.is_some()
         || config.export_plaintext.is_some()
     {
-        if let Err(error) = tui::run_headless_source(&config) {
+        if let Err(error) = headless(&config) {
             let _ = writeln!(std::io::stderr(), "headless session failed: {error}");
             std::process::exit(1);
         }

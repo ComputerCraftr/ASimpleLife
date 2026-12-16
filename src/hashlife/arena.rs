@@ -1,3 +1,15 @@
+mod compaction;
+#[cfg(feature = "reserved-gc-step")]
+mod pooled_access;
+mod storage;
+#[cfg(not(feature = "pooled-loader-scratch"))]
+type ByteColumn = Box<[u8]>;
+#[cfg(not(feature = "pooled-loader-scratch"))]
+type ChildColumn = Box<[NodeId]>;
+#[cfg(not(feature = "pooled-loader-scratch"))]
+type PopulationColumn = Box<[u64]>;
+#[cfg(not(feature = "pooled-loader-scratch"))]
+type U32Column = Box<[u32]>;
 use std::collections::TryReserveError;
 use std::mem::size_of;
 
@@ -6,8 +18,13 @@ use crate::hashing::{hash_leaf_population, hash_u64_words_with_level};
 
 use super::{CanonicalNodeRef, NodeId, PackedNodeKey, PopulationCount, PopulationStat};
 
+#[cfg(feature = "pooled-loader-scratch")]
+pub(in crate::hashlife) mod block_pool;
+
 #[cfg(feature = "reserved-gc-step")]
 mod prepared_columns;
+#[cfg(all(feature = "reserved-gc-step", feature = "future-memory-audit"))]
+pub(in crate::hashlife) use prepared_columns::COMMIT_SEGMENT_LIMIT;
 #[cfg(feature = "reserved-gc-step")]
 pub(in crate::hashlife) use prepared_columns::PreparedNodeColumns;
 #[cfg(feature = "reserved-gc-step")]
@@ -24,23 +41,70 @@ const POPULATION_SATURATED: u8 = 1;
 #[cfg(feature = "resumable-gc")]
 const SLOT_FREE: u32 = 1 << 31;
 
+#[cfg(feature = "pooled-loader-scratch")]
+#[derive(Clone, Copy, Debug)]
+pub(in crate::hashlife) struct LoanTile {
+    pub(in crate::hashlife) key_words: [u64; 2],
+    pub(in crate::hashlife) payload: u64,
+}
+
+#[cfg(feature = "pooled-loader-scratch")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::hashlife) struct ShapePoolClaim {
+    offset: usize,
+    words: usize,
+    epoch: u64,
+    serial: u64,
+}
+
+#[cfg(feature = "pooled-loader-scratch")]
+#[derive(Debug)]
+enum PopulationColumn {
+    Owned(Box<[u64]>),
+    Pooled(usize),
+}
+
+#[cfg(feature = "pooled-loader-scratch")]
+#[derive(Debug)]
+enum ChildColumn {
+    Owned(Box<[NodeId]>),
+    Pooled(usize),
+}
+
+#[cfg(feature = "pooled-loader-scratch")]
+#[derive(Debug)]
+enum ByteColumn {
+    Owned(Box<[u8]>),
+    Pooled(usize),
+}
+
+#[cfg(feature = "pooled-loader-scratch")]
+#[derive(Debug)]
+enum U32Column {
+    Owned(Box<[u32]>),
+    Pooled(usize),
+}
+
 #[derive(Debug)]
 struct NodeSegment {
-    levels: Box<[u8]>,
-    population_los: Box<[u64]>,
-    population_his: Box<[u64]>,
+    levels: ByteColumn,
+    population_los: PopulationColumn,
+    population_his: PopulationColumn,
     // Bit 0 is population saturation. Bits 1–3 are the occurrence frame.
-    flags: Box<[u8]>,
-    nws: Box<[NodeId]>,
-    nes: Box<[NodeId]>,
-    sws: Box<[NodeId]>,
-    ses: Box<[NodeId]>,
+    flags: ByteColumn,
+    nws: ChildColumn,
+    nes: ChildColumn,
+    sws: ChildColumn,
+    ses: ChildColumn,
+    #[cfg(not(feature = "compact-arena-fingerprint"))]
     fingerprints: Box<[u64]>,
-    orbit_words: Box<[u32]>,
-    mark_words: Box<[u64]>,
-    remap: Box<[NodeId]>,
-    #[cfg(feature = "resumable-gc")]
+    orbit_words: U32Column,
+    mark_words: PopulationColumn,
+    remap: ChildColumn,
+    #[cfg(all(feature = "resumable-gc", not(feature = "pooled-loader-scratch")))]
     generations: Box<[u32]>,
+    #[cfg(feature = "pooled-loader-scratch")]
+    generations: U32Column,
     #[cfg(feature = "resumable-gc")]
     free_words: [u64; NODE_SEGMENT_LEN / 64],
     #[cfg(feature = "resumable-gc")]
@@ -58,100 +122,6 @@ pub(super) struct NodeAllocationReceipt {
     /// logical old/new header overlap. Partial segments are included on error.
     pub(super) peak_extra_bytes: u128,
     current_extra_bytes: u128,
-}
-
-impl NodeAllocationReceipt {
-    fn record_vec_growth_attempt<T>(&mut self, required_capacity: usize, additional: usize) {
-        let Some(capacity_bytes) = (required_capacity as u128).checked_mul(size_of::<T>() as u128)
-        else {
-            return;
-        };
-        if size_of::<T>() == 0 || additional == 0 || capacity_bytes > isize::MAX as u128 {
-            return;
-        }
-        let Some(bytes) = (additional as u128).checked_mul(size_of::<T>() as u128) else {
-            return;
-        };
-        self.attempts = self.attempts.saturating_add(1);
-        self.bytes = self.bytes.saturating_add(bytes);
-    }
-
-    fn record_vec_attempt<T>(&mut self, elements: usize) {
-        let Some(bytes) = elements
-            .checked_mul(size_of::<T>())
-            .filter(|bytes| *bytes <= usize::try_from(isize::MAX).unwrap_or(0))
-        else {
-            return;
-        };
-        if size_of::<T>() == 0 || elements == 0 {
-            return;
-        }
-        self.attempts = self.attempts.saturating_add(1);
-        self.bytes = self.bytes.saturating_add(bytes as u128);
-    }
-
-    fn record_initialized<T>(&mut self, elements: usize) {
-        let bytes = (elements as u128).saturating_mul(size_of::<T>() as u128);
-        self.initialized_words = self
-            .initialized_words
-            .saturating_add(bytes.div_ceil(size_of::<u64>() as u128));
-    }
-}
-
-impl NodeSegment {
-    fn try_new(receipt: &mut NodeAllocationReceipt) -> Result<Self, TryReserveError> {
-        Ok(Self {
-            levels: zeroed_boxed_slice(receipt)?,
-            population_los: zeroed_boxed_slice(receipt)?,
-            population_his: zeroed_boxed_slice(receipt)?,
-            flags: zeroed_boxed_slice(receipt)?,
-            nws: zeroed_boxed_slice(receipt)?,
-            nes: zeroed_boxed_slice(receipt)?,
-            sws: zeroed_boxed_slice(receipt)?,
-            ses: zeroed_boxed_slice(receipt)?,
-            fingerprints: zeroed_boxed_slice(receipt)?,
-            orbit_words: zeroed_boxed_slice(receipt)?,
-            mark_words: zeroed_boxed_len(NODE_SEGMENT_LEN / 64, 0, receipt)?,
-            remap: zeroed_boxed_len(NODE_SEGMENT_LEN, NodeId::MAX, receipt)?,
-            #[cfg(feature = "resumable-gc")]
-            generations: zeroed_boxed_slice(receipt)?,
-            #[cfg(feature = "resumable-gc")]
-            free_words: [0; NODE_SEGMENT_LEN / 64],
-            #[cfg(feature = "resumable-gc")]
-            free_summary: 0,
-            #[cfg(feature = "resumable-gc")]
-            free_epoch: 0,
-        })
-    }
-
-    const fn allocated_bytes() -> usize {
-        let bytes = NODE_SEGMENT_LEN
-            * (size_of::<u8>() * 2
-                + size_of::<u64>() * 3
-                + size_of::<NodeId>() * 4
-                + size_of::<u32>()
-                + size_of::<NodeId>())
-            + NODE_SEGMENT_LEN / 64 * size_of::<u64>();
-        #[cfg(feature = "resumable-gc")]
-        let bytes = bytes + NODE_SEGMENT_LEN * size_of::<u32>();
-        bytes
-    }
-
-    fn identity_ref(&self, row: usize) -> CanonicalNodeRef {
-        let orbit = CanonicalNodeRef::from_raw(self.orbit_words[row]);
-        #[cfg(feature = "authoritative-d4")]
-        let orbit = orbit.with_frame(super::Symmetry::ALL[usize::from(self.flags[row] >> 1)]);
-        orbit
-    }
-
-    fn set_identity_ref(&mut self, row: usize, identity: CanonicalNodeRef) {
-        self.orbit_words[row] = identity.raw();
-        #[cfg(feature = "authoritative-d4")]
-        {
-            self.flags[row] =
-                (self.flags[row] & POPULATION_SATURATED) | ((identity.frame() as u8) << 1);
-        }
-    }
 }
 
 fn zeroed_boxed_slice<T: Copy + Default>(
@@ -187,7 +157,29 @@ pub(super) struct NodeColumns {
     quadrant_reads: std::sync::atomic::AtomicU64,
     #[cfg(feature = "reserved-gc-step")]
     pub(super) join_workspace: Vec<super::node::join_preflight::JoinWorkspace>,
+    #[cfg(feature = "reserved-gc-step")]
+    join_legacy_borrowed: bool,
     segments: Vec<NodeSegment>,
+    #[cfg(feature = "pooled-loader-scratch")]
+    loader_pool: block_pool::BlockPool,
+    #[cfg(feature = "pooled-loader-scratch")]
+    pooled_join_published: bool,
+    #[cfg(all(feature = "pooled-loader-scratch", feature = "future-memory-audit"))]
+    relocation_legacy: LegacyRelocation,
+    #[cfg(all(feature = "pooled-loader-scratch", feature = "future-memory-audit"))]
+    relocation_legacy_borrowed: bool,
+    #[cfg(all(feature = "pooled-loader-scratch", feature = "future-memory-audit"))]
+    relocation_in_pool: bool,
+    #[cfg(feature = "pooled-loader-scratch")]
+    pool_used_words: usize,
+    #[cfg(feature = "pooled-loader-scratch")]
+    pool_epoch: u64,
+    #[cfg(feature = "pooled-loader-scratch")]
+    shape_pool_claim: Option<ShapePoolClaim>,
+    #[cfg(feature = "pooled-loader-scratch")]
+    shape_pool_serial: u64,
+    #[cfg(feature = "pooled-loader-scratch")]
+    pooled_segments: usize,
     len: usize,
     #[cfg(feature = "resumable-gc")]
     slot_revision: u64,
@@ -200,145 +192,35 @@ pub(super) struct NodeColumns {
     free_index_enabled: bool,
 }
 
+#[cfg(all(feature = "pooled-loader-scratch", feature = "future-memory-audit"))]
+#[derive(Default)]
+struct LegacyRelocation(Vec<super::gc::relocation_plan::RelocationPlan>);
+
+#[cfg(all(feature = "pooled-loader-scratch", feature = "future-memory-audit"))]
+impl std::fmt::Debug for LegacyRelocation {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("LegacyRelocation")
+            .field(&self.0.len())
+            .finish()
+    }
+}
+
+#[cfg(all(feature = "pooled-loader-scratch", feature = "future-memory-audit"))]
+pub(in crate::hashlife) enum RelocationOrigin {
+    Pool(block_pool::RelocationClaim),
+    Legacy,
+}
+
+#[cfg(feature = "reserved-gc-step")]
+pub(in crate::hashlife) enum JoinOrigin {
+    #[cfg(feature = "pooled-loader-scratch")]
+    Pool(block_pool::JoinClaim),
+    Legacy {
+        fresh: bool,
+    },
+}
+
 impl NodeColumns {
-    pub(super) fn growth_reservation_bytes_for(&self, additional: usize) -> u128 {
-        let required = self.len.saturating_add(additional);
-        let missing_rows = required.saturating_sub(self.capacity());
-        let missing_segments = missing_rows.div_ceil(NODE_SEGMENT_LEN);
-        let segment_bytes =
-            (missing_segments as u128).saturating_mul(NodeSegment::allocated_bytes() as u128);
-        let required_headers = self.segments.len().saturating_add(missing_segments);
-        let header_replacement = if required_headers > self.segments.capacity() {
-            (required_headers as u128).saturating_mul(size_of::<NodeSegment>() as u128)
-        } else {
-            0
-        };
-        segment_bytes.saturating_add(header_replacement)
-    }
-
-    pub(super) fn len(&self) -> usize {
-        self.len
-    }
-
-    #[cfg(test)]
-    pub(super) fn segment_count(&self) -> usize {
-        self.segments.len()
-    }
-
-    pub(super) fn capacity(&self) -> usize {
-        self.segments.len() * NODE_SEGMENT_LEN
-    }
-
-    pub(super) fn allocated_bytes(&self) -> usize {
-        #[cfg(feature = "reserved-gc-step")]
-        let workspace = self.join_workspace.capacity()
-            * size_of::<super::node::join_preflight::JoinWorkspace>();
-        #[cfg(not(feature = "reserved-gc-step"))]
-        let workspace = 0;
-        workspace
-            + self.segments.len() * NodeSegment::allocated_bytes()
-            + self.segments.capacity() * size_of::<NodeSegment>()
-    }
-
-    pub(super) fn try_reserve_nodes_with_receipt(
-        &mut self,
-        additional: usize,
-    ) -> (Result<(), ()>, NodeAllocationReceipt) {
-        #[cfg(feature = "reserved-gc-step")]
-        {
-            let required = self.len.saturating_add(additional);
-            let missing = required
-                .saturating_sub(self.capacity())
-                .div_ceil(NODE_SEGMENT_LEN);
-            let target = self.segments.len().saturating_add(missing);
-            if target > self.segments.capacity() && target <= prepared_columns::COMMIT_SEGMENT_LIMIT
-            {
-                let mut receipt = NodeAllocationReceipt::default();
-                let mut preparation = match prepared_columns::PreparedNodeColumns::begin(
-                    self,
-                    additional,
-                    &mut receipt,
-                ) {
-                    Ok(Some(preparation)) => preparation,
-                    Ok(None) => return (Ok(()), receipt),
-                    Err(()) => return (Err(()), receipt),
-                };
-                loop {
-                    let mut budget = NODE_SEGMENT_LEN;
-                    match preparation.poll(self, &mut budget, &mut receipt) {
-                        Ok(true) => break,
-                        Ok(false) => {}
-                        Err(()) => return (Err(()), receipt),
-                    }
-                }
-                let mut budget = NODE_SEGMENT_LEN;
-                return match preparation.commit(self, &mut budget) {
-                    Ok(true) => (Ok(()), receipt),
-                    Ok(false) | Err(()) => (Err(()), receipt),
-                };
-            }
-        }
-        self.try_reserve_nodes_synchronously(additional)
-    }
-
-    fn try_reserve_nodes_synchronously(
-        &mut self,
-        additional: usize,
-    ) -> (Result<(), ()>, NodeAllocationReceipt) {
-        let mut receipt = NodeAllocationReceipt::default();
-        let required = self.len.saturating_add(additional);
-        if required <= self.capacity() {
-            return (Ok(()), receipt);
-        }
-        let missing_segments = (required - self.capacity()).div_ceil(NODE_SEGMENT_LEN);
-        if self.segments.len().saturating_add(missing_segments) > self.segments.capacity() {
-            receipt.record_vec_growth_attempt::<NodeSegment>(
-                self.segments.len().saturating_add(missing_segments),
-                missing_segments,
-            );
-        }
-        let old_header_bytes =
-            (self.segments.capacity() as u128).saturating_mul(size_of::<NodeSegment>() as u128);
-        if self.segments.try_reserve_exact(missing_segments).is_err() {
-            return (Err(()), receipt);
-        }
-        let new_header_bytes =
-            (self.segments.capacity() as u128).saturating_mul(size_of::<NodeSegment>() as u128);
-        if new_header_bytes != old_header_bytes {
-            receipt.peak_extra_bytes = new_header_bytes;
-            receipt.current_extra_bytes = new_header_bytes.saturating_sub(old_header_bytes);
-        }
-        for _ in 0..missing_segments {
-            let segment = match NodeSegment::try_new(&mut receipt) {
-                Ok(segment) => segment,
-                Err(_) => return (Err(()), receipt),
-            };
-            self.segments.push(segment);
-        }
-        (Ok(()), receipt)
-    }
-
-    pub(super) fn push(
-        &mut self,
-        level: u32,
-        population: PopulationStat,
-        children: [NodeId; 4],
-        identity_ref: CanonicalNodeRef,
-    ) {
-        debug_assert!(
-            self.len < self.capacity(),
-            "node segment must be reserved before push"
-        );
-        let index = self.len;
-        self.len += 1;
-        self.write_node(index, level, population, children, identity_ref);
-        #[cfg(feature = "resumable-gc")]
-        {
-            let (segment, row) = self.location_mut(index);
-            segment.generations[row] = 1;
-        }
-    }
-
     fn write_node(
         &mut self,
         index: usize,
@@ -347,32 +229,88 @@ impl NodeColumns {
         children: [NodeId; 4],
         identity_ref: CanonicalNodeRef,
     ) {
+        #[cfg(feature = "pooled-loader-scratch")]
+        {
+            self.set_population_word(index, false, population.lo);
+            self.set_population_word(index, true, population.hi);
+        }
+        #[cfg(feature = "pooled-loader-scratch")]
+        for (which, child) in children.iter().copied().enumerate() {
+            self.set_child_word(index, which, child);
+        }
+        #[cfg(feature = "pooled-loader-scratch")]
+        self.set_byte_word(
+            index,
+            false,
+            u8::try_from(level).or_invariant("HashLife node level exceeded u8 capacity"),
+        );
+        #[cfg(feature = "pooled-loader-scratch")]
+        self.set_byte_word(index, true, u8::from(population.saturated));
+        #[cfg(not(feature = "pooled-loader-scratch"))]
         let (segment, row) = self.location_mut(index);
-        let [nw, ne, sw, se] = children;
-        segment.levels[row] =
-            u8::try_from(level).or_invariant("HashLife node level exceeded u8 capacity");
-        segment.population_los[row] = population.lo;
-        segment.population_his[row] = population.hi;
-        segment.flags[row] = u8::from(population.saturated);
-        segment.nws[row] = nw;
-        segment.nes[row] = ne;
-        segment.sws[row] = sw;
-        segment.ses[row] = se;
-        segment.fingerprints[row] = if level == 0 {
-            hash_leaf_population(population.lo)
-        } else {
-            hash_u64_words_with_level(level, [nw, ne, sw, se].map(u64::from))
-        };
+        let [_nw, _ne, _sw, _se] = children;
+        #[cfg(not(feature = "pooled-loader-scratch"))]
+        {
+            segment.levels[row] =
+                u8::try_from(level).or_invariant("HashLife node level exceeded u8 capacity");
+        }
+        #[cfg(not(feature = "pooled-loader-scratch"))]
+        {
+            segment.population_los[row] = population.lo;
+        }
+        #[cfg(not(feature = "pooled-loader-scratch"))]
+        {
+            segment.population_his[row] = population.hi;
+        }
+        #[cfg(not(feature = "pooled-loader-scratch"))]
+        {
+            segment.flags[row] = u8::from(population.saturated);
+        }
+        #[cfg(not(feature = "pooled-loader-scratch"))]
+        {
+            segment.nws[row] = _nw;
+        }
+        #[cfg(not(feature = "pooled-loader-scratch"))]
+        {
+            segment.nes[row] = _ne;
+        }
+        #[cfg(not(feature = "pooled-loader-scratch"))]
+        {
+            segment.sws[row] = _sw;
+        }
+        #[cfg(not(feature = "pooled-loader-scratch"))]
+        {
+            segment.ses[row] = _se;
+        }
+        #[cfg(not(feature = "compact-arena-fingerprint"))]
+        {
+            segment.fingerprints[row] = if level == 0 {
+                hash_leaf_population(population.lo)
+            } else {
+                hash_u64_words_with_level(level, [_nw, _ne, _sw, _se].map(u64::from))
+            };
+        }
+        #[cfg(not(feature = "pooled-loader-scratch"))]
         segment.set_identity_ref(row, identity_ref);
+        #[cfg(feature = "pooled-loader-scratch")]
+        self.set_identity_ref(node_id(index), identity_ref);
     }
 
     #[cfg(feature = "resumable-gc")]
     pub(super) fn slot_generation(&self, node: NodeId) -> u32 {
-        let (segment, row) = self.location(node.index());
-        segment.generations[row]
+        #[cfg(not(feature = "pooled-loader-scratch"))]
+        {
+            let (segment, row) = self.location(node.index());
+            segment.generations[row]
+        }
+        #[cfg(feature = "pooled-loader-scratch")]
+        {
+            debug_assert!(node.index() < self.len);
+            self.u32_word(node.index(), true)
+        }
     }
 
-    #[cfg(feature = "reserved-gc-step")]
+    #[cfg(feature = "resumable-gc")]
     pub(super) fn is_free_slot(&self, node: NodeId) -> bool {
         self.slot_generation(node) & SLOT_FREE != 0
     }
@@ -380,6 +318,24 @@ impl NodeColumns {
     #[cfg(feature = "resumable-gc")]
     pub(super) fn slot_revision(&self) -> u64 {
         self.slot_revision
+    }
+
+    /// Audit whether a failed search covered every possible later slot.
+    #[cfg(all(feature = "reserved-gc-step", feature = "future-memory-audit"))]
+    pub(in crate::hashlife) fn audit_failed_slot_search(
+        &self,
+        minimum: usize,
+    ) -> (usize, bool, bool) {
+        let covers_tail = minimum.checked_add(1).is_none_or(|start| {
+            start >= self.len
+                || self.segments.len().saturating_sub(start / NODE_SEGMENT_LEN)
+                    <= slot_search::MAX_SEGMENTS
+        });
+        (
+            self.free_slots,
+            self.free_index_enabled && covers_tail,
+            self.len < self.capacity(),
+        )
     }
 
     #[cfg(feature = "resumable-gc")]
@@ -390,7 +346,26 @@ impl NodeColumns {
     #[cfg(all(test, feature = "resumable-gc"))]
     pub(super) fn quadrant_column_address(&self, node: NodeId) -> *const NodeId {
         let (segment, row) = self.location(node.index());
-        &segment.nws[row]
+        #[cfg(not(feature = "pooled-loader-scratch"))]
+        {
+            &segment.nws[row]
+        }
+        #[cfg(feature = "pooled-loader-scratch")]
+        {
+            match &segment.nws {
+                ChildColumn::Owned(values) => &values[row],
+                ChildColumn::Pooled(offset) => {
+                    let word = *offset + row / 2;
+                    let tile = &self.loader_pool[word / 3];
+                    let address = match word % 3 {
+                        0 => &tile.key_words[0],
+                        1 => &tile.key_words[1],
+                        _ => &tile.payload,
+                    };
+                    std::ptr::from_ref(address).cast::<NodeId>()
+                }
+            }
+        }
     }
 
     /// Publish dead slots only after all weak indexes have been filtered.
@@ -415,6 +390,18 @@ impl NodeColumns {
             let marked = self.is_marked(index);
             let epoch = self.free_epoch;
             let index_enabled = self.free_index_enabled;
+            #[cfg(feature = "pooled-loader-scratch")]
+            let generation = self.u32_word(index, true);
+            #[cfg(feature = "pooled-loader-scratch")]
+            self.set_u32_word(
+                index,
+                true,
+                if marked {
+                    generation & !SLOT_FREE
+                } else {
+                    generation | SLOT_FREE
+                },
+            );
             let (segment, row) = self.location_mut(index);
             if row == 0 {
                 segment.free_summary = 0;
@@ -425,12 +412,19 @@ impl NodeColumns {
             if bit == 0 {
                 segment.free_words[word] = 0;
             }
+            #[cfg(not(feature = "pooled-loader-scratch"))]
             let generation = segment.generations[row];
             let was_free = generation & SLOT_FREE != 0;
             if marked {
-                segment.generations[row] &= !SLOT_FREE;
+                #[cfg(not(feature = "pooled-loader-scratch"))]
+                {
+                    segment.generations[row] &= !SLOT_FREE;
+                }
             } else {
-                segment.generations[row] |= SLOT_FREE;
+                #[cfg(not(feature = "pooled-loader-scratch"))]
+                {
+                    segment.generations[row] |= SLOT_FREE;
+                }
                 if index_enabled && generation & !SLOT_FREE < SLOT_FREE - 1 {
                     segment.free_words[word] |= 1_u64 << bit;
                     segment.free_summary |= 1_u64 << word;
@@ -528,13 +522,18 @@ impl NodeColumns {
             .slot_revision
             .checked_add(1)
             .or_invariant("eligible slot revision");
-        let (segment, row) = self.location_mut(node.index());
-        let generation = segment.generations[row];
+        let generation = self.slot_generation(node);
         assert!(
             generation & SLOT_FREE != 0 && generation & !SLOT_FREE < SLOT_FREE - 1,
             "reserved HashLife slot is available"
         );
-        segment.generations[row] = (generation & !SLOT_FREE) + 1;
+        #[cfg(feature = "pooled-loader-scratch")]
+        self.set_u32_word(node.index(), true, (generation & !SLOT_FREE) + 1);
+        let (segment, row) = self.location_mut(node.index());
+        #[cfg(not(feature = "pooled-loader-scratch"))]
+        {
+            segment.generations[row] = (generation & !SLOT_FREE) + 1;
+        }
         let word = row / 64;
         segment.free_words[word] &= !(1_u64 << (row % 64));
         if segment.free_words[word] == 0 {
@@ -548,7 +547,15 @@ impl NodeColumns {
 
     pub(super) fn level(&self, node: NodeId) -> u32 {
         let (segment, row) = self.location(node.index());
-        u32::from(segment.levels[row])
+        #[cfg(not(feature = "pooled-loader-scratch"))]
+        {
+            u32::from(segment.levels[row])
+        }
+        #[cfg(feature = "pooled-loader-scratch")]
+        {
+            let _ = (segment, row);
+            u32::from(self.byte_word(node.index(), false))
+        }
     }
 
     pub(super) fn population(&self, node: NodeId) -> u128 {
@@ -556,11 +563,21 @@ impl NodeColumns {
     }
 
     pub(super) fn population_stat(&self, node: NodeId) -> PopulationStat {
+        #[cfg(not(feature = "pooled-loader-scratch"))]
         let (segment, row) = self.location(node.index());
         PopulationStat {
+            #[cfg(not(feature = "pooled-loader-scratch"))]
             lo: segment.population_los[row],
+            #[cfg(feature = "pooled-loader-scratch")]
+            lo: self.population_word(node.index(), false),
+            #[cfg(not(feature = "pooled-loader-scratch"))]
             hi: segment.population_his[row],
+            #[cfg(feature = "pooled-loader-scratch")]
+            hi: self.population_word(node.index(), true),
+            #[cfg(not(feature = "pooled-loader-scratch"))]
             saturated: segment.flags[row] & POPULATION_SATURATED != 0,
+            #[cfg(feature = "pooled-loader-scratch")]
+            saturated: self.byte_word(node.index(), true) & POPULATION_SATURATED != 0,
         }
     }
 
@@ -571,13 +588,29 @@ impl NodeColumns {
     pub(super) fn quadrants(&self, node: NodeId) -> [NodeId; 4] {
         #[cfg(feature = "future-memory-audit")]
         self.note_quadrant_read();
-        let (segment, row) = self.location(node.index());
         [
-            segment.nws[row],
-            segment.nes[row],
-            segment.sws[row],
-            segment.ses[row],
+            self.child_for_quadrant(node, 0),
+            self.child_for_quadrant(node, 1),
+            self.child_for_quadrant(node, 2),
+            self.child_for_quadrant(node, 3),
         ]
+    }
+
+    fn child_for_quadrant(&self, node: NodeId, which: usize) -> NodeId {
+        #[cfg(feature = "pooled-loader-scratch")]
+        {
+            self.child_word(node.index(), which)
+        }
+        #[cfg(not(feature = "pooled-loader-scratch"))]
+        {
+            let (segment, row) = self.location(node.index());
+            match which {
+                0 => segment.nws[row],
+                1 => segment.nes[row],
+                2 => segment.sws[row],
+                _ => segment.ses[row],
+            }
+        }
     }
 
     #[cfg(feature = "future-memory-audit")]
@@ -602,36 +635,108 @@ impl NodeColumns {
     }
 
     pub(super) fn set_quadrants(&mut self, node: NodeId, children: [NodeId; 4]) {
+        #[cfg(feature = "pooled-loader-scratch")]
+        for (which, child) in children.iter().copied().enumerate() {
+            self.set_child_word(node.index(), which, child);
+        }
+        #[cfg(not(feature = "pooled-loader-scratch"))]
         let (segment, row) = self.location_mut(node.index());
-        let [nw, ne, sw, se] = children;
-        segment.nws[row] = nw;
-        segment.nes[row] = ne;
-        segment.sws[row] = sw;
-        segment.ses[row] = se;
+        let [_nw, _ne, _sw, _se] = children;
+        #[cfg(not(feature = "pooled-loader-scratch"))]
+        {
+            segment.nws[row] = _nw;
+        }
+        #[cfg(not(feature = "pooled-loader-scratch"))]
+        {
+            segment.nes[row] = _ne;
+        }
+        #[cfg(not(feature = "pooled-loader-scratch"))]
+        {
+            segment.sws[row] = _sw;
+        }
+        #[cfg(not(feature = "pooled-loader-scratch"))]
+        {
+            segment.ses[row] = _se;
+        }
     }
 
     pub(super) fn fingerprint(&self, node: NodeId) -> u64 {
+        #[cfg(not(feature = "compact-arena-fingerprint"))]
         let (segment, row) = self.location(node.index());
-        segment.fingerprints[row]
+        #[cfg(not(feature = "compact-arena-fingerprint"))]
+        {
+            segment.fingerprints[row]
+        }
+        #[cfg(feature = "compact-arena-fingerprint")]
+        {
+            let level = self.level(node);
+            if level == 0 {
+                hash_leaf_population(self.population_stat(node).lo)
+            } else {
+                hash_u64_words_with_level(
+                    level,
+                    [
+                        self.child_for_quadrant(node, 0),
+                        self.child_for_quadrant(node, 1),
+                        self.child_for_quadrant(node, 2),
+                        self.child_for_quadrant(node, 3),
+                    ]
+                    .map(u64::from),
+                )
+            }
+        }
     }
 
     pub(super) fn set_fingerprint(&mut self, node: NodeId, fingerprint: u64) {
-        let (segment, row) = self.location_mut(node.index());
-        segment.fingerprints[row] = fingerprint;
+        #[cfg(not(feature = "compact-arena-fingerprint"))]
+        {
+            let (segment, row) = self.location_mut(node.index());
+            segment.fingerprints[row] = fingerprint;
+        }
+        #[cfg(feature = "compact-arena-fingerprint")]
+        debug_assert_eq!(self.fingerprint(node), fingerprint);
     }
 
     pub(super) fn identity_ref(&self, node: NodeId) -> CanonicalNodeRef {
+        #[cfg(not(feature = "pooled-loader-scratch"))]
         let (segment, row) = self.location(node.index());
-        segment.identity_ref(row)
+        #[cfg(not(feature = "pooled-loader-scratch"))]
+        {
+            segment.identity_ref(row)
+        }
+        #[cfg(feature = "pooled-loader-scratch")]
+        {
+            let orbit = CanonicalNodeRef::from_raw(self.u32_word(node.index(), false));
+            #[cfg(feature = "authoritative-d4")]
+            let orbit = orbit.with_frame(
+                super::Symmetry::ALL[usize::from(self.byte_word(node.index(), true) >> 1)],
+            );
+            orbit
+        }
     }
 
     pub(super) fn set_identity_ref(&mut self, node: NodeId, identity: CanonicalNodeRef) {
-        let (segment, row) = self.location_mut(node.index());
-        segment.set_identity_ref(row, identity);
+        #[cfg(all(feature = "pooled-loader-scratch", feature = "authoritative-d4"))]
+        {
+            let flags = self.byte_word(node.index(), true);
+            self.set_byte_word(
+                node.index(),
+                true,
+                (flags & POPULATION_SATURATED) | ((identity.frame() as u8) << 1),
+            );
+        }
+        #[cfg(not(feature = "pooled-loader-scratch"))]
+        {
+            let (segment, row) = self.location_mut(node.index());
+            segment.set_identity_ref(row, identity);
+        }
+        #[cfg(feature = "pooled-loader-scratch")]
+        self.set_u32_word(node.index(), false, identity.raw());
     }
 
     pub(super) fn packed_key(&self, node: NodeId) -> PackedNodeKey {
-        if self.level(node) == 0 {
+        let level = self.level(node);
+        if level == 0 {
             return PackedNodeKey::new(
                 0,
                 [
@@ -642,58 +747,51 @@ impl NodeColumns {
                 ],
             );
         }
-        PackedNodeKey::new(self.level(node), self.quadrants(node))
+        PackedNodeKey::new(level, self.quadrants(node))
     }
 
     pub(super) fn packed_key_and_fingerprint(&self, node: NodeId) -> (PackedNodeKey, u64) {
-        (self.packed_key(node), self.fingerprint(node))
+        let key = self.packed_key(node);
+        #[cfg(feature = "compact-arena-fingerprint")]
+        if key.level != 0 {
+            return (
+                key,
+                hash_u64_words_with_level(key.level, key.children.map(u64::from)),
+            );
+        }
+        (key, self.fingerprint(node))
     }
 
-    pub(super) fn copy_node(&mut self, source: usize, target: usize) {
-        if source == target {
-            return;
-        }
-        let source_id = node_id(source);
-        let level = self.level(source_id);
-        let population = self.population_stat(source_id);
-        let children = self.quadrants(source_id);
-        let fingerprint = self.fingerprint(source_id);
-        let identity = self.identity_ref(source_id);
-        let (segment, row) = self.location_mut(target);
-        segment.levels[row] = u8::try_from(level).or_invariant("node level exceeds u8");
-        segment.population_los[row] = population.lo;
-        segment.population_his[row] = population.hi;
-        segment.flags[row] = u8::from(population.saturated);
-        let [nw, ne, sw, se] = children;
-        segment.nws[row] = nw;
-        segment.nes[row] = ne;
-        segment.sws[row] = sw;
-        segment.ses[row] = se;
-        segment.fingerprints[row] = fingerprint;
-        segment.set_identity_ref(row, identity);
-        #[cfg(feature = "resumable-gc")]
+    fn mark_word(&self, segment: usize, word: usize) -> u64 {
+        #[cfg(not(feature = "pooled-loader-scratch"))]
         {
-            segment.generations[row] &= !SLOT_FREE;
+            self.segments[segment].mark_words[word]
         }
-    }
-
-    pub(super) fn set_len_after_compaction(&mut self, len: usize) {
-        debug_assert!(len <= self.len);
-        self.len = len;
-        #[cfg(feature = "resumable-gc")]
+        #[cfg(feature = "pooled-loader-scratch")]
         {
-            self.free_slots = 0;
-            self.free_index_enabled = false;
+            match &self.segments[segment].mark_words {
+                PopulationColumn::Owned(values) => values[word],
+                PopulationColumn::Pooled(offset) => {
+                    Self::pool_word(&self.loader_pool, offset + word)
+                }
+            }
         }
     }
 
-    pub(super) fn release_tail_segments_slice(&mut self, budget: &mut usize) -> bool {
-        let keep = self.len.div_ceil(NODE_SEGMENT_LEN);
-        while self.segments.len() > keep && *budget > 0 {
-            self.segments.pop();
-            *budget -= 1;
+    fn set_mark_word(&mut self, segment: usize, word: usize, value: u64) {
+        #[cfg(not(feature = "pooled-loader-scratch"))]
+        {
+            self.segments[segment].mark_words[word] = value;
         }
-        self.segments.len() == keep
+        #[cfg(feature = "pooled-loader-scratch")]
+        {
+            match &mut self.segments[segment].mark_words {
+                PopulationColumn::Owned(values) => values[word] = value,
+                PopulationColumn::Pooled(offset) => {
+                    Self::set_pool_word(&mut self.loader_pool, *offset + word, value)
+                }
+            }
+        }
     }
 
     /// Clear mark words from `cursor`, charging one unit per word.
@@ -703,7 +801,7 @@ impl NodeColumns {
         while *cursor < total && *budget > 0 {
             let segment = *cursor / words_per_segment;
             let word = *cursor % words_per_segment;
-            self.segments[segment].mark_words[word] = 0;
+            self.set_mark_word(segment, word, 0);
             *cursor += 1;
             *budget -= 1;
         }
@@ -715,18 +813,49 @@ impl NodeColumns {
         if node == NodeId::MAX || index >= self.len {
             return;
         }
-        let segment = &mut self.segments[index >> NODE_SEGMENT_SHIFT];
+        let segment = index >> NODE_SEGMENT_SHIFT;
         let row = index & NODE_SEGMENT_MASK;
-        segment.mark_words[row / 64] |= 1_u64 << (row % 64);
+        let word = row / 64;
+        self.set_mark_word(
+            segment,
+            word,
+            self.mark_word(segment, word) | (1_u64 << (row % 64)),
+        );
     }
 
     pub(super) fn is_marked(&self, index: usize) -> bool {
         if index >= self.capacity() {
             return false;
         }
-        let segment = &self.segments[index >> NODE_SEGMENT_SHIFT];
+        let segment = index >> NODE_SEGMENT_SHIFT;
         let row = index & NODE_SEGMENT_MASK;
-        (segment.mark_words[row / 64] & (1_u64 << (row % 64))) != 0
+        (self.mark_word(segment, row / 64) & (1_u64 << (row % 64))) != 0
+    }
+
+    /// Zero-based rank of a marked row within its segment. The call is
+    /// all-or-nothing so a short work budget cannot publish a partial rank.
+    #[cfg(all(feature = "reserved-gc-step", feature = "future-memory-audit"))]
+    pub(super) fn marked_segment_rank(&self, node: NodeId, budget: &mut usize) -> Option<usize> {
+        let index = node.index();
+        if index >= self.len || !self.is_marked(index) {
+            return None;
+        }
+        let row = index & NODE_SEGMENT_MASK;
+        let words = row / 64;
+        let charge = words.checked_add(1)?;
+        if *budget < charge {
+            return None;
+        }
+        *budget -= charge;
+        let segment = index >> NODE_SEGMENT_SHIFT;
+        let mut rank = 0_usize;
+        for word in 0..words {
+            rank += self.mark_word(segment, word).count_ones() as usize;
+        }
+        let bit = row % 64;
+        rank += (self.mark_word(segment, words) & ((1_u64 << bit).wrapping_sub(1))).count_ones()
+            as usize;
+        Some(rank)
     }
 
     pub(super) fn count_marks_slice(
@@ -740,7 +869,7 @@ impl NodeColumns {
         while *cursor < total && *budget > 0 {
             let segment = *cursor / words_per_segment;
             let word = *cursor % words_per_segment;
-            *count += self.segments[segment].mark_words[word].count_ones() as usize;
+            *count += self.mark_word(segment, word).count_ones() as usize;
             *cursor += 1;
             *budget -= 1;
         }
@@ -750,10 +879,17 @@ impl NodeColumns {
     pub(super) fn clear_remap_slice(&mut self, cursor: &mut usize, budget: &mut usize) -> bool {
         let total = self.capacity();
         while *cursor < total && *budget > 0 {
-            let segment = *cursor >> NODE_SEGMENT_SHIFT;
             let row = *cursor & NODE_SEGMENT_MASK;
             let count = (NODE_SEGMENT_LEN - row).min(*budget);
-            self.segments[segment].remap[row..row + count].fill(NodeId::MAX);
+            #[cfg(not(feature = "pooled-loader-scratch"))]
+            {
+                let segment = *cursor >> NODE_SEGMENT_SHIFT;
+                self.segments[segment].remap[row..row + count].fill(NodeId::MAX);
+            }
+            #[cfg(feature = "pooled-loader-scratch")]
+            for index in *cursor..*cursor + count {
+                self.set_child_word(index, 4, NodeId::MAX);
+            }
             *cursor += count;
             *budget -= count;
         }
@@ -761,14 +897,24 @@ impl NodeColumns {
     }
 
     pub(super) fn set_remap(&mut self, old_index: usize, new_node: NodeId) {
-        let segment = &mut self.segments[old_index >> NODE_SEGMENT_SHIFT];
-        segment.remap[old_index & NODE_SEGMENT_MASK] = new_node;
+        #[cfg(not(feature = "pooled-loader-scratch"))]
+        {
+            let segment = &mut self.segments[old_index >> NODE_SEGMENT_SHIFT];
+            segment.remap[old_index & NODE_SEGMENT_MASK] = new_node;
+        }
+        #[cfg(feature = "pooled-loader-scratch")]
+        self.set_child_word(old_index, 4, new_node);
     }
 
     /// Return a traversal scratch link to its quiescent sentinel.
     pub(super) fn clear_node_remap(&mut self, node: NodeId) {
-        let (segment, row) = self.location_mut(node.index());
-        segment.remap[row] = NodeId::MAX;
+        #[cfg(not(feature = "pooled-loader-scratch"))]
+        {
+            let (segment, row) = self.location_mut(node.index());
+            segment.remap[row] = NodeId::MAX;
+        }
+        #[cfg(feature = "pooled-loader-scratch")]
+        self.set_child_word(node.index(), 4, NodeId::MAX);
     }
 
     pub(super) fn remap(&self, old_node: NodeId) -> Option<NodeId> {
@@ -776,8 +922,10 @@ impl NodeColumns {
         if index >= self.capacity() {
             return None;
         }
-        let segment = &self.segments[index >> NODE_SEGMENT_SHIFT];
-        let remapped = segment.remap[index & NODE_SEGMENT_MASK];
+        #[cfg(not(feature = "pooled-loader-scratch"))]
+        let remapped = self.segments[index >> NODE_SEGMENT_SHIFT].remap[index & NODE_SEGMENT_MASK];
+        #[cfg(feature = "pooled-loader-scratch")]
+        let remapped = self.child_word(index, 4);
         (remapped != NodeId::MAX).then_some(remapped)
     }
 

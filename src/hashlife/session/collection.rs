@@ -1,6 +1,8 @@
 #[cfg(any(feature = "reserved-gc-step", feature = "gc-between-jumps"))]
 mod advance_error;
 #[cfg(feature = "reserved-gc-step")]
+mod reserved_prepare;
+#[cfg(feature = "reserved-gc-step")]
 pub(super) mod reserved_step;
 #[cfg(any(all(test, feature = "resumable-gc"), feature = "compact-node-index"))]
 use super::NodeId;
@@ -91,6 +93,14 @@ impl HashLifeSession {
     #[cfg(feature = "resumable-gc")]
     pub fn reclamation_stats(&self) -> super::super::HashLifeReclamationStats {
         super::super::HashLifeReclamationStats {
+            #[cfg(feature = "future-memory-audit")]
+            slot_eligibility: self.engine.allocation_lifetime.slot_eligibility,
+            #[cfg(feature = "future-memory-audit")]
+            optional_storage_bytes: (
+                self.engine.canonical_caches.releasable_mapping_bytes(),
+                self.engine.result_caches.releasable_secondary_bytes(),
+                self.engine.result_caches.jump.allocated_bytes() as u128,
+            ),
             #[cfg(feature = "future-memory-audit")]
             last_denial: self.engine.allocation_lifetime.last_denial,
             #[cfg(feature = "future-memory-audit")]

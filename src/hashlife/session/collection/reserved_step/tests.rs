@@ -384,6 +384,100 @@ fn changed_root_invalidates_prepared_admission() {
     let advance = session.into_polled_advance(1);
     assert!(!advance.has_prepared_stream());
 }
+
+#[test]
+fn interrupted_join_growth_releases_staged_storage_and_keeps_root() {
+    let grid = random_soup(32, 32, 37, 0x42);
+    let mut session = HashLifeSession::new();
+    session.try_load_grid(&grid).or_invariant("load");
+    let root = session.current_root;
+    let rows = session.engine.node_count() + 256;
+    assert!(session.reserve_step_rows(rows));
+    let mut stream = Stream::new(&session).or_invariant("stream");
+    session.engine.scheduler_active = true;
+    session
+        .engine
+        .node_columns
+        .join_workspace
+        .push(JoinWorkspace::default());
+    session
+        .engine
+        .begin_allocation_transaction(session.limits.hard_memory_bytes);
+    assert!(
+        !stream
+            .poll_growth(&mut session.engine)
+            .or_invariant("staged")
+    );
+    assert!(stream.has_active_growth(&session.engine));
+    stream.abort_growth(&mut session.engine);
+    session.engine.scheduler_active = false;
+    session.engine.allocation_hard_limit = session.limits.hard_memory_bytes;
+    assert_eq!(session.engine.allocation_transient_reserved, 0);
+    assert_eq!(session.current_root, root);
+    assert_eq!(session.sample_grid().or_invariant("unchanged"), grid);
+}
+
+#[test]
+fn public_growth_cancellation_restores_root_and_retries() {
+    let grid = random_soup(128, 128, 37, 0x6123);
+    let mut session = HashLifeSession::new();
+    session.try_load_grid(&grid).or_invariant("load");
+    let used = session.allocated_bytes();
+    session.set_limits(HashLifeLimits {
+        soft_memory_bytes: 0,
+        hard_memory_bytes: used * 3 / 2,
+    });
+    let pause = Arc::new(AtomicBool::new(false));
+    let stop = Arc::new(AtomicBool::new(false));
+    let mut advance = session.into_polled_advance_interruptible(1, Arc::clone(&pause), stop);
+    for _ in 0..1_000_000 {
+        assert_eq!(advance.poll(), HashLifeAdvancePoll::Pending);
+        if advance.growth_is_pending() {
+            break;
+        }
+    }
+    assert!(
+        advance.growth_is_pending(),
+        "fixture must reach a live staged growth"
+    );
+    pause.store(true, Ordering::Relaxed);
+    assert!(matches!(
+        advance.poll(),
+        HashLifeAdvancePoll::Complete(Err(HashLifeAdvanceError::Cancelled {
+            reached_generation: 0,
+            ..
+        }))
+    ));
+    let mut session = advance.into_session();
+    assert_eq!(session.engine.allocation_transient_reserved, 0);
+    assert_eq!(session.generation(), 0);
+    assert_eq!(session.sample_grid().or_invariant("root preserved"), grid);
+    pause.store(false, Ordering::Relaxed);
+    session.set_limits(HashLifeLimits {
+        soft_memory_bytes: 0,
+        hard_memory_bytes: used * 4,
+    });
+    let mut retry = session.into_polled_advance(1);
+    let mut result = None;
+    for _ in 0..1_000_000 {
+        if let HashLifeAdvancePoll::Complete(done) = retry.poll() {
+            result = Some(done);
+            break;
+        }
+    }
+    assert_eq!(
+        result
+            .or_invariant("bounded retry")
+            .or_invariant("retry")
+            .reached_generation,
+        1
+    );
+    assert_eq!(
+        retry.into_session().sample_grid().or_invariant("exact"),
+        step_grid(&grid)
+    );
+}
+
 #[test]
 fn final_carry_cancel_then_clear_does_not_rebuild_the_result() {
     let mut session = HashLifeSession::new();
@@ -402,7 +496,13 @@ fn final_carry_cancel_then_clear_does_not_rebuild_the_result() {
     // Construct the reachable final-carry shape directly, avoiding unrelated
     // tile acquisition and ensuring the nonempty path performs its join.
     let depth = stream.level - 2;
-    stream.siblings[depth as usize] = [child; 3];
+    let mut workspace = JoinWorkspace {
+        siblings: [[root; 3]; 11],
+        ..JoinWorkspace::default()
+    };
+    workspace.siblings[depth as usize] = [child; 3];
+    session.engine.node_columns.join_workspace.push(workspace);
+    stream.workspace_started = true;
     stream.phase = super::BuildPhase::Carry {
         node: child,
         depth,
@@ -435,4 +535,306 @@ fn final_carry_cancel_then_clear_does_not_rebuild_the_result() {
     result.or_invariant("retry succeeds");
     assert_eq!(session.current_root, Some(completed));
     assert_eq!(session.current_generation, 1);
+}
+
+#[cfg(feature = "future-memory-audit")]
+#[test]
+fn relocation_plan_maps_live_and_pending_without_publishing() {
+    let grid = random_soup(64, 64, 37, 0x72a9);
+    let mut session = HashLifeSession::new();
+    session.try_load_grid(&grid).or_invariant("load");
+    assert!(session.reserve_step_rows(session.engine.node_count() + 16384));
+    let root = session.current_root;
+    let mut stream = Stream::new(&session).or_invariant("stream");
+    assert!(stream.poll(&mut session, None).is_none());
+    assert!(stream.begin_relocation_plan(&mut session.engine));
+    let mut live = 0;
+    for _ in 0..100_000 {
+        match stream.poll_relocation_plan(&mut session.engine) {
+            Some((true, count, spare)) => {
+                live = count;
+                assert_eq!(spare, session.engine.node_columns.capacity() - live);
+                break;
+            }
+            Some((false, 0, 0)) => {}
+            _ => crate::invariant_failure!("relocation plan refused"),
+        }
+    }
+    assert!(live > 0);
+    #[cfg(feature = "pooled-loader-scratch")]
+    let plan = session
+        .engine
+        .node_columns
+        .relocation_first()
+        .or_invariant("ready plan");
+    #[cfg(not(feature = "pooled-loader-scratch"))]
+    let plan = session
+        .engine
+        .node_columns
+        .join_first()
+        .and_then(|workspace| workspace.relocation.as_ref())
+        .or_invariant("ready plan");
+    let workspace = session
+        .engine
+        .node_columns
+        .join_first()
+        .or_invariant("join workspace");
+    for node in workspace
+        .nibbles
+        .iter()
+        .chain(workspace.empty_levels.iter())
+        .flatten()
+    {
+        assert!(session.engine.node_columns.is_marked(node.index()));
+    }
+    for node in workspace.siblings.iter().flatten() {
+        assert!(session.engine.node_columns.is_marked(node.index()));
+    }
+    if let Some(join) = &workspace.join {
+        for node in join.pending_children() {
+            assert!(session.engine.node_columns.is_marked(node.index()));
+        }
+    }
+    match &stream.phase {
+        super::BuildPhase::Tile { .. } => {}
+        super::BuildPhase::Empty { node, .. } | super::BuildPhase::Carry { node, .. } => {
+            assert!(session.engine.node_columns.is_marked(node.index()));
+        }
+        super::BuildPhase::Crop { children, .. } => {
+            for node in children {
+                assert!(session.engine.node_columns.is_marked(node.index()));
+            }
+        }
+    }
+    if let Some(Ok(node)) = stream.deferred {
+        assert!(session.engine.node_columns.is_marked(node.index()));
+    }
+    assert!(session.engine.stats.gc.gc_engine_slice_max_units <= 4096);
+    let mut rank = 0;
+    for index in 0..session.engine.node_count() {
+        if session.engine.node_columns.is_marked(index) {
+            let node = super::NodeId::try_from(index).or_invariant("node");
+            let mut budget = 64;
+            let mapped = plan
+                .mapped(&session.engine, node, &mut budget)
+                .or_invariant("mapped");
+            assert_eq!(mapped.index(), rank);
+            rank += 1;
+        }
+    }
+    assert_eq!(rank, live);
+    assert!(stream.begin_relocation_stage(&mut session.engine));
+    let mut staged = None;
+    for _ in 0..100_000 {
+        match stream.poll_relocation_stage(&mut session.engine) {
+            Some((true, fixed, required, available, copied, tail_segments, last_live)) => {
+                staged = Some((fixed, required, available, copied, tail_segments, last_live));
+                break;
+            }
+            Some((false, _, _, _, _, _, _)) => {}
+            _ => crate::invariant_failure!("staging refused"),
+        }
+    }
+    let (fixed, required, available, copied, tail_segments, last_live) =
+        staged.or_invariant("stage completed");
+    assert_eq!(fixed + required, live);
+    assert!(copied <= required && copied <= available);
+    assert!(last_live <= live);
+    assert!(
+        tail_segments
+            <= session
+                .engine
+                .node_count()
+                .div_ceil(crate::hashlife::arena::NODE_SEGMENT_LEN)
+    );
+    assert_eq!(session.current_root, root);
+    assert_eq!(session.current_generation, 0);
+    stream.abort_growth(&mut session.engine);
+    let mut completed = None;
+    for _ in 0..1_000_000 {
+        if let Some(result) = stream.poll(&mut session, None) {
+            completed = Some(result);
+            break;
+        }
+    }
+    assert_eq!(
+        completed
+            .or_invariant("completed")
+            .or_invariant("tick")
+            .reached_generation,
+        1
+    );
+    assert_eq!(
+        session.sample_grid().or_invariant("exact"),
+        step_grid(&grid)
+    );
+}
+
+#[cfg(feature = "future-memory-audit")]
+#[test]
+fn relocation_plan_cancellation_returns_the_unmodified_session() {
+    let grid = random_soup(64, 64, 37, 0x971);
+    let mut session = HashLifeSession::new();
+    session.try_load_grid(&grid).or_invariant("load");
+    assert!(session.reserve_step_rows(session.engine.node_count() + 16384));
+    let pause = Arc::new(AtomicBool::new(false));
+    let stop = Arc::new(AtomicBool::new(false));
+    let mut advance = session.into_polled_advance_interruptible(1, Arc::clone(&pause), stop);
+    let mut began = false;
+    for _ in 0..100_000 {
+        assert_eq!(advance.poll(), HashLifeAdvancePoll::Pending);
+        if advance.audit_begin_relocation_plan() {
+            began = true;
+            break;
+        }
+    }
+    assert!(began);
+    assert_eq!(advance.audit_poll_relocation_plan(), Some((false, 0, 0)));
+    pause.store(true, Ordering::Relaxed);
+    assert_eq!(advance.audit_poll_relocation_plan(), None);
+    assert!(matches!(
+        advance.poll(),
+        HashLifeAdvancePoll::Complete(Err(HashLifeAdvanceError::Cancelled {
+            reached_generation: 0,
+            ..
+        }))
+    ));
+    let mut restored = advance.into_session();
+    assert_eq!(restored.generation(), 0);
+    assert_eq!(restored.sample_grid().or_invariant("preserved"), grid);
+    #[cfg(feature = "pooled-loader-scratch")]
+    assert!(restored.engine.node_columns.relocation_first().is_none());
+    #[cfg(not(feature = "pooled-loader-scratch"))]
+    assert!(
+        restored
+            .engine
+            .node_columns
+            .join_first()
+            .is_some_and(|workspace| workspace.relocation.is_none())
+    );
+}
+
+#[cfg(feature = "future-memory-audit")]
+#[test]
+fn partial_relocation_stage_cancels_into_the_original_session() {
+    let mut session = HashLifeSession::new();
+    let leaves = [session.engine.dead_leaf, session.engine.live_leaf];
+    let mut first = Vec::new();
+    for bits in 0..16 {
+        first.push(session.engine.join(
+            leaves[bits & 1],
+            leaves[(bits >> 1) & 1],
+            leaves[(bits >> 2) & 1],
+            leaves[(bits >> 3) & 1],
+        ));
+    }
+    let mut second = Vec::new();
+    for i in 0..256 {
+        second.push(
+            session
+                .engine
+                .join(first[i & 15], first[i >> 4], first[0], first[0]),
+        );
+    }
+    let mut third = Vec::new();
+    for i in 0..4096 {
+        third.push(
+            session
+                .engine
+                .join(second[i & 255], second[i >> 8], second[0], second[0]),
+        );
+    }
+    let mut frontier = third[3840..].to_vec();
+    while frontier.len() > 4 {
+        let (groups, remainder) = frontier.as_chunks::<4>();
+        assert!(remainder.is_empty());
+        frontier = groups
+            .iter()
+            .map(|q| session.engine.join(q[0], q[1], q[2], q[3]))
+            .collect();
+    }
+    let root = session
+        .engine
+        .join(frontier[0], frontier[1], frontier[2], frontier[3]);
+    session.current_root = Some(root);
+    session.engine.record_retained_root(root);
+    let expected = session.sample_grid().or_invariant("original grid");
+    while session.engine.poll_incremental_mark().is_none() {}
+    let mut reclaim = super::super::tail::begin_scattered_owned(session);
+    loop {
+        match reclaim.poll() {
+            HashLifeTailPoll::Pending => {}
+            HashLifeTailPoll::Complete => break,
+            HashLifeTailPoll::Unavailable => crate::invariant_failure!("scattered fixture"),
+        }
+    }
+    let mut session = reclaim.into_session();
+    assert!(session.reserve_step_rows(session.engine.node_count() + 16384));
+    let pause = Arc::new(AtomicBool::new(false));
+    let stop = Arc::new(AtomicBool::new(false));
+    let mut advance = session.into_polled_advance_interruptible(1, Arc::clone(&pause), stop);
+    let mut began = false;
+    for _ in 0..100_000 {
+        assert_eq!(advance.poll(), HashLifeAdvancePoll::Pending);
+        if advance.audit_begin_relocation_plan() {
+            began = true;
+            break;
+        }
+    }
+    assert!(began);
+    for _ in 0..100_000 {
+        match advance.audit_poll_relocation_plan() {
+            Some((true, _, _)) => break,
+            Some((false, 0, 0)) => {}
+            _ => crate::invariant_failure!("plan refused"),
+        }
+    }
+    assert!(advance.audit_begin_relocation_stage());
+    let mut partial = false;
+    for _ in 0..100_000 {
+        match advance.audit_poll_relocation_stage() {
+            Some((false, _, _, _, copied, _, _)) if copied > 0 => {
+                partial = true;
+                break;
+            }
+            Some((false, _, _, _, _, _, _)) => {}
+            _ => break,
+        }
+    }
+    assert!(
+        partial,
+        "fixture must stop after physical copies and before staging completes"
+    );
+    pause.store(true, Ordering::Relaxed);
+    assert_eq!(advance.audit_poll_relocation_stage(), None);
+    assert!(matches!(
+        advance.poll(),
+        HashLifeAdvancePoll::Complete(Err(HashLifeAdvanceError::Cancelled {
+            reached_generation: 0,
+            ..
+        }))
+    ));
+    let mut restored = advance.into_session();
+    assert_eq!(restored.generation(), 0);
+    assert_eq!(
+        restored.sample_grid().or_invariant("restored grid"),
+        expected
+    );
+    pause.store(false, Ordering::Relaxed);
+    let mut retry = restored.into_polled_advance(1);
+    let mut result = None;
+    for _ in 0..1_000_000 {
+        if let HashLifeAdvancePoll::Complete(done) = retry.poll() {
+            result = Some(done);
+            break;
+        }
+    }
+    assert!(result.or_invariant("retry completed").is_ok());
+    assert_eq!(
+        retry
+            .into_session()
+            .sample_grid()
+            .or_invariant("retry grid"),
+        step_grid(&expected)
+    );
 }

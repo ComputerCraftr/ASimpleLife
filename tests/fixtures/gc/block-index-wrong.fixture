@@ -1,0 +1,15 @@
+const TILES_PER_BLOCK: usize = OWNER_BYTES.div_ceil(std::mem::size_of::<LoanTile>());
+const HEADER_BLOCKS: usize = if cfg!(feature = "future-memory-audit") { 2 } else { 1 };
+impl Index<usize> for BlockPool {
+    type Output = LoanTile;
+    fn index(&self, index: usize) -> &Self::Output {
+        assert!(index < self.tile_len);
+        if self.legacy_mode { return &self.legacy[index]; }
+        match &self.blocks[HEADER_BLOCKS + index / TILES_PER_BLOCK] {
+            Block::Tiles(tiles) => &tiles[(index + 1) % TILES_PER_BLOCK],
+            Block::Join(_) => crate::invariant_failure!("join block excluded from tile indexing"),
+            #[cfg(feature = "future-memory-audit")]
+            Block::Relocation(_) => { crate::invariant_failure!("relocation block excluded from tile indexing") }
+        }
+    }
+}

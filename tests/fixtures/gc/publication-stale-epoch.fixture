@@ -1,0 +1,14 @@
+impl PreparedNodeColumns {
+    fn pool_current(&self, columns: &NodeColumns) -> bool {
+        #[cfg(feature = "pooled-loader-scratch")]
+        {
+            columns.pool_used_words == self.old_pool_used
+                && columns.pool_epoch != self.old_pool_epoch
+                && columns.loader_pool.len() == self.old_pool_len
+                && columns.loader_pool.capacity() == self.old_pool_capacity
+                && columns.loader_pool.as_ptr() as usize == self.old_pool_address
+        }
+        #[cfg(not(feature = "pooled-loader-scratch"))]
+        { let _ = columns; true }
+    }
+}

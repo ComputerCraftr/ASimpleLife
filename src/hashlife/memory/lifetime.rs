@@ -14,6 +14,11 @@ pub(crate) struct EngineAllocationLifetime {
     pub(crate) pressure_retries: u64,
     #[cfg(feature = "future-memory-audit")]
     pub(crate) last_denial: Option<(&'static str, u32, u128, u128, u128)>,
+    #[cfg(feature = "future-memory-audit")]
+    pub(crate) strict_d4_failure: Option<u8>,
+    /// Fixed counters for eligible hits and exhausted searches; no allocation.
+    #[cfg(feature = "future-memory-audit")]
+    pub(crate) slot_eligibility: [u64; 6],
     /// Canonical mappings, non-jump secondary caches, and resident jump bytes
     /// at the precise denial site, before rollback or later cleanup.
     #[cfg(feature = "future-memory-audit")]
@@ -118,7 +123,7 @@ impl HashLifeEngine {
         }
     }
 
-    pub(super) fn record_reservation_bound(&mut self, candidate: u128) {
+    pub(in crate::hashlife) fn record_reservation_bound(&mut self, candidate: u128) {
         if !TRACK_ENGINE_LIFETIMES {
             return;
         }
@@ -166,7 +171,7 @@ impl HashLifeEngine {
         self.sample_allocation_lifetime();
     }
 
-    pub(super) fn record_known_allocator_attempt(&mut self, bytes: u128) {
+    pub(in crate::hashlife) fn record_known_allocator_attempt(&mut self, bytes: u128) {
         // This records a logical Vec allocator API call, not a physical malloc.
         self.future_state
             .admission

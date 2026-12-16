@@ -3,6 +3,12 @@ use std::mem::size_of;
 use super::{CanonicalNodeRef, HashLifeEngine, NodeId, PackedTransformId};
 use crate::probe_table::{ProbeKey, ProbeMode, ProbeTable};
 
+#[cfg(feature = "future-memory-audit")]
+mod audit_site;
+#[cfg(feature = "future-memory-audit")]
+pub use audit_site::allocation_audit_site;
+#[cfg(all(feature = "future-memory-audit", feature = "reserved-gc-step"))]
+pub(in crate::hashlife) use audit_site::enter as enter_allocation_audit_site;
 #[cfg(feature = "reserved-gc-step")]
 mod index_pair;
 #[cfg(feature = "reserved-gc-step")]
@@ -11,6 +17,8 @@ mod index_prepare;
 pub(in crate::hashlife) use index_prepare::CompactIndexKind;
 #[cfg(feature = "reserved-gc-step")]
 mod batch_prepare;
+#[cfg(feature = "reserved-gc-step")]
+pub(in crate::hashlife) use batch_prepare::BatchPreparation;
 mod lifetime;
 mod mandatory;
 mod mandatory_nodes;
@@ -100,6 +108,10 @@ impl HashLifeEngine {
         self.allocation_lifetime.scoped_transient_bytes = 0;
         self.sample_allocation_lifetime();
         self.allocation_failure = None;
+        #[cfg(feature = "future-memory-audit")]
+        {
+            self.allocation_lifetime.strict_d4_failure = None;
+        }
         self.allocation_transaction_active = true;
     }
 

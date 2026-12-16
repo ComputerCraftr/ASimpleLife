@@ -26,6 +26,18 @@ pub(super) fn method_with_attrs<'a>(
     name: &str,
     expected: &[syn::Attribute],
 ) -> Result<&'a [Stmt], String> {
+    Ok(method_item_with_attrs(file, ty, name, expected)?
+        .block
+        .stmts
+        .as_slice())
+}
+
+pub(super) fn method_item_with_attrs<'a>(
+    file: &'a syn::File,
+    ty: &str,
+    name: &str,
+    expected: &[syn::Attribute],
+) -> Result<&'a syn::ImplItemFn, String> {
     let mut found = None;
     for item in &file.items {
         if let Item::Impl(i) = item
@@ -40,9 +52,9 @@ pub(super) fn method_with_attrs<'a>(
                             .iter()
                             .filter(|a| !a.path().is_ident("doc"))
                             .ne(expected.iter())
-                        || found.replace(f.block.stmts.as_slice()).is_some())
+                        || found.replace(f).is_some())
                 {
-                    return Err(format!("ambiguous {name}"));
+                    return Err(format!("ambiguous {ty}::{name}"));
                 }
             }
         }
@@ -86,6 +98,41 @@ fn flag(s: &Stmt) -> Result<&'static str, String> {
 }
 
 pub fn translate(stream: &str, memory: &str, owner: &str, errors: &str) -> Result<String, String> {
+    translate_for(stream, memory, owner, errors, None, false)
+}
+
+pub fn translate_block(
+    stream: &str,
+    memory: &str,
+    owner: &str,
+    errors: &str,
+    arena_pool: (&str, &str),
+) -> Result<String, String> {
+    super::gc_reserved_join::verify(arena_pool.0, arena_pool.1)?;
+    super::gc_reserved_join::verify_lease(stream, arena_pool.0, arena_pool.1)?;
+    translate_for(stream, memory, owner, errors, Some(arena_pool), false)
+}
+
+pub fn translate_block_stack(
+    stream: &str,
+    memory: &str,
+    owner: &str,
+    errors: &str,
+    arena_pool: (&str, &str),
+) -> Result<String, String> {
+    super::gc_reserved_join::verify(arena_pool.0, arena_pool.1)?;
+    super::gc_reserved_join::verify_lease(stream, arena_pool.0, arena_pool.1)?;
+    translate_for(stream, memory, owner, errors, Some(arena_pool), true)
+}
+
+fn translate_for(
+    stream: &str,
+    memory: &str,
+    owner: &str,
+    errors: &str,
+    arena_pool: Option<(&str, &str)>,
+    stack: bool,
+) -> Result<String, String> {
     let parse = |s| syn::parse_file(s).map_err(|e| e.to_string());
     let stream = parse(stream)?;
     let memory = parse(memory)?;
@@ -104,11 +151,14 @@ pub fn translate(stream: &str, memory: &str, owner: &str, errors: &str) -> Resul
         return Err("changed safepoint".into());
     }
     let [
+        abort_plan,
         deferred,
         root,
         Stmt::Expr(Expr::If(start), None),
         generation,
         saved,
+        growth,
+        Stmt::Expr(Expr::If(growth_branch), None),
         cap,
         begin,
         build,
@@ -116,8 +166,8 @@ pub fn translate(stream: &str, memory: &str, owner: &str, errors: &str) -> Resul
         restore,
         Stmt::Expr(Expr::If(failed), None),
         pending,
-        late_cancel,
-        clear_completed,
+        Stmt::Expr(Expr::If(late_cancel), None),
+        clear_deferred,
         release,
         finish,
         publish,
@@ -133,6 +183,14 @@ pub fn translate(stream: &str, memory: &str, owner: &str, errors: &str) -> Resul
     else {
         return Err("reserved poll flow".into());
     };
+    if *abort_plan
+        != parse_quote!(
+            #[cfg(feature = "future-memory-audit")]
+            self.abort_relocation_plan(&mut s.engine);
+        )
+    {
+        return Err("relocation preflight discard".into());
+    }
     let expected_deferred: Stmt = parse_quote!(if let Some(Err(error)) = self.deferred {
         self.deferred = None;
         cleanup_failed_stream(s);
@@ -205,12 +263,70 @@ pub fn translate(stream: &str, memory: &str, owner: &str, errors: &str) -> Resul
     let [store_failure, ret] = failed.then_branch.stmts.as_slice() else {
         return Err("error exit".into());
     };
+    let expected_growth: syn::Block = parse_quote!({
+        if !self.has_active_growth(&s.engine) {
+            let cap = s
+                .limits
+                .hard_memory_bytes
+                .saturating_sub(size_of::<HashLifeOwnedAdvance>() as u128);
+            s.engine.begin_allocation_transaction(cap);
+        }
+        match self.poll_growth(&mut s.engine) {
+            Ok(false) => return None,
+            Ok(true) => {}
+            Err(()) => {
+                self.abort_staged_growth(&mut s.engine);
+                self.growth_provisioned = false;
+                self.growth_ready = false;
+                s.engine.reject_allocation(1);
+            }
+        }
+        let failure = s.take_reserved_segment_allocation_error(saved, start, 1);
+        s.engine.allocation_hard_limit = s.limits.hard_memory_bytes;
+        if let Some(err) = failure {
+            self.deferred = Some(Err(err));
+        }
+        return None;
+    });
+    if growth_branch.then_branch != expected_growth {
+        return Err("reserved growth flow".into());
+    }
+    if *growth
+        != parse_quote!(let growth = self.has_active_growth(&s.engine) || self.needs_growth(&s.engine);)
+    {
+        return Err("growth selector".into());
+    }
+    if *growth_branch.cond != parse_quote!(growth) {
+        return Err("growth condition".into());
+    }
+    if *late_cancel.cond
+        != parse_quote!(cancellation.is_some_and(|tokens| {
+            tokens
+                .iter()
+                .any(|token| token.load(std::sync::atomic::Ordering::Relaxed))
+        }))
+    {
+        return Err("late cancel condition".into());
+    }
+    if late_cancel.then_branch.stmts
+        != [
+            parse_quote!(self.deferred = Some(Ok(result));),
+            parse_quote!(return None;),
+        ]
+    {
+        return Err("late cancel body".into());
+    }
+    if *build
+        != parse_quote!(let ready=match self.deferred { Some(Ok(result)) => Some(result), _ => self.build(&mut s.engine, root), };)
+    {
+        return Err("deferred result selection".into());
+    }
     if *saved
         != parse_quote!(let saved=(s.current_root,s.current_origin_x,s.current_origin_y,start,s.root_is_centered,);)
         || *cap != parse_quote!(let cap=s.allocated_bytes().min(s.limits.hard_memory_bytes);)
         || *begin != parse_quote!(s.engine.begin_allocation_transaction(cap);)
         || *build
-            != parse_quote!(let ready = match self.deferred {
+            != parse_quote!(let ready=match self.deferred {
             Some(Ok(result)) => Some(result),
             _ => self.build(&mut s.engine, root),
         };)
@@ -224,16 +340,23 @@ pub fn translate(stream: &str, memory: &str, owner: &str, errors: &str) -> Resul
         || *finish != parse_quote!(self.started=false;)
         || *ret != parse_quote!(return None;)
         || *pending != parse_quote!(let result=ready?;)
-        || *late_cancel
-            != parse_quote!(if cancellation.is_some_and(|tokens| {
+        || *clear_deferred != parse_quote!(self.deferred = None;)
+        || *growth
+            != parse_quote!(let growth = self.has_active_growth(&s.engine) || self.needs_growth(&s.engine);)
+        || *growth_branch.cond != parse_quote!(growth)
+        || growth_branch.else_branch.is_some()
+        || *late_cancel.cond
+            != parse_quote!(cancellation.is_some_and(|tokens| {
                 tokens
                     .iter()
                     .any(|token| token.load(std::sync::atomic::Ordering::Relaxed))
-            }) {
-                self.deferred = Some(Ok(result));
-                return None;
-            })
-        || *clear_completed != parse_quote!(self.deferred = None;)
+            }))
+        || late_cancel.else_branch.is_some()
+        || late_cancel.then_branch.stmts
+            != [
+                parse_quote!(self.deferred = Some(Ok(result));),
+                parse_quote!(return None;),
+            ]
         || *publish != parse_quote!(s.current_root=Some(result);)
         || *retain != parse_quote!(s.engine.record_retained_root(result);)
         || *x != parse_quote!(s.current_origin_x = self.origin.0;)
@@ -271,7 +394,13 @@ pub fn translate(stream: &str, memory: &str, owner: &str, errors: &str) -> Resul
     {
         return Err("stream cancellation guard".into());
     }
+    let cancel_stmts = if stack {
+        super::gc_reserved_stack::cancel_body(&owner, cancel)?
+    } else {
+        cancel.then_branch.stmts.as_slice()
+    };
     let [
+        preparation_abort,
         reclaim,
         shape,
         Stmt::Expr(Expr::If(clear), None),
@@ -280,7 +409,7 @@ pub fn translate(stream: &str, memory: &str, owner: &str, errors: &str) -> Resul
         store,
         done,
         stop,
-    ] = cancel.then_branch.stmts.as_slice()
+    ] = cancel_stmts
     else {
         return Err("cancel release".into());
     };
@@ -307,9 +436,14 @@ pub fn translate(stream: &str, memory: &str, owner: &str, errors: &str) -> Resul
     let expected_owner: Stmt = parse_quote!(let Owner::Session(session) = &mut self.owner else {
         crate::invariant_failure!("owned session exists");
     };);
+    let failure_slot: Expr = if arena_pool.is_some() {
+        parse_quote!(session.engine.node_columns.join_first_mut())
+    } else {
+        parse_quote!(session.engine.node_columns.join_workspace.first_mut())
+    };
     let expected_stream: Stmt = parse_quote!(
         #[cfg(feature = "reserved-gc-step")]
-        if let Some(cursor) = &mut self.stream {
+        if let Some(cursor) = self.reserved.stream_mut() {
             let Some(result) = cursor.poll(session, self.cancellation.as_ref()) else {
                 return HashLifeAdvancePoll::Pending;
             };
@@ -324,7 +458,10 @@ pub fn translate(stream: &str, memory: &str, owner: &str, errors: &str) -> Resul
                             self.phase = Phase::Mark;
                             return HashLifeAdvancePoll::Pending;
                         }
-                        self.stream = None;
+                        // Preserve exact behavior if a later root no longer
+                        // admits this optional stream. The ordinary path owns
+                        // the remaining ticks; allocation is not promised.
+                        self.reserved = ReservedState::Empty;
                         self.phase = Phase::Advance;
                         return HashLifeAdvancePoll::Pending;
                     }
@@ -339,6 +476,35 @@ pub fn translate(stream: &str, memory: &str, owner: &str, errors: &str) -> Resul
                     return HashLifeAdvancePoll::Complete(completed);
                 }
                 Err(error) => {
+                    if self.auto_stream
+                        && matches!(
+                            error,
+                            HashLifeAdvanceError::AllocationFailed { .. }
+                                | HashLifeAdvanceError::MemoryBudgetExceeded { .. }
+                        )
+                    {
+                        #[cfg(feature = "future-memory-audit")]
+                        {
+                            let failure = (
+                                error,
+                                session.engine.allocation_lifetime.last_denial,
+                                session.engine.allocation_lifetime.strict_d4_failure,
+                            );
+                            if let Some(slot) = #failure_slot
+                            {
+                                slot.first_stream_failure = Some(failure);
+                            }
+                        }
+                        // The failed stream has already restored the committed root and
+                        // cleaned its unpublished owners. Retry through the exact path.
+                        self.reserved = ReservedState::Empty;
+                        self.auto_stream = false;
+                        self.prepared_at_entry = false;
+                        session.reserved_step = None;
+                        self.phase = Phase::Advance;
+                        return HashLifeAdvancePoll::Pending;
+                    }
+                    // A failed tick preserves the latest committed root.
                     let failed = Err(super::advance_error::rebase_error(
                         error,
                         self.starting_generation,
@@ -357,15 +523,31 @@ pub fn translate(stream: &str, memory: &str, owner: &str, errors: &str) -> Resul
     {
         return Err("reserved pending must not enter reclamation".into());
     }
-    let clear_stmt: Stmt = parse_quote!(session.engine.scheduler_active=false;);
-    if *reclaim
-        != parse_quote!(if matches!(self.owner, Owner::Reclaim(_)) {
-            let Owner::Reclaim(reclaim) = std::mem::replace(&mut self.owner, Owner::Vacant) else {
-                crate::invariant_failure!("owned reclamation exists");
-            };
-            self.released_bytes = reclaim.released_bytes();
-            self.owner = Owner::Session(reclaim.into_session());
-        })
+    let clear_stmts: Vec<Stmt> = vec![
+        parse_quote!(cursor.abort_growth(&mut session.engine);),
+        parse_quote!(session.engine.allocation_hard_limit = session.limits.hard_memory_bytes;),
+        parse_quote!(if cursor.is_started() {
+            session.engine.scheduler_active = false;
+        }),
+    ];
+    if *preparation_abort
+        != parse_quote!(
+            #[cfg(feature = "reserved-gc-step")]
+            if let (Some(mut preparation), Owner::Session(session)) =
+                (self.reserved.take_preparation(), &mut self.owner)
+            {
+                preparation.abort(session);
+            }
+        )
+        || *reclaim
+            != parse_quote!(if matches!(self.owner, Owner::Reclaim(_)) {
+                let Owner::Reclaim(reclaim) = std::mem::replace(&mut self.owner, Owner::Vacant)
+                else {
+                    crate::invariant_failure!("owned reclamation exists");
+                };
+                self.released_bytes = self.released_bytes.saturating_add(reclaim.released_bytes());
+                self.owner = Owner::Session(reclaim.into_session());
+            })
         || *shape
             != parse_quote!(
                 if matches!(self.phase, Phase::ShapeMark | Phase::ShapeReclaim)
@@ -392,10 +574,15 @@ pub fn translate(stream: &str, memory: &str, owner: &str, errors: &str) -> Resul
         });)
         || *store != parse_quote!(self.result = Some(result);)
         || *done != parse_quote!(self.phase = Phase::Done;)
-        || *stop != parse_quote!(return HashLifeAdvancePoll::Complete(result);)
-        || clear.then_branch.stmts.as_slice() != [clear_stmt]
+        || *stop
+            != if stack {
+                Stmt::Expr(parse_quote!(HashLifeAdvancePoll::Complete(result)), None)
+            } else {
+                parse_quote!(return HashLifeAdvancePoll::Complete(result);)
+            }
+        || clear.then_branch.stmts != clear_stmts
         || *clear.cond
-            != parse_quote!(self.stream.as_ref().is_some_and(|cursor|cursor.is_started()) && let Owner::Session(session)=&mut self.owner)
+            != parse_quote!(let (Some(cursor), Owner::Session(session)) = (self.reserved.stream_mut(), &mut self.owner))
         || clear.else_branch.is_some()
     {
         return Err("cancellation left GC excluded".into());
@@ -455,8 +642,8 @@ pub fn translate(stream: &str, memory: &str, owner: &str, errors: &str) -> Resul
     let expected_guard: syn::Block = parse_quote!({
         #[cfg(feature = "reserved-gc-step")]
         {
-            self.stream
-                .as_ref()
+            self.reserved
+                .stream()
                 .is_some_and(|cursor| cursor.has_pending_failure())
         }
         #[cfg(not(feature = "reserved-gc-step"))]
@@ -473,16 +660,16 @@ pub fn translate(stream: &str, memory: &str, owner: &str, errors: &str) -> Resul
     };
     let expected_failure: Stmt = parse_quote!(
         #[cfg(feature = "reserved-gc-step")]
-        let failed_stream = self.has_reserved_failure();
+        let failed_stream = owner.has_reserved_failure();
     );
     let expected_renewal: Stmt = parse_quote!(
         #[cfg(feature = "reserved-gc-step")]
-        if self.prepared_at_entry {
+        if owner.prepared_at_entry {
             let mut session = session;
-            let reusable = self.stream.is_some()
+            let reusable = owner.reserved.stream().is_some()
                 && !failed_stream
                 && matches!(
-                    self.result,
+                    owner.result,
                     None | Some(Ok(_) | Err(HashLifeAdvanceError::Cancelled { .. }))
                 );
             session.renew_step_rows(reusable);
@@ -514,7 +701,16 @@ pub fn translate(stream: &str, memory: &str, owner: &str, errors: &str) -> Resul
             session.engine.scheduler_active = false;
         }
     );
-    if block.block.stmts.first() != Some(&expected_return_cleanup) {
+    let expected_return_abort: Stmt = parse_quote!(
+        #[cfg(feature = "reserved-gc-step")]
+        if let Some(cursor) = owner.reserved.stream_mut() {
+            cursor.abort_growth(&mut session.engine);
+            session.engine.allocation_hard_limit = session.limits.hard_memory_bytes;
+        }
+    );
+    if block.block.stmts.first() != Some(&expected_return_abort)
+        || block.block.stmts.get(1) != Some(&expected_return_cleanup)
+    {
         return Err("owned return failure cleanup".into());
     }
     let reserved_wrappers: Vec<_> = errors.items.iter().filter_map(|item| match item {
@@ -532,9 +728,156 @@ pub fn translate(stream: &str, memory: &str, owner: &str, errors: &str) -> Resul
     {
         return Err("reserved error deferral".into());
     }
-    prepared_identity(&stream)?;
-    let eligibility = renewal_condition(&owner, &stream)?;
-    let (stages, cache) = stage_limit(&stream)?;
+    let need: syn::Block = if arena_pool.is_some() {
+        parse_quote!({
+            engine
+                .node_columns
+                .join_first()
+                .and_then(|scratch| scratch.join.as_ref())
+                .is_some_and(crate::hashlife::node::join_preflight::ReservedJoin::needs_capacity)
+        })
+    } else {
+        parse_quote!({
+            engine
+                .node_columns
+                .join_workspace
+                .first()
+                .and_then(|scratch| scratch.join.as_ref())
+                .is_some_and(crate::hashlife::node::join_preflight::ReservedJoin::needs_capacity)
+        })
+    };
+    let active: syn::Block = if arena_pool.is_some() {
+        parse_quote!({
+            engine
+                .node_columns
+                .join_first()
+                .is_some_and(|scratch| scratch.growth.is_some())
+        })
+    } else {
+        parse_quote!({
+            engine
+                .node_columns
+                .join_workspace
+                .first()
+                .is_some_and(|scratch| scratch.growth.is_some())
+        })
+    };
+    if method(&stream, "Stream", "needs_growth")? != need.stmts
+        || method(&stream, "Stream", "has_active_growth")? != active.stmts
+    {
+        return Err("reserved growth selection".into());
+    }
+    let poll_growth: syn::Block = if arena_pool.is_some() {
+        parse_quote!({
+            with_join(engine, |scratch, engine, _| {
+                self.poll_growth_in_workspace(engine, scratch)
+            })
+            .unwrap_or(Err(()))
+        })
+    } else {
+        parse_quote!({
+            let mut scratch = engine
+                .node_columns
+                .join_workspace
+                .pop()
+                .or_invariant("exclusive join workspace");
+            let result = self.poll_growth_in_workspace(engine, &mut scratch);
+            engine.node_columns.join_workspace.push(scratch);
+            result
+        })
+    };
+    if method(&stream, "Stream", "poll_growth")? != poll_growth.stmts {
+        return Err("reserved growth workspace ownership".into());
+    }
+    let abort_growth: syn::Block = if arena_pool.is_some() {
+        parse_quote!({
+            with_join(engine, |scratch, engine, _| {
+                let batch = scratch.growth.take();
+                let active = batch.is_some();
+                if let Some(batch) = batch {
+                    engine.abort_atomic_node_batch(batch);
+                }
+                active
+            })
+            .unwrap_or(false)
+        })
+    } else {
+        parse_quote!({
+            let Some(mut scratch) = engine.node_columns.join_workspace.pop() else {
+                return false;
+            };
+            let batch = scratch.growth.take();
+            let active = batch.is_some();
+            if let Some(batch) = batch {
+                engine.abort_atomic_node_batch(batch);
+            }
+            engine.node_columns.join_workspace.push(scratch);
+            active
+        })
+    };
+    if method(&stream, "Stream", "abort_staged_growth")? != abort_growth.stmts {
+        return Err("reserved growth abort ownership".into());
+    }
+    let budget: Stmt = if arena_pool.is_some() {
+        parse_quote!(let mut budget = join_work_budget().ok_or(())?;)
+    } else {
+        parse_quote!(let mut budget = crate::hashlife::gc::GC_SLICE_UNITS;)
+    };
+    let growth: syn::Block = parse_quote!({
+        const QUOTA: usize = 256;
+        #budget
+        if scratch.growth.is_none() {
+            let shapes = QUOTA.saturating_sub(engine.canonical_caches.free_shape_count);
+            let arena = usize::from(engine.node_count() >= engine.node_columns.capacity());
+            if engine
+                .node_count()
+                .checked_add(arena)
+                .is_none_or(|n| n > engine.id_capacity.node_count)
+                || engine
+                    .canonical_caches
+                    .shapes
+                    .len()
+                    .checked_add(shapes)
+                    .is_none_or(|n| n > engine.id_capacity.canonical_count)
+            {
+                return Err(());
+            }
+            scratch.growth = engine
+                .begin_atomic_node_batch(QUOTA, arena, shapes)
+                .map_err(|_| ())?;
+            if scratch.growth.is_none() {
+                return Err(());
+            }
+            return Ok(false);
+        }
+        let batch = scratch.growth.as_mut().or_invariant("growth exists");
+        if !self.growth_provisioned {
+            self.growth_provisioned = engine
+                .poll_batch_provision(batch, &mut budget)
+                .map_err(|_| ())?;
+            return Ok(false);
+        }
+        if !self.growth_ready {
+            self.growth_ready = engine
+                .poll_atomic_node_batch(batch, &mut budget)
+                .map_err(|_| ())?;
+            return Ok(false);
+        }
+        if !engine.publish_atomic_node_batch(&mut scratch.growth, &mut budget) {
+            return Err(());
+        }
+        self.growth_provisioned = false;
+        self.growth_ready = false;
+        let join = scratch.join.as_mut().or_invariant("pending join");
+        join.restart_after_growth();
+        Ok(true)
+    });
+    if method(&stream, "Stream", "poll_growth_in_workspace")? != growth.stmts {
+        return Err("reserved growth transaction".into());
+    }
+    super::gc_reserved_ticket::prepared_identity(&stream)?;
+    let eligibility = super::gc_reserved_ticket::renewal_condition(&owner, &stream)?;
+    let (stages, cache) = super::gc_reserved_ticket::stage_limit(&stream, arena_pool.is_some())?;
     let mut helpers = stream.items.iter().filter_map(|item| match item {
         Item::Fn(f) if f.sig.ident == "crop_nibbles" => Some(f),
         _ => None,
@@ -565,7 +908,11 @@ definition rust_reserved_nibble :: "16 word \<Rightarrow> nat \<Rightarrow> 16 w
   "rust_reserved_nibble bits q = (let packed = (bits AND 0xc3c3) OR
       push_bit 2 (bits AND 0x0c0c) OR drop_bit 2 (bits AND 0x3030)
     in drop_bit ([0,4,8,12] ! q) packed AND 15)"
-{cache}definition rust_reserved_stages :: nat where "rust_reserved_stages = {stages}"
+{cache}definition rust_reserved_growth_poll :: "nat \<Rightarrow> bool \<Rightarrow> nat \<Rightarrow> (nat \<times> nat)" where
+  "rust_reserved_growth_poll phase ready root =
+    (if phase = 0 then (1, root) else if phase = 1 then (if ready then 2 else 1, root)
+     else if phase = 2 then (if ready then 3 else 2, root) else (0, root))"
+definition rust_reserved_stages :: nat where "rust_reserved_stages = {stages}"
 definition rust_reserved_workspace :: "bool \<Rightarrow> 'a \<Rightarrow> 'a \<Rightarrow> 'a" where
   "rust_reserved_workspace started saved fresh = (if started then saved else fresh)"
 definition rust_reserved_sibling_write :: "'a list \<Rightarrow> nat \<Rightarrow> 'a \<Rightarrow> 'a list" where
@@ -594,358 +941,6 @@ definition rust_reserved_after_build :: "bool \<Rightarrow> nat \<Rightarrow> na
     (if late_cancel then ({acquire},root,gen,epoch)
      else rust_reserved_poll False False (Some result) root gen epoch)"
 "#
-    ))
-}
-
-// Project a new ticket only. An unprepared owner leaves any old ticket
-// untouched and cannot issue a fresh one by explicitly selecting the stream.
-fn renewal_condition(owner: &syn::File, stream: &syn::File) -> Result<String, String> {
-    let mut constructors = owner.items.iter().filter_map(|item| match item {
-        Item::Fn(f) if f.sig.ident == "begin" => Some(f),
-        _ => None,
-    });
-    let Some(begin) = constructors.next() else {
-        return Err("missing owner constructor".into());
-    };
-    let [
-        ..,
-        stream_init,
-        admitted,
-        Stmt::Expr(Expr::Struct(value), None),
-    ] = begin.block.stmts.as_slice()
-    else {
-        return Err("owner construction".into());
-    };
-    let fields: Vec<syn::FieldValue> = vec![
-        parse_quote!(
-            #[cfg(feature = "reserved-gc-step")]
-            stream
-        ),
-        parse_quote!(#[cfg(feature = "reserved-gc-step")] prepared_at_entry: stream_admitted),
-    ];
-    if constructors.next().is_some()
-        || !begin.attrs.is_empty()
-        || !value.path.is_ident("HashLifeOwnedAdvance")
-        || !value.fields.iter().take(2).eq(&fields)
-        || stream_init
-            != &parse_quote!(
-                #[cfg(feature = "reserved-gc-step")]
-                let stream = super::reserved_step::Stream::from_prepared(&session, generations);
-            )
-        || admitted
-            != &parse_quote!(
-                #[cfg(feature = "reserved-gc-step")]
-                let stream_admitted = stream.is_some();
-            )
-    {
-        return Err("prepared admission provenance".into());
-    }
-    let [take, Stmt::Expr(Expr::If(guard), None)] =
-        method(stream, "HashLifeSession", "renew_step_rows")?
-    else {
-        return Err("renewal control".into());
-    };
-    if take != &parse_quote!(let Some(previous) = self.reserved_step.take() else { return; };)
-        || !guard.attrs.is_empty()
-        || guard.else_branch.is_some()
-        || guard.then_branch.stmts != [parse_quote!(self.capture_step_rows(previous.row_limit);)]
-    {
-        return Err("renewal capture".into());
-    }
-    let mut condition = guard.cond.as_ref();
-    let mut terms = Vec::new();
-    let predicates: [(Expr, &str); 4] = [
-        (
-            parse_quote!(previous.row_limit <= self.engine.node_columns.capacity()),
-            "rows \\<le> capacity",
-        ),
-        (
-            parse_quote!(self.engine.node_count() <= previous.row_limit),
-            "nodes \\<le> rows",
-        ),
-        (parse_quote!(self.current_root.is_some()), "rooted"),
-        (parse_quote!(self.engine.at_gc_safepoint()), "safe"),
-    ];
-    for (expected, term) in predicates {
-        let Expr::Binary(test) = condition else {
-            return Err("renewal conjunction".into());
-        };
-        if !test.attrs.is_empty()
-            || !matches!(test.op, syn::BinOp::And(_))
-            || *test.right != expected
-        {
-            return Err("renewal predicate".into());
-        }
-        terms.push(term);
-        condition = &test.left;
-    }
-    if condition != &parse_quote!(reusable) {
-        return Err("renewal eligibility".into());
-    }
-    terms.push("reusable");
-    terms.reverse();
-    Ok(terms.join(" \\<and> "))
-}
-
-// Check the snapshot's fields and the admission predicate as a single source
-// boundary. Geometry, workspace coverage and the engine's revision discipline
-// remain separate assumptions; this does not establish revision monotonicity.
-fn prepared_identity(stream: &syn::File) -> Result<(), String> {
-    let reserve = method(stream, "HashLifeSession", "reserve_step_rows")?;
-    if reserve.first() != Some(&parse_quote!(self.reserved_step = None;)) {
-        return Err("prepared revocation".into());
-    }
-    let Some(Stmt::Expr(Expr::If(capture), None)) = reserve.get(reserve.len().saturating_sub(2))
-    else {
-        return Err("prepared capture".into());
-    };
-    let expected: Stmt = parse_quote!(self.reserved_step = Some(PreparedStep {
-        root: self.current_root.or_invariant("reserved root exists"),
-        generation: self.current_generation,
-        arena_epoch: self.engine.arena_epoch,
-        slot_revision: self.engine.node_columns.slot_revision(),
-        shape_epoch: self.engine.canonical_caches.shape_epoch,
-        shape_revision: self.engine.canonical_caches.shape_reuse_revision,
-        node_count: self.engine.node_count(),
-        shape_count: self.engine.canonical_caches.shapes.len(),
-        node_index_len: self.engine.intern.len(),
-        shape_index_len: self.engine.canonical_caches.shape_intern.len(),
-        row_limit: rows,
-    }););
-    if *capture.cond != parse_quote!(ok)
-        || !capture.attrs.is_empty()
-        || capture.else_branch.is_some()
-        || capture.then_branch.stmts.as_slice()
-            != [
-                parse_quote!(if let Some(slot) = staged_join {
-                    self.engine.node_columns.join_workspace = slot;
-                    self.memory_budget.sync_retained(self.allocated_bytes());
-                }),
-                parse_quote!(self.capture_step_rows(rows);),
-            ]
-        || method(stream, "HashLifeSession", "capture_step_rows")? != [expected]
-        || reserve.last() != Some(&Stmt::Expr(parse_quote!(ok), None))
-    {
-        return Err("prepared identity capture".into());
-    }
-    let prepared = method(stream, "Stream", "from_prepared")?;
-    if prepared.len() != 9
-        || prepared[0] != parse_quote!(let prepared = s.reserved_step?;)
-        || prepared[1] != parse_quote!(let root = s.current_root?;)
-    {
-        return Err("prepared admission entry".into());
-    }
-    let Stmt::Expr(Expr::If(refusal), None) = &prepared[2] else {
-        return Err("prepared admission guard".into());
-    };
-    let expected_condition: Expr = parse_quote!(
-        generations == 0
-            || s.current_generation.checked_add(generations).is_none()
-            || prepared.root != root
-            || prepared.generation != s.current_generation
-            || prepared.arena_epoch != s.engine.arena_epoch
-            || prepared.slot_revision != s.engine.node_columns.slot_revision()
-            || prepared.shape_epoch != s.engine.canonical_caches.shape_epoch
-            || prepared.shape_revision != s.engine.canonical_caches.shape_reuse_revision
-            || prepared.node_count != s.engine.node_count()
-            || prepared.shape_count != s.engine.canonical_caches.shapes.len()
-            || prepared.node_index_len != s.engine.intern.len()
-            || prepared.shape_index_len != s.engine.canonical_caches.shape_intern.len()
-            || prepared.row_limit < s.engine.node_count()
-            || !s
-                .engine
-                .reserved_shape_mark_covers(prepared.row_limit.max(prepared.shape_count))
-    );
-    if *refusal.cond != expected_condition
-        || !refusal.attrs.is_empty()
-        || refusal.else_branch.is_some()
-        || refusal.then_branch.stmts.as_slice() != [parse_quote!(return None;)]
-    {
-        return Err("prepared identity admission guard".into());
-    }
-    Ok(())
-}
-
-// Project the outer producer loop, retaining arbitrary charges for nested
-// joins. Their individual operations are not inferred from the stage debit.
-fn stage_limit(stream: &syn::File) -> Result<(u32, String), String> {
-    let mut limits = stream.items.iter().filter_map(|item| match item {
-        Item::Const(c) if c.ident == "BUILD_STEPS_PER_POLL" => Some(c),
-        _ => None,
-    });
-    let c = limits.next().ok_or("missing stage limit")?;
-    let Expr::Lit(value) = &*c.expr else {
-        return Err("nonliteral stage limit".into());
-    };
-    let syn::Lit::Int(value) = &value.lit else {
-        return Err("noninteger stage limit".into());
-    };
-    if limits.next().is_some() || !c.attrs.is_empty() || *c.ty != parse_quote!(u32) {
-        return Err("ambiguous stage limit".into());
-    }
-    let workspace: syn::Block = parse_quote!({
-        let slot = &mut engine.node_columns.join_workspace;
-        let mut scratch = if self.workspace_started {
-            slot.pop().or_invariant("exclusive join state")
-        } else {
-            slot.clear();
-            self.workspace_started = true;
-            let mut fresh = JoinWorkspace::default();
-            fresh.empty_levels[0] = Some(engine.dead_leaf);
-            fresh
-        };
-        let ready = self.build_slice(engine, root, &mut scratch);
-        let slot = &mut engine.node_columns.join_workspace;
-        assert!(
-            slot.is_empty() && slot.capacity() == 1,
-            "reserved join workspace"
-        );
-        slot.push(scratch);
-        ready
-    });
-    if method(stream, "Stream", "build")? != workspace.stmts {
-        return Err("reserved workspace ownership".into());
-    }
-    let [_, _, call, _, _, _, ready] = method(stream, "Stream", "build")? else {
-        return Err("build wrapper".into());
-    };
-    if *call != parse_quote!(let ready = self.build_slice(engine, root, &mut scratch);)
-        || *ready != Stmt::Expr(parse_quote!(ready), None)
-    {
-        return Err("build dispatch".into());
-    }
-    let [init, Stmt::Expr(Expr::ForLoop(stages), None), stop] =
-        method(stream, "Stream", "build_slice")?
-    else {
-        return Err("stage loop".into());
-    };
-    let [
-        charge,
-        guard,
-        debit,
-        Stmt::Expr(Expr::Match(dispatch), None),
-    ] = stages.body.stmts.as_slice()
-    else {
-        return Err("stage dispatch".into());
-    };
-    if *init != parse_quote!(let mut budget = crate::hashlife::gc::GC_SLICE_UNITS;)
-        || !stages.attrs.is_empty()
-        || *stages.expr != parse_quote!(0..BUILD_STEPS_PER_POLL)
-        || *charge
-            != parse_quote!(let stage_units = if matches!(self.phase, BuildPhase::Tile { .. }) {1024} else {32};)
-        || *guard
-            != parse_quote!(if budget < stage_units {
-                return None;
-            })
-        || *debit != parse_quote!(budget -= stage_units;)
-        || *dispatch.expr != parse_quote!(&mut self.phase)
-        || *stop != Stmt::Expr(parse_quote!(None), None)
-    {
-        return Err("changed stage debit".into());
-    }
-    let patterns: [syn::Pat; 4] = [
-        parse_quote!(BuildPhase::Tile { checked }),
-        parse_quote!(BuildPhase::Empty {
-            index,
-            skip,
-            remaining,
-            node,
-        }),
-        parse_quote!(BuildPhase::Crop {
-            index,
-            bits,
-            next,
-            children,
-        }),
-        parse_quote!(BuildPhase::Carry { node, depth, path }),
-    ];
-    if dispatch.arms.len() != patterns.len()
-        || dispatch
-            .arms
-            .iter()
-            .zip(&patterns)
-            .any(|(arm, pat)| arm.pat != *pat || !arm.attrs.is_empty())
-    {
-        return Err("reserved phase partition".into());
-    }
-    let cache = super::gc_crop::lower(&dispatch.arms[2])?;
-    let carry: syn::Arm = parse_quote!(
-        BuildPhase::Carry { node, depth, path } => {
-            let i = (*path & 3) as usize;
-            let row = &mut self.siblings[*depth as usize];
-            if i != 3 {
-                row[i] = *node;
-                self.phase = BuildPhase::Tile { checked: false };
-                continue;
-            }
-            if *depth == self.level - 2
-                && [row[1], row[2], *node]
-                    .into_iter()
-                    .all(|n| engine.node_columns.population(n) == 0)
-            {
-                return Some(row[0]);
-            }
-            let children = [row[0], row[1], row[2], *node];
-            let join = scratch.join.get_or_insert_with(|| {
-                crate::hashlife::node::join_preflight::ReservedJoin::new(engine, children)
-            });
-            let value = join.poll(engine, &mut budget)?;
-            scratch.join = None;
-            *node = value;
-            if engine.allocation_failed() {
-                return None;
-            }
-            if *depth == self.level - 2 {
-                return Some(*node);
-            }
-            *depth += 1;
-            *path >>= 2;
-        },
-    );
-    if dispatch.arms.len() != 4
-        || dispatch
-            .arms
-            .iter()
-            .filter(|arm| {
-                arm.attrs == carry.attrs && arm.pat == carry.pat && arm.body == carry.body
-            })
-            .count()
-            != 1
-    {
-        return Err("reserved carry sibling ownership".into());
-    }
-    // Refuse resets, aliasing or additional uses of the remaining budget.
-    #[derive(Default)]
-    struct Uses {
-        all: usize,
-        joins: usize,
-        siblings: usize,
-        nibbles: usize,
-    }
-    impl<'ast> syn::visit::Visit<'ast> for Uses {
-        fn visit_ident(&mut self, id: &'ast syn::Ident) {
-            self.all += usize::from(id == "budget");
-            self.siblings += usize::from(id == "siblings");
-            self.nibbles += usize::from(id == "nibbles");
-        }
-        fn visit_expr_method_call(&mut self, e: &'ast syn::ExprMethodCall) {
-            if *e == parse_quote!(join.poll(engine, &mut budget)) {
-                self.joins += 1;
-            }
-            syn::visit::visit_expr_method_call(self, e)
-        }
-    }
-    let mut uses = Uses::default();
-    syn::visit::Visit::visit_expr_match(&mut uses, dispatch);
-    if uses.all != 4 || uses.joins != 4 {
-        return Err("changed join budget transfer".into());
-    }
-    if uses.siblings != 1 || uses.nibbles != 2 {
-        return Err("unexpected in-flight sibling or crop cache access".into());
-    }
-    Ok((
-        value.base10_parse::<u32>().map_err(|e| e.to_string())?,
-        cache,
     ))
 }
 

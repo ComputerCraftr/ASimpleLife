@@ -66,6 +66,8 @@ mod test_probes;
 #[cfg(feature = "resumable-gc")]
 pub use gc::quiescent::HashLifeReclamation;
 pub use geometry::{HashLifeGeometryError, MAX_COORD_ROOT_LEVEL};
+#[cfg(feature = "future-memory-audit")]
+pub use memory::allocation_audit_site;
 pub use memory::{HashLifeAllocationClass, HashLifeAllocationFailure};
 pub use population::PopulationCount;
 pub use scheduler::packed_parent::faq_four_tick::{
@@ -85,7 +87,8 @@ pub use session::{
 };
 #[cfg(feature = "resumable-gc")]
 pub use session::{
-    HashLifeAdvancePoll, HashLifeOwnedAdvance, HashLifeOwnedTailReclamation, HashLifeShapeMarkPoll,
+    GridPreparationError, GridPreparationPoll, HashLifeAdvancePoll, HashLifeGridPreparation,
+    HashLifeOwnedAdvance, HashLifeOwnedTailReclamation, HashLifeShapeMarkPoll,
     HashLifeShapeReclaimPoll, HashLifeShapeReclamation, HashLifeTailPoll, HashLifeTailReclamation,
 };
 pub use session::{HashLifeSession, MarkedFourTick};

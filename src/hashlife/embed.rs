@@ -179,6 +179,13 @@ impl HashLifeEngine {
         let Some(mut tiles) = self.try_transient_vec(grid.chunk_count()) else {
             return Err(HashLifeEmbedError { axis: "allocation" });
         };
+        #[cfg(feature = "reserved-gc-step")]
+        let mut cursor = 0;
+        #[cfg(feature = "reserved-gc-step")]
+        let mut chunks = std::iter::from_fn(|| grid.next_chunk_slot(&mut cursor))
+            .flatten()
+            .filter(|(_, word)| *word != 0);
+        #[cfg(not(feature = "reserved-gc-step"))]
         let mut chunks = grid.occupied_chunks().filter(|(_, word)| *word != 0);
         let size = i128::from(CHUNK_SIZE);
         let origin_x = i128::from(geometry.origin_x);

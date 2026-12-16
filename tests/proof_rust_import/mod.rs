@@ -111,12 +111,16 @@ pub mod faq_schedule;
 pub mod faq_session;
 #[path = "faq/faq_trace.rs"]
 pub mod faq_trace;
+#[path = "gc/gc_arena_split.rs"]
+pub mod gc_arena_split;
 #[path = "gc/gc_backoff.rs"]
 pub mod gc_backoff;
 #[path = "gc/gc_batch_owner.rs"]
 pub mod gc_batch_owner;
 #[path = "gc/gc_crop.rs"]
 mod gc_crop;
+#[path = "gc/gc_directory.rs"]
+pub mod gc_directory;
 #[path = "gc/gc_idle_poll.rs"]
 pub mod gc_idle_poll;
 #[path = "gc/gc_jump.rs"]
@@ -125,10 +129,36 @@ pub mod gc_jump;
 pub mod gc_mark;
 #[path = "gc/gc_pages.rs"]
 pub mod gc_pages;
+#[path = "gc/gc_pool_address.rs"]
+pub mod gc_pool_address;
+#[path = "gc/gc_pool_epoch.rs"]
+pub mod gc_pool_epoch;
+#[path = "gc/gc_pool_init.rs"]
+pub mod gc_pool_init;
+#[path = "gc/gc_pool_layout.rs"]
+pub mod gc_pool_layout;
+#[path = "gc/gc_pool_packed.rs"]
+pub mod gc_pool_packed;
+#[path = "gc/gc_pool_repack.rs"]
+pub mod gc_pool_repack;
+#[path = "gc/gc_pool_repack_detail.rs"]
+mod gc_pool_repack_detail;
+#[path = "gc/gc_pool_routes.rs"]
+pub mod gc_pool_routes;
+#[path = "gc/gc_pool_shape.rs"]
+pub mod gc_pool_shape;
+#[path = "gc/gc_pool_spare.rs"]
+pub mod gc_pool_spare;
 #[path = "gc/gc_pressure.rs"]
 pub mod gc_pressure;
 #[path = "gc/gc_reserved.rs"]
 pub mod gc_reserved;
+#[path = "gc/gc_reserved_join.rs"]
+mod gc_reserved_join;
+#[path = "gc/gc_reserved_stack.rs"]
+mod gc_reserved_stack;
+#[path = "gc/gc_reserved_ticket.rs"]
+mod gc_reserved_ticket;
 #[path = "gc/gc_retry_identity.rs"]
 pub mod gc_retry_identity;
 #[path = "gc/gc_shape_tail.rs"]
@@ -901,62 +931,8 @@ mod marked_parent_arithmetic;
 #[path = "faq/marked_parent_ordered.rs"]
 pub mod marked_parent_ordered;
 
-/// Reject declarations and imports that shadow primitive names used by a typed donor.
-pub(crate) fn check_rust_namespace(file: &syn::File, reserved: &[&str]) -> Result<(), String> {
-    check_rust_namespace_allow(file, reserved, &[])
-}
-
-pub(crate) fn check_rust_namespace_allow(
-    file: &syn::File,
-    reserved: &[&str],
-    allowed: &[(&str, &str)],
-) -> Result<(), String> {
-    use syn::Item;
-    for item in &file.items {
-        let declared = match item {
-            Item::Fn(x) => Some((&x.sig.ident, "fn")),
-            Item::Const(x) => Some((&x.ident, "const")),
-            Item::Static(x) => Some((&x.ident, "static")),
-            Item::Type(x) => Some((&x.ident, "type")),
-            Item::Struct(x) => Some((&x.ident, "struct")),
-            Item::Enum(x) => Some((&x.ident, "enum")),
-            Item::Union(x) => Some((&x.ident, "union")),
-            Item::Trait(x) => Some((&x.ident, "trait")),
-            Item::TraitAlias(x) => Some((&x.ident, "trait_alias")),
-            Item::Mod(x) => Some((&x.ident, "mod")),
-            _ => None,
-        };
-        if declared.is_some_and(|(n, kind)| {
-            reserved.iter().any(|r| n == *r)
-                && !allowed
-                    .iter()
-                    .any(|(a, expected)| n == *a && kind == *expected)
-        }) || matches!(
-            item,
-            Item::Macro(_) | Item::ExternCrate(_) | Item::ForeignMod(_) | Item::Verbatim(_)
-        ) {
-            return Err("Rust namespace shadow".into());
-        }
-        if let Item::Use(u) = item {
-            let mut pending = vec![&u.tree];
-            while let Some(tree) = pending.pop() {
-                match tree {
-                    syn::UseTree::Path(p) => pending.push(&p.tree),
-                    syn::UseTree::Group(g) => pending.extend(&g.items),
-                    syn::UseTree::Name(n) if reserved.iter().any(|r| n.ident == *r) => {
-                        return Err("Rust import shadow".into());
-                    }
-                    syn::UseTree::Rename(n) if reserved.iter().any(|r| n.rename == *r) => {
-                        return Err("Rust import shadow".into());
-                    }
-                    syn::UseTree::Glob(_) => return Err("Rust glob import".into()),
-                    _ => (),
-                }
-            }
-        }
-    }
-    Ok(())
-}
+mod namespace;
+pub(crate) use namespace::{check_rust_namespace, check_rust_namespace_allow};
 
 #[path = "faq/parent_polynomial.rs"]
 pub mod parent_polynomial;

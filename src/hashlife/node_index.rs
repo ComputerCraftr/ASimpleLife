@@ -156,11 +156,7 @@ impl HashLifeEngine {
 
     #[cfg(feature = "compact-node-index")]
     pub(super) fn node_key_for_index(&self, node: NodeId) -> PackedNodeKey {
-        if self.node_columns.level(node) == 0 {
-            Self::packed_leaf_key(self.node_columns.population(node) == 1)
-        } else {
-            self.node_columns.packed_key(node)
-        }
+        self.node_columns.packed_key(node)
     }
     #[cfg(test)]
     pub(super) fn find_node_with_fingerprint(
@@ -202,6 +198,23 @@ impl HashLifeEngine {
         }
         #[cfg(feature = "compact-node-index")]
         {
+            // The immutable borrow spans this complete probe. No suspended
+            // cursor or cached handle crosses a publication boundary.
+            if let Some(hit) = self.intern.home_group_lookup(key.fingerprint(), |raw| {
+                let id = NodeId::try_from(raw as usize).or_invariant("node handle");
+                assert!(
+                    id.index() < self.node_count(),
+                    "physical index references an absent node"
+                );
+                #[cfg(feature = "reserved-gc-step")]
+                assert!(
+                    !self.node_columns.is_free_slot(id),
+                    "physical index references a free node"
+                );
+                self.node_key_for_index(id) == *key
+            }) {
+                return hit.map(|raw| NodeId::try_from(raw as usize).or_invariant("node handle"));
+            }
             #[cfg(feature = "reserved-gc-step")]
             if let Some(mut cursor) = DetachedPhysicalLookup::begin(self, *key) {
                 loop {

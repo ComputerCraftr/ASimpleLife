@@ -6,6 +6,9 @@ mod termination;
 mod ui;
 mod worker;
 
+#[cfg(all(feature = "future-memory-audit", feature = "resumable-gc"))]
+#[doc(hidden)]
+pub use headless::run_headless_observed;
 pub use headless::run_headless_source;
 #[cfg(feature = "resumable-gc")]
 pub use protocol::PreparedSource;

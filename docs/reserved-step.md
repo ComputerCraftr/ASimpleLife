@@ -5,7 +5,22 @@ memory. The session keeps the last complete board while the next one is being
 built. A cancelled step may leave reusable interned rows, but it must leave the
 published generation, position and cells unchanged.
 
-This experiment requires the `reserved-gc-step` feature. The caller sets the
+The default build enables `pooled-loader-scratch` and `reserved-gc-step`.
+For a generation-zero grid, the loader tries to prepare packed tiles within
+the engine limit. It can reuse that workspace for joins during advancement.
+If preparation declines, the original grid goes through the ordinary loader.
+The budget covers engine storage, scratch and transient reservations. Input
+parsing, terminal rendering and process overhead are outside that budget.
+
+The polled scheduler can prepare a single step automatically. A synchronous
+one-tick call below both the soft limit and half the hard limit keeps the
+ordinary advance so repeat detection can compare successive DAG witnesses.
+For longer requests
+it also checks the whole horizon before preparing a step when pooled join
+storage is available and the session retains more than half its limit.
+Reclaimed rows can be reused without returning bytes to the operating system.
+
+For explicit reservation, the caller sets the
 limits, requests `reserve_step_rows` and `reserve_gc_shape_workspace`, and
 checks both results before starting. A current reservation admits the packed
 path through `into_polled_advance` or `into_polled_advance_interruptible`,

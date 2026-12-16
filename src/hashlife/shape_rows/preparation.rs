@@ -16,6 +16,7 @@ pub(in crate::hashlife) struct PreparedRows<T: Copy> {
     old_directory_capacity: usize,
     old_first_len: usize,
     old_first_capacity: usize,
+    unexpected_extra_bytes: u128,
     failed: bool,
 }
 
@@ -24,10 +25,10 @@ impl<T: Copy> PreparedRows<T> {
         rows: &SegmentedRows<T, PAGE, FIRST>,
         additional: usize,
     ) -> bool {
-        let Some((target, missing, first_new, directory)) = rows.growth_plan(additional) else {
+        let Some((target, missing, first_new, _directory)) = rows.growth_plan(additional) else {
             return false;
         };
-        (missing == 0 && first_new == 0) || (directory && target <= COMMIT_SEGMENT_LIMIT)
+        (missing == 0 && first_new == 0) || target <= COMMIT_SEGMENT_LIMIT
     }
 
     pub(in crate::hashlife) fn can_publish<const PAGE: usize, const FIRST: usize>(
@@ -69,8 +70,28 @@ impl<T: Copy> PreparedRows<T> {
         rows: &SegmentedRows<T, PAGE, FIRST>,
         additional: usize,
     ) -> Result<Option<Self>, ()> {
+        Self::begin_inner(rows, additional, false, &mut 0)
+    }
+
+    pub(in crate::hashlife) fn begin_for_batch<const PAGE: usize, const FIRST: usize>(
+        rows: &SegmentedRows<T, PAGE, FIRST>,
+        additional: usize,
+        unexpected_extra_bytes: &mut u128,
+    ) -> Result<Option<Self>, ()> {
+        Self::begin_inner(rows, additional, true, unexpected_extra_bytes)
+    }
+
+    fn begin_inner<const PAGE: usize, const FIRST: usize>(
+        rows: &SegmentedRows<T, PAGE, FIRST>,
+        additional: usize,
+        force_directory: bool,
+        unexpected_extra_bytes: &mut u128,
+    ) -> Result<Option<Self>, ()> {
         let (target, missing, first_new, directory) = rows.growth_plan(additional).ok_or(())?;
-        if !directory || target > COMMIT_SEGMENT_LIMIT {
+        if (missing == 0 && first_new == 0)
+            || (!directory && !force_directory)
+            || target > COMMIT_SEGMENT_LIMIT
+        {
             return Ok(None);
         }
         let old_first_capacity = rows
@@ -93,6 +114,8 @@ impl<T: Copy> PreparedRows<T> {
         let mut segments = Vec::new();
         segments.try_reserve_exact(target).map_err(|_| ())?;
         if segments.capacity() != target {
+            *unexpected_extra_bytes = (segments.capacity().saturating_sub(target) as u128)
+                .saturating_mul(size_of::<Vec<T>>() as u128);
             return Err(());
         }
         Ok(Some(Self {
@@ -107,8 +130,13 @@ impl<T: Copy> PreparedRows<T> {
             old_directory_capacity: rows.segments.capacity(),
             old_first_len,
             old_first_capacity,
+            unexpected_extra_bytes: 0,
             failed: false,
         }))
+    }
+
+    pub(in crate::hashlife) fn unexpected_extra_bytes(&self) -> u128 {
+        self.unexpected_extra_bytes
     }
 
     fn current<const PAGE: usize, const FIRST: usize>(
@@ -124,6 +152,54 @@ impl<T: Copy> PreparedRows<T> {
                 .first()
                 .map_or(0, |page| page.capacity().min(PAGE))
                 == self.old_first_capacity
+    }
+
+    /// Reserve one empty page or first-page replacement per acquisition poll.
+    pub(in crate::hashlife) fn poll_provision<const PAGE: usize, const FIRST: usize>(
+        &mut self,
+        rows: &SegmentedRows<T, PAGE, FIRST>,
+        budget: &mut usize,
+    ) -> Result<bool, ()> {
+        if self.failed || !self.current(rows) {
+            return Err(());
+        }
+        if self.segments.len() < self.missing {
+            if *budget == 0 {
+                return Ok(false);
+            }
+            *budget -= 1;
+            let size = if self.old_count == 0 && self.segments.is_empty() {
+                self.first_new
+            } else {
+                PAGE
+            };
+            let mut page = Vec::new();
+            page.try_reserve_exact(size).map_err(|_| ())?;
+            if size_of::<T>() != 0 && page.capacity() != size {
+                self.unexpected_extra_bytes = (page.capacity().saturating_sub(size) as u128)
+                    .saturating_mul(size_of::<T>() as u128);
+                return Err(());
+            }
+            self.segments.push(page);
+            return Ok(false);
+        }
+        if self.old_count != 0 && self.first_new > self.old_first_capacity && self.first.is_none() {
+            if *budget == 0 {
+                return Ok(false);
+            }
+            *budget -= 1;
+            let mut first = Vec::new();
+            first.try_reserve_exact(self.first_new).map_err(|_| ())?;
+            if size_of::<T>() != 0 && first.capacity() != self.first_new {
+                self.unexpected_extra_bytes = (first.capacity().saturating_sub(self.first_new)
+                    as u128)
+                    .saturating_mul(size_of::<T>() as u128);
+                return Err(());
+            }
+            self.first = Some(first);
+            return Ok(false);
+        }
+        Ok(true)
     }
 
     pub(in crate::hashlife) fn poll<const PAGE: usize, const FIRST: usize>(
@@ -158,6 +234,8 @@ impl<T: Copy> PreparedRows<T> {
             let mut page = Vec::new();
             page.try_reserve_exact(size).map_err(|_| ())?;
             if size_of::<T>() != 0 && page.capacity() != size {
+                self.unexpected_extra_bytes = (page.capacity().saturating_sub(size) as u128)
+                    .saturating_mul(size_of::<T>() as u128);
                 return Err(());
             }
             self.segments.push(page);
@@ -171,6 +249,9 @@ impl<T: Copy> PreparedRows<T> {
                 let mut first = Vec::new();
                 first.try_reserve_exact(self.first_new).map_err(|_| ())?;
                 if size_of::<T>() != 0 && first.capacity() != self.first_new {
+                    self.unexpected_extra_bytes = (first.capacity().saturating_sub(self.first_new)
+                        as u128)
+                        .saturating_mul(size_of::<T>() as u128);
                     return Err(());
                 }
                 self.first = Some(first);

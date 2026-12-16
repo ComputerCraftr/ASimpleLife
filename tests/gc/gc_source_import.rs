@@ -1,36 +1,41 @@
+#[path = "split_arena_fixture.rs"]
+mod split_arena_fixture;
+
 use asl_proof_import::gc_mark;
 
 const ARENA: &str = include_str!("../../src/hashlife/arena.rs");
+const BLOCK: &str = include_str!("../../src/hashlife/arena/block_pool.rs");
 const GC: &str = include_str!("../../src/hashlife/gc.rs");
 
 #[test]
 fn mark_clear_import_uses_checked_out_source_and_rejects_mutations() -> Result<(), String> {
-    let term = gc_mark::render_gc_mark(ARENA, GC)?;
+    let assembled = split_arena_fixture::assemble(ARENA)?;
+    let term = gc_mark::render_gc_mark_block(&assembled, GC, BLOCK)?;
     assert!(term.contains("rust_gc_slice_units = 4096"));
     assert!(term.contains("cursor div 64"));
-    let lf = ARENA.replace("\r\n", "\n");
+    let lf = assembled.replace("\r\n", "\n");
     for arena in [&lf, &lf.replace('\n', "\r\n")] {
-        assert_eq!(gc_mark::render_gc_mark(arena, GC)?, term);
+        assert_eq!(gc_mark::render_gc_mark_block(arena, GC, BLOCK)?, term);
         let (prefix, body) = arena
-            .split_once("self.segments[segment].mark_words[word] = 0;")
+            .split_once("self . set_mark_word (segment , word , 0) ;")
             .ok_or("missing mark clear")?;
-        let budget = body.replacen("*budget -= 1;", "*budget -= 2;", 1);
+        let budget = body.replacen("* budget -= 1 ;", "* budget -= 2 ;", 1);
         assert_ne!(body, budget);
         for mutant in [
-            format!("{prefix}self.segments[segment].mark_words[word] = 0;{budget}"),
+            format!("{prefix}self . set_mark_word (segment , word , 0) ;{budget}"),
             arena.replacen(
-                "*cursor < total && *budget > 0",
-                "*cursor <= total && *budget > 0",
+                "* cursor < total && * budget > 0",
+                "* cursor <= total && * budget > 0",
                 1,
             ),
             arena.replacen(
-                "self.segments[segment].mark_words[word] = 0;",
-                "self.segments[segment].mark_words[word] = 1;",
+                "self . set_mark_word (segment , word , 0) ;",
+                "self . set_mark_word (segment , word , 1) ;",
                 1,
             ),
         ] {
             assert_ne!(&mutant, arena);
-            assert!(gc_mark::render_gc_mark(&mutant, GC).is_err());
+            assert!(gc_mark::render_gc_mark_block(&mutant, GC, BLOCK).is_err());
         }
     }
     let changed = GC.replacen(
@@ -39,7 +44,10 @@ fn mark_clear_import_uses_checked_out_source_and_rejects_mutations() -> Result<(
         1,
     );
     assert_ne!(changed, GC);
-    assert!(gc_mark::render_gc_mark(ARENA, &changed)?.contains("rust_gc_slice_units = 2048"));
+    assert!(
+        gc_mark::render_gc_mark_block(&assembled, &changed, BLOCK)?
+            .contains("rust_gc_slice_units = 2048")
+    );
     Ok(())
 }
 
@@ -52,7 +60,8 @@ fn emit_gc_mark_import_when_requested() -> Result<(), String> {
     if !path.is_absolute() {
         return Err("GC output must be absolute".into());
     }
-    let term = gc_mark::render_gc_mark(ARENA, GC)?;
+    let assembled = split_arena_fixture::assemble(ARENA)?;
+    let term = gc_mark::render_gc_mark_block(&assembled, GC, BLOCK)?;
     let theory = format!(
         "theory Rust_GC_Import\n  imports \"Packed_Word.Word_Base\"\nbegin\n\n{term}\nend\n"
     );

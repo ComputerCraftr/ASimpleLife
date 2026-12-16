@@ -1,0 +1,2 @@
+pub(super) const NODE_SEGMENT_SHIFT: usize = 11;
+pub(super) const NODE_SEGMENT_LEN: usize = 1 << NODE_SEGMENT_SHIFT;

@@ -79,7 +79,37 @@ pub(super) fn lower(arm: &syn::Arm) -> Result<String, String> {
             return None;
         }
     });
-    if *arm.body != expected {
+    // The staged variant requests bounded growth before polling the same
+    // join. Keep both exact syntax alternatives; no other crop operation is
+    // permitted to change.
+    struct AddGrowth(usize);
+    impl syn::visit_mut::VisitMut for AddGrowth {
+        fn visit_expr_closure_mut(&mut self, closure: &mut syn::ExprClosure) {
+            let inputs: [Expr; 2] = [parse_quote!(leaves), parse_quote!(*children)];
+            for (index, input) in inputs.into_iter().enumerate() {
+                let original: Expr = if index == 0 {
+                    parse_quote!(crate::hashlife::node::join_preflight::ReservedJoin::new(engine, #input))
+                } else {
+                    parse_quote!(crate::hashlife::node::join_preflight::ReservedJoin::new(engine, #input,))
+                };
+                let expected: Expr = parse_quote!({ #original });
+                if *closure.body == expected {
+                    *closure.body = parse_quote!({
+                        let mut join = crate::hashlife::node::join_preflight::ReservedJoin::new(engine, #input,);
+                        join.enable_bounded_growth();
+                        join
+                    });
+                    self.0 += 1;
+                    return;
+                }
+            }
+            syn::visit_mut::visit_expr_closure_mut(self, closure);
+        }
+    }
+    let mut staged = expected.clone();
+    let mut growth = AddGrowth(0);
+    syn::visit_mut::VisitMut::visit_expr_mut(&mut growth, &mut staged);
+    if growth.0 != 2 || (*arm.body != expected && *arm.body != staged) {
         return Err("changed reserved crop lookup or publication".into());
     }
     Ok(format!(

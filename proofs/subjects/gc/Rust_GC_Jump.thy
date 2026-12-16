@@ -19,4 +19,15 @@ theorem rust_jump_failed_subrequest_preserves_reported_progress:
   "rust_jump_rebase start requested reached = (start, requested, reached - start, reached)"
   by (simp add: rust_jump_rebase_def)
 
+text \<open>This concerns the phase field of the checked setter; retained pool
+  ownership, completion of preparation, and polling liveness are separate.\<close>
+theorem rust_jump_preparing_preserves_phase:
+  "rust_jump_phase_after enabled prepared True owned below phase advance = phase"
+  by (simp add: rust_jump_phase_after_def)
+
+theorem rust_jump_phase_changes_only_when_unreserved:
+  "rust_jump_phase_after enabled prepared preparing owned below phase advance \<noteq> phase \<Longrightarrow>
+   enabled \<and> \<not> prepared \<and> \<not> preparing \<and> owned \<and> below"
+  by (auto simp: rust_jump_phase_after_def split: if_splits)
+
 end

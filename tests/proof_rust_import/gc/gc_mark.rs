@@ -68,8 +68,48 @@ fn require_expr(expr: &Expr, expected: &str) -> Result<(), String> {
 
 /// Derive one Rust loop step and its imported slice budget from parsed source.
 pub fn render_gc_mark(arena: &str, gc: &str) -> Result<String, String> {
+    render_gc_mark_for(arena, gc, None)
+}
+
+pub fn render_gc_mark_block(arena: &str, gc: &str, block: &str) -> Result<String, String> {
+    render_gc_mark_for(arena, gc, Some(block))
+}
+
+fn render_gc_mark_for(arena: &str, gc: &str, block: Option<&str>) -> Result<String, String> {
     let arena = syn::parse_file(arena).map_err(|e| e.to_string())?;
     let gc = syn::parse_file(gc).map_err(|e| e.to_string())?;
+    if let Some(block_source) = block {
+        super::gc_pool_address::verify_segment_constants(&arena)?;
+        super::gc_pool_address::verify_block_pool_access(&arena, block_source)?;
+        let write = super::gc_reserved::method_item_with_attrs(
+            &arena,
+            "NodeColumns",
+            "set_mark_word",
+            &[],
+        )?;
+        let expected: syn::Block = syn::parse_quote!({
+            #[cfg(not(feature = "pooled-loader-scratch"))]
+            {
+                self.segments[segment].mark_words[word] = value;
+            }
+            #[cfg(feature = "pooled-loader-scratch")]
+            {
+                match &mut self.segments[segment].mark_words {
+                    PopulationColumn::Owned(values) => values[word] = value,
+                    PopulationColumn::Pooled(offset) => {
+                        Self::set_pool_word(&mut self.loader_pool, *offset + word, value)
+                    }
+                }
+            }
+        });
+        if write.sig
+            != syn::parse_quote!(fn set_mark_word(&mut self, segment: usize, word: usize, value: u64))
+            || !matches!(write.vis, syn::Visibility::Inherited)
+            || write.block != expected
+        {
+            return Err("unsupported owned or split-pool mark write".into());
+        }
+    }
     let slice = literal(&constant(&gc, "GC_SLICE_UNITS")?.expr)?;
     let shift = literal(&constant(&arena, "NODE_SEGMENT_SHIFT")?.expr)?;
     if shift >= 63 {
@@ -146,10 +186,14 @@ pub fn render_gc_mark(arena: &str, gc: &str) -> Result<String, String> {
     };
     require_expr(local(segment, "segment")?, "*cursor / words_per_segment")?;
     require_expr(local(word, "word")?, "*cursor % words_per_segment")?;
-    require_expr(
-        statement(write)?,
-        "self.segments[segment].mark_words[word] = 0",
-    )?;
+    if block.is_some() {
+        require_expr(statement(write)?, "self.set_mark_word(segment, word, 0)")?;
+    } else {
+        require_expr(
+            statement(write)?,
+            "self.segments[segment].mark_words[word] = 0",
+        )?;
+    }
     require_expr(statement(cursor)?, "*cursor += 1")?;
     require_expr(statement(budget)?, "*budget -= 1")?;
     require_expr(statement(result)?, "*cursor == total")?;

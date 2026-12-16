@@ -202,3 +202,86 @@ fn staged_shape_workspace_preserves_existing_mark_and_rejects_stale_root() {
     drop(staged);
     assert_eq!(session.sample_grid().or_invariant("edited root"), changed);
 }
+
+#[cfg(feature = "pooled-loader-scratch")]
+#[test]
+fn shape_mark_geometric_slack_is_charged_and_exact_fallback_remains_available() {
+    use crate::hashlife::gc::shape_mark::shape_workspace_reservation_bytes;
+
+    let rows = 8_192;
+    let preferred = rows * 2;
+    let mut roomy = HashLifeSession::new();
+    let workspace = roomy
+        .engine
+        .stage_shape_mark_workspace(rows, u128::MAX)
+        .or_invariant("workspace admission")
+        .or_invariant("new workspace");
+    assert!(roomy.engine.staged_shape_mark_is_current(&workspace));
+    roomy.engine.publish_staged_shape_mark(workspace);
+    assert!(roomy.engine.reserved_shape_mark_covers(preferred));
+
+    let mut exact = HashLifeSession::new();
+    let before = exact.allocated_bytes();
+    let exact_bytes = shape_workspace_reservation_bytes(rows).or_invariant("workspace size");
+    let workspace = exact
+        .engine
+        .stage_shape_mark_workspace(rows, before + exact_bytes)
+        .or_invariant("exact admission")
+        .or_invariant("new workspace");
+    assert_eq!(exact.allocated_bytes(), before);
+    exact.engine.publish_staged_shape_mark(workspace);
+    assert!(exact.engine.reserved_shape_mark_covers(rows));
+    assert!(!exact.engine.reserved_shape_mark_covers(preferred));
+    assert!(exact.allocated_bytes() <= before + exact_bytes);
+}
+
+#[cfg(feature = "pooled-loader-scratch")]
+#[test]
+fn pooled_shape_stack_matches_reference_after_restart_and_reclaim() {
+    use crate::hashlife::{GridPreparationPoll, HashLifeShapeReclaimPoll};
+
+    let grid = random_soup(96, 96, 37, 0x3829_8732_b214_e5d7);
+    let donor = random_soup(640, 640, 35, 31);
+    let mut session = HashLifeSession::new();
+    session.try_load_grid(&grid).or_invariant("load");
+    let mut preparation = session.into_grid_preparation(donor);
+    while let GridPreparationPoll::Pending { .. } = preparation.poll(false).or_invariant("prepare")
+    {
+    }
+    let (mut session, _) = preparation.into_parts();
+    while session.poll_gc_mark().is_none() {}
+    let expected = reference_live_shapes(&session);
+    let retained = session.allocated_bytes();
+    let staged = session
+        .engine
+        .stage_shape_mark_workspace(20_000, retained)
+        .or_invariant("already charged pool fits the exact cap")
+        .or_invariant("new pooled workspace");
+    assert_eq!(staged.allocated_bytes(), 0);
+    session.engine.publish_staged_shape_mark(staged);
+    assert_eq!(session.allocated_bytes(), retained);
+    assert!(session.engine.node_columns.claim_shape_pool(1).is_none());
+    assert_eq!(session.poll_gc_shape_mark(), HashLifeShapeMarkPoll::Pending);
+    session.engine.retire_shape_mark();
+    let live = loop {
+        match session.poll_gc_shape_mark() {
+            HashLifeShapeMarkPoll::Pending => {}
+            HashLifeShapeMarkPoll::Complete { live, .. } => break live,
+            HashLifeShapeMarkPoll::Unavailable => crate::invariant_failure!("pooled mark"),
+        }
+    };
+    assert_eq!(live, expected);
+    {
+        let mut reclaim = session.begin_gc_shape_reclamation().or_invariant("reclaim");
+        loop {
+            match reclaim.poll() {
+                HashLifeShapeReclaimPoll::Pending => {}
+                HashLifeShapeReclaimPoll::Complete { .. } => break,
+                HashLifeShapeReclaimPoll::Unavailable => {
+                    crate::invariant_failure!("pooled reclaim")
+                }
+            }
+        }
+    }
+    assert_eq!(session.sample_grid().or_invariant("unchanged"), grid);
+}

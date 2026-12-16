@@ -172,8 +172,24 @@ impl SimulationSession {
         }
     }
 
+    #[cfg(feature = "pooled-loader-scratch")]
+    pub(crate) fn from_prepared_hashlife(session: HashLifeSession) -> Self {
+        Self {
+            hashlife_session: HashLifeSlot::new(session),
+            authority: SimulationAuthority::HashLife,
+            preferred_backend: Some(SimulationBackend::HashLife),
+            recurrence_lineage: Lineage::fresh(),
+            state_revision: 1,
+            cell_memo: Memo::default(),
+            cell_workspace: CellStepWorkspace::default(),
+            cell_recurrence: None,
+        }
+    }
+
     #[cfg(feature = "future-memory-audit")]
     pub(crate) fn trace_hashlife_memory(&self, phase: &str) {
+        #[cfg(feature = "gc-between-jumps")]
+        self.trace_advance_window(phase);
         self.hashlife_session.trace_memory(phase);
     }
 

@@ -57,10 +57,14 @@ pub fn render(
             "d4_adapters" => vec![],
             _ => vec![cfg],
         };
+        let expected_visibility = match name {
+            "d4_store" => parse_quote!(pub(in crate::hashlife)),
+            _ => syn::Visibility::Inherited,
+        };
         if module.attrs != expected
             || module.content.is_some()
             || module.unsafety.is_some()
-            || !matches!(module.vis, syn::Visibility::Inherited)
+            || module.vis != expected_visibility
         {
             return Err(format!("configured {name} module changed"));
         }

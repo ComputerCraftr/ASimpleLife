@@ -1,0 +1,7 @@
+impl PreparedNodeColumns {
+    pub(in crate::hashlife) fn begin_with_slack(columns: &NodeColumns, additional: usize, receipt: &mut NodeAllocationReceipt, allow_slack: bool,) -> Result<Option<Self>, ()> {
+        #[cfg(feature = "pooled-loader-scratch")]
+        let pool_offset = if missing == 1 && columns.pool_used_words.checked_add(23 * NODE_SEGMENT_LEN / 4 + NODE_SEGMENT_LEN / 64).is_some_and(|end| { columns.pool_segment_limit_words().is_some_and(|limit| end < limit) }) { Some(columns.pool_used_words) } else { None };
+        Ok(None)
+    }
+}

@@ -43,11 +43,16 @@ pub fn translate(
     let setter: syn::Block = parse_quote!({
         self.split_jumps = enabled;
         #[cfg(feature = "reserved-gc-step")]
-        let prepared = self.stream.is_some();
+        let prepared = self.reserved.stream().is_some();
+        #[cfg(feature = "reserved-gc-step")]
+        let preparing = matches!(&self.reserved, ReservedState::Preparation(_));
         #[cfg(not(feature = "reserved-gc-step"))]
         let prepared = false;
+        #[cfg(not(feature = "reserved-gc-step"))]
+        let preparing = false;
         if enabled
             && !prepared
+            && !preparing
             && let Owner::Session(session) = &self.owner
             && session.allocated_bytes() < session.limits.soft_memory_bytes
         {
@@ -274,5 +279,8 @@ definition rust_jump_mark :: "bool \<Rightarrow> bool \<Rightarrow> bool \<Right
   "rust_jump_mark safe root_count root_equal pressure = (safe \<and> root_count \<and> root_equal \<and> pressure)"
 definition rust_jump_rebase :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> (nat \<times> nat \<times> nat \<times> nat)" where
   "rust_jump_rebase start requested reached = (start,requested,reached-start,reached)"
+definition rust_jump_phase_after :: "bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> 'a \<Rightarrow> 'a \<Rightarrow> 'a" where
+  "rust_jump_phase_after enabled prepared preparing owned below phase advance =
+    (if enabled \<and> \<not> prepared \<and> \<not> preparing \<and> owned \<and> below then advance else phase)"
 "#.to_owned())
 }

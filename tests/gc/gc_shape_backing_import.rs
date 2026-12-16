@@ -105,3 +105,38 @@ fn staged_batch_owner_source_is_checked() -> Result<(), String> {
     assert!(definitions.contains("rust_batch_disposition"));
     Ok(())
 }
+
+#[test]
+fn split_directory_projection_uses_checked_block_source() -> Result<(), String> {
+    let arena = include_str!("../../src/hashlife/arena.rs");
+    let columns = include_str!("../../src/hashlife/arena/prepared_columns.rs");
+    let batch = include_str!("../../src/hashlife/memory/batch_prepare.rs");
+    let block = include_str!("../../src/hashlife/arena/block_pool.rs");
+    let manifest = include_str!("../../Cargo.toml");
+    let pooled = include_str!("../../src/hashlife/arena/pooled_access.rs");
+    let storage = include_str!("../../src/hashlife/arena/storage.rs");
+    let compaction = include_str!("../../src/hashlife/arena/compaction.rs");
+    let translate = asl_proof_import::gc_directory::translate_split;
+    assert!(
+        translate(
+            (arena, pooled, storage, compaction),
+            columns,
+            batch,
+            manifest,
+            block
+        )?
+        .contains("rust_directory_charge")
+    );
+    let wrong = include_str!("../fixtures/gc/block-index-wrong.fixture");
+    assert!(
+        translate(
+            (arena, pooled, storage, compaction),
+            columns,
+            batch,
+            manifest,
+            wrong
+        )
+        .is_err()
+    );
+    Ok(())
+}

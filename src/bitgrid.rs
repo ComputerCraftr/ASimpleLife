@@ -12,6 +12,10 @@ pub type Coord = i64;
 pub type Cell = (Coord, Coord);
 pub type Bounds = (Coord, Coord, Coord, Coord);
 
+/// An immutable, budgeted chunk read over an owned source grid.
+#[cfg(feature = "reserved-gc-step")]
+pub(crate) struct ChunkReadCursor(crate::probe_table::ProbeLookupCursor<ChunkCoordKey>);
+
 pub(crate) fn bounds_dimensions(bounds: Bounds) -> (Coord, Coord, Coord) {
     let (min_x, min_y, max_x, max_y) = bounds;
     let width = max_x - min_x + 1;
@@ -114,6 +118,17 @@ impl BitGrid {
         self.chunks
             .iter()
             .map(|(coord, chunk)| ((coord.cx, coord.cy), chunk.bits.0))
+    }
+
+    /// Inspect one chunk-table slot while the grid remains unchanged.
+    #[cfg(feature = "resumable-gc")]
+    pub(crate) fn next_chunk_slot(
+        &self,
+        cursor: &mut usize,
+    ) -> Option<Option<((Coord, Coord), u64)>> {
+        self.chunks
+            .next_physical_slot(cursor)
+            .map(|entry| entry.map(|(coord, chunk)| ((coord.cx, coord.cy), chunk.bits.0)))
     }
 
     pub(crate) fn allocated_bytes(&self) -> usize {
@@ -347,6 +362,24 @@ impl BitGrid {
             update_bounds_from_chunk_batch(&chunk_batch, batch_len, &mut bounds);
         }
         bounds
+    }
+
+    #[cfg(feature = "reserved-gc-step")]
+    pub(crate) fn begin_chunk_read(&self, cx: Coord, cy: Coord) -> Option<ChunkReadCursor> {
+        self.chunks
+            .begin_lookup_slice(ChunkCoordKey::new(cx, cy))
+            .map(ChunkReadCursor)
+    }
+
+    #[cfg(feature = "reserved-gc-step")]
+    pub(crate) fn poll_chunk_read(
+        &self,
+        cursor: &mut ChunkReadCursor,
+        budget: &mut usize,
+    ) -> Option<Result<Option<u64>, ()>> {
+        self.chunks
+            .lookup_slice(&mut cursor.0, budget)
+            .map(|result| result.map(|chunk| chunk.map(|chunk| chunk.bits.0)))
     }
 
     pub(crate) fn chunk_bits(&self, cx: Coord, cy: Coord) -> u64 {
@@ -621,6 +654,35 @@ mod tests {
     use super::{BitGrid, Cell, Coord, append_live_bits_as_cells, append_live_row_bits_as_cells};
     use crate::RequiredExt;
     use std::collections::HashMap;
+
+    #[cfg(feature = "reserved-gc-step")]
+    #[test]
+    fn chunk_slot_cursor_visits_each_physical_slot_once() {
+        let mut grid = BitGrid::new();
+        for x in 0..128 {
+            grid.set(x * 8, -8, true);
+        }
+        for x in (0..128).step_by(2) {
+            grid.set(x * 8, -8, false);
+        }
+        let expected: Vec<_> = grid.occupied_chunks().collect();
+        let mut cursor = 0;
+        let mut visited = Vec::new();
+        loop {
+            let before = cursor;
+            let Some(entry) = grid.next_chunk_slot(&mut cursor) else {
+                assert_eq!(cursor, before);
+                break;
+            };
+            assert_eq!(cursor, before + 1);
+            if let Some(entry) = entry {
+                visited.push(entry);
+            }
+        }
+        assert_eq!(visited, expected);
+        assert!(cursor > visited.len());
+        assert_eq!(grid.next_chunk_slot(&mut cursor), None);
+    }
 
     #[test]
     fn fallible_chunk_construction_matches_cell_construction() {

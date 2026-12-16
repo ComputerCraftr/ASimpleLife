@@ -166,8 +166,8 @@ fn check(
     );
     let disabled = donor_mutation::mutate_once(
         canonical,
-        "#[cfg(feature = \"authoritative-d4\")]\nmod d4_store;",
-        "mod d4_store;",
+        "#[cfg(feature = \"authoritative-d4\")]\npub(in crate::hashlife) mod d4_store;",
+        "pub(in crate::hashlife) mod d4_store;",
     );
     assert!(d4_uniform::render(store, cursor, symmetry, adapters, &disabled, occurrence).is_err());
     for (before, after) in [

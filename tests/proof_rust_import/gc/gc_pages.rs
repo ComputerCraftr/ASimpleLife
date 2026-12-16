@@ -329,13 +329,31 @@ pub fn translate(
         }
     });
     let body = method(&shape, "ShapeReclaimCursor", "poll")?;
-    let Some(Stmt::Expr(syn::Expr::Match(actual), _)) = body.get(prefix.stmts.len()) else {
+    let guarded_prefix: syn::Block = parse_quote!({
+        let engine = &mut session.engine;
+        if engine
+            .last_collection
+            .pending_shape_mark
+            .as_ref()
+            .is_some_and(|mark| !mark.pool_is_current(&engine.node_columns))
+        {
+            return HashLifeShapeReclaimPoll::Unavailable;
+        }
+        let started = std::time::Instant::now();
+        let changes_allocation = matches!(self.phase, 0 | 4 | 7);
+        let mut budget = GC_SLICE_UNITS;
+    });
+    let prefix_len = if body.starts_with(&guarded_prefix.stmts) {
+        guarded_prefix.stmts.len()
+    } else if body.starts_with(&prefix.stmts) {
+        prefix.stmts.len()
+    } else {
+        return Err("changed ShapeReclaimCursor admission".into());
+    };
+    let Some(Stmt::Expr(syn::Expr::Match(actual), _)) = body.get(prefix_len) else {
         return Err("missing ShapeReclaimCursor poll".into());
     };
-    if !body.starts_with(&prefix.stmts)
-        || actual.expr != expected.expr
-        || !actual.arms.starts_with(&expected.arms)
-    {
+    if actual.expr != expected.expr || !actual.arms.starts_with(&expected.arms) {
         return Err("changed ShapeReclaimCursor page polling".into());
     }
     Ok(format!(

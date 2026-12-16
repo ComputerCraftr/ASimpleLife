@@ -9,10 +9,17 @@ use crate::hashlife::session::capture::CaptureLimits;
 use crate::render::ViewportController;
 use std::sync::atomic::AtomicBool;
 
-use super::source::prepare_config_source;
+use super::source::prepare_observed;
 
 pub fn run_headless_source(config: &Config) -> Result<(), String> {
-    let mut prepared = prepare_config_source(config)?;
+    run_headless_observed(config, |_| {})
+}
+
+/// Report entry and exit around the complete synchronous engine call, including
+/// preparation, retries and publication. Output serialization follows the call.
+#[inline(never)]
+pub fn run_headless_observed(config: &Config, edge: impl FnMut(bool)) -> Result<(), String> {
+    let mut prepared = prepare_observed(config, edge)?;
     if let Some((path, plaintext)) = config
         .export_life106
         .as_ref()

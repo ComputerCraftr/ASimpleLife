@@ -57,13 +57,75 @@ impl DerefMut for HashLifeSlot {
         }
     }
 }
+#[cfg(all(feature = "future-memory-audit", feature = "gc-between-jumps"))]
+#[derive(Clone, Copy, Default)]
+struct AdvanceWindow {
+    polls: usize,
+    stream_polls: usize,
+    ordinary_polls: usize,
+    peak: u128,
+    released: usize,
+    max_ns: u128,
+}
+
+#[cfg(all(feature = "future-memory-audit", feature = "gc-between-jumps"))]
+thread_local! {
+    // Only the headless thread which requested a receipt records a window.
+    static WINDOW: std::cell::Cell<Option<AdvanceWindow>> = const { std::cell::Cell::new(None) };
+}
+
 impl SimulationSession {
+    #[cfg(all(feature = "future-memory-audit", feature = "gc-between-jumps"))]
+    pub(super) fn trace_advance_window(&self, phase: &str) {
+        if phase == "loaded" {
+            let enabled = std::env::var_os("ASL_AUDIT_HEADLESS_ADVANCE").as_deref()
+                == Some(std::ffi::OsStr::new("1"));
+            WINDOW.set(enabled.then(AdvanceWindow::default));
+        } else if phase == "target"
+            && let Some(w) = WINDOW.take()
+        {
+            let stats = self.hashlife_session.reclamation_stats();
+            eprintln!(
+                concat!(
+                    "hashlife_receipt ",
+                    r#"{{"version":1,"kind":"advance_window","polls":{},"stream_polls":{},"ordinary_polls":{},"max_ns":{},"staging_peak":{},"released":{},"engine_scoped_peak":{},"gc_max_units":{},"shape_reuses":{}}}"#
+                ),
+                w.polls,
+                w.stream_polls,
+                w.ordinary_polls,
+                w.max_ns,
+                w.peak,
+                w.released,
+                stats.engine_scoped_total_peak_bytes,
+                stats.gc_max_slice_units,
+                stats.reclaimed_shape_row_reuses
+            );
+        }
+    }
+
     #[cfg(feature = "gc-between-jumps")]
     pub(super) fn advance_at_jump_boundaries(
         &mut self,
         generations: u64,
         cancelled: Option<(&Arc<AtomicBool>, &Arc<AtomicBool>)>,
     ) -> Result<crate::hashlife::SessionAdvanceStats, HashLifeAdvanceError> {
+        // A synchronous single tick has no intervening jump boundary. Below
+        // pressure, retain the ordinary arena so a recurrence probe can reuse
+        // its normalized witness across successive observations.
+        #[cfg(feature = "reserved-gc-step")]
+        if generations == 1 {
+            let limits = self.hashlife_session.limits();
+            if self.hashlife_session.allocated_bytes()
+                < limits.soft_memory_bytes.min(limits.hard_memory_bytes / 2)
+            {
+                return match cancelled {
+                    Some((pause, stop)) => self
+                        .hashlife_session
+                        .advance_root_interruptible(1, pause, stop),
+                    None => self.hashlife_session.advance_root(1),
+                };
+            }
+        }
         let HashLifeSlot::Ready(session) =
             std::mem::replace(&mut self.hashlife_session, HashLifeSlot::Vacant)
         else {
@@ -77,12 +139,36 @@ impl SimulationSession {
             ),
             None => session.into_jump_polled_advance(generations),
         };
+        #[cfg(feature = "future-memory-audit")]
+        let mut window = WINDOW.get();
         let result = loop {
-            match advance.poll() {
+            #[cfg(feature = "future-memory-audit")]
+            let start = window.as_mut().map(|w| {
+                w.polls += 1;
+                w.peak = w.peak.max(advance.audit_owned_with_staging());
+                if advance.audit_phase() == 4 {
+                    if advance.audit_reserved_stream() {
+                        w.stream_polls += 1;
+                    } else {
+                        w.ordinary_polls += 1;
+                    }
+                }
+                std::time::Instant::now()
+            });
+            let poll = advance.poll();
+            #[cfg(feature = "future-memory-audit")]
+            if let (Some(w), Some(start)) = (&mut window, start) {
+                w.max_ns = w.max_ns.max(start.elapsed().as_nanos());
+                w.peak = w.peak.max(advance.audit_owned_with_staging());
+                w.released = advance.released_bytes();
+            }
+            match poll {
                 HashLifeAdvancePoll::Pending => continue,
                 HashLifeAdvancePoll::Complete(result) => break result,
             }
         };
+        #[cfg(feature = "future-memory-audit")]
+        WINDOW.set(window);
         self.hashlife_session = HashLifeSlot::Ready(advance.into_session());
         result
     }

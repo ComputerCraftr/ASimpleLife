@@ -75,6 +75,14 @@ impl HashLifeShapeReclamation<'_> {
 impl ShapeReclaimCursor {
     pub(super) fn poll(&mut self, session: &mut HashLifeSession) -> HashLifeShapeReclaimPoll {
         let engine = &mut session.engine;
+        if engine
+            .last_collection
+            .pending_shape_mark
+            .as_ref()
+            .is_some_and(|mark| !mark.pool_is_current(&engine.node_columns))
+        {
+            return HashLifeShapeReclaimPoll::Unavailable;
+        }
         let started = std::time::Instant::now();
         let changes_allocation = matches!(self.phase, 0 | 4 | 7);
         let mut budget = GC_SLICE_UNITS;
@@ -154,7 +162,7 @@ impl ShapeReclaimCursor {
                             self.invalid = true;
                             return true;
                         };
-                        if mark.contains(value.index()) {
+                        if mark.contains(&engine.node_columns, value.index()) {
                             if key != meta.key {
                                 self.invalid = true;
                             }
@@ -175,7 +183,7 @@ impl ShapeReclaimCursor {
                             self.invalid = true;
                             true
                         } else {
-                            mark.contains(id.index())
+                            mark.contains(&engine.node_columns, id.index())
                         }
                     },
                 );
@@ -203,7 +211,7 @@ impl ShapeReclaimCursor {
                     let row = self.row;
                     self.row += 1;
                     budget -= 1;
-                    if !mark.contains(row) {
+                    if !mark.contains(&engine.node_columns, row) {
                         let Ok(id) = super::super::super::CanonicalNodeRef::try_from(row) else {
                             self.phase = 5;
                             break;
@@ -407,7 +415,7 @@ mod tests {
             .shapes
             .iter()
             .enumerate()
-            .filter(|(index, _)| mark.contains(*index))
+            .filter(|(index, _)| mark.contains(&session.engine.node_columns, *index))
             .map(|(index, meta)| {
                 (
                     meta.key,

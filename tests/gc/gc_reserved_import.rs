@@ -1,3 +1,6 @@
+#[path = "split_arena_fixture.rs"]
+mod split_arena_fixture;
+
 use asl_proof_import::gc_reserved;
 
 const STREAM: &str = include_str!("../../src/hashlife/session/collection/reserved_step.rs");
@@ -7,7 +10,12 @@ const ERRORS: &str = include_str!("../../src/hashlife/session/session_errors.rs"
 
 #[test]
 fn refusal_and_publication_are_bound_to_the_stream() -> Result<(), String> {
-    let lower = gc_reserved::translate;
+    let arena_source = include_str!("../../src/hashlife/arena.rs");
+    let arena = split_arena_fixture::assemble(arena_source)?;
+    let pool = include_str!("../../src/hashlife/arena/block_pool.rs");
+    let lower = |stream: &str, memory: &str, owner: &str, errors: &str| {
+        gc_reserved::translate_block_stack(stream, memory, owner, errors, (&arena, pool))
+    };
     let expected = lower(STREAM, MEMORY, OWNER, ERRORS)?;
     for (a, b) in [
         ("bits & 0x0c0c", "bits & 0x0c00"),
@@ -48,11 +56,32 @@ fn refusal_and_publication_are_bound_to_the_stream() -> Result<(), String> {
             "self.reserved_step = None;",
             "self.reserved_step = self.reserved_step;",
         ),
-        ("slot.push(scratch);", "slot.clear();"),
         (
-            "slot.pop().or_invariant(\"exclusive join state\")",
-            "JoinWorkspace::default()",
+            "scratch.growth = engine",
+            "scratch.growth = None; let _ = engine",
         ),
+        (
+            "engine.publish_atomic_node_batch(&mut scratch.growth, &mut budget)",
+            "true",
+        ),
+        ("self.deferred = Some(Ok(result));", "self.deferred = None;"),
+        (
+            "engine.node_columns.return_join(origin, &mut workspace)",
+            "true",
+        ),
+        (
+            "scratch.siblings = [[root; 3]; 11];",
+            "scratch.siblings = [[engine.dead_leaf; 3]; 11];",
+        ),
+        (
+            "join.enable_bounded_growth();",
+            "join.restart_after_growth();",
+        ),
+        (
+            "let mut workspace = Some(workspace);",
+            "let mut workspace = None;",
+        ),
+        ("engine.node_columns.take_join()", "None"),
         ("row[i] = *node;", "row[0] = *node;"),
         (
             "BuildPhase::Tile { checked } => {",
@@ -69,10 +98,7 @@ fn refusal_and_publication_are_bound_to_the_stream() -> Result<(), String> {
             "join.poll(engine, &mut 4096)",
         ),
         ("0..BUILD_STEPS_PER_POLL", "0..u32::MAX"),
-        (
-            "let ready = self.build_slice(engine, root, &mut scratch);",
-            "let ready = None;",
-        ),
+        ("self.build_slice(engine, root, scratch)", "None"),
         (
             "self.source_root = root;",
             "self.source_root = self.source_root;",
@@ -135,7 +161,7 @@ fn refusal_and_publication_are_bound_to_the_stream() -> Result<(), String> {
         .is_err()
     );
     let (owner_prefix, owner_tail) = OWNER
-        .split_once("if let Some(cursor) = &mut self.stream {")
+        .split_once("if let Some(cursor) = self.reserved.stream_mut() {")
         .ok_or("missing reserved owner dispatch")?;
     for (before, after) in [
         (
@@ -151,8 +177,9 @@ fn refusal_and_publication_are_bound_to_the_stream() -> Result<(), String> {
     ] {
         let changed_tail = owner_tail.replacen(before, after, 1);
         assert_ne!(owner_tail, changed_tail);
-        let changed =
-            format!("{owner_prefix}if let Some(cursor) = &mut self.stream {{{changed_tail}");
+        let changed = format!(
+            "{owner_prefix}if let Some(cursor) = self.reserved.stream_mut() {{{changed_tail}"
+        );
         assert!(lower(STREAM, MEMORY, &changed, ERRORS).is_err(), "{before}");
     }
     for (a, b) in [
@@ -186,16 +213,18 @@ use asl_proof_import::gc_walk;
 fn live_references_and_charges_come_from_the_walk() -> Result<(), String> {
     let walk = include_str!("../../src/hashlife/gc/root_walk.rs");
     let gc = include_str!("../../src/hashlife/gc.rs");
-    let arena = include_str!("../../src/hashlife/arena.rs");
-    let lower = gc_walk::translate;
-    let expected = lower(walk, gc, arena)?;
+    let arena_source = include_str!("../../src/hashlife/arena.rs");
+    let arena = split_arena_fixture::assemble(arena_source)?;
+    let pool = include_str!("../../src/hashlife/arena/block_pool.rs");
+    let lower = |walk: &str, gc: &str, arena: &str| gc_walk::translate_block(walk, gc, arena, pool);
+    let expected = lower(walk, gc, &arena)?;
     assert!(expected.contains("definition rust_publish_prefix"));
     for (a, b) in [
         (
             "pending.snapshot == snapshot",
             "pending.snapshot != snapshot",
         ),
-        ("budget -= 6;", "budget -= 5;"),
+        ("budget -= step_units;", "budget -= 5;"),
         ("next_child == 4", "next_child == 3"),
         ("cursor.root - empty_count", "0"),
         ("cursor.walk.depth == 0", "cursor.walk.depth <= 1"),
@@ -203,7 +232,7 @@ fn live_references_and_charges_come_from_the_walk() -> Result<(), String> {
     ] {
         let m = walk.replace(a, b);
         assert_ne!(walk, m);
-        assert!(lower(&m, gc, arena).is_err(), "{a}");
+        assert!(lower(&m, gc, &arena).is_err(), "{a}");
     }
     for field in [
         "self.node_columns.slot_revision()",
@@ -212,12 +241,14 @@ fn live_references_and_charges_come_from_the_walk() -> Result<(), String> {
     ] {
         let m = gc.replace(field, "0");
         assert_ne!(m, gc);
-        assert!(lower(walk, &m, arena).is_err(), "{field}");
+        assert!(lower(walk, &m, &arena).is_err(), "{field}");
     }
-    let changed = walk
-        .replace("budget >= 6", "budget >= 5")
-        .replace("budget -= 6", "budget -= 5");
-    assert_ne!(expected, lower(&changed, gc, arena)?);
+    let changed = walk.replace(
+        "if pending.is_empty() { 6 } else { 12 }",
+        "if pending.is_empty() { 5 } else { 12 }",
+    );
+    assert_ne!(walk, changed);
+    assert!(lower(&changed, gc, &arena).is_err());
     for (a, b) in [
         ("(generation & !SLOT_FREE) + 1", "generation & !SLOT_FREE"),
         ("let marked = self.is_marked(index);", "let marked = false;"),
@@ -232,8 +263,23 @@ fn live_references_and_charges_come_from_the_walk() -> Result<(), String> {
             "generation & !SLOT_FREE <= SLOT_FREE - 1",
         ),
     ] {
-        let m = arena.replace(a, b);
-        assert_ne!(arena, m);
+        use quote::ToTokens;
+        let from = match syn::parse_str::<syn::Stmt>(a) {
+            Ok(stmt) => stmt.to_token_stream().to_string(),
+            Err(_) => syn::parse_str::<syn::Expr>(a)
+                .map_err(|error| error.to_string())?
+                .to_token_stream()
+                .to_string(),
+        };
+        let to = match syn::parse_str::<syn::Stmt>(b) {
+            Ok(stmt) => stmt.to_token_stream().to_string(),
+            Err(_) => syn::parse_str::<syn::Expr>(b)
+                .map_err(|error| error.to_string())?
+                .to_token_stream()
+                .to_string(),
+        };
+        let m = arena.replace(&from, &to);
+        assert_ne!(arena, m, "{a}");
         assert!(lower(walk, gc, &m).is_err(), "{a}");
     }
     Ok(())

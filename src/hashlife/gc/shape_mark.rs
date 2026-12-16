@@ -1,10 +1,18 @@
 //! Bounded, observational marking of canonical rows reachable from live nodes.
-use super::{GC_SLICE_UNITS, HashLifeEngine, MarkSnapshot, NodeId};
+use super::{GC_SLICE_UNITS, HashLifeEngine, MarkSnapshot, NodeColumns, NodeId};
 use crate::hashlife::work::WorkPhase;
 use std::mem::size_of;
 
 const SHAPE_STACK_LIMIT: usize = 256;
 const SHAPE_STEP_UNITS: usize = 8;
+
+#[cfg(feature = "reserved-gc-step")]
+pub(in crate::hashlife) fn shape_workspace_reservation_bytes(rows: usize) -> Option<u128> {
+    let words = rows.checked_add(63)? / 64;
+    (words as u128)
+        .checked_mul(size_of::<u64>() as u128)?
+        .checked_add((SHAPE_STACK_LIMIT as u128).checked_mul(size_of::<ShapeFrame>() as u128)?)
+}
 
 /// Progress of the observational shape reachability pass. No free IDs or index
 /// changes are published by this operation.
@@ -25,6 +33,8 @@ struct ShapeFrame {
 pub(in crate::hashlife) struct ShapeMarkCursor {
     snapshot: MarkSnapshot,
     words: Vec<u64>,
+    #[cfg(feature = "pooled-loader-scratch")]
+    pooled_words: Option<(crate::hashlife::arena::ShapePoolClaim, usize, usize, usize)>,
     stack: Vec<ShapeFrame>,
     words_needed: usize,
     node_cursor: usize,
@@ -39,14 +49,193 @@ impl ShapeMarkCursor {
         self.words.capacity() * size_of::<u64>() + self.stack.capacity() * size_of::<ShapeFrame>()
     }
 
-    pub(in crate::hashlife) fn contains(&self, index: usize) -> bool {
-        self.words
-            .get(index / 64)
-            .is_some_and(|word| word & (1_u64 << (index % 64)) != 0)
+    #[cfg(feature = "pooled-loader-scratch")]
+    pub(in crate::hashlife) fn uses_pooled_words(&self) -> bool {
+        self.pooled_words.is_some()
+    }
+
+    fn words_capacity(&self) -> usize {
+        #[cfg(feature = "pooled-loader-scratch")]
+        if let Some((_, capacity, _, _)) = self.pooled_words {
+            return capacity;
+        }
+        self.words.capacity()
+    }
+
+    fn words_len(&self) -> usize {
+        #[cfg(feature = "pooled-loader-scratch")]
+        if let Some((_, _, len, _)) = self.pooled_words {
+            return len;
+        }
+        self.words.len()
+    }
+
+    fn clear_words(&mut self) {
+        #[cfg(feature = "pooled-loader-scratch")]
+        if let Some((_, _, len, _)) = &mut self.pooled_words {
+            *len = 0;
+            return;
+        }
+        self.words.clear();
+    }
+
+    fn push_zero(&mut self, columns: &mut NodeColumns) -> Option<()> {
+        #[cfg(feature = "pooled-loader-scratch")]
+        if let Some((claim, capacity, len, _)) = &mut self.pooled_words {
+            if *len >= *capacity {
+                return None;
+            }
+            columns.set_shape_pool_word(*claim, *len, 0)?;
+            *len += 1;
+            return Some(());
+        }
+        let _ = columns;
+        self.words.push(0);
+        Some(())
+    }
+
+    fn word(&self, columns: &NodeColumns, word: usize) -> Option<u64> {
+        #[cfg(feature = "pooled-loader-scratch")]
+        if let Some((claim, _, len, _)) = self.pooled_words {
+            return (word < len)
+                .then(|| columns.shape_pool_word(claim, word))
+                .flatten();
+        }
+        let _ = columns;
+        self.words.get(word).copied()
+    }
+
+    fn set_word(&mut self, columns: &mut NodeColumns, word: usize, value: u64) -> Option<()> {
+        #[cfg(feature = "pooled-loader-scratch")]
+        if let Some((claim, _, len, _)) = self.pooled_words {
+            if word >= len {
+                return None;
+            }
+            return columns.set_shape_pool_word(claim, word, value);
+        }
+        let _ = columns;
+        *self.words.get_mut(word)? = value;
+        Some(())
+    }
+
+    fn stack_capacity(&self) -> usize {
+        #[cfg(feature = "pooled-loader-scratch")]
+        if self.pooled_words.is_some() {
+            return SHAPE_STACK_LIMIT;
+        }
+        self.stack.capacity()
+    }
+
+    fn clear_stack(&mut self) {
+        #[cfg(feature = "pooled-loader-scratch")]
+        if let Some((_, _, _, len)) = &mut self.pooled_words {
+            *len = 0;
+            return;
+        }
+        self.stack.clear();
+    }
+
+    fn stack_top(&self, columns: &NodeColumns) -> Option<Option<ShapeFrame>> {
+        #[cfg(feature = "pooled-loader-scratch")]
+        if let Some((claim, capacity, _, len)) = self.pooled_words {
+            if len == 0 {
+                return Some(None);
+            }
+            let offset = capacity.checked_add((len - 1).checked_mul(2)?)?;
+            let shape = usize::try_from(columns.shape_pool_word(claim, offset)?).ok()?;
+            let next_child =
+                u8::try_from(columns.shape_pool_word(claim, offset.checked_add(1)?)?).ok()?;
+            return Some(Some(ShapeFrame { shape, next_child }));
+        }
+        let _ = columns;
+        Some(self.stack.last().copied())
+    }
+
+    fn stack_set_top(&mut self, columns: &mut NodeColumns, frame: ShapeFrame) -> Option<()> {
+        #[cfg(feature = "pooled-loader-scratch")]
+        if let Some((claim, capacity, _, len)) = self.pooled_words {
+            if len == 0 {
+                return None;
+            }
+            let offset = capacity
+                .checked_add((len - 1).checked_mul(2)?)?
+                .checked_add(1)?;
+            return columns.set_shape_pool_word(claim, offset, u64::from(frame.next_child));
+        }
+        let _ = columns;
+        *self.stack.last_mut()? = frame;
+        Some(())
+    }
+
+    fn stack_pop(&mut self) -> Option<()> {
+        #[cfg(feature = "pooled-loader-scratch")]
+        if let Some((_, _, _, len)) = &mut self.pooled_words {
+            *len = len.checked_sub(1)?;
+            return Some(());
+        }
+        self.stack.pop().map(|_| ())
+    }
+
+    fn stack_push(&mut self, columns: &mut NodeColumns, frame: ShapeFrame) -> Option<()> {
+        #[cfg(feature = "pooled-loader-scratch")]
+        if let Some((claim, capacity, _, len)) = &mut self.pooled_words {
+            if *len >= SHAPE_STACK_LIMIT {
+                return None;
+            }
+            let shape = u64::try_from(frame.shape).ok()?;
+            let offset = capacity.checked_add(len.checked_mul(2)?)?;
+            columns.set_shape_pool_word(*claim, offset, shape)?;
+            columns.set_shape_pool_word(
+                *claim,
+                offset.checked_add(1)?,
+                u64::from(frame.next_child),
+            )?;
+            *len += 1;
+            return Some(());
+        }
+        let _ = columns;
+        if self.stack.len() == SHAPE_STACK_LIMIT {
+            return None;
+        }
+        self.stack.push(frame);
+        Some(())
+    }
+
+    pub(in crate::hashlife) fn pool_is_current(&self, columns: &NodeColumns) -> bool {
+        #[cfg(feature = "pooled-loader-scratch")]
+        if let Some((claim, _, _, _)) = self.pooled_words {
+            return columns.shape_pool_is_current(claim);
+        }
+        let _ = columns;
+        true
+    }
+
+    pub(in crate::hashlife) fn contains(&self, columns: &NodeColumns, index: usize) -> bool {
+        // Missing or stale storage conservatively retains the row. Callers
+        // check pool_is_current before they begin a reclamation slice.
+        if index / 64 >= self.words_len() {
+            return false;
+        }
+        self.word(columns, index / 64)
+            .is_none_or(|word| word & (1_u64 << (index % 64)) != 0)
     }
 }
 
 impl HashLifeEngine {
+    #[cfg(all(feature = "reserved-gc-step", feature = "future-memory-audit"))]
+    pub(in crate::hashlife) fn audit_shape_workspace(&self) -> (usize, usize, usize) {
+        let cursor = self
+            .last_collection
+            .pending_shape_mark
+            .as_ref()
+            .or(self.last_collection.spare_shape_mark.as_ref());
+        (
+            self.canonical_caches.shapes.len(),
+            cursor.map_or(0, |cursor| cursor.words_capacity()),
+            cursor.map_or(0, |cursor| cursor.stack_capacity()),
+        )
+    }
+
     #[cfg(feature = "reserved-gc-step")]
     pub(in crate::hashlife) fn reserved_shape_mark_covers(&self, rows: usize) -> bool {
         let Some(words) = rows.checked_add(63).map(|value| value / 64) else {
@@ -58,8 +247,9 @@ impl HashLifeEngine {
             .or(self.last_collection.spare_shape_mark.as_ref())
             .is_some_and(|cursor| {
                 cursor.reserved
-                    && cursor.words.capacity() >= words
-                    && cursor.stack.capacity() >= SHAPE_STACK_LIMIT
+                    && cursor.pool_is_current(&self.node_columns)
+                    && cursor.words_capacity() >= words
+                    && cursor.stack_capacity() >= SHAPE_STACK_LIMIT
             })
     }
 
@@ -81,14 +271,31 @@ impl HashLifeEngine {
             .or(self.last_collection.spare_shape_mark.as_ref())
             .is_some_and(|cursor| {
                 cursor.reserved
-                    && cursor.words.capacity() >= needed
-                    && cursor.stack.capacity() >= SHAPE_STACK_LIMIT
+                    && cursor.pool_is_current(&self.node_columns)
+                    && cursor.words_capacity() >= needed
+                    && cursor.stack_capacity() >= SHAPE_STACK_LIMIT
             });
         if enough {
             return Ok(None);
         }
         let snapshot = self.mark_snapshot();
-        self.new_shape_mark_cursor(snapshot, hard_limit, rows, true)
+        // Prefer geometric headroom only when the entire workspace fits the
+        // current charged limit. Otherwise preserve exact-size admission.
+        #[cfg(feature = "pooled-loader-scratch")]
+        let reserve_rows = rows
+            .checked_mul(2)
+            .and_then(|preferred| {
+                let bytes = shape_workspace_reservation_bytes(preferred)?;
+                let retained = super::super::memory::wide_allocated_bytes(self.allocated_bytes());
+                let total = retained
+                    .checked_add(self.allocation_transient_reserved)?
+                    .checked_add(bytes)?;
+                (total <= hard_limit).then_some(preferred)
+            })
+            .unwrap_or(rows);
+        #[cfg(not(feature = "pooled-loader-scratch"))]
+        let reserve_rows = rows;
+        self.new_shape_mark_cursor(snapshot, hard_limit, reserve_rows, true)
             .map(Some)
             .ok_or(())
     }
@@ -98,14 +305,27 @@ impl HashLifeEngine {
         &self,
         cursor: &ShapeMarkCursor,
     ) -> bool {
-        !self.scheduler_active && cursor.snapshot == self.mark_snapshot()
+        !self.scheduler_active
+            && cursor.snapshot == self.mark_snapshot()
+            && cursor.pool_is_current(&self.node_columns)
     }
 
     /// Install a cursor only after its owner validates the complete batch.
     pub(in crate::hashlife) fn publish_staged_shape_mark(&mut self, cursor: ShapeMarkCursor) {
         self.retire_shape_mark();
+        if let Some(previous) = self.last_collection.spare_shape_mark.take() {
+            self.discard_shape_mark_cursor(previous);
+        }
         self.last_collection.spare_shape_mark = Some(cursor);
         self.sample_allocation_lifetime();
+    }
+
+    pub(in crate::hashlife) fn discard_shape_mark_cursor(&mut self, cursor: ShapeMarkCursor) {
+        #[cfg(feature = "pooled-loader-scratch")]
+        if let Some((claim, _, _, _)) = cursor.pooled_words {
+            let _ = self.node_columns.release_shape_pool(claim);
+        }
+        drop(cursor);
     }
 
     /// Reserve reusable mark storage before an allocation-free polling window.
@@ -120,16 +340,23 @@ impl HashLifeEngine {
                 self.publish_staged_shape_mark(cursor);
                 true
             }
-            Ok(Some(_)) | Err(()) => false,
+            Ok(Some(cursor)) => {
+                self.discard_shape_mark_cursor(cursor);
+                false
+            }
+            Err(()) => false,
         }
     }
 
     pub(in crate::hashlife) fn retire_shape_mark(&mut self) {
         if let Some(mut cursor) = self.last_collection.pending_shape_mark.take() {
             if cursor.reserved {
-                cursor.words.clear();
-                cursor.stack.clear();
+                cursor.clear_words();
+                cursor.clear_stack();
                 cursor.complete = false;
+                if let Some(previous) = self.last_collection.spare_shape_mark.take() {
+                    self.discard_shape_mark_cursor(previous);
+                }
                 self.last_collection.spare_shape_mark = Some(cursor);
             }
             self.sample_allocation_lifetime();
@@ -140,7 +367,11 @@ impl HashLifeEngine {
         self.last_collection
             .pending_shape_mark
             .as_ref()
-            .is_some_and(|cursor| cursor.complete && cursor.snapshot == self.mark_snapshot())
+            .is_some_and(|cursor| {
+                cursor.complete
+                    && cursor.snapshot == self.mark_snapshot()
+                    && cursor.pool_is_current(&self.node_columns)
+            })
     }
 
     /// Resume only while the node-mark authority, shape registry and retained
@@ -177,13 +408,13 @@ impl HashLifeEngine {
                     return HashLifeShapeMarkPoll::Unavailable;
                 }
             };
-            if cursor.words.capacity() < needed {
+            if cursor.words_capacity() < needed {
                 self.last_collection.spare_shape_mark = Some(cursor);
                 return HashLifeShapeMarkPoll::Unavailable;
             }
             cursor.snapshot = snapshot;
-            cursor.words.clear();
-            cursor.stack.clear();
+            cursor.clear_words();
+            cursor.clear_stack();
             cursor.words_needed = needed;
             cursor.node_cursor = 0;
             cursor.seed = 0;
@@ -228,9 +459,29 @@ impl HashLifeEngine {
             (SHAPE_STACK_LIMIT as u128).checked_mul(size_of::<ShapeFrame>() as u128)?;
         let requested = word_bytes.checked_add(stack_bytes)?;
         let before = super::super::memory::wide_allocated_bytes(self.allocated_bytes());
-        let projected = before
-            .checked_add(self.allocation_transient_reserved)?
-            .checked_add(requested)?;
+        let retained = before.checked_add(self.allocation_transient_reserved)?;
+        if retained > hard_limit {
+            return None;
+        }
+        #[cfg(feature = "pooled-loader-scratch")]
+        if reserved
+            && let Some(total_words) = reserve_words.checked_add(2 * SHAPE_STACK_LIMIT)
+            && let Some(claim) = self.node_columns.claim_shape_pool(total_words)
+        {
+            return Some(ShapeMarkCursor {
+                snapshot,
+                words: Vec::new(),
+                pooled_words: Some((claim, reserve_words, 0, 0)),
+                stack: Vec::new(),
+                words_needed,
+                node_cursor: 0,
+                seed: 0,
+                live: 0,
+                complete: false,
+                reserved,
+            });
+        }
+        let projected = retained.checked_add(requested)?;
         if projected > hard_limit {
             return None;
         }
@@ -270,6 +521,8 @@ impl HashLifeEngine {
         Some(ShapeMarkCursor {
             snapshot,
             words,
+            #[cfg(feature = "pooled-loader-scratch")]
+            pooled_words: None,
             stack,
             words_needed,
             node_cursor: 0,
@@ -281,27 +534,54 @@ impl HashLifeEngine {
     }
 
     fn shape_mark_slice(
-        &self,
+        &mut self,
         cursor: &mut ShapeMarkCursor,
         budget: &mut usize,
     ) -> HashLifeShapeMarkPoll {
-        while cursor.words.len() < cursor.words_needed && *budget != 0 {
-            cursor.words.push(0);
+        if !cursor.pool_is_current(&self.node_columns) {
+            return HashLifeShapeMarkPoll::Unavailable;
+        }
+        while cursor.words_len() < cursor.words_needed && *budget != 0 {
+            if cursor.push_zero(&mut self.node_columns).is_none() {
+                return HashLifeShapeMarkPoll::Unavailable;
+            }
             *budget -= 1;
         }
-        if cursor.words.len() != cursor.words_needed {
+        if cursor.words_len() != cursor.words_needed {
             return HashLifeShapeMarkPoll::Pending;
         }
         while *budget >= SHAPE_STEP_UNITS {
             *budget -= SHAPE_STEP_UNITS;
-            if let Some(frame) = cursor.stack.last_mut() {
+            let Some(top) = cursor.stack_top(&self.node_columns) else {
+                return HashLifeShapeMarkPoll::Unavailable;
+            };
+            if let Some(mut frame) = top {
+                if frame.next_child > 4 {
+                    return HashLifeShapeMarkPoll::Unavailable;
+                }
                 if frame.next_child == 4 {
-                    cursor.stack.pop();
+                    if cursor.stack_pop().is_none() {
+                        return HashLifeShapeMarkPoll::Unavailable;
+                    }
                     continue;
                 }
                 let index = usize::from(frame.next_child);
                 frame.next_child += 1;
-                let child = self.canonical_caches.shapes[frame.shape].key.children[index].index();
+                if cursor
+                    .stack_set_top(&mut self.node_columns, frame)
+                    .is_none()
+                {
+                    return HashLifeShapeMarkPoll::Unavailable;
+                }
+                let Some(child) = self
+                    .canonical_caches
+                    .shapes
+                    .get(frame.shape)
+                    .and_then(|shape| shape.key.children.get(index))
+                    .map(|child| child.index())
+                else {
+                    return HashLifeShapeMarkPoll::Unavailable;
+                };
                 if !self.mark_shape_row(cursor, child) {
                     return HashLifeShapeMarkPoll::Unavailable;
                 }
@@ -332,26 +612,38 @@ impl HashLifeEngine {
         HashLifeShapeMarkPoll::Pending
     }
 
-    fn mark_shape_row(&self, cursor: &mut ShapeMarkCursor, shape: usize) -> bool {
-        let Some(meta) = self.canonical_caches.shapes.get(shape) else {
+    fn mark_shape_row(&mut self, cursor: &mut ShapeMarkCursor, shape: usize) -> bool {
+        let Some(internal) = self
+            .canonical_caches
+            .shapes
+            .get(shape)
+            .map(|meta| meta.key.level != 0)
+        else {
             return false;
         };
         let bit = 1_u64 << (shape % 64);
-        let word = &mut cursor.words[shape / 64];
-        if *word & bit != 0 {
+        let Some(word) = cursor.word(&self.node_columns, shape / 64) else {
+            return false;
+        };
+        if word & bit != 0 {
             return true;
         }
-        *word |= bit;
-        cursor.live += 1;
-        if meta.key.level != 0 {
-            if cursor.stack.len() == SHAPE_STACK_LIMIT {
-                return false;
-            }
-            cursor.stack.push(ShapeFrame {
-                shape,
-                next_child: 0,
-            });
+        if cursor
+            .set_word(&mut self.node_columns, shape / 64, word | bit)
+            .is_none()
+        {
+            return false;
         }
-        true
+        cursor.live += 1;
+        !internal
+            || cursor
+                .stack_push(
+                    &mut self.node_columns,
+                    ShapeFrame {
+                        shape,
+                        next_child: 0,
+                    },
+                )
+                .is_some()
     }
 }

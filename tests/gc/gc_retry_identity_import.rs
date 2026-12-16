@@ -1,3 +1,6 @@
+#[path = "split_arena_fixture.rs"]
+mod split_arena_fixture;
+
 use asl_proof_import::gc_retry_identity;
 
 #[test]
@@ -9,14 +12,41 @@ fn retry_identity_rejects_classification_and_root_mutations() -> Result<(), Stri
     let session = include_str!("../../src/hashlife/session.rs");
     let gc = include_str!("../../src/hashlife/gc.rs");
     let arena = include_str!("../../src/hashlife/arena.rs");
-    gc_retry_identity::translate(memory, mandatory, lifetime, growth, session, gc, arena)?;
+    let block = include_str!("../../src/hashlife/arena/block_pool.rs");
+    let segment = include_str!("../../src/hashlife/arena/prepared_segment.rs");
+    let lower = |memory: &str,
+                 mandatory: &str,
+                 lifetime: &str,
+                 growth: &str,
+                 session: &str,
+                 gc: &str,
+                 arena: &str| {
+        let assembled = split_arena_fixture::assemble(arena)?;
+        gc_retry_identity::translate_block(
+            memory,
+            mandatory,
+            lifetime,
+            growth,
+            session,
+            gc,
+            (&assembled, block, segment),
+        )
+    };
+    lower(memory, mandatory, lifetime, growth, session, gc, arena)?;
+    let bad_read = arena.replacen(
+        "hash_leaf_population(self.population_stat(node).lo)",
+        "hash_leaf_population(0)",
+        1,
+    );
+    assert_ne!(bad_read, arena);
+    assert!(lower(memory, mandatory, lifetime, growth, session, gc, &bad_read).is_err());
     let comment = format!("{memory}\n// note_budget_denial pressure_denied\n");
-    gc_retry_identity::translate(&comment, mandatory, lifetime, growth, session, gc, arena)?;
+    lower(&comment, mandatory, lifetime, growth, session, gc, arena)?;
     let extra_writer = format!(
         "{memory}\nimpl HashLifeEngine {{ fn reset_unchecked(&mut self) {{ self.allocation_lifetime.pressure_denied = true; }} }}"
     );
     assert!(
-        gc_retry_identity::translate(
+        lower(
             &extra_writer,
             mandatory,
             lifetime,
@@ -30,7 +60,7 @@ fn retry_identity_rejects_classification_and_root_mutations() -> Result<(), Stri
     let changed_arena = arena.replacen("self.note_quadrant_read()", "self.quadrant_reads()", 1);
     assert_ne!(changed_arena, arena);
     assert!(
-        gc_retry_identity::translate(
+        lower(
             memory,
             mandatory,
             lifetime,
@@ -57,10 +87,7 @@ fn retry_identity_rejects_classification_and_root_mutations() -> Result<(), Stri
     ] {
         let changed = memory.replacen(from, to, 1);
         assert_ne!(changed, memory);
-        assert!(
-            gc_retry_identity::translate(&changed, mandatory, lifetime, growth, session, gc, arena)
-                .is_err()
-        );
+        assert!(lower(&changed, mandatory, lifetime, growth, session, gc, arena).is_err());
     }
     let bad_mandatory = mandatory.replacen(
         "if !self.ensure_mandatory_reservation(candidate) {",
@@ -68,26 +95,20 @@ fn retry_identity_rejects_classification_and_root_mutations() -> Result<(), Stri
         1,
     );
     assert_ne!(bad_mandatory, mandatory);
-    assert!(
-        gc_retry_identity::translate(memory, &bad_mandatory, lifetime, growth, session, gc, arena)
-            .is_err()
-    );
+    assert!(lower(memory, &bad_mandatory, lifetime, growth, session, gc, arena).is_err());
     let ordinary = growth.replace(
         "self.note_budget_denial();",
         "self.sample_allocation_lifetime();",
     );
     assert_ne!(ordinary, growth);
-    assert!(
-        gc_retry_identity::translate(memory, mandatory, lifetime, &ordinary, session, gc, arena)
-            .is_err()
-    );
+    assert!(lower(memory, mandatory, lifetime, &ordinary, session, gc, arena).is_err());
     let changed_growth = growth.replace(
         "if !self.ensure_mandatory_reservation(growth.bytes) {",
         "if self.ensure_mandatory_reservation(growth.bytes) {",
     );
     assert_ne!(changed_growth, growth);
     assert!(
-        gc_retry_identity::translate(
+        lower(
             memory,
             mandatory,
             lifetime,
@@ -126,14 +147,15 @@ fn retry_identity_rejects_classification_and_root_mutations() -> Result<(), Stri
         let changed = gc.replacen(from, to, 1);
         assert_ne!(changed, gc);
         assert!(
-            gc_retry_identity::translate(
+            lower(
                 memory, mandatory, lifetime, growth, session, &changed, arena
             )
             .is_err()
         );
     }
+    let assembled = split_arena_fixture::assemble(arena)?;
     for (from, to) in [
-        ("segment.nws[row] = nw;", "segment.nws[row + 1] = nw;"),
+        ("segment.nws[row] = _nw;", "segment.nws[row + 1] = _nw;"),
         (
             "self.orbit_words[row] = identity.raw();",
             "self.orbit_words[0] = identity.raw();",
@@ -147,33 +169,58 @@ fn retry_identity_rejects_classification_and_root_mutations() -> Result<(), Stri
             "&mut self.segments[0]",
         ),
     ] {
-        let changed = arena.replace(from, to);
-        assert_ne!(changed, arena);
+        use quote::ToTokens;
+        let from_tokens = match syn::parse_str::<syn::Stmt>(from) {
+            Ok(stmt) => stmt.to_token_stream().to_string(),
+            Err(_) => syn::parse_str::<syn::Expr>(from)
+                .map_err(|e| e.to_string())?
+                .to_token_stream()
+                .to_string(),
+        };
+        let to_tokens = match syn::parse_str::<syn::Stmt>(to) {
+            Ok(stmt) => stmt.to_token_stream().to_string(),
+            Err(_) => syn::parse_str::<syn::Expr>(to)
+                .map_err(|e| e.to_string())?
+                .to_token_stream()
+                .to_string(),
+        };
+        let changed = assembled.replacen(&from_tokens, &to_tokens, 1);
+        assert_ne!(changed, assembled, "{from}");
         assert!(
-            gc_retry_identity::translate(
-                memory, mandatory, lifetime, growth, session, gc, &changed
+            gc_retry_identity::translate_block(
+                memory,
+                mandatory,
+                lifetime,
+                growth,
+                session,
+                gc,
+                (&changed, block, segment)
             )
             .is_err(),
             "{from}"
         );
     }
-    let (prefix, columns) = arena
-        .split_once("fn copy_node(")
+    let (prefix, columns) = assembled
+        .split_once("fn copy_node (")
         .ok_or("missing copy_node")?;
     let changed_arena = format!(
-        "{prefix}fn copy_node({}",
-        columns.replacen("segment.nws[row] = nw;", "segment.nws[row] = ne;", 1)
+        "{prefix}fn copy_node ({}",
+        columns.replacen(
+            "segment . nws [row] = _nw ;",
+            "segment . nws [row] = _ne ;",
+            1
+        )
     );
-    assert_ne!(changed_arena, arena);
+    assert_ne!(changed_arena, assembled);
     assert!(
-        gc_retry_identity::translate(
+        gc_retry_identity::translate_block(
             memory,
             mandatory,
             lifetime,
             growth,
             session,
             gc,
-            &changed_arena
+            (&changed_arena, block, segment)
         )
         .is_err()
     );
@@ -183,9 +230,30 @@ fn retry_identity_rejects_classification_and_root_mutations() -> Result<(), Stri
         1,
     );
     assert_ne!(changed, session);
-    assert!(
-        gc_retry_identity::translate(memory, mandatory, lifetime, growth, &changed, gc, arena)
-            .is_err()
-    );
+    assert!(lower(memory, mandatory, lifetime, growth, &changed, gc, arena).is_err());
+    Ok(())
+}
+
+#[test]
+fn split_retry_identity_checks_actual_sources() -> Result<(), String> {
+    let memory = include_str!("../../src/hashlife/memory.rs");
+    let mandatory = include_str!("../../src/hashlife/memory/mandatory_nodes.rs");
+    let lifetime = include_str!("../../src/hashlife/memory/lifetime.rs");
+    let growth = include_str!("../../src/hashlife/memory/transform_growth.rs");
+    let session = include_str!("../../src/hashlife/session.rs");
+    let gc = include_str!("../../src/hashlife/gc.rs");
+    let arena = include_str!("../../src/hashlife/arena.rs");
+    let block = include_str!("../../src/hashlife/arena/block_pool.rs");
+    let segment = include_str!("../../src/hashlife/arena/prepared_segment.rs");
+    let assembled = split_arena_fixture::assemble(arena)?;
+    gc_retry_identity::translate_block(
+        memory,
+        mandatory,
+        lifetime,
+        growth,
+        session,
+        gc,
+        (&assembled, block, segment),
+    )?;
     Ok(())
 }

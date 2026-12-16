@@ -2,20 +2,55 @@
 use super::index_pair::CompactIndexPair;
 use crate::RequiredExt;
 use crate::hashlife::arena::{NodeAllocationReceipt, PreparedNodeColumns};
+use crate::hashlife::gc::shape_mark::ShapeMarkCursor;
+use crate::hashlife::node::join_preflight::JoinWorkspace;
 use crate::hashlife::shape_rows::PreparedRows;
 use crate::hashlife::{CanonicalShapeMeta, HashLifeEngine};
 use crate::probe_table::ProbeReserveError;
 
-struct BatchPreparation {
+pub(in crate::hashlife) struct BatchPreparation {
     indexes: CompactIndexPair,
     rows: Option<PreparedRows<CanonicalShapeMeta>>,
     arena: Option<PreparedNodeColumns>,
     receipt: NodeAllocationReceipt,
     storage_bytes: u128,
     arena_bytes: u128,
+    staged_shape: Option<ShapeMarkCursor>,
+    staged_join: Option<Vec<JoinWorkspace>>,
+    workspace_bytes: u128,
+    provision_charged: bool,
+    provision_rows_ready: bool,
+    provision_arena_ready: bool,
     indexes_ready: bool,
     rows_ready: bool,
     arena_ready: bool,
+}
+
+impl BatchPreparation {
+    #[cfg(feature = "future-memory-audit")]
+    pub(in crate::hashlife) fn audit_preparation_stage(&self) -> usize {
+        if !self.indexes_ready {
+            3
+        } else if !self.rows_ready {
+            4
+        } else if !self.arena_ready {
+            5
+        } else {
+            6
+        }
+    }
+
+    /// The caller has charged these private allocations to the active transaction.
+    pub(in crate::hashlife) fn attach_workspaces(
+        &mut self,
+        shape: Option<ShapeMarkCursor>,
+        join: Option<Vec<JoinWorkspace>>,
+        bytes: u128,
+    ) {
+        self.staged_shape = shape;
+        self.staged_join = join;
+        self.workspace_bytes = bytes;
+    }
 }
 
 /// The exclusive engine borrow prevents any mutation between validation and
@@ -41,6 +76,9 @@ impl ReadyBatch<'_> {
             arena,
             receipt,
             storage_bytes,
+            staged_shape,
+            staged_join,
+            workspace_bytes,
             ..
         } = batch;
         drop(rows);
@@ -48,6 +86,13 @@ impl ReadyBatch<'_> {
         engine.record_node_allocation_receipt(receipt);
         engine.release_compact_index_preparation(storage_bytes);
         engine.publish_compact_index_pair(indexes);
+        if let Some(shape) = staged_shape {
+            engine.publish_staged_shape_mark(shape);
+        }
+        if let Some(join) = staged_join {
+            engine.node_columns.join_workspace = join;
+        }
+        engine.release_compact_index_preparation(workspace_bytes);
     }
 }
 
@@ -61,7 +106,7 @@ impl Drop for ReadyBatch<'_> {
 
 impl HashLifeEngine {
     /// Return None if this layout is outside the bounded staging contract.
-    fn begin_atomic_node_batch(
+    pub(in crate::hashlife) fn begin_atomic_node_batch(
         &mut self,
         additional: usize,
         arena_additional: usize,
@@ -75,22 +120,64 @@ impl HashLifeEngine {
         let rows_bytes = self
             .canonical_caches
             .shapes
-            .growth_reservation_bytes(metadata_extra)
+            .staged_growth_reservation_bytes(metadata_extra)
             .ok_or(ProbeReserveError::CapacityOverflow)?;
-        let arena_bytes = self
+        let mut arena_bytes = self
             .node_columns
-            .growth_reservation_bytes_for(arena_additional);
-        let bytes = rows_bytes
+            .staged_growth_reservation_bytes(arena_additional)
+            .ok_or(ProbeReserveError::CapacityOverflow)?;
+        let mut bytes = rows_bytes
             .checked_add(arena_bytes)
             .ok_or(ProbeReserveError::CapacityOverflow)?;
-        let indexes = self.begin_compact_index_pair(additional)?;
+        let indexes = {
+            #[cfg(feature = "future-memory-audit")]
+            let _site = super::enter_allocation_audit_site(3);
+            self.begin_compact_index_pair(additional)?
+        };
         if bytes != 0 && !self.reserve_transient_bytes(bytes) {
             self.abort_compact_index_pair(indexes);
             return Err(ProbeReserveError::Allocation);
         }
+        // Slack is optional: do not evict or reject an otherwise valid exact
+        // reservation merely to avoid a future directory replacement.
+        let extra = self
+            .node_columns
+            .optional_directory_slack_bytes(arena_additional)
+            .ok_or(ProbeReserveError::CapacityOverflow)?;
+        let allow_slack = extra != 0
+            && (self.allocated_bytes() as u128)
+                .checked_add(self.allocation_transient_reserved)
+                .and_then(|used| used.checked_add(extra))
+                .is_some_and(|used| used <= self.allocation_hard_limit);
+        if allow_slack {
+            if !self.reserve_transient_bytes(extra) {
+                self.abort_compact_index_pair(indexes);
+                self.release_compact_index_preparation(bytes);
+                return Err(ProbeReserveError::Allocation);
+            }
+            bytes = bytes
+                .checked_add(extra)
+                .ok_or(ProbeReserveError::CapacityOverflow)?;
+            arena_bytes = arena_bytes
+                .checked_add(extra)
+                .ok_or(ProbeReserveError::CapacityOverflow)?;
+        }
         self.record_transient_replacement(0, bytes);
         let mut receipt = NodeAllocationReceipt::default();
-        let rows = match PreparedRows::begin(&self.canonical_caches.shapes, metadata_extra) {
+        let mut rows_extra = 0;
+        let rows_result = {
+            #[cfg(feature = "future-memory-audit")]
+            let _site = super::enter_allocation_audit_site(4);
+            PreparedRows::begin_for_batch(
+                &self.canonical_caches.shapes,
+                metadata_extra,
+                &mut rows_extra,
+            )
+        };
+        if rows_extra != 0 {
+            self.record_reservation_bound(rows_extra);
+        }
+        let rows = match rows_result {
             Ok(rows) => rows,
             Err(()) => {
                 self.abort_compact_index_pair(indexes);
@@ -98,17 +185,26 @@ impl HashLifeEngine {
                 return Err(ProbeReserveError::Allocation);
             }
         };
-        let arena =
-            match PreparedNodeColumns::begin(&self.node_columns, arena_additional, &mut receipt) {
-                Ok(arena) => arena,
-                Err(()) => {
-                    drop(rows);
-                    self.record_node_allocation_receipt(receipt);
-                    self.abort_compact_index_pair(indexes);
-                    self.release_compact_index_preparation(bytes);
-                    return Err(ProbeReserveError::Allocation);
-                }
-            };
+        let arena_result = {
+            #[cfg(feature = "future-memory-audit")]
+            let _site = super::enter_allocation_audit_site(5);
+            PreparedNodeColumns::begin_with_slack(
+                &self.node_columns,
+                arena_additional,
+                &mut receipt,
+                allow_slack,
+            )
+        };
+        let arena = match arena_result {
+            Ok(arena) => arena,
+            Err(()) => {
+                drop(rows);
+                self.record_node_allocation_receipt(receipt);
+                self.abort_compact_index_pair(indexes);
+                self.release_compact_index_preparation(bytes);
+                return Err(ProbeReserveError::Allocation);
+            }
+        };
         Ok(Some(BatchPreparation {
             indexes,
             rows_ready: rows.is_none(),
@@ -118,27 +214,119 @@ impl HashLifeEngine {
             receipt,
             storage_bytes: bytes,
             arena_bytes,
+            staged_shape: None,
+            staged_join: None,
+            workspace_bytes: 0,
+            provision_charged: false,
+            provision_rows_ready: false,
+            provision_arena_ready: false,
             indexes_ready: false,
         }))
     }
 
-    fn abort_atomic_node_batch(&mut self, batch: BatchPreparation) {
+    pub(in crate::hashlife) fn abort_atomic_node_batch(&mut self, batch: BatchPreparation) {
         let BatchPreparation {
             indexes,
             rows,
             arena,
             receipt,
             storage_bytes,
+            staged_shape,
+            staged_join,
+            workspace_bytes,
             ..
         } = batch;
         drop(rows);
         drop(arena);
+        if let Some(shape) = staged_shape {
+            self.discard_shape_mark_cursor(shape);
+        }
+        drop(staged_join);
+        self.release_compact_index_preparation(workspace_bytes);
         self.record_node_allocation_receipt(receipt);
         self.abort_compact_index_pair(indexes);
         self.release_compact_index_preparation(storage_bytes);
     }
 
-    fn poll_atomic_node_batch(
+    /// Reserve empty pages and columns during separately measured acquisition.
+    /// Initialization, index rebuilding and publication remain pending.
+    pub(in crate::hashlife) fn poll_batch_provision(
+        &mut self,
+        batch: &mut BatchPreparation,
+        budget: &mut usize,
+    ) -> Result<bool, ProbeReserveError> {
+        if self.poll_advance_cancellation() {
+            return Err(ProbeReserveError::Full);
+        }
+        if !batch.provision_charged {
+            if *budget == 0 {
+                return Ok(false);
+            }
+            *budget -= 1;
+            let bytes = batch
+                .arena
+                .as_ref()
+                .map_or(Some(0), PreparedNodeColumns::provision_pool_bytes)
+                .ok_or(ProbeReserveError::CapacityOverflow)?;
+            if bytes != 0 && !self.reserve_transient_bytes(bytes) {
+                return Err(ProbeReserveError::Allocation);
+            }
+            self.record_transient_replacement(0, bytes);
+            batch.storage_bytes = batch
+                .storage_bytes
+                .checked_add(bytes)
+                .ok_or(ProbeReserveError::CapacityOverflow)?;
+            batch.arena_bytes = batch
+                .arena_bytes
+                .checked_add(bytes)
+                .ok_or(ProbeReserveError::CapacityOverflow)?;
+            batch.provision_charged = true;
+            return Ok(false);
+        }
+        if !batch.provision_rows_ready {
+            #[cfg(feature = "future-memory-audit")]
+            let _site = super::enter_allocation_audit_site(6);
+            let (result, extra) = match &mut batch.rows {
+                Some(rows) => {
+                    let result = rows.poll_provision(&self.canonical_caches.shapes, budget);
+                    (result, rows.unexpected_extra_bytes())
+                }
+                None => (Ok(true), 0),
+            };
+            if extra != 0 {
+                self.record_reservation_bound(extra);
+            }
+            batch.provision_rows_ready = result.map_err(|()| ProbeReserveError::Allocation)?;
+            return Ok(false);
+        }
+        if !batch.provision_arena_ready {
+            #[cfg(feature = "future-memory-audit")]
+            let _site = super::enter_allocation_audit_site(7);
+            let result = match &mut batch.arena {
+                Some(arena) => arena.poll_provision(budget, &mut batch.receipt),
+                None => Ok(true),
+            };
+            let other = self
+                .allocation_transient_reserved
+                .saturating_sub(batch.arena_bytes);
+            let peak = (self.allocated_bytes() as u128)
+                .saturating_add(other)
+                .saturating_add(batch.receipt.peak_extra_bytes);
+            self.allocation_lifetime.replacement_bound_peak_bytes = self
+                .allocation_lifetime
+                .replacement_bound_peak_bytes
+                .max(peak);
+            if peak > self.allocation_hard_limit {
+                self.reject_allocation(batch.receipt.peak_extra_bytes);
+                return Err(ProbeReserveError::Allocation);
+            }
+            batch.provision_arena_ready = result.map_err(|()| ProbeReserveError::Allocation)?;
+            return Ok(false);
+        }
+        Ok(true)
+    }
+
+    pub(in crate::hashlife) fn poll_atomic_node_batch(
         &mut self,
         batch: &mut BatchPreparation,
         budget: &mut usize,
@@ -148,16 +336,23 @@ impl HashLifeEngine {
         }
         if !batch.indexes_ready {
             batch.indexes_ready = self.poll_compact_index_pair(&mut batch.indexes, budget)?;
+            return Ok(false);
         }
-        if batch.indexes_ready && !batch.rows_ready {
-            batch.rows_ready = batch
-                .rows
-                .as_mut()
-                .ok_or(ProbeReserveError::Full)?
-                .poll(&self.canonical_caches.shapes, budget)
-                .map_err(|()| ProbeReserveError::Allocation)?;
+        if !batch.rows_ready {
+            #[cfg(feature = "future-memory-audit")]
+            let _site = super::enter_allocation_audit_site(6);
+            let rows = batch.rows.as_mut().ok_or(ProbeReserveError::Full)?;
+            let result = rows.poll(&self.canonical_caches.shapes, budget);
+            let extra = rows.unexpected_extra_bytes();
+            if extra != 0 {
+                self.record_reservation_bound(extra);
+            }
+            batch.rows_ready = result.map_err(|()| ProbeReserveError::Allocation)?;
+            return Ok(false);
         }
-        if batch.indexes_ready && batch.rows_ready && !batch.arena_ready {
+        if !batch.arena_ready {
+            #[cfg(feature = "future-memory-audit")]
+            let _site = super::enter_allocation_audit_site(7);
             let result = batch.arena.as_mut().ok_or(ProbeReserveError::Full)?.poll(
                 &mut self.node_columns,
                 budget,
@@ -178,16 +373,26 @@ impl HashLifeEngine {
                 return Err(ProbeReserveError::Allocation);
             }
             batch.arena_ready = result.map_err(|()| ProbeReserveError::Allocation)?;
+            return Ok(false);
         }
-        Ok(batch.indexes_ready && batch.rows_ready && batch.arena_ready)
+        Ok(true)
     }
 
-    fn validate_atomic_node_batch(&mut self, batch: &BatchPreparation, budget: &mut usize) -> bool {
+    pub(in crate::hashlife) fn validate_atomic_node_batch(
+        &mut self,
+        batch: &BatchPreparation,
+        budget: &mut usize,
+    ) -> bool {
         let valid = !self.poll_advance_cancellation()
             && batch.indexes_ready
             && batch.rows_ready
             && batch.arena_ready
             && self.can_publish_compact_index_pair(&batch.indexes)
+            && batch
+                .staged_shape
+                .as_ref()
+                .is_none_or(|shape| self.staged_shape_mark_is_current(shape))
+            && (batch.staged_join.is_none() || self.node_columns.join_workspace.capacity() == 0)
             && batch
                 .rows
                 .as_ref()
@@ -209,6 +414,56 @@ impl HashLifeEngine {
         }
         *budget -= cost;
         true
+    }
+
+    /// Publish the complete validated batch under one exclusive borrow.
+    pub(in crate::hashlife) fn publish_atomic_node_batch(
+        &mut self,
+        batch: &mut Option<BatchPreparation>,
+        budget: &mut usize,
+    ) -> bool {
+        if !batch
+            .as_ref()
+            .is_some_and(|batch| self.validate_atomic_node_batch(batch, budget))
+        {
+            return false;
+        }
+        ReadyBatch {
+            engine: self,
+            batch: batch.take(),
+        }
+        .publish();
+        true
+    }
+
+    /// Use the same exact mandatory forecasts as ordinary node growth.
+    pub(in crate::hashlife) fn begin_step_node_batch(
+        &mut self,
+        additional: usize,
+    ) -> Result<Option<BatchPreparation>, ProbeReserveError> {
+        if self
+            .node_columns
+            .len()
+            .checked_add(additional)
+            .is_none_or(|required| required > self.id_capacity.node_count)
+        {
+            return Err(ProbeReserveError::CapacityOverflow);
+        }
+        let shape = self
+            .mandatory_shape_batch_reservation(additional)
+            .ok_or(ProbeReserveError::CapacityOverflow)?;
+        let intern = self.intern.reservation_bytes(additional)?;
+        let arena = self.node_columns.growth_reservation_bytes_for(additional);
+        let candidate = shape
+            .bytes
+            .checked_add(intern)
+            .and_then(|v| v.checked_add(arena))
+            .ok_or(ProbeReserveError::CapacityOverflow)?;
+        if !self.ensure_mandatory_reservation(candidate) {
+            return Err(ProbeReserveError::Allocation);
+        }
+        self.record_reservation_bound(candidate);
+        self.begin_atomic_node_batch(additional, additional, shape.metadata_extra)
     }
 
     pub(super) fn try_atomic_node_batch(

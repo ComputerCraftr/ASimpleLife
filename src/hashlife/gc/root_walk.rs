@@ -175,20 +175,38 @@ impl HashLifeEngine {
         cursor.walk.depth += 1;
     }
 
-    pub(super) fn root_walk_slice(&mut self, cursor: &mut MarkCursor, mut budget: usize) -> bool {
+    pub(super) fn root_walk_slice(&mut self, cursor: &mut MarkCursor, budget: usize) -> bool {
+        // An empty extra-root slice cannot be invalid.
+        self.root_walk_slice_with_pending(cursor, &[], budget)
+            .unwrap_or(false)
+    }
+
+    /// The caller holds the engine exclusively and keeps `pending` unchanged
+    /// across polls. Invalid or reclaimed identifiers are rejected before use.
+    pub(super) fn root_walk_slice_with_pending(
+        &mut self,
+        cursor: &mut MarkCursor,
+        pending: &[NodeId],
+        mut budget: usize,
+    ) -> Result<bool, ()> {
         let limit = budget;
         if !self
             .node_columns
             .clear_marks_slice(&mut cursor.clear_word, &mut budget)
         {
             self.record_gc_engine_slice(limit, budget);
-            return false;
+            return Ok(false);
         }
         let empty_count = self.empty_by_level.len();
         let retained_end = empty_count + self.retained_roots.len();
-        let root_count = retained_end + 2;
-        while budget >= 6 && !cursor.walk.fallback {
-            budget -= 6;
+        let ordinary_roots = retained_end + 2;
+        let Some(root_count) = ordinary_roots.checked_add(pending.len()) else {
+            self.record_gc_engine_slice(limit, budget);
+            return Err(());
+        };
+        let step_units = if pending.is_empty() { 6 } else { 12 };
+        while budget >= step_units && !cursor.walk.fallback {
+            budget -= step_units;
             cursor.work.logical_compare += 2;
             if cursor.walk.depth != 0 {
                 let index = cursor.walk.depth - 1;
@@ -200,6 +218,15 @@ impl HashLifeEngine {
                 cursor.walk.stack[index].next_child += 1;
                 let child = self.node_columns.quadrants(frame.node)[usize::from(frame.next_child)];
                 cursor.work.word_load_64 += 4;
+                if !pending.is_empty()
+                    && (child == NodeId::MAX
+                        || child.index() >= self.node_count()
+                        || self.node_columns.is_free_slot(child)
+                        || !child.precedes(frame.node))
+                {
+                    self.record_gc_engine_slice(limit, budget);
+                    return Err(());
+                }
                 debug_assert!(child.precedes(frame.node));
                 self.root_walk_add(cursor, child);
             } else if cursor.root < root_count {
@@ -209,8 +236,18 @@ impl HashLifeEngine {
                     self.retained_roots[cursor.root - empty_count]
                 } else if cursor.root == retained_end {
                     self.dead_leaf
-                } else {
+                } else if cursor.root == retained_end + 1 {
                     self.live_leaf
+                } else {
+                    let root = pending[cursor.root - ordinary_roots];
+                    if root == NodeId::MAX
+                        || root.index() >= self.node_count()
+                        || self.node_columns.is_free_slot(root)
+                    {
+                        self.record_gc_engine_slice(limit, budget);
+                        return Err(());
+                    }
+                    root
                 };
                 cursor.root += 1;
                 self.root_walk_add(cursor, root);
@@ -219,13 +256,51 @@ impl HashLifeEngine {
             }
         }
         self.record_gc_engine_slice(limit, budget);
-        !cursor.walk.fallback && cursor.root == root_count && cursor.walk.depth == 0
+        if cursor.walk.fallback && !pending.is_empty() {
+            return Err(());
+        }
+        Ok(!cursor.walk.fallback && cursor.root == root_count && cursor.walk.depth == 0)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::HashLifeEngine;
+    use crate::RequiredExt;
+
+    #[test]
+    fn pending_root_is_marked_without_becoming_published() {
+        let mut engine = HashLifeEngine::default();
+        let pending = engine.join(
+            engine.live_leaf,
+            engine.dead_leaf,
+            engine.live_leaf,
+            engine.dead_leaf,
+        );
+        let published = engine.dead_leaf;
+        engine.record_retained_root(published);
+        let mut cursor = engine.new_mark_cursor();
+        let mut polls = 0;
+        loop {
+            polls += 1;
+            if engine
+                .root_walk_slice_with_pending(&mut cursor, &[pending], 64)
+                .or_invariant("valid pending root")
+            {
+                break;
+            }
+            assert!(polls < 1000);
+        }
+        assert!(engine.node_columns.is_marked(pending.index()));
+        assert_eq!(engine.retained_roots.as_slice(), [published]);
+        assert!(engine.stats.gc.gc_engine_slice_max_units <= 64);
+        let mut invalid = engine.new_mark_cursor();
+        assert!(
+            engine
+                .root_walk_slice_with_pending(&mut invalid, &[super::NodeId::MAX], 4096)
+                .is_err()
+        );
+    }
 
     #[test]
     fn full_stack_falls_back_to_dense_marking() {

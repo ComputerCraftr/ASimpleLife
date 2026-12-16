@@ -4,6 +4,10 @@ use crate::RequiredExt;
 
 mod accounting;
 mod grouped;
+#[cfg(feature = "reserved-gc-step")]
+mod lookup;
+#[cfg(feature = "reserved-gc-step")]
+pub(crate) use lookup::ProbeLookupCursor;
 #[cfg(feature = "compact-shape-index")]
 mod shape_handle;
 #[cfg(feature = "reserved-gc-step")]
@@ -538,6 +542,23 @@ impl<K: Copy + Eq, V: Copy> ProbeTable<K, V> {
                 let entry = self.entry(index);
                 (entry.key, entry.value)
             })
+    }
+
+    /// Inspect one physical slot, including empty and deleted slots.
+    /// The table must remain unchanged until the cursor is discarded.
+    #[cfg(feature = "resumable-gc")]
+    pub(crate) fn next_physical_slot(&self, cursor: &mut usize) -> Option<Option<(K, V)>> {
+        if *cursor >= self.entries.len() {
+            return None;
+        }
+        let index = *cursor;
+        *cursor += 1;
+        Some(if is_full(self.control(index)) {
+            let entry = self.entry(index);
+            Some((entry.key, entry.value))
+        } else {
+            None
+        })
     }
 
     fn find_index(&self, key: &K, fingerprint: u64) -> Option<usize> {

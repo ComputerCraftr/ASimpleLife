@@ -130,6 +130,29 @@ const DONORS: &[(&str, &str)] = &[
     ("discovery.rs", "src/hashlife/scheduler/discovery.rs"),
     ("slot_search.rs", "src/hashlife/arena/slot_search.rs"),
     ("arena.rs", "src/hashlife/arena.rs"),
+    (
+        "arena_pooled_access.rs",
+        "src/hashlife/arena/pooled_access.rs",
+    ),
+    ("arena_storage.rs", "src/hashlife/arena/storage.rs"),
+    ("arena_compaction.rs", "src/hashlife/arena/compaction.rs"),
+    ("block_pool.rs", "src/hashlife/arena/block_pool.rs"),
+    (
+        "grid_preparation.rs",
+        "src/hashlife/session/grid_preparation.rs",
+    ),
+    (
+        "grid_preparation_build.rs",
+        "src/hashlife/session/grid_preparation/build.rs",
+    ),
+    (
+        "prepared_columns.rs",
+        "src/hashlife/arena/prepared_columns.rs",
+    ),
+    (
+        "prepared_segment.rs",
+        "src/hashlife/arena/prepared_segment.rs",
+    ),
     ("gc.rs", "src/hashlife/gc.rs"),
     ("root_walk.rs", "src/hashlife/gc/root_walk.rs"),
     ("hashlife_session.rs", "src/hashlife/session.rs"),
@@ -493,6 +516,14 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         discovery,
         slot_search,
         arena,
+        arena_pooled_access,
+        arena_storage,
+        arena_compaction,
+        block_pool,
+        grid_preparation,
+        grid_preparation_build,
+        prepared_columns,
+        prepared_segment,
         gc,
         root_walk,
         session_source,
@@ -541,6 +572,14 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
     else {
         return Err("missing Rust donor".into());
     };
+    let raw_arena = arena;
+    let assembled_arena = rust_import::gc_arena_split::assemble(
+        arena,
+        arena_pooled_access,
+        arena_storage,
+        arena_compaction,
+    )?;
+    let arena = assembled_arena.as_str();
     rust_import::d4_packed_scalar::translate_dispatch(kernels, shapes)?;
     let mut generated = rust_import::render_theory(separator, h1, parent, tile_layout)?;
     let mut h2_definition = rust_import::h2_guard::translate(h2, morton)?;
@@ -627,6 +666,28 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::faq_memo::translate(faq_session, faq, faq_runtime)?,
         rust_import::bf_read::translate(qft_read)?,
         rust_import::bf_ram::translate(layout, otca, qft_read)?,
+        rust_import::gc_directory::translate_split(
+            (
+                raw_arena,
+                arena_pooled_access,
+                arena_storage,
+                arena_compaction,
+            ),
+            prepared_columns,
+            batch_prepare,
+            manifest,
+            block_pool,
+        )?,
+        rust_import::gc_pool_spare::translate(
+            block_pool,
+            grid_preparation,
+            grid_preparation_build,
+        )?,
+        rust_import::gc_pool_init::translate(prepared_segment)?,
+        rust_import::gc_pool_routes::translate(prepared_segment, arena)?,
+        rust_import::gc_pool_layout::translate(prepared_segment)?,
+        rust_import::gc_pool_packed::translate(arena, handles)?,
+        rust_import::gc_pool_epoch::translate(arena)?,
         rust_import::gc_shape_tail::translate(shape_rows, shape_trim, gc)?,
         rust_import::gc_shape_tail::translate_backing(shape_rows, memory, mandatory_nodes)?,
         rust_import::gc_batch_owner::translate(batch_prepare, memory)?,
@@ -649,10 +710,10 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::faq_reader::translate(node)?,
         rust_import::spatial_overlap::translate(simd, builders, d4_flush)?,
         rust_import::candidate_four_tick::translate(candidate)?,
-        rust_import::gc_mark::render_gc_mark(arena, gc)?,
+        rust_import::gc_mark::render_gc_mark_block(arena, gc, block_pool)?,
         rust_import::gc_pages::translate_idle(active, dense)?,
         rust_import::gc_idle_poll::translate(advance, bounded_release, reclamation)?,
-        rust_import::gc_walk::translate(root_walk, gc, arena)?,
+        rust_import::gc_walk::translate_block(root_walk, gc, arena, block_pool)?,
         rust_import::d4_shape_bytes::translate(handles)?,
         rust_import::d4_physical::translate(adapters, d4_results, symmetry)?,
         rust_import::d4_uniform::render(
@@ -679,17 +740,23 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::gc_slot::translate(slot_search)?,
         rust_import::gc_slot::translate_window(slot_search, arena)?,
         rust_import::faq_session::translate_sample_cell(conversion)?,
-        rust_import::gc_reserved::translate(stream, memory, owner, errors)?,
+        rust_import::gc_reserved::translate_block_stack(
+            stream,
+            memory,
+            owner,
+            errors,
+            (arena, block_pool),
+        )?,
         rust_import::gc_reserved::translate_restore(session_source)?,
         rust_import::gc_backoff::translate(pressure_retry, session_source)?,
-        rust_import::gc_retry_identity::translate(
+        rust_import::gc_retry_identity::translate_block(
             memory,
             mandatory_nodes,
             memory_lifetime,
             transform_growth,
             session_source,
             gc,
-            arena,
+            (arena, block_pool, prepared_segment),
         )?,
         rust_import::gc_jump::translate(
             jump_collection,

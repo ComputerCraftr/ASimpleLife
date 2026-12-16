@@ -50,6 +50,92 @@ fn walk_cost(walk: &syn::File) -> Result<u32, String> {
         "first visit",
     )?;
     let body = method(walk, "HashLifeEngine", "root_walk_slice")?;
+    let wrapper: syn::Block = parse_quote!({
+        self.root_walk_slice_with_pending(cursor, &[], budget)
+            .unwrap_or(false)
+    });
+    if body == wrapper.stmts {
+        let pending: syn::Block = parse_quote!({
+            let limit = budget;
+            if !self
+                .node_columns
+                .clear_marks_slice(&mut cursor.clear_word, &mut budget)
+            {
+                self.record_gc_engine_slice(limit, budget);
+                return Ok(false);
+            }
+            let empty_count = self.empty_by_level.len();
+            let retained_end = empty_count + self.retained_roots.len();
+            let ordinary_roots = retained_end + 2;
+            let Some(root_count) = ordinary_roots.checked_add(pending.len()) else {
+                self.record_gc_engine_slice(limit, budget);
+                return Err(());
+            };
+            let step_units = if pending.is_empty() { 6 } else { 12 };
+            while budget >= step_units && !cursor.walk.fallback {
+                budget -= step_units;
+                cursor.work.logical_compare += 2;
+                if cursor.walk.depth != 0 {
+                    let index = cursor.walk.depth - 1;
+                    let frame = cursor.walk.stack[index];
+                    if frame.next_child == 4 {
+                        cursor.walk.depth -= 1;
+                        continue;
+                    }
+                    cursor.walk.stack[index].next_child += 1;
+                    let child =
+                        self.node_columns.quadrants(frame.node)[usize::from(frame.next_child)];
+                    cursor.work.word_load_64 += 4;
+                    if !pending.is_empty()
+                        && (child == NodeId::MAX
+                            || child.index() >= self.node_count()
+                            || self.node_columns.is_free_slot(child)
+                            || !child.precedes(frame.node))
+                    {
+                        self.record_gc_engine_slice(limit, budget);
+                        return Err(());
+                    }
+                    debug_assert!(child.precedes(frame.node));
+                    self.root_walk_add(cursor, child);
+                } else if cursor.root < root_count {
+                    let root = if cursor.root < empty_count {
+                        self.empty_by_level[cursor.root]
+                    } else if cursor.root < retained_end {
+                        self.retained_roots[cursor.root - empty_count]
+                    } else if cursor.root == retained_end {
+                        self.dead_leaf
+                    } else if cursor.root == retained_end + 1 {
+                        self.live_leaf
+                    } else {
+                        let root = pending[cursor.root - ordinary_roots];
+                        if root == NodeId::MAX
+                            || root.index() >= self.node_count()
+                            || self.node_columns.is_free_slot(root)
+                        {
+                            self.record_gc_engine_slice(limit, budget);
+                            return Err(());
+                        }
+                        root
+                    };
+                    cursor.root += 1;
+                    self.root_walk_add(cursor, root);
+                } else {
+                    break;
+                }
+            }
+            self.record_gc_engine_slice(limit, budget);
+            if cursor.walk.fallback && !pending.is_empty() {
+                return Err(());
+            }
+            Ok(!cursor.walk.fallback && cursor.root == root_count && cursor.walk.depth == 0)
+        });
+        block(
+            method(walk, "HashLifeEngine", "root_walk_slice_with_pending")?,
+            pending,
+            "pending root walk",
+        )?;
+        return Ok(6);
+    }
     let [
         entry @ ..,
         Stmt::Expr(Expr::While(w), None),
@@ -127,10 +213,38 @@ fn walk_cost(walk: &syn::File) -> Result<u32, String> {
 }
 
 pub fn translate(walk: &str, gc: &str, arena: &str) -> Result<String, String> {
+    translate_for(walk, gc, arena, None)
+}
+
+pub fn translate_block(walk: &str, gc: &str, arena: &str, pool: &str) -> Result<String, String> {
+    translate_for(walk, gc, arena, Some(pool))
+}
+
+fn translate_for(walk: &str, gc: &str, arena: &str, pool: Option<&str>) -> Result<String, String> {
     let parse = |s| syn::parse_file(s).map_err(|e| e.to_string());
     let walk = parse(walk)?;
     let gc = parse(gc)?;
     let arena = parse(arena)?;
+    if let Some(pool_source) = pool {
+        super::gc_pool_address::verify_block_pool_access(&arena, pool_source)?;
+        super::gc_pool_packed::verify_u32_lanes(&arena)?;
+        block(
+            method_cfg(&arena, "slot_generation")?,
+            parse_quote!({
+                #[cfg(not(feature = "pooled-loader-scratch"))]
+                {
+                    let (segment, row) = self.location(node.index());
+                    segment.generations[row]
+                }
+                #[cfg(feature = "pooled-loader-scratch")]
+                {
+                    debug_assert!(node.index() < self.len);
+                    self.u32_word(node.index(), true)
+                }
+            }),
+            "generation access",
+        )?;
+    }
     if [&walk, &gc, &arena]
         .iter()
         .any(|f| f.attrs.iter().any(|a| !a.path().is_ident("doc")))
@@ -151,34 +265,68 @@ pub fn translate(walk: &str, gc: &str, arena: &str) -> Result<String, String> {
     bind_resume(&walk, &gc)?;
     let cost = walk_cost(&walk)?;
     let claim = method_cfg(&arena, "commit_reusable_node")?;
-    let [revision, location, generation, guard, write, tail @ ..] = claim else {
-        return Err("claim shape".into());
-    };
-    let expected: Stmt = parse_quote!(assert!(generation & SLOT_FREE != 0 && generation & !SLOT_FREE < SLOT_FREE - 1,"reserved HashLife slot is available"););
-    if *revision
-        != parse_quote!(let next_revision=self.slot_revision.checked_add(1).or_invariant("eligible slot revision");)
-        || *location != parse_quote!(let (segment,row)=self.location_mut(node.index());)
-        || *generation != parse_quote!(let generation=segment.generations[row];)
-        || *guard != expected
-        || *write != parse_quote!(segment.generations[row]=(generation & !SLOT_FREE)+1;)
-    {
-        return Err("slot generation guard".into());
+    if pool.is_some() {
+        block(
+            claim,
+            parse_quote!({
+                let next_revision = self
+                    .slot_revision
+                    .checked_add(1)
+                    .or_invariant("eligible slot revision");
+                let generation = self.slot_generation(node);
+                assert!(
+                    generation & SLOT_FREE != 0 && generation & !SLOT_FREE < SLOT_FREE - 1,
+                    "reserved HashLife slot is available"
+                );
+                #[cfg(feature = "pooled-loader-scratch")]
+                self.set_u32_word(node.index(), true, (generation & !SLOT_FREE) + 1);
+                let (segment, row) = self.location_mut(node.index());
+                #[cfg(not(feature = "pooled-loader-scratch"))]
+                {
+                    segment.generations[row] = (generation & !SLOT_FREE) + 1;
+                }
+                let word = row / 64;
+                segment.free_words[word] &= !(1_u64 << (row % 64));
+                if segment.free_words[word] == 0 {
+                    segment.free_summary &= !(1_u64 << word);
+                }
+                self.free_slots -= 1;
+                self.slot_revision = next_revision;
+                self.write_node(node.index(), level, population, children, identity_ref);
+                self.clear_node_remap(node);
+            }),
+            "split claim commit",
+        )?;
+    } else {
+        let [revision, location, generation, guard, write, tail @ ..] = claim else {
+            return Err("claim shape".into());
+        };
+        let expected: Stmt = parse_quote!(assert!(generation & SLOT_FREE != 0 && generation & !SLOT_FREE < SLOT_FREE - 1,"reserved HashLife slot is available"););
+        if *revision
+            != parse_quote!(let next_revision=self.slot_revision.checked_add(1).or_invariant("eligible slot revision");)
+            || *location != parse_quote!(let (segment,row)=self.location_mut(node.index());)
+            || *generation != parse_quote!(let generation=segment.generations[row];)
+            || *guard != expected
+            || *write != parse_quote!(segment.generations[row]=(generation & !SLOT_FREE)+1;)
+        {
+            return Err("slot generation guard".into());
+        }
+        block(
+            tail,
+            parse_quote!({
+                let word = row / 64;
+                segment.free_words[word] &= !(1_u64 << (row % 64));
+                if segment.free_words[word] == 0 {
+                    segment.free_summary &= !(1_u64 << word);
+                }
+                self.free_slots -= 1;
+                self.slot_revision = next_revision;
+                self.write_node(node.index(), level, population, children, identity_ref);
+                self.clear_node_remap(node);
+            }),
+            "claim commit",
+        )?;
     }
-    block(
-        tail,
-        parse_quote!({
-            let word = row / 64;
-            segment.free_words[word] &= !(1_u64 << (row % 64));
-            if segment.free_words[word] == 0 {
-                segment.free_summary &= !(1_u64 << word);
-            }
-            self.free_slots -= 1;
-            self.slot_revision = next_revision;
-            self.write_node(node.index(), level, population, children, identity_ref);
-            self.clear_node_remap(node);
-        }),
-        "claim commit",
-    )?;
     let mut flags = arena
         .items
         .iter()
@@ -214,44 +362,104 @@ pub fn translate(walk: &str, gc: &str, arena: &str) -> Result<String, String> {
     {
         return Err("slot loop bound".into());
     }
-    block(
-        &publish.body.stmts,
-        parse_quote!({
-            let index = *cursor;
-            let marked = self.is_marked(index);
-            let epoch = self.free_epoch;
-            let index_enabled = self.free_index_enabled;
-            let (segment, row) = self.location_mut(index);
-            if row == 0 {
-                segment.free_summary = 0;
-                segment.free_epoch = epoch;
-            }
-            let word = row / 64;
-            let bit = row % 64;
-            if bit == 0 {
-                segment.free_words[word] = 0;
-            }
-            let generation = segment.generations[row];
-            let was_free = generation & SLOT_FREE != 0;
-            if marked {
-                segment.generations[row] &= !SLOT_FREE;
-            } else {
-                segment.generations[row] |= SLOT_FREE;
-                if index_enabled && generation & !SLOT_FREE < SLOT_FREE - 1 {
-                    segment.free_words[word] |= 1_u64 << bit;
-                    segment.free_summary |= 1_u64 << word;
+    if pool.is_some() {
+        block(
+            &publish.body.stmts,
+            parse_quote!({
+                let index = *cursor;
+                let marked = self.is_marked(index);
+                let epoch = self.free_epoch;
+                let index_enabled = self.free_index_enabled;
+                #[cfg(feature = "pooled-loader-scratch")]
+                let generation = self.u32_word(index, true);
+                #[cfg(feature = "pooled-loader-scratch")]
+                self.set_u32_word(
+                    index,
+                    true,
+                    if marked {
+                        generation & !SLOT_FREE
+                    } else {
+                        generation | SLOT_FREE
+                    },
+                );
+                let (segment, row) = self.location_mut(index);
+                if row == 0 {
+                    segment.free_summary = 0;
+                    segment.free_epoch = epoch;
                 }
-            }
-            if was_free && marked {
-                self.free_slots -= 1;
-            } else if !was_free && !marked {
-                self.free_slots += 1;
-            }
-            *cursor += 1;
-            *budget -= 4;
-        }),
-        "slot publication",
-    )?;
+                let word = row / 64;
+                let bit = row % 64;
+                if bit == 0 {
+                    segment.free_words[word] = 0;
+                }
+                #[cfg(not(feature = "pooled-loader-scratch"))]
+                let generation = segment.generations[row];
+                let was_free = generation & SLOT_FREE != 0;
+                if marked {
+                    #[cfg(not(feature = "pooled-loader-scratch"))]
+                    {
+                        segment.generations[row] &= !SLOT_FREE;
+                    }
+                } else {
+                    #[cfg(not(feature = "pooled-loader-scratch"))]
+                    {
+                        segment.generations[row] |= SLOT_FREE;
+                    }
+                    if index_enabled && generation & !SLOT_FREE < SLOT_FREE - 1 {
+                        segment.free_words[word] |= 1_u64 << bit;
+                        segment.free_summary |= 1_u64 << word;
+                    }
+                }
+                if was_free && marked {
+                    self.free_slots -= 1;
+                } else if !was_free && !marked {
+                    self.free_slots += 1;
+                }
+                *cursor += 1;
+                *budget -= 4;
+            }),
+            "split slot publication",
+        )?;
+    } else {
+        block(
+            &publish.body.stmts,
+            parse_quote!({
+                let index = *cursor;
+                let marked = self.is_marked(index);
+                let epoch = self.free_epoch;
+                let index_enabled = self.free_index_enabled;
+                let (segment, row) = self.location_mut(index);
+                if row == 0 {
+                    segment.free_summary = 0;
+                    segment.free_epoch = epoch;
+                }
+                let word = row / 64;
+                let bit = row % 64;
+                if bit == 0 {
+                    segment.free_words[word] = 0;
+                }
+                let generation = segment.generations[row];
+                let was_free = generation & SLOT_FREE != 0;
+                if marked {
+                    segment.generations[row] &= !SLOT_FREE;
+                } else {
+                    segment.generations[row] |= SLOT_FREE;
+                    if index_enabled && generation & !SLOT_FREE < SLOT_FREE - 1 {
+                        segment.free_words[word] |= 1_u64 << bit;
+                        segment.free_summary |= 1_u64 << word;
+                    }
+                }
+                if was_free && marked {
+                    self.free_slots -= 1;
+                } else if !was_free && !marked {
+                    self.free_slots += 1;
+                }
+                *cursor += 1;
+                *budget -= 4;
+            }),
+            "slot publication",
+        )?;
+    }
     Ok(format!(
         r#"type_synonym rust_walk_identity = "64 word \<times> nat \<times> nat \<times> 64 word \<times> nat \<times> 64 word \<times> (nat \<times> 32 word) option"
 definition rust_walk_reuse :: "bool \<Rightarrow> nat \<Rightarrow> rust_walk_identity option \<Rightarrow> rust_walk_identity \<Rightarrow> bool" where

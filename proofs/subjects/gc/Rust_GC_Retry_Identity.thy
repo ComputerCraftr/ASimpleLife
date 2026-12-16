@@ -1,5 +1,5 @@
 theory Rust_GC_Retry_Identity
-  imports Rust_GC_Backoff Rust_GC_Walk Rust_GC_Pressure
+  imports Rust_GC_Backoff Rust_GC_Walk Rust_GC_Pressure Rust_GC_Packed_Lane
 begin
 
 text \<open>The flag model distinguishes the checked pre-transaction injection
@@ -10,6 +10,27 @@ text \<open>The flag model distinguishes the checked pre-transaction injection
   allocator failures. The dense model below assumes a valid marked,
   child-closed arena and independent storage for marks, remaps and node columns;
   it does not prove the column primitives or interrupted execution.\<close>
+
+
+text \<open>For split storage the source gate also checks the actual packed
+  accessors, initialization routes and changed copy/write bodies. The following
+  word-level bridge requires valid initialized, independent pool storage; it
+  does not establish the ownership or liveness of that storage.\<close>
+lemma rust_gc_dense_child_survives_remap_word:
+  assumes rb: "r < 4096" and sb: "s < 4096"
+    and max: "base + 23616 \<le> max_usize"
+    and src: "rust_gc_pool_tile_index (rust_gc_pool_offset_nws base + r div 2) < length pool"
+    and dst: "rust_gc_pool_tile_index (rust_gc_pool_offset_remap base + s div 2) < length pool"
+    and shape: "\<forall>i<length pool. length (pool ! i) = 3"
+  shows "rust_gc_pool_read (rust_gc_pool_write pool (rust_gc_pool_offset_remap base + s div 2) payload)
+      (rust_gc_pool_offset_nws base + r div 2) =
+    rust_gc_pool_read pool (rust_gc_pool_offset_nws base + r div 2)"
+proof -
+  have distinct: "rust_gc_pool_offset_remap base + s div 2 \<noteq> rust_gc_pool_offset_nws base + r div 2"
+    using rust_gc_split_columns_no_alias[OF rb sb max] by auto
+  show ?thesis
+    by (rule rust_gc_pool_write_other_word[OF distinct dst src]) (use shape dst src in auto)
+qed
 
 theorem rust_retry_injected_gate_exits_before_transaction:
   "\<not> rust_retry_gate True"

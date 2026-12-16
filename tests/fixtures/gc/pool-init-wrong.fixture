@@ -1,0 +1,7 @@
+impl PreparedNodeSegment {
+    pub(super) fn poll(&mut self, budget: &mut usize, receipt: &mut NodeAllocationReceipt, #[cfg(feature = "pooled-loader-scratch")] pool: &mut super::block_pool::BlockPool,) -> Result<Option<NodeSegment>, ()> {
+        #[cfg(feature = "pooled-loader-scratch")]
+        macro_rules! initialize_pool { ($offset:expr, $n:expr, $value:expr) => {{ let count = (*budget).max($n); }}; }
+        Ok(None)
+    }
+}

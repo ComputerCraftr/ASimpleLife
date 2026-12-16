@@ -10,6 +10,106 @@ use super::{
 use crate::hashlife::node::join_preflight::JoinWorkspace;
 use std::sync::{Arc, atomic::AtomicBool};
 
+fn join_work_budget() -> Option<usize> {
+    #[cfg(feature = "pooled-loader-scratch")]
+    {
+        let overhead = std::mem::size_of::<JoinWorkspace>()
+            .div_ceil(std::mem::size_of::<u64>())
+            .checked_mul(2)?
+            .checked_add(64)?;
+        crate::hashlife::gc::GC_SLICE_UNITS.checked_sub(overhead)
+    }
+    #[cfg(not(feature = "pooled-loader-scratch"))]
+    {
+        Some(crate::hashlife::gc::GC_SLICE_UNITS)
+    }
+}
+
+fn with_join<R>(
+    engine: &mut HashLifeEngine,
+    operation: impl FnOnce(&mut JoinWorkspace, &mut HashLifeEngine, bool) -> R,
+) -> Option<R> {
+    if join_work_budget().is_none_or(|budget| budget < 1024) {
+        engine.reject_allocation(u128::MAX);
+        return None;
+    }
+    let Some((origin, mut workspace)) = engine.node_columns.take_join() else {
+        if engine.node_columns.join_ready() {
+            engine.reject_allocation(u128::MAX);
+        }
+        return None;
+    };
+    let fresh = matches!(
+        &origin,
+        crate::hashlife::arena::JoinOrigin::Legacy { fresh: true }
+    );
+    let result = operation(&mut workspace, engine, fresh);
+    let mut workspace = Some(workspace);
+    if !engine.node_columns.return_join(origin, &mut workspace) {
+        if let Some(batch) = workspace.as_mut().and_then(|value| value.growth.take()) {
+            engine.abort_atomic_node_batch(batch);
+        }
+        engine.reject_allocation(u128::MAX);
+        return None;
+    }
+    Some(result)
+}
+
+#[cfg(all(feature = "future-memory-audit", feature = "pooled-loader-scratch"))]
+fn relocation_work_budget() -> Option<usize> {
+    let overhead = std::mem::size_of::<crate::hashlife::gc::relocation_plan::RelocationPlan>()
+        .div_ceil(std::mem::size_of::<u64>())
+        .checked_mul(2)?
+        .checked_add(64)?;
+    crate::hashlife::gc::GC_SLICE_UNITS.checked_sub(overhead)
+}
+
+#[cfg(all(feature = "future-memory-audit", feature = "pooled-loader-scratch"))]
+fn with_relocation<R>(
+    engine: &mut HashLifeEngine,
+    operation: impl FnOnce(
+        &mut crate::hashlife::gc::relocation_plan::RelocationPlan,
+        &mut HashLifeEngine,
+        usize,
+    ) -> R,
+) -> Option<R> {
+    let budget = relocation_work_budget()?;
+    if budget < 32 {
+        return None;
+    }
+    let (origin, mut plan) = engine.node_columns.take_relocation()?;
+    let result = operation(&mut plan, engine, budget);
+    let mut plan = Some(plan);
+    if !engine.node_columns.return_relocation(origin, &mut plan) {
+        engine.reject_allocation(u128::MAX);
+        return None;
+    }
+    // Conservative accounting includes the typed plan moves in this poll.
+    engine.record_gc_engine_slice(crate::hashlife::gc::GC_SLICE_UNITS, 0);
+    Some(result)
+}
+
+#[cfg(feature = "future-memory-audit")]
+fn poll_relocation_with_budget(
+    plan: &mut crate::hashlife::gc::relocation_plan::RelocationPlan,
+    engine: &mut HashLifeEngine,
+    mut budget: usize,
+) -> Option<(bool, usize, usize)> {
+    if let Some(live) = plan.live() {
+        if let Some(node) = plan.first_pending() {
+            plan.mapped(engine, node, &mut budget)?;
+        }
+        engine.record_gc_engine_slice(crate::hashlife::gc::GC_SLICE_UNITS, budget);
+        return Some((
+            true,
+            live,
+            engine.node_columns.capacity().saturating_sub(live),
+        ));
+    }
+    plan.poll(engine, budget)?;
+    Some((false, 0, 0))
+}
+
 const MAX_LEVEL: u32 = 12;
 const BUILD_STEPS_PER_POLL: u32 = 64;
 
@@ -66,17 +166,27 @@ pub(super) struct Stream {
     source_epoch: u64,
     source_generation: u32,
     started: bool,
-    // A failed transaction needs cleanup, while a completed root may await
-    // publication after late cancellation. These outcomes are exclusive.
+    // A failed transaction and a completed unpublished root are exclusive.
     deferred: Option<Result<NodeId, HashLifeAdvanceError>>,
-    // Completed Morton siblings at each unfinished level. The fourth
-    // child triggers an immediate join and a carry to the next level.
-    siblings: [[NodeId; 3]; 11],
     phase: BuildPhase,
     workspace_started: bool,
+    growth_provisioned: bool,
+    growth_ready: bool,
 }
 
 impl HashLifeSession {
+    /// Allocation-free diagnostic of retained shape-mark workspace capacity.
+    #[cfg(feature = "future-memory-audit")]
+    pub fn audit_shape_workspace(&self) -> (usize, usize, usize) {
+        self.engine.audit_shape_workspace()
+    }
+
+    /// Diagnostic accounting for the optional loader-backed population pool.
+    #[cfg(all(feature = "pooled-loader-scratch", feature = "future-memory-audit"))]
+    pub fn audit_loader_pool(&self) -> (usize, usize, usize) {
+        self.engine.node_columns.audit_loader_pool()
+    }
+
     /// Reserve both authoritative indexes and both row stores before entering
     /// pressure. Capacity is retained even if the second reservation fails.
     pub fn reserve_step_rows(&mut self, rows: usize) -> bool {
@@ -97,7 +207,7 @@ impl HashLifeSession {
         // Keep the join workspace private until all other preparation succeeds.
         // Reserve its exact bytes from the same cap while the engine builds its
         // replacement stores, so neither owner can spend those bytes twice.
-        let staged_join = if self.engine.node_columns.join_workspace.capacity() == 0 {
+        let staged_join = if !self.engine.node_columns.join_ready() {
             let bytes = size_of::<JoinWorkspace>() as u128;
             if self.allocated_bytes().saturating_add(bytes) > limit {
                 return false;
@@ -141,7 +251,7 @@ impl HashLifeSession {
         ok
     }
 
-    fn capture_step_rows(&mut self, rows: usize) {
+    pub(super) fn capture_step_rows(&mut self, rows: usize) {
         self.reserved_step = Some(PreparedStep {
             root: self.current_root.or_invariant("reserved root exists"),
             generation: self.current_generation,
@@ -190,6 +300,27 @@ impl HashLifeSession {
 }
 
 impl Stream {
+    #[cfg(feature = "future-memory-audit")]
+    pub(super) fn audit_cursor(
+        &self,
+        engine: &HashLifeEngine,
+    ) -> (u8, u32, bool, bool, bool, bool) {
+        let phase = match self.phase {
+            BuildPhase::Tile { .. } => 0,
+            BuildPhase::Empty { .. } => 1,
+            BuildPhase::Crop { .. } => 2,
+            BuildPhase::Carry { .. } => 3,
+        };
+        (
+            phase,
+            self.next,
+            self.needs_growth(engine),
+            self.has_active_growth(engine),
+            self.growth_provisioned,
+            self.growth_ready,
+        )
+    }
+
     /// Auto-admit only a still-current, fully prepared committed session.
     pub(super) fn from_prepared(s: &HashLifeSession, generations: u64) -> Option<Self> {
         let prepared = s.reserved_step?;
@@ -213,26 +344,61 @@ impl Stream {
         {
             return None;
         }
-        // At most one root level is added per tick. Requiring the complete
-        // worst-case geometry keeps subsequent ticks on this owned path.
-        let initial_level = s.engine.node_columns.level(root);
-        let extra = u32::try_from(generations.checked_sub(1)?).ok()?;
-        if initial_level.checked_add(extra)? > MAX_LEVEL {
+        if !Self::supports_horizon(s, generations) {
             return None;
         }
-        let mut origin = (s.current_origin_x, s.current_origin_y);
-        for offset in 0..generations {
-            origin = (origin.0.checked_sub(2)?, origin.1.checked_sub(2)?);
-            let level = initial_level.checked_add(u32::try_from(offset).ok()?)?;
-            RootGeometry::new(level.checked_add(1)?, origin.0, origin.1).ok()?;
-        }
         Self::new(s)
+    }
+
+    /// Check the complete bounded stream horizon before attempting reservation.
+    /// The level guard bounds this loop independently of the requested horizon.
+    pub(super) fn supports_horizon(s: &HashLifeSession, generations: u64) -> bool {
+        let Some(root) = s.current_root else {
+            return false;
+        };
+        if s.current_generation.checked_add(generations).is_none() {
+            return false;
+        }
+        let Some(extra) = generations
+            .checked_sub(1)
+            .and_then(|n| u32::try_from(n).ok())
+        else {
+            return false;
+        };
+        let initial_level = s.engine.node_columns.level(root);
+        if !(2..=MAX_LEVEL).contains(&initial_level)
+            || initial_level
+                .checked_add(extra)
+                .is_none_or(|level| level > MAX_LEVEL)
+        {
+            return false;
+        }
+        let mut origin = (s.current_origin_x, s.current_origin_y);
+        for offset in 0..=extra {
+            let Some(x) = origin.0.checked_sub(2) else {
+                return false;
+            };
+            let Some(y) = origin.1.checked_sub(2) else {
+                return false;
+            };
+            origin = (x, y);
+            let Some(level) = initial_level
+                .checked_add(offset)
+                .and_then(|n| n.checked_add(1))
+            else {
+                return false;
+            };
+            if RootGeometry::new(level, x, y).is_err() {
+                return false;
+            }
+        }
+        true
     }
 
     pub(super) fn new(s: &HashLifeSession) -> Option<Self> {
         let root = s.current_root?;
         let level = s.engine.node_columns.level(root);
-        if s.engine.node_columns.join_workspace.capacity() == 0
+        if !s.engine.node_columns.join_ready()
             || !(2..=MAX_LEVEL).contains(&level)
             || !s.engine.at_gc_safepoint()
             || s.engine.retained_roots.as_slice() != [root]
@@ -259,10 +425,117 @@ impl Stream {
             source_generation: 0,
             started: false,
             deferred: None,
-            siblings: [[root; 3]; 11],
             phase: BuildPhase::Tile { checked: false },
             workspace_started: false,
+            growth_provisioned: false,
+            growth_ready: false,
         })
+    }
+
+    fn needs_growth(&self, engine: &HashLifeEngine) -> bool {
+        engine
+            .node_columns
+            .join_first()
+            .and_then(|scratch| scratch.join.as_ref())
+            .is_some_and(crate::hashlife::node::join_preflight::ReservedJoin::needs_capacity)
+    }
+
+    fn has_active_growth(&self, engine: &HashLifeEngine) -> bool {
+        engine
+            .node_columns
+            .join_first()
+            .is_some_and(|scratch| scratch.growth.is_some())
+    }
+
+    fn abort_staged_growth(&mut self, engine: &mut HashLifeEngine) -> bool {
+        with_join(engine, |scratch, engine, _| {
+            let batch = scratch.growth.take();
+            let active = batch.is_some();
+            if let Some(batch) = batch {
+                engine.abort_atomic_node_batch(batch);
+            }
+            active
+        })
+        .unwrap_or(false)
+    }
+
+    pub(super) fn abort_growth(&mut self, engine: &mut HashLifeEngine) {
+        #[cfg(feature = "future-memory-audit")]
+        self.abort_relocation_plan(engine);
+        if self.abort_staged_growth(engine) {
+            let _ = engine.take_allocation_failure();
+        }
+        self.growth_provisioned = false;
+        self.growth_ready = false;
+    }
+
+    /// Grow only after the current join proves it cannot use an eligible slot.
+    /// The join owns its child IDs while GC remains excluded. Every poll spends
+    /// at most the shared slice budget; publication is an atomic final swap.
+    fn poll_growth(&mut self, engine: &mut HashLifeEngine) -> Result<bool, ()> {
+        with_join(engine, |scratch, engine, _| {
+            self.poll_growth_in_workspace(engine, scratch)
+        })
+        .unwrap_or(Err(()))
+    }
+
+    fn poll_growth_in_workspace(
+        &mut self,
+        engine: &mut HashLifeEngine,
+        scratch: &mut JoinWorkspace,
+    ) -> Result<bool, ()> {
+        const QUOTA: usize = 256;
+        let mut budget = join_work_budget().ok_or(())?;
+        if scratch.growth.is_none() {
+            let shapes = QUOTA.saturating_sub(engine.canonical_caches.free_shape_count);
+            let arena = usize::from(engine.node_count() >= engine.node_columns.capacity());
+            if engine
+                .node_count()
+                .checked_add(arena)
+                .is_none_or(|n| n > engine.id_capacity.node_count)
+                || engine
+                    .canonical_caches
+                    .shapes
+                    .len()
+                    .checked_add(shapes)
+                    .is_none_or(|n| n > engine.id_capacity.canonical_count)
+            {
+                return Err(());
+            }
+            scratch.growth = engine
+                .begin_atomic_node_batch(QUOTA, arena, shapes)
+                .map_err(|_| ())?;
+            if scratch.growth.is_none() {
+                return Err(());
+            }
+            return Ok(false);
+        }
+        let batch = scratch.growth.as_mut().or_invariant("growth exists");
+        if !self.growth_provisioned {
+            self.growth_provisioned = engine
+                .poll_batch_provision(batch, &mut budget)
+                .map_err(|_| ())?;
+            return Ok(false);
+        }
+        if !self.growth_ready {
+            self.growth_ready = engine
+                .poll_atomic_node_batch(batch, &mut budget)
+                .map_err(|_| ())?;
+            return Ok(false);
+        }
+        if !engine.publish_atomic_node_batch(&mut scratch.growth, &mut budget) {
+            return Err(());
+        }
+        self.growth_provisioned = false;
+        self.growth_ready = false;
+        let join = scratch.join.as_mut().or_invariant("pending join");
+        join.restart_after_growth();
+        Ok(true)
+    }
+
+    #[cfg(test)]
+    pub(super) fn growth_is_pending(&self, engine: &HashLifeEngine) -> bool {
+        self.has_active_growth(engine)
     }
 
     pub(super) fn is_started(&self) -> bool {
@@ -319,25 +592,31 @@ impl Stream {
     }
 
     fn build(&mut self, engine: &mut HashLifeEngine, root: NodeId) -> Option<NodeId> {
-        let slot = &mut engine.node_columns.join_workspace;
-        let mut scratch = if self.workspace_started {
-            slot.pop().or_invariant("exclusive join state")
-        } else {
-            // Discard any identifiers left by an earlier cancelled or completed tick.
-            slot.clear();
-            self.workspace_started = true;
-            let mut fresh = JoinWorkspace::default();
-            fresh.empty_levels[0] = Some(engine.dead_leaf);
-            fresh
-        };
-        let ready = self.build_slice(engine, root, &mut scratch);
-        let slot = &mut engine.node_columns.join_workspace;
-        assert!(
-            slot.is_empty() && slot.capacity() == 1,
-            "reserved join workspace"
-        );
-        slot.push(scratch);
-        ready
+        with_join(engine, |scratch, engine, fresh| {
+            if !self.workspace_started {
+                if scratch.growth.is_some() {
+                    engine.reject_allocation(u128::MAX);
+                    return None;
+                }
+                if !fresh {
+                    *scratch = JoinWorkspace::default();
+                }
+                scratch.siblings = [[root; 3]; 11];
+                scratch.empty_levels[0] = Some(engine.dead_leaf);
+                self.workspace_started = true;
+                let units = std::mem::size_of::<JoinWorkspace>()
+                    .div_ceil(std::mem::size_of::<u64>())
+                    .saturating_mul(2)
+                    .saturating_add(64);
+                engine.record_gc_engine_slice(
+                    crate::hashlife::gc::GC_SLICE_UNITS,
+                    crate::hashlife::gc::GC_SLICE_UNITS - units,
+                );
+                return None;
+            }
+            self.build_slice(engine, root, scratch)
+        })
+        .flatten()
     }
 
     fn build_slice(
@@ -346,7 +625,7 @@ impl Stream {
         root: NodeId,
         scratch: &mut JoinWorkspace,
     ) -> Option<NodeId> {
-        let mut budget = crate::hashlife::gc::GC_SLICE_UNITS;
+        let mut budget = join_work_budget()?;
         for _ in 0..BUILD_STEPS_PER_POLL {
             let stage_units = if matches!(self.phase, BuildPhase::Tile { .. }) {
                 1024
@@ -442,7 +721,11 @@ impl Stream {
                     }
                     let children = [*node; 4];
                     let join = scratch.join.get_or_insert_with(|| {
-                        crate::hashlife::node::join_preflight::ReservedJoin::new(engine, children)
+                        let mut join = crate::hashlife::node::join_preflight::ReservedJoin::new(
+                            engine, children,
+                        );
+                        join.enable_bounded_growth();
+                        join
                     });
                     let value = join.poll(engine, &mut budget)?;
                     scratch.join = None;
@@ -485,7 +768,11 @@ impl Stream {
                         let choices = [engine.dead_leaf, engine.live_leaf];
                         let leaves = [0, 1, 2, 3].map(|shift| choices[(nibble >> shift) & 1]);
                         let join = scratch.join.get_or_insert_with(|| {
-                            crate::hashlife::node::join_preflight::ReservedJoin::new(engine, leaves)
+                            let mut join = crate::hashlife::node::join_preflight::ReservedJoin::new(
+                                engine, leaves,
+                            );
+                            join.enable_bounded_growth();
+                            join
                         });
                         let value = join.poll(engine, &mut budget)?;
                         scratch.join = None;
@@ -496,9 +783,11 @@ impl Stream {
                         *next += 1;
                     } else {
                         let join = scratch.join.get_or_insert_with(|| {
-                            crate::hashlife::node::join_preflight::ReservedJoin::new(
+                            let mut join = crate::hashlife::node::join_preflight::ReservedJoin::new(
                                 engine, *children,
-                            )
+                            );
+                            join.enable_bounded_growth();
+                            join
                         });
                         let node = join.poll(engine, &mut budget)?;
                         scratch.join = None;
@@ -518,7 +807,7 @@ impl Stream {
                 }
                 BuildPhase::Carry { node, depth, path } => {
                     let i = (*path & 3) as usize;
-                    let row = &mut self.siblings[*depth as usize];
+                    let row = &mut scratch.siblings[*depth as usize];
                     if i != 3 {
                         row[i] = *node;
                         self.phase = BuildPhase::Tile { checked: false };
@@ -533,7 +822,11 @@ impl Stream {
                     }
                     let children = [row[0], row[1], row[2], *node];
                     let join = scratch.join.get_or_insert_with(|| {
-                        crate::hashlife::node::join_preflight::ReservedJoin::new(engine, children)
+                        let mut join = crate::hashlife::node::join_preflight::ReservedJoin::new(
+                            engine, children,
+                        );
+                        join.enable_bounded_growth();
+                        join
                     });
                     let value = join.poll(engine, &mut budget)?;
                     scratch.join = None;
@@ -557,6 +850,8 @@ impl Stream {
         s: &mut HashLifeSession,
         cancellation: Option<&[Arc<AtomicBool>; 2]>,
     ) -> Option<Result<SessionAdvanceStats, HashLifeAdvanceError>> {
+        #[cfg(feature = "future-memory-audit")]
+        self.abort_relocation_plan(&mut s.engine);
         if let Some(Err(error)) = self.deferred {
             self.deferred = None;
             cleanup_failed_stream(s);
@@ -605,8 +900,35 @@ impl Stream {
             start,
             s.root_is_centered,
         );
-        // Each poll ends its transaction. No partial node is exposed through
-        // a root and no collection can run while the cursor owns the session.
+        // A growth batch keeps its transaction and transient charges across
+        // polls until publication or cancellation. Ordinary build polls have
+        // no private allocation and finish their transaction immediately.
+        let growth = self.has_active_growth(&s.engine) || self.needs_growth(&s.engine);
+        if growth {
+            if !self.has_active_growth(&s.engine) {
+                let cap = s
+                    .limits
+                    .hard_memory_bytes
+                    .saturating_sub(size_of::<HashLifeOwnedAdvance>() as u128);
+                s.engine.begin_allocation_transaction(cap);
+            }
+            match self.poll_growth(&mut s.engine) {
+                Ok(false) => return None,
+                Ok(true) => {}
+                Err(()) => {
+                    self.abort_staged_growth(&mut s.engine);
+                    self.growth_provisioned = false;
+                    self.growth_ready = false;
+                    s.engine.reject_allocation(1);
+                }
+            }
+            let failure = s.take_reserved_segment_allocation_error(saved, start, 1);
+            s.engine.allocation_hard_limit = s.limits.hard_memory_bytes;
+            if let Some(err) = failure {
+                self.deferred = Some(Err(err));
+            }
+            return None;
+        }
         let cap = s.allocated_bytes().min(s.limits.hard_memory_bytes);
         s.engine.begin_allocation_transaction(cap);
         let ready = match self.deferred {
@@ -667,5 +989,7 @@ pub(super) fn cleanup_failed_stream(session: &mut HashLifeSession) {
         .sync_retained(session.allocated_bytes());
 }
 
+#[cfg(feature = "future-memory-audit")]
+mod relocation;
 #[cfg(test)]
 mod tests;

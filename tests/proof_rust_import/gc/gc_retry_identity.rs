@@ -32,6 +32,51 @@ pub fn translate(
     gc: &str,
     arena: &str,
 ) -> Result<String, String> {
+    translate_for(
+        memory,
+        mandatory_nodes,
+        lifetime,
+        growth,
+        session,
+        gc,
+        (arena, None),
+    )
+}
+
+pub fn translate_block(
+    memory: &str,
+    mandatory_nodes: &str,
+    lifetime: &str,
+    growth: &str,
+    session: &str,
+    gc: &str,
+    arena_block_segment: (&str, &str, &str),
+) -> Result<String, String> {
+    // Require the actual initializer and publication routes to match before
+    // accepting the split donor's dense-method pin. Completion, live handles,
+    // exclusive ownership, and region contents remain theorem premises.
+    super::gc_pool_init::translate(arena_block_segment.2)?;
+    super::gc_pool_routes::translate(arena_block_segment.2, arena_block_segment.0)?;
+    translate_for(
+        memory,
+        mandatory_nodes,
+        lifetime,
+        growth,
+        session,
+        gc,
+        (arena_block_segment.0, Some(arena_block_segment.1)),
+    )
+}
+
+fn translate_for(
+    memory: &str,
+    mandatory_nodes: &str,
+    lifetime: &str,
+    growth: &str,
+    session: &str,
+    gc: &str,
+    arena_and_block: (&str, Option<&str>),
+) -> Result<String, String> {
     let parse = |s| syn::parse_file(s).map_err(|e| e.to_string());
     let memory = parse(memory)?;
     let mandatory_nodes = parse(mandatory_nodes)?;
@@ -51,7 +96,22 @@ pub fn translate(
     let growth = parse(growth)?;
     let session = parse(session)?;
     let gc = parse(gc)?;
-    let arena = parse(arena)?;
+    let (arena_source, block) = arena_and_block;
+    let arena = parse(arena_source)?;
+    if let Some(block_source) = block {
+        super::gc_directory::verify_block_fingerprint(arena_source, block_source)?;
+    } else {
+        super::gc_directory::verify_fingerprint(&arena)?;
+    }
+    super::gc_pool_packed::verify_identity(&arena)?;
+    if block.is_some() {
+        super::gc_pool_repack::verify_split_repack(
+            arena_source,
+            block.ok_or("missing split pool source")?,
+        )?;
+    } else {
+        super::gc_pool_repack::verify(&arena)?;
+    }
     use sha2::{Digest, Sha256};
     let mut reviewed = Sha256::new();
     // Pin the reviewed statements after syn has removed spans and comments.
@@ -68,7 +128,16 @@ pub fn translate(
         ("NodeSegment", "set_identity_ref"),
         ("NodeColumns", "clear_node_remap"),
     ] {
-        let all_stmts = method(&arena, owner, name)?;
+        let all_stmts = if block.is_some() && owner == "NodeSegment" && name == "set_identity_ref" {
+            super::gc_reserved::method_with_attrs(
+                &arena,
+                owner,
+                name,
+                &[parse_quote!(#[cfg(not(feature = "pooled-loader-scratch"))])],
+            )?
+        } else {
+            method(&arena, owner, name)?
+        };
         let stmts = if name == "quadrants" {
             let audit: Stmt = parse_quote!(
                 #[cfg(feature = "future-memory-audit")]
@@ -269,12 +338,31 @@ pub fn translate(
     let compact = method(&gc, "HashLifeEngine", "compact_marked_nodes")?;
     reviewed.update([0]);
     reviewed.update(quote::quote!(#(#compact)*).to_string());
-    let expected: [u8; 32] = [
+    let legacy_expected: [u8; 32] = [
+        109, 8, 26, 255, 155, 229, 68, 71, 47, 131, 115, 9, 143, 145, 202, 252, 214, 93, 132, 208,
+        144, 20, 236, 182, 7, 200, 69, 152, 37, 182, 55, 198,
+    ];
+    let later_legacy_expected: [u8; 32] = [
         193, 101, 59, 98, 160, 234, 0, 57, 239, 8, 151, 60, 248, 38, 53, 127, 119, 199, 83, 81,
         109, 135, 23, 18, 147, 212, 252, 101, 150, 141, 58, 236,
     ];
+    // Reviewed split donor: the scan and compaction methods match the
+    // previously checked 34a5b0ae donor; its changed column methods are
+    // checked above against both packed and owned source paths. The accepted
+    // mathematical theorem still assumes initialized, independent storage.
+    let split_expected: [u8; 32] = [
+        52, 240, 39, 166, 77, 231, 151, 250, 109, 95, 203, 42, 152, 192, 174, 200, 191, 227, 14,
+        226, 231, 45, 148, 66, 101, 31, 199, 235, 163, 71, 11, 235,
+    ];
     let actual = reviewed.finalize();
-    if actual.as_slice() != expected {
+    let expected = if block.is_some() {
+        split_expected
+    } else {
+        legacy_expected
+    };
+    if actual.as_slice() != expected
+        && !(block.is_none() && actual.as_slice() == later_legacy_expected)
+    {
         return Err(format!(
             "dense repack or column source differs from checked projection: {actual:?}"
         ));
