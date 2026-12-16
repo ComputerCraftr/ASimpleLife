@@ -1,5 +1,5 @@
 theory Morton_Coordinate_Audit
-  imports H2_Source_Bridge Rust_Parent_Extinction_Prefix Rust_Through_Session_Total
+  imports H2_Source_Bridge Rust_Parent_Extinction_Prefix Rust_Through_Session_Total Rust_D4_Morton
 begin
 
 text \<open>These bounded equalities compare the existing independently stated
@@ -123,5 +123,93 @@ proof -
   show ?thesis using packet_parent_prefix_preserves_tree[OF level x y children]
     by (simp only: rust_prefix_assembly_small[OF width] fst_conv)
 qed
+
+text \<open>The following is the identity-frame tree recurrence. It proves the
+mathematical prefix assembled from actual tree leaves and children; linking
+canonical owner slots and relative child frames to those children remains a
+separate arena invariant.\<close>
+
+fun packet_physical_tree_prefix ::
+  "(nat \<Rightarrow> nat) \<Rightarrow> (nat \<Rightarrow> nat \<Rightarrow> nat) \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> 128 word" where
+  "packet_physical_tree_prefix pop child 0 node =
+    rust_semantic_prefix_leaf (pop node \<noteq> 0)"
+| "packet_physical_tree_prefix pop child (Suc level) node =
+    rust_equal_prefix_parent (4^level)
+      (map (\<lambda>q. packet_physical_tree_prefix pop child level (child node q)) [0,1,2,3])"
+
+theorem packet_physical_tree_prefix_bit:
+  fixes x y :: nat
+  assumes depth: "level \<le> 3" and x: "x < 2^level" and y: "y < 2^level"
+  shows "bit (packet_physical_tree_prefix pop child level node) (127 - encoded_morton x y) =
+    faq_tree_cell pop child level node (int x) (int y)"
+  using depth x y
+proof (induction level arbitrary: node x y)
+  case 0
+  then have "x = 0" "y = 0" by auto
+  then show ?case by (simp add: rust_semantic_prefix_leaf_def encoded_morton_def bit_push_bit_iff bit_exp_iff)
+next
+  case (Suc level)
+  have level: "level \<in> {0,1,2}" using Suc.prems(1) by auto
+  have bx: "x < 2 * 2^level" and by_: "y < 2 * 2^level"
+    using Suc.prems(2,3) by (simp_all add: power_Suc)
+  have child_prefix: "\<And>q u v. q < 4 \<Longrightarrow> u < 2^level \<Longrightarrow> v < 2^level \<Longrightarrow>
+     bit ((map (\<lambda>q. packet_physical_tree_prefix pop child level (child node q)) [0,1,2,3]) ! q)
+       (127 - encoded_morton u v) = faq_tree_cell pop child level (child node q) (int u) (int v)"
+  proof -
+    fix q u v :: nat
+    assume q: "q < 4" and u: "u < 2^level" and v: "v < 2^level"
+    have level_bound: "level \<le> 3" using Suc.prems(1) by simp
+    have child_bit: "bit (packet_physical_tree_prefix pop child level (child node q))
+        (127 - encoded_morton u v) = faq_tree_cell pop child level (child node q) (int u) (int v)"
+      by (rule Suc.IH[OF level_bound u v])
+    have cases: "q = 0 \<or> q = 1 \<or> q = 2 \<or> q = 3" using q by presburger
+    show "bit ((map (\<lambda>q. packet_physical_tree_prefix pop child level (child node q)) [0,1,2,3]) ! q)
+        (127 - encoded_morton u v) = faq_tree_cell pop child level (child node q) (int u) (int v)"
+      using child_bit cases by auto
+  qed
+  note parent = packet_parent_prefix_preserves_tree[OF level bx by_ child_prefix]
+  show ?case using parent by simp
+qed
+
+lemma packet_prefix_high_bit:
+  fixes prefix :: "128 word"
+  assumes "j < 64"
+  shows "bit (ucast (drop_bit 64 prefix) :: 64 word) (63-j) = bit prefix (127-j)"
+proof -
+  have index: "64 + (63-j) = 127-j" using assms by presburger
+  have bound: "63-j < 64" using assms by presburger
+  show ?thesis using bound by (simp add: bit_ucast_iff bit_drop_bit_eq index)
+qed
+
+theorem packet_physical_tree_prefix_frame:
+  fixes x y :: nat
+  assumes frame: "f < 8" and x: "x < 8" and y: "y < 8"
+  defines "p \<equiv> integer_square_map (rust_d4_action f) 7 (int x,int y)"
+  shows "bit (rust_morton_level_three f
+      (ucast (drop_bit 64 (packet_physical_tree_prefix pop child 3 node))))
+      (63 - encoded_morton x y) = faq_tree_cell pop child 3 node (fst p) (snd p)"
+proof -
+  have bound: "0 \<le> fst p" "fst p < 8" "0 \<le> snd p" "snd p < 8"
+    unfolding p_def using x y
+    by (cases "rust_d4_action f"; auto simp: integer_square_map_def Let_def; linarith)+
+  have ux: "nat (fst p) < 2^3" and uy: "nat (snd p) < 2^3"
+    using bound by simp_all
+  have address: "encoded_morton (nat (fst p)) (nat (snd p)) < 64"
+  proof -
+    have all: "\<forall>x\<in>set [0..<8]. \<forall>y\<in>set [0..<8]. encoded_morton x y < 64"
+      using morton_small by (simp only: list_all_iff)
+    have xm: "nat (fst p) \<in> set [0..<8]" using ux by simp
+    have ym: "nat (snd p) \<in> set [0..<8]" using uy by simp
+    from all xm ym show ?thesis by blast
+  qed
+  note transport = rust_d4_morton_coordinate[OF frame x y,
+    where w="ucast (drop_bit 64 (packet_physical_tree_prefix pop child 3 node))"]
+  note high = packet_prefix_high_bit[OF address,
+    where prefix="packet_physical_tree_prefix pop child 3 node"]
+  note tree = packet_physical_tree_prefix_bit[where level=3 and x="nat (fst p)" and y="nat (snd p)" and pop=pop and child=child and node=node, OF _ ux uy]
+  show ?thesis using transport high tree bound
+    by (simp add: p_def[symmetric] morton_address_def)
+qed
+
 
 end

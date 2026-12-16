@@ -32,6 +32,23 @@ pub fn translate(source: &str) -> Result<String, String> {
     {
         return Err("changed semantic prefix bound".into());
     }
+    let mut leaves = owner.items.iter().filter_map(|item| match item {
+        ImplItem::Fn(method) if method.sig.ident == "leaf" => Some(method),
+        _ => None,
+    });
+    let leaf = leaves.next().ok_or("missing semantic prefix leaf")?;
+    let leaf_signature: syn::Signature = parse_quote!(fn leaf(alive: bool) -> Self);
+    let leaf_value: Expr = parse_quote! {
+        Self { words: [u64::from(alive) << 63, 0], bit_len: 1, complete: true, }
+    };
+    if leaves.next().is_some()
+        || leaf.sig != leaf_signature
+        || !leaf.attrs.is_empty()
+        || !matches!(leaf.block.stmts.as_slice(), [Stmt::Expr(value, None)] if *value == leaf_value)
+    {
+        return Err("changed semantic prefix leaf".into());
+    }
+
     let mut methods = owner.items.iter().filter_map(|item| match item {
         ImplItem::Fn(method) if method.sig.ident == "parent" => Some(method),
         _ => None,
@@ -90,7 +107,9 @@ pub fn translate(source: &str) -> Result<String, String> {
     if !matches!(result, Stmt::Expr(expr, None) if *expr == returned) {
         return Err("changed semantic prefix result or completeness".into());
     }
-    Ok(r#"definition rust_prefix_append :: "nat \<Rightarrow> 128 word \<Rightarrow> (128 word \<times> nat) \<Rightarrow> (128 word \<times> nat)" where
+    Ok(r#"definition rust_semantic_prefix_leaf :: "bool \<Rightarrow> 128 word" where
+  "rust_semantic_prefix_leaf alive = (if alive then push_bit 127 (1::128 word) else 0)"
+definition rust_prefix_append :: "nat \<Rightarrow> 128 word \<Rightarrow> (128 word \<times> nat) \<Rightarrow> (128 word \<times> nat)" where
   "rust_prefix_append n w state =
     (let used = snd state; count = min n (128 - used) in
       if count = 0 then state else
