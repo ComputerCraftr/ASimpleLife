@@ -2,14 +2,23 @@ use super::{H2_EMPTY_MASK, h2_leaf_empty};
 use crate::hashlife::{HashLifeEngine, NodeId, Symmetry};
 use std::collections::HashSet;
 
+fn quadrant_address(mut x: u32, mut y: u32) -> u32 {
+    let mut address = 0;
+    for half in [4, 2, 1] {
+        let quadrant = u32::from(x >= half) + 2 * u32::from(y >= half);
+        address += quadrant * half * half;
+        x %= half;
+        y %= half;
+    }
+    address
+}
+
 fn row_to_morton(bits: u64) -> u64 {
     let mut result = 0;
     for y in 0..8 {
         for x in 0..8 {
             if bits & (1_u64 << (y * 8 + x)) != 0 {
-                let index = (((y >> 2) * 2 + (x >> 2)) * 16)
-                    + ((((y >> 1) & 1) * 2 + ((x >> 1) & 1)) * 4)
-                    + ((y & 1) * 2 + (x & 1));
+                let index = quadrant_address(x, y);
                 result |= 1_u64 << (63 - index);
             }
         }
@@ -158,19 +167,16 @@ fn reclaimed_node_and_shape_handles_do_not_reuse_old_guard_facts() {
 
 #[test]
 fn morton_matches_recursive_physical_quadrants() {
-    fn quadrant_address(mut x: u32, mut y: u32) -> u32 {
-        let mut address = 0;
-        for half in [4, 2, 1] {
-            let quadrant = u32::from(x >= half) + 2 * u32::from(y >= half);
-            address += quadrant * half * half;
-            x %= half;
-            y %= half;
-        }
-        address
-    }
     for y in 0..8 {
         for x in 0..8 {
-            assert_eq!(super::morton_index(x, y), quadrant_address(x, y));
+            let expected = quadrant_address(x, y);
+            assert_eq!(super::morton_index(x, y), expected);
+            let row = 1_u64 << (y * 8 + x);
+            assert_eq!(
+                crate::hashlife::kernels::d4_tile::row_major_to_morton(row),
+                1_u64 << (63 - expected),
+                "physical cell ({x}, {y})"
+            );
         }
     }
     assert_eq!(super::morton_index(1, 2), 9);
