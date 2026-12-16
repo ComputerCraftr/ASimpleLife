@@ -404,9 +404,9 @@ fn qft_probe_uses_centered_sparse_macrocell_coordinates() {
             }
         }
     }
-    let mut wire = Vec::new();
-    node(&points, 23, &mut wire);
-    let probe = |generation: u64| {
+    let probe = |generation: u64, markers: &[(u32, u32)]| {
+        let mut wire = Vec::new();
+        node(markers, 23, &mut wire);
         std::fs::write(
             &file,
             format!("[M2]\n#R B3/S23\n#G {generation}\n{}\n", wire.join("\n")),
@@ -416,7 +416,7 @@ fn qft_probe_uses_centered_sparse_macrocell_coordinates() {
             cmd.arg("--read-qft-ram").arg(&file);
         })
     };
-    let read = probe(35328);
+    let read = probe(35328, &points);
     assert!(
         read.status.success(),
         "{}",
@@ -427,28 +427,66 @@ fn qft_probe_uses_centered_sparse_macrocell_coordinates() {
         "generation=35328 cycles=1 pc=65535 input=254 output=2 ready=1 halted=true"
     );
     let binary = directory.join("fixture.hldb");
-    let converted = run_project_cli(&directory, env!("CARGO_BIN_EXE_a_simple_life"), |cmd| {
-        cmd.arg("--headless")
-            .arg("--load")
-            .arg(&file)
-            .arg("--export-binary")
-            .arg(&binary);
-    });
-    assert!(
-        converted.status.success(),
-        "{}",
-        String::from_utf8_lossy(&converted.stderr)
-    );
-    let binary_read = run_project_cli(&directory, env!("CARGO_BIN_EXE_bf_life"), |cmd| {
-        cmd.arg("--read-qft-ram").arg(&binary);
-    });
+    let native_probe = || {
+        let converted = run_project_cli(&directory, env!("CARGO_BIN_EXE_a_simple_life"), |cmd| {
+            cmd.arg("--headless")
+                .arg("--load")
+                .arg(&file)
+                .arg("--export-binary")
+                .arg(&binary);
+        });
+        assert!(
+            converted.status.success(),
+            "{}",
+            String::from_utf8_lossy(&converted.stderr)
+        );
+        run_project_cli(&directory, env!("CARGO_BIN_EXE_bf_life"), |cmd| {
+            cmd.arg("--read-qft-ram").arg(&binary);
+        })
+    };
+    let binary_read = native_probe();
     assert!(
         binary_read.status.success(),
         "{}",
         String::from_utf8_lossy(&binary_read.stderr)
     );
     assert_eq!(binary_read.stdout, read.stdout);
-    assert!(!probe(35329).status.success());
+    assert!(!probe(35329, &points).status.success());
+    // Toggle only the second member. PC bits start with both markers dead.
+    for address in [0, 3, 4, 5] {
+        for bit in [0, 7, 15] {
+            let mut broken = points.clone();
+            let second = (
+                (713 + 16 * bit + 1) * 2048 + 530,
+                (775 + 16 * address) * 2048 + 104,
+            );
+            if let Some(index) = broken.iter().position(|point| *point == second) {
+                broken.swap_remove(index);
+            } else {
+                broken.push(second);
+            }
+            let expected = format!("inconsistent QFT marker pair at address {address}, bit {bit}");
+            for rejected in [probe(35328, &broken), native_probe()] {
+                assert!(!rejected.status.success());
+                assert!(String::from_utf8_lossy(&rejected.stderr).contains(&expected));
+                assert!(rejected.stdout.is_empty());
+            }
+        }
+    }
+    // Both markers agree, but READY=0 contradicts the halted PC.
+    for dx in 0..2 {
+        points.push((
+            (713 + 16 * 15 + dx) * 2048 + 530,
+            (775 + 16 * 5) * 2048 + 104,
+        ));
+    }
+    for rejected in [probe(35328, &points), native_probe()] {
+        assert!(!rejected.status.success());
+        assert!(
+            String::from_utf8_lossy(&rejected.stderr)
+                .contains("invalid byte, READY or halt marker")
+        );
+    }
     let wrong_format = directory.join("wrong.rle");
     std::fs::write(&wrong_format, "x = 1, y = 1, rule = B3/S23\no!\n")
         .or_invariant("write non-QFT input");

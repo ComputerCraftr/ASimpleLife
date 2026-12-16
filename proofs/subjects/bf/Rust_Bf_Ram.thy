@@ -474,4 +474,17 @@ proof -
     by (rule rust_bf_initialized_registers(3)[where cell=reader and pixel=pixel, OF byte guard template emitted])
 qed
 
+text \<open>The PC is a separate input premise. This connects the initial
+RAM layout to the public projection before any CPU transition.\<close>
+theorem rust_bf_assembled_public_read:
+  fixes input :: nat and pixel :: "nat \<Rightarrow> bool"
+  assumes byte: "input < 256" and guard: "rust_bf_initial_ram_guard cells"
+    and template: "\<And>t. 5694 \<le> t \<Longrightarrow> t \<le> 5725 \<Longrightarrow> pixel t = (t < 5710)"
+    and supported: "format = BfMacrocell \<or> format = BfBinary"
+    and pc: "rust_bf_read_word (bf_otca_marker (rust_bf_write_input cells input) pixel) 0 = Some 0"
+  shows "rust_bf_public_read format True 0 (bf_otca_marker (rust_bf_write_input cells input) pixel)
+    = Some [0,input,0,0]"
+  using rust_bf_assembled_registers[OF byte guard template] supported pc byte
+  by (auto simp: rust_bf_public_read_def rust_bf_readout_def)
+
 end

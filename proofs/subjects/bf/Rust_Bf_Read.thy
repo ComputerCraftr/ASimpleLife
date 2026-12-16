@@ -73,4 +73,29 @@ proof -
     using rust_bf_readout_validates_markers[OF read] by auto
 qed
 
+lemma rust_bf_marker_failure_absorbs:
+  "foldl (\<lambda>acc i. rust_bf_marker_step cell address i acc) None bits = None"
+  by (induction bits) (simp_all add: rust_bf_marker_step_def)
+
+theorem rust_bf_public_refuses_incomplete_pair:
+  fixes i :: nat and address :: int
+  assumes register: "address \<in> {0,3,4,5}" and bit: "i < 16"
+    and bad: "\<nexists>a. cell (rust_bf_read_x + int i * 16 * 2048)
+      (rust_bf_read_y + address * 16 * 2048) = Some a \<and>
+      cell (rust_bf_read_x + int i * 16 * 2048 + 2048)
+      (rust_bf_read_y + address * 16 * 2048) = Some a"
+  shows "rust_bf_public_read format loaded generation cell = None"
+proof -
+  have member: "i \<in> set [0..<16]" using bit by simp
+  obtain xs ys where split: "[0..<16] = xs @ i # ys"
+    using split_list[OF member] by blast
+  have fail: "\<And>v. rust_bf_marker_step cell address i v = None"
+    using bad by (auto simp: rust_bf_marker_step_def Let_def split: option.splits if_splits)
+  have word: "rust_bf_read_word cell address = None"
+    by (simp only: rust_bf_read_word_def split foldl_append foldl_Cons fail
+          rust_bf_marker_failure_absorbs)
+  from register word show ?thesis
+    by (auto simp: rust_bf_public_read_def rust_bf_readout_def split: option.splits)
+qed
+
 end
