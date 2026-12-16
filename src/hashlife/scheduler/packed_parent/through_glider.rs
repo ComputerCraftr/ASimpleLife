@@ -746,6 +746,22 @@ mod tests {
             engine.try_through_first_hit(root, physical_demand),
             Some((physical_hit, false))
         );
+        // Exercise the real scheduler publication boundary with a cancelled
+        // token, then retry against the independently evolved board below.
+        engine.advance_cancellation = Some([
+            std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
+            std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        ]);
+        assert_eq!(engine.advance_pow2(root, 3), engine.dead_leaf);
+        assert_eq!(
+            engine.take_allocation_failure(),
+            Some(crate::hashlife::EngineAllocationFailure::Cancelled)
+        );
+        assert!(engine.active_jump_results.get(&key).is_none());
+        assert!(engine.result_caches.jump.get(&key).is_none());
+        assert!(!DEEP_TARGET_THROUGH.with(|slot| slot.get()));
+        engine.advance_cancellation = None;
+        engine.begin_allocation_transaction(u128::MAX);
         let actual = engine.advance_pow2(root, 3);
         drop(reset);
         assert!(DEEP_TARGET_SOLVED.with(|slot| slot.get()));
