@@ -2,6 +2,18 @@ theory Rust_GC_Jump
   imports Rust_GC_Reserved
 begin
 
+text \<open>The new admission branch is a bounded arithmetic projection. The
+  checked one-tick geometry and later stream ownership remain separate.\<close>
+
+theorem rust_short_continuation_new_branch_bounded:
+  "rust_short_continuation False n multiply_ok one \<Longrightarrow>
+    2 \<le> n \<and> n \<le> 4 \<and> multiply_ok \<and> one"
+  by (auto simp: rust_short_continuation_def; linarith)
+
+theorem rust_short_continuation_preserves_old_acceptance:
+  "rust_short_continuation True n multiply_ok one"
+  by (simp add: rust_short_continuation_def)
+
 text \<open>The imported projection concerns admission, committed boundary selection,
   and error progress. The inner synchronous jump remains opaque; these facts
   do not establish its correctness, latency, or a bound on the whole poll.\<close>

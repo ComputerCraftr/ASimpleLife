@@ -1,6 +1,21 @@
 use asl_proof_import::gc_jump;
 
 #[test]
+fn short_continuation_source_projection_requires_the_actual_guards() -> Result<(), String> {
+    let stream = include_str!("../../src/hashlife/session/collection/reserved_step.rs");
+    let owner = include_str!("../../src/hashlife/session/collection/tail_advance.rs");
+    let projection = asl_proof_import::gc_short_continuation::translate(stream, owner)?;
+    assert!(projection.contains("rust_short_continuation"));
+    assert!(
+        asl_proof_import::gc_short_continuation::translate("fn unsupported() {}", owner).is_err()
+    );
+    assert!(
+        asl_proof_import::gc_short_continuation::translate(stream, "fn unsupported() {}").is_err()
+    );
+    Ok(())
+}
+
+#[test]
 fn committed_jump_import_rejects_changed_guards() -> Result<(), String> {
     let collection = include_str!("../../src/hashlife/session/collection/jump_entry.rs");
     let owner = include_str!("../../src/hashlife/session/collection/tail_advance.rs");

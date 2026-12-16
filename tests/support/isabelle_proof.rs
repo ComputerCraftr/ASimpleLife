@@ -756,6 +756,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         )?,
         rust_import::gc_reserved::translate_vacancy(preflight)?,
         rust_import::gc_reserved::translate_restore(session_source)?,
+        rust_import::gc_short_continuation::translate(stream, owner)?,
         rust_import::gc_backoff::translate(pressure_retry, session_source)?,
         rust_import::gc_retry_identity::translate_block(
             memory,

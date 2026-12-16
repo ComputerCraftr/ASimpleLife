@@ -46,7 +46,7 @@ pub(super) fn renewal_condition(owner: &syn::File, stream: &syn::File) -> Result
             let pooled_pressure_horizon = generations > 1
                 && allocated > limits.hard_memory_bytes / 2
                 && (session.engine.node_columns.pool_join_available() || session.engine.node_columns.pool_join_is_published())
-                && super::reserved_step::Stream::supports_horizon(&session, generations);)
+                && super::reserved_step::Stream::supports_requested_horizon(&session, generations);)
             || *no_pool
                 != parse_quote!(#[cfg(all(feature = "reserved-gc-step", not(feature = "pooled-loader-scratch")))] let pooled_pressure_horizon = false;)
         {
@@ -219,7 +219,7 @@ pub(super) fn prepared_identity(stream: &syn::File) -> Result<(), String> {
     }
     if prepared.len() == 5 {
         if prepared[3]
-            != parse_quote!(if !Self::supports_horizon(s, generations) {
+            != parse_quote!(if !Self::supports_requested_horizon(s, generations) {
                 return None;
             })
             || prepared[4] != Stmt::Expr(parse_quote!(Self::new(s)), None)
