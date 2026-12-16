@@ -657,13 +657,29 @@ def setup_command(label: str, command: list[str]) -> None:
         print(f"::error title=Quality setup::Could not start {label}", flush=True)
         raise
     except subprocess.CalledProcessError as error:
-        if command[0] == "docker" and error.returncode in {125, 126, 127}:
+        if command[:2] == ["docker", "run"] and error.returncode in {125, 126, 127}:
             label = "Docker image or container startup"
         print(
             f"::error title=Quality setup::{label} exited with status {error.returncode}",
             flush=True,
         )
         raise
+
+
+# actionlint 1.7.12, including ShellCheck. Both registries must serve the
+# same multi-platform manifest. Retry acquisition only, never the checks.
+ACTIONLINT_IMAGE = "rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667"
+
+
+def actionlint_image() -> str:
+    mirror = "mirror.gcr.io/" + ACTIONLINT_IMAGE
+    try:
+        run(["docker", "pull", mirror])
+        return mirror
+    except subprocess.CalledProcessError:
+        print("Mirror pull failed, trying the pinned Docker Hub manifest.", flush=True)
+        setup_command("Docker Hub image pull", ["docker", "pull", ACTIONLINT_IMAGE])
+        return ACTIONLINT_IMAGE
 
 
 def quality_setup() -> None:
@@ -690,7 +706,8 @@ def quality_setup() -> None:
             f"{Path.cwd()}:/repo:ro",
             "-w",
             "/repo",
-            "rhysd/actionlint:1.7.12",
+            "--pull=never",
+            actionlint_image(),
         ],
     )
 

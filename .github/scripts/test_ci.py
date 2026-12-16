@@ -25,18 +25,37 @@ class PlanTests(unittest.TestCase):
             with (
                 self.subTest(tool=tool, code=code),
                 patch(
-                    "ci.run", side_effect=[failed] if tool == "pip" else [None, failed]
+                    "ci.run",
+                    side_effect=[failed] if tool == "pip" else [None, None, failed],
                 ) as run,
                 patch("builtins.print") as output,
             ):
                 with self.assertRaises(subprocess.CalledProcessError) as raised:
                     ci.main(["quality-setup"])
                 self.assertIs(raised.exception, failed)
-                self.assertEqual(run.call_count, 1 if tool == "pip" else 2)
+                self.assertEqual(run.call_count, 1 if tool == "pip" else 3)
                 output.assert_called_once_with(
                     f"::error title=Quality setup::{expected} exited with status {code}",
                     flush=True,
                 )
+
+    def test_actionlint_fallback_changes_only_registry_and_checks_once(self) -> None:
+        failed = subprocess.CalledProcessError(1, ["docker", "pull"])
+        with patch("ci.run", side_effect=[None, failed, None, None]) as run:
+            ci.main(["quality-setup"])
+        _, mirror, hub, lint = [call.args[0] for call in run.call_args_list]
+        self.assertEqual(mirror, ["docker", "pull", "mirror.gcr.io/" + hub[2]])
+        self.assertEqual(hub[:2], ["docker", "pull"])
+        self.assertRegex(hub[2], r"^rhysd/actionlint@sha256:[a-f0-9]{64}$")
+        self.assertEqual(lint[:2], ["docker", "run"])
+        self.assertEqual(lint[-2:], ["--pull=never", hub[2]])
+        with (
+            patch("ci.run", side_effect=[None, failed, failed]) as run,
+            patch("builtins.print"),
+        ):
+            with self.assertRaises(subprocess.CalledProcessError):
+                ci.main(["quality-setup"])
+            self.assertEqual(run.call_count, 3)
 
     def test_rustdoc_controls_and_flags(self) -> None:
         command = ci.rustdoc_command()
