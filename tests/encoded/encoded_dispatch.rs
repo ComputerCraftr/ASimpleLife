@@ -11,6 +11,18 @@ const GC: &str = include_str!("../../src/hashlife/gc.rs");
 const TAIL: &str = include_str!("../../src/hashlife/session/collection/tail.rs");
 const ROOT_WALK: &str = include_str!("../../src/hashlife/gc/root_walk.rs");
 const RESULTS: &str = include_str!("../../src/hashlife/canonical/results.rs");
+const TRANSFORM: &str = include_str!("../../src/hashlife/canonical/transform.rs");
+
+#[test]
+fn importer_checks_transform_frame_publication() -> Result<(), String> {
+    let definitions = encoded_dispatch::render_transform_frame(TRANSFORM)?;
+    assert!(definitions.contains("definition rust_encoded_transform_children"));
+    assert_eq!(
+        definitions,
+        encoded_dispatch::render_transform_frame(&donor_mutation::alternate_endings(TRANSFORM))?
+    );
+    Ok(())
+}
 
 #[test]
 fn importer_checks_owned_cache_hit_and_materializer() -> Result<(), String> {

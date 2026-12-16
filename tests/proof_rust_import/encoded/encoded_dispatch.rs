@@ -661,6 +661,77 @@ definition rust_encoded_owned_hit :: "bool \<Rightarrow> ('p \<times> nat) optio
 "#.into())
 }
 
+/// Bind the final child permutation and failure barrier of each completed
+/// packed transform frame. Child fidelity and cache lifetime are separate.
+pub fn render_transform_frame(source: &str) -> Result<String, String> {
+    let source = syn::parse_file(source).map_err(|e| e.to_string())?;
+    let function = method(&source, "transform_packed_node_key")?;
+    let signature: syn::Signature = parse_quote!(fn transform_packed_node_key(
+        &mut self, packed: PackedNodeKey, symmetry: Symmetry,
+    ) -> PackedTransformId);
+    let visibility: syn::Visibility = parse_quote!(pub(in crate::hashlife));
+    if function.sig != signature || function.vis != visibility || !function.attrs.is_empty() {
+        return Err("encoded transform signature changed".into());
+    }
+    let loops: Vec<_> = function
+        .block
+        .stmts
+        .iter()
+        .filter_map(|stmt| match stmt {
+            syn::Stmt::Expr(syn::Expr::While(value), _) => Some(value),
+            _ => None,
+        })
+        .collect();
+    let [loop_] = loops.as_slice() else {
+        return Err("encoded transform loop changed".into());
+    };
+    if !loop_.attrs.is_empty()
+        || loop_.label.is_some()
+        || *loop_.cond != parse_quote!(stack_len != 0)
+    {
+        return Err("encoded transform loop guard changed".into());
+    }
+    let tail: [syn::Stmt; 8] = [
+        parse_quote!(let child_ids = stack[stack_len - 1].child_ids;),
+        parse_quote!(let perm = symmetry.quadrant_perm();),
+        parse_quote!(let transformed = self.intern_packed_transform_node(current.level, [
+            child_ids[perm[0]], child_ids[perm[1]], child_ids[perm[2]], child_ids[perm[3]],
+        ],);),
+        parse_quote!(if self.allocation_failed() {
+            return PackedTransformId::ZERO;
+        }),
+        parse_quote!(self.publish_optional_cache(
+            |engine| &engine.transform_state.canonical_cache,
+            |engine| &mut engine.transform_state.canonical_cache,
+            current_key, current_key.fingerprint(), transformed,
+        );),
+        parse_quote!(stack_len -= 1;),
+        parse_quote!(if stack_len == 0 {
+            return transformed;
+        }),
+        parse_quote!(completed = Some(transformed);),
+    ];
+    if !loop_.body.stmts.ends_with(&tail) {
+        let mismatch = loop_
+            .body
+            .stmts
+            .iter()
+            .rev()
+            .zip(tail.iter().rev())
+            .position(|(a, b)| a != b);
+        return Err(format!(
+            "encoded transform frame publication changed: {mismatch:?}"
+        ));
+    }
+    Ok(r#"
+text \<open>This is the checked final frame operation only; it does not establish the preceding traversal, child identity, interning, or cache liveness.\<close>
+definition rust_encoded_transform_children :: "nat list \<Rightarrow> 'a list \<Rightarrow> 'a list" where
+  "rust_encoded_transform_children permutation children = map (\<lambda>q. children ! (permutation ! q)) [0..<4]"
+definition rust_encoded_transform_commit :: "bool \<Rightarrow> 'a \<Rightarrow> 'a option" where
+  "rust_encoded_transform_commit failed result = (if failed then None else Some result)"
+"#.into())
+}
+
 /// Bind the bounded direct-chart demand guard and its chart-decoding callees.
 pub fn render_direct_admission(source: &str) -> Result<String, String> {
     let file = syn::parse_file(source).map_err(|e| e.to_string())?;

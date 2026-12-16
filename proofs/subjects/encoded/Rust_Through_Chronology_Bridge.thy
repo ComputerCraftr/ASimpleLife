@@ -1,6 +1,6 @@
 theory Rust_Through_Chronology_Bridge
   imports Rust_Through_Session_Total Rust_Encoded_Weighted Rust_Encoded_Leaf_Refinement
-    Rust_D4_Group_Probe
+    Rust_D4_Group_Probe Rust_D4_Quadrant_Routing
 begin
 
 text \<open>This bridge connects the checked sampler to the already checked
@@ -398,5 +398,38 @@ proof -
       synchronous_ticks 8 (\<lambda>p. p \<in> set (rust_source_cells (of_nat inlet))) (int x+8,int y+8)"
     using rust_encoded_cached_crop_frame(2)[where materialized="materialize payload cached cached", OF source bounds(1-3) bounds(4) bounds(4) physical] .
 qed
+
+text \<open>The source importer binds the completed packed-transform frame's
+child permutation and allocation-failure barrier. Shared D4 routing establishes
+the selected physical quadrant for bounded 16, 32 and 64 square charts. The
+preceding traversal, child transform fidelity, interning and lifetimes remain
+separate obligations.\<close>
+
+theorem rust_encoded_transform_frame_route:
+  fixes half action q x y :: nat and whole local :: "int \<times> int"
+  assumes half: "half \<in> {8,16,32}" and action: "action < 8"
+    and q: "q < 4" and x: "x < half" and y: "y < half"
+  defines "whole \<equiv> rust_d4_coordinate action (int (2 * half - 1))
+      (int (x + (if q mod 2 = 1 then half else 0)))
+      (int (y + (if q div 2 = 1 then half else 0)))"
+    and "local \<equiv> rust_d4_coordinate action (int (half - 1)) (int x) (int y)"
+  shows "rust_encoded_transform_children (rust_uniform_quad_perms ! action) children ! q =
+      children ! ((if fst whole < int half then 0 else 1) + (if snd whole < int half then 0 else 2))"
+    and "fst whole mod int half = fst local" "snd whole mod int half = snd local"
+proof -
+  have route: "(if fst whole < int half then 0 else 1) + (if snd whole < int half then 0 else 2) =
+       rust_uniform_quad_perms ! action ! q"
+    "fst whole mod int half = fst local" "snd whole mod int half = snd local"
+    using d4_quadrant_split_at[OF half action q x y] by (simp_all add: whole_def local_def)
+  show "rust_encoded_transform_children (rust_uniform_quad_perms ! action) children ! q =
+      children ! ((if fst whole < int half then 0 else 1) + (if snd whole < int half then 0 else 2))"
+    using q route(1) by (simp add: rust_encoded_transform_children_def)
+  show "fst whole mod int half = fst local" "snd whole mod int half = snd local" using route by simp_all
+qed
+
+lemma rust_encoded_transform_failure_not_memoized:
+  "rust_encoded_transform_commit True result = None"
+  "rust_encoded_transform_commit False result = Some result"
+  by (simp_all add: rust_encoded_transform_commit_def)
 
 end
