@@ -344,10 +344,30 @@ impl Stream {
         {
             return None;
         }
-        if !Self::supports_horizon(s, generations) {
+        if !Self::supports_requested_horizon(s, generations) {
             return None;
         }
         Self::new(s)
+    }
+
+    /// Bound the worst-case Morton positions for a short continuation, and
+    /// check each later root again when its stream is constructed. Larger
+    /// requests retain the ordinary jump path. Join work is bounded separately.
+    #[cfg(feature = "bounded-stream-continuation")]
+    pub(super) fn supports_requested_horizon(s: &HashLifeSession, generations: u64) -> bool {
+        const WORST_TICK_POSITIONS: u64 = 1 << (2 * (MAX_LEVEL - 1));
+        const MAX_REQUEST_POSITIONS: u64 = 1 << 24;
+        Self::supports_horizon(s, generations)
+            || (generations > 1
+                && generations
+                    .checked_mul(WORST_TICK_POSITIONS)
+                    .is_some_and(|positions| positions <= MAX_REQUEST_POSITIONS)
+                && Self::supports_horizon(s, 1))
+    }
+
+    #[cfg(not(feature = "bounded-stream-continuation"))]
+    pub(super) fn supports_requested_horizon(s: &HashLifeSession, generations: u64) -> bool {
+        Self::supports_horizon(s, generations)
     }
 
     /// Check the complete bounded stream horizon before attempting reservation.

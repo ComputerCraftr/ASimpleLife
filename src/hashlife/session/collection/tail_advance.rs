@@ -148,7 +148,7 @@ pub(super) fn begin(
         && allocated > limits.hard_memory_bytes / 2
         && (session.engine.node_columns.pool_join_available()
             || session.engine.node_columns.pool_join_is_published())
-        && super::reserved_step::Stream::supports_horizon(&session, generations);
+        && super::reserved_step::Stream::supports_requested_horizon(&session, generations);
     #[cfg(all(feature = "reserved-gc-step", not(feature = "pooled-loader-scratch")))]
     let pooled_pressure_horizon = false;
     #[cfg(feature = "reserved-gc-step")]

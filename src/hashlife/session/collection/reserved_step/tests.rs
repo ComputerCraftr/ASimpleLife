@@ -7,6 +7,24 @@ use crate::generators::random_soup;
 use crate::life::step_grid;
 use std::sync::atomic::Ordering;
 
+#[cfg(feature = "bounded-stream-continuation")]
+#[test]
+fn short_continuation_bounds_work_and_rejects_overflow() {
+    let mut grid = BitGrid::empty();
+    grid.set(0, 0, true);
+    grid.set(1151, 1023, true);
+    let mut session = HashLifeSession::new();
+    session.try_load_grid(&grid).or_invariant("load");
+    let root = session.current_root.or_invariant("root");
+    assert_eq!(session.engine.node_columns.level(root), 11);
+    assert!(!Stream::supports_horizon(&session, 3));
+    assert!(Stream::supports_requested_horizon(&session, 3));
+    assert!(!Stream::supports_requested_horizon(&session, 0));
+    assert!(!Stream::supports_requested_horizon(&session, 5));
+    session.current_generation = u64::MAX;
+    assert!(!Stream::supports_requested_horizon(&session, 3));
+}
+
 #[test]
 fn every_crop_preserves_each_physical_quadrant() {
     for bits in 0..=u16::MAX {
