@@ -18,6 +18,11 @@ impl GridAdmission {
         self.high = self.high.min(maximum);
     }
 
+    #[cfg(all(test, feature = "pooled-loader-scratch"))]
+    pub(super) fn selected_growth_quota(&self) -> usize {
+        self.low
+    }
+
     #[cfg(test)]
     pub(super) fn has_active_batch(&self) -> bool {
         self.batch.is_some()
@@ -89,7 +94,7 @@ impl GridAdmission {
     pub(super) fn growth(limit: u128) -> Self {
         Self {
             low: 0,
-            high: 0,
+            high: 256,
             limit,
             batch: None,
             provisioned: false,
@@ -97,15 +102,87 @@ impl GridAdmission {
         }
     }
 
+    // A growth batch needs at most one new physical slot. Shape rows and
+    // both indexes still need space for the selected number of insertions.
+    fn growth_fits(&self, session: &HashLifeSession, quota: usize) -> bool {
+        let engine = &session.engine;
+        let shapes = quota.saturating_sub(engine.canonical_caches.free_shape_count);
+        let arena = usize::from(engine.node_count() >= engine.node_columns.capacity());
+        if engine
+            .node_count()
+            .checked_add(arena)
+            .is_none_or(|n| n > engine.id_capacity.node_count)
+            || engine
+                .canonical_caches
+                .shapes
+                .len()
+                .checked_add(shapes)
+                .is_none_or(|n| n > engine.id_capacity.canonical_count)
+        {
+            return false;
+        }
+        let Some(rows) = engine
+            .canonical_caches
+            .shapes
+            .staged_growth_reservation_bytes(shapes)
+        else {
+            return false;
+        };
+        let Some(nodes) = engine.node_columns.staged_growth_reservation_bytes(arena) else {
+            return false;
+        };
+        let Some(pool) = engine.node_columns.provision_pool_bytes(arena) else {
+            return false;
+        };
+        let Ok(shapes_index) = engine
+            .canonical_caches
+            .shape_intern
+            .reservation_bytes(quota)
+        else {
+            return false;
+        };
+        let Ok(nodes_index) = engine.intern.reservation_bytes(quota) else {
+            return false;
+        };
+        [
+            session.allocated_bytes(),
+            rows,
+            nodes,
+            pool,
+            shapes_index,
+            nodes_index,
+        ]
+        .into_iter()
+        .try_fold(0_u128, u128::checked_add)
+        .is_some_and(|sum| sum <= self.limit)
+    }
+
     pub(super) fn poll_growth(
         &mut self,
         session: &mut HashLifeSession,
         budget: &mut usize,
     ) -> Result<bool, GridPreparationError> {
-        const QUOTA: usize = 256;
+        if self.batch.is_none() && self.high > self.low {
+            if *budget == 0 {
+                return Ok(false);
+            }
+            *budget -= 1;
+            let middle = self.low + (self.high - self.low).div_ceil(2);
+            if self.growth_fits(session, middle) {
+                self.low = middle;
+            } else {
+                self.high = middle - 1;
+            }
+            return Ok(false);
+        }
         let engine = &mut session.engine;
         if self.batch.is_none() {
-            let shapes = QUOTA.saturating_sub(engine.canonical_caches.free_shape_count);
+            if self.low == 0 {
+                return Err(GridPreparationError::AllocationFailed);
+            }
+            let shapes = self
+                .low
+                .saturating_sub(engine.canonical_caches.free_shape_count);
             let arena = usize::from(engine.node_count() >= engine.node_columns.capacity());
             if engine
                 .node_count()
@@ -121,7 +198,7 @@ impl GridAdmission {
                 return Err(GridPreparationError::AllocationFailed);
             }
             self.batch = engine
-                .begin_atomic_node_batch(QUOTA, arena, shapes)
+                .begin_atomic_node_batch(self.low, arena, shapes)
                 .map_err(|_| GridPreparationError::AllocationFailed)?;
             if self.batch.is_none() {
                 return Err(GridPreparationError::AllocationFailed);

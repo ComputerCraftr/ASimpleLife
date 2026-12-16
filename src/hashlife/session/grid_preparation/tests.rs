@@ -623,7 +623,7 @@ fn prepared_loader_grows_in_place_and_cancellation_preserves_root() {
 
     let previous = BitGrid::from_cells(&[(0, 0), (1, 0), (0, 1), (1, 1)]);
     let grid = crate::generators::random_soup(256, 256, 37, 814);
-    for cancel_growth in [false, true] {
+    for cancel_stage in 0..=2 {
         let mut session = HashLifeSession::with_limits(HashLifeLimits {
             soft_memory_bytes: 20 * 1024 * 1024,
             hard_memory_bytes: 32 * 1024 * 1024,
@@ -648,19 +648,19 @@ fn prepared_loader_grows_in_place_and_cancellation_preserves_root() {
         let mut saw_growth = false;
         let mut completed = false;
         for _ in 0..1_000_000 {
-            if owner.admission.is_some() {
+            if let Some(admission) = owner.admission.as_ref() {
                 saw_growth = true;
-                if cancel_growth {
+                if cancel_stage == 1 || (cancel_stage == 2 && admission.has_active_batch()) {
                     cancelled.store(true, std::sync::atomic::Ordering::Relaxed);
                 }
             }
             match owner.poll_bounded_build(&cancelled) {
                 None => assert!(owner.last_build_work() <= 4096),
-                Some(Ok(true)) if !cancel_growth => {
+                Some(Ok(true)) if cancel_stage == 0 => {
                     completed = true;
                     break;
                 }
-                Some(Err(GridPreparationError::Cancelled)) if cancel_growth => {
+                Some(Err(GridPreparationError::Cancelled)) if cancel_stage != 0 => {
                     completed = true;
                     break;
                 }
@@ -669,10 +669,11 @@ fn prepared_loader_grows_in_place_and_cancellation_preserves_root() {
         }
         assert!(saw_growth && completed, "must actually grow and finish");
         let (mut session, returned) = owner.into_parts();
+        assert!(!session.engine.allocation_transaction_active);
         assert_eq!(returned, grid);
         assert_eq!(
             session.sample_grid().or_invariant("committed root"),
-            if cancel_growth {
+            if cancel_stage != 0 {
                 previous.clone()
             } else {
                 grid.clone()
@@ -722,4 +723,31 @@ fn bounded_grid_enlarges_root_for_chunk_alignment() {
     let (mut session, original) = owner.into_parts();
     assert_eq!(original, grid);
     assert_eq!(session.sample_grid().or_invariant("loaded grid"), grid);
+}
+
+#[cfg(feature = "pooled-loader-scratch")]
+#[test]
+fn loader_growth_selects_a_smaller_admissible_batch() {
+    let mut session = HashLifeSession::new();
+    session.engine.scheduler_active = true;
+    session.engine.id_capacity.canonical_count = session.engine.canonical_caches.shapes.len() + 1;
+    let limit = session.limits.hard_memory_bytes;
+    let mut admission = super::admission::GridAdmission::growth(limit);
+    session.engine.begin_allocation_transaction(limit);
+    let mut finished = false;
+    for _ in 0..100_000 {
+        let mut budget = 4096;
+        match admission.poll_growth(&mut session, &mut budget) {
+            Ok(false) => {}
+            Ok(true) => {
+                finished = true;
+                break;
+            }
+            Err(error) => crate::invariant_failure!("adaptive growth: {error:?}"),
+        }
+    }
+    assert!(finished);
+    assert_eq!(admission.selected_growth_quota(), 1);
+    assert!(session.engine.take_allocation_failure().is_none());
+    session.engine.scheduler_active = false;
 }

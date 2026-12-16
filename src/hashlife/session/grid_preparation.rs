@@ -222,7 +222,14 @@ impl HashLifeGridPreparation {
     fn abort_admission(&mut self) {
         #[cfg(feature = "reserved-gc-step")]
         if let Some(mut admission) = self.admission.take() {
+            let growing = self.build.is_some();
             admission.abort(&mut self.session);
+            if growing {
+                // Quota selection also holds the allocation transaction, even
+                // before a replacement batch has been allocated.
+                let _ = self.session.engine.take_allocation_failure();
+                self.session.engine.allocation_hard_limit = self.session.limits.hard_memory_bytes;
+            }
         }
         #[cfg(feature = "reserved-gc-step")]
         if self.build.take().is_some() {
