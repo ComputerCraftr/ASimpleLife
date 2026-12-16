@@ -240,6 +240,10 @@ name = "d4_morton_import"
 path = "tests/d4/d4_morton_import.rs"
 
 [[test]]
+name = "d4_compare_import"
+path = "tests/d4/d4_compare_import.rs"
+
+[[test]]
 name = "d4_physical_import"
 path = "tests/d4/d4_physical_import.rs"
 

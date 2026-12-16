@@ -130,3 +130,40 @@ fn physical_join_hits_use_grouped_control_kernel_with_duplicates_and_gaps() {
     assert_eq!(engine.node_count(), nodes);
     assert!(groups(&engine) > before);
 }
+
+#[test]
+fn physical_join_misses_keep_children_and_duplicates_during_sort() {
+    let mut engine = HashLifeEngine::default();
+    let masks = [9_u8, 2, 12, 9, 7, 1, 14, 0];
+    let mut intents = [None; SIMD_BATCH_LANES];
+    for (lane, mask) in masks.into_iter().enumerate() {
+        if lane == 7 {
+            continue;
+        }
+        let children = std::array::from_fn(|bit| {
+            if mask & (1 << bit) == 0 {
+                engine.dead_leaf
+            } else {
+                engine.live_leaf
+            }
+        });
+        intents[lane] = Some(JoinIntent { level: 1, children });
+    }
+    let before = engine.node_count();
+    let actual = engine.resolve_join_intents_staged(intents);
+    assert_eq!(engine.node_count() - before, 6);
+    for (lane, intent) in intents.into_iter().enumerate() {
+        match intent {
+            Some(intent) => {
+                let node = actual[lane].or_invariant("join must resolve");
+                let key = engine.node_columns.packed_key(node);
+                assert_eq!(key.level, intent.level);
+                assert_eq!(key.children, intent.children);
+            }
+            None => assert!(actual[lane].is_none()),
+        }
+    }
+    assert_eq!(actual[0], actual[3]);
+    assert_eq!(engine.resolve_join_intents_staged(intents), actual);
+    assert_eq!(engine.node_count() - before, 6);
+}

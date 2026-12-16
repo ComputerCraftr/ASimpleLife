@@ -666,24 +666,22 @@ impl HashLifeEngine {
         for index in 1..unique_count {
             let slot = unique_slots[index];
             let slot_key = packed_keys[slot];
-            let slot_structural = self.canonical_parent_key(
-                slot_key.level,
-                slot_key
-                    .children
-                    .map(|child| self.node_columns.identity_ref(child)),
-            );
+            let slot_children = slot_key
+                .children
+                .map(|child| self.node_columns.identity_ref(child));
             let mut insertion = index;
             while insertion != 0 {
                 let previous_slot = unique_slots[insertion - 1];
                 let previous_key = packed_keys[previous_slot];
-                let previous_structural = self.canonical_parent_key(
+                let previous_children = previous_key
+                    .children
+                    .map(|child| self.node_columns.identity_ref(child));
+                if self.compare_canonical_parent_parts(
                     previous_key.level,
-                    previous_key
-                        .children
-                        .map(|child| self.node_columns.identity_ref(child)),
-                );
-                if self.compare_canonical_keys(previous_structural, slot_structural)
-                    != std::cmp::Ordering::Greater
+                    previous_children,
+                    slot_key.level,
+                    slot_children,
+                ) != std::cmp::Ordering::Greater
                 {
                     break;
                 }

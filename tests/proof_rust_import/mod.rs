@@ -39,6 +39,8 @@ pub mod chart_frame;
 pub mod counts_full;
 #[path = "packed/crop.rs"]
 pub mod crop;
+#[path = "d4/d4_compare.rs"]
+pub mod d4_compare;
 #[path = "d4/d4_composition.rs"]
 pub mod d4_composition;
 #[path = "d4/d4_coordinates.rs"]

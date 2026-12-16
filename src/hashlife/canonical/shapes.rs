@@ -180,8 +180,8 @@ impl HashLifeEngine {
         mut right: CanonicalNodeRef,
     ) -> std::cmp::Ordering {
         while left != right {
-            let a = self.oriented_shape_key(left);
-            let b = self.oriented_shape_key(right);
+            let a = self.canonical_caches.shapes[left.index()].key;
+            let b = self.canonical_caches.shapes[right.index()].key;
             let level_order = a.level.cmp(&b.level);
             if level_order != std::cmp::Ordering::Equal {
                 return level_order;
@@ -189,8 +189,18 @@ impl HashLifeEngine {
             if a.level == 0 {
                 return a.children[0].raw().cmp(&b.children[0].raw());
             }
-            let Some((next_left, next_right)) =
-                a.children.into_iter().zip(b.children).find(|(x, y)| x != y)
+            let left_frame = left.frame();
+            let right_frame = right.frame();
+            let left_slots = left_frame.quadrant_perm();
+            let right_slots = right_frame.quadrant_perm();
+            let Some((next_left, next_right)) = (0..4)
+                .map(|slot| {
+                    (
+                        self.apply_shape_frame(a.children[left_slots[slot]], left_frame),
+                        self.apply_shape_frame(b.children[right_slots[slot]], right_frame),
+                    )
+                })
+                .find(|(x, y)| x != y)
             else {
                 return std::cmp::Ordering::Equal;
             };
@@ -205,16 +215,26 @@ impl HashLifeEngine {
         left: CanonicalStructKey,
         right: CanonicalStructKey,
     ) -> std::cmp::Ordering {
-        let level_ordering = left.level.cmp(&right.level);
+        self.compare_canonical_parent_parts(left.level, left.children, right.level, right.children)
+    }
+
+    pub(in crate::hashlife) fn compare_canonical_parent_parts(
+        &self,
+        left_level: u32,
+        left_children: [CanonicalNodeRef; 4],
+        right_level: u32,
+        right_children: [CanonicalNodeRef; 4],
+    ) -> std::cmp::Ordering {
+        let level_ordering = left_level.cmp(&right_level);
         if level_ordering != std::cmp::Ordering::Equal {
             return level_ordering;
         }
-        if left.level == 0 {
-            return left.children[0].raw().cmp(&right.children[0].raw());
+        if left_level == 0 {
+            return left_children[0].raw().cmp(&right_children[0].raw());
         }
         for index in 0..4 {
             let ordering =
-                self.compare_canonical_shapes(left.children[index], right.children[index]);
+                self.compare_canonical_shapes(left_children[index], right_children[index]);
             if ordering != std::cmp::Ordering::Equal {
                 return ordering;
             }

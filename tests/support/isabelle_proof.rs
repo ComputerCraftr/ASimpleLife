@@ -732,6 +732,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::gc_walk::translate_block(root_walk, gc, arena, block_pool)?,
         rust_import::d4_shape_bytes::translate(handles)?,
         rust_import::d4_physical::translate(adapters, d4_results, symmetry)?,
+        rust_import::d4_compare::translate(shapes, adapters, simd)?,
         rust_import::d4_uniform::render(
             d4_store, d4_intern, symmetry, adapters, canonical, occurrence,
         )?,
