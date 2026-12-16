@@ -1,4 +1,4 @@
-//! Prepared, opt-in packed ticks for a committed, unshared root. The owned
+//! Prepared packed ticks for a committed, unshared root. The owned
 //! advance may select this traversal when both reservations remain current.
 #[cfg(test)]
 use super::{BitGrid, HashLifeLimits};
@@ -53,61 +53,6 @@ fn with_join<R>(
         return None;
     }
     Some(result)
-}
-
-#[cfg(all(feature = "future-memory-audit", feature = "pooled-loader-scratch"))]
-fn relocation_work_budget() -> Option<usize> {
-    let overhead = std::mem::size_of::<crate::hashlife::gc::relocation_plan::RelocationPlan>()
-        .div_ceil(std::mem::size_of::<u64>())
-        .checked_mul(2)?
-        .checked_add(64)?;
-    crate::hashlife::gc::GC_SLICE_UNITS.checked_sub(overhead)
-}
-
-#[cfg(all(feature = "future-memory-audit", feature = "pooled-loader-scratch"))]
-fn with_relocation<R>(
-    engine: &mut HashLifeEngine,
-    operation: impl FnOnce(
-        &mut crate::hashlife::gc::relocation_plan::RelocationPlan,
-        &mut HashLifeEngine,
-        usize,
-    ) -> R,
-) -> Option<R> {
-    let budget = relocation_work_budget()?;
-    if budget < 32 {
-        return None;
-    }
-    let (origin, mut plan) = engine.node_columns.take_relocation()?;
-    let result = operation(&mut plan, engine, budget);
-    let mut plan = Some(plan);
-    if !engine.node_columns.return_relocation(origin, &mut plan) {
-        engine.reject_allocation(u128::MAX);
-        return None;
-    }
-    // Conservative accounting includes the typed plan moves in this poll.
-    engine.record_gc_engine_slice(crate::hashlife::gc::GC_SLICE_UNITS, 0);
-    Some(result)
-}
-
-#[cfg(feature = "future-memory-audit")]
-fn poll_relocation_with_budget(
-    plan: &mut crate::hashlife::gc::relocation_plan::RelocationPlan,
-    engine: &mut HashLifeEngine,
-    mut budget: usize,
-) -> Option<(bool, usize, usize)> {
-    if let Some(live) = plan.live() {
-        if let Some(node) = plan.first_pending() {
-            plan.mapped(engine, node, &mut budget)?;
-        }
-        engine.record_gc_engine_slice(crate::hashlife::gc::GC_SLICE_UNITS, budget);
-        return Some((
-            true,
-            live,
-            engine.node_columns.capacity().saturating_sub(live),
-        ));
-    }
-    plan.poll(engine, budget)?;
-    Some((false, 0, 0))
 }
 
 const MAX_LEVEL: u32 = 12;
