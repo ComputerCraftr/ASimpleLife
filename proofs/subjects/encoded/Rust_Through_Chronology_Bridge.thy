@@ -353,4 +353,50 @@ proof -
     using rust_encoded_cached_crop_frame(2)[where materialized="materialize payload cached requested", OF source bounds physical] .
 qed
 
+text \<open>When the stored and requested frames agree, the checked adapter
+selects the identity path. This removes the general transformed-materializer
+premise, but still assumes the selected packed payload is decoded faithfully
+at the queried cell and that the selected entry is the correct live result.\<close>
+
+lemma rust_encoded_matching_frames_identity:
+  assumes "cached < 8"
+  shows "rust_group_adapter cached cached = 0"
+proof -
+  have table: "list_all (\<lambda>i. rust_group_adapter i i = 0) [0..<8]"
+    by eval
+  show ?thesis using table assms by (auto simp: list_all_iff)
+qed
+
+theorem rust_encoded_owned_hit_matching_frame_crop:
+  fixes materialize :: "'p \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> ((int \<times> int) \<Rightarrow> bool)"
+  assumes selected: "retained = Some (payload,cached) \<or>
+    (retained = None \<and> active = Some (payload,cached))"
+    and source: "rust_source_authenticate words = Some (of_nat inlet)"
+    and bounds: "inlet < 16" "x < 16" "y < 16" "cached < 8"
+    and requested: "cached = rust_d4_inverse_code representative"
+    and payload: "materialize payload cached cached (int x,int y) =
+      encoded_crop_bit (rust_glider_crop (of_nat inlet) 2) x y"
+  shows "rust_encoded_owned_hit True retained active representative False rust_d4_inverse_code materialize =
+      Some (Some (materialize payload cached cached))"
+    and "rust_group_adapter cached cached = 0"
+    and "materialize payload cached cached
+      (integer_square_map (rust_d4_action (rust_group_adapter cached cached)) 15 (int x,int y)) =
+      synchronous_ticks 8 (\<lambda>p. p \<in> set (rust_source_cells (of_nat inlet))) (int x+8,int y+8)"
+proof -
+  have identity: "rust_group_adapter cached cached = 0"
+    by (rule rust_encoded_matching_frames_identity[OF bounds(4)])
+  have physical: "materialize payload cached cached
+      (integer_square_map (rust_d4_action (rust_group_adapter cached cached)) 15 (int x,int y)) =
+      encoded_crop_bit (rust_glider_crop (of_nat inlet) 2) x y"
+    using payload identity by (simp add: rust_d4_action_def integer_square_map_def Let_def)
+  show "rust_encoded_owned_hit True retained active representative False rust_d4_inverse_code materialize =
+      Some (Some (materialize payload cached cached))"
+    using selected requested by (auto simp: rust_encoded_owned_hit_def)
+  show "rust_group_adapter cached cached = 0" by (rule identity)
+  show "materialize payload cached cached
+      (integer_square_map (rust_d4_action (rust_group_adapter cached cached)) 15 (int x,int y)) =
+      synchronous_ticks 8 (\<lambda>p. p \<in> set (rust_source_cells (of_nat inlet))) (int x+8,int y+8)"
+    using rust_encoded_cached_crop_frame(2)[where materialized="materialize payload cached cached", OF source bounds(1-3) bounds(4) bounds(4) physical] .
+qed
+
 end
