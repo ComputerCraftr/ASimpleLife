@@ -155,3 +155,25 @@ fn reclaimed_node_and_shape_handles_do_not_reuse_old_guard_facts() {
     );
     assert!(!engine.h2_empty_certified(replacement));
 }
+
+#[test]
+fn morton_matches_recursive_physical_quadrants() {
+    fn quadrant_address(x: u32, y: u32, side: u32) -> u32 {
+        if side == 1 {
+            return 0;
+        }
+        let half = side / 2;
+        let quadrant = u32::from(x >= half) + 2 * u32::from(y >= half);
+        quadrant * half * half + quadrant_address(x % half, y % half, half)
+    }
+    for y in 0..8 {
+        for x in 0..8 {
+            assert_eq!(super::morton_index(x, y), quadrant_address(x, y, 8));
+        }
+    }
+    assert_eq!(super::morton_index(1, 2), 9);
+    assert_eq!(super::morton_index(2, 1), 6);
+    // The 8×8 helper masks higher coordinate bits. This out-of-chart value
+    // is a negative control, not an admitted physical coordinate.
+    assert_eq!(super::morton_index(8, 0), 0);
+}
