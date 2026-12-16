@@ -53,14 +53,17 @@ fn export_h2_sat_input_when_requested() -> Result<(), Box<dyn std::error::Error>
         return Ok(());
     };
     let masks = lowering::h2_guard::import_masks(H2_SOURCE, MORTON_SOURCE)?;
-    let mut source_sha256 = String::with_capacity(64);
-    for byte in Sha256::digest(H2_SOURCE) {
-        write!(source_sha256, "{byte:02x}")?;
-    }
+    let digest = |source: &str| -> Result<String, std::fmt::Error> {
+        let mut hex = String::with_capacity(64);
+        for byte in Sha256::digest(source) {
+            write!(hex, "{byte:02x}")?;
+        }
+        Ok(hex)
+    };
     let input = serde_json::json!({
         "schema": "asimplelife-h2-donor-v2",
-        "mortonSha256": format!("{:x}", Sha256::digest(MORTON_SOURCE)),
-        "sourceSha256": source_sha256,
+        "mortonSha256": digest(MORTON_SOURCE)?,
+        "sourceSha256": digest(H2_SOURCE)?,
         "rowMajorNwLsb": format!("0x{:016x}", masks.base),
         "mortonNwMsb": masks.morton.map(|mask| format!("0x{mask:016x}")),
     });
