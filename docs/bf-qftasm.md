@@ -200,7 +200,12 @@ The native register sweep builds each of the 256 input bytes and checks the
 saved board for that byte, a zero program counter, zero output and clear READY
 and HALT flags before any ticks.
 
-The ROM test decodes all 72 addresses in a program with repeated words and frequency ties. The table proof checks that each address selects the original instruction fields, assuming omitted leading columns read as zero and sorting preserves whole groups.
+The ROM tests decode all 72 addresses with 1 through 72 distinct instructions,
+including repeated words and frequency ties. The [address proof](../proofs/subjects/bf/Rust_Bf_Addresses.thy)
+checks that grouping writes each program counter once, the group index fits
+ten bits, and the completed address vector selects the original rows. It assumes
+the library sorts permute whole groups and omitted leading columns read as zero.
+Physical board evolution is checked separately.
 
 The instruction-level tests exercise the loop example across all byte inputs,
 including wraparound, and check unsupported cases. They are not a proof of the

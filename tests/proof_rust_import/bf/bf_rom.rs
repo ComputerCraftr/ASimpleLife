@@ -170,6 +170,15 @@ fun rust_bf_lsb :: "nat \<Rightarrow> nat \<Rightarrow> nat list" where
   "rust_bf_lsb 0 n = []"
 | "rust_bf_lsb (Suc k) n = n mod 2 # rust_bf_lsb k (n div 2)"
 
+fun rust_bf_scatter :: "('a \<times> nat list) list \<Rightarrow> nat \<Rightarrow> nat list option list \<Rightarrow> nat list option list" where
+  "rust_bf_scatter [] h a = a"
+| "rust_bf_scatter (g # gs) h a =
+    rust_bf_scatter gs (Suc h)
+      (foldl (\<lambda>v i. v[i := Some (rust_bf_lsb 10 h)]) a (snd g))"
+
+definition rust_bf_addresses where
+  "rust_bf_addresses n gs = rust_bf_scatter gs 0 (replicate n None)"
+
 definition rust_bf_addr_bits :: "('a \<times> nat list) list \<Rightarrow> nat \<Rightarrow> nat list option" where
   "rust_bf_addr_bits gs pc = map_option (rust_bf_lsb 10) (rust_bf_address gs pc)"
 

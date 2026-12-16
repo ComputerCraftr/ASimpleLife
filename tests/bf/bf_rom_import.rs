@@ -196,3 +196,37 @@ fn nested_control_pairs_survive_physical_rom_grouping() -> Result<(), String> {
     }
     Ok(())
 }
+
+#[test]
+fn every_supported_group_count_fetches_each_program_counter() -> Result<(), String> {
+    use std::fmt::Write as _;
+    for unique in 1..=72 {
+        let mut source = String::new();
+        // Coprime to 72, so traversing all PCs visits each original index.
+        let value = |pc: usize| ((pc * 37) % 72) % unique;
+        for pc in 0..72 {
+            writeln!(&mut source, "{pc}. MNZ 0 {} 0", value(pc)).map_err(|e| e.to_string())?;
+        }
+        let tables = qft_rom::encode(&source)?;
+        assert_eq!(tables.words.len(), unique);
+        assert_eq!(tables.addresses.len(), 72);
+        for (pc, address) in tables.addresses.iter().enumerate() {
+            assert_eq!(address.len(), 10);
+            let hash =
+                usize::try_from(read_field(address.as_bytes())?).map_err(|e| e.to_string())?;
+            let word = tables
+                .words
+                .get(hash)
+                .ok_or("out-of-range ROM address")?
+                .replace(' ', "0");
+            let decoded = read_field(&word.as_bytes()[13..29])?;
+            assert_eq!(
+                usize::try_from(decoded).map_err(|e| e.to_string())?,
+                value(pc)
+            );
+        }
+        source.push_str("72. MNZ 0 0 0\n");
+        assert!(qft_rom::encode(&source).is_err());
+    }
+    Ok(())
+}
