@@ -94,6 +94,8 @@ impl HashLifeSession {
     pub fn reclamation_stats(&self) -> super::super::HashLifeReclamationStats {
         super::super::HashLifeReclamationStats {
             #[cfg(feature = "future-memory-audit")]
+            continuation_events: self.engine.stats.gc.continuation_events,
+            #[cfg(feature = "future-memory-audit")]
             slot_eligibility: self.engine.allocation_lifetime.slot_eligibility,
             #[cfg(feature = "future-memory-audit")]
             optional_storage_bytes: (

@@ -640,6 +640,11 @@ impl ShapeHandleTable {
                         reclaimable &= reclaimable - 1;
                         self.set_control(cursor.next_group * GROUP_WIDTH + lane, EMPTY);
                         self.deleted -= 1;
+                        #[cfg(feature = "future-memory-audit")]
+                        {
+                            cursor.reclaimed_tombstones =
+                                cursor.reclaimed_tombstones.saturating_add(1);
+                        }
                         receipt.add(|p| &mut p.word_store_64, 1);
                         receipt.add(arithmetic, 1);
                     }

@@ -223,6 +223,9 @@ pub(crate) struct HashLifeCheckpointProfile {
 #[cfg(feature = "resumable-gc")]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct HashLifeReclamationStats {
+    /// Audit counters: node/shape tombstones, free node/shape rows, synchronous fallbacks, join restarts, mark restarts.
+    #[cfg(feature = "future-memory-audit")]
+    pub continuation_events: [u64; 7],
     /// Slot-search audit: eligible hits, misses, complete misses, summed and
     /// maximum earlier free slots, and misses with unused append capacity.
     #[cfg(feature = "future-memory-audit")]

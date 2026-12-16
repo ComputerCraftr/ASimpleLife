@@ -96,6 +96,8 @@ pub struct HashLifeOwnedAdvance {
     auto_stream: bool,
     #[cfg(all(feature = "reserved-gc-step", feature = "future-memory-audit"))]
     auto_preparation_status: u8,
+    #[cfg(all(feature = "reserved-gc-step", feature = "future-memory-audit"))]
+    fallback_pending: bool,
     #[cfg(feature = "reserved-gc-step")]
     mark_after_preparation: bool,
     #[cfg(feature = "reserved-gc-step")]
@@ -177,6 +179,8 @@ pub(super) fn begin(
         auto_stream: false,
         #[cfg(all(feature = "reserved-gc-step", feature = "future-memory-audit"))]
         auto_preparation_status: 0,
+        #[cfg(all(feature = "reserved-gc-step", feature = "future-memory-audit"))]
+        fallback_pending: false,
         #[cfg(feature = "reserved-gc-step")]
         mark_after_preparation: mark,
         #[cfg(feature = "reserved-gc-step")]
@@ -489,6 +493,10 @@ impl HashLifeOwnedAdvance {
         let preparation = self.reserved.preparation_mut()?;
         match preparation.poll_acquisition(session) {
             Some(false) => {
+                #[cfg(feature = "future-memory-audit")]
+                {
+                    self.fallback_pending = true;
+                }
                 self.reserved = ReservedState::Empty;
                 self.phase = if self.mark_after_preparation {
                     Phase::Mark
@@ -681,6 +689,10 @@ impl HashLifeOwnedAdvance {
                         self.auto_stream = self.reserved.stream().is_some();
                         #[cfg(feature = "future-memory-audit")]
                         {
+                            self.fallback_pending = !self.auto_stream;
+                        }
+                        #[cfg(feature = "future-memory-audit")]
+                        {
                             self.auto_preparation_status = if self.auto_stream {
                                 2
                             } else if admitted {
@@ -772,6 +784,10 @@ impl HashLifeOwnedAdvance {
                                 // Preserve exact behavior if a later root no longer
                                 // admits this optional stream. The ordinary path owns
                                 // the remaining ticks; allocation is not promised.
+                                #[cfg(feature = "future-memory-audit")]
+                                {
+                                    self.fallback_pending = true;
+                                }
                                 self.reserved = ReservedState::Empty;
                                 self.phase = Phase::Advance;
                                 return HashLifeAdvancePoll::Pending;
@@ -808,6 +824,10 @@ impl HashLifeOwnedAdvance {
                                 }
                                 // The failed stream has already restored the committed root and
                                 // cleaned its unpublished owners. Retry through the exact path.
+                                #[cfg(feature = "future-memory-audit")]
+                                {
+                                    self.fallback_pending = true;
+                                }
                                 self.reserved = ReservedState::Empty;
                                 self.auto_stream = false;
                                 self.prepared_at_entry = false;
@@ -842,6 +862,12 @@ impl HashLifeOwnedAdvance {
                 let deferred = self.split_jumps;
                 #[cfg(not(feature = "gc-between-jumps"))]
                 let deferred = false;
+                #[cfg(all(feature = "reserved-gc-step", feature = "future-memory-audit"))]
+                if self.fallback_pending {
+                    session.engine.stats.gc.continuation_events[4] =
+                        session.engine.stats.gc.continuation_events[4].saturating_add(1);
+                    self.fallback_pending = false;
+                }
                 let result = match &self.cancellation {
                     Some([pause, stop]) => session.advance_root_interruptible_impl(
                         remaining, pause, stop, deferred, deferred,

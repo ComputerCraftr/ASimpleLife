@@ -268,6 +268,31 @@ impl ReservedJoin {
         self.needs_capacity
     }
 
+    /// Preserve an already-completed physical vacancy when growth left every
+    /// identity and index revision unchanged and shape lookup has not begun.
+    pub(in crate::hashlife) fn resume_after_growth(&mut self, engine: &HashLifeEngine) -> bool {
+        #[cfg(feature = "authoritative-d4")]
+        let shape_not_started = self.d4.is_none() && self.d4_identity.is_none();
+        #[cfg(not(feature = "authoritative-d4"))]
+        let shape_not_started = self.shape.is_none() && self.shape_result.is_none();
+        if !self.needs_capacity
+            || !shape_not_started
+            || !matches!(
+                self.cursor.phase,
+                Phase::Done(JoinPreflightPoll::Vacant { .. })
+            )
+            || !self
+                .cursor
+                .snapshot
+                .is_some_and(|snapshot| snapshot.matches(engine))
+        {
+            return false;
+        }
+        self.needs_capacity = false;
+        self.growth_attempted = true;
+        true
+    }
+
     /// A published batch invalidates all index probes; retain only the key.
     pub(in crate::hashlife) fn restart_after_growth(&mut self) {
         self.cursor = JoinPreflight::new(self.key);
@@ -760,6 +785,56 @@ mod tests {
         assert!(finished);
         assert!(engine.allocation_failed());
         assert_eq!(engine.node_count(), before);
+        engine.scheduler_active = false;
+    }
+
+    #[test]
+    fn growth_resumes_only_an_unchanged_completed_vacancy() {
+        let mut engine = HashLifeEngine::default();
+        assert!(engine.prepare_mandatory_node_batch_growth(16));
+        engine.scheduler_active = true;
+        let children = [
+            engine.live_leaf,
+            engine.dead_leaf,
+            engine.live_leaf,
+            engine.dead_leaf,
+        ];
+        let mut task = ReservedJoin::new(&mut engine, children);
+        loop {
+            let mut budget = crate::hashlife::gc::GC_SLICE_UNITS;
+            match task.cursor.poll(&engine, &mut budget) {
+                JoinPreflightPoll::Pending => continue,
+                JoinPreflightPoll::Vacant { .. } => break,
+                _ => crate::invariant_failure!("vacant preflight required"),
+            }
+        }
+        task.needs_capacity = true;
+        assert!(task.resume_after_growth(&engine));
+        assert!(!task.needs_capacity());
+        assert!(task.growth_attempted);
+        task.needs_capacity = true;
+        engine.arena_epoch += 1;
+        assert!(!task.resume_after_growth(&engine));
+        assert!(task.needs_capacity());
+        engine.arena_epoch -= 1;
+        let refs = children.map(|child| engine.node_columns.identity_ref(child));
+        let key = engine.canonical_parent_key(task.key.level, refs);
+        #[cfg(feature = "authoritative-d4")]
+        {
+            task.d4 = Some(crate::hashlife::canonical::d4_store::StrictD4Parent::new(
+                key,
+            ));
+        }
+        #[cfg(not(feature = "authoritative-d4"))]
+        {
+            task.shape = Some(
+                crate::hashlife::canonical::shape_preflight::ShapePreflight::new(&engine, key),
+            );
+        }
+        assert!(
+            !task.resume_after_growth(&engine),
+            "started shape work must not be reused blindly"
+        );
         engine.scheduler_active = false;
     }
 

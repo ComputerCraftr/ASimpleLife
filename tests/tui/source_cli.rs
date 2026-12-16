@@ -787,6 +787,21 @@ fn headless_edited_pressure_grid_matches_two_scalar_ticks_and_snapshot()
                 .is_some_and(|units| (1..=4096).contains(&units))
         );
         assert!(window["shape_reuses"].as_u64().is_some_and(|n| n > 0));
+        for field in ["sync_fallbacks", "join_restarts", "mark_restarts"] {
+            assert_eq!(window[field], 0, "{field}: {window}");
+        }
+        for field in [
+            "node_slots_marked_free",
+            "node_slots_reused",
+            "shape_rows_published",
+            "shape_rows_reused",
+            "node_tombstones_cleared",
+        ] {
+            assert!(
+                window[field].as_u64().is_some_and(|count| count > 0),
+                "{field}: {window}"
+            );
+        }
         assert_eq!(window["ordinary_polls"], 0);
         assert!(window["stream_polls"].as_u64().is_some_and(|n| n > 0));
         for field in ["staging_peak", "engine_scoped_peak"] {

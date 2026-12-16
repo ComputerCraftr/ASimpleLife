@@ -32,6 +32,11 @@ impl HashLifeEngine {
     pub(in crate::hashlife) fn invalidate_incremental_mark_authority(&mut self) {
         self.retire_shape_mark();
         if let Some(pending) = self.last_collection.pending_mark.take() {
+            #[cfg(feature = "future-memory-audit")]
+            if !pending.complete {
+                self.stats.gc.continuation_events[6] =
+                    self.stats.gc.continuation_events[6].saturating_add(1);
+            }
             self.record_reclamation_work(pending.cursor.work);
         }
     }
@@ -43,6 +48,11 @@ impl HashLifeEngine {
     pub(in crate::hashlife) fn poll_incremental_mark(&mut self) -> Option<usize> {
         if !self.at_gc_safepoint() || self.retained_roots.len() > 1 {
             if let Some(pending) = self.last_collection.pending_mark.take() {
+                #[cfg(feature = "future-memory-audit")]
+                if !pending.complete {
+                    self.stats.gc.continuation_events[6] =
+                        self.stats.gc.continuation_events[6].saturating_add(1);
+                }
                 self.record_reclamation_work(pending.cursor.work);
             }
             return None;
@@ -52,6 +62,11 @@ impl HashLifeEngine {
             Some(pending) if pending.snapshot == snapshot => pending,
             stale => {
                 if let Some(stale) = stale {
+                    #[cfg(feature = "future-memory-audit")]
+                    if !stale.complete {
+                        self.stats.gc.continuation_events[6] =
+                            self.stats.gc.continuation_events[6].saturating_add(1);
+                    }
                     self.record_reclamation_work(stale.cursor.work);
                 }
                 PendingMark {

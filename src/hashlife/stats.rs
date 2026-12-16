@@ -279,6 +279,8 @@ pub(crate) struct CanonicalFallbackStats {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct GcStats {
+    #[cfg(feature = "future-memory-audit")]
+    pub(crate) continuation_events: [u64; 7],
     pub(crate) nodes_before_mark: usize,
     pub(crate) nodes_after_mark: usize,
     pub(crate) nodes_before_compact: usize,

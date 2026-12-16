@@ -12,6 +12,15 @@ pub(crate) struct ProbeRetainCursor {
     pub(super) next_group: usize,
     pub(super) active_group: usize,
     pub(super) remaining: u16,
+    #[cfg(feature = "future-memory-audit")]
+    pub(super) reclaimed_tombstones: u64,
+}
+
+#[cfg(all(feature = "resumable-gc", feature = "future-memory-audit"))]
+impl ProbeRetainCursor {
+    pub(crate) fn take_reclaimed_tombstones(&mut self) -> u64 {
+        std::mem::take(&mut self.reclaimed_tombstones)
+    }
 }
 
 #[cfg(all(test, feature = "resumable-gc"))]
@@ -498,6 +507,11 @@ impl<K: Copy + Eq, V: Copy> ProbeTable<K, V> {
                         reclaimable &= reclaimable - 1;
                         self.set_control(cursor.next_group * GROUP_WIDTH + lane, EMPTY);
                         self.deleted -= 1;
+                        #[cfg(feature = "future-memory-audit")]
+                        {
+                            cursor.reclaimed_tombstones =
+                                cursor.reclaimed_tombstones.saturating_add(1);
+                        }
                         receipt.add(|p| &mut p.word_store_64, 1);
                         receipt.add(arithmetic, 1);
                     }

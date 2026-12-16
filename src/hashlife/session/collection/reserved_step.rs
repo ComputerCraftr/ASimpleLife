@@ -529,7 +529,14 @@ impl Stream {
         self.growth_provisioned = false;
         self.growth_ready = false;
         let join = scratch.join.as_mut().or_invariant("pending join");
-        join.restart_after_growth();
+        if !join.resume_after_growth(engine) {
+            #[cfg(feature = "future-memory-audit")]
+            {
+                engine.stats.gc.continuation_events[5] =
+                    engine.stats.gc.continuation_events[5].saturating_add(1);
+            }
+            join.restart_after_growth();
+        }
         Ok(true)
     }
 

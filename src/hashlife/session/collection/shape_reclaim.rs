@@ -137,6 +137,12 @@ impl ShapeReclaimCursor {
                         packed_node_is_live_for_cache(key, columns)
                     },
                 );
+                #[cfg(feature = "future-memory-audit")]
+                {
+                    let cleared = self.cursor.take_reclaimed_tombstones();
+                    engine.stats.gc.continuation_events[0] =
+                        engine.stats.gc.continuation_events[0].saturating_add(cleared);
+                }
                 engine
                     .future_state
                     .admission
@@ -187,6 +193,12 @@ impl ShapeReclaimCursor {
                         }
                     },
                 );
+                #[cfg(feature = "future-memory-audit")]
+                {
+                    let cleared = self.cursor.take_reclaimed_tombstones();
+                    engine.stats.gc.continuation_events[1] =
+                        engine.stats.gc.continuation_events[1].saturating_add(cleared);
+                }
                 engine
                     .future_state
                     .admission
@@ -231,6 +243,11 @@ impl ShapeReclaimCursor {
                 engine.canonical_caches.shape_epoch = self.next_epoch;
                 engine.canonical_caches.free_shape_head = self.head;
                 engine.canonical_caches.free_shape_count = self.count;
+                #[cfg(feature = "future-memory-audit")]
+                {
+                    engine.stats.gc.continuation_events[3] = engine.stats.gc.continuation_events[3]
+                        .saturating_add(u64::try_from(self.count).unwrap_or(u64::MAX));
+                }
                 engine.release_future_state();
                 // Rebinding the empty future registry clears its fixed ticket
                 // arrays, so reserve the same bound as the initial release.
@@ -453,6 +470,8 @@ mod tests {
         assert_eq!(count, total - expected.len());
         assert_eq!(session.engine.canonical_caches.shape_epoch, epoch + 1);
         assert_eq!(session.engine.canonical_caches.free_shape_count, count);
+        #[cfg(feature = "future-memory-audit")]
+        assert_eq!(session.engine.stats.gc.continuation_events[3], count as u64);
         let live: std::collections::HashSet<_> =
             expected.iter().map(|(_, id)| id.index()).collect();
         let mut seen = std::collections::HashSet::new();

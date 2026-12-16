@@ -338,6 +338,11 @@ impl NodeColumns {
         )
     }
 
+    #[cfg(all(feature = "resumable-gc", feature = "future-memory-audit"))]
+    pub(in crate::hashlife) fn audit_free_slots(&self) -> usize {
+        self.free_slots
+    }
+
     #[cfg(feature = "resumable-gc")]
     pub(super) fn has_free_slots(&self) -> bool {
         self.free_slots != 0

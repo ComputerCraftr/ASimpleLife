@@ -66,6 +66,9 @@ struct AdvanceWindow {
     peak: u128,
     released: usize,
     max_ns: u128,
+    baseline_events: [u64; 7],
+    baseline_node_reuses: u64,
+    baseline_shape_reuses: u64,
 }
 
 #[cfg(all(feature = "future-memory-audit", feature = "gc-between-jumps"))]
@@ -80,15 +83,34 @@ impl SimulationSession {
         if phase == "loaded" {
             let enabled = std::env::var_os("ASL_AUDIT_HEADLESS_ADVANCE").as_deref()
                 == Some(std::ffi::OsStr::new("1"));
-            WINDOW.set(enabled.then(AdvanceWindow::default));
+            WINDOW.set(enabled.then(|| {
+                AdvanceWindow {
+                    baseline_events: self
+                        .hashlife_session
+                        .reclamation_stats()
+                        .continuation_events,
+                    baseline_node_reuses: self
+                        .hashlife_session
+                        .execution_stats()
+                        .reclaimed_slot_reuses,
+                    baseline_shape_reuses: self
+                        .hashlife_session
+                        .reclamation_stats()
+                        .reclaimed_shape_row_reuses,
+                    ..AdvanceWindow::default()
+                }
+            }));
         } else if phase == "target"
             && let Some(w) = WINDOW.take()
         {
             let stats = self.hashlife_session.reclamation_stats();
+            let events = std::array::from_fn::<_, 7, _>(|i| {
+                stats.continuation_events[i].saturating_sub(w.baseline_events[i])
+            });
             eprintln!(
                 concat!(
                     "hashlife_receipt ",
-                    r#"{{"version":1,"kind":"advance_window","polls":{},"stream_polls":{},"ordinary_polls":{},"max_ns":{},"staging_peak":{},"released":{},"engine_scoped_peak":{},"gc_max_units":{},"shape_reuses":{}}}"#
+                    r#"{{"version":1,"kind":"advance_window","polls":{},"stream_polls":{},"ordinary_polls":{},"max_ns":{},"staging_peak":{},"released":{},"engine_scoped_peak":{},"gc_max_units":{},"shape_reuses":{},"node_tombstones_cleared":{},"shape_tombstones_cleared":{},"node_slots_marked_free":{},"shape_rows_published":{},"node_slots_reused":{},"shape_rows_reused":{},"sync_fallbacks":{},"join_restarts":{},"mark_restarts":{}}}"#
                 ),
                 w.polls,
                 w.stream_polls,
@@ -98,7 +120,21 @@ impl SimulationSession {
                 w.released,
                 stats.engine_scoped_total_peak_bytes,
                 stats.gc_max_slice_units,
-                stats.reclaimed_shape_row_reuses
+                stats.reclaimed_shape_row_reuses,
+                events[0],
+                events[1],
+                events[2],
+                events[3],
+                self.hashlife_session
+                    .execution_stats()
+                    .reclaimed_slot_reuses
+                    .saturating_sub(w.baseline_node_reuses),
+                stats
+                    .reclaimed_shape_row_reuses
+                    .saturating_sub(w.baseline_shape_reuses),
+                events[4],
+                events[5],
+                events[6]
             );
         }
     }
