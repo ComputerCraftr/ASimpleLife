@@ -1,5 +1,5 @@
 theory Rust_Through_Chronology_Bridge
-  imports Rust_Through_Session_Total Rust_Encoded_Weighted
+  imports Rust_Through_Session_Total Rust_Encoded_Weighted Rust_Encoded_Leaf_Refinement
 begin
 
 text \<open>This bridge connects the checked sampler to the already checked
@@ -139,6 +139,64 @@ proof -
     "map_option (\<lambda>j. 4 * Suc j) (rust_physical_first_hit (first_g, second_gf)) =
       (if first_g \<noteq> 0 then Some 4 else if second_gf \<noteq> 0 then Some 8 else None)"
     by (simp_all add: rust_physical_first_hit_def split: if_splits)
+qed
+
+text \<open>The following link applies to the packed level-five parent caller.
+The local prefix-to-tree relation and the world-to-tree relation are explicit
+premises; neither follows from the abstract chart permutation alone.\<close>
+
+lemma rust_through_tree_world_agrees:
+  fixes prefix :: "nat \<Rightarrow> 64 word"
+  assumes local_prefix: "\<And>q k u v. q < 4 \<Longrightarrow> k < 4 \<Longrightarrow> u < 8 \<Longrightarrow> v < 8 \<Longrightarrow>
+    bit (prefix (child (child root q) k)) (encoded_morton u v) =
+    faq_tree_cell pop child 3 (child (child root q) k) (int u) (int v)"
+    and world: "\<And>x y. x < 32 \<Longrightarrow> y < 32 \<Longrightarrow>
+      world (int x, int y) = faq_tree_cell pop child 5 root (int x) (int y)"
+    and inside: "seam_inside 0 q"
+  shows "world q = encoded_parent_read
+    (rust_encoded_assembled_words (encoded_tree_prefixes child root prefix)) (nat (fst q)) (nat (snd q))"
+proof -
+  have bounds: "nat (fst q) < 32" "nat (snd q) < 32"
+    "(int (nat (fst q)), int (nat (snd q))) = q"
+    using inside by (auto simp: seam_inside_def)
+  show ?thesis using world[OF bounds(1,2)] rust_encoded_tree_read[OF local_prefix bounds(1,2)] bounds(3) by simp
+qed
+
+theorem rust_through_tree_physical_both_orders:
+  fixes prefix :: "nat \<Rightarrow> 64 word" and prior :: "16 word"
+  assumes local_prefix: "\<And>q k u v. q < 4 \<Longrightarrow> k < 4 \<Longrightarrow> u < 8 \<Longrightarrow> v < 8 \<Longrightarrow>
+    bit (prefix (child (child root q) k)) (encoded_morton u v) =
+    faq_tree_cell pop child 3 (child (child root q) k) (int u) (int v)"
+    and world: "\<And>x y. x < 32 \<Longrightarrow> y < 32 \<Longrightarrow>
+      world (int x, int y) = faq_tree_cell pop child 5 root (int x) (int y)"
+    and source: "rust_source_authenticate (rust_encoded_assembled_words (encoded_tree_prefixes child root prefix)) = Some (of_nat i)"
+    and inlet: "i < 16" and action: "a < 8"
+    and charts: "f \<in> set encoded_legal_charts" "g \<in> set encoded_legal_charts"
+    and weights: "length w = 4" and modulus: "unat d > 0"
+  shows "\<exists>u v. (u,v) = seam_weighted_ordered_values a world prior f g w d \<and>
+      rust_physical_values (of_nat i) prior f g (encoded_inverse_seam (encoded_square_seams ! a)) w d = Some (u,v) \<and>
+      map_option (\<lambda>j. 4 * Suc j) (rust_physical_first_hit (u,v)) =
+        (if u \<noteq> 0 then Some 4 else if v \<noteq> 0 then Some 8 else None)"
+    and "\<exists>u v. (u,v) = seam_weighted_ordered_values a world prior g f w d \<and>
+      rust_physical_values (of_nat i) prior g f (encoded_inverse_seam (encoded_square_seams ! a)) w d = Some (u,v) \<and>
+      map_option (\<lambda>j. 4 * Suc j) (rust_physical_first_hit (u,v)) =
+        (if u \<noteq> 0 then Some 4 else if v \<noteq> 0 then Some 8 else None)"
+proof -
+  have ambient: "world q = encoded_parent_read
+      (rust_encoded_assembled_words (encoded_tree_prefixes child root prefix)) (nat (fst q)) (nat (snd q))"
+    if "seam_inside 0 q" for q
+    by (rule rust_through_tree_world_agrees[OF local_prefix world that])
+  have zero_bound: "(0::nat) < 16" by simp
+  show "\<exists>u v. (u,v) = seam_weighted_ordered_values a world prior f g w d \<and>
+      rust_physical_values (of_nat i) prior f g (encoded_inverse_seam (encoded_square_seams ! a)) w d = Some (u,v) \<and>
+      map_option (\<lambda>j. 4 * Suc j) (rust_physical_first_hit (u,v)) =
+        (if u \<noteq> 0 then Some 4 else if v \<noteq> 0 then Some 8 else None)"
+    using rust_physical_weighted_both_orders_and_crop(1)[OF source inlet action charts weights modulus ambient zero_bound zero_bound] by blast
+  show "\<exists>u v. (u,v) = seam_weighted_ordered_values a world prior g f w d \<and>
+      rust_physical_values (of_nat i) prior g f (encoded_inverse_seam (encoded_square_seams ! a)) w d = Some (u,v) \<and>
+      map_option (\<lambda>j. 4 * Suc j) (rust_physical_first_hit (u,v)) =
+        (if u \<noteq> 0 then Some 4 else if v \<noteq> 0 then Some 8 else None)"
+    using rust_physical_weighted_both_orders_and_crop(2)[OF source inlet action charts weights modulus ambient zero_bound zero_bound] by blast
 qed
 
 end

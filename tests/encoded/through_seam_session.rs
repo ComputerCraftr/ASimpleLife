@@ -205,7 +205,7 @@ fn public_session_composed_physical_seams_match_literal_life() -> Result<(), Str
                     }
                 }
             }
-            for mask in [1_u8, 5, 15] {
+            for mask in 1_u8..16 {
                 let mut session = HashLifeSession::new();
                 session
                     .try_load_grid(&source(mask, origin))
