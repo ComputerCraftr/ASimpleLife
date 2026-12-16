@@ -688,7 +688,88 @@ pub fn render(
     if !direct.attrs.is_empty() || direct.sig != direct_signature || direct.block != transform {
         return Err("uniform generic child action changed".into());
     }
+    // Bind the stabilizer mask to the actual packed-owner tie loop and its
+    // normalized occurrence publication, rather than to a standalone model.
+    let packed = method(&store, "HashLifeEngine", "intern_d4_packed_minimum")?;
+    let selection: syn::Block = parse_quote!({
+        let index = usize::try_from(minimum.ties.trailing_zeros()).or_invariant("nonempty D4 ties");
+        let winner = Symmetry::ALL[index].inverse();
+        let mut stabilizer = 0_u8;
+        for (i, action) in Symmetry::ALL.into_iter().enumerate() {
+            if minimum.ties & (1 << i) != 0 {
+                let fixed = action.inverse().then(winner.inverse());
+                stabilizer |= 1 << fixed.fingerprint_code();
+            }
+        }
+    });
+    let publication: syn::Stmt = parse_quote! {
+        match result {
+            Ok(Some(orbit)) => Occurrence::new(orbit, winner.inverse())
+                .and_then(|value| value.normalized(stabilizer))
+                .map(from_occurrence)
+                .or_invariant("valid tile orbit"),
+            _ => CanonicalNodeRef::DEAD,
+        }
+    };
+    let owner_construction: syn::Block = parse_quote!({
+        let level = key.level;
+        let input = key.children.map(to_occurrence);
+        let perm = winner.inverse().quadrant_perm();
+        let mut store = EngineStore {
+            engine: self,
+            level,
+            reclaim: false,
+            lookup_only: false,
+        };
+        let mut children = input;
+        for i in 0..4 {
+            children[i] = store
+                .transform(input[perm[i]], winner)
+                .or_invariant("valid tile child");
+        }
+        debug_assert_eq!(
+            crate::hashlife::kernels::d4_tile::expand_shallow_morton(
+                store
+                    .engine
+                    .canonical_key_prefix(
+                        store
+                            .engine
+                            .canonical_parent_key(level, children.map(from_occurrence)),
+                    )
+                    .words[0],
+                level,
+            ),
+            minimum.word,
+            "packed minimum must match the selected physical child order"
+        );
+        let mut probe = None;
+        let mut budget = GC_SLICE_UNITS;
+        let result = store.intern_step(children, stabilizer, 0, &mut probe, &mut budget);
+    });
+    let middle = packed
+        .block
+        .stmts
+        .get(selection.stmts.len()..packed.block.stmts.len().saturating_sub(1));
+    if !packed.block.stmts.starts_with(&selection.stmts)
+        || packed.block.stmts.last() != Some(&publication)
+    {
+        return Err("changed packed owner tie selection or publication".into());
+    }
+    if middle != Some(owner_construction.stmts.as_slice()) {
+        let mismatch = middle.and_then(|actual| {
+            actual
+                .iter()
+                .zip(&owner_construction.stmts)
+                .position(|(left, right)| left != right)
+        });
+        return Err(format!("changed packed owner construction: {mismatch:?}"));
+    }
     Ok(r#"
+definition rust_packed_fixed :: "nat \<Rightarrow> nat \<Rightarrow> nat" where
+  "rust_packed_fixed tie selected = rust_d4_composition_table ! (rust_d4_inverse_code tie) ! selected"
+definition rust_packed_stabilizer :: "8 word \<Rightarrow> nat \<Rightarrow> 8 word" where
+  "rust_packed_stabilizer ties selected = foldl (OR) 0
+    (map (\<lambda>i. if bit ties i then push_bit (rust_packed_fixed i selected) (1::8 word) else 0) [0..<8])"
 definition rust_corner_choose :: "(nat \<Rightarrow> nat) \<Rightarrow> (nat \<Rightarrow> bool) \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat" where
   "rust_corner_choose key active best candidate =
     (if active candidate \<and> key candidate < key best then candidate else best)"
