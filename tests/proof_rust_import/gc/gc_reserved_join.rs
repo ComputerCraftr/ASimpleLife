@@ -332,3 +332,90 @@ pub(super) fn verify_lease(stream: &str, arena: &str, pool: &str) -> Result<(), 
     }
     Ok(())
 }
+
+/// Project the two checked feature branches to the same vacancy guard.
+/// The snapshot equality premise concerns revisions, not index contents.
+pub fn translate_vacancy(source: &str) -> Result<String, String> {
+    let file = syn::parse_file(source).map_err(|e| e.to_string())?;
+    let matches = method_item_with_attrs(&file, "Snapshot", "matches", &[])?;
+    let resume = method_item_with_attrs(&file, "ReservedJoin", "resume_after_growth", &[])?;
+    let restart = method_item_with_attrs(&file, "ReservedJoin", "restart_after_growth", &[])?;
+    if matches.sig != parse_quote!(fn matches(self, engine: &HashLifeEngine) -> bool)
+        || matches.block
+            != parse_quote!({
+                engine.scheduler_active
+                    && self.arena_epoch == engine.arena_epoch
+                    && self.slot_revision == engine.node_columns.slot_revision()
+                    && self.shape_epoch == engine.canonical_caches.shape_epoch
+                    && self.shape_revision == engine.canonical_caches.shape_reuse_revision
+                    && self.node_count == engine.node_count()
+                    && self.shape_count == engine.canonical_caches.shapes.len()
+                    && engine.intern.revision() == Some(self.physical_index_revision)
+                    && engine.canonical_caches.shape_intern.revision()
+                        == Some(self.shape_index_revision)
+            })
+        || resume.sig
+            != parse_quote!(fn resume_after_growth(&mut self, engine: &HashLifeEngine) -> bool)
+        || resume.block
+            != parse_quote!({
+                #[cfg(feature = "authoritative-d4")]
+                let shape_not_started = self.d4.is_none() && self.d4_identity.is_none();
+                #[cfg(not(feature = "authoritative-d4"))]
+                let shape_not_started = self.shape.is_none() && self.shape_result.is_none();
+                if !self.needs_capacity
+                    || !shape_not_started
+                    || !matches!(
+                        self.cursor.phase,
+                        Phase::Done(JoinPreflightPoll::Vacant { .. })
+                    )
+                    || !self
+                        .cursor
+                        .snapshot
+                        .is_some_and(|snapshot| snapshot.matches(engine))
+                {
+                    return false;
+                }
+                self.needs_capacity = false;
+                self.growth_attempted = true;
+                true
+            })
+        || restart.sig != parse_quote!(fn restart_after_growth(&mut self))
+        || restart.block
+            != parse_quote!({
+                self.cursor = JoinPreflight::new(self.key);
+                self.needs_capacity = false;
+                self.growth_attempted = true;
+                #[cfg(feature = "future-memory-audit")]
+                {
+                    self.eligibility_recorded = false;
+                }
+                #[cfg(feature = "authoritative-d4")]
+                {
+                    self.d4 = None;
+                    self.d4_identity = None;
+                }
+                #[cfg(not(feature = "authoritative-d4"))]
+                {
+                    self.shape = None;
+                    self.shape_result = None;
+                }
+            })
+    {
+        return Err("changed post-growth vacancy transition".into());
+    }
+    Ok(r#"definition rust_reserved_vacancy :: "bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> nat list option \<Rightarrow> nat list option \<Rightarrow> nat option \<Rightarrow> nat option" where
+  "rust_reserved_vacancy need idle vacant active saved current cursor =
+    (if need \<and> idle \<and> vacant \<and> active \<and> saved \<noteq> None \<and> saved = current then cursor else None)"
+"#.into())
+}
+
+pub(super) fn resume_dispatch() -> syn::Stmt {
+    parse_quote!(if !join.resume_after_growth(engine) {
+        #[cfg(feature = "future-memory-audit")]
+        {
+            engine.stats.gc.continuation_events[5] =
+                engine.stats.gc.continuation_events[5].saturating_add(1);
+        }
+        join.restart_after_growth();
+    })
+}

@@ -28,7 +28,7 @@ pub fn assemble(
         "28e7bb10fc5a7a5f8a477e61ca54c825cd6b13119f51d7777cf97853c40d5326",
     ];
     let new_pair = [
-        "9cbd89e2b5a93fe483adac3c4aceddc7ee69719f13b09809c142ce510c8a8569",
+        "a9498a9d1e457cbe931775709df50ec94230482d5e76b621545bf6d072ac8bb1",
         "44ed0df736efe9335020dbea3b19b9e392ef2011efde18f49f4e0ff3b35684e6",
     ];
     if hashes[2..] != fixed_tail || (hashes[..2] != old_pair && hashes[..2] != new_pair) {

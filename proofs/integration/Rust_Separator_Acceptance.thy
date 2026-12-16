@@ -263,6 +263,7 @@ rust_checked tile_scalar_scan_complete_ties tile_candidate_actions tile_morton_c
     rust_slot_miss_exact
     rust_slot_after_child
     rust_slot_probe_bound
+    rust_reserved_vacancy_preserved rust_reserved_vacancy_restart
     rust_reserved_workspace_selection rust_reserved_sibling_write_preserves_other rust_reserved_sibling_join_order
     rust_reserved_stage_debits
     rust_reserved_pending_sequence

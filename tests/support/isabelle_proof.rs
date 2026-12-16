@@ -164,6 +164,7 @@ const DONORS: &[(&str, &str)] = &[
         "reserved_step.rs",
         "src/hashlife/session/collection/reserved_step.rs",
     ),
+    ("join_preflight.rs", "src/hashlife/node/join_preflight.rs"),
     ("mandatory.rs", "src/hashlife/memory/mandatory.rs"),
     (
         "discovery_arena.rs",
@@ -529,6 +530,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         session_source,
         errors,
         stream,
+        preflight,
         mandatory,
         discovery_arena,
         memory,
@@ -747,6 +749,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
             errors,
             (arena, block_pool),
         )?,
+        rust_import::gc_reserved::translate_vacancy(preflight)?,
         rust_import::gc_reserved::translate_restore(session_source)?,
         rust_import::gc_backoff::translate(pressure_retry, session_source)?,
         rust_import::gc_retry_identity::translate_block(

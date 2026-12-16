@@ -251,4 +251,20 @@ proof -
   then show ?thesis by (simp add: rust_reserved_sibling_join_def)
 qed
 
+text \<open>Only the decision to keep a completed physical probe is modeled here.
+Current packs the arena and shape epochs, reuse revisions, row counts and
+available index revisions. Absence of a revision cannot match a saved numeric
+revision. The guarded decision does not prove that every mutation bumps its
+revision or that the index itself is well formed.\<close>
+
+theorem rust_reserved_vacancy_preserved:
+  "rust_reserved_vacancy need idle vacant active saved current cursor = Some slot
+    \<longleftrightarrow> need \<and> idle \<and> vacant \<and> active \<and> saved \<noteq> None \<and> saved = current \<and> cursor = Some slot"
+  by (auto simp: rust_reserved_vacancy_def)
+
+theorem rust_reserved_vacancy_restart:
+  assumes "i < length prior" "i < length current" "prior ! i \<noteq> current ! i"
+  shows "rust_reserved_vacancy need idle vacant active (Some prior) (Some current) cursor = None"
+  using assms by (auto simp: rust_reserved_vacancy_def)
+
 end

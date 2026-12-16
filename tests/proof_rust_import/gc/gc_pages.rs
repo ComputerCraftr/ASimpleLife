@@ -486,6 +486,12 @@ pub fn translate_owned(tail: &str, walk: &str) -> Result<String, String> {
                     packed_node_is_live_for_cache(key, columns)
                 },
             );
+            #[cfg(feature = "future-memory-audit")]
+            {
+                let cleared = self.cursor.take_reclaimed_tombstones();
+                engine.stats.gc.continuation_events[0] =
+                    engine.stats.gc.continuation_events[0].saturating_add(cleared);
+            }
             engine
                 .future_state
                 .admission
@@ -513,9 +519,24 @@ pub fn translate_owned(tail: &str, walk: &str) -> Result<String, String> {
         5 => {
             let engine = &mut session.engine;
             let mut budget = GC_SLICE_UNITS;
+            #[cfg(feature = "future-memory-audit")]
+            let before = engine.node_columns.audit_free_slots();
             let done = engine
                 .node_columns
                 .publish_free_slots_slice(&mut self.slot_cursor, &mut budget);
+            #[cfg(feature = "future-memory-audit")]
+            {
+                engine.stats.gc.continuation_events[2] = engine.stats.gc.continuation_events[2]
+                    .saturating_add(
+                        u64::try_from(
+                            engine
+                                .node_columns
+                                .audit_free_slots()
+                                .saturating_sub(before),
+                        )
+                        .unwrap_or(u64::MAX),
+                    );
+            }
             engine.record_gc_engine_slice(GC_SLICE_UNITS, budget);
             if done {
                 engine.last_collection.nodes = engine.node_count();

@@ -1,6 +1,7 @@
 //! Scope: control of the reserved stream's root identity and GC exclusion.
 //! The allocation transaction and tile producer are opaque. Their data
 //! correctness and panic freedom are separate obligations.
+pub use super::gc_reserved_join::translate_vacancy;
 use syn::{Expr, Item, Stmt, parse_quote};
 
 pub(super) fn method<'a>(file: &'a syn::File, ty: &str, name: &str) -> Result<&'a [Stmt], String> {
@@ -461,6 +462,8 @@ fn translate_for(
                         // Preserve exact behavior if a later root no longer
                         // admits this optional stream. The ordinary path owns
                         // the remaining ticks; allocation is not promised.
+                        #[cfg(feature = "future-memory-audit")]
+                        { self.fallback_pending = true; }
                         self.reserved = ReservedState::Empty;
                         self.phase = Phase::Advance;
                         return HashLifeAdvancePoll::Pending;
@@ -497,6 +500,8 @@ fn translate_for(
                         }
                         // The failed stream has already restored the committed root and
                         // cleaned its unpublished owners. Retry through the exact path.
+                        #[cfg(feature = "future-memory-audit")]
+                        { self.fallback_pending = true; }
                         self.reserved = ReservedState::Empty;
                         self.auto_stream = false;
                         self.prepared_at_entry = false;
@@ -823,6 +828,7 @@ fn translate_for(
     } else {
         parse_quote!(let mut budget = crate::hashlife::gc::GC_SLICE_UNITS;)
     };
+    let resume_dispatch = super::gc_reserved_join::resume_dispatch();
     let growth: syn::Block = parse_quote!({
         const QUOTA: usize = 256;
         #budget
@@ -869,7 +875,7 @@ fn translate_for(
         self.growth_provisioned = false;
         self.growth_ready = false;
         let join = scratch.join.as_mut().or_invariant("pending join");
-        join.restart_after_growth();
+        #resume_dispatch
         Ok(true)
     });
     if method(&stream, "Stream", "poll_growth_in_workspace")? != growth.stmts {
