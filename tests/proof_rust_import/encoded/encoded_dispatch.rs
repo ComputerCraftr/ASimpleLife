@@ -691,6 +691,81 @@ pub fn render_transform_frame(source: &str) -> Result<String, String> {
     {
         return Err("encoded transform loop guard changed".into());
     }
+    let prefix: syn::Block = parse_quote!({
+        if let Some(child_id) = completed.take() {
+            let parent = &mut stack[stack_len - 1];
+            parent.child_ids[parent.next_child - 1] = child_id;
+        }
+        let current = stack[stack_len - 1].packed;
+        let current_key = PackedSymmetryKey {
+            packed: current,
+            symmetry,
+        };
+        let mut descended = false;
+        while stack[stack_len - 1].next_child < 4 {
+            let child_index = stack[stack_len - 1].next_child;
+            stack[stack_len - 1].next_child += 1;
+            let child = self.node_columns.packed_key(current.children[child_index]);
+            let child_id = if child.level == 0 {
+                Some(self.leaf_transform_id(child.children[0] != NodeId::ZERO))
+            } else {
+                self.transform_state
+                    .canonical_cache
+                    .get(&PackedSymmetryKey {
+                        packed: child,
+                        symmetry,
+                    })
+            };
+            if let Some(child_id) = child_id {
+                stack[stack_len - 1].child_ids[child_index] = child_id;
+                continue;
+            }
+            if let Some(previous) = current.children[..child_index]
+                .iter()
+                .position(|node| *node == current.children[child_index])
+            {
+                stack[stack_len - 1].child_ids[child_index] =
+                    stack[stack_len - 1].child_ids[previous];
+                continue;
+            }
+            #[cfg(test)]
+            {
+                let visits = TEST_TRANSFORM_DESCENTS.with(|count| {
+                    let next = count.get().saturating_add(1);
+                    count.set(next);
+                    next
+                });
+                if TEST_TRANSFORM_LIMIT.with(|limit| visits > limit.get()) {
+                    return PackedTransformId::ZERO;
+                }
+            }
+            if stack_len == stack.len() {
+                crate::invariant_failure!("validated transform depth exceeded fixed workspace");
+            }
+            stack[stack_len] = TransformFrame {
+                packed: child,
+                next_child: 0,
+                child_ids: [PackedTransformId::ZERO; 4],
+            };
+            stack_len += 1;
+            descended = true;
+            break;
+        }
+        if descended {
+            continue;
+        }
+    });
+    if !loop_.body.stmts.starts_with(&prefix.stmts) {
+        let mismatch = loop_
+            .body
+            .stmts
+            .iter()
+            .zip(&prefix.stmts)
+            .position(|(a, b)| a != b);
+        return Err(format!(
+            "encoded transform child traversal changed: {mismatch:?}"
+        ));
+    }
     let tail: [syn::Stmt; 8] = [
         parse_quote!(let child_ids = stack[stack_len - 1].child_ids;),
         parse_quote!(let perm = symmetry.quadrant_perm();),
@@ -711,7 +786,9 @@ pub fn render_transform_frame(source: &str) -> Result<String, String> {
         }),
         parse_quote!(completed = Some(transformed);),
     ];
-    if !loop_.body.stmts.ends_with(&tail) {
+    if loop_.body.stmts.len() != prefix.stmts.len() + tail.len()
+        || !loop_.body.stmts.ends_with(&tail)
+    {
         let mismatch = loop_
             .body
             .stmts
@@ -729,6 +806,12 @@ definition rust_encoded_transform_children :: "nat list \<Rightarrow> 'a list \<
   "rust_encoded_transform_children permutation children = map (\<lambda>q. children ! (permutation ! q)) [0..<4]"
 definition rust_encoded_transform_commit :: "bool \<Rightarrow> 'a \<Rightarrow> 'a option" where
   "rust_encoded_transform_commit failed result = (if failed then None else Some result)"
+
+definition rust_encoded_transform_child :: "bool \<Rightarrow> 'a \<Rightarrow> 'a option \<Rightarrow> 'a option \<Rightarrow> 'a option" where
+  "rust_encoded_transform_child leaf leaf_id cached previous =
+    (if leaf then Some leaf_id else case cached of Some cached_id \<Rightarrow> Some cached_id | None \<Rightarrow> previous)"
+definition rust_encoded_transform_complete :: "'a list \<Rightarrow> nat \<Rightarrow> 'a \<Rightarrow> 'a list" where
+  "rust_encoded_transform_complete children next_child completed = children[next_child - 1 := completed]"
 "#.into())
 }
 

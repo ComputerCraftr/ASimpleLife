@@ -432,4 +432,89 @@ lemma rust_encoded_transform_failure_not_memoized:
   "rust_encoded_transform_commit False result = Some result"
   by (simp_all add: rust_encoded_transform_commit_def)
 
+text \<open>The parent cell relation follows from the checked child order and
+one physical-cell relation per transformed child. This does not prove those
+child relations or identify an interned node with the mathematical tree.\<close>
+
+theorem rust_encoded_transform_parent_cells:
+  fixes half action q x y :: nat and whole local :: "int \<times> int"
+    and decoded :: "nat \<Rightarrow> int \<times> int \<Rightarrow> bool"
+  assumes half: "half \<in> {8,16,32}" and action: "action < 8"
+    and q: "q < 4" and x: "x < half" and y: "y < half"
+    and children: "\<And>k u v. k < 4 \<Longrightarrow> u < half \<Longrightarrow> v < half \<Longrightarrow>
+      decoded (child_ids ! k) (int u,int v) =
+        decoded (children ! k)
+          (rust_d4_coordinate action (int (half - 1)) (int u) (int v))"
+    and permuted: "transformed = rust_encoded_transform_children (rust_uniform_quad_perms ! action) child_ids"
+  defines "whole \<equiv> rust_d4_coordinate action (int (2 * half - 1))
+      (int (x + (if q mod 2 = 1 then half else 0)))
+      (int (y + (if q div 2 = 1 then half else 0)))"
+  shows "decoded (transformed ! q) (int x,int y) =
+    decoded (children ! ((if fst whole < int half then 0 else 1) +
+                         (if snd whole < int half then 0 else 2)))
+      (fst whole mod int half,snd whole mod int half)"
+proof -
+  note route = d4_quadrant_split_at[OF half action q x y]
+  have permutation_table: "list_all (\<lambda>a. list_all (\<lambda>j. rust_uniform_quad_perms ! a ! j < 4) [0..<4]) [0..<8]"
+    by eval
+  have permutation_bound: "rust_uniform_quad_perms ! action ! q < 4"
+    using permutation_table action q by (auto simp: list_all_iff)
+  have selected: "transformed ! q = child_ids ! (rust_uniform_quad_perms ! action ! q)"
+    using permuted q by (simp add: rust_encoded_transform_children_def)
+  have local: "(fst whole mod int half,snd whole mod int half) =
+       rust_d4_coordinate action (int (half - 1)) (int x) (int y)"
+    using route by (cases "rust_d4_coordinate action (int (half - 1)) (int x) (int y)") (auto simp: whole_def)
+  show ?thesis using children[OF permutation_bound x y] route local selected by (simp add: whole_def)
+qed
+
+text \<open>These are one-child obligations from the source-checked stack loop.
+They do not establish cache validity or the recursive stack invariant.\<close>
+
+lemma rust_encoded_transform_child_fidelity:
+  assumes leaf: "leaf \<Longrightarrow> leaf_id = expected"
+    and cache: "\<And>id. cached = Some id \<Longrightarrow> id = expected"
+    and previous: "\<And>id. previous = Some id \<Longrightarrow> id = expected"
+    and selected: "rust_encoded_transform_child leaf leaf_id cached previous = Some result"
+  shows "result = expected"
+  using assms by (cases leaf; cases cached; auto simp: rust_encoded_transform_child_def split: option.splits)
+
+lemma rust_encoded_transform_duplicate_fidelity:
+  assumes "j < i" "i < length children" "j < length ids"
+    "children ! j = children ! i" "ids ! j = expected (children ! j)"
+  shows "ids ! j = expected (children ! i)"
+  using assms by simp
+
+lemma rust_encoded_transform_completed_child:
+  assumes "0 < next_child" "next_child \<le> length children"
+  shows "rust_encoded_transform_complete children next_child result ! (next_child - 1) = result"
+    and "j < length children \<Longrightarrow> j \<noteq> next_child - 1 \<Longrightarrow>
+      rust_encoded_transform_complete children next_child result ! j = children ! j"
+  using assms by (auto simp: rust_encoded_transform_complete_def nth_list_update)
+
+
+text \<open>One completed recursive child extends an already correct parent prefix.
+This is a local stack-frame invariant; the recursive child result, existing prefix,
+and live node identity are premises, not established by this lemma.\<close>
+
+lemma rust_encoded_transform_completed_prefix:
+  assumes bounds: "0 < next_child" "next_child \<le> length children"
+    and prefix: "\<And>j. j < next_child - 1 \<Longrightarrow> children ! j = expected j"
+    and result: "result = expected (next_child - 1)"
+  shows "\<forall>j<next_child. rust_encoded_transform_complete children next_child result ! j = expected j"
+proof (intro allI impI)
+  fix j assume j: "j < next_child"
+  show "rust_encoded_transform_complete children next_child result ! j = expected j"
+  proof (cases "j = next_child - 1")
+    case True
+    then show ?thesis using bounds result rust_encoded_transform_completed_child(1) by simp
+  next
+    case False
+    then have earlier: "j < next_child - 1" using bounds j by arith
+    have in_bounds: "j < length children" using j bounds by arith
+    have unchanged: "rust_encoded_transform_complete children next_child result ! j = children ! j"
+      using rust_encoded_transform_completed_child(2)[OF bounds in_bounds False] .
+    show ?thesis using unchanged prefix[OF earlier] by simp
+  qed
+qed
+
 end
