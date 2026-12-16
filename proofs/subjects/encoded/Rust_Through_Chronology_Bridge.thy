@@ -226,4 +226,51 @@ lemma rust_encoded_parent_producer_success:
   shows "rust_encoded_parent_produce enabled sector limit level before old_epoch new_epoch after crop failed dead result = (Some result, False)"
   using assms by (auto simp: rust_encoded_parent_produce_def split: option.splits)
 
+text \<open>The source-linked scheduler sets its active flag around the
+nonempty recursive call. The epoch conclusion additionally requires the
+caller-provided transition rule: an epoch change must require a GC safepoint.
+This does not establish that rule for every arena writer or prove cache frames.\<close>
+
+lemma rust_encoded_scheduler_excludes_safepoint:
+  "\<not> rust_reserved_safe (rust_encoded_scheduler_window False) transaction"
+  by (simp add: rust_encoded_scheduler_window_def rust_reserved_safe_def)
+
+theorem rust_encoded_scheduler_epoch_stable:
+  assumes changes_only_at_safepoint:
+    "old_epoch \<noteq> new_epoch \<Longrightarrow> rust_reserved_safe (rust_encoded_scheduler_window False) transaction"
+  shows "new_epoch = old_epoch"
+  using changes_only_at_safepoint rust_encoded_scheduler_excludes_safepoint by blast
+
+theorem rust_encoded_wave_cancellation_blocks_publication:
+  fixes dead result :: 'a and produced :: "'a option \<times> bool" and crop :: "'b option"
+  assumes enabled: "enabled" "sector" "20000 \<le> limit" "level = 5"
+    and epoch: "new_epoch = old_epoch"
+    and failed: "before \<or> (crop \<noteq> None \<and> (after \<or> alloc_failed))"
+  defines "produced \<equiv> rust_encoded_parent_produce enabled sector limit level before old_epoch new_epoch after crop alloc_failed dead result"
+  shows "rust_encoded_wave_publish (fst produced) (snd produced) cancelled = None"
+    and "\<not> rust_sat_fast_publication_gate (snd produced) probe_failed canonical_failed"
+proof -
+  have "produced = (Some dead, True)"
+    unfolding produced_def by (rule rust_encoded_parent_producer_failure_sticky[OF enabled epoch failed])
+  then show "rust_encoded_wave_publish (fst produced) (snd produced) cancelled = None"
+    by (simp add: rust_encoded_wave_publish_def)
+  from \<open>produced = (Some dead, True)\<close>
+  show "\<not> rust_sat_fast_publication_gate (snd produced) probe_failed canonical_failed"
+    by (simp add: rust_sat_fast_publication_gate_def)
+qed
+
+theorem rust_encoded_wave_no_epoch_mismatch_publication:
+  fixes dead result :: 'a and produced :: "'a option \<times> bool" and crop :: "'b option"
+    and enabled sector before after alloc_failed :: bool and limit level :: nat
+  assumes transition: "old_epoch \<noteq> new_epoch \<Longrightarrow>
+    rust_reserved_safe (rust_encoded_scheduler_window False) transaction"
+  defines "produced \<equiv> rust_encoded_parent_produce enabled sector limit level before old_epoch new_epoch after crop alloc_failed dead result"
+  shows "rust_encoded_wave_publish (fst produced) (snd produced) cancelled = None \<or>
+    rust_encoded_wave_publish (fst produced) (snd produced) cancelled = Some result"
+proof -
+  have "new_epoch = old_epoch" by (rule rust_encoded_scheduler_epoch_stable[OF transition])
+  then show ?thesis
+    by (auto simp: produced_def rust_encoded_parent_produce_def rust_encoded_wave_publish_def split: option.splits)
+qed
+
 end

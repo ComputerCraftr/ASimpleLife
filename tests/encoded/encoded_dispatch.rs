@@ -5,6 +5,22 @@ use asl_proof_import::encoded_dispatch;
 
 const SOURCE: &str = include_str!("../../src/hashlife/scheduler/packed_parent.rs");
 const DEEP: &str = include_str!("../../src/hashlife/scheduler/packed_parent/deep_constraint.rs");
+const ADVANCE: &str = include_str!("../../src/hashlife/advance.rs");
+const WAVE: &str = include_str!("../../src/hashlife/scheduler/discovery/constraint_wave.rs");
+
+#[test]
+fn importer_checks_scheduler_exclusion_and_publication() -> Result<(), String> {
+    let definitions = encoded_dispatch::render_scheduler(ADVANCE, WAVE)?;
+    assert!(definitions.contains("definition rust_encoded_wave_publish"));
+    assert_eq!(
+        definitions,
+        encoded_dispatch::render_scheduler(
+            &donor_mutation::alternate_endings(ADVANCE),
+            &donor_mutation::alternate_endings(WAVE),
+        )?
+    );
+    Ok(())
+}
 
 #[test]
 fn importer_checks_exact_encoded_caller_and_physical_tile_order() -> Result<(), String> {

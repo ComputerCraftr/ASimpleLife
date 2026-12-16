@@ -188,6 +188,165 @@ definition rust_encoded_parent_produce :: "bool \<Rightarrow> bool \<Rightarrow>
 "#.to_string())
 }
 
+/// Bind the synchronous scheduler exclusion and the level-five wave's
+/// failure barrier. Callees remain separate source-linked obligations.
+pub fn render_scheduler(advance: &str, wave: &str) -> Result<String, String> {
+    let advance = syn::parse_file(advance).map_err(|e| e.to_string())?;
+    let expected: syn::ImplItemFn = parse_quote! {
+        pub(super) fn advance_pow2(&mut self, node: NodeId, step_exp: u32) -> NodeId {
+            #[cfg(feature = "resumable-gc")]
+            self.invalidate_incremental_mark_authority();
+            debug_assert!(self.node_columns.level(node) >= 2);
+            if self.node_columns.population(node) == 0 {
+                return self.empty(self.node_columns.level(node) - 1);
+            }
+            self.clear_active_jump_workspace();
+            #[cfg(feature = "pressure-root-resident")]
+            {
+                self.result_caches.scheduler_resident_request = (step_exp >= 3
+                    && self.allocation_hard_limit != u128::MAX)
+                    .then_some((node, step_exp));
+            }
+            self.scheduler_active = true;
+            let result = if step_exp == 0 {
+                self.advance_one_generation_centered(node)
+            } else {
+                self.advance_power_of_two_recursive(node, step_exp)
+            };
+            self.scheduler_active = false;
+            #[cfg(feature = "pressure-root-resident")]
+            {
+                self.result_caches.scheduler_resident_root = None;
+                self.result_caches.scheduler_resident_request = None;
+            }
+            self.clear_active_jump_workspace();
+            result
+        }
+    };
+    let actual = method(&advance, "advance_pow2")?;
+    if actual.sig != expected.sig || actual.vis != expected.vis || actual.block != expected.block {
+        return Err("encoded scheduler lifetime bracket changed".into());
+    }
+    let wave = syn::parse_file(wave).map_err(|e| e.to_string())?;
+    let actual = method(&wave, "complete_constraint_wave")?;
+    let signature: syn::Signature = parse_quote!(fn complete_constraint_wave(
+        &mut self, batch: &[DiscoveredJumpTask], present: &mut [bool],
+        task_index: &ProbeTable<CanonicalJumpKey, usize>,
+        action_owners: &super::owners::ActionOwners, peer: Option<MiterPeer>,
+    ) -> bool);
+    let visibility: syn::Visibility = parse_quote!(pub(super));
+    if actual.sig != signature || actual.vis != visibility || !actual.attrs.is_empty() {
+        return Err("encoded wave signature changed".into());
+    }
+    let [
+        syn::Stmt::Expr(syn::Expr::ForLoop(lanes), _),
+        syn::Stmt::Expr(last, None),
+    ] = actual.block.stmts.as_slice()
+    else {
+        return Err("encoded wave shape changed".into());
+    };
+    if !lanes.attrs.is_empty()
+        || lanes.label.is_some()
+        || *lanes.pat != parse_quote!(lane)
+        || *lanes.expr != parse_quote!(0..batch.len())
+        || *last != parse_quote!(true)
+    {
+        return Err("encoded wave iteration changed".into());
+    }
+    let tail: [syn::Stmt; 6] = [
+        parse_quote!(let result = match (level, task.key.step_exp) {
+            (4, 1) => self.try_constraint_separator_parent(task.source_node),
+            (5, 2) => self.try_deep_constraint_parent(task.source_node),
+            (5, 3) => self.try_through_eight_parent(task.source_node),
+            _ => None,
+        };),
+        parse_quote!(let Some(result) = result else { continue; };),
+        parse_quote!(
+            if self.allocation_failed() || self.poll_advance_cancellation() {
+                return false;
+            }
+        ),
+        parse_quote!(self.insert_jump_result((task.source_node, task.key.step_exp), result);),
+        parse_quote!(
+            if self.allocation_failed() || self.poll_advance_cancellation() {
+                return false;
+            }
+        ),
+        parse_quote!(present[lane] = true;),
+    ];
+    let prefix: syn::Block = parse_quote!({
+        let task = &batch[lane];
+        let level = self.node_columns.level(task.source_node);
+        let enabled = self
+            .future_state
+            .experimental
+            .constraint_separator
+            .miter_fullcrop
+            && level == 2
+            && task.key.step_exp == 0;
+        if enabled {
+            let stats = &mut self.stats.miter;
+            stats.miter_level2_lanes += 1;
+            stats.miter_ready_lanes += usize::from(present[lane]);
+            stats.miter_no_peer_lanes += usize::from(peer.is_none());
+        }
+        if present[lane] {
+            continue;
+        }
+        if task_index.contains_key(&task.key) {
+            if enabled {
+                self.stats.miter.miter_indexed_lanes += 1;
+            }
+            continue;
+        }
+        if action_owners.contains_consumer(task.key) {
+            if enabled {
+                self.stats.miter.miter_consumer_lanes += 1;
+            }
+            continue;
+        }
+        #[cfg(all(feature = "packed-leaf", feature = "authoritative-d4"))]
+        let shared = if self
+            .future_state
+            .experimental
+            .constraint_separator
+            .miter_fullcrop
+            && (level, task.key.step_exp) == (2, 0)
+        {
+            peer.and_then(|peer| self.try_wave_fullcrop_miter(*task, peer, None))
+        } else {
+            None
+        };
+        if self.poll_advance_cancellation() {
+            return false;
+        }
+        #[cfg(all(feature = "packed-leaf", feature = "authoritative-d4"))]
+        if let Some(physical) = shared {
+            if !self.publish_miter_action(*task, physical, false) {
+                return false;
+            }
+            present[lane] = true;
+            continue;
+        }
+        if !self.future_state.experimental.constraint_separator.enabled {
+            continue;
+        }
+    });
+    if lanes.body.stmts.len() != prefix.stmts.len() + tail.len()
+        || !lanes.body.stmts.starts_with(&prefix.stmts)
+        || !lanes.body.stmts.ends_with(&tail)
+    {
+        return Err("encoded producer publication order changed".into());
+    }
+    Ok(r#"
+definition rust_encoded_wave_publish :: "'a option \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> 'a option" where
+  "rust_encoded_wave_publish result failed cancelled =
+    (if failed \<or> cancelled then None else result)"
+definition rust_encoded_scheduler_window :: "bool \<Rightarrow> bool" where
+  "rust_encoded_scheduler_window is_empty = (\<not> is_empty)"
+"#.into())
+}
+
 /// Bind the bounded direct-chart demand guard and its chart-decoding callees.
 pub fn render_direct_admission(source: &str) -> Result<String, String> {
     let file = syn::parse_file(source).map_err(|e| e.to_string())?;
