@@ -32,6 +32,22 @@ proof -
     by (rule rust_gc_pool_write_other_word[OF distinct dst src]) (use shape dst src in auto)
 qed
 
+lemma rust_gc_identity_orbit_survives_flag_word_write:
+  assumes rb: "r < 4096" and sb: "s < 4096"
+    and max: "base + 23616 \<le> max_usize"
+    and src: "rust_gc_pool_tile_index (rust_gc_pool_offset_orbit_words base + s div 2) < length pool"
+    and dst: "rust_gc_pool_tile_index (rust_gc_pool_offset_flags base + r div 8) < length pool"
+    and shape: "\<forall>i<length pool. length (pool ! i) = 3"
+  shows "rust_gc_pool_read (rust_gc_pool_write pool (rust_gc_pool_offset_flags base + r div 8) payload)
+      (rust_gc_pool_offset_orbit_words base + s div 2) =
+    rust_gc_pool_read pool (rust_gc_pool_offset_orbit_words base + s div 2)"
+proof -
+  have distinct: "rust_gc_pool_offset_flags base + r div 8 \<noteq> rust_gc_pool_offset_orbit_words base + s div 2"
+    by (rule rust_gc_identity_columns_no_alias[OF rb sb max])
+  show ?thesis
+    by (rule rust_gc_pool_write_other_word[OF distinct dst src]) (use shape dst src in auto)
+qed
+
 theorem rust_retry_injected_gate_exits_before_transaction:
   "\<not> rust_retry_gate True"
   by (simp add: rust_retry_gate_def)
@@ -243,6 +259,16 @@ next
       by (simp add: Let_def gc_dense_scan_count)
   qed
 qed
+
+text \<open>The rank scan preserves the entire identity pair in its row model.
+  Relating that model to the pooled or owned Rust columns still requires the
+  initialized-storage and identity getter/setter refinement.\<close>
+lemma rust_gc_dense_identity_pair_at_rank:
+  assumes "i \<in> M" "i < n"
+  shows "rust_dense_rows M (\<lambda>_ identity. identity) identities n
+           (gc_dense_rank M i) = identities i"
+  using gc_dense_rows_copied[OF assms, where f="\<lambda>_ identity. identity" and rows=identities]
+  by simp
 
 theorem rust_gc_dense_in_place_board:
   fixes pop :: "nat \<Rightarrow> 'a"

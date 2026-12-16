@@ -51,6 +51,16 @@ proof -
       rust_gc_pool_offset_levels_def rust_gc_pool_offset_flags_def; linarith)
 qed
 
+lemma rust_gc_identity_columns_no_alias:
+  assumes "r < 4096" "s < 4096" "base + 23616 \<le> max_usize"
+  shows "rust_gc_pool_offset_flags base + r div 8 \<noteq>
+         rust_gc_pool_offset_orbit_words base + s div 2"
+proof -
+  have r8: "r div 8 < 512" using assms(1) by (simp add: div_less_iff_less_mult)
+  show ?thesis using r8 assms
+    by (simp add: rust_gc_pool_offset_flags_def rust_gc_pool_offset_orbit_words_def; linarith)
+qed
+
 
 text \<open>These are the disjoint ranges named by the checked initialization
   routes. The theorem does not assert that the initializer has completed.\<close>

@@ -426,6 +426,10 @@ definition rust_gc_byte_read :: "64 word \<Rightarrow> nat \<Rightarrow> 64 word
   "rust_gc_byte_read packed row = {byte_read}"
 definition rust_gc_byte_write :: "64 word \<Rightarrow> nat \<Rightarrow> 64 word \<Rightarrow> 64 word" where
   "rust_gc_byte_write packed row child_val = (let shift_nat = rust_gc_byte_shift row in {byte_write})"
+definition rust_gc_identity_flags :: "8 word \<Rightarrow> 8 word \<Rightarrow> 8 word" where
+  "rust_gc_identity_flags old_flags frame_val = (old_flags AND 1) OR push_bit 1 frame_val"
+definition rust_gc_identity_frame :: "8 word \<Rightarrow> 8 word" where
+  "rust_gc_identity_frame flags_val = drop_bit 1 flags_val"
 "#,
         row_term = row_term.hol,
         read = read.hol,
@@ -616,7 +620,52 @@ pub(super) fn verify_u32_lanes(file: &syn::File) -> Result<(), String> {
 
 pub(super) fn verify_identity(file: &syn::File) -> Result<(), String> {
     use syn::parse_quote;
+    let saturated: syn::ItemConst = parse_quote!(
+        const POPULATION_SATURATED: u8 = 1;
+    );
+    if file
+        .items
+        .iter()
+        .filter(|item| matches!(item, syn::Item::Const(value) if *value == saturated))
+        .count()
+        != 1
+    {
+        return Err("identity flag mask changed".into());
+    }
     let legacy = [parse_quote!(#[cfg(not(feature = "pooled-loader-scratch"))])];
+    for (owner, name, attrs, expected) in [
+        (
+            "NodeSegment",
+            "identity_ref",
+            legacy.as_slice(),
+            parse_quote!(fn identity_ref(&self, row: usize) -> CanonicalNodeRef),
+        ),
+        (
+            "NodeSegment",
+            "set_identity_ref",
+            legacy.as_slice(),
+            parse_quote!(fn set_identity_ref(&mut self, row: usize, identity: CanonicalNodeRef)),
+        ),
+        (
+            "NodeColumns",
+            "identity_ref",
+            [].as_slice(),
+            parse_quote!(fn identity_ref(&self, node: NodeId) -> CanonicalNodeRef),
+        ),
+        (
+            "NodeColumns",
+            "set_identity_ref",
+            [].as_slice(),
+            parse_quote!(fn set_identity_ref(&mut self, node: NodeId, identity: CanonicalNodeRef)),
+        ),
+    ] {
+        let method = method_item_with_attrs(file, owner, name, attrs)?;
+        if method.sig != expected || method.vis != parse_quote!(pub(super)) {
+            return Err(format!(
+                "identity accessor signature changed: {owner}::{name}"
+            ));
+        }
+    }
     let getter =
         super::gc_reserved::method_with_attrs(file, "NodeSegment", "identity_ref", &legacy)?;
     let setter =

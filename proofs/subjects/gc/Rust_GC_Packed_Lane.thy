@@ -1,5 +1,5 @@
 theory Rust_GC_Packed_Lane
-  imports Rust_GC_Pool_Layout
+  imports Rust_GC_Pool_Layout Rust_D4_Shape_Bytes
 begin
 
 text \<open>The source-linked extraction covers the pooled child branch and
@@ -98,6 +98,112 @@ proof (rule bit_eqI)
       Let_def bit_and_iff bit_or_iff bit_not_iff bit_push_bit_iff bit_drop_bit_eq
       Word.bit_mask_iff possible_bit_word)
     done
+qed
+
+text \<open>The pooled identity is carried by a packed u32 orbit word and a
+  packed byte containing the physical frame.  This component result assumes
+  the exact byte assembled by the caller and independent initialized words;
+  it does not establish the caller's frame encoding or pool ownership.\<close>
+lemma rust_gc_identity_components_after_write:
+  assumes orbit: "orbit AND mask 32 = orbit"
+    and flags: "flags AND mask 8 = flags"
+  shows "(rust_gc_packed_read (rust_gc_packed_write orbit_word row orbit) row,
+          rust_gc_byte_read (rust_gc_byte_write flags_word row flags) row) = (orbit, flags)"
+  by (simp add: rust_gc_packed_read_after_write[OF orbit]
+      rust_gc_byte_read_after_write[OF flags])
+
+lemma rust_gc_identity_frame_roundtrip:
+  fixes old_flags frame_val :: "8 word"
+  assumes frame: "frame_val AND mask 3 = frame_val"
+  shows "rust_gc_identity_frame (rust_gc_identity_flags old_flags frame_val) = frame_val"
+proof (rule bit_eqI)
+  fix n
+  have high: "n \<ge> 3 \<Longrightarrow> \<not> bit frame_val n" for n
+  proof -
+    assume "n \<ge> 3"
+    moreover have "bit (frame_val AND mask 3) n = bit frame_val n" using frame by simp
+    ultimately show ?thesis by (simp add: bit_and_iff Word.bit_mask_iff possible_bit_word)
+  qed
+  have doubled: "bit (frame_val * 2) (Suc n) \<longleftrightarrow> n < 7 \<and> bit frame_val n"
+    using bit_double_Suc_iff[of frame_val n]
+    by (simp only: mult.commute[of "2 :: 8 word" frame_val] possible_bit_word; simp)
+  show "bit (rust_gc_identity_frame (rust_gc_identity_flags old_flags frame_val)) n = bit frame_val n"
+    using high doubled
+    by (auto simp: rust_gc_identity_frame_def rust_gc_identity_flags_def bit_and_iff
+        bit_or_iff bit_push_bit_iff bit_drop_bit_eq possible_bit_word)
+qed
+
+text \<open>The handle bridge uses the existing source-linked D4 byte model.
+  This establishes the frame encoding only, not ownership or a completed
+  relocation of the corresponding orbit word.\<close>
+lemma rust_gc_frame_mask_from_bound:
+  assumes frame: "frame_code < 8"
+  shows "(of_nat frame_code :: 8 word) AND mask 3 = of_nat frame_code"
+proof -
+  have range: "frame_code < 256" using frame by presburger
+  have unat_eq: "unat (of_nat frame_code :: 8 word) = frame_code"
+    using range by (simp add: unat_of_nat)
+  show ?thesis using frame unat_eq by (simp add: mask_eq_iff uint_nat)
+qed
+
+theorem rust_gc_identity_frame_handle_roundtrip:
+  fixes old_flags :: "8 word" and orbit_id :: "32 word"
+  assumes frame: "frame_code < 8"
+  shows "rust_shape_frame_code
+    (rust_shape_replace_frame (rust_shape_new_bytes orbit_id)
+      (rust_gc_identity_frame (rust_gc_identity_flags old_flags (of_nat frame_code)))) = Some frame_code"
+proof -
+  have bounded: "(of_nat frame_code :: 8 word) AND mask 3 = of_nat frame_code"
+    by (rule rust_gc_frame_mask_from_bound[OF frame])
+  have decoded: "rust_gc_identity_frame (rust_gc_identity_flags old_flags (of_nat frame_code)) = of_nat frame_code"
+    by (rule rust_gc_identity_frame_roundtrip[OF bounded])
+  show ?thesis using rust_shape_replaced_frame[OF frame, of orbit_id] decoded by simp
+qed
+
+lemma rust_gc_identity_orbit_zero_extension:
+  fixes orbit_id :: "32 word"
+  shows "(ucast orbit_id :: 64 word) AND mask 32 = ucast orbit_id"
+  by (rule bit_eqI) (auto simp: bit_and_iff bit_ucast_iff Word.bit_mask_iff possible_bit_word dest: bit_imp_possible_bit)
+
+lemma rust_gc_identity_flag_zero_extension:
+  fixes flags_val :: "8 word"
+  shows "(ucast flags_val :: 64 word) AND mask 8 = ucast flags_val"
+  by (rule bit_eqI) (auto simp: bit_and_iff bit_ucast_iff Word.bit_mask_iff possible_bit_word dest: bit_imp_possible_bit)
+
+text \<open>These are single initialized-word operations. The scan, pool
+  ownership, address non-aliasing, and row lifetime are separate premises
+  of a whole-arena relocation argument.\<close>
+theorem rust_gc_identity_packed_components_roundtrip:
+  fixes orbit_id :: "32 word" and old_flags :: "8 word"
+  assumes frame: "frame_code < 8"
+  shows "(ucast (rust_gc_packed_read
+            (rust_gc_packed_write orbit_word row (ucast orbit_id)) row) :: 32 word) = orbit_id"
+    and "rust_shape_frame_code
+      (rust_shape_replace_frame (rust_shape_new_bytes orbit_id)
+        (rust_gc_identity_frame (ucast (rust_gc_byte_read
+          (rust_gc_byte_write flag_word row
+            (ucast (rust_gc_identity_flags old_flags (of_nat frame_code)))) row)))) = Some frame_code"
+proof -
+  have orbit_cast: "(ucast (ucast orbit_id :: 64 word) :: 32 word) = orbit_id"
+    by (rule bit_eqI) (auto simp: bit_ucast_iff possible_bit_word)
+  have flag_cast: "(ucast (ucast f :: 64 word) :: 8 word) = f" for f :: "8 word"
+    by (rule bit_eqI) (auto simp: bit_ucast_iff possible_bit_word)
+  show "(ucast (rust_gc_packed_read
+      (rust_gc_packed_write orbit_word row (ucast orbit_id)) row) :: 32 word) = orbit_id"
+    using rust_gc_packed_read_after_write[OF rust_gc_identity_orbit_zero_extension, of orbit_word row]
+    by (simp add: orbit_cast)
+  have read_flags: "rust_gc_byte_read
+      (rust_gc_byte_write flag_word row
+        (ucast (rust_gc_identity_flags old_flags (of_nat frame_code)))) row =
+      ucast (rust_gc_identity_flags old_flags (of_nat frame_code))"
+    by (rule rust_gc_byte_read_after_write[OF rust_gc_identity_flag_zero_extension])
+  show "rust_shape_frame_code
+      (rust_shape_replace_frame (rust_shape_new_bytes orbit_id)
+        (rust_gc_identity_frame (ucast (rust_gc_byte_read
+          (rust_gc_byte_write flag_word row
+            (ucast (rust_gc_identity_flags old_flags (of_nat frame_code)))) row)))) = Some frame_code"
+    using rust_gc_identity_frame_handle_roundtrip[OF frame, where old_flags=old_flags and orbit_id=orbit_id]
+      read_flags flag_cast by simp
 qed
 
 end

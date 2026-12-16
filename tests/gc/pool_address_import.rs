@@ -35,7 +35,18 @@ fn packed_child_operations_are_source_derived() -> Result<(), String> {
     assert!(hol.contains("rust_gc_packed_write"));
     assert!(hol.contains("rust_gc_byte_read"));
     assert!(hol.contains("rust_gc_byte_write"));
+    assert!(hol.contains("rust_gc_identity_flags"));
+    assert!(hol.contains("rust_gc_identity_frame"));
     Ok(())
+}
+
+#[test]
+fn wrong_identity_flag_mask_is_refused() {
+    let result = asl_proof_import::gc_pool_packed::translate(
+        include_str!("../fixtures/gc/identity-flags-wrong.fixture"),
+        include_str!("../../src/hashlife/handles.rs"),
+    );
+    assert!(matches!(result, Err(reason) if reason == "identity flag mask changed"));
 }
 
 #[test]
