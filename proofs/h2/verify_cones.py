@@ -50,6 +50,7 @@ class QueryResult(TypedDict):
 class Receipt(TypedDict):
     schema: str
     sourceSha256: str
+    mortonSha256: str
     inputSha256: str
     verifierSha256: str
     maskRowMajor: str
@@ -183,7 +184,10 @@ def run(input_path: Path, source: Path, cross_check: bool) -> Receipt:
         raise ValueError("H2 donor must be an object")
     imported = cast(dict[str, object], imported)
     source_sha = hashlib.sha256(source.read_bytes()).hexdigest()
-    if imported["schema"] != "asimplelife-h2-donor-v1" or imported["sourceSha256"] != source_sha:
+    morton_sha = hashlib.sha256((source.parent.parent / "morton.rs").read_bytes()).hexdigest()
+    if (imported.get("schema") != "asimplelife-h2-donor-v2"
+            or imported.get("sourceSha256") != source_sha
+            or imported.get("mortonSha256") != morton_sha):
         raise ValueError("H2 donor pin mismatch")
     mask_text = imported.get("rowMajorNwLsb")
     raw_masks = imported.get("mortonNwMsb")
@@ -210,7 +214,8 @@ def run(input_path: Path, source: Path, cross_check: bool) -> Receipt:
     if mutation_witness is None:
         raise RuntimeError("mask mutation was not rejected")
     return {
-        "schema": "asimplelife-h2-cone-miter-v2",
+        "schema": "asimplelife-h2-cone-miter-v3",
+        "mortonSha256": morton_sha,
         "sourceSha256": source_sha,
         "inputSha256": hashlib.sha256(payload).hexdigest(),
         "verifierSha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),

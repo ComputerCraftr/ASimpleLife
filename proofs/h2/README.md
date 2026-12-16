@@ -6,7 +6,7 @@ tiles is empty. A zero discrepancy count therefore supports clearing an
 admitted tile for a two-tick prediction.
 
 The Rust test exports the masks from the same AST import used by Isabelle. The
-checker verifies the donor digest and compares the eight imported masks with
+checker verifies both the guard and Morton helper digests and compares the eight imported masks with
 its own Morton encoding of the geometric images. It tries exact packed
 Boolean evaluation for cones with at most 16 variables and uses a bounded
 Z3 query for larger cones. The optional cross-check runs Z3 on the packed

@@ -2,8 +2,17 @@
 use std::collections::BTreeMap;
 use syn::{Expr, Item, Stmt, parse_quote};
 
-pub fn checked_expression(source: &str) -> Result<Expr, String> {
+pub fn checked_expression(source: &str) -> Result<(Expr, Vec<u64>), String> {
     let file = syn::parse_file(source).map_err(|error| error.to_string())?;
+    if file.attrs.iter().any(|a| !a.path().is_ident("doc"))
+        || !file.items.iter().all(|i| match i {
+            Item::Fn(f) => f.sig.ident == "morton3" || f.sig.ident == "periodic_slot",
+            Item::Mod(m) => m.ident == "tests" && m.attrs == [parse_quote!(#[cfg(test)])],
+            _ => false,
+        })
+    {
+        return Err("unexpected Morton namespace or configuration".into());
+    }
     let mut found = file.items.iter().filter_map(|item| match item {
         Item::Fn(function) if function.sig.ident == "morton3" => Some(function),
         _ => None,
@@ -26,7 +35,8 @@ pub fn checked_expression(source: &str) -> Result<Expr, String> {
         != parse_quote!(if x >= 8 || y >= 8 {
             return None;
         })
-        || !matches!(&*call.func, Expr::Path(path) if path.path.is_ident("Some"))
+        || !call.attrs.is_empty()
+        || *call.func != parse_quote!(Some)
         || call.args.len() != 1
     {
         return Err("changed Morton bounds or result".into());
@@ -69,6 +79,7 @@ pub fn checked_expression(source: &str) -> Result<Expr, String> {
     {
         return Err("changed periodic address helper".into());
     }
+    let mut offsets = Vec::with_capacity(64);
     for y in 0..8_u64 {
         for x in 0..8_u64 {
             let vars = BTreeMap::from([("x".to_string(), x), ("y".to_string(), y)]);
@@ -77,10 +88,11 @@ pub fn checked_expression(source: &str) -> Result<Expr, String> {
             for bit in (0..3).rev() {
                 expected = 4 * expected + 2 * ((y >> bit) & 1) + ((x >> bit) & 1);
             }
+            offsets.push(actual);
             if actual != expected {
                 return Err("Morton helper disagrees on bounded coordinates".into());
             }
         }
     }
-    Ok(expr.clone())
+    Ok((expr.clone(), offsets))
 }

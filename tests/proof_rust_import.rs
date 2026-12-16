@@ -58,7 +58,8 @@ fn export_h2_sat_input_when_requested() -> Result<(), Box<dyn std::error::Error>
         write!(source_sha256, "{byte:02x}")?;
     }
     let input = serde_json::json!({
-        "schema": "asimplelife-h2-donor-v1",
+        "schema": "asimplelife-h2-donor-v2",
+        "mortonSha256": format!("{:x}", Sha256::digest(MORTON_SOURCE)),
         "sourceSha256": source_sha256,
         "rowMajorNwLsb": format!("0x{:016x}", masks.base),
         "mortonNwMsb": masks.morton.map(|mask| format!("0x{mask:016x}")),

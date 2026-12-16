@@ -39,6 +39,16 @@ definition layout_perimeter_point :: "nat \<Rightarrow> (nat \<times> nat) optio
 definition layout_perimeter_index :: "(nat \<times> nat) \<Rightarrow> nat option" where
   "layout_perimeter_index p = map_of (zip layout_perimeter6 [0..<24]) p"
 
+lemma layout_imported_morton:
+  "list_all (\<lambda>x. list_all (\<lambda>y. rust_morton_address x y = Some (layout_morton3 x y))
+    [0..<8]) [0..<8]"
+  by eval
+
+lemma layout_imported_refusal:
+  assumes "8 \<le> x \<or> 8 \<le> y"
+  shows "rust_morton_address x y = None"
+  using assms by (auto simp: rust_morton_address_def)
+
 lemma layout_morton_guarded_extended:
   assumes "x < 8" "y < 8"
   shows "layout_morton_extended x y = layout_morton3 x y"

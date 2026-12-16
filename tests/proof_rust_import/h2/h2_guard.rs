@@ -113,10 +113,11 @@ impl syn::visit_mut::VisitMut for EraseArms {
 pub struct GuardMasks {
     pub base: u64,
     pub morton: [u64; 8],
+    offsets: Vec<u64>,
 }
 
 pub fn import_masks(source: &str, helper: &str) -> Result<GuardMasks, String> {
-    let morton_expr = crate::morton::checked_expression(helper)?;
+    let (morton_expr, offsets) = crate::morton::checked_expression(helper)?;
     let file = syn::parse_file(source).map_err(|e| e.to_string())?;
     let mut mask = None;
     let mut transformed = None;
@@ -342,18 +343,26 @@ pub fn import_masks(source: &str, helper: &str) -> Result<GuardMasks, String> {
     Ok(GuardMasks {
         base,
         morton: output,
+        offsets,
     })
 }
 
 pub fn translate(source: &str, helper: &str) -> Result<String, String> {
-    let GuardMasks { base, morton } = import_masks(source, helper)?;
+    let GuardMasks {
+        base,
+        morton,
+        offsets,
+    } = import_masks(source, helper)?;
     let elements = morton
         .iter()
         .map(|n| format!("{n} :: 64 word"))
         .collect::<Vec<_>>()
         .join(", ");
     Ok(format!(
-        r#"definition rust_h2_base_mask :: "64 word" where "rust_h2_base_mask = {base}"
+        r#"definition rust_morton_address :: "nat \<Rightarrow> nat \<Rightarrow> nat option" where
+  "rust_morton_address x y = (if x < 8 \<and> y < 8 then Some ({offsets:?} ! (8*y+x)) else None)"
+
+definition rust_h2_base_mask :: "64 word" where "rust_h2_base_mask = {base}"
 
 definition rust_h2_masks :: "64 word list" where "rust_h2_masks = [{elements}]"
 
