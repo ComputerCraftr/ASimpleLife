@@ -8,17 +8,24 @@ published generation, position and cells unchanged.
 The default build enables `pooled-loader-scratch` and `reserved-gc-step`.
 For a generation-zero grid, the loader tries to prepare packed tiles within
 the engine limit. It can reuse that workspace for joins during advancement.
-If preparation declines, the original grid goes through the ordinary loader.
+The headless CLI selects the ordinary loader up front for grids of at most
+four occupied chunks and for sources outside bounded admission. Once tile
+construction starts, the loader keeps the partial build while requesting a
+smaller batch if necessary. If that fails, it reports the refusal and leaves
+the destination unchanged. It does not load the same grid a second time.
 The budget covers engine storage, scratch and transient reservations. Input
 parsing, terminal rendering and process overhead are outside that budget.
 
 The polled scheduler can prepare a single step automatically. A synchronous
 one-tick call below both the soft limit and half the hard limit keeps the
 ordinary advance so repeat detection can compare successive DAG witnesses.
-For longer requests
-it also checks the whole horizon before preparing a step when pooled join
+For longer requests it also checks the whole horizon before preparing a step when pooled join
 storage is available and the session retains more than half its limit.
 Reclaimed rows can be reused without returning bytes to the operating system.
+A completed vacancy probe can survive capacity growth only before shape
+lookup starts and while the scheduler, epochs, row counts and index revisions
+still match. Otherwise the join probes again. Bounded cleanup clears deleted
+entries in a probe group only when the group already has an empty lane.
 
 For explicit reservation, the caller sets the
 limits, requests `reserve_step_rows` and `reserve_gc_shape_workspace`, and

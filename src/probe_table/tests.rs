@@ -926,7 +926,8 @@ fn bounded_tombstone_cleanup_keeps_full_wrap_collisions() {
 fn bounded_tombstone_cleanup_preserves_full_generic_table() {
     let mut table = ProbeTable::with_capacity(ProbeMode::Mutable, 40);
     let slots = table.controls.len() * super::GROUP_WIDTH;
-    for key in 0..slots as u64 {
+    let keys = u64::try_from(slots).or_invariant("test capacity fits u64");
+    for key in 0..keys {
         table
             .insert_known_unique_no_grow(Entry {
                 key,
@@ -945,7 +946,7 @@ fn bounded_tombstone_cleanup_preserves_full_generic_table() {
                 &mut super::ProbeWorkReceipt::default(),
                 |key, _| !remove_odd || key % 2 == 0,
             );
-            for key in (0..slots as u64).step_by(2) {
+            for key in (0..keys).step_by(2) {
                 assert_eq!(table.get_with_fingerprint(&key, 3), Some(key + 1));
             }
             if done {
