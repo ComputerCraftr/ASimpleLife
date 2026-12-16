@@ -105,4 +105,47 @@ proof -
   show ?thesis using cell packed_join_source_bit[OF x y, where word=word] by simp
 qed
 
+
+text \<open>The checked level-three parent-prefix caller combines the four
+  ordered child prefixes. If each already denotes its physical child, and
+  the packed constructor's linked leaves are live and correct, the resulting
+  canonical key prefix is the actual packed source. This is the release-mode
+  fact needed by the debug assertion; the premises still require an arena and
+  owner invariant for each child.\<close>
+
+theorem packed_join_source_is_parent_prefix:
+  fixes word :: "64 word" and words :: "128 word list"
+  assumes children: "\<And>q u v. q < 4 \<Longrightarrow> u < 4 \<Longrightarrow> v < 4 \<Longrightarrow>
+    bit (words ! q) (127 - encoded_morton u v) =
+      faq_tree_cell pop child 2 (child root q) (int u) (int v)"
+    and leaves: "\<And>q k b. q < 4 \<Longrightarrow> k < 4 \<Longrightarrow> b < 4 \<Longrightarrow>
+      (pop (child (child (child root q) k) b) \<noteq> 0) = rust_packed_join_leaf word q k b"
+  shows "(ucast (drop_bit 64 (rust_equal_prefix_parent 16 words)) :: 64 word) = word"
+proof (rule bit_eqI)
+  fix i
+  show "bit (ucast (drop_bit 64 (rust_equal_prefix_parent 16 words)) :: 64 word) i = bit word i"
+  proof (cases "i < 64")
+    case False
+    then show ?thesis by (auto dest: bit_imp_le_length)
+  next
+    case True
+    obtain x y where x: "x < 8" and y: "y < 8" and index: "63 - encoded_morton x y = i"
+      using tile_morton_address_complete[OF True] by blast
+    have bound: "encoded_morton x y < 64"
+      using morton_small x y by (auto simp: list_all_iff)
+    have bx: "x < 2 * 2^2" and by_: "y < 2 * 2^2" using x y by simp_all
+    have child_prefix: "\<And>q u v. q < 4 \<Longrightarrow> u < 2^2 \<Longrightarrow> v < 2^2 \<Longrightarrow>
+      bit (words ! q) (127 - encoded_morton u v) = faq_tree_cell pop child 2 (child root q) (int u) (int v)"
+      using children by simp
+    have level: "(2::nat) \<in> {0,1,2}" by simp
+    note prefix = packet_parent_prefix_preserves_tree[OF level bx by_ child_prefix]
+    note high = packet_prefix_high_bit[OF bound, where prefix="rust_equal_prefix_parent 16 words"]
+    note physical = packed_join_linked_leaves_tree[OF x y leaves]
+    have equal: "bit (ucast (drop_bit 64 (rust_equal_prefix_parent 16 words)) :: 64 word)
+        (63 - encoded_morton x y) = bit word (63 - encoded_morton x y)"
+      using high prefix physical by simp
+    show ?thesis using equal index by simp
+  qed
+qed
+
 end
