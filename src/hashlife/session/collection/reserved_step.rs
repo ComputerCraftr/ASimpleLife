@@ -357,12 +357,13 @@ impl Stream {
     pub(super) fn supports_requested_horizon(s: &HashLifeSession, generations: u64) -> bool {
         const WORST_TICK_POSITIONS: u64 = 1 << (2 * (MAX_LEVEL - 1));
         const MAX_REQUEST_POSITIONS: u64 = 1 << 24;
-        Self::supports_horizon(s, generations)
-            || (generations > 1
-                && generations
-                    .checked_mul(WORST_TICK_POSITIONS)
-                    .is_some_and(|positions| positions <= MAX_REQUEST_POSITIONS)
-                && Self::supports_horizon(s, 1))
+        s.current_generation.checked_add(generations).is_some()
+            && (Self::supports_horizon(s, generations)
+                || (generations > 1
+                    && generations
+                        .checked_mul(WORST_TICK_POSITIONS)
+                        .is_some_and(|positions| positions <= MAX_REQUEST_POSITIONS)
+                    && Self::supports_horizon(s, 1)))
     }
 
     #[cfg(not(feature = "bounded-stream-continuation"))]

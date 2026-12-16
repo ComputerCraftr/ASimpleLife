@@ -320,6 +320,10 @@ name = "gc_backoff_import"
 path = "tests/gc/gc_backoff_import.rs"
 
 [[test]]
+name = "gc_short_boundary"
+path = "tests/gc/short_boundary.rs"
+
+[[test]]
 name = "gc_jump_import"
 path = "tests/gc/gc_jump_import.rs"
 
@@ -336,12 +340,20 @@ name = "gc_reserved_import"
 path = "tests/gc/gc_reserved_import.rs"
 
 [[test]]
+name = "gc_same_session"
+path = "tests/gc/gc_same_session.rs"
+
+[[test]]
 name = "gc_retry_identity_import"
 path = "tests/gc/gc_retry_identity_import.rs"
 
 [[test]]
 name = "gc_shape_backing_import"
 path = "tests/gc/gc_shape_backing_import.rs"
+
+[[test]]
+name = "gc_short_supervisor"
+path = "tests/gc/short_supervisor.rs"
 
 [[test]]
 name = "gc_slot_import"

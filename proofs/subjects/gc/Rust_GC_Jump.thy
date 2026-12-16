@@ -6,12 +6,16 @@ text \<open>The new admission branch is a bounded arithmetic projection. The
   checked one-tick geometry and later stream ownership remain separate.\<close>
 
 theorem rust_short_continuation_new_branch_bounded:
-  "rust_short_continuation False n multiply_ok one \<Longrightarrow>
-    2 \<le> n \<and> n \<le> 4 \<and> multiply_ok \<and> one"
+  "rust_short_continuation whole False n multiply_ok one \<Longrightarrow>
+    whole \<and> 2 \<le> n \<and> n \<le> 4 \<and> multiply_ok \<and> one"
   by (auto simp: rust_short_continuation_def; linarith)
 
 theorem rust_short_continuation_preserves_old_acceptance:
-  "rust_short_continuation True n multiply_ok one"
+  "rust_short_continuation whole True n multiply_ok one = whole"
+  by (simp add: rust_short_continuation_def)
+
+theorem rust_short_continuation_requires_whole_generation:
+  "rust_short_continuation whole old n multiply_ok one \<Longrightarrow> whole"
   by (simp add: rust_short_continuation_def)
 
 text \<open>The imported projection concerns admission, committed boundary selection,

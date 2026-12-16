@@ -21,8 +21,73 @@ fn short_continuation_bounds_work_and_rejects_overflow() {
     assert!(Stream::supports_requested_horizon(&session, 3));
     assert!(!Stream::supports_requested_horizon(&session, 0));
     assert!(!Stream::supports_requested_horizon(&session, 5));
+    session.current_generation = u64::MAX - 1;
+    assert!(!Stream::supports_requested_horizon(&session, 3));
+    let mut overflow = session.into_jump_polled_advance(3);
+    assert!(!overflow.has_prepared_stream());
+    let failure = loop {
+        if let HashLifeAdvancePoll::Complete(result) = overflow.poll() {
+            break result;
+        }
+    };
+    assert!(matches!(
+        failure,
+        Err(HashLifeAdvanceError::GenerationOverflow { .. })
+    ));
+    let mut session = overflow.into_session();
+    assert_eq!(session.generation(), u64::MAX - 1);
     session.current_generation = u64::MAX;
     assert!(!Stream::supports_requested_horizon(&session, 3));
+}
+
+#[cfg(feature = "bounded-stream-continuation")]
+#[test]
+fn short_continuation_rechecks_origin_after_each_commit() {
+    let mut grid = BitGrid::empty();
+    grid.set(0, 0, true);
+    grid.set(1151, 1023, true);
+    let mut session = HashLifeSession::new();
+    session.try_load_grid(&grid).or_invariant("load");
+    let delta = (i64::MIN + 3)
+        .checked_sub(session.current_origin_x)
+        .or_invariant("representable shift");
+    session.shift_origin(delta, 0).or_invariant("shift");
+    assert!(Stream::supports_requested_horizon(&session, 3));
+    assert!(session.reserve_step_rows(16_384));
+    assert!(session.reserve_gc_shape_workspace(20_000));
+    let mut advance = session.into_polled_advance(1);
+    assert!(advance.has_prepared_stream());
+    let result = loop {
+        if let HashLifeAdvancePoll::Complete(result) = advance.poll() {
+            break result;
+        }
+    };
+    result.or_invariant("first tick");
+    let mut session = advance.into_session();
+    assert_eq!(session.current_origin_x, i64::MIN + 1);
+    assert!(Stream::new(&session).is_none());
+    let before = session.sample_grid().or_invariant("committed grid");
+    let mut next = session.into_polled_advance(2);
+    assert!(!next.has_prepared_stream());
+    let result = loop {
+        if let HashLifeAdvancePoll::Complete(result) = next.poll() {
+            break result;
+        }
+    };
+    let mut session = next.into_session();
+    match result {
+        Ok(_) => assert_eq!(
+            session.sample_grid().or_invariant("result"),
+            step_grid(&step_grid(&before))
+        ),
+        Err(HashLifeAdvanceError::CoordinateRangeExceeded {
+            completed_generations: 0,
+            ..
+        }) => {
+            assert_eq!(session.sample_grid().or_invariant("retained"), before);
+        }
+        other => crate::invariant_failure!("unexpected boundary result: {other:?}"),
+    }
 }
 
 #[test]

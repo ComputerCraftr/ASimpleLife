@@ -1,6 +1,6 @@
 #![cfg(all(feature = "future-memory-audit", feature = "pooled-loader-scratch"))]
 
-#[path = "../src/bin/future_measure/allocation_audit.rs"]
+#[path = "../../src/bin/future_measure/allocation_audit.rs"]
 mod allocation_audit;
 
 use a_simple_life::{

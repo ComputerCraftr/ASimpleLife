@@ -33,10 +33,11 @@ pub fn translate(stream: &str, owner: &str) -> Result<String, String> {
         pub(super) fn supports_requested_horizon(s: &HashLifeSession, generations: u64) -> bool {
             const WORST_TICK_POSITIONS: u64 = 1 << (2 * (MAX_LEVEL - 1));
             const MAX_REQUEST_POSITIONS: u64 = 1 << 24;
-            Self::supports_horizon(s, generations)
+            s.current_generation.checked_add(generations).is_some()
+                && (Self::supports_horizon(s, generations)
                 || (generations > 1 && generations.checked_mul(WORST_TICK_POSITIONS)
                     .is_some_and(|positions| positions <= MAX_REQUEST_POSITIONS)
-                    && Self::supports_horizon(s, 1))
+                    && Self::supports_horizon(s, 1)))
         }
     };
     let disabled: syn::ImplItemFn = parse_quote! {
@@ -187,6 +188,6 @@ pub fn translate(stream: &str, owner: &str) -> Result<String, String> {
     {
         return Err("changed pooled stream admission".into());
     }
-    Ok(r#"definition rust_short_continuation :: "bool \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool" where
-  "rust_short_continuation old n multiply_ok one = (old \<or> (n > 1 \<and> multiply_ok \<and> n * 4194304 \<le> 16777216 \<and> one))""#.into())
+    Ok(r#"definition rust_short_continuation :: "bool \<Rightarrow> bool \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool" where
+  "rust_short_continuation whole old n multiply_ok one = (whole \<and> (old \<or> (n > 1 \<and> multiply_ok \<and> n * 4194304 \<le> 16777216 \<and> one)))""#.into())
 }

@@ -14,3 +14,13 @@ Machine-specific registrations, raw results and logs belong under the
 ignored `evidence/` directory, not in this tree. See the
 [qualification guide](../docs/future-recurrence.md) for the applicable
 workloads, controls and limits before measuring a candidate.
+
+The supervised short-continuation evaluation is available through
+`python3 -B -m benchmarks.drivers.hashlife_short_promotion --help`. Its `plan`
+command creates a new plan from five distinct seeds; `build` creates the four
+stock, candidate, stock-audit, and candidate-audit binaries and the watchdog
+from one clean revision. `register` pins their build manifest and the plan. The
+`run` command checks real supervised outputs, dispatch, allocation and memory
+receipts, scalar reference results, and paired timings. Its result covers timing
+and memory; source proof, cancellation, and platform checks remain separate.
+Keep the resulting machine-local registration and evidence in ignored storage.
