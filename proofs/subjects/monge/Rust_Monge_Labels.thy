@@ -99,4 +99,82 @@ proof -
           (insert signs(7), linarith) | (insert signs(8), linarith)))
 qed
 
+text \<open>For fixed physical mark words and inlet order, a change of
+weights within one class preserves the complete latent witness set,
+the leftmost minimum in every row, and every adjacent minor after
+elimination. The numerical minimum still has to be reweighted.\<close>
+
+lemma cost_class_two_lanes:
+  fixes p q :: "64 word" and a b c d :: "8 word"
+  assumes same: "rust_cost_class (int (unat a)) (int (unat b)) =
+    rust_cost_class (int (unat c)) (int (unat d))"
+  defines "f \<equiv> rust_monge_cost p q a b" and "g \<equiv> rust_monge_cost p q c d"
+  shows "f i + f j \<le> f k + f l \<longleftrightarrow> g i + g j \<le> g k + g l"
+proof -
+  let ?v = "\<lambda>w::64 word. \<lambda>n. if bit w n then (1::int) else 0"
+  let ?delta = "\<lambda>w. ?v w i + ?v w j - ?v w k - ?v w l"
+  have bounds: "-2 \<le> ?delta w" "?delta w \<le> 2" for w
+    by (auto split: if_splits)
+  have linear: "int (rust_monge_cost p q u v n) =
+      ?v p n * int (unat u) + ?v q n * int (unat v)" for u v n
+    by (simp add: rust_monge_cost_def)
+  have diff: "(rust_monge_cost p q u v i + rust_monge_cost p q u v j \<le>
+        rust_monge_cost p q u v k + rust_monge_cost p q u v l) =
+      (?delta p * int (unat u) + ?delta q * int (unat v) \<le> 0)" for u v
+  proof -
+    have lift: "\<And>x y::nat. (x \<le> y) = (int x \<le> int y)" by simp
+    show ?thesis
+      apply (subst lift)
+      apply (simp only: of_nat_add linear algebra_simps)
+      by linarith
+  qed
+  show ?thesis unfolding f_def g_def diff
+    by (rule rust_cost_class_comparison[OF _ _ _ _ same bounds(1) bounds(2) bounds(1) bounds(2)]; simp)
+qed
+
+lemma cost_leftmost_cong:
+  assumes eq: "\<And>i j. A r i \<le> A r j \<longleftrightarrow> B r i \<le> B r j"
+  shows "fst (rust_monge_scan A r 0 3) = fst (rust_monge_scan B r 0 3)"
+proof -
+  let ?i = "fst (rust_monge_scan A r 0 3)"
+  let ?j = "fst (rust_monge_scan B r 0 3)"
+  have a: "?i \<le> 3" and b: "?j \<le> 3"
+    using rust_monge_scan_leftmost_interval[of 0 3 A r]
+      rust_monge_scan_leftmost_interval[of 0 3 B r] by auto
+  have left: "A r ?i \<le> A r ?j" "?j < ?i \<Longrightarrow> A r ?i < A r ?j"
+    using rust_monge_scan_leftmost[OF _ b, where low_col=0 and cost=A and row=r] by auto
+  have right: "B r ?j \<le> B r ?i" "?i < ?j \<Longrightarrow> B r ?j < B r ?i"
+    using rust_monge_scan_leftmost[OF _ a, where low_col=0 and cost=B and row=r] by auto
+  show ?thesis using left right eq[of ?i ?j] eq[of ?j ?i] by (metis le_antisym not_le)
+qed
+
+theorem rust_cost_class_retained_response:
+  fixes p q :: "64 word" and a b c d :: "8 word"
+    and rows cols f g :: "nat \<Rightarrow> nat"
+    and A B :: "nat \<Rightarrow> nat \<Rightarrow> nat"
+  assumes same: "rust_cost_class (int (unat a)) (int (unat b)) =
+    rust_cost_class (int (unat c)) (int (unat d))"
+  defines "f \<equiv> rust_monge_cost p q a b" and "g \<equiv> rust_monge_cost p q c d"
+    and "A \<equiv> rust_monge_cell f rows cols" and "B \<equiv> rust_monge_cell g rows cols"
+  shows "rust_monge_witnesses f = rust_monge_witnesses g"
+    and "rust_monge_certify A = rust_monge_certify B"
+    and "fst (rust_monge_scan A r 0 3) = fst (rust_monge_scan B r 0 3)"
+proof -
+  have pair: "f i + f j \<le> f k + f l \<longleftrightarrow> g i + g j \<le> g k + g l" for i j k l
+    unfolding f_def g_def by (rule cost_class_two_lanes[OF same])
+  have ord: "f i \<le> f j \<longleftrightarrow> g i \<le> g j" for i j using pair[of i 0 j 0] by simp
+  show "rust_monge_witnesses f = rust_monge_witnesses g"
+    by (simp only: rust_monge_witnesses_def Let_def rust_monge_eliminate_def snd_conv fst_conv ord)
+  let ?k = "\<lambda>i j. (rows i * 4 + cols j) * 2"
+  let ?pick = "\<lambda>i j. if f (?k i j) \<le> f (?k i j + 1) then ?k i j else ?k i j + 1"
+  have first: "A i j = f (?pick i j)" for i j
+    by (simp add: A_def rust_monge_cell_def Let_def rust_monge_eliminate_def min_def split: if_splits)
+  have second: "B i j = g (?pick i j)" for i j
+    by (simp add: B_def rust_monge_cell_def Let_def rust_monge_eliminate_def min_def ord split: if_splits)
+  show "rust_monge_certify A = rust_monge_certify B"
+    by (simp only: rust_monge_certify_def first pair second)
+  show "fst (rust_monge_scan A r 0 3) = fst (rust_monge_scan B r 0 3)"
+    by (rule cost_leftmost_cong; simp only: first second ord)
+qed
+
 end
