@@ -115,10 +115,10 @@ pub struct GuardMasks {
     pub morton: [u64; 8],
 }
 
-pub fn import_masks(source: &str) -> Result<GuardMasks, String> {
+pub fn import_masks(source: &str, helper: &str) -> Result<GuardMasks, String> {
+    let morton_expr = crate::morton::checked_expression(helper)?;
     let file = syn::parse_file(source).map_err(|e| e.to_string())?;
     let mut mask = None;
-    let mut morton = None;
     let mut transformed = None;
     let mut masks = None;
     let mut guard = None;
@@ -126,7 +126,6 @@ pub fn import_masks(source: &str) -> Result<GuardMasks, String> {
         let previous = match item {
             Item::Const(c) if c.ident == "H2_EMPTY_MASK" => mask.replace(c).map(|c| &c.ident),
             Item::Const(c) if c.ident == "H2_MORTON_MASKS" => masks.replace(c).map(|c| &c.ident),
-            Item::Fn(f) if f.sig.ident == "morton_index" => morton.replace(f).map(|f| &f.sig.ident),
             Item::Fn(f) if f.sig.ident == "transformed_morton_mask" => {
                 transformed.replace(f).map(|f| &f.sig.ident)
             }
@@ -147,16 +146,6 @@ pub fn import_masks(source: &str) -> Result<GuardMasks, String> {
         return Err("unsupported base mask initializer".into());
     }
     let base = expression(&mask.expr, &BTreeMap::new(), 64)?;
-    let morton = morton.ok_or("missing Morton function")?;
-    let morton_signature: syn::Signature =
-        syn::parse_str("const fn morton_index(x: u32, y: u32) -> u32")
-            .map_err(|e| format!("signature: {e}"))?;
-    if morton.sig != morton_signature || !morton.attrs.is_empty() {
-        return Err("unsupported Morton signature".into());
-    }
-    let [Stmt::Expr(morton_expr, None)] = morton.block.stmts.as_slice() else {
-        return Err("unsupported Morton body".into());
-    };
     let transformed = transformed.ok_or("missing H2 transform")?;
     let transform_signature: syn::Signature =
         syn::parse_str("const fn transformed_morton_mask(action: u8) -> u64")
@@ -173,7 +162,7 @@ pub fn import_masks(source: &str) -> Result<GuardMasks, String> {
     syn::visit_mut::VisitMut::visit_block_mut(&mut EraseArms, &mut checked);
     body_is(
         &checked,
-        r#"{ let mut result = 0_u64; let mut y = 0_u32; while y < 8 { let mut x = 0_u32; while x < 8 { if H2_EMPTY_MASK & (1_u64 << (y * 8 + x)) != 0 { let (a,b) = match action { _ => (0,0) }; result |= 1_u64 << (63 - morton_index(a,b)); } x += 1; } y += 1; } result }"#,
+        r#"{ let mut result = 0_u64; let mut y = 0_usize; while y < 8 { let mut x = 0_usize; while x < 8 { if H2_EMPTY_MASK & (1_u64 << (y * 8 + x)) != 0 { let (a,b) = match action { _ => (0,0) }; result |= 1_u64 << (63 - morton3(a,b)); } x += 1; } y += 1; } result }"#,
     )?;
     let masks = masks.ok_or("missing mask array")?;
     if !masks.attrs.is_empty()
@@ -240,7 +229,7 @@ pub fn import_masks(source: &str) -> Result<GuardMasks, String> {
                     return Err("transform coordinate out of bounds".into());
                 }
                 let vars = BTreeMap::from([("x".to_string(), a), ("y".to_string(), b)]);
-                let position = expression(morton_expr, &vars, 32)?;
+                let position = expression(&morton_expr, &vars, 64)?;
                 if position >= 64 {
                     return Err("Morton index out of bounds".into());
                 }
@@ -356,8 +345,8 @@ pub fn import_masks(source: &str) -> Result<GuardMasks, String> {
     })
 }
 
-pub fn translate(source: &str) -> Result<String, String> {
-    let GuardMasks { base, morton } = import_masks(source)?;
+pub fn translate(source: &str, helper: &str) -> Result<String, String> {
+    let GuardMasks { base, morton } = import_masks(source, helper)?;
     let elements = morton
         .iter()
         .map(|n| format!("{n} :: 64 word"))

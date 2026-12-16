@@ -1,5 +1,7 @@
 //! Narrow, fail-closed syntax-directed importer for the separator port geometry.
 
+pub mod morton;
+
 #[path = "../../src/test_support/source_policy/source_policy_duplicates_alpha.rs"]
 mod source_policy_alpha;
 mod syntax_path;

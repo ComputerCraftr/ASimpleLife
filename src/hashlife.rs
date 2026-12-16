@@ -34,6 +34,7 @@ mod geometry;
 mod handles;
 mod kernels;
 mod memory;
+mod morton;
 mod node;
 mod node_index;
 mod population;

@@ -7,7 +7,7 @@ const SOURCE: &str =
 #[test]
 fn parent_extinction_lowers_both_receiver_geometries() -> Result<(), String> {
     let geometries = extract(SOURCE)?;
-    let _generated = translate(SOURCE)?;
+    let _generated = translate(SOURCE, include_str!("../../src/hashlife/morton.rs"))?;
     assert_eq!(
         geometries,
         [

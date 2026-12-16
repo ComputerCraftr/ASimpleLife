@@ -1,4 +1,5 @@
 use asl_proof_import as lowering;
+const MORTON_SOURCE: &str = include_str!("../src/hashlife/morton.rs");
 const TILE_LAYOUT: &str = include_str!("../src/hashlife/tile_layout.rs");
 
 #[path = "proof_rust_import/syntax_path.rs"]
@@ -51,7 +52,7 @@ fn export_h2_sat_input_when_requested() -> Result<(), Box<dyn std::error::Error>
     let Some(path) = std::env::var_os("ASL_H2_SAT_INPUT") else {
         return Ok(());
     };
-    let masks = lowering::h2_guard::import_masks(H2_SOURCE)?;
+    let masks = lowering::h2_guard::import_masks(H2_SOURCE, MORTON_SOURCE)?;
     let mut source_sha256 = String::with_capacity(64);
     for byte in Sha256::digest(H2_SOURCE) {
         write!(source_sha256, "{byte:02x}")?;
@@ -70,10 +71,13 @@ fn export_h2_sat_input_when_requested() -> Result<(), Box<dyn std::error::Error>
 
 #[test]
 fn h2_guard_import_tracks_mask_actions_and_closure() -> Result<(), String> {
-    let original = lowering::h2_guard::translate(H2_SOURCE)?;
+    let original = lowering::h2_guard::translate(H2_SOURCE, MORTON_SOURCE)?;
     assert!(original.contains("rust_h2_leaf_empty"));
     let formatting = H2_SOURCE.replacen("bits & !mask == 0", "bits /* guard */ & !mask == 0", 1);
-    assert_eq!(original, lowering::h2_guard::translate(&formatting)?);
+    assert_eq!(
+        original,
+        lowering::h2_guard::translate(&formatting, MORTON_SOURCE)?
+    );
     let renamed = H2_SOURCE
         .replacen(
             "fn h2_leaf_empty(bits: u64)",
@@ -85,30 +89,36 @@ fn h2_guard_import_tracks_mask_actions_and_closure() -> Result<(), String> {
             "|candidate| word & !candidate == 0",
             1,
         );
-    assert_eq!(original, lowering::h2_guard::translate(&renamed)?);
+    assert_eq!(
+        original,
+        lowering::h2_guard::translate(&renamed, MORTON_SOURCE)?
+    );
     let mask = H2_SOURCE.replacen("0x10_0824_0000", "0x10_082c_0000", 1);
-    assert_ne!(original, lowering::h2_guard::translate(&mask)?);
+    assert_ne!(
+        original,
+        lowering::h2_guard::translate(&mask, MORTON_SOURCE)?
+    );
     let coordinate = H2_SOURCE.replacen("1 => (7 - y, x)", "1 => (6 - y, x)", 1);
-    let changed = lowering::h2_guard::translate(&coordinate);
+    let changed = lowering::h2_guard::translate(&coordinate, MORTON_SOURCE);
     assert!(changed.is_err() || changed? != original);
     let closure = H2_SOURCE.replacen("bits & !mask == 0", "bits | !mask == 0", 1);
-    assert!(lowering::h2_guard::translate(&closure).is_err());
-    let morton = H2_SOURCE.replacen("(y >> 2) & 1", "(y >> 1) & 1", 1);
-    let changed = lowering::h2_guard::translate(&morton);
+    assert!(lowering::h2_guard::translate(&closure, MORTON_SOURCE).is_err());
+    let morton = MORTON_SOURCE.replacen("(y >> 2) & 1", "(y >> 1) & 1", 1);
+    let changed = lowering::h2_guard::translate(H2_SOURCE, &morton);
     assert!(changed.is_err() || changed? != original);
     let unsafe_guard =
         H2_SOURCE.replacen("fn h2_leaf_empty(bits:", "unsafe fn h2_leaf_empty(bits:", 1);
-    assert!(lowering::h2_guard::translate(&unsafe_guard).is_err());
+    assert!(lowering::h2_guard::translate(&unsafe_guard, MORTON_SOURCE).is_err());
     let moving_closure = H2_SOURCE.replacen(".any(|mask|", ".any(move |mask|", 1);
-    assert!(lowering::h2_guard::translate(&moving_closure).is_err());
+    assert!(lowering::h2_guard::translate(&moving_closure, MORTON_SOURCE).is_err());
     let duplicate = format!("{H2_SOURCE}\nfn h2_leaf_empty(_: u64) -> bool {{ false }}");
-    assert!(lowering::h2_guard::translate(&duplicate).is_err());
-    let configured = H2_SOURCE.replacen(
-        "const fn morton_index",
-        "#[cfg(target_arch = \"x86_64\")]\nconst fn morton_index",
+    assert!(lowering::h2_guard::translate(&duplicate, MORTON_SOURCE).is_err());
+    let configured = MORTON_SOURCE.replacen(
+        "pub(super) const fn morton3",
+        "#[cfg(target_arch = \"x86_64\")]\npub(super) const fn morton3",
         1,
     );
-    assert!(lowering::h2_guard::translate(&configured).is_err());
+    assert!(lowering::h2_guard::translate(H2_SOURCE, &configured).is_err());
     Ok(())
 }
 

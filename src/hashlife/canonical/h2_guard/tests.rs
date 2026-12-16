@@ -2,10 +2,10 @@ use super::{H2_EMPTY_MASK, h2_leaf_empty};
 use crate::hashlife::{HashLifeEngine, NodeId, Symmetry};
 use std::collections::HashSet;
 
-fn quadrant_address(mut x: u32, mut y: u32) -> u32 {
+fn quadrant_address(mut x: usize, mut y: usize) -> usize {
     let mut address = 0;
     for half in [4, 2, 1] {
-        let quadrant = u32::from(x >= half) + 2 * u32::from(y >= half);
+        let quadrant = usize::from(x >= half) + 2 * usize::from(y >= half);
         address += quadrant * half * half;
         x %= half;
         y %= half;
@@ -170,7 +170,7 @@ fn morton_matches_recursive_physical_quadrants() {
     for y in 0..8 {
         for x in 0..8 {
             let expected = quadrant_address(x, y);
-            assert_eq!(super::morton_index(x, y), expected);
+            assert_eq!(crate::hashlife::morton::morton3(x, y), expected);
             let row = 1_u64 << (y * 8 + x);
             assert_eq!(
                 crate::hashlife::kernels::d4_tile::row_major_to_morton(row),
@@ -179,9 +179,9 @@ fn morton_matches_recursive_physical_quadrants() {
             );
         }
     }
-    assert_eq!(super::morton_index(1, 2), 9);
-    assert_eq!(super::morton_index(2, 1), 6);
+    assert_eq!(crate::hashlife::morton::morton3(1, 2), 9);
+    assert_eq!(crate::hashlife::morton::morton3(2, 1), 6);
     // The 8×8 helper masks higher coordinate bits. This out-of-chart value
     // is a negative control, not an admitted physical coordinate.
-    assert_eq!(super::morton_index(8, 0), 0);
+    assert_eq!(crate::hashlife::morton::morton3(8, 0), 0);
 }

@@ -1,7 +1,8 @@
 //! Check the bounded periodic-parent source guard and physical reader.
 use syn::{ImplItem, Item, parse_quote};
 
-pub fn translate(source: &str) -> Result<String, String> {
+pub fn translate(source: &str, helper: &str) -> Result<String, String> {
+    crate::morton::checked_expression(helper)?;
     let file = syn::parse_file(source).map_err(|error| error.to_string())?;
     super::check_rust_namespace_allow(
         &file,
@@ -69,8 +70,7 @@ pub fn translate(source: &str) -> Result<String, String> {
             let mut y = y % 16;
             if source.level == 4 { y %= 8; } else if y >= 8 { y = 15 - y; }
             let x_local = x & 7;
-            let morton = (x_local & 1) | ((y & 1) << 1) | ((x_local & 2) << 1)
-                | ((y & 2) << 2) | ((x_local & 4) << 2) | ((y & 4) << 3);
+            let morton = crate::hashlife::morton::morton3(x_local, y);
             source.words[x / 8] & (1_u64 << (63 - morton)) != 0
         }
     };
@@ -97,8 +97,8 @@ pub fn translate(source: &str) -> Result<String, String> {
             pub(super) fn read_packed_16(words: [u64; 4], x: u8, y: u8) -> bool {
                 let x = usize::from(x);
                 let y = usize::from(y);
-                let quadrant = (y / 8) * 2 + x / 8;
-                words[quadrant] & (1_u64 << ((y % 8) * 8 + x % 8)) != 0
+                let quadrant = crate::hashlife::tile_layout::slot(2,x,y);
+                words[quadrant] & (1_u64 << crate::hashlife::tile_layout::bit(x,y)) != 0
             }
         },
     ];

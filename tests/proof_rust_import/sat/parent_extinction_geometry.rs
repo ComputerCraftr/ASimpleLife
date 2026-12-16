@@ -110,7 +110,7 @@ fn lower_source_bit(source: &str) -> Result<&'static str, String> {
         return Err("changed source bit reader signature".into());
     }
     let stmts = &function.block.stmts;
-    if stmts.len() != 6
+    if stmts.len() != 5
         || stmts[0] != parse_quote!(let x = x % 16;)
         || stmts[1] != parse_quote!(let mut y = y % 16;)
         || stmts[2]
@@ -119,10 +119,8 @@ fn lower_source_bit(source: &str) -> Result<&'static str, String> {
             } else if y >= 8 {
                 y = 15 - y;
             })
-        || stmts[3]
-            != parse_quote!(let spread = |v: usize| (v & 1) | ((v & 2) << 1) | ((v & 4) << 2);)
-        || stmts[4] != parse_quote!(let offset = spread(x & 7) | (spread(y) << 1);)
-        || !matches!(&stmts[5], Stmt::Expr(expr, None) if *expr == parse_quote!(words[x >> 3] & (1_u64 << (63 - offset)) != 0))
+        || stmts[3] != parse_quote!(let offset = crate::hashlife::morton::morton3(x & 7, y);)
+        || !matches!(&stmts[4], Stmt::Expr(expr, None) if *expr == parse_quote!(words[x >> 3] & (1_u64 << (63 - offset)) != 0))
     {
         return Err("changed source bit address or value".into());
     }
@@ -555,7 +553,8 @@ definition rust_parent_receiver_inputs :: "64 word \<Rightarrow> 64 word \<Right
 "#)
 }
 
-pub fn translate(source: &str) -> Result<String, String> {
+pub fn translate(source: &str, helper: &str) -> Result<String, String> {
+    crate::morton::checked_expression(helper)?;
     let [a, b] = extract(source)?;
     let bit_reader = lower_source_bit(source)?;
     let receiver = lower_receiver(source)?;

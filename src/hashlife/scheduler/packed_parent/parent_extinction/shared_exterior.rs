@@ -24,8 +24,7 @@ fn source_bit(words: [u64; 2], level: u32, x: usize, y: usize) -> bool {
     } else if y >= 8 {
         y = 15 - y;
     }
-    let spread = |v: usize| (v & 1) | ((v & 2) << 1) | ((v & 4) << 2);
-    let offset = spread(x & 7) | (spread(y) << 1);
+    let offset = crate::hashlife::morton::morton3(x & 7, y);
     words[x >> 3] & (1_u64 << (63 - offset)) != 0
 }
 

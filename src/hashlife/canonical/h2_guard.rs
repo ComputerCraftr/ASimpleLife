@@ -1,22 +1,16 @@
 //! Exact sufficient guard for the source-proved H2 action family.
 //! The base mask uses row-major bits with bit zero at the northwest corner;
 //! predicate inputs use the canonical semantic prefix's MSB-first Morton bits.
+use crate::hashlife::morton::morton3;
 use crate::hashlife::{CanonicalStructKey, HashLifeEngine, NodeId, SemanticPrefix};
 
 pub(in crate::hashlife) const H2_EMPTY_MASK: u64 = 0x10_0824_0000;
 
-const fn morton_index(x: u32, y: u32) -> u32 {
-    (((y >> 2) & 1) * 2 + ((x >> 2) & 1)) * 16
-        + (((y >> 1) & 1) * 2 + ((x >> 1) & 1)) * 4
-        + (y & 1) * 2
-        + (x & 1)
-}
-
 const fn transformed_morton_mask(action: u8) -> u64 {
     let mut result = 0_u64;
-    let mut y = 0_u32;
+    let mut y = 0_usize;
     while y < 8 {
-        let mut x = 0_u32;
+        let mut x = 0_usize;
         while x < 8 {
             if H2_EMPTY_MASK & (1_u64 << (y * 8 + x)) != 0 {
                 let (a, b) = match action {
@@ -29,7 +23,7 @@ const fn transformed_morton_mask(action: u8) -> u64 {
                     6 => (x, 7 - y),
                     _ => (y, x),
                 };
-                result |= 1_u64 << (63 - morton_index(a, b));
+                result |= 1_u64 << (63 - morton3(a, b));
             }
             x += 1;
         }

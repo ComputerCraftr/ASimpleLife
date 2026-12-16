@@ -194,6 +194,7 @@ const DONORS: &[(&str, &str)] = &[
         "parent_polynomial.rs",
         "src/hashlife/session/parent_polynomial.rs",
     ),
+    ("morton.rs", "src/hashlife/morton.rs"),
     ("tile_layout.rs", "src/hashlife/tile_layout.rs"),
     ("through_session.rs", "src/hashlife/session/through_seam.rs"),
     (
@@ -519,6 +520,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         marked_parent,
         planar_tick,
         parent_polynomial,
+        morton,
         tile_layout,
         through_session,
         disconnected_atlas,
@@ -538,7 +540,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         return Err("missing Rust donor".into());
     };
     let mut generated = rust_import::render_theory(separator, h1, parent, tile_layout)?;
-    let mut h2_definition = rust_import::h2_guard::translate(h2)?;
+    let mut h2_definition = rust_import::h2_guard::translate(h2, morton)?;
     h2_definition.push_str(&rust_import::dense_extinction::translate(dense_extinction)?);
     let d4_definition = rust_import::d4_composition::render_composition(symmetry)?;
     let d4_codes = rust_import::d4_composition::render_codes(symmetry, hashlife)?;
@@ -577,7 +579,10 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::packet_source::translate(wide_miter_source)?,
         rust_import::parent_extinction_guard::translate(parent_extinction)?,
         rust_import::parent_empty_peer::translate(parent_empty_peer, parent_extinction)?,
-        rust_import::parent_extinction_geometry::translate(parent_extinction_shared_exterior)?,
+        rust_import::parent_extinction_geometry::translate(
+            parent_extinction_shared_exterior,
+            morton,
+        )?,
         rust_import::packet_caller::translate(parent_miter, constraint_wave, step0, discovery)?,
         rust_import::source_reuse::translate(shape_index)?,
         rust_import::source_reuse::translate_append(shapes)?,
@@ -612,7 +617,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::faq_response::translate(faq)?,
         rust_import::faq_schedule::translate(faq)?,
         rust_import::monge_session::translate(faq_session)?,
-        rust_import::periodic_source::translate(periodic_source)?,
+        rust_import::periodic_source::translate(periodic_source, morton)?,
         rust_import::faq_chart_world::translate(faq_session, faq_ai, faq, bitgrid)?,
         rust_import::monge_receiver::translate(faq_ai, monge)?,
         rust_import::bf_rom::translate(bf_rom)?,

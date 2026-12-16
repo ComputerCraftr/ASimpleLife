@@ -123,9 +123,10 @@ fn packet_product_imports_real_source() -> Result<(), String> {
 
 #[test]
 fn periodic_monge_source_imports_actual_callers() -> Result<(), String> {
-    lowering::periodic_source::translate(include_str!(
-        "../../src/hashlife/session/periodic_source.rs"
-    ))?;
+    lowering::periodic_source::translate(
+        include_str!("../../src/hashlife/session/periodic_source.rs"),
+        include_str!("../../src/hashlife/morton.rs"),
+    )?;
     lowering::monge_session::translate(include_str!("../../src/hashlife/session/faq_demand.rs"))?;
     lowering::monge_session::retained_key(include_str!(
         "../../src/hashlife/session/monge_cost.rs"
