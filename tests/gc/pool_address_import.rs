@@ -50,6 +50,28 @@ fn wrong_identity_flag_mask_is_refused() {
 }
 
 #[test]
+fn shape_word_coverage_guard_is_source_bound() -> Result<(), String> {
+    let hol = asl_proof_import::gc_shape_coverage::translate(include_str!(
+        "../../src/hashlife/gc/shape_mark.rs"
+    ))?;
+    assert!(hol.contains("rust_gc_shape_words_needed"));
+    assert!(hol.contains("rust_gc_shape_words_proceed"));
+    let bad = asl_proof_import::gc_shape_coverage::translate(include_str!(
+        "../fixtures/gc/shape-short-guard.fixture"
+    ));
+    assert!(matches!(bad, Err(reason) if reason == "shape coverage initialization guard"));
+    let bad = asl_proof_import::gc_shape_coverage::translate(include_str!(
+        "../fixtures/gc/shape-wrong-publication.fixture"
+    ));
+    assert!(matches!(bad, Err(reason) if reason == "shape coverage constructor publication"));
+    let bad = asl_proof_import::gc_shape_coverage::translate(include_str!(
+        "../fixtures/gc/shape-shadowed-snapshot.fixture"
+    ));
+    assert!(matches!(bad, Err(reason) if reason == "shape coverage constructor publication"));
+    Ok(())
+}
+
+#[test]
 fn epoch_transfer_guards_are_source_bound() -> Result<(), String> {
     let arena = split_arena_fixture::assemble(include_str!("../../src/hashlife/arena.rs"))?;
     let hol = asl_proof_import::gc_pool_epoch::translate(&arena)?;

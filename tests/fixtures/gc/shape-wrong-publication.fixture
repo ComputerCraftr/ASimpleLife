@@ -1,0 +1,12 @@
+impl HashLifeEngine {
+    fn new_shape_mark_cursor(&mut self, snapshot: MarkSnapshot, hard_limit: u128, reserve_rows: usize, reserved: bool,) -> Option<ShapeMarkCursor> {
+        let words_needed = snapshot.shape_count.checked_add(63)? / 64;
+        if hard_limit == 0 { return None; }
+        if hard_limit == 1 { return None; }
+        if hard_limit == 2 { return None; }
+        if reserved {
+            return Some(ShapeMarkCursor { snapshot, words_needed: 0 });
+        }
+        Some(ShapeMarkCursor { snapshot, words_needed })
+    }
+}

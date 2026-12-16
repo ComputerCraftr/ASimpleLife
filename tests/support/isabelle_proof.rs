@@ -155,6 +155,7 @@ const DONORS: &[(&str, &str)] = &[
     ),
     ("gc.rs", "src/hashlife/gc.rs"),
     ("root_walk.rs", "src/hashlife/gc/root_walk.rs"),
+    ("shape_mark.rs", "src/hashlife/gc/shape_mark.rs"),
     ("hashlife_session.rs", "src/hashlife/session.rs"),
     (
         "session_errors.rs",
@@ -527,6 +528,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         prepared_segment,
         gc,
         root_walk,
+        shape_mark,
         session_source,
         errors,
         stream,
@@ -689,6 +691,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::gc_pool_routes::translate(prepared_segment, arena)?,
         rust_import::gc_pool_layout::translate(prepared_segment)?,
         rust_import::gc_pool_packed::translate(arena, handles)?,
+        rust_import::gc_shape_coverage::translate(shape_mark)?,
         rust_import::gc_pool_epoch::translate(arena)?,
         rust_import::gc_shape_tail::translate(shape_rows, shape_trim, gc)?,
         rust_import::gc_shape_tail::translate_backing(shape_rows, memory, mandatory_nodes)?,

@@ -161,6 +161,8 @@ mod gc_reserved_stack;
 mod gc_reserved_ticket;
 #[path = "gc/gc_retry_identity.rs"]
 pub mod gc_retry_identity;
+#[path = "gc/gc_shape_coverage.rs"]
+pub mod gc_shape_coverage;
 #[path = "gc/gc_shape_tail.rs"]
 pub mod gc_shape_tail;
 #[path = "gc/gc_slot.rs"]
