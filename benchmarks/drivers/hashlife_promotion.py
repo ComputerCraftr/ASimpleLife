@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Register and run version 2 paired HashLife default qualification."""
+
 import argparse
 from collections.abc import Mapping
 import json
@@ -23,7 +24,16 @@ PRESSURE_CAP = 32 * 1024 * 1024
 PRESSURE_FLOOR = PRESSURE_CAP * 3 // 4
 ARTIFACTS = ("baseline", "candidate", "baseline_audit", "candidate_audit", "supervisor")
 JOINT_ARTIFACTS = ARTIFACTS + ("backoff_only", "backoff_audit")
-FLAT_PROFILE = ('pressureFlatAnswerEnabled', 'pressureCompactAnswerEnabled', 'pressureDenseActiveEnabled', 'pressureCompactActiveEnabled', 'pressureShardedActiveEnabled', 'pressureResultReclaimEnabled', 'resumableGcEnabled', 'compactShapeIndexEnabled')
+FLAT_PROFILE = (
+    "pressureFlatAnswerEnabled",
+    "pressureCompactAnswerEnabled",
+    "pressureDenseActiveEnabled",
+    "pressureCompactActiveEnabled",
+    "pressureShardedActiveEnabled",
+    "pressureResultReclaimEnabled",
+    "resumableGcEnabled",
+    "compactShapeIndexEnabled",
+)
 
 
 class D4Profile(NamedTuple):
@@ -40,7 +50,9 @@ D4_PROFILES = {
     "d4-task-reuse-v1": D4Profile(backoff=False, reuse=True),
     "d4-task-reuse-backoff-v1": D4Profile(backoff=True, reuse=True),
     "d4-task-flat-v1": D4Profile(backoff=False, reuse=True, flat=True),
-    "d4-task-flat-node-v1": D4Profile(backoff=False, reuse=True, flat=True, compact_node=True),
+    "d4-task-flat-node-v1": D4Profile(
+        backoff=False, reuse=True, flat=True, compact_node=True
+    ),
 }
 JOINT_VARIANTS = tuple(k for k, v in D4_PROFILES.items() if v.backoff)
 STAGED_VARIANTS = tuple(k for k, v in D4_PROFILES.items() if v.backoff is False)
@@ -104,16 +116,28 @@ def artifact_names(campaign: Mapping[str, object]) -> tuple[str, ...]:
 
 
 def positive(value: object) -> bool:
-    return (isinstance(value, (int, float)) and type(value) in (int, float)
-            and math.isfinite(value) and value > 0)
+    return (
+        isinstance(value, (int, float))
+        and type(value) in (int, float)
+        and math.isfinite(value)
+        and value > 0
+    )
 
 
-def qualify_timing(campaign: TimingCampaign, trials: list[dict[str, dict[str, list[float]]]]) -> TimingResult:
+def qualify_timing(
+    campaign: TimingCampaign, trials: list[dict[str, dict[str, list[float]]]]
+) -> TimingResult:
     """Compare paired median log changes against the preregistered A/A control."""
-    families = {item["case"]["name"]: item["case"]["family"] for item in campaign["cases"]}
-    targets = [name for name, family in families.items() if family == campaign["targetFamily"]]
+    families = {
+        item["case"]["name"]: item["case"]["family"] for item in campaign["cases"]
+    }
+    targets = [
+        name for name, family in families.items() if family == campaign["targetFamily"]
+    ]
     if len(targets) < 2 or len(trials) != TRIALS:
-        raise ValueError("promotion requires independent trials and multiple target cases")
+        raise ValueError(
+            "promotion requires independent trials and multiple target cases"
+        )
     candidate: dict[str, list[float]] = {name: [] for name in families}
     control: dict[str, list[float]] = {name: [] for name in families}
     for trial in trials:
@@ -126,13 +150,19 @@ def qualify_timing(campaign: TimingCampaign, trials: list[dict[str, dict[str, li
                     raise ValueError("trial requires seven valid measured pairs")
                 samples[name].append(statistics.median(map(math.log, ratios)))
 
-    target_changes = [statistics.median(candidate[name][i] for name in targets) for i in range(TRIALS)]
-    target_controls = [statistics.median(control[name][i] for name in targets) for i in range(TRIALS)]
+    target_changes = [
+        statistics.median(candidate[name][i] for name in targets) for i in range(TRIALS)
+    ]
+    target_controls = [
+        statistics.median(control[name][i] for name in targets) for i in range(TRIALS)
+    ]
     target_noise = max(math.log(MIN_TARGET_SIGNAL), *map(abs, target_controls))
     workloads: dict[str, TimingWorkload] = {}
     for name in families:
         noise = max(map(abs, control[name]))
-        tolerance = min(math.log(MAX_REGRESSION), max(math.log(NEGLIGIBLE_REGRESSION), noise))
+        tolerance = min(
+            math.log(MAX_REGRESSION), max(math.log(NEGLIGIBLE_REGRESSION), noise)
+        )
         change = statistics.median(candidate[name])
         workloads[name] = {
             "trialRatios": list(map(math.exp, candidate[name])),
@@ -149,7 +179,8 @@ def qualify_timing(campaign: TimingCampaign, trials: list[dict[str, dict[str, li
         "targetNoiseRatio": math.exp(target_noise),
         "repeatableTargetWin": target_passes,
         "workloads": workloads,
-        "qualified": target_passes and all(w["regressionGatePassed"] for w in workloads.values()),
+        "qualified": target_passes
+        and all(w["regressionGatePassed"] for w in workloads.values()),
     }
 
 
@@ -163,10 +194,26 @@ def source_revision() -> str:
 
 def validate_binary_source(revision: str) -> str:
     source = subprocess.check_output(
-        ["git", "rev-parse", "--verify", f"{revision}^{{commit}}"], cwd=cutover.ROOT, text=True
+        ["git", "rev-parse", "--verify", f"{revision}^{{commit}}"],
+        cwd=cutover.ROOT,
+        text=True,
     ).strip()
-    subprocess.run(["git", "diff", "--quiet", source, "HEAD", "--",
-                    "Cargo.toml", "Cargo.lock", "build.rs", "src"], cwd=cutover.ROOT, check=True)
+    subprocess.run(
+        [
+            "git",
+            "diff",
+            "--quiet",
+            source,
+            "HEAD",
+            "--",
+            "Cargo.toml",
+            "Cargo.lock",
+            "build.rs",
+            "src",
+        ],
+        cwd=cutover.ROOT,
+        check=True,
+    )
     return source
 
 
@@ -248,81 +295,153 @@ def timing_campaign(campaign: Campaign) -> RegisteredTiming:
 
 
 def validate_campaign(campaign: Campaign) -> None:
-    if (type(campaign["schemaVersion"]) is not int or campaign["schemaVersion"] not in (2, 3)
-            or campaign["trials"] != TRIALS
-            or campaign["warmups"] != WARMUPS or campaign["measuredPairs"] != PAIRS):
+    if (
+        type(campaign["schemaVersion"]) is not int
+        or campaign["schemaVersion"] not in (2, 3)
+        or campaign["trials"] != TRIALS
+        or campaign["warmups"] != WARMUPS
+        or campaign["measuredPairs"] != PAIRS
+    ):
         raise ValueError("invalid promotion version or trial counts")
-    if ((campaign["schemaVersion"] == 3 and campaign.get("qualificationKind") != "performance")
-            or (campaign["schemaVersion"] == 2 and "qualificationKind" in campaign)):
+    if (
+        campaign["schemaVersion"] == 3
+        and campaign.get("qualificationKind") != "performance"
+    ) or (campaign["schemaVersion"] == 2 and "qualificationKind" in campaign):
         raise ValueError("invalid promotion qualification kind")
-    if (type(campaign["requireNativeBaseTarget"]) is not bool
-            or any(not path or not all(type(value) is bool for value in path.values())
-                   for path in (campaign["baselinePath"], campaign["candidatePath"]))):
+    if type(campaign["requireNativeBaseTarget"]) is not bool or any(
+        not path or not all(type(value) is bool for value in path.values())
+        for path in (campaign["baselinePath"], campaign["candidatePath"])
+    ):
         raise ValueError("registered dispatch path flags must be boolean")
     if campaign["targetFamily"] == "spatial-wide":
         baseline = campaign["baselinePath"]
-        targets = [item["case"] for item in campaign["cases"]
-                   if item["case"]["family"] == "spatial-wide"]
-        if (campaign["auditScope"] != "d4-joint-v1"
-                or baseline.get("spatialJumpEnabled") is not False
-                or campaign["candidatePath"] != dict(baseline, spatialJumpEnabled=True)
-                or len(targets) < 2 or len({case["seed"] for case in targets}) != len(targets)
-                or any(case["workload"].get("operation") != "wide-soup" for case in targets)
-                or not any(item["case"]["workload"].get("operation") == "wide-soup-warm"
-                           for item in campaign["cases"])):
-            raise ValueError("spatial comparison requires distinct wide targets, warm control, and only the spatial feature changed")
-    elif (campaign["targetFamily"] == "d4-repeat"
-          or (campaign["candidatePath"].get("authoritativeD4Enabled")
-              and (campaign["schemaVersion"] == 2
-                   or campaign["baselinePath"].get("authoritativeD4Enabled") is not True))):
+        targets = [
+            item["case"]
+            for item in campaign["cases"]
+            if item["case"]["family"] == "spatial-wide"
+        ]
+        if (
+            campaign["auditScope"] != "d4-joint-v1"
+            or baseline.get("spatialJumpEnabled") is not False
+            or campaign["candidatePath"] != dict(baseline, spatialJumpEnabled=True)
+            or len(targets) < 2
+            or len({case["seed"] for case in targets}) != len(targets)
+            or any(case["workload"].get("operation") != "wide-soup" for case in targets)
+            or not any(
+                item["case"]["workload"].get("operation") == "wide-soup-warm"
+                for item in campaign["cases"]
+            )
+        ):
+            raise ValueError(
+                "spatial comparison requires distinct wide targets, warm control, and only the spatial feature changed"
+            )
+    elif campaign["targetFamily"] == "d4-repeat" or (
+        campaign["candidatePath"].get("authoritativeD4Enabled")
+        and (
+            campaign["schemaVersion"] == 2
+            or campaign["baselinePath"].get("authoritativeD4Enabled") is not True
+        )
+    ):
         baseline = campaign["baselinePath"]
         profile = d4_profile(campaign)
         joint = profile.backoff
         expected = dict(baseline, authoritativeD4Enabled=True)
-        if profile.reuse is False and (baseline.get("pressureReuseTasksEnabled") is not False or baseline.get("pressureJumpBackoffEnabled") is not False):
+        if profile.reuse is False and (
+            baseline.get("pressureReuseTasksEnabled") is not False
+            or baseline.get("pressureJumpBackoffEnabled") is not False
+        ):
             raise ValueError("D4-only comparison requires disabled baseline controls")
         if profile.reuse:
-            if baseline.get("pressureReuseTasksEnabled") is not False or baseline.get("pressureJumpBackoffEnabled") is not False:
-                raise ValueError("task reuse comparison requires disabled baseline controls")
+            if (
+                baseline.get("pressureReuseTasksEnabled") is not False
+                or baseline.get("pressureJumpBackoffEnabled") is not False
+            ):
+                raise ValueError(
+                    "task reuse comparison requires disabled baseline controls"
+                )
             expected["pressureReuseTasksEnabled"] = True
         if profile.flat:
-            if any(baseline.get(key) is not False for key in (*FLAT_PROFILE, "compactNodeIndexEnabled", "compactTransformIndexEnabled")):
-                raise ValueError("flat-answer profile requires disabled baseline controls")
+            if any(
+                baseline.get(key) is not False
+                for key in (
+                    *FLAT_PROFILE,
+                    "compactNodeIndexEnabled",
+                    "compactTransformIndexEnabled",
+                )
+            ):
+                raise ValueError(
+                    "flat-answer profile requires disabled baseline controls"
+                )
             expected.update(dict.fromkeys(FLAT_PROFILE, True))
             expected["compactNodeIndexEnabled"] = profile.compact_node
         if joint:
-            if baseline.get("pressureJumpBackoffEnabled") is not False or campaign.get("backoffPath") != dict(baseline, pressureJumpBackoffEnabled=True):
-                raise ValueError("joint comparison requires a separate backoff-only control")
+            if baseline.get("pressureJumpBackoffEnabled") is not False or campaign.get(
+                "backoffPath"
+            ) != dict(baseline, pressureJumpBackoffEnabled=True):
+                raise ValueError(
+                    "joint comparison requires a separate backoff-only control"
+                )
             expected["pressureJumpBackoffEnabled"] = True
-        if (campaign["targetFamily"] != "d4-repeat" or campaign["auditScope"] not in ("d4-joint-v1", "d4-joint-v2")
-                or baseline.get("authoritativeD4Enabled") is not False
-                or any(baseline.get(key) is not True for key in (
-                    "packedLeafEnabled", "packedParentEnabled", "separatorEnabled", "h2EmptyGuardEnabled"))
-                or campaign["candidatePath"] != expected):
+        if (
+            campaign["targetFamily"] != "d4-repeat"
+            or campaign["auditScope"] not in ("d4-joint-v1", "d4-joint-v2")
+            or baseline.get("authoritativeD4Enabled") is not False
+            or any(
+                baseline.get(key) is not True
+                for key in (
+                    "packedLeafEnabled",
+                    "packedParentEnabled",
+                    "separatorEnabled",
+                    "h2EmptyGuardEnabled",
+                )
+            )
+            or campaign["candidatePath"] != expected
+        ):
             raise ValueError("D4 comparison must change only the orbit owner")
-        earlier = json.loads((Path(__file__).resolve().parents[1] / "fixtures" / "hashlife_d4_native_v1.json").read_text())
+        earlier = json.loads(
+            (
+                Path(__file__).resolve().parents[1]
+                / "fixtures"
+                / "hashlife_d4_native_v1.json"
+            ).read_text()
+        )
         cases = [item["case"] for item in campaign["cases"]]
         scope = campaign.get("fixtureScope", "native-32mib-v1")
         if scope not in ("native-32mib-v1", "native-32mib-pressure40-v2"):
             raise ValueError("unrecognized D4 fixture scope")
         for previous in ("selection", "holdout"):
-            cutover.validate_d4_corpus({"selection": earlier[previous], "holdout": cases}, scope)
+            cutover.validate_d4_corpus(
+                {"selection": earlier[previous], "holdout": cases}, scope
+            )
     names: set[str] = set()
     pressure = 0
     native_targets = 0
     for item in campaign["cases"]:
         case = item["case"]
-        if case["name"] in names or item["baseDispatch"] not in ("native", "none", "unrestricted"):
+        if case["name"] in names or item["baseDispatch"] not in (
+            "native",
+            "none",
+            "unrestricted",
+        ):
             raise ValueError("duplicate case name or unrecognized base dispatch check")
         names.add(case["name"])
         if case["family"] == "near-pressure":
-            if campaign["schemaVersion"] == 2 and case.get("allocationHardLimitBytes") != PRESSURE_CAP:
-                raise ValueError("near-pressure workloads must use the registered 32 MiB cap")
+            if (
+                campaign["schemaVersion"] == 2
+                and case.get("allocationHardLimitBytes") != PRESSURE_CAP
+            ):
+                raise ValueError(
+                    "near-pressure workloads must use the registered 32 MiB cap"
+                )
             pressure += 1
-        if case["family"] == campaign["targetFamily"] and item["baseDispatch"] == "native":
+        if (
+            case["family"] == campaign["targetFamily"]
+            and item["baseDispatch"] == "native"
+        ):
             native_targets += 1
-    if ((campaign["schemaVersion"] == 2 and not pressure)
-            or (campaign["requireNativeBaseTarget"] and native_targets < 2)):
+    if (campaign["schemaVersion"] == 2 and not pressure) or (
+        campaign["requireNativeBaseTarget"] and native_targets < 2
+    ):
         raise ValueError("required pressure or native target controls are missing")
 
 
@@ -336,7 +455,9 @@ def register(args: argparse.Namespace) -> None:
     manifest = args.campaign.resolve(strict=True)
     campaign: Campaign = json.loads(manifest.read_text())
     validate_campaign(campaign)
-    artifacts = {key: getattr(args, key).resolve(strict=True) for key in artifact_names(campaign)}
+    artifacts = {
+        key: getattr(args, key).resolve(strict=True) for key in artifact_names(campaign)
+    }
     candidate_source = source_revision()
     if artifacts["baseline"] == artifacts["candidate"]:
         raise ValueError("register distinct baseline and candidate executables")
@@ -351,30 +472,46 @@ def register(args: argparse.Namespace) -> None:
         "campaignSha256": cutover.digest(manifest),
         "driverSha256": cutover.digest(Path(__file__)),
         "controllerSha256": cutover.digest(Path(cutover.__file__)),
-        "artifacts": {key: {"path": str(path), "sha256": cutover.digest(path)}
-                      for key, path in artifacts.items()},
+        "artifacts": {
+            key: {"path": str(path), "sha256": cutover.digest(path)}
+            for key, path in artifacts.items()
+        },
     }
     write_json(args.output / "registration.json", registration)
 
 
-def validate_registration(registration: Registration) -> tuple[Campaign, dict[str, Path]]:
-    if (type(registration["schemaVersion"]) is not int or registration["schemaVersion"] not in (2, 3)
-            or registration["machine"] != "arm64"
-            or platform.system() != "Darwin" or platform.platform() != registration["platform"]
-            or source_revision() != registration["revision"]):
+def validate_registration(
+    registration: Registration,
+) -> tuple[Campaign, dict[str, Path]]:
+    if (
+        type(registration["schemaVersion"]) is not int
+        or registration["schemaVersion"] not in (2, 3)
+        or registration["machine"] != "arm64"
+        or platform.system() != "Darwin"
+        or platform.platform() != registration["platform"]
+        or source_revision() != registration["revision"]
+    ):
         raise ValueError("registered source or platform differs")
     validate_binary_source(registration["binarySourceRevision"])
     manifest = Path(registration["campaign"])
-    if (cutover.digest(manifest) != registration["campaignSha256"]
-            or cutover.digest(Path(__file__)) != registration["driverSha256"]
-            or cutover.digest(Path(cutover.__file__)) != registration["controllerSha256"]):
+    if (
+        cutover.digest(manifest) != registration["campaignSha256"]
+        or cutover.digest(Path(__file__)) != registration["driverSha256"]
+        or cutover.digest(Path(cutover.__file__)) != registration["controllerSha256"]
+    ):
         raise ValueError("registered campaign or runner differs")
     campaign: Campaign = json.loads(manifest.read_text())
     validate_campaign(campaign)
     if campaign["schemaVersion"] != registration["schemaVersion"]:
         raise ValueError("campaign and registration versions differ")
-    artifacts = {key: Path(registration["artifacts"][key]["path"]) for key in artifact_names(campaign)}
-    if any(cutover.digest(path) != registration["artifacts"][key]["sha256"] for key, path in artifacts.items()):
+    artifacts = {
+        key: Path(registration["artifacts"][key]["path"])
+        for key in artifact_names(campaign)
+    }
+    if any(
+        cutover.digest(path) != registration["artifacts"][key]["sha256"]
+        for key, path in artifacts.items()
+    ):
         raise ValueError("registered executable differs")
     return campaign, artifacts
 
@@ -390,29 +527,43 @@ def measured_ratio(left: TimingSample | Sample, right: TimingSample | Sample) ->
 def paired_rss_ratio(samples: Mapping[str, Sample]) -> float:
     baseline = samples["baseline"].get("observedChildPeakRssBytes")
     candidate = samples["candidate"].get("observedChildPeakRssBytes")
-    if type(baseline) is not int or type(candidate) is not int or baseline <= 0 or candidate <= 0:
+    if (
+        type(baseline) is not int
+        or type(candidate) is not int
+        or baseline <= 0
+        or candidate <= 0
+    ):
         raise ValueError("missing comparable process peak RSS")
     return candidate / baseline
 
 
-def orbit_overlap_lower(sample: Mapping[str, object], logical: int, inline: int, solver: int) -> int:
+def orbit_overlap_lower(
+    sample: Mapping[str, object], logical: int, inline: int, solver: int
+) -> int:
     """Use only heap observed while the same engine lives through the report."""
+
     def series(key: str) -> list[int]:
         raw = sample.get(key)
         if type(raw) is not list:
             raise ValueError("invalid D4 engine lifetime evidence")
         values = cast(list[object], raw)
-        if (len(values) != 9 or any(type(x) is not int or not 0 < x <= logical for x in values[:3])
-                or any(values[3:])):
+        if (
+            len(values) != 9
+            or any(type(x) is not int or not 0 < x <= logical for x in values[:3])
+            or any(values[3:])
+        ):
             raise ValueError("invalid D4 engine lifetime evidence")
         return cast(list[int], values[:3])
 
     peaks = series("allocationPhaseRequestedPeakBytes")
     live = series("allocationPhaseRequestedLiveBytes")
     charged = sample.get("engineAccountedInlineLowerBoundBytes")
-    if (type(charged) is not int or not 0 < charged <= inline
-            or any(peaks[i] < max(live[max(0, i - 1)], live[i]) for i in range(3))
-            or logical - live[0] != solver):
+    if (
+        type(charged) is not int
+        or not 0 < charged <= inline
+        or any(peaks[i] < max(live[max(0, i - 1)], live[i]) for i in range(3))
+        or logical - live[0] != solver
+    ):
         raise ValueError("invalid D4 engine lifetime evidence")
     return max(0, peaks[2] - live[0]) + charged
 
@@ -424,11 +575,18 @@ def audit_bounds(sample: Mapping[str, object], orbit: bool = False) -> tuple[int
     solver = sample["solverLogicalAllocationPeakLowerBoundBytes"]
     retained = sample["observedRetainedHighWaterBytes"]
     limit = sample["trackedMemoryLimitBytes"]
-    if (type(upper) is not int or type(logical) is not int or type(inline) is not int
-            or type(solver) is not int or type(retained) is not int or type(limit) is not int
-            or not 0 < solver <= logical <= upper or not 0 < inline
-            or not 0 < retained <= logical + inline
-            or upper + inline > limit):
+    if (
+        type(upper) is not int
+        or type(logical) is not int
+        or type(inline) is not int
+        or type(solver) is not int
+        or type(retained) is not int
+        or type(limit) is not int
+        or not 0 < solver <= logical <= upper
+        or not 0 < inline
+        or not 0 < retained <= logical + inline
+        or upper + inline > limit
+    ):
         raise ValueError("invalid allocation audit bounds")
     lower = max(solver, retained)
     if orbit and sample.get("allocationAuditScope") == "d4-joint-v2":
@@ -436,48 +594,84 @@ def audit_bounds(sample: Mapping[str, object], orbit: bool = False) -> tuple[int
     return logical + inline, lower
 
 
-def check_d4_execution(sample: Mapping[str, object], family: str, candidate: bool,
-                       scope: str = "d4-joint-v1", require_pressure: bool = True) -> None:
+def check_d4_execution(
+    sample: Mapping[str, object],
+    family: str,
+    candidate: bool,
+    scope: str = "d4-joint-v1",
+    require_pressure: bool = True,
+) -> None:
     measurement = cast(Measurement, sample["measurement"])
     path = measurement["pathReceipt"]
-    if sample.get("allocationAuditScope") != scope or measurement.get("profile") != "interface8":
+    if (
+        sample.get("allocationAuditScope") != scope
+        or measurement.get("profile") != "interface8"
+    ):
         raise ValueError("D4 measurement lacks the registered acquisition scope")
     if family == "near-pressure" and require_pressure:
         count = path.get("gcEngineSliceCount")
         maximum = path.get("gcEngineSliceMaxUnits")
-        if type(count) is not int or count <= 0 or type(maximum) is not int or not 0 < maximum <= 4096:
+        if (
+            type(count) is not int
+            or count <= 0
+            or type(maximum) is not int
+            or not 0 < maximum <= 4096
+        ):
             raise ValueError("D4 pressure run lacks bounded GC slices")
     if candidate and family == "d4-repeat":
-        for key in ("authoritativeD4OrbitRecords", "authoritativeD4Transforms",
-                    "authoritativeD4SharedNonidentityRoots"):
+        for key in (
+            "authoritativeD4OrbitRecords",
+            "authoritativeD4Transforms",
+            "authoritativeD4SharedNonidentityRoots",
+        ):
             value = path.get(key)
             if type(value) is not int or value <= 0:
                 raise ValueError(f"missing D4 execution witness {key}")
 
 
-def check_spatial_execution(sample: Mapping[str, object], case: WorkloadCase, candidate: bool) -> bool:
+def check_spatial_execution(
+    sample: Mapping[str, object], case: WorkloadCase, candidate: bool
+) -> bool:
     path = cast(Measurement, sample["measurement"])["pathReceipt"]
     lanes = path.get("spatialProjectedLanes")
     warm = path.get("spatialWarmHitDelta")
     warm_projected = path.get("spatialWarmProjectedDelta")
-    if (type(lanes) is not int or lanes < 0 or type(warm) is not int or warm < 0
-            or type(warm_projected) is not int or warm_projected < 0):
+    if (
+        type(lanes) is not int
+        or lanes < 0
+        or type(warm) is not int
+        or warm < 0
+        or type(warm_projected) is not int
+        or warm_projected < 0
+    ):
         raise ValueError("missing spatial dispatch evidence")
     if not candidate and lanes != 0:
         raise ValueError("disabled spatial path dispatched a lane")
-    if case["workload"].get("operation") == "wide-soup-warm" and (warm == 0 or warm_projected != 0):
-        raise ValueError("warm control did not bypass projected work with a resident result")
+    if case["workload"].get("operation") == "wide-soup-warm" and (
+        warm == 0 or warm_projected != 0
+    ):
+        raise ValueError(
+            "warm control did not bypass projected work with a resident result"
+        )
     return case["family"] != "spatial-wide" or not candidate or lanes > 0
 
 
-def validate_pair(samples: Mapping[str, Sample], item: Entry, campaign: Campaign,
-                  previous_digest: str | None) -> tuple[str, float, bool, bool]:
+def validate_pair(
+    samples: Mapping[str, Sample],
+    item: Entry,
+    campaign: Campaign,
+    previous_digest: str | None,
+) -> tuple[str, float, bool, bool]:
     case = item["case"]
     cap = case.get("allocationHardLimitBytes", 896 * 1024 * 1024)
     if campaign["schemaVersion"] == 3 and (type(cap) is not int or cap <= 0):
         raise ValueError("invalid allocation cap")
     digests = {sample["measurement"]["exactDigest"] for sample in samples.values()}
-    if len(digests) != 1 or not all(digests) or (previous_digest is not None and previous_digest not in digests):
+    if (
+        len(digests) != 1
+        or not all(digests)
+        or (previous_digest is not None and previous_digest not in digests)
+    ):
         raise ValueError("exact outputs differ across the registered workload")
     request_pins = {sample["requestSha256"] for sample in samples.values()}
     if len(request_pins) != 1:
@@ -502,23 +696,42 @@ def validate_pair(samples: Mapping[str, Sample], item: Entry, campaign: Campaign
                 raise ValueError("backoff sample lacks a registered control")
             expected_path = campaign["backoffPath"]
         else:
-            expected_path = campaign["candidatePath"] if role.startswith("candidate") else campaign["baselinePath"]
+            expected_path = (
+                campaign["candidatePath"]
+                if role.startswith("candidate")
+                else campaign["baselinePath"]
+            )
         if any(path.get(key) is not value for key, value in expected_path.items()):
             raise ValueError("compiled path did not match registration")
         if campaign["targetFamily"] in ("d4-repeat", "spatial-wide"):
-            check_d4_execution(sample, case["family"], role.startswith("candidate"), campaign["auditScope"],
-                               campaign["schemaVersion"] == 2)
+            check_d4_execution(
+                sample,
+                case["family"],
+                role.startswith("candidate"),
+                campaign["auditScope"],
+                campaign["schemaVersion"] == 2,
+            )
         if campaign["targetFamily"] == "spatial-wide":
-            dispatch_passes &= check_spatial_execution(sample, case, role.startswith("candidate"))
+            dispatch_passes &= check_spatial_execution(
+                sample, case, role.startswith("candidate")
+            )
         peak = measurement["memoryEvidence"]["sampledOwnedPeakBytes"]
         retained = sample["observedRetainedHighWaterBytes"]
-        if (type(peak) is not int or type(retained) is not int or not 0 < peak <= cap
-                or not 0 <= retained <= cap or sample["trackedMemoryLimitBytes"] != cap):
+        if (
+            type(peak) is not int
+            or type(retained) is not int
+            or not 0 < peak <= cap
+            or not 0 <= retained <= cap
+            or sample["trackedMemoryLimitBytes"] != cap
+        ):
             raise ValueError("engine-owned allocation exceeds registration")
         if measurement["fullGridMaterializations"] != 0:
             raise ValueError("advancement materialized a full grid")
-        if (campaign["schemaVersion"] == 2 and case["family"] == "near-pressure"
-                and (peak < PRESSURE_FLOOR or path["gcRuns"] <= 0)):
+        if (
+            campaign["schemaVersion"] == 2
+            and case["family"] == "near-pressure"
+            and (peak < PRESSURE_FLOOR or path["gcRuns"] <= 0)
+        ):
             pressure_passes = False
     orbit = case["workload"]["kind"] == "d4-orbit"
     candidate_upper, _ = audit_bounds(samples["candidate_audit"], orbit)
@@ -561,30 +774,58 @@ def run(args: argparse.Namespace) -> None:
                     groups = [
                         [("baseline", "baseline"), ("candidate", "candidate")],
                         [("control_left", "baseline"), ("control_right", "baseline")],
-                        [("baseline_audit", "baseline_audit"), ("candidate_audit", "candidate_audit")],
+                        [
+                            ("baseline_audit", "baseline_audit"),
+                            ("candidate_audit", "candidate_audit"),
+                        ],
                     ]
                     if joint_comparison(campaign):
-                        groups.append([("backoff_only", "backoff_only"), ("backoff_audit", "backoff_audit")])
+                        groups.append(
+                            [
+                                ("backoff_only", "backoff_only"),
+                                ("backoff_audit", "backoff_audit"),
+                            ]
+                        )
                     reverse = (pair + trial) % 2
                     if reverse:
                         groups[0], groups[1] = groups[1], groups[0]
                     samples: dict[str, Sample] = {}
                     for group in groups:
-                        for role, binary in (reversed(group) if reverse else group):
+                        for role, binary in reversed(group) if reverse else group:
                             ordinal += 1
-                            sample = cast(Sample, cutover.run(artifacts["supervisor"], artifacts[binary], dict(case),
-                                                 "baseline", raw, ordinal, omit_controls=True,
-                                                 audit_scope=campaign["auditScope"]))
+                            sample = cast(
+                                Sample,
+                                cutover.run(
+                                    artifacts["supervisor"],
+                                    artifacts[binary],
+                                    dict(case),
+                                    "baseline",
+                                    raw,
+                                    ordinal,
+                                    omit_controls=True,
+                                    audit_scope=campaign["auditScope"],
+                                ),
+                            )
                             identity = (sample["processId"], sample["processNonce"])
                             if identity in seen:
                                 raise ValueError("process identity reused")
                             seen.add(identity)
                             samples[role] = sample
-                    pair_log.write(json.dumps({"trial": trial, "case": name, "pair": pair,
-                                               "excluded": pair < WARMUPS, "samples": samples}) + "\n")
+                    pair_log.write(
+                        json.dumps(
+                            {
+                                "trial": trial,
+                                "case": name,
+                                "pair": pair,
+                                "excluded": pair < WARMUPS,
+                                "samples": samples,
+                            }
+                        )
+                        + "\n"
+                    )
                     pair_log.flush()
-                    digest, owned_ratio, pressure_passes, dispatch_passes = validate_pair(
-                        samples, item, campaign, digests.get(name)
+                    digest, owned_ratio, pressure_passes, dispatch_passes = (
+                        validate_pair(samples, item, campaign, digests.get(name))
                     )
                     if not pressure_passes:
                         pressure_failures.add(name)
@@ -592,52 +833,93 @@ def run(args: argparse.Namespace) -> None:
                         dispatch_failures.add(name)
                     digests[name] = digest
                     max_owned_ratio = max(max_owned_ratio, owned_ratio)
-                    control = measured_ratio(samples["control_left"], samples["control_right"])
-                    candidate = measured_ratio(samples["baseline"], samples["candidate"])
-                    rss_ratio = paired_rss_ratio(samples) if campaign["schemaVersion"] == 3 else None
+                    control = measured_ratio(
+                        samples["control_left"], samples["control_right"]
+                    )
+                    candidate = measured_ratio(
+                        samples["baseline"], samples["candidate"]
+                    )
+                    rss_ratio = (
+                        paired_rss_ratio(samples)
+                        if campaign["schemaVersion"] == 3
+                        else None
+                    )
                     if pair >= WARMUPS:
                         ratios[name]["control"].append(control)
                         ratios[name]["candidate"].append(candidate)
                         if rss_ratio is not None:
                             rss_ratios[name].append(rss_ratio)
                         if joint_comparison(campaign):
-                            ratios[name]["backoff"].append(measured_ratio(samples["baseline"], samples["backoff_only"]))
-                print(f"trial {trial + 1} {name}: {statistics.median(ratios[name]['candidate']):.5f}"
-                      f" A/A={statistics.median(ratios[name]['control']):.5f}", flush=True)
+                            ratios[name]["backoff"].append(
+                                measured_ratio(
+                                    samples["baseline"], samples["backoff_only"]
+                                )
+                            )
+                print(
+                    f"trial {trial + 1} {name}: {statistics.median(ratios[name]['candidate']):.5f}"
+                    f" A/A={statistics.median(ratios[name]['control']):.5f}",
+                    flush=True,
+                )
     if cutover.digest(registration_file) != registration_hash:
         raise ValueError("registration changed during measurement")
     validate_registration(registration)
     timing = qualify_timing(timing_campaign(campaign), trials)
     backoff_timing = None
     if joint_comparison(campaign):
-        backoff_trials = [{name: {"candidate": values["backoff"], "control": values["control"]}
-                           for name, values in trial.items()} for trial in trials]
+        backoff_trials = [
+            {
+                name: {"candidate": values["backoff"], "control": values["control"]}
+                for name, values in trial.items()
+            }
+            for trial in trials
+        ]
         backoff_timing = qualify_timing(timing_campaign(campaign), backoff_trials)
     report: dict[str, object] = {
-        "schemaVersion": campaign["schemaVersion"], "registrationSha256": registration_hash,
-        "revision": registration["revision"], "timing": timing, "trials": trials,
-        "exactDigests": digests, "maxConservativeOwnedRatio": max_owned_ratio,
+        "schemaVersion": campaign["schemaVersion"],
+        "registrationSha256": registration_hash,
+        "revision": registration["revision"],
+        "timing": timing,
+        "trials": trials,
+        "exactDigests": digests,
+        "maxConservativeOwnedRatio": max_owned_ratio,
         "memoryGatePassed": max_owned_ratio <= MAX_OWNED_RATIO,
         "pressureGatePassed": not pressure_failures,
         "pressureFailures": sorted(pressure_failures),
         "dispatchGatePassed": not dispatch_failures,
         "dispatchFailures": sorted(dispatch_failures),
-        "qualified": timing["qualified"] and max_owned_ratio <= MAX_OWNED_RATIO
-        and not pressure_failures and not dispatch_failures
-        and (backoff_timing is None or all(w["regressionGatePassed"] for w in backoff_timing["workloads"].values())),
+        "qualified": timing["qualified"]
+        and max_owned_ratio <= MAX_OWNED_RATIO
+        and not pressure_failures
+        and not dispatch_failures
+        and (
+            backoff_timing is None
+            or all(
+                w["regressionGatePassed"] for w in backoff_timing["workloads"].values()
+            )
+        ),
     }
     if campaign["schemaVersion"] == 3:
-        rss_medians = {name: statistics.median(values) for name, values in rss_ratios.items()}
+        rss_medians = {
+            name: statistics.median(values) for name, values in rss_ratios.items()
+        }
         report.pop("pressureGatePassed")
         report.pop("pressureFailures")
         report["qualificationKind"] = "performance"
         report["rssMedianRatios"] = rss_medians
-        report["rssGatePassed"] = all(ratio <= MAX_OWNED_RATIO for ratio in rss_medians.values())
-        report["performanceQualified"] = bool(report.pop("qualified") and report["rssGatePassed"])
+        report["rssGatePassed"] = all(
+            ratio <= MAX_OWNED_RATIO for ratio in rss_medians.values()
+        )
+        report["performanceQualified"] = bool(
+            report.pop("qualified") and report["rssGatePassed"]
+        )
     if backoff_timing is not None:
         report["backoffControlTiming"] = backoff_timing
     write_json(out / "report.json", report)
-    print(json.dumps({key: val for key, val in report.items() if key != "trials"}, indent=2))
+    print(
+        json.dumps(
+            {key: val for key, val in report.items() if key != "trials"}, indent=2
+        )
+    )
 
 
 def main() -> None:
@@ -648,7 +930,9 @@ def main() -> None:
     create.add_argument("--output", type=Path, required=True)
     create.add_argument("--binary-source-revision", required=True)
     for key in JOINT_ARTIFACTS:
-        create.add_argument("--" + key.replace("_", "-"), type=Path, required=key in ARTIFACTS)
+        create.add_argument(
+            "--" + key.replace("_", "-"), type=Path, required=key in ARTIFACTS
+        )
     create.set_defaults(action=register)
     measure = commands.add_parser("run")
     measure.add_argument("--registration", type=Path, required=True)

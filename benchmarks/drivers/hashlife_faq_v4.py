@@ -230,7 +230,9 @@ def is_sha256(value: object) -> bool:
     return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None
 
 
-def validate_samples(samples: dict[str, Sample], case: Case, previous: str | None = None) -> tuple[str, float]:
+def validate_samples(
+    samples: dict[str, Sample], case: Case, previous: str | None = None
+) -> tuple[str, float]:
     expected_roles = {
         "baseline",
         "candidate",
@@ -320,7 +322,9 @@ def verify_artifacts(paths: dict[str, Path]) -> dict[str, str]:
 def register(args: argparse.Namespace) -> None:
     corpus = cast(Corpus, json.loads(args.corpus.read_text()))
     validate_corpus(corpus, args.version)
-    paths = {name: cast(Path, getattr(args, name)).resolve(strict=True) for name in ROLES}
+    paths = {
+        name: cast(Path, getattr(args, name)).resolve(strict=True) for name in ROLES
+    }
     hashes = verify_artifacts(paths)
     revision = promotion.source_revision()
     source = promotion.validate_binary_source(args.binary_source_revision)
@@ -383,7 +387,10 @@ def run(args: argparse.Namespace) -> None:
     reg, corpus, paths = registered(regpath)
     pin = cutover.digest(regpath)
     cases = corpus[reg["split"]]
-    campaign = cast(promotion.TimingCampaign, {"targetFamily": "faq-warm", "cases": [{"case": c} for c in cases]})
+    campaign = cast(
+        promotion.TimingCampaign,
+        {"targetFamily": "faq-warm", "cases": [{"case": c} for c in cases]},
+    )
     root = regpath.parent
     raw = root / "children"
     raw.mkdir()
@@ -394,7 +401,9 @@ def run(args: argparse.Namespace) -> None:
     ordinal = 0
     with (root / "pairs.jsonl").open("x") as log:
         for trial in range(promotion.TRIALS):
-            ratios: dict[str, dict[str, list[float]]] = {c["name"]: {"candidate": [], "control": []} for c in cases}
+            ratios: dict[str, dict[str, list[float]]] = {
+                c["name"]: {"candidate": [], "control": []} for c in cases
+            }
             trials.append(ratios)
             for case in cases[trial:] + cases[:trial]:
                 for pair in range(promotion.WARMUPS + promotion.PAIRS):
@@ -421,17 +430,23 @@ def run(args: argparse.Namespace) -> None:
                             reversed(group) if reverse else group
                         ):
                             ordinal += 1
-                            sample = cast(Sample, cutover.run(
-                                paths["supervisor"],
-                                paths[artifact],
-                                case,
-                                "faq-automatic",
-                                raw,
-                                ordinal,
-                                audit_scope=scope(case),
-                                faq_baseline=not candidate,
-                            ))
-                            pid, nonce = sample.get("processId"), sample.get("processNonce")
+                            sample = cast(
+                                Sample,
+                                cutover.run(
+                                    paths["supervisor"],
+                                    paths[artifact],
+                                    case,
+                                    "faq-automatic",
+                                    raw,
+                                    ordinal,
+                                    audit_scope=scope(case),
+                                    faq_baseline=not candidate,
+                                ),
+                            )
+                            pid, nonce = (
+                                sample.get("processId"),
+                                sample.get("processNonce"),
+                            )
                             if type(pid) is not int or not isinstance(nonce, str):
                                 raise ValueError("missing process identity")
                             identity = (pid, nonce)
@@ -460,12 +475,14 @@ def run(args: argparse.Namespace) -> None:
                     if pair >= promotion.WARMUPS:
                         ratios[case["name"]]["candidate"].append(
                             promotion.measured_ratio(
-                                cast(promotion.TimingSample, samples["baseline"]), cast(promotion.TimingSample, samples["candidate"])
+                                cast(promotion.TimingSample, samples["baseline"]),
+                                cast(promotion.TimingSample, samples["candidate"]),
                             )
                         )
                         ratios[case["name"]]["control"].append(
                             promotion.measured_ratio(
-                                cast(promotion.TimingSample, samples["control_left"]), cast(promotion.TimingSample, samples["control_right"])
+                                cast(promotion.TimingSample, samples["control_left"]),
+                                cast(promotion.TimingSample, samples["control_right"]),
                             )
                         )
                 print(
@@ -491,7 +508,9 @@ def run(args: argparse.Namespace) -> None:
 
 
 def freeze(args: argparse.Namespace) -> None:
-    promotion.write_json(cast(Path, args.output), frozen_corpus(cast(int, args.version)))
+    promotion.write_json(
+        cast(Path, args.output), frozen_corpus(cast(int, args.version))
+    )
 
 
 def main() -> None:

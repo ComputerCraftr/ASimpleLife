@@ -1,4 +1,5 @@
 """Validate actual Cargo artifacts, not assumptions about cargo test selection."""
+
 import json
 import os
 from pathlib import Path
@@ -7,35 +8,58 @@ import sys
 from typing import Any
 
 
-
 def binary_targets(metadata: dict[str, Any]) -> set[tuple[str, str]]:
     """Select binaries independently of members that provide only libraries."""
     members = set(metadata["workspace_members"])
-    return {(package["id"], target["name"])
-            for package in metadata["packages"] if package["id"] in members
-            for target in package["targets"] if "bin" in target["kind"]}
+    return {
+        (package["id"], target["name"])
+        for package in metadata["packages"]
+        if package["id"] in members
+        for target in package["targets"]
+        if "bin" in target["kind"]
+    }
+
 
 def main() -> None:
     if os.name == "nt":
         rustc = subprocess.check_output(["rustc", "-vV"], text=True)
         if "host: x86_64-pc-windows-msvc" not in rustc.splitlines():
-            raise RuntimeError("merged MSVC gate requires the original x86_64 MSVC target")
-    metadata = json.loads(subprocess.check_output(
-        ["cargo", "metadata", "--locked", "--no-deps", "--format-version", "1"], text=True))
+            raise RuntimeError(
+                "merged MSVC gate requires the original x86_64 MSVC target"
+            )
+    metadata = json.loads(
+        subprocess.check_output(
+            ["cargo", "metadata", "--locked", "--no-deps", "--format-version", "1"],
+            text=True,
+        )
+    )
     expected = binary_targets(metadata)
     if not expected:
         raise RuntimeError("no ordinary binary targets discovered")
     artifacts: dict[tuple[str, str], tuple[str, list[str], dict[str, object]]] = {}
-    command = ["cargo", "build", "--locked", "--workspace", "--bins", "--all-features",
-               "--release", "--message-format=json"]
+    command = [
+        "cargo",
+        "build",
+        "--locked",
+        "--workspace",
+        "--bins",
+        "--all-features",
+        "--release",
+        "--message-format=json",
+    ]
     with subprocess.Popen(command, stdout=subprocess.PIPE, text=True) as child:
         if child.stdout is None:
             raise RuntimeError("Cargo JSON output pipe is missing")
         for line in child.stdout:
             message = json.loads(line)
-            if message.get("reason") == "compiler-artifact" and message.get("executable"):
+            if message.get("reason") == "compiler-artifact" and message.get(
+                "executable"
+            ):
                 artifacts[(message["package_id"], message["target"]["name"])] = (
-                    message["executable"], message["features"], message["profile"])
+                    message["executable"],
+                    message["features"],
+                    message["profile"],
+                )
         if child.wait() != 0:
             raise RuntimeError("ordinary release binary build failed")
     missing = expected - artifacts.keys()
@@ -46,16 +70,36 @@ def main() -> None:
         path = Path(executable)
         if not path.is_file() or profile["test"]:
             raise RuntimeError(f"not an ordinary executable: {key} {path}")
-        print(json.dumps({"target": key[1], "executable": str(path),
-                          "features": features, "profile": profile}))
+        print(
+            json.dumps(
+                {
+                    "target": key[1],
+                    "executable": str(path),
+                    "features": features,
+                    "profile": profile,
+                }
+            )
+        )
         if os.name == "nt":
             imports = subprocess.check_output(
-                ["llvm-readobj", "--coff-imports", str(path)], text=True).lower()
+                ["llvm-readobj", "--coff-imports", str(path)], text=True
+            ).lower()
             if any(name in imports for name in ("vcruntime", "msvcp", "ucrtbase")):
                 raise RuntimeError(f"dynamic MSVC CRT dependency: {path}")
     if os.name == "nt":
-        cfg = subprocess.check_output(["cargo", "rustc", "--locked", "--lib", "--release",
-                                       "--", "--print", "cfg"], text=True)
+        cfg = subprocess.check_output(
+            [
+                "cargo",
+                "rustc",
+                "--locked",
+                "--lib",
+                "--release",
+                "--",
+                "--print",
+                "cfg",
+            ],
+            text=True,
+        )
         if 'target_feature="crt-static"' not in cfg.splitlines():
             raise RuntimeError("MSVC static CRT not enabled")
 

@@ -176,10 +176,14 @@ class FaqV4Tests(unittest.TestCase):
     def test_repeatable_gain_noise_and_regression_controls(self) -> None:
         campaign: promotion.TimingCampaign = {
             "targetFamily": "faq-warm",
-            "cases": [{"case": {"name": c["name"], "family": c["family"]}} for c in self.cases],
+            "cases": [
+                {"case": {"name": c["name"], "family": c["family"]}} for c in self.cases
+            ],
         }
 
-        def trials(win: float, noise: float, other: float) -> list[dict[str, dict[str, list[float]]]]:
+        def trials(
+            win: float, noise: float, other: float
+        ) -> list[dict[str, dict[str, list[float]]]]:
             return [
                 {
                     c["name"]: {

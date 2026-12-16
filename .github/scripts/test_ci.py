@@ -1,4 +1,5 @@
 """Small fail-closed controls for the shared CI plan."""
+
 import json
 import os
 import subprocess
@@ -16,11 +17,18 @@ import verify_ci_binaries
 class PlanTests(unittest.TestCase):
     def test_rustdoc_controls_and_flags(self) -> None:
         command = ci.rustdoc_command()
-        self.assertEqual(command, ["cargo", "doc", "--locked", "--workspace", "--all-features", "--no-deps"])
+        self.assertEqual(
+            command,
+            ["cargo", "doc", "--locked", "--workspace", "--all-features", "--no-deps"],
+        )
         good = subprocess.CompletedProcess(command, 0, "", "")
-        bad = subprocess.CompletedProcess(command, 1, "", "rustdoc::broken-intra-doc-links missing_item")
-        with patch.dict(os.environ, {"RUSTDOCFLAGS": "-C target-feature=+crt-static"}), \
-                patch("ci.subprocess.run", side_effect=[good, bad, good]) as call:
+        bad = subprocess.CompletedProcess(
+            command, 1, "", "rustdoc::broken-intra-doc-links missing_item"
+        )
+        with (
+            patch.dict(os.environ, {"RUSTDOCFLAGS": "-C target-feature=+crt-static"}),
+            patch("ci.subprocess.run", side_effect=[good, bad, good]) as call,
+        ):
             ci.strict_rustdoc()
         self.assertEqual(call.call_count, 3)
         for args in call.call_args_list:
@@ -30,14 +38,21 @@ class PlanTests(unittest.TestCase):
         with patch("ci.subprocess.run", side_effect=[good, good]):
             with self.assertRaisesRegex(RuntimeError, "Rustdoc control broken failed"):
                 ci.strict_rustdoc()
-        with patch("ci.subprocess.run", side_effect=[good, subprocess.CompletedProcess(command, 1, "", "other")]):
+        with patch(
+            "ci.subprocess.run",
+            side_effect=[good, subprocess.CompletedProcess(command, 1, "", "other")],
+        ):
             with self.assertRaisesRegex(RuntimeError, "Rustdoc control broken failed"):
                 ci.strict_rustdoc()
 
     def test_quality_uses_grouped_benchmark_checks(self) -> None:
         plan = ci.commands("quality")
-        self.assertIn([sys.executable, "-B", "-m", "benchmarks.drivers.check_evidence"], plan)
-        self.assertEqual(plan.count([sys.executable, "-B", ".github/scripts/python_checks.py"]), 1)
+        self.assertIn(
+            [sys.executable, "-B", "-m", "benchmarks.drivers.check_evidence"], plan
+        )
+        self.assertEqual(
+            plan.count([sys.executable, "-B", ".github/scripts/python_checks.py"]), 1
+        )
         self.assertFalse(any("unittest" in argv for argv in plan))
 
     def test_freebsd_clippy_version_probe_is_plain_text(self) -> None:
@@ -47,7 +62,9 @@ class PlanTests(unittest.TestCase):
     def test_lint_profiles_enforce_all_flags(self) -> None:
         default = ci.lint_command()
         full = ci.lint_command(all_features=True)
-        self.assertEqual(default[:5], ["cargo", "clippy", "--locked", "--workspace", "--all-targets"])
+        self.assertEqual(
+            default[:5], ["cargo", "clippy", "--locked", "--workspace", "--all-targets"]
+        )
         self.assertEqual(full, default[:5] + ["--all-features"] + default[5:])
         self.assertEqual(default[5:], ["--message-format=json", "--", "-D", "warnings"])
         with tempfile.TemporaryDirectory() as directory:
@@ -65,16 +82,26 @@ class PlanTests(unittest.TestCase):
 
     def test_lint_controls_require_expected_diagnostic(self) -> None:
         def completed(code: str | None) -> subprocess.CompletedProcess[str]:
-            output = "" if code is None else json.dumps({
-                "reason": "compiler-message", "message": {"level": "error", "code": {"code": code}}
-            }) + "\n"
+            output = (
+                ""
+                if code is None
+                else json.dumps(
+                    {
+                        "reason": "compiler-message",
+                        "message": {"level": "error", "code": {"code": code}},
+                    }
+                )
+                + "\n"
+            )
             return subprocess.CompletedProcess([], 0 if code is None else 1, output, "")
 
         expected = [completed(item[2]) for item in ci.LINT_CONTROLS]
         with patch("ci.subprocess.run", side_effect=expected) as mock_run:
             ci.verify_lint_controls()
         self.assertEqual(mock_run.call_count, len(ci.LINT_CONTROLS))
-        targets = {call.kwargs["env"]["CARGO_TARGET_DIR"] for call in mock_run.call_args_list}
+        targets = {
+            call.kwargs["env"]["CARGO_TARGET_DIR"] for call in mock_run.call_args_list
+        }
         self.assertEqual(len(targets), len(ci.LINT_CONTROLS))
         wrong = [completed(None), completed("E0001")]
         with patch("ci.subprocess.run", side_effect=wrong):
@@ -82,53 +109,103 @@ class PlanTests(unittest.TestCase):
                 ci.verify_lint_controls()
 
     def test_binary_inventory_ignores_library_only_members(self) -> None:
-        metadata = {"workspace_members": ["root", "importer"], "packages": [
-            {"id": "root", "targets": [{"name": "life", "kind": ["bin"]}]},
-            {"id": "importer", "targets": [{"name": "proof", "kind": ["lib"]}]},
-            {"id": "other", "targets": [{"name": "not-a-member", "kind": ["bin"]}]},
-        ]}
-        self.assertEqual(verify_ci_binaries.binary_targets(metadata), {("root", "life")})
+        metadata = {
+            "workspace_members": ["root", "importer"],
+            "packages": [
+                {"id": "root", "targets": [{"name": "life", "kind": ["bin"]}]},
+                {"id": "importer", "targets": [{"name": "proof", "kind": ["lib"]}]},
+                {"id": "other", "targets": [{"name": "not-a-member", "kind": ["bin"]}]},
+            ],
+        }
+        self.assertEqual(
+            verify_ci_binaries.binary_targets(metadata), {("root", "life")}
+        )
 
     def test_cross_plan_keeps_locked_all_feature_check_and_release_suite(self) -> None:
-        check, tests = ci.commands('cross')
-        self.assertEqual(check, ['cargo', 'check', '--locked', '--workspace', '--all-targets', '--all-features'])
-        self.assertEqual(tests, ['cargo', 'test', '--locked', '--workspace', '--all-features', '--release', '--', '--nocapture'])
-        with patch.object(ci, 'run') as run, patch.object(ci.verify_ci_binaries, 'main') as verify:
-            ci.main(['cross'])
+        check, tests = ci.commands("cross")
+        self.assertEqual(
+            check,
+            [
+                "cargo",
+                "check",
+                "--locked",
+                "--workspace",
+                "--all-targets",
+                "--all-features",
+            ],
+        )
+        self.assertEqual(
+            tests,
+            [
+                "cargo",
+                "test",
+                "--locked",
+                "--workspace",
+                "--all-features",
+                "--release",
+                "--",
+                "--nocapture",
+            ],
+        )
+        with (
+            patch.object(ci, "run") as run,
+            patch.object(ci.verify_ci_binaries, "main") as verify,
+        ):
+            ci.main(["cross"])
         self.assertEqual(run.call_count, 2)
         verify.assert_called_once_with()
 
     def test_cross_stops_before_artifact_verification_on_failure(self) -> None:
-        with patch.object(ci, 'run', side_effect=subprocess.CalledProcessError(1, 'cargo')), \
-                patch.object(ci.verify_ci_binaries, 'main') as verify:
+        with (
+            patch.object(
+                ci, "run", side_effect=subprocess.CalledProcessError(1, "cargo")
+            ),
+            patch.object(ci.verify_ci_binaries, "main") as verify,
+        ):
             with self.assertRaises(subprocess.CalledProcessError):
-                ci.main(['cross'])
+                ci.main(["cross"])
         verify.assert_not_called()
 
     def test_kernel_profiles_share_the_same_portable_core(self) -> None:
-        self.assertEqual(ci.commands('native')[:len(ci.KERNELS)], ci.KERNELS)
-        self.assertEqual(ci.commands('scalar')[:len(ci.KERNELS)], ci.KERNELS)
-        self.assertIn(ci.cargo_test('hashlife::node::packed_leaf::tests::', '--nocapture'), ci.KERNELS)
-        self.assertEqual(len(ci.commands('miri')), 14)
+        self.assertEqual(ci.commands("native")[: len(ci.KERNELS)], ci.KERNELS)
+        self.assertEqual(ci.commands("scalar")[: len(ci.KERNELS)], ci.KERNELS)
+        self.assertIn(
+            ci.cargo_test("hashlife::node::packed_leaf::tests::", "--nocapture"),
+            ci.KERNELS,
+        )
+        self.assertEqual(len(ci.commands("miri")), 14)
         with self.assertRaises(ValueError):
-            ci.commands('not-a-profile')
+            ci.commands("not-a-profile")
 
     def test_polynomial_jobs_select_distinct_specialized_cases(self) -> None:
         prefix = "bf::tests::polynomial_backend::"
-        native = {prefix + name for name in (
-            "manual_rich_native_and_forced_scalar_paths_match_full_state",
-            "contracts::variable_trip_native_and_forced_scalar_match_at_o3",
-        )}
-        sanitized = {prefix + name for name in (
-            "contracts::high_wrap_powered_execution_is_ubsan_clean",
-            "signed_63bit_polynomial_native_execution_matches_interpreter_under_sanitizers",
-        )}
-        inventory = native | sanitized | {prefix + "contracts::antipode_offsets_compose_as_one_physical_cell"}
+        native = {
+            prefix + name
+            for name in (
+                "manual_rich_native_and_forced_scalar_paths_match_full_state",
+                "contracts::variable_trip_native_and_forced_scalar_match_at_o3",
+            )
+        }
+        sanitized = {
+            prefix + name
+            for name in (
+                "contracts::high_wrap_powered_execution_is_ubsan_clean",
+                "signed_63bit_polynomial_native_execution_matches_interpreter_under_sanitizers",
+            )
+        }
+        inventory = (
+            native
+            | sanitized
+            | {prefix + "contracts::antipode_offsets_compose_as_one_physical_cell"}
+        )
         broad = [ci.cargo_test(prefix[:-2])]
         self.assertEqual(ci.selected_cases(broad, inventory), inventory)
         for profile, expected in (("native", native), ("generated-c", sanitized)):
-            plan = [cmd for cmd in ci.commands(profile)
-                    if "polynomial_backend" in cmd[cmd.index("--") - 1]]
+            plan = [
+                cmd
+                for cmd in ci.commands(profile)
+                if "polynomial_backend" in cmd[cmd.index("--") - 1]
+            ]
             self.assertEqual(ci.selected_cases(plan, inventory), expected)
             with self.assertRaisesRegex(ValueError, "Repeated"):
                 ci.selected_cases(broad + plan, inventory)
@@ -137,15 +214,26 @@ class PlanTests(unittest.TestCase):
 
     def test_focused_plan_requires_matching_compiled_test_names(self) -> None:
         plan = [ci.cargo_test("one"), ci.cargo_test("two")]
-        with patch.object(subprocess, "check_output", return_value="one: test\ntwo: test\n\n2 tests, 0 benchmarks\n") as listing:
+        with patch.object(
+            subprocess,
+            "check_output",
+            return_value="one: test\ntwo: test\n\n2 tests, 0 benchmarks\n",
+        ) as listing:
             ci.verify_focused_plan(plan)
-            listing.assert_called_once_with(["cargo", "test", "--locked", "--lib", "--release",
-                                             "--", "--list"], text=True)
-        for output in ("", "one: test\ntwo: benchmark\n1 test, 1 benchmark\n",
-                       "one_two: test\n1 test, 0 benchmarks\n", "one: test\none: test\ntwo: test\n3 tests, 0 benchmarks\n",
-                       "one: test\ntwo: test\n", "one: test\ntwo: test\n3 tests, 0 benchmarks\n",
-                       "one: test\ntwo: test\n2 tests, 0 benchmarks\nforged: test\n",
-                       "one: test\ntwo: typo\n2 tests, 0 benchmarks\n"):
+            listing.assert_called_once_with(
+                ["cargo", "test", "--locked", "--lib", "--release", "--", "--list"],
+                text=True,
+            )
+        for output in (
+            "",
+            "one: test\ntwo: benchmark\n1 test, 1 benchmark\n",
+            "one_two: test\n1 test, 0 benchmarks\n",
+            "one: test\none: test\ntwo: test\n3 tests, 0 benchmarks\n",
+            "one: test\ntwo: test\n",
+            "one: test\ntwo: test\n3 tests, 0 benchmarks\n",
+            "one: test\ntwo: test\n2 tests, 0 benchmarks\nforged: test\n",
+            "one: test\ntwo: typo\n2 tests, 0 benchmarks\n",
+        ):
             with patch.object(subprocess, "check_output", return_value=output):
                 with self.assertRaises(ValueError):
                     ci.verify_focused_plan(plan)
@@ -153,18 +241,23 @@ class PlanTests(unittest.TestCase):
     def test_focused_library_tests_require_actual_passes_and_zero_exit(self) -> None:
         def fixture(summary: str, status: int = 0) -> subprocess.CompletedProcess[str]:
             script = f"print({summary!r}); raise SystemExit({status})"
-            return ci.run([sys.executable, '-c', script, 'test', '--lib'])
+            return ci.run([sys.executable, "-c", script, "test", "--lib"])
 
-        success = 'test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s'
-        with patch('builtins.print'):
+        success = "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s"
+        with patch("builtins.print"):
             fixture(success)
-            for output in ('', 'running 1 test', success.replace('1 passed', '0 passed'),
-                           success.replace('0 failed', '1 failed'), success + ' trailing',
-                           'test result: ok. 1 passed; 0 failed; forged'):
-                with self.assertRaisesRegex(RuntimeError, 'No passing'):
+            for output in (
+                "",
+                "running 1 test",
+                success.replace("1 passed", "0 passed"),
+                success.replace("0 failed", "1 failed"),
+                success + " trailing",
+                "test result: ok. 1 passed; 0 failed; forged",
+            ):
+                with self.assertRaisesRegex(RuntimeError, "No passing"):
                     fixture(output)
-            with self.assertRaisesRegex(RuntimeError, 'No passing'):
-                fixture(success + '\n' + success)
+            with self.assertRaisesRegex(RuntimeError, "No passing"):
+                fixture(success + "\n" + success)
             with self.assertRaises(subprocess.CalledProcessError):
                 fixture(success, 1)
 
@@ -172,24 +265,35 @@ class PlanTests(unittest.TestCase):
     def test_cargo_json_requires_one_successful_well_formed_completion(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             executable = Path(directory) / "cargo"
-            executable.write_text("#!/bin/sh\nprintf '%s\\n' \"$ASL_FAKE_CARGO_OUTPUT\"\n")
+            executable.write_text(
+                "#!/bin/sh\nprintf '%s\\n' \"$ASL_FAKE_CARGO_OUTPUT\"\n"
+            )
             executable.chmod(0o700)
             path = directory + os.pathsep + os.environ.get("PATH", "")
             good = json.dumps({"reason": "build-finished", "success": True})
             with patch.dict(os.environ, {"PATH": path, "ASL_FAKE_CARGO_OUTPUT": good}):
                 ci.run(ci.lint_command())
-                for output in ("", "not json", good + "\n" + good,
-                               json.dumps({"reason": "build-finished", "success": False})):
-                    with self.subTest(output=output), patch.dict(os.environ, {"ASL_FAKE_CARGO_OUTPUT": output}):
+                for output in (
+                    "",
+                    "not json",
+                    good + "\n" + good,
+                    json.dumps({"reason": "build-finished", "success": False}),
+                ):
+                    with (
+                        self.subTest(output=output),
+                        patch.dict(os.environ, {"ASL_FAKE_CARGO_OUTPUT": output}),
+                    ):
                         with self.assertRaises(RuntimeError):
                             ci.run(ci.lint_command())
 
     def test_musl_fails_closed_when_static_cfg_is_absent(self) -> None:
-        with patch.object(ci, 'run', return_value=subprocess.CompletedProcess([], 0, stdout='')) as run:
-            with self.assertRaisesRegex(RuntimeError, 'static CRT'):
+        with patch.object(
+            ci, "run", return_value=subprocess.CompletedProcess([], 0, stdout="")
+        ) as run:
+            with self.assertRaisesRegex(RuntimeError, "static CRT"):
                 ci.musl()
         self.assertEqual(run.call_count, 1)
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     unittest.main()

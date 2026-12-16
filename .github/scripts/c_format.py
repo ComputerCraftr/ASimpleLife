@@ -5,13 +5,17 @@ import subprocess
 import sys
 
 PIN = Path(__file__).resolve().parents[2] / "requirements-c-format-ci.txt"
-VERSION = "clang-format version " + PIN.read_text(encoding="utf-8").strip().removeprefix("clang-format==")
+VERSION = "clang-format version " + PIN.read_text(
+    encoding="utf-8"
+).strip().removeprefix("clang-format==")
 
 
 def tracked_c(root: Path) -> list[str]:
     result = subprocess.run(
         ["git", "ls-files", "-z", "--cached", "--", "*.c", "*.h", "*.c.in", "*.h.in"],
-        cwd=root, check=True, stdout=subprocess.PIPE,
+        cwd=root,
+        check=True,
+        stdout=subprocess.PIPE,
     )
     raw = result.stdout.split(b"\0")
     if raw[-1] != b"":
@@ -28,8 +32,16 @@ def tracked_c(root: Path) -> list[str]:
 
 def formatted(root: Path, source: str) -> str:
     result = subprocess.run(
-        ["clang-format", f"--style=file:{root / '.clang-format'}", "--assume-filename=template.c"],
-        input=source, cwd=root, check=True, stdout=subprocess.PIPE, text=True,
+        [
+            "clang-format",
+            f"--style=file:{root / '.clang-format'}",
+            "--assume-filename=template.c",
+        ],
+        input=source,
+        cwd=root,
+        check=True,
+        stdout=subprocess.PIPE,
+        text=True,
     )
     return result.stdout
 
@@ -42,7 +54,9 @@ def check(root: Path, files: list[str]) -> None:
         source = (root / name).read_text(encoding="utf-8")
         if formatted(root, source) != source:
             raise ValueError(f"C formatting differs: {name}")
-    print(f"Checked {len(files)} tracked C files and templates with {version}", flush=True)
+    print(
+        f"Checked {len(files)} tracked C files and templates with {version}", flush=True
+    )
 
 
 def main() -> None:

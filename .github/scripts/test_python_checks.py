@@ -19,7 +19,9 @@ class PythonChecksTest(unittest.TestCase):
             (root / "tools" / "bf_board" / "test file.py").write_text("pass\n")
             (root / "untracked.py").write_text("pass\n")
             subprocess.run(["git", "add", "tools"], cwd=root, check=True)
-            self.assertEqual(python_checks.tracked_python(root), ["tools/bf_board/test file.py"])
+            self.assertEqual(
+                python_checks.tracked_python(root), ["tools/bf_board/test file.py"]
+            )
             (root / "tools" / "bf_board" / "test file.py").unlink()
             with self.assertRaises(ValueError):
                 python_checks.tracked_python(root)
@@ -30,16 +32,25 @@ class PythonChecksTest(unittest.TestCase):
             subprocess.run(["git", "init", "-q", str(root)], check=True)
             with self.assertRaises(ValueError):
                 python_checks.tracked_python(root)
-        with patch("python_checks.subprocess.run", side_effect=subprocess.CalledProcessError(1, "ruff")) as run:
+        with patch(
+            "python_checks.subprocess.run",
+            side_effect=subprocess.CalledProcessError(1, "ruff"),
+        ) as run:
             with self.assertRaises(subprocess.CalledProcessError):
                 python_checks.check(Path("."), ["one.py"])
             self.assertEqual(run.call_count, 1)
 
     def test_discovery_roots_cover_each_tracked_module(self) -> None:
-        files = [".github/scripts/test_ci.py", "benchmarks/tests/test_gate.py",
-                 "tools/bf_board/test_generate.py", "tools/bf_board/generate.py"]
-        self.assertEqual(python_checks.test_directories(files),
-                         [".github/scripts", "benchmarks/tests", "tools/bf_board"])
+        files = [
+            ".github/scripts/test_ci.py",
+            "benchmarks/tests/test_gate.py",
+            "tools/bf_board/test_generate.py",
+            "tools/bf_board/generate.py",
+        ]
+        self.assertEqual(
+            python_checks.test_directories(files),
+            [".github/scripts", "benchmarks/tests", "tools/bf_board"],
+        )
         with self.assertRaises(ValueError):
             python_checks.test_directories(files[:-2])
         with self.assertRaises(ValueError):
@@ -50,11 +61,16 @@ class PythonChecksTest(unittest.TestCase):
     def test_duplicate_test_ids_fail_closed(self) -> None:
         duplicate = unittest.FunctionTestCase(lambda: None)
         suite = unittest.TestSuite([duplicate, duplicate])
-        files = [".github/scripts/test_ci.py", "benchmarks/tests/test_gate.py",
-                 "tools/bf_board/test_generate.py"]
+        files = [
+            ".github/scripts/test_ci.py",
+            "benchmarks/tests/test_gate.py",
+            "tools/bf_board/test_generate.py",
+        ]
         ids = ["test_ci.A.t", "test_gate.A.t", "test_generate.A.t", "test_ci.A.t"]
-        with patch("python_checks.unittest.TestLoader.discover", return_value=suite), \
-                patch("python_checks.test_ids", return_value=ids):
+        with (
+            patch("python_checks.unittest.TestLoader.discover", return_value=suite),
+            patch("python_checks.test_ids", return_value=ids),
+        ):
             with self.assertRaises(ValueError):
                 python_checks.run_tests(Path("."), files)
 
@@ -67,26 +83,35 @@ class PythonChecksTest(unittest.TestCase):
             for config in ("pyrightconfig.json", "mypy.ini", "ruff.toml"):
                 (root / config).write_text((config_root / config).read_text())
             bad = hidden / "bad.py"
-            bad.write_text('import os\n\ndef identity(x):\n    return x\n')
+            bad.write_text("import os\n\ndef identity(x):\n    return x\n")
             for command, diagnostic in [
                 (["ruff", "check"], "F401"),
+                (["ruff", "format", "--check"], "Would reformat"),
                 (["mypy"], "no-untyped-def"),
                 (["pyright"], "reportUnknownParameterType"),
             ]:
-                with self.subTest(tool=command[0]):
+                with self.subTest(tool=command):
                     result = subprocess.run(
-                        [sys.executable, "-m", *command, str(bad)], cwd=root,
-                        capture_output=True, text=True, timeout=60,
+                        [sys.executable, "-m", *command, str(bad)],
+                        cwd=root,
+                        capture_output=True,
+                        text=True,
+                        timeout=60,
                     )
                     self.assertNotEqual(result.returncode, 0)
-                    self.assertIn(diagnostic, result.stdout, result.stdout + result.stderr)
+                    self.assertIn(
+                        diagnostic, result.stdout, result.stdout + result.stderr
+                    )
 
     def test_each_tool_receives_identical_file_list(self) -> None:
         files = ["nested/a.py", "nested/b b.py"]
         with patch("python_checks.subprocess.run") as run:
             python_checks.check(Path("."), files)
-        self.assertEqual(run.call_count, 3)
-        mypy = run.call_args_list[1].args[0]
+        self.assertEqual(run.call_count, 4)
+        self.assertEqual(
+            run.call_args_list[0].args[0][1:-2], ["-m", "ruff", "format", "--check"]
+        )
+        mypy = run.call_args_list[2].args[0]
         self.assertIn("--config-file", mypy)
         self.assertEqual(mypy[mypy.index("--config-file") + 1], "mypy.ini")
         self.assertNotIn("--strict", mypy)

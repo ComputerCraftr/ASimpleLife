@@ -17,8 +17,16 @@ import verify_ci_binaries as verify_ci_binaries
 
 
 def cargo_test(filter_name: str, *arguments: str) -> list[str]:
-    return ["cargo", "test", "--locked", "--lib", "--release", filter_name,
-            "--", *arguments]
+    return [
+        "cargo",
+        "test",
+        "--locked",
+        "--lib",
+        "--release",
+        filter_name,
+        "--",
+        *arguments,
+    ]
 
 
 KERNELS = [
@@ -26,29 +34,56 @@ KERNELS = [
     cargo_test("hashlife::node::packed_leaf::tests::", "--nocapture"),
     cargo_test("eight_distinct_admitted_tiles_use_one_real_h1_wave", "--nocapture"),
 ]
-NATIVE_EXTRA = [cargo_test(name, "--nocapture") for name in (
-    "bf::coefficient_kernels::tests",
-    "bf::tests::polynomial_backend::manual_rich_native_and_forced_scalar_paths_match_full_state",
-    "bf::tests::polynomial_backend::contracts::variable_trip_native_and_forced_scalar_match_at_o3",
-    "bf::tests::c_super_runtime::wide_multiply",
-    "hashlife::tests::cache::hashlife_d4",
-    "bf::tests::c_super_runtime::generated_c_scan_uses_the_runtime_selected_kernel",
-    "bf::tests::c_super_runtime::emitted_simd",
-    "bf::tests::c_super_runtime::super_c_runtime_summary_and_probe_use_their_kernel_families",
-    "bf::tests::c_super_runtime::generated_c_batched_kernels_match_forced_scalar_with_wrapped_addresses",
-)]
+NATIVE_EXTRA = [
+    cargo_test(name, "--nocapture")
+    for name in (
+        "bf::coefficient_kernels::tests",
+        "bf::tests::polynomial_backend::manual_rich_native_and_forced_scalar_paths_match_full_state",
+        "bf::tests::polynomial_backend::contracts::variable_trip_native_and_forced_scalar_match_at_o3",
+        "bf::tests::c_super_runtime::wide_multiply",
+        "hashlife::tests::cache::hashlife_d4",
+        "bf::tests::c_super_runtime::generated_c_scan_uses_the_runtime_selected_kernel",
+        "bf::tests::c_super_runtime::emitted_simd",
+        "bf::tests::c_super_runtime::super_c_runtime_summary_and_probe_use_their_kernel_families",
+        "bf::tests::c_super_runtime::generated_c_batched_kernels_match_forced_scalar_with_wrapped_addresses",
+    )
+]
 MIRI_TESTS = [
-    ("probe_table::tests::miri_probe_table_storage_lifecycle_preserves_initialized_slots", True),
-    ("probe_table::tests::append_only_gc_tombstones_are_reused_without_rehash_allocation", True),
-    ("probe_table::tests::fallible_reserve_rejects_capacity_overflow_without_mutation", True),
+    (
+        "probe_table::tests::miri_probe_table_storage_lifecycle_preserves_initialized_slots",
+        True,
+    ),
+    (
+        "probe_table::tests::append_only_gc_tombstones_are_reused_without_rehash_allocation",
+        True,
+    ),
+    (
+        "probe_table::tests::fallible_reserve_rejects_capacity_overflow_without_mutation",
+        True,
+    ),
     ("probe_table::tests::bounded_", False),
     ("hashing::tests::murmur3_fmix64_matches_reference_vectors", True),
     ("bf::coefficient_kernels::tests", False),
-    ("hashlife::memory::tests::replacement_reservation_does_not_charge_retained_bytes_twice", True),
-    ("hashlife::memory::tests::checked_allocator_boundaries_reject_unrepresentable_values", True),
-    ("hashlife::population::tests::population_saturation_matches_three_limb_oracle", True),
-    ("hashlife::kernels::tests::control_match_contract_handles_collisions_and_poisoned_tags", True),
-    ("hashlife::kernels::tests::dedup_contract_requires_fingerprint_and_full_key_equality", True),
+    (
+        "hashlife::memory::tests::replacement_reservation_does_not_charge_retained_bytes_twice",
+        True,
+    ),
+    (
+        "hashlife::memory::tests::checked_allocator_boundaries_reject_unrepresentable_values",
+        True,
+    ),
+    (
+        "hashlife::population::tests::population_saturation_matches_three_limb_oracle",
+        True,
+    ),
+    (
+        "hashlife::kernels::tests::control_match_contract_handles_collisions_and_poisoned_tags",
+        True,
+    ),
+    (
+        "hashlife::kernels::tests::dedup_contract_requires_fingerprint_and_full_key_equality",
+        True,
+    ),
     ("hashlife::future::decision::manager::", False),
     ("hashlife::future::decision::candidate::constructor_tests::", False),
 ]
@@ -63,7 +98,9 @@ def phase(label: str) -> Iterator[None]:
         print(f"{label} elapsed seconds: {time.monotonic() - started:.3f}", flush=True)
 
 
-def run(command: list[str], *, stdout: int | None = None) -> subprocess.CompletedProcess[str]:
+def run(
+    command: list[str], *, stdout: int | None = None
+) -> subprocess.CompletedProcess[str]:
     with phase(" ".join(command[:2])):
         return _run(command, stdout=stdout)
 
@@ -73,7 +110,8 @@ def passing_libtest_summary(line: str) -> bool:
     match = re.fullmatch(
         r"test result: (ok|FAILED)\. ([0-9]+) passed; ([0-9]+) failed; "
         r"([0-9]+) ignored; ([0-9]+) measured; ([0-9]+) filtered out; "
-        r"finished in [0-9]+(?:\.[0-9]+)?s", line.rstrip("\r\n")
+        r"finished in [0-9]+(?:\.[0-9]+)?s",
+        line.rstrip("\r\n"),
     )
     if match is None:
         raise ValueError("malformed libtest summary")
@@ -104,7 +142,9 @@ def libtest_inventory(listing: str) -> set[str]:
     return tests
 
 
-def _run(command: list[str], *, stdout: int | None = None) -> subprocess.CompletedProcess[str]:
+def _run(
+    command: list[str], *, stdout: int | None = None
+) -> subprocess.CompletedProcess[str]:
     print("+", " ".join(map(str, command)), flush=True)
     # The FreeBSD toolchain check emits plain text. Only a compilation
     # must supply a complete Cargo diagnostic stream.
@@ -119,8 +159,9 @@ def _run(command: list[str], *, stdout: int | None = None) -> subprocess.Complet
         malformed = False
         malformed_summary = False
         diagnostics: list[str] = []
-        with subprocess.Popen(command, stdout=subprocess.PIPE,
-                              text=True, errors="replace") as child:
+        with subprocess.Popen(
+            command, stdout=subprocess.PIPE, text=True, errors="replace"
+        ) as child:
             if child.stdout is None:
                 raise RuntimeError("Cargo output pipe is missing")
             for line in child.stdout:
@@ -151,14 +192,26 @@ def _run(command: list[str], *, stdout: int | None = None) -> subprocess.Complet
                             spans = message.get("spans")
                             if isinstance(spans, list):
                                 span_items = cast(list[object], spans)
-                                primary = next((cast(dict[str, object], span) for span in span_items
-                                                if isinstance(span, dict)
-                                                and cast(dict[str, object], span).get("is_primary")), None)
+                                primary = next(
+                                    (
+                                        cast(dict[str, object], span)
+                                        for span in span_items
+                                        if isinstance(span, dict)
+                                        and cast(dict[str, object], span).get(
+                                            "is_primary"
+                                        )
+                                    ),
+                                    None,
+                                )
                                 if primary:
-                                    location = (f'{primary.get("file_name", "?")}:'
-                                                f'{primary.get("line_start", "?")}:'
-                                                f'{primary.get("column_start", "?")}: ')
-                            diagnostics.append(location + str(message.get("message", "error"))[:160])
+                                    location = (
+                                        f"{primary.get('file_name', '?')}:"
+                                        f"{primary.get('line_start', '?')}:"
+                                        f"{primary.get('column_start', '?')}: "
+                                    )
+                            diagnostics.append(
+                                location + str(message.get("message", "error"))[:160]
+                            )
                     elif event["reason"] == "build-finished":
                         finished += 1
                         cargo_ok = event.get("success") is True
@@ -172,7 +225,9 @@ def _run(command: list[str], *, stdout: int | None = None) -> subprocess.Complet
                             malformed_summary = True
             if status := child.wait():
                 if lint and diagnostics:
-                    raise RuntimeError(f"Clippy failed ({status}): {' | '.join(diagnostics)}")
+                    raise RuntimeError(
+                        f"Clippy failed ({status}): {' | '.join(diagnostics)}"
+                    )
                 raise subprocess.CalledProcessError(status, command)
         if lint and malformed:
             raise RuntimeError("Malformed Cargo diagnostic event")
@@ -186,41 +241,90 @@ def _run(command: list[str], *, stdout: int | None = None) -> subprocess.Complet
 
 def commands(name: str) -> list[list[str]]:
     if name == "cross":
-        return [["cargo", "check", "--locked", "--workspace", "--all-targets", "--all-features"],
-                ["cargo", "test", "--locked", "--workspace", "--all-features", "--release", "--", "--nocapture"]]
+        return [
+            [
+                "cargo",
+                "check",
+                "--locked",
+                "--workspace",
+                "--all-targets",
+                "--all-features",
+            ],
+            [
+                "cargo",
+                "test",
+                "--locked",
+                "--workspace",
+                "--all-features",
+                "--release",
+                "--",
+                "--nocapture",
+            ],
+        ]
     if name == "native":
         return KERNELS + NATIVE_EXTRA
     if name == "scalar":
         return KERNELS + [cargo_test("hashlife::tests::correctness", "--nocapture")]
     if name == "generated-c":
-        return [["cargo", "test", "--locked", "--lib", name, "--", "--nocapture"] for name in (
-            "template_compiles_standalone_under_strict_c23_compatibility_mode",
-            "runtime_is_clean_under_asan_ubsan",
-            "bf::tests::polynomial_backend::contracts::high_wrap_powered_execution_is_ubsan_clean",
-            "bf::tests::polynomial_backend::signed_63bit_polynomial_native_execution_matches_interpreter_under_sanitizers",
-        )]
+        return [
+            ["cargo", "test", "--locked", "--lib", name, "--", "--nocapture"]
+            for name in (
+                "template_compiles_standalone_under_strict_c23_compatibility_mode",
+                "runtime_is_clean_under_asan_ubsan",
+                "bf::tests::polynomial_backend::contracts::high_wrap_powered_execution_is_ubsan_clean",
+                "bf::tests::polynomial_backend::signed_63bit_polynomial_native_execution_matches_interpreter_under_sanitizers",
+            )
+        ]
     if name == "quality":
-        return [["cargo", "fmt", "--all", "--", "--check"],
-                [sys.executable, "-B", ".github/scripts/c_format.py"],
-                [sys.executable, "-B", "-m", "benchmarks.drivers.check_evidence"],
-                [sys.executable, "-B", ".github/scripts/python_checks.py"],
-                ["cargo", "test", "--locked", "--lib", "--all-features", "source_shape", "--", "--nocapture"]]
+        return [
+            ["cargo", "fmt", "--all", "--", "--check"],
+            [sys.executable, "-B", ".github/scripts/c_format.py"],
+            [sys.executable, "-B", "-m", "benchmarks.drivers.check_evidence"],
+            [sys.executable, "-B", ".github/scripts/python_checks.py"],
+            [
+                "cargo",
+                "test",
+                "--locked",
+                "--lib",
+                "--all-features",
+                "source_shape",
+                "--",
+                "--nocapture",
+            ],
+        ]
     if name == "miri":
         return [["cargo", "miri", "setup"]] + [
-            ["cargo", "miri", "test", "--locked", "--lib", test, "--", *(["--exact"] if exact else []), "--test-threads=1"]
-            for test, exact in MIRI_TESTS]
+            [
+                "cargo",
+                "miri",
+                "test",
+                "--locked",
+                "--lib",
+                test,
+                "--",
+                *(["--exact"] if exact else []),
+                "--test-threads=1",
+            ]
+            for test, exact in MIRI_TESTS
+        ]
     raise ValueError(f"unknown CI plan: {name}")
-
 
 
 def control_crate(path: Path) -> None:
     """Standalone compiler controls have no parent workspace. Copy its actual forbids."""
     root = Path(__file__).resolve().parents[2]
     manifest = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))
-    for member in [manifest, *(tomllib.loads((root / item / "Cargo.toml").read_text(encoding="utf-8"))
-                               for item in manifest["workspace"]["members"])]:
+    for member in [
+        manifest,
+        *(
+            tomllib.loads((root / item / "Cargo.toml").read_text(encoding="utf-8"))
+            for item in manifest["workspace"]["members"]
+        ),
+    ]:
         if member.get("lints", {}).get("workspace") is not True:
-            raise ValueError("Every workspace package must inherit the shared lint policy")
+            raise ValueError(
+                "Every workspace package must inherit the shared lint policy"
+            )
     package = '[package]\nname = "ci-control"\nversion = "0.0.0"\nedition = "2024"\n'
     for tool, rules in manifest["workspace"]["lints"].items():
         package += f"[lints.{tool}]\n"
@@ -229,7 +333,10 @@ def control_crate(path: Path) -> None:
                 package += f'{lint} = "forbid"\n'
     (path / "src").mkdir()
     (path / "Cargo.toml").write_text(package, encoding="utf-8")
-    (path / "Cargo.lock").write_text('version = 4\n\n[[package]]\nname = "ci-control"\nversion = "0.0.0"\n', encoding="utf-8")
+    (path / "Cargo.lock").write_text(
+        'version = 4\n\n[[package]]\nname = "ci-control"\nversion = "0.0.0"\n',
+        encoding="utf-8",
+    )
 
 
 def lint_command(*, all_features: bool = False) -> list[str]:
@@ -244,11 +351,23 @@ LINT_CONTROLS = (
     ("positive", "pub fn value() -> u8 { 1 }\n", None),
     ("dead_code", "fn hidden() {}\n", "dead_code"),
     ("unused_imports", "use std::fmt::Debug;\npub fn value() {}\n", "unused_imports"),
-    ("undocumented_unsafe_blocks", "pub fn value() -> u8 { unsafe { core::ptr::read(&1) } }\n", "clippy::undocumented_unsafe_blocks"),
+    (
+        "undocumented_unsafe_blocks",
+        "pub fn value() -> u8 { unsafe { core::ptr::read(&1) } }\n",
+        "clippy::undocumented_unsafe_blocks",
+    ),
     ("missing_safety_doc", "pub unsafe fn value() {}\n", "clippy::missing_safety_doc"),
-    ("unsafe_op_in_unsafe_fn", "/// # Safety\n/// Pointer must be valid.\npub unsafe fn value(p: *const u8) -> u8 { *p }\n", "E0133"),
+    (
+        "unsafe_op_in_unsafe_fn",
+        "/// # Safety\n/// Pointer must be valid.\npub unsafe fn value(p: *const u8) -> u8 { *p }\n",
+        "E0133",
+    ),
     ("inner_allow_dead_code", "#![allow(dead_code)]\npub fn value() {}\n", "E0453"),
-    ("inner_allow_unused_imports", "#![allow(unused_imports)]\npub fn value() {}\n", "E0453"),
+    (
+        "inner_allow_unused_imports",
+        "#![allow(unused_imports)]\npub fn value() {}\n",
+        "E0453",
+    ),
 )
 
 
@@ -264,13 +383,17 @@ def verify_lint_controls() -> None:
             # Controls replace the same source file repeatedly. Isolate fingerprints
             # even on coarse clocks and when CI exports a shared target directory.
             env = os.environ | {"CARGO_TARGET_DIR": str(path / "target" / name)}
-            result = subprocess.run(command, cwd=path, env=env, capture_output=True, text=True, check=False)
+            result = subprocess.run(
+                command, cwd=path, env=env, capture_output=True, text=True, check=False
+            )
             codes: set[str] = set()
             for line in result.stdout.splitlines():
                 try:
                     message = json.loads(line)
                 except json.JSONDecodeError as error:
-                    raise RuntimeError(f"Malformed lint-control output: {name}") from error
+                    raise RuntimeError(
+                        f"Malformed lint-control output: {name}"
+                    ) from error
                 if message.get("reason") == "compiler-message":
                     diagnostic = message.get("message", {})
                     if diagnostic.get("level") == "error" and diagnostic.get("code"):
@@ -280,7 +403,9 @@ def verify_lint_controls() -> None:
             else:
                 valid = result.returncode != 0 and codes == {expected}
             if not valid:
-                raise RuntimeError(f"Lint control {name} failed: exit={result.returncode}, codes={codes}, stderr={result.stderr}")
+                raise RuntimeError(
+                    f"Lint control {name} failed: exit={result.returncode}, codes={codes}, stderr={result.stderr}"
+                )
 
 
 RUSTDOC_STRICT_FLAGS = "-D warnings"
@@ -294,8 +419,12 @@ def strict_rustdoc() -> None:
     """Check the actual rustdoc command and verify its broken-link enforcement."""
     env = os.environ.copy()
     if "CARGO_ENCODED_RUSTDOCFLAGS" in env:
-        raise ValueError("Use RUSTDOCFLAGS so strict documentation flags cannot be overridden")
-    env["RUSTDOCFLAGS"] = (env.get("RUSTDOCFLAGS", "") + " " + RUSTDOC_STRICT_FLAGS).strip()
+        raise ValueError(
+            "Use RUSTDOCFLAGS so strict documentation flags cannot be overridden"
+        )
+    env["RUSTDOCFLAGS"] = (
+        env.get("RUSTDOCFLAGS", "") + " " + RUSTDOC_STRICT_FLAGS
+    ).strip()
     with tempfile.TemporaryDirectory(prefix="asl-rustdoc-controls-") as directory:
         path = Path(directory)
         control_crate(path)
@@ -304,13 +433,26 @@ def strict_rustdoc() -> None:
             ("broken", "/// Link to [`missing_item`].\npub fn value() {}\n", False),
         ):
             (path / "src" / "lib.rs").write_text(source, encoding="utf-8")
-            result = subprocess.run(rustdoc_command(), cwd=path, env=env | {"CARGO_TARGET_DIR": str(path / name)}, capture_output=True, text=True, check=False)
+            result = subprocess.run(
+                rustdoc_command(),
+                cwd=path,
+                env=env | {"CARGO_TARGET_DIR": str(path / name)},
+                capture_output=True,
+                text=True,
+                check=False,
+            )
             if should_pass:
                 valid = result.returncode == 0
             else:
-                valid = result.returncode != 0 and "broken_intra_doc_links" in result.stderr.replace("-", "_") and "missing_item" in result.stderr
+                valid = (
+                    result.returncode != 0
+                    and "broken_intra_doc_links" in result.stderr.replace("-", "_")
+                    and "missing_item" in result.stderr
+                )
             if not valid:
-                raise RuntimeError(f"Rustdoc control {name} failed: exit={result.returncode}, stderr={result.stderr}")
+                raise RuntimeError(
+                    f"Rustdoc control {name} failed: exit={result.returncode}, stderr={result.stderr}"
+                )
     print("+", " ".join(rustdoc_command()), flush=True)
     subprocess.run(rustdoc_command(), env=env, check=True)
 
@@ -320,18 +462,23 @@ def strict_lint() -> None:
         # Match the guest's packaged compiler and driver before checking code.
         def package(tool: str) -> str:
             binary = subprocess.check_output(["which", tool], text=True).strip()
-            owner = subprocess.check_output(["pkg", "which", "-q", binary], text=True).strip()
+            owner = subprocess.check_output(
+                ["pkg", "which", "-q", binary], text=True
+            ).strip()
             print(f"{binary} provided by {owner}", flush=True)
             return owner
 
         rust = package("rustc")
         if not rust or rust != package("clippy-driver"):
-            raise RuntimeError("FreeBSD Clippy must come from the installed rustc package")
+            raise RuntimeError(
+                "FreeBSD Clippy must come from the installed rustc package"
+            )
         run(["rustc", "--version"])
         run(["cargo", "clippy", "--version"])
     verify_lint_controls()
     run(lint_command())
     run(lint_command(all_features=True))
+
 
 def selected_cases(plan: list[list[str]], inventory: set[str]) -> set[str]:
     """Resolve the positive libtest substring filters in one build configuration."""
@@ -343,7 +490,9 @@ def selected_cases(plan: list[list[str]], inventory: set[str]) -> set[str]:
             raise ValueError(f"No library tests match {selector}")
         overlap = selected & matches
         if overlap:
-            raise ValueError(f"Repeated library tests for {selector}: {sorted(overlap)}")
+            raise ValueError(
+                f"Repeated library tests for {selector}: {sorted(overlap)}"
+            )
         selected.update(matches)
     if not selected:
         raise ValueError("Empty focused library test plan")
@@ -354,49 +503,116 @@ def verify_focused_plan(plan: list[list[str]]) -> None:
     # Cargo lists this runner's compiled tests, including target-dependent cfg.
     # Each actual invocation must also report a passing test, even if some
     # discovered names are ignored on this platform.
-    builds = {tuple(command[:command.index("--") - 1]) for command in plan}
+    builds = {tuple(command[: command.index("--") - 1]) for command in plan}
     if len(builds) != 1:
         raise ValueError("Expected one build configuration per focused job")
     listing = subprocess.check_output([*builds.pop(), "--", "--list"], text=True)
     inventory = libtest_inventory(listing)
     cases = selected_cases(plan, inventory)
-    print(f"Selected {len(cases)} distinct library tests from {len(inventory)}", flush=True)
+    print(
+        f"Selected {len(cases)} distinct library tests from {len(inventory)}",
+        flush=True,
+    )
 
 
 def musl() -> None:
     target = "x86_64-unknown-linux-musl"
-    cfg = run(["cargo", "rustc", "--locked", "--lib", "--target", target, "--", "--print", "cfg"],
-              stdout=subprocess.PIPE).stdout
+    cfg = run(
+        [
+            "cargo",
+            "rustc",
+            "--locked",
+            "--lib",
+            "--target",
+            target,
+            "--",
+            "--print",
+            "cfg",
+        ],
+        stdout=subprocess.PIPE,
+    ).stdout
     if 'target_feature="crt-static"' not in cfg.splitlines():
         raise RuntimeError("musl static CRT is not enabled")
-    run(["cargo", "build", "--locked", "--workspace", "--all-features", "--release", "--target", target])
+    run(
+        [
+            "cargo",
+            "build",
+            "--locked",
+            "--workspace",
+            "--all-features",
+            "--release",
+            "--target",
+            target,
+        ]
+    )
     # Cargo's actual target directory may be overridden by the environment.
     import json
-    metadata = json.loads(run(["cargo", "metadata", "--locked", "--no-deps", "--format-version", "1"],
-                              stdout=subprocess.PIPE).stdout)
+
+    metadata = json.loads(
+        run(
+            ["cargo", "metadata", "--locked", "--no-deps", "--format-version", "1"],
+            stdout=subprocess.PIPE,
+        ).stdout
+    )
     release = Path(metadata["target_directory"]) / target / "release"
-    executables = [p for p in release.iterdir() if p.is_file() and os.access(p, os.X_OK)]
+    executables = [
+        p for p in release.iterdir() if p.is_file() and os.access(p, os.X_OK)
+    ]
     if not executables:
         raise RuntimeError("no musl executables found")
     for executable in executables:
         result = run(["readelf", "-d", str(executable)], stdout=subprocess.PIPE)
         if "(NEEDED)" in result.stdout:
-            raise RuntimeError(f"musl executable contains a dynamic dependency: {executable}")
+            raise RuntimeError(
+                f"musl executable contains a dynamic dependency: {executable}"
+            )
 
 
 def portable_smoke() -> None:
     """Exercise the release CLI and native DAG snapshot with portable kernels."""
-    metadata = subprocess.check_output(["cargo", "metadata", "--locked", "--no-deps", "--format-version", "1"], text=True)
+    metadata = subprocess.check_output(
+        ["cargo", "metadata", "--locked", "--no-deps", "--format-version", "1"],
+        text=True,
+    )
     import json
-    executable = Path(json.loads(metadata)["target_directory"]) / "release" / ("a_simple_life.exe" if os.name == "nt" else "a_simple_life")
+
+    executable = (
+        Path(json.loads(metadata)["target_directory"])
+        / "release"
+        / ("a_simple_life.exe" if os.name == "nt" else "a_simple_life")
+    )
     with tempfile.TemporaryDirectory(prefix="asl-ci-snapshot-") as directory:
         path = Path(directory)
-        board, before, after = path / "state.hldb", path / "before.rle", path / "after.rle"
-        common = [str(executable), "--headless", "--pattern", "glider", "--target-generation", "4"]
+        board, before, after = (
+            path / "state.hldb",
+            path / "before.rle",
+            path / "after.rle",
+        )
+        common = [
+            str(executable),
+            "--headless",
+            "--pattern",
+            "glider",
+            "--target-generation",
+            "4",
+        ]
         run([*common, "--export-binary", str(board)])
         run([*common, "--export-rle", str(before)])
-        run([str(executable), "--headless", "--load", str(board), "--export-rle", str(after)])
-        if not board.is_file() or board.stat().st_size == 0 or before.read_bytes() != after.read_bytes():
+        run(
+            [
+                str(executable),
+                "--headless",
+                "--load",
+                str(board),
+                "--export-rle",
+                str(after),
+            ]
+        )
+        if (
+            not board.is_file()
+            or board.stat().st_size == 0
+            or before.read_bytes() != after.read_bytes()
+        ):
             raise RuntimeError("native snapshot roundtrip changed the exported state")
     for command in KERNELS:
         run(command)
@@ -417,7 +633,9 @@ def rust_setup() -> None:
     for key in ("TARGETS", "COMPONENTS"):
         value = "".join(os.environ[key].split()).replace(",", "+")
         append_action_file("GITHUB_OUTPUT", f"{key.lower()}={value}")
-    job = "-".join(os.environ[key] for key in ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_JOB"))
+    job = "-".join(
+        os.environ[key] for key in ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_JOB")
+    )
     directory = Path(os.environ["RUNNER_TEMP"]) / f"asimplelife-c-tests-{job}"
     append_action_file("GITHUB_ENV", f"ASIMPLELIFE_C_TEST_CACHE_DIR={directory}")
 
@@ -432,15 +650,37 @@ def report_cache() -> None:
 
 
 def quality_setup() -> None:
-    run([sys.executable, "-m", "pip", "install", "-r", "requirements-python-ci.txt",
-         "-r", "requirements-c-format-ci.txt"])
-    run(["docker", "run", "--rm", "-v", f"{Path.cwd()}:/repo:ro", "-w", "/repo",
-         "rhysd/actionlint:1.7.12"])
+    run(
+        [
+            sys.executable,
+            "-m",
+            "pip",
+            "install",
+            "-r",
+            "requirements-python-ci.txt",
+            "-r",
+            "requirements-c-format-ci.txt",
+        ]
+    )
+    run(
+        [
+            "docker",
+            "run",
+            "--rm",
+            "-v",
+            f"{Path.cwd()}:/repo:ro",
+            "-w",
+            "/repo",
+            "rhysd/actionlint:1.7.12",
+        ]
+    )
 
 
 def main(argv: list[str]) -> None:
     if len(argv) != 1:
-        raise ValueError("usage: ci.py rust-setup|cache-report|quality-setup|cross|native|scalar|generated-c|quality|lint|rustdoc|miri|musl|portable-smoke")
+        raise ValueError(
+            "usage: ci.py rust-setup|cache-report|quality-setup|cross|native|scalar|generated-c|quality|lint|rustdoc|miri|musl|portable-smoke"
+        )
     name = argv[0]
     if name == "rust-setup":
         rust_setup()

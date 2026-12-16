@@ -27,7 +27,10 @@ class CFormatTests(unittest.TestCase):
         source = "#if defined(_WIN32)\n#include <z.h>\n#include <a.h>\n#endif\n/* @BF_CONFIG */\nint f(void){return 0;}\n"
         result = c_format.formatted(root, source)
         self.assertNotEqual(source, result)
-        self.assertIn("#if defined(_WIN32)\n#include <a.h>\n#include <z.h>\n#endif\n/* @BF_CONFIG */", result)
+        self.assertIn(
+            "#if defined(_WIN32)\n#include <a.h>\n#include <z.h>\n#endif\n/* @BF_CONFIG */",
+            result,
+        )
         self.assertEqual(c_format.formatted(root, result), result)
         with tempfile.TemporaryDirectory() as directory:
             target = Path(directory)
@@ -37,7 +40,9 @@ class CFormatTests(unittest.TestCase):
                 c_format.check(target, ["bad.c.in"])
 
     def test_rejects_wrong_version(self) -> None:
-        with patch("c_format.subprocess.check_output", return_value="clang-format version 0\n"):
+        with patch(
+            "c_format.subprocess.check_output", return_value="clang-format version 0\n"
+        ):
             with self.assertRaisesRegex(ValueError, "expected clang-format"):
                 c_format.check(Path("."), [])
 

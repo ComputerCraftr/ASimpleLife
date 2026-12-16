@@ -13,11 +13,22 @@ GUEST = "/tmp/asl-ci"
 SOURCE = f"{GUEST}/source"
 HELPER = f"{SOURCE}/.github/scripts/freebsd_ci.py"
 RSYNC = "--rsync-path=/usr/local/bin/rsync"
-KEY_INPUTS = ("Cargo.lock", ":(glob)**/Cargo.toml", ".cargo/config.toml",
-              ":(glob).github/scripts/*.py", ".github/workflows/ci.yml")
-REQUIRED_KEY_INPUTS = {"Cargo.lock", "Cargo.toml", ".cargo/config.toml",
-                       ".github/scripts/ci.py", ".github/scripts/freebsd_ci.py",
-                       ".github/scripts/guest_cache.py", ".github/workflows/ci.yml"}
+KEY_INPUTS = (
+    "Cargo.lock",
+    ":(glob)**/Cargo.toml",
+    ".cargo/config.toml",
+    ":(glob).github/scripts/*.py",
+    ".github/workflows/ci.yml",
+)
+REQUIRED_KEY_INPUTS = {
+    "Cargo.lock",
+    "Cargo.toml",
+    ".cargo/config.toml",
+    ".github/scripts/ci.py",
+    ".github/scripts/freebsd_ci.py",
+    ".github/scripts/guest_cache.py",
+    ".github/workflows/ci.yml",
+}
 
 
 def cache_key(source: Path, identity: bytes, scope: str) -> str:
@@ -25,7 +36,9 @@ def cache_key(source: Path, identity: bytes, scope: str) -> str:
     if scope not in {"main", "validation"} or not identity:
         raise ValueError("invalid FreeBSD cache scope or toolchain identity")
     root = source.resolve(strict=True)
-    raw = subprocess.check_output(["git", "-C", str(root), "ls-files", "-z", "--", *KEY_INPUTS])
+    raw = subprocess.check_output(
+        ["git", "-C", str(root), "ls-files", "-z", "--", *KEY_INPUTS]
+    )
     if not raw.endswith(b"\0"):
         raise ValueError("missing FreeBSD cache input inventory")
     names = raw[:-1].split(b"\0")
@@ -37,7 +50,11 @@ def cache_key(source: Path, identity: bytes, scope: str) -> str:
     for raw_name in sorted(names):
         relative = Path(os.fsdecode(raw_name))
         path = root / relative
-        if relative.is_absolute() or ".." in relative.parts or not guest_cache.regular(root, path):
+        if (
+            relative.is_absolute()
+            or ".." in relative.parts
+            or not guest_cache.regular(root, path)
+        ):
             raise ValueError("invalid FreeBSD cache input")
         with path.open("rb") as stream:
             content = hashlib.file_digest(stream, "sha256").digest()
@@ -69,7 +86,9 @@ def stage() -> None:
     Path("toolchain.txt").write_bytes(identity)
     sys.stdout.buffer.write(identity)
     sys.stdout.buffer.flush()
-    ci.append_action_file("GITHUB_OUTPUT", "abi=" + hashlib.sha256(identity).hexdigest())
+    ci.append_action_file(
+        "GITHUB_OUTPUT", "abi=" + hashlib.sha256(identity).hexdigest()
+    )
     ci.append_action_file("GITHUB_OUTPUT", "cache-key=" + key)
 
 
@@ -91,10 +110,18 @@ def identify() -> bytes:
     release = guest(["uname", "-r"]).decode().strip()
     if system != "FreeBSD" or arch != "amd64" or not release.startswith("15.1-RELEASE"):
         raise RuntimeError(f"unexpected guest: {system} {arch} {release}")
-    identity = b"".join(guest(command) for command in (
-        ["uname", "-mr"], ["freebsd-version", "-ku"], ["rustc", "-vV"], ["cargo", "-V"],
-        ["cargo", "clippy", "--version"], ["cc", "--version"], ["python3", "-V"],
-    ))
+    identity = b"".join(
+        guest(command)
+        for command in (
+            ["uname", "-mr"],
+            ["freebsd-version", "-ku"],
+            ["rustc", "-vV"],
+            ["cargo", "-V"],
+            ["cargo", "clippy", "--version"],
+            ["cc", "--version"],
+            ["python3", "-V"],
+        )
+    )
     guest(["python3", "-c", "'import tomllib'"])
     return identity
 
@@ -115,10 +142,19 @@ def guest_run(cache_hit: str) -> None:
             raise RuntimeError("cache hit and incoming directory disagree")
         if cache_hit == "true":
             guest_cache.main("restore")
-        for phase, profile in (("lint", "lint"), ("cross", "cross"), ("smoke", "portable-smoke")):
+        for phase, profile in (
+            ("lint", "lint"),
+            ("cross", "cross"),
+            ("smoke", "portable-smoke"),
+        ):
             ci.main([profile])
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
-        message = str(error)[:800].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+        message = (
+            str(error)[:800]
+            .replace("%", "%25")
+            .replace("\r", "%0D")
+            .replace("\n", "%0A")
+        )
         print(f"::error title=FreeBSD::{phase} failed: {message}", flush=True)
         raise
 

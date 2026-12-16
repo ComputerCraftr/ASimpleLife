@@ -12,16 +12,30 @@ REGISTRY = "registry+https://github.com/rust-lang/crates.io-index"
 
 
 def regular(root: Path, path: Path) -> bool:
-    return (path.is_file() and not path.is_symlink()
-            and not any(parent.is_symlink() for parent in path.parents if parent.is_relative_to(root)))
+    return (
+        path.is_file()
+        and not path.is_symlink()
+        and not any(
+            parent.is_symlink()
+            for parent in path.parents
+            if parent.is_relative_to(root)
+        )
+    )
 
 
-def transfer(lock: Path, source: Path, destination: Path, limit: int = LIMIT) -> tuple[int, int]:
+def transfer(
+    lock: Path, source: Path, destination: Path, limit: int = LIMIT
+) -> tuple[int, int]:
     with lock.open("rb") as stream:
         packages = tomllib.load(stream)["package"]
-    archives = {f"{item['name']}-{item['version']}.crate": str(item["checksum"])
-                for item in packages if item.get("source") == REGISTRY}
-    libraries = {str(item["name"]) for item in packages if item.get("source") == REGISTRY}
+    archives = {
+        f"{item['name']}-{item['version']}.crate": str(item["checksum"])
+        for item in packages
+        if item.get("source") == REGISTRY
+    }
+    libraries = {
+        str(item["name"]) for item in packages if item.get("source") == REGISTRY
+    }
     used = 0
     count = 0
 
@@ -43,7 +57,11 @@ def transfer(lock: Path, source: Path, destination: Path, limit: int = LIMIT) ->
     for path in sorted(cache.glob("index.crates.io-*/*.crate")):
         if not re.fullmatch(r"index\.crates\.io-[a-f0-9]{16}", path.parent.name):
             continue
-        if path.name not in archives or not regular(source, path) or path.stat().st_size > limit - used:
+        if (
+            path.name not in archives
+            or not regular(source, path)
+            or path.stat().st_size > limit - used
+        ):
             continue
         with path.open("rb") as stream:
             if hashlib.file_digest(stream, "sha256").hexdigest() != archives[path.name]:
@@ -67,10 +85,19 @@ def transfer(lock: Path, source: Path, destination: Path, limit: int = LIMIT) ->
             continue
         lib = name.replace("-", "_")
         stem = f"{lib}-{suffix}"
-        files = [folder / item for item in
-                 ("invoked.timestamp", f"dep-lib-{lib}", f"lib-{lib}", f"lib-{lib}.json")]
-        files.extend(outputs / item for item in
-                     (f"lib{stem}.rlib", f"lib{stem}.rmeta", f"{stem}.d"))
+        files = [
+            folder / item
+            for item in (
+                "invoked.timestamp",
+                f"dep-lib-{lib}",
+                f"lib-{lib}",
+                f"lib-{lib}.json",
+            )
+        ]
+        files.extend(
+            outputs / item
+            for item in (f"lib{stem}.rlib", f"lib{stem}.rmeta", f"{stem}.d")
+        )
         copy_group(files)
     print(f"FreeBSD dependency transfer: {count} files, {used} bytes")
     return count, used
@@ -80,7 +107,9 @@ def main(mode: str) -> None:
     lock = Path.cwd() / "Cargo.lock"
     root = lock.parent.parent
     if lock.parent != Path("/tmp/asl-ci/source"):
-        raise ValueError("dependency transport requires the private FreeBSD staging directory")
+        raise ValueError(
+            "dependency transport requires the private FreeBSD staging directory"
+        )
     if mode == "stage":
         source, destination = root, root / "outgoing"
         destination.mkdir()

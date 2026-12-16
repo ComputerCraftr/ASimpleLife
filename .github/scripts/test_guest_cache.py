@@ -14,7 +14,8 @@ class GuestCacheTests(unittest.TestCase):
         self.addCleanup(work.cleanup)
         self.root = Path(work.name)
         self.lock = self.root / "Cargo.lock"
-        self.lock.write_text(f'''[[package]]
+        self.lock.write_text(
+            f'''[[package]]
 name = "demo"
 version = "1"
 source = "{REGISTRY}"
@@ -22,8 +23,13 @@ checksum = "{hashlib.sha256(b"test").hexdigest()}"
 [[package]]
 name = "local"
 version = "1"
-''', encoding="utf-8")
-        self.archive = self.root / "cargo/registry/cache/index.crates.io-1234567890abcdef/demo-1.crate"
+''',
+            encoding="utf-8",
+        )
+        self.archive = (
+            self.root
+            / "cargo/registry/cache/index.crates.io-1234567890abcdef/demo-1.crate"
+        )
         self.archive.parent.mkdir(parents=True)
         self.archive.write_bytes(b"test")
 
@@ -36,9 +42,19 @@ version = "1"
             stem = name + "-0123456789abcdef"
             fingerprint = release / ".fingerprint" / stem
             fingerprint.mkdir(parents=True)
-            for filename in ("invoked.timestamp", f"dep-lib-{name}", f"lib-{name}", f"lib-{name}.json"):
+            for filename in (
+                "invoked.timestamp",
+                f"dep-lib-{name}",
+                f"lib-{name}",
+                f"lib-{name}.json",
+            ):
                 (fingerprint / filename).write_bytes(b"x")
-            for filename in (f"{stem}.d", f"lib{stem}.rlib", f"lib{stem}.rmeta", f"lib{stem}.so"):
+            for filename in (
+                f"{stem}.d",
+                f"lib{stem}.rlib",
+                f"lib{stem}.rmeta",
+                f"lib{stem}.so",
+            ):
                 (release / "deps" / filename).write_bytes(b"x")
         staged = self.root / "outgoing"
         restored = self.root / "restored"
@@ -47,7 +63,9 @@ version = "1"
         names = {p.name for p in restored.rglob("*") if p.is_file()}
         self.assertIn("libdemo-0123456789abcdef.rlib", names)
         self.assertEqual(len(names), 8)
-        self.assertEqual(transfer(self.lock, self.root, self.root / "small", 10), (1, 4))
+        self.assertEqual(
+            transfer(self.lock, self.root, self.root / "small", 10), (1, 4)
+        )
 
     def test_per_unit_outputs_and_fingerprints_stay_together(self) -> None:
         unit = self.root / "target/release/build/demo/0123456789abcdef"

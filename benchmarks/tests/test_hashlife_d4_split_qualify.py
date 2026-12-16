@@ -19,7 +19,9 @@ class PairedTimingTests(unittest.TestCase):
         timing = promotion.timing_campaign(campaign)
         self.assertEqual(timing.get("comparisonKind"), "d4-backoff-v1")
         self.assertEqual(timing["targetFamily"], campaign["targetFamily"])
-        self.assertEqual(timing["cases"], [{"case": item["case"]} for item in campaign["cases"]])
+        self.assertEqual(
+            timing["cases"], [{"case": item["case"]} for item in campaign["cases"]]
+        )
         del campaign["comparisonKind"]
         self.assertNotIn("comparisonKind", promotion.timing_campaign(campaign))
 
@@ -32,23 +34,41 @@ class PairedTimingTests(unittest.TestCase):
         for trial in range(3):
             for name in ("a", "b"):
                 for pair_index in range(8):
+
                     def sample(elapsed: int) -> promotion.TimingSample:
                         return {"measurement": {"elapsedNanos": elapsed}}
-                    pairs.append({"trial": trial, "case": name, "excluded": pair_index == 0,
-                                  "samples": {"baseline": sample(100), "candidate": sample(90),
-                                              "control_left": sample(100), "control_right": sample(100)}})
+
+                    pairs.append(
+                        {
+                            "trial": trial,
+                            "case": name,
+                            "excluded": pair_index == 0,
+                            "samples": {
+                                "baseline": sample(100),
+                                "candidate": sample(90),
+                                "control_left": sample(100),
+                                "control_right": sample(100),
+                            },
+                        }
+                    )
         self.assertTrue(split.timing_from_pairs(campaign, pairs)["qualified"])
         self.assertTrue(split.verify_backoff(campaign, pairs, {}))
         campaign["comparisonKind"] = "d4-backoff-v1"
         for pair in pairs:
             pair["samples"]["backoff_only"] = pair["samples"]["baseline"].copy()
-        report = {"backoffControlTiming": split.timing_from_pairs(campaign, pairs, "backoff_only")}
+        report = {
+            "backoffControlTiming": split.timing_from_pairs(
+                campaign, pairs, "backoff_only"
+            )
+        }
         self.assertTrue(split.verify_backoff(campaign, pairs, report))
         for pair in pairs:
             pair["samples"]["backoff_only"] = {"measurement": {"elapsedNanos": 120}}
         with self.assertRaisesRegex(ValueError, "backoff control"):
             split.verify_backoff(campaign, pairs, report)
-        report["backoffControlTiming"] = split.timing_from_pairs(campaign, pairs, "backoff_only")
+        report["backoffControlTiming"] = split.timing_from_pairs(
+            campaign, pairs, "backoff_only"
+        )
         self.assertFalse(split.verify_backoff(campaign, pairs, report))
         for pair in pairs:
             pair["samples"]["candidate"]["measurement"]["elapsedNanos"] = 110

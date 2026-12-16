@@ -68,10 +68,25 @@ def validate_rom(raw: bytes) -> str:
     for index, line in enumerate(lines):
         match = LINE.fullmatch(line)
         if match is None or int(match[1]) != index:
-            raise ValueError(f"invalid or noncontiguous QFTASM instruction at line {index + 1}")
-        if any(int(match[group]) > limit for group, limit in ((4, 255), (6, 65535), (8, 255))):
+            raise ValueError(
+                f"invalid or noncontiguous QFTASM instruction at line {index + 1}"
+            )
+        if any(
+            int(match[group]) > limit
+            for group, limit in ((4, 255), (6, 65535), (8, 255))
+        ):
             raise ValueError(f"QFTASM operand out of range at line {index + 1}")
-        distinct.add((match[2], match[3], int(match[4]), match[5], int(match[6]), match[7], int(match[8])))
+        distinct.add(
+            (
+                match[2],
+                match[3],
+                int(match[4]),
+                match[5],
+                int(match[6]),
+                match[7],
+                int(match[8]),
+            )
+        )
     if len(distinct) > 1024:
         raise ValueError("QFTASM exceeds the devkit's 10-bit distinct-instruction hash")
     return text
@@ -115,7 +130,9 @@ def ram_word(g: GollyCells, slot: int) -> int:
         x, y = 337 + 16 * index, 239 + 16 * slot
         pair = (g.getcell(x, y), g.getcell(x + 1, y))
         if pair not in ((6, 6), (7, 7)):
-            raise ValueError(f"unexpected QFT register layout at slot {slot}, bit {index}")
+            raise ValueError(
+                f"unexpected QFT register layout at slot {slot}, bit {index}"
+            )
         bits.append("1" if pair[0] == 7 else "0")
     return int("".join(bits), 2)
 
@@ -140,7 +157,10 @@ def append_private_layer(g: GollyLayers, original_count: int) -> None:
 
 
 def restore_layers(
-    g: GollyLayers, original_count: int, original_layer: int, original_rules: str,
+    g: GollyLayers,
+    original_count: int,
+    original_layer: int,
+    original_rules: str,
 ) -> None:
     # Removing the metafied layer can reactivate the Varlife layer, whose rule
     # lives in scratch. Keep scratch rules until only that last layer remains.
@@ -173,11 +193,16 @@ def load_devkit_dependencies() -> None:
 
 
 def generate(
-    g: GollyApi, devkit_path: str, rom_path: str, output_path: str, byte: int,
+    g: GollyApi,
+    devkit_path: str,
+    rom_path: str,
+    output_path: str,
+    byte: int,
 ) -> None:
     """Generate into a private temp directory, publishing only a completed board."""
     devkit, rom, output = (
-        Path(value).expanduser().resolve() for value in (devkit_path, rom_path, output_path)
+        Path(value).expanduser().resolve()
+        for value in (devkit_path, rom_path, output_path)
     )
     if output.exists():
         raise FileExistsError("output already exists; choose a new path")
@@ -208,22 +233,34 @@ def generate(
             sizes = iter(("95", "1"))
             g.getstring = lambda *args: next(sizes)
             builder = scratch / "QFT_prep_rom_ram_hashedrom.py"
-            exec(compile(builder.read_bytes(), str(builder), "exec"), {"__name__": "__main__"})
+            exec(
+                compile(builder.read_bytes(), str(builder), "exec"),
+                {"__name__": "__main__"},
+            )
             g.opendialog, g.getstring = original_dialog, original_string
             set_input(g, byte)
             rect = g.getrect()
             if rect != [-376, -529, 968, 2314]:
-                raise ValueError("board bounds do not match the verified QFT readback layout")
+                raise ValueError(
+                    "board bounds do not match the verified QFT readback layout"
+                )
             g.select(rect)
             metafier = scratch / "MetafierV3.py"
             g.open = lambda path: open_metafied(original_open, scratch, path)
-            exec(compile(metafier.read_bytes(), str(metafier), "exec"), {"__name__": "__main__"})
+            exec(
+                compile(metafier.read_bytes(), str(metafier), "exec"),
+                {"__name__": "__main__"},
+            )
             g.open = original_open
             candidate = scratch / "output.mc"
             if not candidate.is_file() or candidate.stat().st_size == 0:
                 raise ValueError("metafier did not produce a board")
         finally:
-            g.opendialog, g.getstring, g.open = original_dialog, original_string, original_open
+            g.opendialog, g.getstring, g.open = (
+                original_dialog,
+                original_string,
+                original_open,
+            )
             try:
                 restore_layers(g, old_count, old_layer, old_rules)
             finally:

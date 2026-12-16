@@ -18,7 +18,16 @@ from . import hashlife_cutover as cutover
 from . import hashlife_promotion as promotion
 from . import hashlife_pressure_receipt as receipt
 
-FLAT_TRACE = ("pressure_flat_answer", "pressure_compact_answer", "pressure_dense_active", "pressure_compact_active", "pressure_sharded_active", "pressure_result_reclaim", "resumable_gc", "compact_shape_index")
+FLAT_TRACE = (
+    "pressure_flat_answer",
+    "pressure_compact_answer",
+    "pressure_dense_active",
+    "pressure_compact_active",
+    "pressure_sharded_active",
+    "pressure_result_reclaim",
+    "resumable_gc",
+    "compact_shape_index",
+)
 
 
 class PressurePlan(TypedDict):
@@ -73,7 +82,9 @@ def validate_plan(plan: Mapping[str, object]) -> None:
     }
     if set(plan) not in (keys, keys | {"comparisonKind"}) or plan["schemaVersion"] != 3:
         raise ValueError("invalid split pressure plan")
-    if "comparisonKind" in plan and plan["comparisonKind"] not in tuple(promotion.D4_PROFILES):
+    if "comparisonKind" in plan and plan["comparisonKind"] not in tuple(
+        promotion.D4_PROFILES
+    ):
         raise ValueError("invalid joint comparison kind")
     seed = plan["seed"]
     reference_limit = plan["referenceLimitMiB"]
@@ -81,7 +92,9 @@ def validate_plan(plan: Mapping[str, object]) -> None:
         type(seed) is not int
         or not 0 <= seed < 2**64
         or any(
-            type(plan[k]) is not int or not isinstance(plan[k], int) or cast(int, plan[k]) <= 0
+            type(plan[k]) is not int
+            or not isinstance(plan[k], int)
+            or cast(int, plan[k]) <= 0
             for k in ("width", "height", "targetGeneration", "referenceLimitMiB")
         )
         or plan["candidateLimitMiB"] != 32
@@ -108,7 +121,7 @@ def trace_fields(line: str) -> dict[str, str]:
     for index, match in enumerate(matches):
         key = match.group(1)
         end = matches[index + 1].start() if index + 1 < len(matches) else len(fields)
-        value = fields[match.end():end].strip()
+        value = fields[match.end() : end].strip()
         if key in result or not value:
             raise ValueError("duplicate or empty HashLife trace field")
         result[key] = value
@@ -180,9 +193,14 @@ def check_candidate(stderr: str, generation: int) -> PressureResult:
     }
 
 
-def check_profile(stderr: str, enabled: bool, backoff: bool | None = None,
-                  task_reuse: bool | None = None, flat: bool | None = None,
-                  compact_node: bool = False) -> None:
+def check_profile(
+    stderr: str,
+    enabled: bool,
+    backoff: bool | None = None,
+    task_reuse: bool | None = None,
+    flat: bool | None = None,
+    compact_node: bool = False,
+) -> None:
     lines = [
         trace_fields(line)
         for line in stderr.splitlines()
@@ -195,11 +213,16 @@ def check_profile(stderr: str, enabled: bool, backoff: bool | None = None,
         and lines[0].get("pressure_jump_backoff") != str(backoff).lower()
     ):
         raise ValueError("public CLI did not use the registered backoff path")
-    if task_reuse is not None and lines[0].get("pressure_reuse_tasks") != str(task_reuse).lower():
+    if (
+        task_reuse is not None
+        and lines[0].get("pressure_reuse_tasks") != str(task_reuse).lower()
+    ):
         raise ValueError("public CLI did not use the registered task reuse path")
-    if flat is not None and (any(lines[0].get(key) != str(flat).lower() for key in FLAT_TRACE)
-                             or lines[0].get("compact_node_index") != str(compact_node).lower()
-                             or lines[0].get("compact_transform_index") != "false"):
+    if flat is not None and (
+        any(lines[0].get(key) != str(flat).lower() for key in FLAT_TRACE)
+        or lines[0].get("compact_node_index") != str(compact_node).lower()
+        or lines[0].get("compact_transform_index") != "false"
+    ):
         raise ValueError("public CLI did not use the registered flat-answer profile")
 
 
@@ -218,17 +241,25 @@ def check_registered_profile(stderr: str, plan: PressurePlan, candidate: bool) -
 def check_typed_candidate(stderr: str, generation: int) -> PressureResult:
     records = receipt.parse(stderr)
     target = receipt.target(records)
-    if (target["generation"] != generation or target["hard_bytes"] != 32 * 1024 * 1024
-            or not 24 * 1024 * 1024 <= target["sampled_peak_bytes"] <= target["hard_bytes"]
-            or target["gc_runs"] <= 0):
+    if (
+        target["generation"] != generation
+        or target["hard_bytes"] != 32 * 1024 * 1024
+        or not 24 * 1024 * 1024 <= target["sampled_peak_bytes"] <= target["hard_bytes"]
+        or target["gc_runs"] <= 0
+    ):
         raise ValueError("candidate did not complete under required pressure")
     compact = target["nodes_before_compact"] > target["nodes_after_compact"]
     segment = receipt.segment_compacted(records)
     reused = target["reuse_available"] and target["reclaimed_slot_reuses"] > 0
     if not (compact or segment or reused):
         raise ValueError("no physical reclaimed-node or reused-slot witness")
-    return {"sampledOwnedPeakBytes": target["sampled_peak_bytes"], "gcRuns": target["gc_runs"],
-            "compacted": compact, "segmentCompacted": segment, "reused": reused}
+    return {
+        "sampledOwnedPeakBytes": target["sampled_peak_bytes"],
+        "gcRuns": target["gc_runs"],
+        "compacted": compact,
+        "segmentCompacted": segment,
+        "reused": reused,
+    }
 
 
 def check_typed_profile(stderr: str, plan: PressurePlan, candidate: bool) -> None:
@@ -236,14 +267,21 @@ def check_typed_profile(stderr: str, plan: PressurePlan, candidate: bool) -> Non
     profile = promotion.d4_profile(plan)
     expected: dict[str, bool | None] = {
         "authoritative": candidate,
-        "pressure_jump_backoff": None if profile.backoff is None else candidate and profile.backoff,
-        "pressure_reuse_tasks": None if profile.reuse is None else candidate and profile.reuse,
+        "pressure_jump_backoff": None
+        if profile.backoff is None
+        else candidate and profile.backoff,
+        "pressure_reuse_tasks": None
+        if profile.reuse is None
+        else candidate and profile.reuse,
     }
     if profile.flat is not None:
         expected.update({name: candidate and profile.flat for name in FLAT_TRACE})
         expected["compact_node_index"] = candidate and profile.compact_node
         expected["compact_transform_index"] = False
-    if any(value is not None and target[name] is not value for name, value in expected.items()):
+    if any(
+        value is not None and target[name] is not value
+        for name, value in expected.items()
+    ):
         raise ValueError("public CLI did not use the registered typed profile")
 
 
@@ -253,8 +291,12 @@ def registered_receipt_format(registration: Mapping[str, object]) -> str:
         if "receiptFormat" in registration or "receiptSha256" in registration:
             raise ValueError("legacy pressure registration has receipt fields")
         return "legacy-v1"
-    if (type(version) is int and version == 4 and registration.get("receiptFormat") == "json-v1"
-            and registration.get("receiptSha256") == cutover.digest(Path(receipt.__file__))):
+    if (
+        type(version) is int
+        and version == 4
+        and registration.get("receiptFormat") == "json-v1"
+        and registration.get("receiptSha256") == cutover.digest(Path(receipt.__file__))
+    ):
         return "json-v1"
     raise ValueError("unsupported pressure receipt registration")
 
@@ -268,8 +310,13 @@ def staged_variant(expected: Path, revision: str, kind: str) -> Path:
     return path
 
 
-def supervise(supervisor: Path, binary: Path, argv: list[str], directory: Path,
-              receipt_format: str = "legacy-v1") -> str:
+def supervise(
+    supervisor: Path,
+    binary: Path,
+    argv: list[str],
+    directory: Path,
+    receipt_format: str = "legacy-v1",
+) -> str:
     directory.mkdir()
     request = directory / "launch.json"
     request.write_text(
@@ -330,7 +377,10 @@ def register(args: argparse.Namespace) -> None:
             (expected / name / "a_simple_life").resolve(),
             (expected / binary_revision / name / "a_simple_life").resolve(),
         }
-        if name == "candidate" and (kind := plan.get("comparisonKind")) in promotion.STAGED_VARIANTS:
+        if (
+            name == "candidate"
+            and (kind := plan.get("comparisonKind")) in promotion.STAGED_VARIANTS
+        ):
             allowed.add(staged_variant(expected, binary_revision, kind))
         if artifacts[name] not in allowed:
             raise ValueError(
@@ -343,8 +393,14 @@ def register(args: argparse.Namespace) -> None:
         args.output / "registration.json",
         {
             "schemaVersion": 4 if args.receipt_format == "json-v1" else 3,
-            **({"receiptFormat": "json-v1", "receiptSha256": cutover.digest(Path(receipt.__file__))}
-               if args.receipt_format == "json-v1" else {}),
+            **(
+                {
+                    "receiptFormat": "json-v1",
+                    "receiptSha256": cutover.digest(Path(receipt.__file__)),
+                }
+                if args.receipt_format == "json-v1"
+                else {}
+            ),
             "revision": revision,
             "binarySourceRevision": binary_revision,
             "plan": str(plan_path),
@@ -405,11 +461,17 @@ def run(args: argparse.Namespace) -> None:
         paths["candidate"],
         common
         + ["--hashlife-memory-mib", "32", "--export-rle", str(files["candidate"])],
-        work / "candidate", receipt_format,
+        work / "candidate",
+        receipt_format,
     )
-    pressure = (check_typed_candidate(stderr, plan["targetGeneration"]) if receipt_format == "json-v1"
-                else check_candidate(stderr, plan["targetGeneration"]))
-    (check_typed_profile if receipt_format == "json-v1" else check_registered_profile)(stderr, plan, True)
+    pressure = (
+        check_typed_candidate(stderr, plan["targetGeneration"])
+        if receipt_format == "json-v1"
+        else check_candidate(stderr, plan["targetGeneration"])
+    )
+    (check_typed_profile if receipt_format == "json-v1" else check_registered_profile)(
+        stderr, plan, True
+    )
     reference_stderr = supervise(
         paths["supervisor"],
         paths["reference"],
@@ -420,9 +482,12 @@ def run(args: argparse.Namespace) -> None:
             "--export-rle",
             str(files["reference"]),
         ],
-        work / "reference", receipt_format,
+        work / "reference",
+        receipt_format,
     )
-    (check_typed_profile if receipt_format == "json-v1" else check_registered_profile)(reference_stderr, plan, False)
+    (check_typed_profile if receipt_format == "json-v1" else check_registered_profile)(
+        reference_stderr, plan, False
+    )
     supervise(
         paths["supervisor"],
         paths["candidate"],
@@ -435,7 +500,8 @@ def run(args: argparse.Namespace) -> None:
             "--export-rle",
             str(files["reloaded"]),
         ],
-        work / "reload", receipt_format,
+        work / "reload",
+        receipt_format,
     )
     digests = {name: cutover.digest(path) for name, path in files.items()}
     if len(set(digests.values())) != 1:
@@ -474,7 +540,9 @@ def main() -> None:
     create.add_argument("--plan", type=Path, required=True)
     create.add_argument("--output", type=Path, required=True)
     create.add_argument("--binary-source-revision", required=True)
-    create.add_argument("--receipt-format", choices=("legacy-v1", "json-v1"), default="json-v1")
+    create.add_argument(
+        "--receipt-format", choices=("legacy-v1", "json-v1"), default="json-v1"
+    )
     for name in ("candidate", "reference", "supervisor"):
         create.add_argument("--" + name, type=Path, required=True)
     create.set_defaults(action=register)

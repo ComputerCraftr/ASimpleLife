@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Keep workstation execution evidence out of tracked benchmarks and docs."""
+
 import json
 from pathlib import Path
 import re
@@ -10,12 +11,28 @@ from typing import cast
 
 ROOT = Path(__file__).resolve().parents[2]
 LOCAL_JSON_KEYS = {
-    "baselineBinarySha256", "binarySha256", "candidateBinarySha256", "baselineMemoryBinarySha256",
-    "candidateMemoryBinarySha256", "baselineMeasurementRevision", "baselineRevision",
-    "baselineGitTree", "candidateGitTree", "supervisorSha256", "controllerSha256",
-    "sourceRevision", "registrationSha256", "preregisteredPlatform", "processNonce",
-    "processId", "observedRetainedHighWaterBytes", "installedIsabellePath", "checkedTheorems",
-    "elapsedNanos", "holdoutQualification", "heapSamples",
+    "baselineBinarySha256",
+    "binarySha256",
+    "candidateBinarySha256",
+    "baselineMemoryBinarySha256",
+    "candidateMemoryBinarySha256",
+    "baselineMeasurementRevision",
+    "baselineRevision",
+    "baselineGitTree",
+    "candidateGitTree",
+    "supervisorSha256",
+    "controllerSha256",
+    "sourceRevision",
+    "registrationSha256",
+    "preregisteredPlatform",
+    "processNonce",
+    "processId",
+    "observedRetainedHighWaterBytes",
+    "installedIsabellePath",
+    "checkedTheorems",
+    "elapsedNanos",
+    "holdoutQualification",
+    "heapSamples",
 }
 LOCAL_KEYS = {key.casefold().replace("_", "") for key in LOCAL_JSON_KEYS}
 LOCAL_DOC_PATH = re.compile(
@@ -43,10 +60,15 @@ def execution_key(value: object) -> str | None:
 
 def leak(path: Path, read_text: Callable[[], str]) -> str | None:
     under_checks = path.parts[0] in {"benchmarks", "proofs"}
-    if (path.parts[0] in {"target", "evidence"}
-            or under_checks and "evidence" in path.parts[1:]
-            or under_checks and path.suffix in ARTIFACT_SUFFIXES
-            or under_checks and path.name.endswith((".local.json", ".receipt.json"))):
+    if (
+        path.parts[0] in {"target", "evidence"}
+        or under_checks
+        and "evidence" in path.parts[1:]
+        or under_checks
+        and path.suffix in ARTIFACT_SUFFIXES
+        or under_checks
+        and path.name.endswith((".local.json", ".receipt.json"))
+    ):
         return "generated evidence belongs under an ignored output directory"
     if under_checks and path.suffix == ".json":
         contents = read_text()

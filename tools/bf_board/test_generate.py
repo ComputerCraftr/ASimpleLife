@@ -68,7 +68,10 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(len(padded.splitlines()), 72)
         self.assertEqual(padded.splitlines()[-1], b"71. MNZ 0 0 0")
         self.assertEqual(generate.layout_rom(padded), padded)
-        for broken in (source.replace(b"65534", b"32"), source.replace(b"0 0 0", b"1 0 0")):
+        for broken in (
+            source.replace(b"65534", b"32"),
+            source.replace(b"0 0 0", b"1 0 0"),
+        ):
             with self.assertRaises(ValueError):
                 generate.layout_rom(broken)
 
@@ -78,17 +81,19 @@ class BoardToolTests(unittest.TestCase):
         with patch.object(generate, "import_module") as load:
             generate.load_devkit_dependencies()
             self.assertEqual(load.call_args_list, [call("numpy"), call("pyparsing")])
-        with patch.object(generate, "import_module", side_effect=ModuleNotFoundError("numpy")):
+        with patch.object(
+            generate, "import_module", side_effect=ModuleNotFoundError("numpy")
+        ):
             with self.assertRaises(ModuleNotFoundError):
                 generate.load_devkit_dependencies()
 
     def test_metafier_opens_only_the_temporary_board(self) -> None:
         opened: list[str] = []
-        root = Path('/private/scratch')
-        generate.open_metafied(opened.append, root, 'output.mc')
-        self.assertEqual(opened, ['/private/scratch/output.mc'])
+        root = Path("/private/scratch")
+        generate.open_metafied(opened.append, root, "output.mc")
+        self.assertEqual(opened, ["/private/scratch/output.mc"])
         with self.assertRaises(ValueError):
-            generate.open_metafied(opened.append, root, '../other.mc')
+            generate.open_metafied(opened.append, root, "../other.mc")
 
     def test_cleanup_keeps_later_original_layer_on_success_and_failure(self) -> None:
         for fail in (False, True):

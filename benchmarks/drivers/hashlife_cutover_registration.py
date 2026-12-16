@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Pin a local execution of a portable legacy cutover policy."""
+
 import argparse
 from collections.abc import Mapping
 import json
@@ -18,8 +19,13 @@ PINS = {
 }
 
 
-def register(policy_path: Path, corpus_path: Path, artifacts: Mapping[str, Path],
-             output: Path, selection_report: Path | None = None) -> None:
+def register(
+    policy_path: Path,
+    corpus_path: Path,
+    artifacts: Mapping[str, Path],
+    output: Path,
+    selection_report: Path | None = None,
+) -> None:
     policy: dict[str, object] = json.loads(policy_path.read_text())
     if cutover.digest(corpus_path) != policy["corpusSha256"]:
         raise ValueError("corpus does not match the portable policy")
@@ -52,8 +58,13 @@ def main() -> None:
     for name in PINS:
         parser.add_argument("--" + name.replace("_", "-"), type=Path, required=True)
     args = parser.parse_args()
-    register(args.policy, args.corpus, {name: getattr(args, name) for name in PINS},
-             args.output, args.selection_report)
+    register(
+        args.policy,
+        args.corpus,
+        {name: getattr(args, name) for name in PINS},
+        args.output,
+        args.selection_report,
+    )
 
 
 if __name__ == "__main__":

@@ -11,65 +11,143 @@ from benchmarks.drivers import hashlife_pressure_receipt as receipt
 
 
 class PressureChecks(unittest.TestCase):
-    @unittest.skipUnless(os.environ.get("ASL_RECEIPT_CLI"), "requires the separately built public CLI")
+    @unittest.skipUnless(
+        os.environ.get("ASL_RECEIPT_CLI"), "requires the separately built public CLI"
+    )
     def test_public_cli_receipt_is_accepted_by_the_qualification_parser(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             env = os.environ.copy()
             env.pop("ASL_TRACE_HASHLIFE_MEMORY", None)
             env["ASL_TRACE_HASHLIFE_RECEIPT"] = "1"
-            result = subprocess.run([os.environ["ASL_RECEIPT_CLI"], "--headless", "--pattern", "glider",
-                                     "--target-generation", "4", "--export-rle", str(Path(directory) / "out.rle")],
-                                    env=env, capture_output=True, text=True, check=True)
+            result = subprocess.run(
+                [
+                    os.environ["ASL_RECEIPT_CLI"],
+                    "--headless",
+                    "--pattern",
+                    "glider",
+                    "--target-generation",
+                    "4",
+                    "--export-rle",
+                    str(Path(directory) / "out.rle"),
+                ],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
             target = receipt.target(receipt.parse(result.stderr))
             self.assertEqual(target["generation"], 4)
             self.assertIsInstance(target["authoritative"], bool)
 
     def test_registration_versions_pin_the_typed_parser_and_keep_legacy(self) -> None:
-        self.assertEqual(pressure.registered_receipt_format({"schemaVersion": 3}), "legacy-v1")
-        typed = {"schemaVersion": 4, "receiptFormat": "json-v1",
-                 "receiptSha256": cutover.digest(Path(receipt.__file__))}
+        self.assertEqual(
+            pressure.registered_receipt_format({"schemaVersion": 3}), "legacy-v1"
+        )
+        typed = {
+            "schemaVersion": 4,
+            "receiptFormat": "json-v1",
+            "receiptSha256": cutover.digest(Path(receipt.__file__)),
+        }
         self.assertEqual(pressure.registered_receipt_format(typed), "json-v1")
-        for bad in ({"schemaVersion": 3, "receiptFormat": "json-v1"},
-                    typed | {"receiptSha256": "wrong"}, typed | {"schemaVersion": True},
-                    {"schemaVersion": 4}, {"schemaVersion": 99}):
+        for bad in (
+            {"schemaVersion": 3, "receiptFormat": "json-v1"},
+            typed | {"receiptSha256": "wrong"},
+            typed | {"schemaVersion": True},
+            {"schemaVersion": 4},
+            {"schemaVersion": 99},
+        ):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 pressure.registered_receipt_format(bad)
+
     def test_typed_receipts_reject_malformed_duplicate_and_wrong_types(self) -> None:
         snapshot: dict[str, object] = {name: False for name in receipt.FEATURES}
         snapshot.update({name: 0 for name in receipt.SNAPSHOT_NUMBERS})
-        snapshot.update(version=1, kind="snapshot", phase="target", generation=256,
-                        hard_bytes=33554432, sampled_peak_bytes=25165824, gc_runs=1,
-                        nodes_before_compact=10, nodes_after_compact=8, reuse_available=False,
-                        authoritative=True)
+        snapshot.update(
+            version=1,
+            kind="snapshot",
+            phase="target",
+            generation=256,
+            hard_bytes=33554432,
+            sampled_peak_bytes=25165824,
+            gc_runs=1,
+            nodes_before_compact=10,
+            nodes_after_compact=8,
+            reuse_available=False,
+            authoritative=True,
+        )
         line = receipt.PREFIX + json.dumps(snapshot) + "\n"
         self.assertTrue(pressure.check_typed_candidate(line, 256)["compacted"])
-        plan: pressure.PressurePlan = {"schemaVersion": 3, "name": "test", "seed": 1,
-            "width": 120, "height": 60, "targetGeneration": 256, "candidateLimitMiB": 32,
-            "referenceLimitMiB": 896, "minimumSampledOwnedBytes": 24 * 1024 * 1024,
-            "comparisonKind": "d4-only-v1"}
+        plan: pressure.PressurePlan = {
+            "schemaVersion": 3,
+            "name": "test",
+            "seed": 1,
+            "width": 120,
+            "height": 60,
+            "targetGeneration": 256,
+            "candidateLimitMiB": 32,
+            "referenceLimitMiB": 896,
+            "minimumSampledOwnedBytes": 24 * 1024 * 1024,
+            "comparisonKind": "d4-only-v1",
+        }
         pressure.check_typed_profile(line, plan, True)
         with self.assertRaises(ValueError):
             pressure.check_typed_profile(line, plan, False)
-        for bad in ("", line + line, line + "hashlife_receipt-malformed\n", line.replace('"version": 1', '"version": 2'),
-                    line.replace('"gc_runs": 1', '"gc_runs": true'),
-                    line.replace('"phase": "target"', '"phase": "target", "phase": "target"')):
+        for bad in (
+            "",
+            line + line,
+            line + "hashlife_receipt-malformed\n",
+            line.replace('"version": 1', '"version": 2'),
+            line.replace('"gc_runs": 1', '"gc_runs": true'),
+            line.replace('"phase": "target"', '"phase": "target", "phase": "target"'),
+        ):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 pressure.check_typed_candidate(bad, 256)
 
     def test_typed_segment_witness_respects_order_and_generation(self) -> None:
-        denied: dict[str, object] = {"version": 1, "kind": "segment", "phase": "denied", "start": 8,
-                  "generation": 8, "nodes": 100, "gc_runs_total": 0, "compacted": False}
-        reclaimed: dict[str, object] = denied | {"phase": "reclaimed", "nodes": 4, "gc_runs_total": 1, "compacted": True}
+        denied: dict[str, object] = {
+            "version": 1,
+            "kind": "segment",
+            "phase": "denied",
+            "start": 8,
+            "generation": 8,
+            "nodes": 100,
+            "gc_runs_total": 0,
+            "compacted": False,
+        }
+        reclaimed: dict[str, object] = denied | {
+            "phase": "reclaimed",
+            "nodes": 4,
+            "gc_runs_total": 1,
+            "compacted": True,
+        }
+
         def line(value: dict[str, object]) -> str:
             return receipt.PREFIX + json.dumps(value) + "\n"
-        self.assertTrue(receipt.segment_compacted(receipt.parse(line(denied) + line(reclaimed))))
-        self.assertFalse(receipt.segment_compacted(receipt.parse(line(reclaimed) + line(denied))))
-        self.assertFalse(receipt.segment_compacted(receipt.parse(line(denied) + line(reclaimed | {"generation": 9}))))
+
+        self.assertTrue(
+            receipt.segment_compacted(receipt.parse(line(denied) + line(reclaimed)))
+        )
+        self.assertFalse(
+            receipt.segment_compacted(receipt.parse(line(reclaimed) + line(denied)))
+        )
+        self.assertFalse(
+            receipt.segment_compacted(
+                receipt.parse(line(denied) + line(reclaimed | {"generation": 9}))
+            )
+        )
+
     def test_legacy_trace_parser_rejects_ambiguous_and_empty_fields(self) -> None:
         trace = "hashlife_segment phase=denied nodes=10 last_denial=Some(Failure { size: 12 })"
-        self.assertEqual(pressure.trace_fields(trace)["last_denial"], "Some(Failure { size: 12 })")
-        for malformed in ("", "hashlife_memory", "hashlife_memory stray phase=target",
-                          "hashlife_memory phase=target phase=other", "hashlife_memory phase="):
+        self.assertEqual(
+            pressure.trace_fields(trace)["last_denial"], "Some(Failure { size: 12 })"
+        )
+        for malformed in (
+            "",
+            "hashlife_memory",
+            "hashlife_memory stray phase=target",
+            "hashlife_memory phase=target phase=other",
+            "hashlife_memory phase=",
+        ):
             with self.subTest(malformed=malformed), self.assertRaises(ValueError):
                 pressure.trace_fields(malformed)
 
@@ -141,8 +219,10 @@ class PressureChecks(unittest.TestCase):
     def test_task_reuse_profile_requires_exact_flags(self) -> None:
         good = "hashlife_d4 phase=target authoritative=true pressure_jump_backoff=false pressure_reuse_tasks=true\n"
         pressure.check_profile(good, True, False, True)
-        for changed in (good.replace("pressure_reuse_tasks=true", "pressure_reuse_tasks=false"),
-                        good.replace("pressure_jump_backoff=false", "pressure_jump_backoff=true")):
+        for changed in (
+            good.replace("pressure_reuse_tasks=true", "pressure_reuse_tasks=false"),
+            good.replace("pressure_jump_backoff=false", "pressure_jump_backoff=true"),
+        ):
             with self.assertRaises(ValueError):
                 pressure.check_profile(changed, True, False, True)
 
@@ -151,30 +231,61 @@ class PressureChecks(unittest.TestCase):
         pressure.check_profile(good, True, False, False)
         for name in ("pressure_jump_backoff", "pressure_reuse_tasks"):
             with self.subTest(name=name), self.assertRaises(ValueError):
-                pressure.check_profile(good.replace(name + "=false", name + "=true"), True, False, False)
+                pressure.check_profile(
+                    good.replace(name + "=false", name + "=true"), True, False, False
+                )
 
     def test_flat_profile_requires_every_transitive_feature(self) -> None:
         head = "hashlife_d4 phase=target authoritative=true pressure_jump_backoff=false pressure_reuse_tasks=true "
-        trace = head + " ".join(key + "=true" for key in pressure.FLAT_TRACE) + " compact_node_index=false compact_transform_index=false\n"
+        trace = (
+            head
+            + " ".join(key + "=true" for key in pressure.FLAT_TRACE)
+            + " compact_node_index=false compact_transform_index=false\n"
+        )
         pressure.check_profile(trace, True, False, True, True)
         for key in ("compact_node_index", "compact_transform_index"):
             with self.subTest(key=key), self.assertRaises(ValueError):
-                pressure.check_profile(trace.replace(key + "=false", key + "=true"), True, False, True, True)
+                pressure.check_profile(
+                    trace.replace(key + "=false", key + "=true"),
+                    True,
+                    False,
+                    True,
+                    True,
+                )
         for key in pressure.FLAT_TRACE:
             with self.subTest(key=key), self.assertRaises(ValueError):
-                pressure.check_profile(trace.replace(key + "=true", key + "=false"), True, False, True, True)
-        node_trace = trace.replace("compact_node_index=false", "compact_node_index=true")
+                pressure.check_profile(
+                    trace.replace(key + "=true", key + "=false"),
+                    True,
+                    False,
+                    True,
+                    True,
+                )
+        node_trace = trace.replace(
+            "compact_node_index=false", "compact_node_index=true"
+        )
         pressure.check_profile(node_trace, True, False, True, True, True)
         with self.assertRaises(ValueError):
             pressure.check_profile(trace, True, False, True, True, True)
         with self.assertRaises(ValueError):
-            pressure.check_profile(node_trace.replace("compact_transform_index=false", "compact_transform_index=true"), True, False, True, True, True)
+            pressure.check_profile(
+                node_trace.replace(
+                    "compact_transform_index=false", "compact_transform_index=true"
+                ),
+                True,
+                False,
+                True,
+                True,
+                True,
+            )
 
     def test_combined_profile_requires_both_flags(self) -> None:
         good = "hashlife_d4 phase=target authoritative=true pressure_jump_backoff=true pressure_reuse_tasks=true\n"
         pressure.check_profile(good, True, True, True)
-        for bad in (good.replace("pressure_jump_backoff=true", "pressure_jump_backoff=false"),
-                    good.replace("pressure_reuse_tasks=true", "pressure_reuse_tasks=false")):
+        for bad in (
+            good.replace("pressure_jump_backoff=true", "pressure_jump_backoff=false"),
+            good.replace("pressure_reuse_tasks=true", "pressure_reuse_tasks=false"),
+        ):
             with self.assertRaises(ValueError):
                 pressure.check_profile(bad, True, True, True)
 
@@ -205,7 +316,9 @@ class PressureChecks(unittest.TestCase):
             )["reused"]
         )
         with self.assertRaises(ValueError):
-            pressure.check_candidate(base + 2 * "hashlife_reuse phase=target reclaimed_slot_reuses=1\n", 256)
+            pressure.check_candidate(
+                base + 2 * "hashlife_reuse phase=target reclaimed_slot_reuses=1\n", 256
+            )
         with self.assertRaises(ValueError):
             pressure.check_candidate(
                 base + "hashlife_reuse phase=target reclaimed_slot_reuses=0\n", 256

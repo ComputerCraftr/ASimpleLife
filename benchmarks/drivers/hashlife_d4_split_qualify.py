@@ -25,12 +25,17 @@ class TimingPair(TypedDict):
     samples: dict[str, promotion.TimingSample]
 
 
-def timing_from_pairs(campaign: promotion.TimingCampaign, pairs: Sequence[TimingPair],
-                      role: str = "candidate") -> promotion.TimingResult:
+def timing_from_pairs(
+    campaign: promotion.TimingCampaign,
+    pairs: Sequence[TimingPair],
+    role: str = "candidate",
+) -> promotion.TimingResult:
     """Recompute the paired timing gate from authenticated raw measurements."""
     trials: list[dict[str, dict[str, list[float]]]] = [
-        {item["case"]["name"]: {"candidate": [], "control": []}
-         for item in campaign["cases"]}
+        {
+            item["case"]["name"]: {"candidate": [], "control": []}
+            for item in campaign["cases"]
+        }
         for _ in range(promotion.TRIALS)
     ]
     for pair in pairs:
@@ -38,24 +43,35 @@ def timing_from_pairs(campaign: promotion.TimingCampaign, pairs: Sequence[Timing
             continue
         samples = pair["samples"]
         values = trials[pair["trial"]][pair["case"]]
-        values["candidate"].append(promotion.measured_ratio(samples["baseline"], samples[role]))
-        values["control"].append(promotion.measured_ratio(samples["control_left"], samples["control_right"]))
+        values["candidate"].append(
+            promotion.measured_ratio(samples["baseline"], samples[role])
+        )
+        values["control"].append(
+            promotion.measured_ratio(samples["control_left"], samples["control_right"])
+        )
     return promotion.qualify_timing(campaign, trials)
 
 
-def verify_backoff(campaign: promotion.TimingCampaign, pairs: Sequence[TimingPair],
-                   report: Mapping[str, object]) -> bool:
+def verify_backoff(
+    campaign: promotion.TimingCampaign,
+    pairs: Sequence[TimingPair],
+    report: Mapping[str, object],
+) -> bool:
     if not promotion.joint_comparison(campaign):
         return True
     timing = timing_from_pairs(campaign, pairs, "backoff_only")
     if timing != report.get("backoffControlTiming"):
-        raise ValueError("reported backoff control differs from raw paired measurements")
+        raise ValueError(
+            "reported backoff control differs from raw paired measurements"
+        )
     # This arm isolates the cost of retry support. It must avoid regressions
     # on every workload, while the joint candidate must also win its target.
     return all(w["regressionGatePassed"] for w in timing["workloads"].values())
 
 
-def qualify(equal_registration: Path, pressure_registration: Path, output: Path) -> None:
+def qualify(
+    equal_registration: Path, pressure_registration: Path, output: Path
+) -> None:
     equal_path = equal_registration.resolve(strict=True)
     press_path = pressure_registration.resolve(strict=True)
     equal_reg = json.loads(equal_path.read_text())
@@ -63,7 +79,10 @@ def qualify(equal_registration: Path, pressure_registration: Path, output: Path)
     equal = json.loads((equal_path.parent / "report.json").read_text())
     items = {item["case"]["name"]: item for item in campaign["cases"]}
     seen: set[tuple[int, str, int]] = set()
-    pairs = [json.loads(line) for line in (equal_path.parent / "pairs.jsonl").read_text().splitlines()]
+    pairs = [
+        json.loads(line)
+        for line in (equal_path.parent / "pairs.jsonl").read_text().splitlines()
+    ]
     for pair in pairs:
         key = (pair["trial"], pair["case"], pair["pair"])
         if (
@@ -127,7 +146,8 @@ def qualify(equal_registration: Path, pressure_registration: Path, output: Path)
     plan = json.loads(p_plan.read_text())
     pressure.validate_plan(plan)
     if (
-        (campaign["name"], plan["name"]) not in {
+        (campaign["name"], plan["name"])
+        not in {
             ("d4-split-independent-v3-equal-work", "d4-independent-cli-pressure-v3"),
             ("d4-independent-periodic-guard-v4", "d4-independent-cli-pressure-v4"),
             ("d4-independent-task-reuse-v5", "d4-independent-task-pressure-v5"),
