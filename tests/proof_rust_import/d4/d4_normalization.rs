@@ -508,22 +508,21 @@ pub fn verify_module_links(hashlife: &str, canonical: &str) -> Result<(), String
     let top = syn::parse_file(hashlife).map_err(|e| e.to_string())?;
     // Also checks the unique pinned `D4Symmetry as Symmetry` import.
     super::d4_composition::import_fingerprint(hashlife)?;
-    let modules: Vec<_> = top
-        .items
-        .iter()
-        .filter_map(|item| match item {
-            Item::Mod(item) if item.ident == "canonical" => Some(item),
+    for name in ["canonical", "morton", "tile_layout"] {
+        let mut modules = top.items.iter().filter_map(|item| match item {
+            Item::Mod(item) if item.ident == name => Some(item),
             _ => None,
-        })
-        .collect();
-    let [parent] = modules.as_slice() else {
-        return Err("ambiguous canonical module".into());
-    };
-    if !parent.attrs.is_empty()
-        || parent.content.is_some()
-        || !matches!(parent.vis, syn::Visibility::Inherited)
-    {
-        return Err("unsupported canonical module declaration".into());
+        });
+        let parent = modules
+            .next()
+            .ok_or_else(|| format!("missing module {name}"))?;
+        if modules.next().is_some()
+            || !parent.attrs.is_empty()
+            || parent.content.is_some()
+            || !matches!(parent.vis, syn::Visibility::Inherited)
+        {
+            return Err(format!("unsupported or ambiguous module {name}"));
+        }
     }
     let file = syn::parse_file(canonical).map_err(|e| e.to_string())?;
     if !file.attrs.is_empty() {
