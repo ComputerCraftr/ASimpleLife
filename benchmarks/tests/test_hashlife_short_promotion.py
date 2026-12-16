@@ -32,6 +32,18 @@ def plan() -> dict[str, Any]:
 
 
 class ShortPromotionTests(unittest.TestCase):
+    def test_finish_rejects_missing_case_evidence(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "raw").mkdir()
+            registration = root / "registration.json"
+            with mock.patch.object(short, "verify", return_value=({}, plan(), root)):
+                with self.assertRaisesRegex(
+                    ValueError, "missing or invalid case evidence"
+                ):
+                    short.finish(registration)
+            self.assertFalse((root / "report.json").exists())
+
     def test_registration_rejects_changed_plan_and_artifact(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

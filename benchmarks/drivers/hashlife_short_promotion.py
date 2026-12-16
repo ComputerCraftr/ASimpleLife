@@ -522,128 +522,240 @@ def checked_sample(
     return sample
 
 
-def run(registration: Path) -> None:
+def run_case(registration: Path, selected: str) -> None:
+    record, plan, _ = verify(registration)
+    if selected not in SHAPES:
+        raise ValueError("unsupported case")
+    case = next(c for c in plan["cases"] if c["name"] == selected)
+    output = registration.resolve().parent
+    raw = output / "raw"
+    raw.mkdir(exist_ok=True)
+    if raw.is_symlink() or not raw.is_dir():
+        raise ValueError("invalid raw directory")
+    case_raw = raw / selected
+    case_raw.mkdir()
+    scalar = scalar_three(case) if SHAPES[selected][4] == "short-pressure" else None
+    expected: str | None = None
+    ordinal = 0
+    with (output / f"pairs-{selected}.jsonl").open("x") as log:
+        for trial in range(promotion.TRIALS):
+            verify(registration)
+            for pair in range(promotion.WARMUPS + promotion.PAIRS):
+                groups = [
+                    [("baseline", "stock"), ("candidate", "candidate")],
+                    [("control_left", "stock"), ("control_right", "stock")],
+                    [
+                        ("baseline_audit", "stock-audit"),
+                        ("candidate_audit", "candidate-audit"),
+                    ],
+                ]
+                reverse = (trial + pair) % 2
+                if reverse:
+                    groups[0], groups[1] = groups[1], groups[0]
+                samples: dict[str, dict[str, Any]] = {}
+                for group in groups:
+                    for label, role in reversed(group) if reverse else group:
+                        ordinal += 1
+                        directory = case_raw / str(ordinal)
+                        result_file = directory / "result.rle"
+                        if (
+                            cutover.digest(Path(record["artifacts"][role]["path"]))
+                            != record["artifacts"][role]["sha256"]
+                        ):
+                            raise ValueError(
+                                "registered binary changed during measurement"
+                            )
+                        old = os.environ.pop("ASL_AUDIT_HEADLESS_ADVANCE", None)
+                        if role.endswith("-audit"):
+                            os.environ["ASL_AUDIT_HEADLESS_ADVANCE"] = "1"
+                        try:
+                            pressure.supervise(
+                                Path(record["supervisor"]),
+                                Path(record["artifacts"][role]["path"]),
+                                sample_arguments(case, result_file),
+                                directory,
+                                "json-v1",
+                            )
+                        finally:
+                            os.environ.pop("ASL_AUDIT_HEADLESS_ADVANCE", None)
+                            if old is not None:
+                                os.environ["ASL_AUDIT_HEADLESS_ADVANCE"] = old
+                        sample = checked_sample(directory, role, case, record)
+                        sample["ordinal"] = ordinal
+                        if (
+                            scalar is not None
+                            and trial == 0
+                            and pair == 0
+                            and role == "candidate"
+                            and read_bounded_xrle(result_file, case["ticks"]) != scalar
+                        ):
+                            raise ValueError(
+                                "candidate differs from independent scalar Life"
+                            )
+                        samples[label] = sample
+                digests = {s["digest"] for s in samples.values()}
+                if len(digests) != 1 or (
+                    expected is not None and next(iter(digests)) != expected
+                ):
+                    raise ValueError("exact output mismatch")
+                expected = next(iter(digests))
+                baseline, candidate = (
+                    samples["baseline_audit"]["window"],
+                    samples["candidate_audit"]["window"],
+                )
+                if (
+                    candidate["engine_scoped_peak"]
+                    > baseline["engine_scoped_peak"] * promotion.MAX_OWNED_RATIO
+                    or candidate["staging_peak"]
+                    > baseline["staging_peak"] * promotion.MAX_OWNED_RATIO
+                ):
+                    raise ValueError("owned or staged memory regression")
+                log.write(
+                    json.dumps(
+                        {
+                            "trial": trial,
+                            "case": selected,
+                            "pair": pair,
+                            "samples": samples,
+                        },
+                        sort_keys=True,
+                    )
+                    + "\n"
+                )
+                log.flush()
+            print(f"{selected} trial {trial} complete", flush=True)
+
+
+def finish(registration: Path) -> None:
     record, plan, _ = verify(registration)
     output = registration.resolve().parent
     raw = output / "raw"
-    raw.mkdir()
-    pairs_path = output / "pairs.jsonl"
+    if raw.is_symlink() or not raw.is_dir():
+        raise ValueError("missing raw directory")
+    labels = {
+        "baseline": "stock",
+        "candidate": "candidate",
+        "control_left": "stock",
+        "control_right": "stock",
+        "baseline_audit": "stock-audit",
+        "candidate_audit": "candidate-audit",
+    }
     trials: list[dict[str, dict[str, list[float]]]] = [
         {case["name"]: {"candidate": [], "control": []} for case in plan["cases"]}
         for _ in range(promotion.TRIALS)
     ]
     rss: dict[str, list[float]] = {case["name"]: [] for case in plan["cases"]}
-    expected: dict[str, str] = {}
-    scalars = {
-        case["name"]: scalar_three(case)
-        for case in plan["cases"]
-        if SHAPES[case["name"]][4] == "short-pressure"
-    }
-    ordinal = 0
-    with pairs_path.open("x") as log:
-        for trial in range(promotion.TRIALS):
-            for case in plan["cases"]:
-                verify(registration)
-                name = case["name"]
-                scalar = scalars.get(name)
-                for pair in range(promotion.WARMUPS + promotion.PAIRS):
-                    groups = [
-                        [("baseline", "stock"), ("candidate", "candidate")],
-                        [("control_left", "stock"), ("control_right", "stock")],
-                        [
-                            ("baseline_audit", "stock-audit"),
-                            ("candidate_audit", "candidate-audit"),
-                        ],
-                    ]
-                    reverse = (trial + pair) % 2
-                    if reverse:
-                        groups[0], groups[1] = groups[1], groups[0]
-                    samples: dict[str, dict[str, Any]] = {}
-                    for group in groups:
-                        for label, role in reversed(group) if reverse else group:
-                            ordinal += 1
-                            directory = raw / str(ordinal)
-                            result_file = directory / "result.rle"
-                            if (
-                                cutover.digest(Path(record["artifacts"][role]["path"]))
-                                != record["artifacts"][role]["sha256"]
-                            ):
-                                raise ValueError(
-                                    "registered binary changed during measurement"
-                                )
-                            argv = sample_arguments(case, result_file)
-                            old = os.environ.pop("ASL_AUDIT_HEADLESS_ADVANCE", None)
-                            if role.endswith("-audit"):
-                                os.environ["ASL_AUDIT_HEADLESS_ADVANCE"] = "1"
-                            try:
-                                pressure.supervise(
-                                    Path(record["supervisor"]),
-                                    Path(record["artifacts"][role]["path"]),
-                                    argv,
-                                    directory,
-                                    "json-v1",
-                                )
-                            finally:
-                                os.environ.pop("ASL_AUDIT_HEADLESS_ADVANCE", None)
-                                if old is not None:
-                                    os.environ["ASL_AUDIT_HEADLESS_ADVANCE"] = old
-                            sample = checked_sample(directory, role, case, record)
-                            sample["ordinal"] = ordinal
-                            if (
-                                scalar is not None
-                                and trial == 0
-                                and pair == 0
-                                and role == "candidate"
-                                and read_bounded_xrle(result_file, case["ticks"])
-                                != scalar
-                            ):
-                                raise ValueError(
-                                    "candidate differs from independent scalar Life"
-                                )
-                            samples[label] = sample
-                    digests = {s["digest"] for s in samples.values()}
-                    if len(digests) != 1 or (
-                        name in expected and next(iter(digests)) != expected[name]
-                    ):
-                        raise ValueError("exact output mismatch")
-                    expected[name] = next(iter(digests))
-                    b, c = (
-                        samples["baseline_audit"]["window"],
-                        samples["candidate_audit"]["window"],
-                    )
+    exact: dict[str, str] = {}
+    for case in plan["cases"]:
+        verify(registration)
+        name = case["name"]
+        pair_file = output / f"pairs-{name}.jsonl"
+        case_raw = raw / name
+        if (
+            pair_file.is_symlink()
+            or not pair_file.is_file()
+            or pair_file.stat().st_size > 16 * 1024 * 1024
+            or case_raw.is_symlink()
+            or not case_raw.is_dir()
+        ):
+            raise ValueError("missing or invalid case evidence")
+        rows: list[Any] = [
+            json.loads(line) for line in pair_file.read_text().splitlines()
+        ]
+        seen_pairs: set[tuple[int, int]] = set()
+        seen_ordinals: set[int] = set()
+        scalar = scalar_three(case) if SHAPES[name][4] == "short-pressure" else None
+        scalar_checked = False
+        for row in rows:
+            if not isinstance(row, dict):
+                raise ValueError("invalid pair row")
+            row = cast(dict[str, Any], row)
+            if set(row) != {
+                "trial",
+                "case",
+                "pair",
+                "samples",
+            }:
+                raise ValueError("invalid pair row")
+            trial, pair = row["trial"], row["pair"]
+            if (
+                type(trial) is not int
+                or trial not in range(promotion.TRIALS)
+                or type(pair) is not int
+                or pair not in range(promotion.WARMUPS + promotion.PAIRS)
+                or row["case"] != name
+                or (trial, pair) in seen_pairs
+            ):
+                raise ValueError("duplicate or invalid pair")
+            seen_pairs.add((trial, pair))
+            samples = row["samples"]
+            if not isinstance(samples, dict):
+                raise ValueError("missing sample roles")
+            samples = cast(dict[str, Any], samples)
+            if set(samples) != set(labels):
+                raise ValueError("missing sample roles")
+            actual: dict[str, dict[str, Any]] = {}
+            for label, role in labels.items():
+                stored = samples[label]
+                if not isinstance(stored, dict):
+                    raise ValueError("invalid sample ordinal")
+                stored = cast(dict[str, Any], stored)
+                if type(stored.get("ordinal")) is not int:
+                    raise ValueError("invalid sample ordinal")
+                ordinal = cast(int, stored["ordinal"])
+                if ordinal < 1 or ordinal in seen_ordinals:
+                    raise ValueError("duplicate sample ordinal")
+                seen_ordinals.add(ordinal)
+                directory = case_raw / str(ordinal)
+                if directory.is_symlink() or not directory.is_dir():
+                    raise ValueError("missing or invalid sample directory")
+                sample = checked_sample(directory, role, case, record)
+                sample["ordinal"] = ordinal
+                if sample != stored:
+                    raise ValueError("stored sample differs from supervised evidence")
+                if scalar is not None and not scalar_checked and role == "candidate":
                     if (
-                        c["engine_scoped_peak"]
-                        > b["engine_scoped_peak"] * promotion.MAX_OWNED_RATIO
-                        or c["staging_peak"]
-                        > b["staging_peak"] * promotion.MAX_OWNED_RATIO
+                        read_bounded_xrle(directory / "result.rle", case["ticks"])
+                        != scalar
                     ):
-                        raise ValueError("owned or staged memory regression")
-                    if pair >= promotion.WARMUPS:
-                        trials[trial][name]["candidate"].append(
-                            samples["candidate"]["elapsed"]
-                            / samples["baseline"]["elapsed"]
+                        raise ValueError(
+                            "candidate differs from independent scalar Life"
                         )
-                        trials[trial][name]["control"].append(
-                            samples["control_right"]["elapsed"]
-                            / samples["control_left"]["elapsed"]
-                        )
-                        rss[name].append(
-                            samples["candidate"]["rss"] / samples["baseline"]["rss"]
-                        )
-                    log.write(
-                        json.dumps(
-                            {
-                                "trial": trial,
-                                "case": name,
-                                "pair": pair,
-                                "samples": samples,
-                            },
-                            sort_keys=True,
-                        )
-                        + "\n"
-                    )
-                    log.flush()
-                print(f"{name} trial {trial} complete", flush=True)
+                    scalar_checked = True
+                actual[label] = sample
+            digests = {s["digest"] for s in actual.values()}
+            if len(digests) != 1 or (
+                name in exact and next(iter(digests)) != exact[name]
+            ):
+                raise ValueError("exact output mismatch")
+            exact[name] = next(iter(digests))
+            baseline, candidate = (
+                actual["baseline_audit"]["window"],
+                actual["candidate_audit"]["window"],
+            )
+            if (
+                candidate["engine_scoped_peak"]
+                > baseline["engine_scoped_peak"] * promotion.MAX_OWNED_RATIO
+                or candidate["staging_peak"]
+                > baseline["staging_peak"] * promotion.MAX_OWNED_RATIO
+            ):
+                raise ValueError("owned or staged memory regression")
+            if pair >= promotion.WARMUPS:
+                trials[trial][name]["candidate"].append(
+                    actual["candidate"]["elapsed"] / actual["baseline"]["elapsed"]
+                )
+                trials[trial][name]["control"].append(
+                    actual["control_right"]["elapsed"]
+                    / actual["control_left"]["elapsed"]
+                )
+                rss[name].append(actual["candidate"]["rss"] / actual["baseline"]["rss"])
+        count = promotion.TRIALS * (promotion.WARMUPS + promotion.PAIRS)
+        if (
+            len(seen_pairs) != count
+            or seen_ordinals != set(range(1, count * len(labels) + 1))
+            or (scalar is not None and not scalar_checked)
+        ):
+            raise ValueError("incomplete supervised case evidence")
     campaign: promotion.TimingCampaign = {
         "cases": [
             {"case": {"name": c["name"], "family": SHAPES[c["name"]][4]}}
@@ -660,15 +772,15 @@ def run(registration: Path) -> None:
         "rssGatePassed": all(
             value <= promotion.MAX_OWNED_RATIO for value in rss_medians.values()
         ),
-        "exactDigests": expected,
+        "exactDigests": exact,
     }
     report["timingAndMemoryQualified"] = timing["qualified"] and report["rssGatePassed"]
     report["defaultDecision"] = (
         "requires separate proof, cancellation, and platform evidence"
     )
-    (output / "report.json").write_text(
-        json.dumps(report, indent=2, sort_keys=True) + "\n"
-    )
+    with (output / "report.json").open("x") as file:
+        json.dump(report, file, indent=2, sort_keys=True)
+        file.write("\n")
     if not report["timingAndMemoryQualified"]:
         raise ValueError("timing or RSS qualification failed")
 
@@ -686,6 +798,9 @@ def main() -> None:
     reg.add_argument("--output", type=Path, required=True)
     measure = sub.add_parser("run")
     measure.add_argument("--registration", type=Path, required=True)
+    measure.add_argument("--case", choices=tuple(SHAPES), required=True)
+    final = sub.add_parser("finish")
+    final.add_argument("--registration", type=Path, required=True)
     args = parser.parse_args()
     if args.command == "build":
         build()
@@ -708,8 +823,10 @@ def main() -> None:
             file.write("\n")
     elif args.command == "register":
         register(args.plan, args.supervisor, args.output)
+    elif args.command == "run":
+        run_case(args.registration, args.case)
     else:
-        run(args.registration)
+        finish(args.registration)
 
 
 if __name__ == "__main__":

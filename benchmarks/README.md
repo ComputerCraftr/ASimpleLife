@@ -20,7 +20,9 @@ The supervised short-continuation evaluation is available through
 command creates a new plan from five distinct seeds; `build` creates the four
 stock, candidate, stock-audit, and candidate-audit binaries and the watchdog
 from one clean revision. `register` pins their build manifest and the plan. The
-`run` command checks real supervised outputs, dispatch, allocation and memory
-receipts, scalar reference results, and paired timings. Its result covers timing
-and memory; source proof, cancellation, and platform checks remain separate.
+`run --case NAME` command measures one registered case through the supervisor.
+Run it once for each planned case, then use `finish` to recheck all evidence,
+including dispatch, allocation, memory, scalar outputs and paired timings. Its
+result covers timing and memory; source proof, cancellation, and platform checks
+remain separate.
 Keep the resulting machine-local registration and evidence in ignored storage.
