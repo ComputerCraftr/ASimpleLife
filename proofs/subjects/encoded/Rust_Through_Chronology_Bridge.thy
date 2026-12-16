@@ -90,4 +90,55 @@ proof -
       (if fst values \<noteq> 0 then Some 4 else if snd values \<noteq> 0 then Some 8 else None)"
     using hit by (simp only: pair[symmetric] fst_conv snd_conv)
 qed
+
+text \<open>The first observation is made on the tick-four board before the
+physical seam. The second is made after transport and four more Life ticks,
+with the first residue as its prior. Exchanging the chart order is a second
+forward-time query; it is not reverse physical evolution. The reader-to-world
+relation remains a premise of this bounded source-linked statement.\<close>
+
+theorem rust_through_boundary_both_orders:
+  fixes prior :: "16 word"
+  assumes sampled: "rust_through_sample_words (\<lambda>x y. Some (reader x y)) = Some words"
+    and reader: "\<And>x y. x < 32 \<Longrightarrow> y < 32 \<Longrightarrow> world (int x, int y) = reader x y"
+    and source: "rust_source_authenticate words = Some (of_nat i)"
+    and inlet: "i < 16" and action: "a < 8"
+    and charts: "f \<in> set encoded_legal_charts" "g \<in> set encoded_legal_charts"
+    and weights: "length w = 4" and modulus: "unat d > 0"
+  defines "back \<equiv> encoded_inverse_seam (encoded_square_seams ! a)"
+    and "first_f \<equiv> seam_read (\<lambda>j. synchronous_ticks 4 world (encoded_marker f j 1)) prior w d"
+    and "second_fg \<equiv> seam_read (\<lambda>j. seam_continue a world (seam_sample a f g j)) (seam_read (\<lambda>j. synchronous_ticks 4 world (encoded_marker f j 1)) prior w d) w d"
+    and "first_g \<equiv> seam_read (\<lambda>j. synchronous_ticks 4 world (encoded_marker g j 1)) prior w d"
+    and "second_gf \<equiv> seam_read (\<lambda>j. seam_continue a world (seam_sample a g f j)) (seam_read (\<lambda>j. synchronous_ticks 4 world (encoded_marker g j 1)) prior w d) w d"
+  shows "rust_physical_values (of_nat i) prior f g back w d = Some (first_f, second_fg)"
+    and "bit (rust_physical_nohit_mask (\<lambda>j. rust_physical_first_nohit prior f w d (of_nat j))) i \<longleftrightarrow> first_f = 0"
+    and "bit (rust_physical_nohit_mask (\<lambda>j. rust_physical_second_nohit prior f g back w d (of_nat j))) i \<longleftrightarrow> first_f = 0 \<and> second_fg = 0"
+    and "rust_physical_values (of_nat i) prior g f back w d = Some (first_g, second_gf)"
+    and "bit (rust_physical_nohit_mask (\<lambda>j. rust_physical_first_nohit prior g w d (of_nat j))) i \<longleftrightarrow> first_g = 0"
+    and "bit (rust_physical_nohit_mask (\<lambda>j. rust_physical_second_nohit prior g f back w d (of_nat j))) i \<longleftrightarrow> first_g = 0 \<and> second_gf = 0"
+    and "map_option (\<lambda>j. 4 * Suc j) (rust_physical_first_hit (first_f, second_fg)) =
+      (if first_f \<noteq> 0 then Some 4 else if second_fg \<noteq> 0 then Some 8 else None)"
+    and "map_option (\<lambda>j. 4 * Suc j) (rust_physical_first_hit (first_g, second_gf)) =
+      (if first_g \<noteq> 0 then Some 4 else if second_gf \<noteq> 0 then Some 8 else None)"
+proof -
+  have ambient: "world q = encoded_parent_read words (nat (fst q)) (nat (snd q))"
+    if "seam_inside 0 q" for q
+    by (rule rust_through_sampled_world_agrees[OF sampled reader that])
+  show "rust_physical_values (of_nat i) prior f g back w d = Some (first_f, second_fg)"
+    "bit (rust_physical_nohit_mask (\<lambda>j. rust_physical_first_nohit prior f w d (of_nat j))) i \<longleftrightarrow> first_f = 0"
+    "bit (rust_physical_nohit_mask (\<lambda>j. rust_physical_second_nohit prior f g back w d (of_nat j))) i \<longleftrightarrow> first_f = 0 \<and> second_fg = 0"
+    using rust_physical_weighted_life(1-3)[OF source inlet action charts weights modulus ambient]
+    by (simp_all add: back_def first_f_def second_fg_def)
+  show "rust_physical_values (of_nat i) prior g f back w d = Some (first_g, second_gf)"
+    "bit (rust_physical_nohit_mask (\<lambda>j. rust_physical_first_nohit prior g w d (of_nat j))) i \<longleftrightarrow> first_g = 0"
+    "bit (rust_physical_nohit_mask (\<lambda>j. rust_physical_second_nohit prior g f back w d (of_nat j))) i \<longleftrightarrow> first_g = 0 \<and> second_gf = 0"
+    using rust_physical_weighted_life(1-3)[OF source inlet action charts(2,1) weights modulus ambient]
+    by (simp_all add: back_def first_g_def second_gf_def)
+  show "map_option (\<lambda>j. 4 * Suc j) (rust_physical_first_hit (first_f, second_fg)) =
+      (if first_f \<noteq> 0 then Some 4 else if second_fg \<noteq> 0 then Some 8 else None)"
+    "map_option (\<lambda>j. 4 * Suc j) (rust_physical_first_hit (first_g, second_gf)) =
+      (if first_g \<noteq> 0 then Some 4 else if second_gf \<noteq> 0 then Some 8 else None)"
+    by (simp_all add: rust_physical_first_hit_def split: if_splits)
+qed
+
 end
