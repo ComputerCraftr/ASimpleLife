@@ -100,12 +100,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: ./.github/actions/rust-setup
         with:
           components: clippy, rustfmt
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
+      - name: Check Conventional Commit subjects
+        run: python3 .github/scripts/commit_messages.py
       - name: Install pinned tools and validate workflow
         run: python3 .github/scripts/ci.py quality-setup
       - name: Run formatting, policies, and strict Clippy

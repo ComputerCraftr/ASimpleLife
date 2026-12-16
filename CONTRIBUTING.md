@@ -10,6 +10,8 @@ explanation. Link to the relevant command, source file, or recorded result.
   `perf(classifier): reuse component discovery`, or `docs: explain proof scope`.
   Use a short imperative summary and a scope when it helps locate the change.
   [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/)
+  CI checks proposed commits against `main` and checks the exact newly added
+  commit range on pushes to `main`; older history is not rechecked.
 - Keep independently reviewable fixes in separate commits. Put relevant test,
   proof, and benchmark results in the commit body. State which inputs or
   platforms were covered.
