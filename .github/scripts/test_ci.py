@@ -15,6 +15,29 @@ import verify_ci_binaries
 
 
 class PlanTests(unittest.TestCase):
+    def test_setup_reports_failure_and_preserves_status(self) -> None:
+        for tool, code, expected in (
+            ("pip", 1, "Pinned Python and C tool installation"),
+            ("docker", 125, "Docker image or container startup"),
+            ("docker", 3, "Workflow validation (actionlint)"),
+        ):
+            failed = subprocess.CalledProcessError(code, [tool, "private-path"])
+            with (
+                self.subTest(tool=tool, code=code),
+                patch(
+                    "ci.run", side_effect=[failed] if tool == "pip" else [None, failed]
+                ) as run,
+                patch("builtins.print") as output,
+            ):
+                with self.assertRaises(subprocess.CalledProcessError) as raised:
+                    ci.main(["quality-setup"])
+                self.assertIs(raised.exception, failed)
+                self.assertEqual(run.call_count, 1 if tool == "pip" else 2)
+                output.assert_called_once_with(
+                    f"::error title=Quality setup::{expected} exited with status {code}",
+                    flush=True,
+                )
+
     def test_rustdoc_controls_and_flags(self) -> None:
         command = ci.rustdoc_command()
         self.assertEqual(

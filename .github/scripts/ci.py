@@ -649,8 +649,26 @@ def report_cache() -> None:
     print(message)
 
 
+def setup_command(label: str, command: list[str]) -> None:
+    """Expose the failing phase without publishing command output or local paths."""
+    try:
+        run(command)
+    except OSError:
+        print(f"::error title=Quality setup::Could not start {label}", flush=True)
+        raise
+    except subprocess.CalledProcessError as error:
+        if command[0] == "docker" and error.returncode in {125, 126, 127}:
+            label = "Docker image or container startup"
+        print(
+            f"::error title=Quality setup::{label} exited with status {error.returncode}",
+            flush=True,
+        )
+        raise
+
+
 def quality_setup() -> None:
-    run(
+    setup_command(
+        "Pinned Python and C tool installation",
         [
             sys.executable,
             "-m",
@@ -660,9 +678,10 @@ def quality_setup() -> None:
             "requirements-python-ci.txt",
             "-r",
             "requirements-c-format-ci.txt",
-        ]
+        ],
     )
-    run(
+    setup_command(
+        "Workflow validation (actionlint)",
         [
             "docker",
             "run",
@@ -672,7 +691,7 @@ def quality_setup() -> None:
             "-w",
             "/repo",
             "rhysd/actionlint:1.7.12",
-        ]
+        ],
     )
 
 
