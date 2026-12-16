@@ -23,7 +23,10 @@ const fn transformed_morton_mask(action: u8) -> u64 {
                     6 => (x, 7 - y),
                     _ => (y, x),
                 };
-                result |= 1_u64 << (63 - morton3(a, b));
+                let Some(address) = morton3(a, b) else {
+                    return 0;
+                };
+                result |= 1_u64 << (63 - address);
             }
             x += 1;
         }

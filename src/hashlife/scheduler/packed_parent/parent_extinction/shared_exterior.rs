@@ -17,15 +17,10 @@ impl<F: FnMut() -> bool> Meter<F> {
 }
 
 fn source_bit(words: [u64; 2], level: u32, x: usize, y: usize) -> bool {
-    let x = x % 16;
-    let mut y = y % 16;
-    if level == 4 {
-        y %= 8;
-    } else if y >= 8 {
-        y = 15 - y;
-    }
-    let offset = crate::hashlife::morton::morton3(x & 7, y);
-    words[x >> 3] & (1_u64 << (63 - offset)) != 0
+    let Some((slot, offset)) = crate::hashlife::morton::periodic_slot(level, x, y) else {
+        return false;
+    };
+    words[slot] & (1_u64 << (63 - offset)) != 0
 }
 
 #[inline]

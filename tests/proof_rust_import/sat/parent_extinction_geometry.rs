@@ -110,17 +110,10 @@ fn lower_source_bit(source: &str) -> Result<&'static str, String> {
         return Err("changed source bit reader signature".into());
     }
     let stmts = &function.block.stmts;
-    if stmts.len() != 5
-        || stmts[0] != parse_quote!(let x = x % 16;)
-        || stmts[1] != parse_quote!(let mut y = y % 16;)
-        || stmts[2]
-            != parse_quote!(if level == 4 {
-                y %= 8;
-            } else if y >= 8 {
-                y = 15 - y;
-            })
-        || stmts[3] != parse_quote!(let offset = crate::hashlife::morton::morton3(x & 7, y);)
-        || !matches!(&stmts[4], Stmt::Expr(expr, None) if *expr == parse_quote!(words[x >> 3] & (1_u64 << (63 - offset)) != 0))
+    if stmts.len() != 2
+        || stmts[0]
+            != parse_quote!(let Some((slot, offset)) = crate::hashlife::morton::periodic_slot(level, x, y) else { return false; };)
+        || !matches!(&stmts[1], Stmt::Expr(expr, None) if *expr == parse_quote!(words[slot] & (1_u64 << (63 - offset)) != 0))
     {
         return Err("changed source bit address or value".into());
     }

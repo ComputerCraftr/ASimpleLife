@@ -162,7 +162,7 @@ pub fn import_masks(source: &str, helper: &str) -> Result<GuardMasks, String> {
     syn::visit_mut::VisitMut::visit_block_mut(&mut EraseArms, &mut checked);
     body_is(
         &checked,
-        r#"{ let mut result = 0_u64; let mut y = 0_usize; while y < 8 { let mut x = 0_usize; while x < 8 { if H2_EMPTY_MASK & (1_u64 << (y * 8 + x)) != 0 { let (a,b) = match action { _ => (0,0) }; result |= 1_u64 << (63 - morton3(a,b)); } x += 1; } y += 1; } result }"#,
+        r#"{ let mut result = 0_u64; let mut y = 0_usize; while y < 8 { let mut x = 0_usize; while x < 8 { if H2_EMPTY_MASK & (1_u64 << (y * 8 + x)) != 0 { let (a,b) = match action { _ => (0,0) }; let Some(address) = morton3(a,b) else { return 0; }; result |= 1_u64 << (63 - address); } x += 1; } y += 1; } result }"#,
     )?;
     let masks = masks.ok_or("missing mask array")?;
     if !masks.attrs.is_empty()

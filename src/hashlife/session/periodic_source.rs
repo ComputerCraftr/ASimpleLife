@@ -76,16 +76,10 @@ pub(super) fn read_periodic_16(source: PeriodicSource, x: u8, y: u8) -> bool {
     let (x, y) = source
         .frame
         .transform_coords(usize::from(x), usize::from(y), side - 1);
-    let x = x % 16;
-    let mut y = y % 16;
-    if source.level == 4 {
-        y %= 8;
-    } else if y >= 8 {
-        y = 15 - y;
-    }
-    let x_local = x & 7;
-    let morton = crate::hashlife::morton::morton3(x_local, y);
-    source.words[x / 8] & (1_u64 << (63 - morton)) != 0
+    let Some((slot, offset)) = crate::hashlife::morton::periodic_slot(source.level, x, y) else {
+        return false;
+    };
+    source.words[slot] & (1_u64 << (63 - offset)) != 0
 }
 
 #[cfg(test)]

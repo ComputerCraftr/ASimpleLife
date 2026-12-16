@@ -170,7 +170,7 @@ fn morton_matches_recursive_physical_quadrants() {
     for y in 0..8 {
         for x in 0..8 {
             let expected = quadrant_address(x, y);
-            assert_eq!(crate::hashlife::morton::morton3(x, y), expected);
+            assert_eq!(crate::hashlife::morton::morton3(x, y), Some(expected));
             let row = 1_u64 << (y * 8 + x);
             assert_eq!(
                 crate::hashlife::kernels::d4_tile::row_major_to_morton(row),
@@ -179,9 +179,8 @@ fn morton_matches_recursive_physical_quadrants() {
             );
         }
     }
-    assert_eq!(crate::hashlife::morton::morton3(1, 2), 9);
-    assert_eq!(crate::hashlife::morton::morton3(2, 1), 6);
-    // The 8×8 helper masks higher coordinate bits. This out-of-chart value
-    // is a negative control, not an admitted physical coordinate.
-    assert_eq!(crate::hashlife::morton::morton3(8, 0), 0);
+    assert_eq!(crate::hashlife::morton::morton3(1, 2), Some(9));
+    assert_eq!(crate::hashlife::morton::morton3(2, 1), Some(6));
+    // Out-of-chart coordinates are refused by the runtime helper.
+    assert_eq!(crate::hashlife::morton::morton3(8, 0), None);
 }
