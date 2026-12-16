@@ -3,7 +3,7 @@ use crate::RequiredExt;
 use crate::generators::random_soup;
 use std::collections::HashSet;
 
-fn reference_live_shapes(session: &HashLifeSession) -> usize {
+fn reference_live_shapes(session: &HashLifeSession) -> HashSet<usize> {
     let engine = &session.engine;
     let mut pending = vec![0_usize, 1];
     for index in 0..engine.node_count() {
@@ -22,7 +22,19 @@ fn reference_live_shapes(session: &HashLifeSession) -> usize {
             pending.extend(key.children.map(|child| child.index()));
         }
     }
-    seen.len()
+    seen
+}
+
+fn marked_shapes(session: &HashLifeSession) -> HashSet<usize> {
+    let mark = session
+        .engine
+        .last_collection
+        .pending_shape_mark
+        .as_ref()
+        .or_invariant("completed shape mark");
+    (0..session.engine.canonical_caches.shapes.len())
+        .filter(|&index| mark.contains(&session.engine.node_columns, index))
+        .collect()
 }
 
 #[test]
@@ -47,7 +59,8 @@ fn shape_mark_matches_live_closure_and_restarts_after_mutation() {
         }
     };
     assert!(polls > 1);
-    assert_eq!(live, expected);
+    assert_eq!(live, expected.len());
+    assert_eq!(marked_shapes(&session), expected);
     assert!(session.allocated_bytes() > before);
     assert!(
         session.engine.stats.gc.gc_engine_slice_max_units <= crate::hashlife::gc::GC_SLICE_UNITS
@@ -65,7 +78,8 @@ fn shape_mark_matches_live_closure_and_restarts_after_mutation() {
         match session.poll_gc_shape_mark() {
             HashLifeShapeMarkPoll::Pending => {}
             HashLifeShapeMarkPoll::Complete { live, .. } => {
-                assert_eq!(live, expected_after);
+                assert_eq!(live, expected_after.len());
+                assert_eq!(marked_shapes(&session), expected_after);
                 break;
             }
             HashLifeShapeMarkPoll::Unavailable => crate::invariant_failure!("new pass admitted"),
@@ -119,7 +133,8 @@ fn cancelling_partial_shape_mark_releases_scratch_and_restarts() {
         match session.poll_gc_shape_mark() {
             HashLifeShapeMarkPoll::Pending => {}
             HashLifeShapeMarkPoll::Complete { live, .. } => {
-                assert_eq!(live, expected);
+                assert_eq!(live, expected.len());
+                assert_eq!(marked_shapes(&session), expected);
                 break;
             }
             HashLifeShapeMarkPoll::Unavailable => {
@@ -156,7 +171,8 @@ fn reserved_shape_mark_workspace_survives_cancellation_and_restart() {
             }
         }
     };
-    assert_eq!(live, expected);
+    assert_eq!(live, expected.len());
+    assert_eq!(marked_shapes(&session), expected);
     assert_eq!(session.allocated_bytes(), reserved);
     assert!(
         session.engine.stats.gc.gc_engine_slice_max_units <= crate::hashlife::gc::GC_SLICE_UNITS
@@ -270,7 +286,8 @@ fn pooled_shape_stack_matches_reference_after_restart_and_reclaim() {
             HashLifeShapeMarkPoll::Unavailable => crate::invariant_failure!("pooled mark"),
         }
     };
-    assert_eq!(live, expected);
+    assert_eq!(live, expected.len());
+    assert_eq!(marked_shapes(&session), expected);
     {
         let mut reclaim = session.begin_gc_shape_reclamation().or_invariant("reclaim");
         loop {
