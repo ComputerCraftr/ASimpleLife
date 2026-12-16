@@ -124,6 +124,103 @@ pub fn translate(source: &str) -> Result<String, String> {
     if !slice.block.stmts.starts_with(&prefix.stmts) {
         return Err("shape coverage initialization guard".into());
     }
+    let poll = super::gc_reserved::method_item_with_attrs(
+        &file,
+        "HashLifeEngine",
+        "poll_incremental_shape_mark",
+        &[],
+    )?;
+    let poll_sig: syn::Signature = parse_quote!(
+        fn poll_incremental_shape_mark(&mut self, hard_limit: u128,) -> HashLifeShapeMarkPoll
+    );
+    let poll_vis: syn::Visibility = parse_quote!(pub(in crate::hashlife));
+    let poll_body: syn::Block = parse_quote!({
+        if !self.at_gc_safepoint() || self.retained_roots.len() > 1 {
+            self.retire_shape_mark();
+            return HashLifeShapeMarkPoll::Unavailable;
+        }
+        if self.poll_incremental_mark().is_none() {
+            self.retire_shape_mark();
+            return HashLifeShapeMarkPoll::Pending;
+        }
+        let snapshot = self.mark_snapshot();
+        if self
+            .last_collection
+            .pending_shape_mark
+            .as_ref()
+            .is_some_and(|cursor| cursor.snapshot != snapshot)
+        {
+            self.retire_shape_mark();
+        }
+        let mut cursor = if let Some(cursor) = self.last_collection.pending_shape_mark.take() {
+            cursor
+        } else if let Some(mut cursor) = self.last_collection.spare_shape_mark.take() {
+            let needed = match snapshot.shape_count.checked_add(63) {
+                Some(value) => value / 64,
+                None => {
+                    self.last_collection.spare_shape_mark = Some(cursor);
+                    return HashLifeShapeMarkPoll::Unavailable;
+                }
+            };
+            if cursor.words_capacity() < needed {
+                self.last_collection.spare_shape_mark = Some(cursor);
+                return HashLifeShapeMarkPoll::Unavailable;
+            }
+            cursor.snapshot = snapshot;
+            cursor.clear_words();
+            cursor.clear_stack();
+            cursor.words_needed = needed;
+            cursor.node_cursor = 0;
+            cursor.seed = 0;
+            cursor.live = 0;
+            cursor.complete = false;
+            cursor
+        } else {
+            let Some(cursor) =
+                self.new_shape_mark_cursor(snapshot, hard_limit, snapshot.shape_count, false)
+            else {
+                self.sample_allocation_lifetime();
+                return HashLifeShapeMarkPoll::Unavailable;
+            };
+            cursor
+        };
+        let started = std::time::Instant::now();
+        let mut budget = GC_SLICE_UNITS;
+        let status = self.shape_mark_slice(&mut cursor, &mut budget);
+        cursor.complete = matches!(status, HashLifeShapeMarkPoll::Complete { .. });
+        self.record_gc_engine_slice(GC_SLICE_UNITS, budget);
+        self.stats.gc.record_slice_elapsed(started);
+        if status != HashLifeShapeMarkPoll::Unavailable {
+            self.last_collection.pending_shape_mark = Some(cursor);
+        } else if cursor.reserved {
+            self.last_collection.spare_shape_mark = Some(cursor);
+        }
+        self.sample_allocation_lifetime();
+        status
+    });
+    if poll.sig != poll_sig || poll.vis != poll_vis || poll.block != poll_body {
+        return Err("shape coverage resume and publication".into());
+    }
+    let complete = super::gc_reserved::method_item_with_attrs(
+        &file,
+        "HashLifeEngine",
+        "completed_shape_mark",
+        &[],
+    )?;
+    let complete_sig: syn::Signature = parse_quote!(fn completed_shape_mark(&self) -> bool);
+    let complete_body: syn::Block = parse_quote!({
+        self.last_collection
+            .pending_shape_mark
+            .as_ref()
+            .is_some_and(|cursor| {
+                cursor.complete
+                    && cursor.snapshot == self.mark_snapshot()
+                    && cursor.pool_is_current(&self.node_columns)
+            })
+    });
+    if complete.sig != complete_sig || complete.vis != poll_vis || complete.block != complete_body {
+        return Err("shape coverage completed authority".into());
+    }
     Ok(r#"definition rust_gc_shape_words_needed :: "nat \<Rightarrow> nat \<Rightarrow> nat option" where
   "rust_gc_shape_words_needed count max_nat = (if count + 63 \<le> max_nat then Some ((count + 63) div 64) else None)"
 definition rust_gc_shape_words_proceed :: "nat \<Rightarrow> nat \<Rightarrow> bool" where

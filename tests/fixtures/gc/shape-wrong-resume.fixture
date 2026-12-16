@@ -1,0 +1,22 @@
+impl HashLifeEngine {
+    fn new_shape_mark_cursor(&mut self, snapshot: MarkSnapshot, hard_limit: u128, reserve_rows: usize, reserved: bool,) -> Option<ShapeMarkCursor> {
+        let words_needed = snapshot.shape_count.checked_add(63)? / 64;
+        if hard_limit == 0 { return None; }
+        if hard_limit == 1 { return None; }
+        if hard_limit == 2 { return None; }
+        if reserved { return Some(ShapeMarkCursor { snapshot, words_needed }); }
+        Some(ShapeMarkCursor { snapshot, words_needed })
+    }
+    fn shape_mark_slice(&mut self, cursor: &mut ShapeMarkCursor, budget: &mut usize,) -> HashLifeShapeMarkPoll {
+        if !cursor.pool_is_current(&self.node_columns) { return HashLifeShapeMarkPoll::Unavailable; }
+        while cursor.words_len() < cursor.words_needed && *budget != 0 {
+            if cursor.push_zero(&mut self.node_columns).is_none() { return HashLifeShapeMarkPoll::Unavailable; }
+            *budget -= 1;
+        }
+        if cursor.words_len() != cursor.words_needed { return HashLifeShapeMarkPoll::Pending; }
+        HashLifeShapeMarkPoll::Pending
+    }
+    pub(in crate::hashlife) fn poll_incremental_shape_mark(&mut self, hard_limit: u128,) -> HashLifeShapeMarkPoll {
+        HashLifeShapeMarkPoll::Pending
+    }
+}

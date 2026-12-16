@@ -68,6 +68,10 @@ fn shape_word_coverage_guard_is_source_bound() -> Result<(), String> {
         "../fixtures/gc/shape-shadowed-snapshot.fixture"
     ));
     assert!(matches!(bad, Err(reason) if reason == "shape coverage constructor publication"));
+    let bad = asl_proof_import::gc_shape_coverage::translate(include_str!(
+        "../fixtures/gc/shape-wrong-resume.fixture"
+    ));
+    assert!(matches!(bad, Err(reason) if reason == "shape coverage resume and publication"));
     Ok(())
 }
 
