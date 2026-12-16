@@ -133,6 +133,7 @@ pub fn translate(source: &str) -> Result<String, String> {
         return Err("changed physical parent prefix".into());
     }
     let mut action = "w".to_owned();
+    let mut actions = Vec::new();
     for e in &array.elems {
         let Expr::Tuple(pair) = e else {
             return Err("invalid Morton pair".into());
@@ -146,6 +147,7 @@ pub fn translate(source: &str) -> Result<String, String> {
             return Err("invalid u64 shift".into());
         }
         action = format!("rust_morton_digit {span} {mask} f ({action})");
+        actions.push(action.clone());
     }
     Ok(format!(
         r#"
@@ -156,8 +158,14 @@ definition rust_morton_digit :: "nat \<Rightarrow> 64 word \<Rightarrow> nat \<R
   "rust_morton_digit s m f w = foldr (\<lambda>q acc.
     push_bit ((3-q)*s) (drop_bit ((3-(rust_uniform_quad_perms ! f ! q))*s) w AND m) OR acc)
     [0,1,2,3] 0"
+definition rust_morton_level_one :: "nat \<Rightarrow> 64 word \<Rightarrow> 64 word" where
+  "rust_morton_level_one f w = (if f=0 then w else {one})"
+definition rust_morton_level_two :: "nat \<Rightarrow> 64 word \<Rightarrow> 64 word" where
+  "rust_morton_level_two f w = (if f=0 then w else {two})"
 definition rust_morton_level_three :: "nat \<Rightarrow> 64 word \<Rightarrow> 64 word" where
   "rust_morton_level_three f w = (if f=0 then w else {action})"
-"#
+"#,
+        one = actions[0],
+        two = actions[1],
     ))
 }
