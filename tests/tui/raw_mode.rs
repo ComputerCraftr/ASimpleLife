@@ -42,16 +42,12 @@ fn crossterm_raw_mode_restores_full_termios() -> TestResult {
         .map(|file| kernel_termios(&file).map(|attrs| (file, attrs)))
         .transpose()?;
     for control in [0xbf, 0xf00bf] {
-        let pty = openpty(None, None)?;
+        let pty = openpty(None, None).map_err(|error| format!("open raw-mode PTY: {error}"))?;
         let master = File::from(pty.master);
         let slave = File::from(pty.slave);
         configure_control(&slave, control)?;
         let original = kernel_termios(&master)?;
         assert_eq!(original.control, control, "fixture control flags");
-        assert_eq!(
-            (original.input_speed, original.output_speed),
-            (38_400, 38_400)
-        );
 
         let mut command = Command::new(std::env::current_exe()?);
         command
@@ -60,7 +56,9 @@ fn crossterm_raw_mode_restores_full_termios() -> TestResult {
             .stdin(Stdio::from(slave.try_clone()?))
             .stdout(Stdio::from(slave.try_clone()?))
             .stderr(Stdio::from(slave.try_clone()?));
-        let status = pty_session::spawn(command)?.wait()?;
+        let status = pty_session::spawn(command)
+            .map_err(|error| format!("spawn raw-mode PTY child: {error}"))?
+            .wait()?;
         assert_eq!(
             status.code(),
             Some(42),
@@ -72,7 +70,7 @@ fn crossterm_raw_mode_restores_full_termios() -> TestResult {
             "raw-mode round trip changed PTY attributes: original c_cflag={:#x}, restored={:#x}",
             original.control, restored.control
         );
-        eprintln!("raw_mode control={control:#x} speeds=38400/38400 restored_exactly");
+        eprintln!("raw_mode control={control:#x} restored_exactly");
     }
     if let Some((file, attributes)) = parent {
         assert_eq!(

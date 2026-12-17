@@ -11,19 +11,23 @@ pub(crate) struct KernelTermios {
     local: u32,
     line: u8,
     chars: Vec<u8>,
-    pub(crate) input_speed: u32,
-    pub(crate) output_speed: u32,
 }
 
-fn read_raw(file: &File) -> io::Result<nix::libc::termios2> {
-    let mut value = MaybeUninit::<nix::libc::termios2>::zeroed();
-    // SAFETY: TCGETS2 writes a termios2 to this valid, zero-initialized buffer.
+// Android app PTYs allow TCGETS/TCSETS, not TCGETS2/TCSETS2. Read the
+// kernel flags directly so neither nix nor libc can normalize the input-baud
+// bits. The fixtures use standard baud encodings, not BOTHER custom speeds.
+fn read_raw(file: &File) -> io::Result<nix::libc::termios> {
+    let mut value = MaybeUninit::<nix::libc::termios>::zeroed();
+    // SAFETY: The zero-initialized libc struct holds the kernel TCGETS fields.
     let status =
-        unsafe { nix::libc::ioctl(file.as_raw_fd(), nix::libc::TCGETS2, value.as_mut_ptr()) };
+        unsafe { nix::libc::ioctl(file.as_raw_fd(), nix::libc::TCGETS, value.as_mut_ptr()) };
     if status == -1 {
-        return Err(io::Error::last_os_error());
+        return Err(io::Error::other(format!(
+            "TCGETS: {}",
+            io::Error::last_os_error()
+        )));
     }
-    // SAFETY: successful TCGETS2 initialized all kernel-visible fields.
+    // SAFETY: the kernel wrote the legacy fields; any extra libc fields are zero.
     Ok(unsafe { value.assume_init() })
 }
 
@@ -36,20 +40,19 @@ pub(crate) fn kernel_termios(file: &File) -> io::Result<KernelTermios> {
         local: value.c_lflag,
         line: value.c_line,
         chars: value.c_cc.to_vec(),
-        input_speed: value.c_ispeed,
-        output_speed: value.c_ospeed,
     })
 }
 
 pub(crate) fn configure_control(file: &File, control: u32) -> io::Result<()> {
     let mut value = read_raw(file)?;
     value.c_cflag = control;
-    value.c_ispeed = 38_400;
-    value.c_ospeed = 38_400;
-    // SAFETY: TCSETS2 reads the initialized termios2 for this open PTY.
-    let status = unsafe { nix::libc::ioctl(file.as_raw_fd(), nix::libc::TCSETS2, &value) };
+    // SAFETY: TCSETS reads the initialized legacy termios fields for this open PTY.
+    let status = unsafe { nix::libc::ioctl(file.as_raw_fd(), nix::libc::TCSETS, &value) };
     if status == -1 {
-        return Err(io::Error::last_os_error());
+        return Err(io::Error::other(format!(
+            "TCSETS: {}",
+            io::Error::last_os_error()
+        )));
     }
     Ok(())
 }
