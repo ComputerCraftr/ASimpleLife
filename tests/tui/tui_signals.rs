@@ -11,9 +11,14 @@ use std::time::{Duration, Instant};
 use nix::fcntl::{FcntlArg, FdFlag, OFlag, fcntl};
 use nix::pty::{Winsize, openpty};
 use nix::sys::signal::{Signal, kill};
-use nix::sys::termios::{LocalFlags, Termios, tcgetattr};
+use nix::sys::termios::{LocalFlags, tcgetattr};
+#[path = "../support/terminal_snapshot.rs"]
+mod terminal_snapshot;
 use nix::unistd::Pid;
+use terminal_snapshot::{TerminalSnapshot, terminal_snapshot};
 
+#[path = "explicit_control.rs"]
+mod explicit_control;
 #[cfg(feature = "resumable-gc")]
 #[path = "../support/gc_macrocell_fixture.rs"]
 mod gc_macrocell_fixture;
@@ -21,6 +26,8 @@ mod gc_macrocell_fixture;
 mod macos_resize;
 #[path = "../support/pty_session.rs"]
 mod pty_session;
+#[path = "terminal_process.rs"]
+mod terminal_process;
 
 type TestResult = Result<(), Box<dyn Error>>;
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -29,12 +36,12 @@ struct TerminalProcess {
     child: Child,
     master: File,
     slave: File,
-    original: Termios,
+    original: TerminalSnapshot,
     output: Vec<u8>,
     cursor_queries_answered: usize,
     answer_cursor_queries: bool,
     screen: vt100::Parser,
-    parent_terminal: Option<(File, Termios)>,
+    parent_terminal: Option<(File, TerminalSnapshot)>,
 }
 
 impl TerminalProcess {
@@ -58,12 +65,22 @@ impl TerminalProcess {
         columns: u16,
         command: Command,
     ) -> Result<Self, Box<dyn Error>> {
+        Self::start_command_configured(answer_cursor_queries, rows, columns, command, |_| Ok(()))
+    }
+
+    fn start_command_configured(
+        answer_cursor_queries: bool,
+        rows: u16,
+        columns: u16,
+        command: Command,
+        configure: impl FnOnce(&File) -> TestResult,
+    ) -> Result<Self, Box<dyn Error>> {
         let screen_rows = NonZeroU16::new(rows).ok_or("terminal rows must be nonzero")?;
         let screen_columns = NonZeroU16::new(columns).ok_or("terminal columns must be nonzero")?;
         let parent_terminal = File::open("/dev/tty")
             .ok()
             .map(|file| {
-                tcgetattr(&file)
+                terminal_snapshot(&file)
                     .map(|attributes| (file, attributes))
                     .map_err(|error| format!("read parent tty attributes: {error}"))
             })
@@ -87,11 +104,12 @@ impl TerminalProcess {
         let mut command = pty_session::draining_leader(&command);
         let master = File::from(pty.master);
         let slave = File::from(pty.slave);
+        configure(&slave)?;
         for descriptor in [&master, &slave] {
             fcntl(descriptor, FcntlArg::F_SETFD(FdFlag::FD_CLOEXEC))?;
         }
-        let original =
-            tcgetattr(&master).map_err(|error| format!("read initial PTY attributes: {error}"))?;
+        let original = terminal_snapshot(&master)
+            .map_err(|error| format!("read initial PTY attributes: {error}"))?;
         let flags = OFlag::from_bits_truncate(fcntl(&master, FcntlArg::F_GETFL)?);
         fcntl(&master, FcntlArg::F_SETFL(flags | OFlag::O_NONBLOCK))?;
         #[cfg(not(target_os = "freebsd"))]
@@ -129,18 +147,6 @@ impl TerminalProcess {
         );
         process.assert_parent_terminal_unchanged()?;
         Ok(process)
-    }
-
-    fn assert_parent_terminal_unchanged(&self) -> TestResult {
-        if let Some((terminal, original)) = &self.parent_terminal {
-            assert_eq!(
-                &tcgetattr(terminal)
-                    .map_err(|error| format!("recheck parent terminal: {error}"))?,
-                original,
-                "test child modified the caller's terminal"
-            );
-        }
-        Ok(())
     }
 
     fn resize(&mut self, rows: u16, columns: u16, expected: &str) -> TestResult {
@@ -289,7 +295,7 @@ impl TerminalProcess {
         assert_eq!(
             // macOS revokes slave descriptors when their session leader exits.
             // The retained master still exposes the same PTY's termios state.
-            tcgetattr(&self.master)
+            terminal_snapshot(&self.master)
                 .map_err(|error| format!("read restored PTY attributes: {error}"))?,
             self.original,
             "exit {expected_code} left terminal attributes changed"
@@ -725,7 +731,7 @@ fn restoration_check_detects_raw_mode_left_by_an_abrupt_exit() -> TestResult {
         "forced exit unexpectedly succeeded: {status}"
     );
     assert_ne!(
-        tcgetattr(&process.master)?,
+        terminal_snapshot(&process.master)?,
         process.original,
         "PTY restoration check cannot distinguish SIGKILL from orderly cleanup"
     );
