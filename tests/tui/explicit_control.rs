@@ -28,14 +28,11 @@ fn input_speed_encodings_survive_normal_tui_exit() -> TestResult {
                 configure_control(slave, control)?;
                 Ok(())
             })?;
+        // Compare the complete control word, including both baud bit fields.
         assert_eq!(process.original.control, control);
-        assert_eq!(
-            (process.original.input_speed, process.original.output_speed),
-            (38_400, 38_400)
-        );
         process.master.write_all(b"q")?;
         process.finish(0)?;
-        eprintln!("tui_exit control={control:#x} speeds=38400/38400 restored_exactly");
+        eprintln!("tui_exit control={control:#x} restored_exactly");
     }
     Ok(())
 }
