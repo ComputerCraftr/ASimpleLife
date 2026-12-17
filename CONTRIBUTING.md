@@ -83,11 +83,12 @@ updates together when the resolution changes.
 
 The [source-check boundaries](docs/source-check-boundaries.md) explain which
 checks parse syntax, which consume tool output, and what their results establish.
-The [source policies](src/test_support/source_policy/source_shape.rs) discover Rust and C files
-across the repository, including nested Cargo packages and custom target and
-module paths. One inventory applies the fewer-than-1,000-lines limit to each
-owned file and shares parsed declarations across checks for recursion, structure
-size, integer narrowing, and other rules.
+The [source policies](src/test_support/source_policy/source_shape.rs) discover owned
+Rust, C, Python, Isabelle theory and ML files across the repository, including
+nested packages and custom Rust target and module paths. One inventory applies
+the fewer-than-1,000-lines limit to each file. Rust and C declarations are also
+parsed for checks on recursion, structure size, integer narrowing, and other
+rules. Python, theory and ML files receive the line-count check.
 
 The duplicate check compares nontrivial Rust implementations in each Cargo
 target and inherent methods on the same owner. Renaming parameters or local

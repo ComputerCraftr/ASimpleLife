@@ -40,7 +40,7 @@ use source_policy_narrowing::{
 
 const MAX_SOURCE_LINES_EXCLUSIVE: usize = 1000;
 const MAX_STRUCT_FIELDS: usize = 24;
-const SOURCE_POLICY_EXTENSIONS: &[&str] = &["rs", "c", "h"];
+const SOURCE_POLICY_EXTENSIONS: &[&str] = &["rs", "c", "h", "py", "thy", "ML", "ml"];
 fn collect_source_files(root: &Path, extensions: &[&str]) -> Vec<PathBuf> {
     crate::test_support::source_files(root, extensions).or_invariant("discover policy sources")
 }
@@ -74,7 +74,9 @@ impl SourceInventory {
                 rust.insert(path, parsed);
             } else {
                 inventory.check_line_limit(root, &path, source.lines().count());
-                inventory.inspect_c(&path, &source);
+                if path.extension().is_some_and(|ext| ext == "c" || ext == "h") {
+                    inventory.inspect_c(&path, &source);
+                }
             }
         }
         let mut contexts = production_contexts(
@@ -655,7 +657,7 @@ fn source_files_stay_under_1000_lines() {
     let offenders = &inventory().oversized;
     assert!(
         offenders.is_empty(),
-        "Rust and C source files must stay under {} lines:\n{}",
+        "Owned source files must stay under {} lines:\n{}",
         MAX_SOURCE_LINES_EXCLUSIVE,
         offenders.join("\n")
     );
@@ -664,38 +666,49 @@ fn source_files_stay_under_1000_lines() {
 #[test]
 fn line_limit_covers_all_owned_files_including_custom_target_modules() {
     let root = std::env::temp_dir().join(format!("asl-policy-lines-{}", std::process::id()));
-    for (name, contents) in [
+    for (name, lines, text) in [
+        ("target/hidden.module", 1000, "// Rust source\n"),
+        ("native/renamed/internal.h", 1001, "// C header\n"),
+        ("src/within_limit.rs", 999, "// Rust source\n"),
         (
-            "Cargo.toml",
-            "[package]\nname = 'fixture'\nversion = '0.0.0'\n[lib]\npath = 'target/entry'\n"
-                .to_string(),
+            "benchmarks/nested/within_limit.py",
+            999,
+            "# Python source\n",
         ),
-        ("target/entry", "include!(\"hidden.module\");\n".to_string()),
+        ("benchmarks/nested/limit.py", 1000, "# Python source\n"),
+        ("benchmarks/nested/overflow.py", 1001, "# Python source\n"),
         (
-            "target/hidden.module",
-            "// owned Rust module\n".repeat(MAX_SOURCE_LINES_EXCLUSIVE),
+            "proofs/nested/within_limit.thy",
+            999,
+            "(* Isabelle source *)\n",
         ),
+        ("proofs/nested/limit.thy", 1000, "(* Isabelle source *)\n"),
         (
-            "native/renamed/internal.h",
-            "// owned C header\n".repeat(MAX_SOURCE_LINES_EXCLUSIVE + 1),
+            "proofs/nested/overflow.thy",
+            1001,
+            "(* Isabelle source *)\n",
         ),
-        (
-            "src/within_limit.rs",
-            "// Rust source\n".repeat(MAX_SOURCE_LINES_EXCLUSIVE - 1),
-        ),
-        (
-            "target/unrelated.rs",
-            "// generated output\n".repeat(MAX_SOURCE_LINES_EXCLUSIVE),
-        ),
+        ("proofs/nested/at_limit.ML", 1000, "(* ML source *)\n"),
+        ("proofs/nested/overflow.ml", 1001, "(* ML source *)\n"),
+        ("target/generated.py", 1000, "# generated output\n"),
+        ("target/generated.thy", 1000, "(* generated output *)\n"),
+        ("target/unrelated.rs", 1000, "// generated output\n"),
     ] {
         let file = root.join(name);
         fs::create_dir_all(file.parent().or_invariant("fixture parent"))
             .or_invariant("fixture directory");
-        fs::write(file, contents).or_invariant("fixture source");
+        fs::write(file, text.repeat(lines)).or_invariant("fixture source");
     }
+    fs::write(
+        root.join("Cargo.toml"),
+        "[package]\nname = 'fixture'\nversion = '0.0.0'\n[lib]\npath = 'target/entry'\n",
+    )
+    .or_invariant("fixture manifest");
+    fs::write(root.join("target/entry"), "include!(\"hidden.module\");\n")
+        .or_invariant("fixture entry");
     let oversized = SourceInventory::discover(&root).oversized;
     fs::remove_dir_all(root).or_invariant("remove line-limit fixture");
-    assert_eq!(oversized.len(), 2, "{oversized:?}");
+    assert_eq!(oversized.len(), 8, "{oversized:?}");
     assert!(
         oversized
             .iter()
@@ -706,6 +719,21 @@ fn line_limit_covers_all_owned_files_including_custom_target_modules() {
             .iter()
             .any(|item| item.ends_with("internal.h has 1001 lines"))
     );
+    for (path, count) in [
+        ("benchmarks/nested/limit.py", 1000),
+        ("benchmarks/nested/overflow.py", 1001),
+        ("proofs/nested/limit.thy", 1000),
+        ("proofs/nested/overflow.thy", 1001),
+        ("proofs/nested/at_limit.ML", 1000),
+        ("proofs/nested/overflow.ml", 1001),
+    ] {
+        let relative: PathBuf = path.split('/').collect();
+        let expected = format!("{} has {count} lines", relative.display());
+        assert!(
+            oversized.iter().any(|item| item.ends_with(&expected)),
+            "{oversized:?}"
+        );
+    }
 }
 
 #[test]
