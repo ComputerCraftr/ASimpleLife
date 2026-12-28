@@ -24,6 +24,17 @@ pub(crate) enum CfgPredicate {
     Not(Box<Self>),
 }
 
+pub(crate) fn physical_lines(source: &str) -> usize {
+    if source.contains('\r') {
+        source
+            .replace("\r\n", "\n")
+            .split_terminator(['\r', '\n'])
+            .count()
+    } else {
+        source.lines().count()
+    }
+}
+
 pub(crate) struct RustSource {
     syntax: syn::File,
     line_count: usize,
@@ -33,7 +44,7 @@ impl RustSource {
     pub(crate) fn parse(source: &str) -> Result<Self, syn::Error> {
         syn::parse_file(source).map(|syntax| Self {
             syntax,
-            line_count: source.lines().count(),
+            line_count: physical_lines(source),
         })
     }
 

@@ -38,7 +38,7 @@ use source_policy_narrowing::{
     NarrowingViolation, rust_wide_narrowing_violations, rust_wide_narrowing_violations_indexed,
 };
 
-const MAX_SOURCE_LINES_EXCLUSIVE: usize = 1000;
+const MAX_SOURCE_LINES: usize = 1000;
 const MAX_STRUCT_FIELDS: usize = 24;
 const SOURCE_POLICY_EXTENSIONS: &[&str] = &["rs", "c", "h", "py", "thy", "ML", "ml"];
 fn collect_source_files(root: &Path, extensions: &[&str]) -> Vec<PathBuf> {
@@ -73,7 +73,11 @@ impl SourceInventory {
                 let parsed = parse_rust_file(&path, &source);
                 rust.insert(path, parsed);
             } else {
-                inventory.check_line_limit(root, &path, source.lines().count());
+                inventory.check_line_limit(
+                    root,
+                    &path,
+                    crate::test_support::physical_lines(&source),
+                );
                 if path.extension().is_some_and(|ext| ext == "c" || ext == "h") {
                     inventory.inspect_c(&path, &source);
                 }
@@ -108,7 +112,7 @@ impl SourceInventory {
     }
 
     fn check_line_limit(&mut self, root: &Path, path: &Path, count: usize) {
-        if count >= MAX_SOURCE_LINES_EXCLUSIVE {
+        if count > MAX_SOURCE_LINES {
             self.oversized.push(format!(
                 "{} has {count} lines",
                 relative_to(root, path).display()
@@ -653,21 +657,35 @@ fn source_policy_detects_struct_sizes_and_test_only_production_mutators() {
 }
 
 #[test]
-fn source_files_stay_under_1000_lines() {
+fn source_files_have_at_most_1000_lines() {
     let offenders = &inventory().oversized;
     assert!(
         offenders.is_empty(),
-        "Owned source files must stay under {} lines:\n{}",
-        MAX_SOURCE_LINES_EXCLUSIVE,
+        "Owned source files must contain at most {} lines:\n{}",
+        MAX_SOURCE_LINES,
         offenders.join("\n")
     );
+}
+
+#[test]
+fn physical_lines_count_cr_lf_and_crlf_without_a_phantom_final_line() {
+    use crate::test_support::physical_lines;
+
+    assert_eq!(physical_lines(""), 0);
+    for separator in ["\r", "\n", "\r\n"] {
+        for lines in [999, 1000, 1001] {
+            let text = vec!["π\u{2028}x"; lines].join(separator);
+            assert_eq!(physical_lines(&text), lines);
+            assert_eq!(physical_lines(&format!("{text}{separator}")), lines);
+        }
+    }
 }
 
 #[test]
 fn line_limit_covers_all_owned_files_including_custom_target_modules() {
     let root = std::env::temp_dir().join(format!("asl-policy-lines-{}", std::process::id()));
     for (name, lines, text) in [
-        ("target/hidden.module", 1000, "// Rust source\n"),
+        ("target/hidden.module", 1001, "// Rust source\n"),
         ("native/renamed/internal.h", 1001, "// C header\n"),
         ("src/within_limit.rs", 999, "// Rust source\n"),
         (
@@ -690,9 +708,9 @@ fn line_limit_covers_all_owned_files_including_custom_target_modules() {
         ),
         ("proofs/nested/at_limit.ML", 1000, "(* ML source *)\n"),
         ("proofs/nested/overflow.ml", 1001, "(* ML source *)\n"),
-        ("target/generated.py", 1000, "# generated output\n"),
-        ("target/generated.thy", 1000, "(* generated output *)\n"),
-        ("target/unrelated.rs", 1000, "// generated output\n"),
+        ("target/generated.py", 1001, "# generated output\n"),
+        ("target/generated.thy", 1001, "(* generated output *)\n"),
+        ("target/unrelated.rs", 1001, "// generated output\n"),
     ] {
         let file = root.join(name);
         fs::create_dir_all(file.parent().or_invariant("fixture parent"))
@@ -708,11 +726,11 @@ fn line_limit_covers_all_owned_files_including_custom_target_modules() {
         .or_invariant("fixture entry");
     let oversized = SourceInventory::discover(&root).oversized;
     fs::remove_dir_all(root).or_invariant("remove line-limit fixture");
-    assert_eq!(oversized.len(), 8, "{oversized:?}");
+    assert_eq!(oversized.len(), 5, "{oversized:?}");
     assert!(
         oversized
             .iter()
-            .any(|item| item.ends_with("hidden.module has 1000 lines"))
+            .any(|item| item.ends_with("hidden.module has 1001 lines"))
     );
     assert!(
         oversized
@@ -720,11 +738,8 @@ fn line_limit_covers_all_owned_files_including_custom_target_modules() {
             .any(|item| item.ends_with("internal.h has 1001 lines"))
     );
     for (path, count) in [
-        ("benchmarks/nested/limit.py", 1000),
         ("benchmarks/nested/overflow.py", 1001),
-        ("proofs/nested/limit.thy", 1000),
         ("proofs/nested/overflow.thy", 1001),
-        ("proofs/nested/at_limit.ML", 1000),
         ("proofs/nested/overflow.ml", 1001),
     ] {
         let relative: PathBuf = path.split('/').collect();

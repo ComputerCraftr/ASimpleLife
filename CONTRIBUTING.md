@@ -99,7 +99,8 @@ checks parse syntax, which consume tool output, and what their results establish
 The [source policies](src/test_support/source_policy/source_shape.rs) discover owned
 Rust, C, Python, Isabelle theory and ML files across the repository, including
 nested packages and custom Rust target and module paths. One inventory applies
-the fewer-than-1,000-lines limit to each file. Rust and C declarations are also
+an inclusive limit of 1,000 physical lines per file. LF, CRLF and CR each
+end one line. A trailing newline adds no extra line. Rust and C declarations are also
 parsed for checks on recursion, structure size, integer narrowing, and other
 rules. Python, theory and ML files receive the line-count check.
 
