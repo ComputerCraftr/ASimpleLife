@@ -127,7 +127,30 @@ class FreeBsdPlanTests(unittest.TestCase):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(value)
             subprocess.run(["git", "-C", str(root), "add", "--all"], check=True)
+
+            def pin(digit: str) -> None:
+                subprocess.run(
+                    [
+                        "git",
+                        "-C",
+                        str(root),
+                        "update-index",
+                        "--add",
+                        "--cacheinfo",
+                        "160000",
+                        digit * 40,
+                        "verified_tooling",
+                    ],
+                    check=True,
+                )
+
+            with self.assertRaisesRegex(ValueError, "gitlink"):
+                freebsd_ci.cache_key(root, b"FreeBSD ABI", "main")
+            pin("1")
             key = freebsd_ci.cache_key(root, b"FreeBSD ABI", "main")
+            pin("2")
+            self.assertNotEqual(key, freebsd_ci.cache_key(root, b"FreeBSD ABI", "main"))
+            pin("1")
             self.assertTrue(
                 key.startswith("main-freebsd-15.1-amd64-cross-release-all-v2-")
             )
@@ -148,6 +171,7 @@ class FreeBsdPlanTests(unittest.TestCase):
             extra.write_bytes(b"new")
             self.assertEqual(key, freebsd_ci.cache_key(root, b"FreeBSD ABI", "main"))
             subprocess.run(["git", "-C", str(root), "add", str(extra)], check=True)
+            pin("1")
             with_script = freebsd_ci.cache_key(root, b"FreeBSD ABI", "main")
             self.assertNotEqual(key, with_script)
             new_manifest = root / "another/crate/Cargo.toml"

@@ -50,6 +50,14 @@ fn cargo_targets_force_static_crt_for_musl_and_msvc() {
                 .any(|action| action.starts_with("actions/checkout@")),
             "job {name} lacks checkout"
         );
+        for step in steps {
+            if step["uses"]
+                .as_str()
+                .is_some_and(|action| action.starts_with("actions/checkout@"))
+            {
+                assert_eq!(step["with"]["submodules"], "recursive", "{name}");
+            }
+        }
         if name == "freebsd" {
             let guests: Vec<_> = steps
                 .iter()

@@ -139,7 +139,16 @@ A pending publication, unknown owner or unrecognized output requires review.
 Keep unique diagnostics and proof receipts. A path in an old receipt alone
 does not establish ongoing ownership.
 
-The process module and [native Isabelle comparison tools](tools/isabelle_format/)
-are BSD-3-Clause developer tools. To reuse them, pin the Git revision and file
-digests, preserve the [license](LICENSE), and run the conformance checks in
-the consuming project. Keep platform-specific orchestration in the caller.
+Initialize the pinned BSD-3-Clause tools before testing or running proofs.
+
+```sh
+git submodule update --init --recursive
+python3 -B verified_tooling/isabelle_format/check.py --repo . --base HEAD
+```
+
+For offline builds, fetch the pinned objects first and add `--no-fetch` to the
+update command. Use a pre-format revision as the baseline when comparing edits.
+The Pure lexer checks spelling and spans under Pure syntax. Imported keywords,
+ROOT semantics, AFP checks and kernel acceptance need separate verification.
+The Python policy uses the same parsed tree for its checks and source receipt.
+See the [shared tools](verified_tooling) for provenance and conformance tests.

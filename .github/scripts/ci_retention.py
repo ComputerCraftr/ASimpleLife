@@ -237,6 +237,9 @@ def plan_scope(name: str, root: Path = ROOT / "evidence" / "ci-runs") -> Iterato
             n: hashlib.sha256((ROOT / n).read_bytes()).hexdigest()
             for n in (
                 "Cargo.lock",
+                "verified_tooling/python_process.py",
+                "verified_tooling/source_ast/python_source.py",
+                "verified_tooling/source_ast/shared_provenance.py",
                 "requirements-python-ci.txt",
                 "requirements-c-format-ci.txt",
             )

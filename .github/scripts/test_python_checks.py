@@ -103,6 +103,26 @@ class PythonChecksTest(unittest.TestCase):
                         diagnostic, result.stdout, result.stdout + result.stderr
                     )
 
+    def test_actual_policy_binds_bytes_and_rejects_unparsed_input(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "python_process.py"
+
+            def receipt() -> str:
+                return python_checks.check_interpreter_policy(root, [path.name])
+
+            path.write_bytes("x = 'é'\r\n".encode())
+            before = receipt()
+            self.assertEqual(before, receipt())
+            path.write_bytes("x = 'é'\n".encode())
+            self.assertNotEqual(before, receipt())
+            path.write_bytes(b"import subprocess as p\np.run(['true'])")
+            with self.assertRaisesRegex(ValueError, "raw subprocess"):
+                receipt()
+            path.write_bytes(b"x = (")
+            with self.assertRaises(SyntaxError):
+                receipt()
+
     def test_interpreter_policy_checks_argv_not_fixture_strings(self) -> None:
         source = """
 subprocess.run([sys.executable, '-I', '-c', 'pass'])

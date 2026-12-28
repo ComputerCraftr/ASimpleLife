@@ -34,6 +34,8 @@ jobs:
       ASIMPLELIFE_C_TEST_STATS: "1"
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: recursive
       - uses: ./.github/actions/rust-setup
         with:
           components: clippy
@@ -48,6 +50,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: recursive
       - uses: ./.github/actions/rust-setup
         with:
           targets: x86_64-unknown-linux-musl
@@ -72,6 +76,8 @@ jobs:
       RUSTFLAGS: ${{ matrix.rustflags }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: recursive
       - uses: ./.github/actions/rust-setup
       - name: Differential-test native kernels
         run: python3 .github/scripts/ci.py native
@@ -83,6 +89,8 @@ jobs:
       ASIMPLELIFE_HASHLIFE_KERNEL: scalar
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: recursive
       - uses: ./.github/actions/rust-setup
       - name: Differential-test scalar kernels
         run: python3 .github/scripts/ci.py scalar
@@ -92,6 +100,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: recursive
       - uses: ./.github/actions/rust-setup
       - name: Check generated C and sanitizers
         run: python3 .github/scripts/ci.py generated-c
@@ -102,6 +112,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          submodules: recursive
           fetch-depth: 0
       - uses: ./.github/actions/rust-setup
         with:
@@ -125,6 +136,8 @@ jobs:
       ASIMPLELIFE_HASHLIFE_KERNEL: scalar
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: recursive
       - uses: ./.github/actions/rust-setup
         with:
           toolchain: nightly
@@ -156,6 +169,7 @@ jobs:
             pkg clean -ay
       - uses: actions/checkout@v7
         with:
+          submodules: recursive
           path: source
           persist-credentials: false
       - name: Report prepared guest cache

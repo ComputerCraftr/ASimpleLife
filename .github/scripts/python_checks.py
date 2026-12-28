@@ -1,11 +1,13 @@
 """Run every Python quality tool on the same tracked source files."""
 
 import ast
+import hashlib
 from pathlib import Path
 import _python_bootstrap as _python_bootstrap
 import python_process as subprocess
 import sys
 import unittest
+from verified_tooling.source_ast.python_source import parse_source
 
 
 def tracked_python(root: Path) -> list[str]:
@@ -28,10 +30,10 @@ def tracked_python(root: Path) -> list[str]:
     return files
 
 
-def raw_interpreter_flags(source: str) -> list[int]:
+def raw_interpreter_flags(source: str | ast.Module) -> list[int]:
     """Find raw Python isolation flags in process argv, not strings or compiler flags."""
     violations: list[int] = []
-    for node in ast.walk(ast.parse(source)):
+    for node in ast.walk((ast.parse(source) if isinstance(source, str) else source)):
         if not isinstance(node, (ast.List, ast.Tuple)) or not node.elts:
             continue
         argv = node
@@ -54,9 +56,9 @@ def raw_interpreter_flags(source: str) -> list[int]:
     return sorted(violations)
 
 
-def raw_subprocess_calls(source: str) -> list[int]:
+def raw_subprocess_calls(source: str | ast.Module) -> list[int]:
     """Reject process launches through imported stdlib subprocess aliases."""
-    tree = ast.parse(source)
+    tree = ast.parse(source) if isinstance(source, str) else source
     modules: set[str] = set()
     functions: set[str] = set()
     launches = {
@@ -99,16 +101,18 @@ def raw_subprocess_calls(source: str) -> list[int]:
     return sorted(set(violations))
 
 
-def check_interpreter_policy(root: Path, files: list[str]) -> None:
-    for name in files:
-        source = (root / name).read_text()
-        violations = raw_interpreter_flags(source)
+def check_interpreter_policy(root: Path, files: list[str]) -> str:
+    digest = hashlib.sha256()
+    for name in sorted(files):
+        tree, receipt = parse_source(name, (root / name).read_bytes())
+        digest.update(receipt.json_bytes())
+        violations = raw_interpreter_flags(tree)
         if violations:
             raise ValueError(f"raw Python interpreter flags in {name}: {violations}")
-        if name != "python_process.py":
-            violations = raw_subprocess_calls(source)
-            if violations:
-                raise ValueError(f"raw subprocess launch in {name}: {violations}")
+        violations = raw_subprocess_calls(tree)
+        if violations:
+            raise ValueError(f"raw subprocess launch in {name}: {violations}")
+    return digest.hexdigest()
 
 
 def check(root: Path, files: list[str]) -> None:
@@ -180,7 +184,7 @@ def run_tests(root: Path, files: list[str]) -> None:
 def main() -> None:
     root = Path(__file__).resolve().parents[2]
     files = tracked_python(root)
-    check_interpreter_policy(root, files)
+    print("Python AST inventory SHA-256", check_interpreter_policy(root, files))
     check(root, files)
     run_tests(root, files)
 

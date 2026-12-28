@@ -216,7 +216,7 @@ fn darwin_registration_fixture(
     std::fs::write(&fake, include_str!("support/darwin_isabelle_fixture.py"))?;
     std::fs::write(
         root.join("python_process.py"),
-        include_str!("../python_process.py"),
+        include_str!("../verified_tooling/python_process.py"),
     )?;
     std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o700))?;
     let home = root.join("isabelle-home");

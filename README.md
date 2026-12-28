@@ -7,6 +7,8 @@ HashLife can speed up repeated regions of a large board.
 
 ## Install and start
 
+For tests and developer tools, run `git submodule update --init --recursive`.
+
 Install stable Rust and a C compiler, then run these commands from the repository root.
 
 ```sh

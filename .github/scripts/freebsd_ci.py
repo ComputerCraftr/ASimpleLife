@@ -65,6 +65,16 @@ def cache_key(source: Path, identity: bytes, scope: str) -> str:
         digest.update(len(raw_name).to_bytes(8, "big"))
         digest.update(raw_name)
         digest.update(content)
+    link = subprocess.check_output(
+        ["git", "-C", str(root), "ls-files", "--stage", "-z", "--", "verified_tooling"]
+    )
+    if (
+        not link.startswith(b"160000 ")
+        or not link.endswith(b" 0\tverified_tooling\0")
+        or link.count(b"\0") != 1
+    ):
+        raise ValueError("missing verified_tooling gitlink")
+    digest.update(link)
     abi = hashlib.sha256(identity).hexdigest()
     return f"{scope}-freebsd-15.1-amd64-cross-release-all-v2-{abi}-{digest.hexdigest()}"
 
