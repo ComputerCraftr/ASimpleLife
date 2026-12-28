@@ -1,4 +1,4 @@
-# Generated C polynomial fixture
+# Brainfuck polynomial fixture
 
 `polynomial.bf` is a public Brainfuck source fixture whose optimized IR includes
 square and multiply-add operations. The `bf_headless` public CLI test exercises

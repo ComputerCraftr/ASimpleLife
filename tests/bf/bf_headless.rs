@@ -244,7 +244,7 @@ fn optional_reference_snapshots_normalize_without_dense_export() {
 fn generated_c_fixture_uses_public_polynomial_emitters() {
     let fixture = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/tools/generated_c/polynomial.bf"
+        "/tests/bf/fixtures/polynomial.bf"
     );
     let run = |mode: &str| {
         Command::new(env!("CARGO_BIN_EXE_bf_life"))
