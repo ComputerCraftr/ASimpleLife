@@ -1,68 +1,52 @@
-"""Check the tracked C sources and generator templates using one pinned format."""
+"""Check tracked C sources and generator templates with the shared preset."""
 
 from pathlib import Path
 import _python_bootstrap as _python_bootstrap
 import python_process as subprocess
+import shutil
 import sys
 
-PIN = Path(__file__).resolve().parents[2] / "requirements-c-format-ci.txt"
-VERSION = "clang-format version " + PIN.read_text(
-    encoding="utf-8"
-).strip().removeprefix("clang-format==")
+from verified_tooling.build_policy import clang_format
+from verified_tooling.source_ast.git_inventory import snapshot_git
+
+PIN = "requirements-c-format-ci.txt"
 
 
-def tracked_c(root: Path) -> list[str]:
-    result = subprocess.run(
-        ["git", "ls-files", "-z", "--cached", "--", "*.c", "*.h", "*.c.in", "*.h.in"],
-        cwd=root,
-        check=True,
-        stdout=subprocess.PIPE,
+def check(root: Path) -> None:
+    root = root.resolve(strict=True)
+    pin = snapshot_git(
+        root,
+        "HEAD",
+        targets=frozenset({PIN}),
+        excluded_gitlinks=frozenset({"verified_tooling"}),
     )
-    raw = result.stdout.split(b"\0")
-    if raw[-1] != b"":
-        raise ValueError("git returned an unterminated C inventory")
-    names = [entry.decode("utf-8", errors="strict") for entry in raw[:-1]]
-    if not names or len(names) != len(set(names)):
-        raise ValueError("C inventory is empty or duplicated")
-    for name in names:
-        path = root / name
-        if path.is_symlink() or not path.is_file():
-            raise ValueError(f"missing or symlinked tracked C source: {name}")
-    return names
-
-
-def formatted(root: Path, source: str) -> str:
-    result = subprocess.run(
-        [
-            "clang-format",
-            f"--style=file:{root / '.clang-format'}",
-            "--assume-filename=template.c",
-        ],
-        input=source,
-        cwd=root,
-        check=True,
-        stdout=subprocess.PIPE,
-        text=True,
+    version_file = root / PIN
+    if (
+        version_file.resolve(strict=True) != version_file
+        or version_file.read_bytes() != pin.files[0].data
+    ):
+        raise ValueError("C formatter version pin changed")
+    text = pin.files[0].data.decode("utf-8").strip()
+    if not text.startswith("clang-format==") or not text.removeprefix("clang-format=="):
+        raise ValueError("invalid C formatter version pin")
+    executable = shutil.which("clang-format")
+    if executable is None:
+        raise ValueError("clang-format is unavailable")
+    receipt = clang_format.check_snapshot(
+        root,
+        revision=pin.revision,
+        excluded_gitlinks=frozenset({"verified_tooling"}),
+        clang_format=Path(executable),
+        expected_version="clang-format version " + text.removeprefix("clang-format=="),
     )
-    return result.stdout
-
-
-def check(root: Path, files: list[str]) -> None:
-    version = subprocess.check_output(["clang-format", "--version"], text=True).strip()
-    if version != VERSION:
-        raise ValueError(f"expected {VERSION}; found {version}")
-    for name in files:
-        source = (root / name).read_text(encoding="utf-8")
-        if formatted(root, source) != source:
-            raise ValueError(f"C formatting differs: {name}")
     print(
-        f"Checked {len(files)} tracked C files and templates with {version}", flush=True
+        f"Checked {len(receipt.paths)} tracked C files and templates; source sha256={receipt.source_sha256}",
+        flush=True,
     )
 
 
 def main() -> None:
-    root = Path(__file__).resolve().parents[2]
-    check(root, tracked_c(root))
+    check(Path(__file__).resolve().parents[2])
 
 
 if __name__ == "__main__":

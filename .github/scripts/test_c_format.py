@@ -1,51 +1,59 @@
-"""Controls for C template formatting and conditional include preservation."""
+"""Real shared formatter and tracked Life template controls."""
 
 from pathlib import Path
 import _python_bootstrap as _python_bootstrap
 import python_process as subprocess
+import shutil
 import tempfile
 import unittest
-from unittest.mock import patch
 
 import c_format
+from verified_tooling.build_policy import clang_format
 
 
 class CFormatTests(unittest.TestCase):
-    def test_inventory_uses_only_tracked_templates(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            subprocess.run(["git", "init", "-q", str(root)], check=True)
-            (root / "a.c.in").write_text("int x;\n", encoding="utf-8")
-            (root / "ignored.c.in").write_text("int y;\n", encoding="utf-8")
-            subprocess.run(["git", "add", "a.c.in"], cwd=root, check=True)
-            self.assertEqual(c_format.tracked_c(root), ["a.c.in"])
-            (root / "a.c.in").unlink()
-            with self.assertRaises(ValueError):
-                c_format.tracked_c(root)
-
     def test_real_formatter_and_negative_control(self) -> None:
-        root = Path(__file__).resolve().parents[2]
-        source = "#if defined(_WIN32)\n#include <z.h>\n#include <a.h>\n#endif\n/* @BF_CONFIG */\nint f(void){return 0;}\n"
-        result = c_format.formatted(root, source)
+        binary = shutil.which("clang-format")
+        self.assertIsNotNone(binary)
+        executable = Path(str(binary))
+        source = b"#if defined(_WIN32)\n#include <z.h>\n#include <a.h>\n#endif\n/* @BF_CONFIG */\nint f(void){return 0;}\n"
+        result = clang_format.format_source(
+            "src/example.c.in", source, clang_format=executable
+        )
         self.assertNotEqual(source, result)
         self.assertIn(
-            "#if defined(_WIN32)\n#include <a.h>\n#include <z.h>\n#endif\n/* @BF_CONFIG */",
+            b"#if defined(_WIN32)\n#include <a.h>\n#include <z.h>\n#endif\n/* @BF_CONFIG */",
             result,
         )
-        self.assertEqual(c_format.formatted(root, result), result)
+        self.assertEqual(
+            clang_format.format_source(
+                "src/example.c.in", result, clang_format=executable
+            ),
+            result,
+        )
+
+    def test_actual_tracked_templates_and_pin(self) -> None:
+        root = Path(__file__).resolve().parents[2]
+        c_format.check(root)
         with tempfile.TemporaryDirectory() as directory:
-            target = Path(directory)
-            (target / ".clang-format").write_text((root / ".clang-format").read_text())
-            (target / "bad.c.in").write_text(source)
-            with self.assertRaisesRegex(ValueError, "C formatting differs"):
-                c_format.check(target, ["bad.c.in"])
+            checkout = Path(directory)
+            subprocess.run(["git", "init", "-q", str(checkout)], check=True)
+            # A checkout with no committed version pin cannot pass.
+            with self.assertRaises((ValueError, subprocess.SubprocessError)):
+                c_format.check(checkout)
 
     def test_rejects_wrong_version(self) -> None:
-        with patch(
-            "c_format.subprocess.check_output", return_value="clang-format version 0\n"
-        ):
-            with self.assertRaisesRegex(ValueError, "expected clang-format"):
-                c_format.check(Path("."), [])
+        root = Path(__file__).resolve().parents[2]
+        executable = shutil.which("clang-format")
+        self.assertIsNotNone(executable)
+        with self.assertRaisesRegex(ValueError, "expected clang-format"):
+            clang_format.check_snapshot(
+                root,
+                revision="HEAD",
+                excluded_gitlinks=frozenset({"verified_tooling"}),
+                clang_format=Path(str(executable)),
+                expected_version="clang-format version 0",
+            )
 
 
 if __name__ == "__main__":
