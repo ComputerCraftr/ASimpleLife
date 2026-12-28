@@ -9,7 +9,7 @@ lemma shared_tile_bit_range: "rust_tile_bit x y < 64"
 proof -
   have x: "x mod 8 < 8" by simp
   have y: "y mod 8 < 8" by simp
-  show ?thesis using x y by omega
+  show ?thesis using x y by linarith
 qed
 lemma shared_tile_bit_last: "rust_tile_bit 7 7 = 63" by simp
 end

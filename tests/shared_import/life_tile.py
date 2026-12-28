@@ -33,7 +33,7 @@ TERM_SHA = "9c89df34d45a81eae80ba2f69eb8524a04e66fe85b27268d9886a0102cd7f6bf"
 SOURCE_RECEIPT_SHA = "95ad2c59ed962efa239cbf50c8e466010fcc9112cf20497ce486e777f935a1cd"
 LOWERING_SHA = "d1fb402ada339de92d59d0f53870f17ecfd9c6295baa52ac441abe325a63b252"
 SEMANTIC_SHA = "9d1b66d98edc67d7e624429e6b79c2ba02847c9e34aee6c38683a4b09978c859"
-TEMPLATE_SHA = "e1de9dd9542818f41a27000cc4261f106c8cf8b2378daaa62113af29f2f977c0"
+TEMPLATE_SHA = "bc27379c13b38342245b57e84096350eaead0b7688cb22b2010fed46884988b1"
 IDENTITY = "src/hashlife/tile_layout.rs::bit@494"
 SEMANTIC_PREFIX = b"abbreviation rust_tile_bit :: "
 TEMPLATE = b"""theory Life_Tile_Shared imports Main begin
@@ -43,7 +43,7 @@ lemma shared_tile_bit_range: "rust_tile_bit x y < 64"
 proof -
   have x: "x mod 8 < 8" by simp
   have y: "y mod 8 < 8" by simp
-  show ?thesis using x y by omega
+  show ?thesis using x y by linarith
 qed
 lemma shared_tile_bit_last: "rust_tile_bit 7 7 = 63" by simp
 end
