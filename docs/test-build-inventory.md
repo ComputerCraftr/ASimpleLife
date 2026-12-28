@@ -131,3 +131,16 @@ later runs.
 ```sh
 docker rm -f asimplelife-colima-tests
 ```
+
+## Reading the CI verdict
+
+Start with the selection job to see which checks the committed plan requires.
+An eligible documentation-only change runs the documentation check without
+launching a native build. Source changes and uncertain comparisons keep the
+platform checks. The required verdict fails if a selected job is missing,
+skipped, cancelled or unsuccessful. An omitted platform needs a reason in
+the plan.
+
+When updating the tooling submodule, change the reusable scalar workflow
+reference in the same commit. Selection checks both pins against the caller
+tree before starting platform jobs.
