@@ -12,6 +12,8 @@ import platform
 import re
 import statistics
 import subprocess
+
+from python_process import run as process_run
 import tempfile
 from pathlib import Path
 from typing import NotRequired, TypedDict, cast
@@ -531,7 +533,7 @@ def run(
         "--nocapture",
         "--test-threads=1",
     ]
-    status = subprocess.run(
+    status = process_run(
         command,
         env=os.environ | {"ASL_WATCHDOG_REQUEST": str(launch_request)},
         stdout=subprocess.DEVNULL,

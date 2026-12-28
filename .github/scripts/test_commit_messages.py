@@ -1,7 +1,8 @@
 """Exercise real Git ranges and their GitHub event boundaries."""
 
 from pathlib import Path
-import subprocess
+import _python_bootstrap as _python_bootstrap
+import python_process as subprocess
 from tempfile import TemporaryDirectory
 import unittest
 

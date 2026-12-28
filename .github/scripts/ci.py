@@ -6,13 +6,14 @@ import json
 import os
 from pathlib import Path
 import re
-import subprocess
+import _python_bootstrap as _python_bootstrap
+import python_process as subprocess
 import sys
-import tempfile
 import time
 import tomllib
 from typing import cast
 
+import ci_retention
 import verify_ci_binaries as verify_ci_binaries
 
 
@@ -101,6 +102,8 @@ def phase(label: str) -> Iterator[None]:
 def run(
     command: list[str], *, stdout: int | None = None
 ) -> subprocess.CompletedProcess[str]:
+    if ci_retention.active is not None:
+        ci_retention.active.observe(command)
     with phase(" ".join(command[:2])):
         return _run(command, stdout=stdout)
 
@@ -278,9 +281,9 @@ def commands(name: str) -> list[list[str]]:
     if name == "quality":
         return [
             ["cargo", "fmt", "--all", "--", "--check"],
-            [sys.executable, "-B", ".github/scripts/c_format.py"],
-            [sys.executable, "-B", "-m", "benchmarks.drivers.check_evidence"],
-            [sys.executable, "-B", ".github/scripts/python_checks.py"],
+            subprocess.python_argv("source", ".github/scripts/c_format.py"),
+            subprocess.python_argv("source", "-m", "benchmarks.drivers.check_evidence"),
+            subprocess.python_argv("source", ".github/scripts/python_checks.py"),
             [
                 "cargo",
                 "test",
@@ -325,7 +328,7 @@ def control_crate(path: Path) -> None:
             raise ValueError(
                 "Every workspace package must inherit the shared lint policy"
             )
-    package = '[package]\nname = "ci-control"\nversion = "0.0.0"\nedition = "2024"\n'
+    package = '[workspace]\n[package]\nname = "ci-control"\nversion = "0.0.0"\nedition = "2024"\n'
     for tool, rules in manifest["workspace"]["lints"].items():
         package += f"[lints.{tool}]\n"
         for lint, level in rules.items():
@@ -373,7 +376,7 @@ LINT_CONTROLS = (
 
 def verify_lint_controls() -> None:
     """Compile isolated controls through exactly the workspace lint command."""
-    with tempfile.TemporaryDirectory(prefix="asl-lint-controls-") as directory:
+    with ci_retention.control_directory(prefix="asl-lint-controls-") as directory:
         path = Path(directory)
         control_crate(path)
         for name, source, expected in LINT_CONTROLS:
@@ -425,7 +428,7 @@ def strict_rustdoc() -> None:
     env["RUSTDOCFLAGS"] = (
         env.get("RUSTDOCFLAGS", "") + " " + RUSTDOC_STRICT_FLAGS
     ).strip()
-    with tempfile.TemporaryDirectory(prefix="asl-rustdoc-controls-") as directory:
+    with ci_retention.control_directory(prefix="asl-rustdoc-controls-") as directory:
         path = Path(directory)
         control_crate(path)
         for name, source, should_pass in (
@@ -581,7 +584,7 @@ def portable_smoke() -> None:
         / "release"
         / ("a_simple_life.exe" if os.name == "nt" else "a_simple_life")
     )
-    with tempfile.TemporaryDirectory(prefix="asl-ci-snapshot-") as directory:
+    with ci_retention.control_directory(prefix="asl-ci-snapshot-") as directory:
         path = Path(directory)
         board, before, after = (
             path / "state.hldb",
@@ -685,16 +688,17 @@ def actionlint_image() -> str:
 def quality_setup() -> None:
     setup_command(
         "Pinned Python and C tool installation",
-        [
-            sys.executable,
+        subprocess.python_argv(
+            "source",
             "-m",
             "pip",
             "install",
+            "--no-compile",
             "-r",
             "requirements-python-ci.txt",
             "-r",
             "requirements-c-format-ci.txt",
-        ],
+        ),
     )
     setup_command(
         "Workflow validation (actionlint)",
@@ -748,7 +752,10 @@ def main(argv: list[str]) -> None:
 
 if __name__ == "__main__":
     try:
-        with phase("CI plan"):
+        with (
+            phase("CI plan"),
+            ci_retention.plan_scope(sys.argv[1] if len(sys.argv) == 2 else "invalid"),
+        ):
             main(sys.argv[1:])
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         if sys.argv[1:] == ["lint"]:

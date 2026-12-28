@@ -2,8 +2,8 @@
 
 import json
 import os
-import subprocess
-import sys
+import _python_bootstrap as _python_bootstrap
+import python_process as subprocess
 from pathlib import Path
 import tempfile
 import tomllib
@@ -90,10 +90,14 @@ class PlanTests(unittest.TestCase):
     def test_quality_uses_grouped_benchmark_checks(self) -> None:
         plan = ci.commands("quality")
         self.assertIn(
-            [sys.executable, "-B", "-m", "benchmarks.drivers.check_evidence"], plan
+            subprocess.python_argv("source", "-m", "benchmarks.drivers.check_evidence"),
+            plan,
         )
         self.assertEqual(
-            plan.count([sys.executable, "-B", ".github/scripts/python_checks.py"]), 1
+            plan.count(
+                subprocess.python_argv("source", ".github/scripts/python_checks.py")
+            ),
+            1,
         )
         self.assertFalse(any("unittest" in argv for argv in plan))
 
@@ -283,7 +287,9 @@ class PlanTests(unittest.TestCase):
     def test_focused_library_tests_require_actual_passes_and_zero_exit(self) -> None:
         def fixture(summary: str, status: int = 0) -> subprocess.CompletedProcess[str]:
             script = f"print({summary!r}); raise SystemExit({status})"
-            return ci.run([sys.executable, "-c", script, "test", "--lib"])
+            return ci.run(
+                subprocess.python_argv("source", "-c", script, "test", "--lib")
+            )
 
         success = "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s"
         with patch("builtins.print"):

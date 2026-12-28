@@ -1,7 +1,8 @@
 """Check the tracked C sources and generator templates using one pinned format."""
 
 from pathlib import Path
-import subprocess
+import _python_bootstrap as _python_bootstrap
+import python_process as subprocess
 import sys
 
 PIN = Path(__file__).resolve().parents[2] / "requirements-c-format-ci.txt"

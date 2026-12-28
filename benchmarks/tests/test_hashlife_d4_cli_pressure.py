@@ -2,7 +2,7 @@ import tempfile
 import unittest
 import json
 import os
-import subprocess
+from python_process import run
 from pathlib import Path
 
 from benchmarks.drivers import hashlife_d4_cli_pressure as pressure
@@ -19,7 +19,7 @@ class PressureChecks(unittest.TestCase):
             env = os.environ.copy()
             env.pop("ASL_TRACE_HASHLIFE_MEMORY", None)
             env["ASL_TRACE_HASHLIFE_RECEIPT"] = "1"
-            result = subprocess.run(
+            result = run(
                 [
                     os.environ["ASL_RECEIPT_CLI"],
                     "--headless",

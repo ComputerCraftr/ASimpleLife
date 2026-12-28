@@ -1,7 +1,6 @@
 """Fail-closed controls for the supervised short-continuation registration."""
 
 import json
-import subprocess
 from collections.abc import Mapping
 from pathlib import Path
 import tempfile
@@ -56,7 +55,7 @@ class ShortPromotionTests(unittest.TestCase):
                     }
                 )
 
-            with mock.patch.object(subprocess, "check_output", side_effect=metadata):
+            with mock.patch.object(short, "check_output", side_effect=metadata):
                 specs = short.build_specs(root)
                 self.assertIn("--no-default-features", specs["stock"])
                 self.assertEqual(specs["candidate"], [])
@@ -77,7 +76,7 @@ class ShortPromotionTests(unittest.TestCase):
                     }
                 )
 
-            with mock.patch.object(subprocess, "check_output", side_effect=mislabeled):
+            with mock.patch.object(short, "check_output", side_effect=mislabeled):
                 with self.assertRaises(ValueError):
                     short.build_specs(root)
 

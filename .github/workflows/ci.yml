@@ -13,6 +13,7 @@ permissions:
 # Only repository-owned push refs can populate caches. Validation uses
 # the same jobs and cache inputs with a disjoint namespace.
 env:
+  PYTHONDONTWRITEBYTECODE: '1'
   ASL_CACHE_SCOPE: ${{ github.ref == 'refs/heads/codex/validate-marked-default' && 'validation' || 'main' }}
   ASL_CACHE_WRITE: ${{ github.repository == 'ComputerCraftr/ASimpleLife' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/validate-marked-default') }}
 

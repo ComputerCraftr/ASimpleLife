@@ -15,6 +15,8 @@ import os
 from pathlib import Path
 import statistics
 import subprocess
+
+from python_process import run
 import tempfile
 import time
 from typing import Any, TypedDict
@@ -95,7 +97,7 @@ def run_one(
         )
     )
     start = time.monotonic_ns()
-    subprocess.run(
+    run(
         [
             str(supervisor),
             "--exact",

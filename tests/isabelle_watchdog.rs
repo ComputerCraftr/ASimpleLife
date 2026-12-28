@@ -214,11 +214,19 @@ fn darwin_registration_fixture(
     assert!(!forbidden_marker.exists());
     let fake = root.join("isabelle");
     std::fs::write(&fake, include_str!("support/darwin_isabelle_fixture.py"))?;
+    std::fs::write(
+        root.join("python_process.py"),
+        include_str!("../python_process.py"),
+    )?;
     std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o700))?;
     let home = root.join("isabelle-home");
     let helper = home.join("contrib/fixture/bash_process");
     std::fs::create_dir_all(home.join("contrib/fixture"))?;
     std::fs::copy(&fake, &helper)?;
+    std::fs::copy(
+        root.join("python_process.py"),
+        home.join("contrib/fixture/python_process.py"),
+    )?;
     let job = std::env::current_dir()?.join("tests/support/darwin_isabelle_job.sh");
     let mut other = Other(Command::new("/bin/sleep").arg("30").spawn()?);
     let modes: &[&'static str] = if disconnect {

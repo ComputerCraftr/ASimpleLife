@@ -1,7 +1,9 @@
 """Run every Python quality tool on the same tracked source files."""
 
+import ast
 from pathlib import Path
-import subprocess
+import _python_bootstrap as _python_bootstrap
+import python_process as subprocess
 import sys
 import unittest
 
@@ -26,19 +28,100 @@ def tracked_python(root: Path) -> list[str]:
     return files
 
 
+def raw_interpreter_flags(source: str) -> list[int]:
+    """Find raw Python isolation flags in process argv, not strings or compiler flags."""
+    violations: list[int] = []
+    for node in ast.walk(ast.parse(source)):
+        if not isinstance(node, (ast.List, ast.Tuple)) or not node.elts:
+            continue
+        argv = node
+        first = argv.elts[0]
+        interpreter = (
+            isinstance(first, ast.Attribute)
+            and isinstance(first.value, ast.Name)
+            and first.value.id == "sys"
+            and first.attr == "executable"
+        ) or (
+            isinstance(first, ast.Constant)
+            and isinstance(first.value, str)
+            and Path(first.value).name.startswith("python")
+        )
+        if interpreter and any(
+            isinstance(item, ast.Constant) and item.value in ("-B", "-I")
+            for item in argv.elts[1:]
+        ):
+            violations.append(node.lineno)
+    return sorted(violations)
+
+
+def raw_subprocess_calls(source: str) -> list[int]:
+    """Reject process launches through imported stdlib subprocess aliases."""
+    tree = ast.parse(source)
+    modules: set[str] = set()
+    functions: set[str] = set()
+    launches = {
+        "run",
+        "Popen",
+        "call",
+        "check_call",
+        "check_output",
+        "getoutput",
+        "getstatusoutput",
+    }
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            modules.update(
+                alias.asname or alias.name
+                for alias in node.names
+                if alias.name == "subprocess"
+            )
+        elif isinstance(node, ast.ImportFrom) and node.module == "subprocess":
+            functions.update(
+                alias.asname or alias.name
+                for alias in node.names
+                if alias.name in launches or alias.name == "*"
+            )
+    violations: list[int] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module == "subprocess":
+            if any(alias.name in launches or alias.name == "*" for alias in node.names):
+                violations.append(node.lineno)
+        elif (
+            isinstance(node, ast.Attribute)
+            and isinstance(node.value, ast.Name)
+            and node.value.id in modules
+            and node.attr in launches
+        ):
+            violations.append(node.lineno)
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+            if node.func.id in functions:
+                violations.append(node.lineno)
+    return sorted(set(violations))
+
+
+def check_interpreter_policy(root: Path, files: list[str]) -> None:
+    for name in files:
+        source = (root / name).read_text()
+        violations = raw_interpreter_flags(source)
+        if violations:
+            raise ValueError(f"raw Python interpreter flags in {name}: {violations}")
+        if name != "python_process.py":
+            violations = raw_subprocess_calls(source)
+            if violations:
+                raise ValueError(f"raw subprocess launch in {name}: {violations}")
+
+
 def check(root: Path, files: list[str]) -> None:
     for tool in ("ruff-format", "ruff", "mypy", "pyright"):
         command = {
-            "ruff-format": [sys.executable, "-m", "ruff", "format", "--check"],
-            "ruff": [sys.executable, "-m", "ruff", "check"],
-            "mypy": [
-                sys.executable,
-                "-m",
-                "mypy",
-                "--config-file",
-                str(root / "mypy.ini"),
-            ],
-            "pyright": [sys.executable, "-m", "pyright"],
+            "ruff-format": subprocess.python_argv(
+                "source", "-m", "ruff", "format", "--check"
+            ),
+            "ruff": subprocess.python_argv("source", "-m", "ruff", "check"),
+            "mypy": subprocess.python_argv(
+                "source", "-m", "mypy", "--config-file", str(root / "mypy.ini")
+            ),
+            "pyright": subprocess.python_argv("source", "-m", "pyright"),
         }[tool]
         print(f"Checking {len(files)} tracked Python files with {tool}", flush=True)
         subprocess.run([*command, *files], cwd=root, check=True)
@@ -97,6 +180,7 @@ def run_tests(root: Path, files: list[str]) -> None:
 def main() -> None:
     root = Path(__file__).resolve().parents[2]
     files = tracked_python(root)
+    check_interpreter_policy(root, files)
     check(root, files)
     run_tests(root, files)
 

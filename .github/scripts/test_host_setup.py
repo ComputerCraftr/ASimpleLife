@@ -2,8 +2,8 @@
 
 import os
 from pathlib import Path
-import subprocess
-import sys
+import _python_bootstrap as _python_bootstrap
+import python_process as subprocess
 import tempfile
 import unittest
 
@@ -12,7 +12,9 @@ class HostSetupTests(unittest.TestCase):
     def test_rust_setup_and_report(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            command = [sys.executable, str(Path(__file__).with_name("ci.py"))]
+            command = subprocess.python_argv(
+                "source", str(Path(__file__).with_name("ci.py"))
+            )
             env = os.environ | {
                 "GITHUB_OUTPUT": str(root / "out"),
                 "GITHUB_ENV": str(root / "env"),

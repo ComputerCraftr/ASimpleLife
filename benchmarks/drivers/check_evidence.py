@@ -4,7 +4,7 @@
 import json
 from pathlib import Path
 import re
-import subprocess
+from python_process import check_output
 import sys
 from collections.abc import Callable
 from typing import cast
@@ -83,7 +83,7 @@ def leak(path: Path, read_text: Callable[[], str]) -> str | None:
 
 
 def main() -> int:
-    tracked = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT)
+    tracked = check_output(["git", "ls-files", "-z"], cwd=ROOT)
     failures: list[str] = []
     for raw in tracked.split(b"\0"):
         if raw:

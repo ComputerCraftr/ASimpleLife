@@ -3,7 +3,6 @@
 import copy
 import json
 import argparse
-import subprocess
 from types import SimpleNamespace
 from unittest.mock import patch
 from typing import cast
@@ -112,7 +111,7 @@ class PressureGateTests(unittest.TestCase):
                 patch.object(
                     gate, "validate_registration", return_value=(candidate, supervisor)
                 ),
-                patch.object(subprocess, "run", side_effect=supervise),
+                patch.object(gate, "process_run", side_effect=supervise),
             ):
                 gate.run(args)
                 with self.assertRaises(FileExistsError):
@@ -155,7 +154,7 @@ class PressureGateTests(unittest.TestCase):
                 patch.object(
                     gate, "validate_registration", return_value=(candidate, supervisor)
                 ),
-                patch.object(subprocess, "run", side_effect=supervise),
+                patch.object(gate, "process_run", side_effect=supervise),
             ):
                 with self.assertRaisesRegex(ValueError, "supervised GC run failed"):
                     gate.run(args)

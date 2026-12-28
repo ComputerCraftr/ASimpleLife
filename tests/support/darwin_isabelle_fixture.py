@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import os
 import subprocess
+
+from python_process import Popen
 import sys
 import time
 from pathlib import Path
@@ -31,7 +33,7 @@ def build() -> None:
     count = 3 if mode == "sequential" else 1
     for _ in range(count):
         timing = os.environ.get("NC_FAKE_TIMING", "")
-        process = subprocess.Popen(
+        process = Popen(
             (
                 os.environ["ISABELLE_BASH_PROCESS"],
                 timing,

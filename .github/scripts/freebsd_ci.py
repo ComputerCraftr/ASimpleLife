@@ -3,10 +3,12 @@
 import hashlib
 import os
 from pathlib import Path
-import subprocess
+import _python_bootstrap as _python_bootstrap
+import python_process as subprocess
 import sys
 
 import ci
+import ci_retention
 import guest_cache
 
 GUEST = "/tmp/asl-ci"
@@ -15,6 +17,7 @@ HELPER = f"{SOURCE}/.github/scripts/freebsd_ci.py"
 RSYNC = "--rsync-path=/usr/local/bin/rsync"
 KEY_INPUTS = (
     "Cargo.lock",
+    "python_process.py",
     ":(glob)**/Cargo.toml",
     ".cargo/config.toml",
     ":(glob).github/scripts/*.py",
@@ -22,6 +25,7 @@ KEY_INPUTS = (
 )
 REQUIRED_KEY_INPUTS = {
     "Cargo.lock",
+    "python_process.py",
     "Cargo.toml",
     ".cargo/config.toml",
     ".github/scripts/ci.py",
@@ -97,7 +101,15 @@ def send_cache() -> None:
 
 
 def collect() -> None:
-    ci.run(["ssh", "freebsd", "python3", "-B", HELPER, "stage-cache"])
+    ci.run(
+        [
+            "ssh",
+            "freebsd",
+            *subprocess.python_argv(
+                "source", HELPER, "stage-cache", executable="python3"
+            ),
+        ]
+    )
     ci.run(["rsync", RSYNC, "-rtp", f"freebsd:{GUEST}/outgoing/", "guest-deps/"])
 
 
@@ -119,10 +131,12 @@ def identify() -> bytes:
             ["cargo", "-V"],
             ["cargo", "clippy", "--version"],
             ["cc", "--version"],
-            ["python3", "-V"],
+            subprocess.python_argv("source", "-V", executable="python3"),
         )
     )
-    guest(["python3", "-c", "'import tomllib'"])
+    guest(
+        subprocess.python_argv("source", "-c", "'import tomllib'", executable="python3")
+    )
     return identity
 
 
@@ -147,7 +161,8 @@ def guest_run(cache_hit: str) -> None:
             ("cross", "cross"),
             ("smoke", "portable-smoke"),
         ):
-            ci.main([profile])
+            with ci_retention.plan_scope(profile):
+                ci.main([profile])
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         message = (
             str(error)[:800]

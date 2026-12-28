@@ -8,7 +8,7 @@ import math
 from pathlib import Path
 import platform
 import statistics
-import subprocess
+from python_process import check_output, run as process_run
 from typing import NamedTuple, NotRequired, TypedDict, cast
 
 from . import hashlife_cutover as cutover
@@ -185,20 +185,20 @@ def qualify_timing(
 
 
 def source_revision() -> str:
-    if subprocess.check_output(["git", "status", "--porcelain"], cwd=cutover.ROOT):
+    if check_output(["git", "status", "--porcelain"], cwd=cutover.ROOT):
         raise ValueError("register and measure from a clean checkout")
-    return subprocess.check_output(
+    return check_output(
         ["git", "rev-parse", "HEAD"], cwd=cutover.ROOT, text=True
     ).strip()
 
 
 def validate_binary_source(revision: str) -> str:
-    source = subprocess.check_output(
+    source = check_output(
         ["git", "rev-parse", "--verify", f"{revision}^{{commit}}"],
         cwd=cutover.ROOT,
         text=True,
     ).strip()
-    subprocess.run(
+    process_run(
         [
             "git",
             "diff",

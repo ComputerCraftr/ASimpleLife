@@ -3,9 +3,11 @@
 from contextlib import redirect_stdout
 import hashlib
 import io
+from contextlib import nullcontext
 import os
 from pathlib import Path
-import subprocess
+import _python_bootstrap as _python_bootstrap
+import python_process as subprocess
 import tempfile
 import unittest
 from unittest.mock import call, patch
@@ -30,7 +32,7 @@ class FreeBsdPlanTests(unittest.TestCase):
         )
         self.assertEqual(
             check.call_args_list[-1],
-            call(["ssh", "freebsd", "python3", "-c", "'import tomllib'"]),
+            call(["ssh", "freebsd", "python3", "-B", "-c", "'import tomllib'"]),
         )
         with patch(
             "freebsd_ci.subprocess.check_output",
@@ -111,6 +113,7 @@ class FreeBsdPlanTests(unittest.TestCase):
             subprocess.run(["git", "init", "-q", str(root)], check=True)
             inputs = {
                 "Cargo.lock": b"locked",
+                "python_process.py": b"handler",
                 "Cargo.toml": b"workspace",
                 "member/Cargo.toml": b"member",
                 ".cargo/config.toml": b"config",
@@ -186,6 +189,10 @@ class FreeBsdPlanTests(unittest.TestCase):
                 patch("freebsd_ci.Path.is_dir", return_value=hit == "true"),
                 patch("freebsd_ci.ci.run") as run,
                 patch("freebsd_ci.ci.main") as main,
+                patch(
+                    "freebsd_ci.ci_retention.plan_scope",
+                    return_value=nullcontext(),
+                ),
                 patch("freebsd_ci.guest_cache.main") as cache,
                 patch.dict(os.environ, {}, clear=False),
             ):
@@ -229,6 +236,10 @@ class FreeBsdPlanTests(unittest.TestCase):
             patch("freebsd_ci.Path.is_dir", return_value=False),
             patch("freebsd_ci.ci.run"),
             patch("freebsd_ci.ci.main", side_effect=error) as main,
+            patch(
+                "freebsd_ci.ci_retention.plan_scope",
+                return_value=nullcontext(),
+            ),
             patch.dict(os.environ),
             redirect_stdout(io.StringIO()) as output,
         ):

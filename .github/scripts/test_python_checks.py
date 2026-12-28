@@ -1,8 +1,8 @@
 """Controls for tracked-file discovery and fail-closed tool execution."""
 
 from pathlib import Path
-import subprocess
-import sys
+import _python_bootstrap as _python_bootstrap
+import python_process as subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -92,7 +92,7 @@ class PythonChecksTest(unittest.TestCase):
             ]:
                 with self.subTest(tool=command):
                     result = subprocess.run(
-                        [sys.executable, "-m", *command, str(bad)],
+                        subprocess.python_argv("source", "-m", *command, str(bad)),
                         cwd=root,
                         capture_output=True,
                         text=True,
@@ -103,13 +103,43 @@ class PythonChecksTest(unittest.TestCase):
                         diagnostic, result.stdout, result.stdout + result.stderr
                     )
 
+    def test_interpreter_policy_checks_argv_not_fixture_strings(self) -> None:
+        source = """
+subprocess.run([sys.executable, '-I', '-c', 'pass'])
+subprocess.run(['python3', '-B', 'app.py'])
+argv = [sys.executable, '-B', 'app.py']
+subprocess.run(['cc', '-I', 'include', 'a.c'])
+fixture = 'subprocess.run([sys.executable, \"-B\"])'
+subprocess.run(python_argv('isolated', '-c', 'pass'))
+"""
+        self.assertEqual(python_checks.raw_interpreter_flags(source), [2, 3, 4])
+
+    def test_process_policy_rejects_raw_aliases_but_not_fixtures(self) -> None:
+        source = """
+import subprocess as native
+from subprocess import check_output as launch
+native.run(['echo', 'x'])
+launch(['echo', 'x'])
+fixture = "native.Popen(['x'])"
+saved = native.Popen
+process.run(['echo', 'x'])
+"""
+        self.assertEqual(python_checks.raw_subprocess_calls(source), [3, 4, 5, 7])
+        self.assertEqual(
+            python_checks.raw_subprocess_calls(
+                "import subprocess\nx = subprocess.PIPE\n"
+            ),
+            [],
+        )
+
     def test_each_tool_receives_identical_file_list(self) -> None:
         files = ["nested/a.py", "nested/b b.py"]
         with patch("python_checks.subprocess.run") as run:
             python_checks.check(Path("."), files)
         self.assertEqual(run.call_count, 4)
         self.assertEqual(
-            run.call_args_list[0].args[0][1:-2], ["-m", "ruff", "format", "--check"]
+            run.call_args_list[0].args[0][1:-2],
+            ["-B", "-m", "ruff", "format", "--check"],
         )
         mypy = run.call_args_list[2].args[0]
         self.assertIn("--config-file", mypy)

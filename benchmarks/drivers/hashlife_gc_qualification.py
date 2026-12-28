@@ -11,6 +11,8 @@ import os
 from pathlib import Path
 import platform
 import subprocess
+
+from python_process import run as process_run
 from typing import cast
 
 from . import hashlife_cutover as cutover
@@ -214,7 +216,7 @@ def run(args: argparse.Namespace) -> None:
             "stdoutLimit": 1048576,
         },
     )
-    result = subprocess.run(
+    result = process_run(
         [
             str(supervisor),
             "--exact",

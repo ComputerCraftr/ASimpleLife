@@ -11,6 +11,8 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+
+from python_process import run as process_run
 from collections.abc import Mapping, Sequence
 from typing import NotRequired, TypedDict, cast
 
@@ -342,7 +344,7 @@ def supervise(
         env["ASL_TRACE_HASHLIFE_RECEIPT"] = "1"
     else:
         raise ValueError("unsupported pressure receipt format")
-    status = subprocess.run(
+    status = process_run(
         [
             str(supervisor),
             "--exact",

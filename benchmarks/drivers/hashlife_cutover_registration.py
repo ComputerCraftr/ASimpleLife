@@ -6,7 +6,7 @@ from collections.abc import Mapping
 import json
 from pathlib import Path
 import platform
-import subprocess
+from python_process import check_output
 
 from . import hashlife_cutover as cutover
 
@@ -37,7 +37,7 @@ def register(
         controllerSha256=cutover.digest(Path(cutover.__file__)),
         preregisteredPlatform=platform.platform(),
         machine=platform.machine(),
-        sourceRevision=subprocess.check_output(
+        sourceRevision=check_output(
             ["git", "rev-parse", "HEAD"], cwd=cutover.ROOT, text=True
         ).strip(),
     )

@@ -11,7 +11,7 @@ from pathlib import Path
 import re
 import shutil
 import statistics
-import subprocess
+from python_process import check_output, run
 import tempfile
 import tomllib
 from typing import Any, cast
@@ -68,9 +68,7 @@ def build_specs(root: Path) -> dict[str, list[str]]:
             "1",
             *args,
         ]
-        data: dict[str, Any] = json.loads(
-            subprocess.check_output(cmd, cwd=root, text=True)
-        )
+        data: dict[str, Any] = json.loads(check_output(cmd, cwd=root, text=True))
         root_id = data["resolve"]["root"]
         roots = [n for n in data["resolve"]["nodes"] if n["id"] == root_id]
         if len(roots) != 1:
@@ -118,12 +116,12 @@ def build() -> None:
     for role, feature in features.items():
         command = ["cargo", "build", "--locked", "--release", "--bin", "a_simple_life"]
         command += feature
-        subprocess.run(command, cwd=cutover.ROOT, check=True)
+        run(command, cwd=cutover.ROOT, check=True)
         binary = staging / role / "a_simple_life"
         binary.parent.mkdir()
         shutil.copy2(cutover.ROOT / "target" / "release" / "a_simple_life", binary)
         artifacts[role] = cutover.digest(binary)
-    completed = subprocess.run(
+    completed = run(
         [
             "cargo",
             "test",
@@ -162,8 +160,8 @@ def build() -> None:
         "features": features,
         "artifacts": artifacts,
         "supervisorSha256": cutover.digest(supervisor),
-        "rustc": subprocess.check_output(["rustc", "-vV"], text=True),
-        "cargo": subprocess.check_output(["cargo", "--version"], text=True),
+        "rustc": check_output(["rustc", "-vV"], text=True),
+        "cargo": check_output(["cargo", "--version"], text=True),
     }
     (staging / "build.json").write_text(
         json.dumps(manifest, indent=2, sort_keys=True) + "\n"

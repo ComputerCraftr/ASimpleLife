@@ -1,7 +1,8 @@
 """Controls for C template formatting and conditional include preservation."""
 
 from pathlib import Path
-import subprocess
+import _python_bootstrap as _python_bootstrap
+import python_process as subprocess
 import tempfile
 import unittest
 from unittest.mock import patch

@@ -3,7 +3,8 @@
 import json
 import os
 from pathlib import Path
-import subprocess
+import _python_bootstrap as _python_bootstrap
+import python_process as subprocess
 import sys
 from typing import Any
 
