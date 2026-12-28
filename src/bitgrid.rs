@@ -732,6 +732,59 @@ mod tests {
     }
 
     #[test]
+    fn chunk_lookup_handles_full_coordinate_edges_and_every_local_bit() {
+        let mut coordinates = vec![
+            Coord::MIN,
+            Coord::MIN + 1,
+            Coord::MIN + 7,
+            -17,
+            -9,
+            8,
+            9,
+            Coord::MAX - 7,
+            Coord::MAX - 1,
+            Coord::MAX,
+        ];
+        coordinates.extend(-8..=7);
+        for &x in &coordinates {
+            for &y in &coordinates {
+                // Use a wider independent reference and insert the raw chunk word:
+                // the read path must select the corresponding physical bit.
+                let (xx, yy) = (i128::from(x), i128::from(y));
+                let cx = Coord::try_from(xx.div_euclid(8)).or_invariant("reference chunk x");
+                let cy = Coord::try_from(yy.div_euclid(8)).or_invariant("reference chunk y");
+                let bit = u32::try_from(yy.rem_euclid(8) * 8 + xx.rem_euclid(8))
+                    .or_invariant("reference bit");
+                let mut grid = BitGrid::empty();
+                grid.try_set_chunk_bits(cx, cy, 1_u64 << bit)
+                    .or_invariant("reference chunk allocation");
+                assert!(grid.get(x, y), "missing ({x}, {y}) at bit {bit}");
+                assert!(!grid.get(x ^ 1, y), "neighbor was aliased at ({x}, {y})");
+                assert!(!grid.get(x, y ^ 1), "neighbor was aliased at ({x}, {y})");
+            }
+        }
+    }
+
+    #[test]
+    fn chunk_limit_refuses_new_chunks_but_allows_existing_extreme_chunk() {
+        let mut grid = BitGrid::empty();
+        assert!(grid.try_add_live_cell(Coord::MIN, Coord::MAX, 0).is_err());
+        assert_eq!(grid.population(), 0);
+        grid.try_add_live_cell(Coord::MIN, Coord::MAX, 1)
+            .or_invariant("first chunk");
+        grid.try_add_live_cell(Coord::MIN + 1, Coord::MAX, 1)
+            .or_invariant("existing chunk");
+        assert!(
+            grid.try_add_live_cell(Coord::MIN + 8, Coord::MAX, 1)
+                .is_err()
+        );
+        assert_eq!(grid.population(), 2);
+        assert!(grid.get(Coord::MIN, Coord::MAX));
+        assert!(grid.get(Coord::MIN + 1, Coord::MAX));
+        assert!(!grid.get(Coord::MIN + 8, Coord::MAX));
+    }
+
+    #[test]
     fn empty_bit_expansion_does_not_evaluate_unused_extreme_chunk_origins() {
         let mut cells = vec![(2, 3)];
         for coordinate in [Coord::MIN, Coord::MAX] {
