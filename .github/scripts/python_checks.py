@@ -5,7 +5,8 @@ from pathlib import Path
 import _python_bootstrap as _python_bootstrap
 import sys
 import unittest
-from verified_tooling import python_quality
+from verified_tooling import graph_scc, python_quality
+from verified_tooling.source_ast import python_call_graph
 
 
 def raw_interpreter_flags(source: str | ast.Module) -> list[int]:
@@ -109,12 +110,25 @@ def test_directories(files: list[str]) -> list[str]:
 
 def test_ids(suite: unittest.TestSuite) -> list[str]:
     found: list[str] = []
-    for item in suite:
+    pending = list(reversed(list(suite)))
+    while pending:
+        item = pending.pop()
         if isinstance(item, unittest.TestSuite):
-            found.extend(test_ids(item))
+            pending.extend(reversed(list(item)))
         else:
             found.append(item.id())
     return found
+
+
+def check_cycles(trees: dict[str, ast.Module]) -> None:
+    graph = python_call_graph.analyze_trees(trees)
+    edges = graph.adjacency()
+    print(
+        f"Static Python calls: {len(graph.edges)} resolved, {len(graph.unresolved)} unresolved"
+    )
+    for group in graph_scc.strongly_connected_components(edges):
+        if len(group) > 1 or any(node in edges[node] for node in group):
+            raise ValueError(f"recursive Python call group: {group}")
 
 
 def run_tests(root: Path, files: list[str]) -> None:
@@ -140,7 +154,14 @@ def run_tests(root: Path, files: list[str]) -> None:
 
 def main() -> None:
     root = Path(__file__).resolve().parents[2]
-    files = python_quality.run(root, check_interpreter_policy)
+    trees: dict[str, ast.Module] = {}
+
+    def visit(name: str, tree: ast.Module) -> None:
+        check_interpreter_policy(name, tree)
+        trees[name] = tree
+
+    files = python_quality.run(root, visit)
+    check_cycles(trees)
     run_tests(root, files)
 
 

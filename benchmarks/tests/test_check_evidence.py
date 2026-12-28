@@ -9,6 +9,15 @@ from benchmarks.drivers import hashlife_cutover_registration as registration
 
 
 class EvidenceHygieneTests(unittest.TestCase):
+    def test_nested_first_violation_preserves_json_order(self) -> None:
+        item: object = {"binary_sha256": "first"}
+        for _ in range(2000):
+            item = [item]
+        self.assertEqual(
+            check.execution_key({"nested": item, "sourceRevision": "second"}),
+            "binary_sha256",
+        )
+
     def test_portable_corpus_digest_and_threshold_stay_trackable(self) -> None:
         path = Path("benchmarks/policy.json")
         self.assertIsNone(

@@ -68,6 +68,9 @@ The [Python runner](.github/scripts/python_checks.py) uses the pinned
 inventory, AST parsing, Ruff, strict mypy and strict Pyright. It runs the CI,
 benchmark and BF board tests together and rejects missing suites or duplicate
 test IDs. Stage new Python files before running it so Git includes them.
+The same parsed modules feed the static call graph. CI rejects direct and
+mutual recursion among resolved Python calls and reports unresolved calls
+separately. Dynamic dispatch can hide edges from this check.
 
 The [CI workflow](.github/workflows/ci.yml) covers macOS, Linux, Windows, and
 a FreeBSD 15.1 guest. Every job runs its checks even on a cache hit. Host jobs

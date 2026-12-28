@@ -43,18 +43,17 @@ ARTIFACT_SUFFIXES = {".log", ".jsonl", ".db", ".sqlite", ".zip", ".whl", ".exe",
 
 
 def execution_key(value: object) -> str | None:
-    if isinstance(value, dict):
-        for key, child in cast(dict[str, object], value).items():
-            if key.casefold().replace("_", "") in LOCAL_KEYS:
-                return key
-            found = execution_key(child)
-            if found is not None:
-                return found
-    elif isinstance(value, list):
-        for child in cast(list[object], value):
-            found = execution_key(child)
-            if found is not None:
-                return found
+    pending: list[tuple[str | None, object]] = [(None, value)]
+    while pending:
+        key, current = pending.pop()
+        if key is not None and key.casefold().replace("_", "") in LOCAL_KEYS:
+            return key
+        if isinstance(current, dict):
+            pending.extend(reversed(cast(dict[str, object], current).items()))
+        elif isinstance(current, list):
+            pending.extend(
+                (None, item) for item in reversed(cast(list[object], current))
+            )
     return None
 
 

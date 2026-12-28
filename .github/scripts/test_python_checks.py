@@ -1,5 +1,6 @@
 """Controls for tracked-file discovery and fail-closed tool execution."""
 
+import ast
 from pathlib import Path
 import _python_bootstrap as _python_bootstrap
 import python_process as subprocess
@@ -51,6 +52,23 @@ class PythonChecksTest(unittest.TestCase):
             python_checks.test_directories([*files, "other/test_missing.py"])
         with self.assertRaises(ValueError):
             python_checks.test_directories([*files, "tools/bf_board/test_ci.py"])
+
+    def test_nested_suite_order(self) -> None:
+        left = unittest.FunctionTestCase(lambda: None)
+        right = unittest.FunctionTestCase(str)
+        suite = unittest.TestSuite([left])
+        for _ in range(2000):
+            suite = unittest.TestSuite([suite])
+        suite.addTest(right)
+        self.assertEqual(python_checks.test_ids(suite), [left.id(), right.id()])
+
+    def test_resolved_cycle_rejected(self) -> None:
+        for body in ("def f(): f()", "def f(): g()\ndef g(): f()"):
+            with self.assertRaisesRegex(ValueError, "recursive Python call group"):
+                python_checks.check_cycles({"sample.py": ast.parse(body)})
+        python_checks.check_cycles(
+            {"sample.py": ast.parse("def f(): g()\ndef g(): pass")}
+        )
 
     def test_duplicate_test_ids_fail_closed(self) -> None:
         duplicate = unittest.FunctionTestCase(lambda: None)
