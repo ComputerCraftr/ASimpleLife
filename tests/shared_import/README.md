@@ -28,12 +28,12 @@ python3 -B tests/shared_import/life_tile.py \
 
 The producer digests and both staging receipts are written alongside the theory;
 they do not assert proof success. The tracked theory in `fixtures/` is the exact
-expected staged output. The always-run `test_fixture_source_and_semantic_contract` validates the portable
-captured v5 syn report and expected lowering bytes; it does not execute either
-producer. `test_real_syn_report_matches_portable_fixture` requires
-`VERIFIED_TOOLING_RUST_CLONE_BIN`, and `test_actual_existing_syn_lowerer` requires
-`ASL_TILE_LOWERER`. These producer checks and native Isabelle remain explicit
-qualification gates, separate from ordinary Python quality setup.
+expected staged output.
+
+The quality suite runs both Rust producers through locked Cargo builds.
+It compares the shared syn report and Life’s lowering to the fixture, then
+checks that the lowerer rejects a modified tile modulus for the expected reason.
+The native Isabelle build remains a separate proof gate.
 
 A native proof check belongs in the shared scheduler, for example:
 
