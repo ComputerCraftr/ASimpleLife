@@ -24,12 +24,14 @@ class CargoInventory(unittest.TestCase):
             root = Path(temporary)
             (root / "Cargo.toml").write_text(
                 '[package]\nname = "inventory_fixture"\nversion = "0.1.0"\n'
-                'edition = "2021"\n[[bin]]\nname = "first"\npath = "first.rs"\n'
+                'edition = "2021"\n[lib]\npath = "lib.rs"\n[[bin]]\nname = "first"\npath = "first.rs"\n'
                 '[[bin]]\nname = "second"\npath = "second.rs"\n'
             )
             (root / "Cargo.lock").write_text(
                 'version = 4\n[[package]]\nname = "inventory_fixture"\nversion = "0.1.0"\n'
             )
+            # The Windows gate also runs cargo rustc --lib to check CRT selection.
+            (root / "lib.rs").write_text("pub const VALUE: u32 = 1;\n")
             for name in ("first", "second"):
                 (root / f"{name}.rs").write_text("fn main() {}\n")
             env = os.environ | {

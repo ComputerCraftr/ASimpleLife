@@ -39,10 +39,11 @@ KERNELS = [
     cargo_test("hashlife::node::packed_leaf::tests::", "--nocapture"),
     cargo_test("eight_distinct_admitted_tiles_use_one_real_h1_wave", "--nocapture"),
 ]
+COEFFICIENT_KERNELS = "bf::coefficient_kernels::tests"
 NATIVE_EXTRA = [
     cargo_test(name, "--nocapture")
     for name in (
-        "bf::coefficient_kernels::tests",
+        COEFFICIENT_KERNELS,
         "bf::tests::polynomial_backend::manual_rich_native_and_forced_scalar_paths_match_full_state",
         "bf::tests::polynomial_backend::contracts::variable_trip_native_and_forced_scalar_match_at_o3",
         "bf::tests::c_super_runtime::wide_multiply",
@@ -53,6 +54,7 @@ NATIVE_EXTRA = [
         "bf::tests::c_super_runtime::generated_c_batched_kernels_match_forced_scalar_with_wrapped_addresses",
     )
 ]
+PORTABLE_TESTS = [*KERNELS, cargo_test(COEFFICIENT_KERNELS, "--nocapture")]
 MIRI_TESTS = [
     (
         "probe_table::tests::miri_probe_table_storage_lifecycle_preserves_initialized_slots",
@@ -502,9 +504,11 @@ def portable_smoke() -> None:
             or before.read_bytes() != after.read_bytes()
         ):
             raise RuntimeError("native snapshot roundtrip changed the exported state")
-    for command in KERNELS:
-        run(command)
-    run(cargo_test("bf::coefficient_kernels::tests", "--nocapture"))
+    focused.run_focused(
+        PORTABLE_TESTS,
+        links=frozenset({"verified_tooling"}),
+        run=run,
+    )
 
 
 def append_action_file(key: str, line: str) -> None:

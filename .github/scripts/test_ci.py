@@ -316,6 +316,8 @@ class PlanTests(unittest.TestCase):
     def test_kernel_profiles_share_the_same_portable_core(self) -> None:
         self.assertEqual(ci.commands("native")[: len(ci.KERNELS)], ci.KERNELS)
         self.assertEqual(ci.commands("scalar")[: len(ci.KERNELS)], ci.KERNELS)
+        self.assertEqual(ci.PORTABLE_TESTS[: len(ci.KERNELS)], ci.KERNELS)
+        self.assertIn(ci.PORTABLE_TESTS[-1], ci.commands("native"))
         self.assertIn(
             ci.cargo_test("hashlife::node::packed_leaf::tests::", "--nocapture"),
             ci.KERNELS,
