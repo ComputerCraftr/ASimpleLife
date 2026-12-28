@@ -219,6 +219,26 @@ def independent_masks(holes: set[Point]) -> list[int]:
     return masks
 
 
+def _authenticated_geometry(
+    imported: dict[str, object],
+) -> tuple[int, set[tuple[int, int]]]:
+    mask_text = imported.get("rowMajorNwLsb")
+    raw_masks = imported.get("mortonNwMsb")
+    if not isinstance(mask_text, str) or not isinstance(raw_masks, list):
+        raise ValueError("H2 donor mask fields are malformed")
+    raw_masks = cast(list[object], raw_masks)
+    if not all(isinstance(value, str) for value in raw_masks):
+        raise ValueError("H2 donor Morton masks must be strings")
+    mask = int(mask_text, 16)
+    holes = {
+        (x, y) for y in range(TILE) for x in range(TILE) if mask & (1 << (TILE * y + x))
+    }
+    masks = [int(value, 16) for value in raw_masks if isinstance(value, str)]
+    if not 0 < mask < 1 << 64 or masks != independent_masks(holes):
+        raise ValueError("H2 import differs from independent D4/Morton geometry")
+    return mask, holes
+
+
 def run(input_path: Path, source: Path, cross_check: bool) -> Receipt:
     payload = input_path.read_bytes()
     imported: object = json.loads(payload)
@@ -235,20 +255,7 @@ def run(input_path: Path, source: Path, cross_check: bool) -> Receipt:
         or imported.get("mortonSha256") != morton_sha
     ):
         raise ValueError("H2 donor pin mismatch")
-    mask_text = imported.get("rowMajorNwLsb")
-    raw_masks = imported.get("mortonNwMsb")
-    if not isinstance(mask_text, str) or not isinstance(raw_masks, list):
-        raise ValueError("H2 donor mask fields are malformed")
-    raw_masks = cast(list[object], raw_masks)
-    if not all(isinstance(value, str) for value in raw_masks):
-        raise ValueError("H2 donor Morton masks must be strings")
-    mask = int(mask_text, 16)
-    holes = {
-        (x, y) for y in range(TILE) for x in range(TILE) if mask & (1 << (TILE * y + x))
-    }
-    masks = [int(value, 16) for value in raw_masks if isinstance(value, str)]
-    if not 0 < mask < 1 << 64 or masks != independent_masks(holes):
-        raise ValueError("H2 import differs from independent D4/Morton geometry")
+    mask, holes = _authenticated_geometry(imported)
     points = affected(holes)
     results = {f"{x},{y}": query((x, y), holes, 2, cross_check) for x, y in points}
     if {result["status"] for result in results.values()} != {"unsat"}:
