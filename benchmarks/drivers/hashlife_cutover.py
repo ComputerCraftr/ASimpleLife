@@ -9,7 +9,6 @@ import hashlib
 import json
 import os
 import platform
-import re
 import statistics
 import subprocess
 
@@ -18,7 +17,14 @@ import tempfile
 from pathlib import Path
 from typing import NotRequired, TypedDict, cast
 
-from .hashlife_cutover_pairs import HoldoutPair
+from .hashlife_cutover_pairs import (
+    HoldoutPair,
+    _check_holdout_modes,
+    _check_holdout_platform,
+    _check_holdout_pressure,
+    _holdout_records,
+    _holdout_registration_limits,
+)
 from .hashlife_cutover_validation import (
     D4Case as D4Case,
     D4Corpus as D4Corpus,
@@ -135,6 +141,102 @@ def digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def _evaluate_holdout_mode(
+    mode: str,
+    targets: dict[str, str],
+    registration: HoldoutRegistration,
+    result: HoldoutResult,
+    expected: dict[str, str],
+    records: dict[tuple[str, str], HoldoutRecord],
+    warmups: int,
+    measured: int,
+    default_mode: str | None,
+    dispatch_checks: Mapping[str, str],
+    expected_cases: dict[str, HoldoutCase],
+    expected_limits: dict[str, int],
+    solver_pressure: bool,
+    engine_pressure: bool,
+    logical_owned: bool,
+    aligned_scope: bool,
+    limits: dict[str, float],
+) -> None:
+    if mode not in targets or registration["targetFamily"][mode] != targets[mode]:
+        raise ValueError("missing or changed preregistered target family")
+    mode_result: HoldoutModeResult = {
+        "qualified": False,
+        "targetFamily": registration["targetFamily"][mode],
+        "familyMedianRatios": {},
+        "sampledOwnedPeakRatioMax": None,
+        "lifetimeCoverageComplete": True,
+        "rustPlusInlineUpperOverBaselineOwnedLowerMax": None,
+        "errors": [],
+    }
+    result["modes"][mode] = mode_result
+    problems = mode_result["errors"]
+    families: dict[str, list[float]] = {}
+    peaks: list[float] = []
+    conservative_bounds: list[float] = []
+    for name, family in expected.items():
+        held_case = records.get((mode, name))
+        if held_case is None:
+            problems.append(f"missing case: {name}")
+            continue
+        pairs = held_case["pairs"]
+        if len(pairs) != warmups + measured:
+            problems.append(f"missing pairs: {name}")
+            continue
+        from .hashlife_cutover_pairs import evaluate_case_pairs
+
+        ratios = evaluate_case_pairs(
+            pairs,
+            name,
+            mode,
+            family,
+            warmups,
+            default_mode,
+            dispatch_checks,
+            expected_cases[name],
+            expected_limits[name],
+            solver_pressure,
+            engine_pressure,
+            logical_owned,
+            aligned_scope,
+            mode_result,
+            problems,
+            peaks,
+            conservative_bounds,
+        )
+        families.setdefault(family, []).append(statistics.median(ratios))
+    for family, values in families.items():
+        result_ratio = statistics.median(values)
+        mode_result["familyMedianRatios"][family] = result_ratio
+        limit = (
+            limits["targetTimingLimit"]
+            if family == mode_result["targetFamily"]
+            else limits["otherTimingLimit"]
+        )
+        if result_ratio > limit:
+            problems.append(f"timing limit exceeded: {family}")
+    if mode_result["targetFamily"] not in families:
+        problems.append("target family missing")
+    if peaks:
+        mode_result["sampledOwnedPeakRatioMax"] = max(peaks)
+        if not logical_owned and max(peaks) > limits["ownedPeakLimit"]:
+            problems.append("owned peak limit exceeded")
+    else:
+        problems.append("owned peak missing")
+    if conservative_bounds:
+        mode_result["rustPlusInlineUpperOverBaselineOwnedLowerMax"] = max(
+            conservative_bounds
+        )
+        if max(conservative_bounds) > limits["ownedPeakLimit"]:
+            problems.append("conservative owned peak bound exceeds limit")
+    else:
+        problems.append("conservative owned peak bound missing")
+    mode_result["qualified"] = not problems
+    mode_result["errors"] = list(dict.fromkeys(problems))
+
+
 def evaluate_holdout(
     report: HoldoutReport,
     registration: HoldoutRegistration,
@@ -151,50 +253,9 @@ def evaluate_holdout(
     result: HoldoutResult = {"qualified": False, "modes": {}, "errors": []}
     errors = result["errors"]
     try:
-        if report["split"] != "holdout":
-            raise ValueError("qualification requires holdout")
-        if (
-            report["corpusSha256"] != corpus_sha256
-            or registration["corpusSha256"] != corpus_sha256
-        ):
-            raise ValueError("corpus does not match registration and report")
-        if (
-            registration["familyRatio"]
-            != "median of the per-case median paired timing ratios"
-        ):
-            raise ValueError("unsupported preregistered family ratio")
-        limits = {
-            key: registration[key]
-            for key in ("targetTimingLimit", "otherTimingLimit", "ownedPeakLimit")
-        }
-        if limits != {
-            "targetTimingLimit": 0.9,
-            "otherTimingLimit": 1.05,
-            "ownedPeakLimit": 1.05,
-        }:
-            raise ValueError("missing or changed preregistered limits")
-        warmups, measured = (
-            registration["excludedWarmups"],
-            registration["measuredPairs"],
+        limits, warmups, measured = _holdout_registration_limits(
+            report, registration, corpus, corpus_sha256
         )
-        counts = (
-            warmups,
-            measured,
-            report["warmups"],
-            report["measuredPairs"],
-            corpus["warmups"],
-            corpus["measuredPairs"],
-        )
-        if (
-            any(type(value) is not int for value in counts)
-            or warmups != 1
-            or measured != 7
-            or report["warmups"] != warmups
-            or report["measuredPairs"] != measured
-            or corpus["warmups"] != warmups
-            or corpus["measuredPairs"] != measured
-        ):
-            raise ValueError("missing or changed preregistered pair counts")
         result["limits"] = limits
         memory_scope = registration.get("ownedPeakBoundScope")
         aligned_scope = (
@@ -210,31 +271,7 @@ def evaluate_holdout(
             and memory_scope != "interface8-rust-heap-plus-engine-inline"
         ):
             errors.append("missing or unsupported owned peak bound scope")
-        platform_name = report.get("platform")
-        if (
-            report.get("machine") != "arm64"
-            or not isinstance(platform_name, str)
-            or not platform_name.startswith("macOS-")
-            or "-arm64-" not in platform_name
-        ):
-            errors.append("registered platform requires macOS arm64")
-        for key in (
-            "baselineBinarySha256",
-            "binarySha256",
-            "baselineMemoryBinarySha256",
-            "candidateMemoryBinarySha256",
-            "controllerSha256",
-            "supervisorSha256",
-        ):
-            pin = registration.get(key)
-            observed = report.get(key)
-            if (
-                not isinstance(pin, str)
-                or not re.fullmatch(r"[0-9a-f]{64}", pin)
-                or pin != observed
-                or report.get(key + "After") != pin
-            ):
-                errors.append(f"missing or mismatched registered binary pin: {key}")
+        _check_holdout_platform(report, registration, errors)
         expected = {case["name"]: case["family"] for case in corpus["holdout"]}
         expected_cases = {case["name"]: case for case in corpus["holdout"]}
         expected_limits = {
@@ -243,92 +280,23 @@ def evaluate_holdout(
         }
         if len(expected) != len(corpus["holdout"]) or not expected:
             raise ValueError("empty or duplicate holdout cases")
-        pressure_predicate = registration.get("pressurePredicate")
-        solver_pressure = (
-            pressure_predicate == "solver-owned-lower-bound-at-least-75-percent"
-        )
-        engine_pressure = (
-            pressure_predicate == "engine-sampled-owned-highwater-at-least-75-percent"
-        )
-        d4_profile = registration.get("d4CorpusProfile", "legacy")
-        pressure_limit = 33_554_432 if d4_profile == "native-32mib-v1" else 32_000_000
-        if d4_profile == "native-32mib-v1" and (
-            registration.get("pressureHardLimitBytes") != pressure_limit
-            or registration.get("pressureFloorBytes") != 25_165_824
-        ):
-            errors.append("native D4 pressure registration changed")
-        if "d4-joint" in report["modes"] and any(
-            family == "near-pressure" and expected_limits[name] != pressure_limit
-            for name, family in expected.items()
-        ):
-            errors.append("D4 pressure hard cap changed")
-        if (
-            "near-pressure" in expected.values()
-            and not solver_pressure
-            and not engine_pressure
-            and pressure_predicate != "retained-high-water-at-least-75-percent"
-        ):
-            errors.append("missing or changed registered pressure predicate")
-        modes = report["modes"]
-        if aligned_scope and modes != ["faq-four"]:
-            errors.append(
-                "aligned session bound is restricted to the registered FAQ scope"
+        pressure_predicate, solver_pressure, engine_pressure, d4_profile = (
+            _check_holdout_pressure(
+                report, registration, expected, expected_limits, errors
             )
-        if "h2-guard" in modes:
-            validate_h2_targets(cast(H2Corpus, corpus))
-        if "d4-joint" in modes:
-            validate_d4_corpus(cast(D4Corpus, corpus), d4_profile)
-        if "faq-four" in modes:
-            validate_faq_corpus(cast(D4Corpus, corpus))
-            fixture_scope = registration.get("fixtureScope")
-            scope_matches = fixture_scope == "faq-four-v3" and aligned_scope
-            if (
-                modes != ["faq-four"]
-                or not scope_matches
-                or pressure_predicate
-                != "engine-sampled-owned-highwater-at-least-75-percent"
-                or registration.get("pressureHardLimitBytes") != 33_554_432
-                or registration.get("defaultCandidateMode") is not None
-                or registration.get("baselineBinarySha256")
-                != registration.get("binarySha256")
-                or registration.get("baselineMemoryBinarySha256")
-                != registration.get("candidateMemoryBinarySha256")
-            ):
-                errors.append(
-                    "missing FAQ scope, memory bound or pressure registration"
-                )
-        if not modes or len(set(modes)) != len(modes):
-            raise ValueError("missing or duplicate modes")
-        if "d4-joint" in modes and (
-            modes != ["d4-joint"]
-            or registration.get("fixtureScope") != "d4-joint-v1"
-            or memory_scope != "d4-joint-logical-rust-heap-plus-full-inline"
-            or pressure_predicate
-            != "engine-sampled-owned-highwater-at-least-75-percent"
-        ):
-            errors.append("missing D4 scope, memory bound or pressure registration")
-        if registration.get("modes") != modes:
-            errors.append("modes differ from registration")
-        default_mode = registration.get("defaultCandidateMode")
-        if default_mode != report.get("defaultCandidateMode"):
-            errors.append("default candidate mode differs from registration")
-        dispatch_checks = registration.get("defaultDispatchCounters", {})
-        if default_mode is not None and (
-            not dispatch_checks or any(name not in expected for name in dispatch_checks)
-        ):
-            errors.append("missing or invalid default dispatch checks")
-        records: dict[tuple[str, str], HoldoutRecord] = {}
-        for case in report["cases"]:
-            case_key = (case["mode"], case["name"])
-            if (
-                case_key in records
-                or case["mode"] not in modes
-                or case["name"] not in expected
-            ):
-                raise ValueError("duplicate or unexpected case")
-            if case["family"] != expected[case["name"]]:
-                raise ValueError("case family mismatch")
-            records[case_key] = case
+        )
+        modes, default_mode, dispatch_checks = _check_holdout_modes(
+            report,
+            registration,
+            corpus,
+            expected,
+            memory_scope,
+            aligned_scope,
+            pressure_predicate,
+            d4_profile,
+            errors,
+        )
+        records = _holdout_records(report, expected, modes)
         targets = {
             mode: (
                 "warm"
@@ -342,84 +310,25 @@ def evaluate_holdout(
         targets["d4-joint"] = "d4-repeat"
         targets["faq-four"] = "faq-warm"
         for mode in modes:
-            if (
-                mode not in targets
-                or registration["targetFamily"][mode] != targets[mode]
-            ):
-                raise ValueError("missing or changed preregistered target family")
-            mode_result: HoldoutModeResult = {
-                "qualified": False,
-                "targetFamily": registration["targetFamily"][mode],
-                "familyMedianRatios": {},
-                "sampledOwnedPeakRatioMax": None,
-                "lifetimeCoverageComplete": True,
-                "rustPlusInlineUpperOverBaselineOwnedLowerMax": None,
-                "errors": [],
-            }
-            result["modes"][mode] = mode_result
-            problems = mode_result["errors"]
-            families: dict[str, list[float]] = {}
-            peaks: list[float] = []
-            conservative_bounds: list[float] = []
-            for name, family in expected.items():
-                held_case = records.get((mode, name))
-                if held_case is None:
-                    problems.append(f"missing case: {name}")
-                    continue
-                pairs = held_case["pairs"]
-                if len(pairs) != warmups + measured:
-                    problems.append(f"missing pairs: {name}")
-                    continue
-                from .hashlife_cutover_pairs import evaluate_case_pairs
-
-                ratios = evaluate_case_pairs(
-                    pairs,
-                    name,
-                    mode,
-                    family,
-                    warmups,
-                    default_mode,
-                    dispatch_checks,
-                    expected_cases[name],
-                    expected_limits[name],
-                    solver_pressure,
-                    engine_pressure,
-                    logical_owned,
-                    aligned_scope,
-                    mode_result,
-                    problems,
-                    peaks,
-                    conservative_bounds,
-                )
-                families.setdefault(family, []).append(statistics.median(ratios))
-            for family, values in families.items():
-                result_ratio = statistics.median(values)
-                mode_result["familyMedianRatios"][family] = result_ratio
-                limit = (
-                    limits["targetTimingLimit"]
-                    if family == mode_result["targetFamily"]
-                    else limits["otherTimingLimit"]
-                )
-                if result_ratio > limit:
-                    problems.append(f"timing limit exceeded: {family}")
-            if mode_result["targetFamily"] not in families:
-                problems.append("target family missing")
-            if peaks:
-                mode_result["sampledOwnedPeakRatioMax"] = max(peaks)
-                if not logical_owned and max(peaks) > limits["ownedPeakLimit"]:
-                    problems.append("owned peak limit exceeded")
-            else:
-                problems.append("owned peak missing")
-            if conservative_bounds:
-                mode_result["rustPlusInlineUpperOverBaselineOwnedLowerMax"] = max(
-                    conservative_bounds
-                )
-                if max(conservative_bounds) > limits["ownedPeakLimit"]:
-                    problems.append("conservative owned peak bound exceeds limit")
-            else:
-                problems.append("conservative owned peak bound missing")
-            mode_result["qualified"] = not problems
-            mode_result["errors"] = list(dict.fromkeys(problems))
+            _evaluate_holdout_mode(
+                mode,
+                targets,
+                registration,
+                result,
+                expected,
+                records,
+                warmups,
+                measured,
+                default_mode,
+                dispatch_checks,
+                expected_cases,
+                expected_limits,
+                solver_pressure,
+                engine_pressure,
+                logical_owned,
+                aligned_scope,
+                limits,
+            )
         if report["complete"] is not True or report["unavailableCases"]:
             errors.append("collection incomplete")
         result["qualified"] = not errors and all(
@@ -592,7 +501,7 @@ class CliPair(TypedDict):
     candidateMemory: NotRequired[CliReading]
 
 
-def main() -> int:
+def _argument_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser()
     parser.add_argument("--binary", type=Path, required=True)
     parser.add_argument("--corpus", type=Path, default=CORPUS)
@@ -639,7 +548,229 @@ def main() -> int:
         choices=[m for m in MODES if m != "baseline"],
         help="measure the indicated candidate using its compiled defaults",
     )
-    args = parser.parse_args()
+    return parser
+
+
+def _collect_measurements(
+    args: argparse.Namespace,
+    case: Mapping[str, object],
+    mode: str,
+    supervisor: Path,
+    baseline: Path,
+    candidate: Path,
+    directory: Path,
+    order: tuple[str, str],
+    ordinal: int,
+    unavailable: list[dict[str, str]],
+    memory: bool,
+) -> tuple[int, dict[str, CliReading]]:
+    readings: dict[str, CliReading] = {}
+    for current in order:
+        ordinal += 1
+        executable = baseline if current == "baseline" else candidate
+        try:
+            readings[current] = cast(
+                CliReading,
+                run(
+                    supervisor,
+                    executable,
+                    case,
+                    current,
+                    directory,
+                    ordinal,
+                    (
+                        current == "baseline"
+                        and (args.baseline_binary is not None or mode == "faq-four")
+                    )
+                    or current == args.default_mode,
+                    "d4-joint-v1"
+                    if mode == "d4-joint"
+                    else ("faq-four-v1" if mode == "faq-four" else None),
+                    faq_baseline=(mode == "faq-four" and current == "baseline"),
+                ),
+            )
+        except ProcessBenchmarkError as error:
+            unavailable.append(
+                {
+                    "name": cast(str, case["name"]),
+                    "family": cast(str, case["family"]),
+                    "mode": mode,
+                    "failedProcess": f"{current}-memory" if memory else current,
+                    "reason": str(error),
+                }
+            )
+            if not memory:
+                print(str(error).strip(), flush=True)
+            break
+    return ordinal, readings
+
+
+def _remember_processes(
+    readings: Mapping[str, CliReading], seen: set[tuple[int, str]]
+) -> None:
+    for reading in readings.values():
+        identity = (reading["processId"], reading["processNonce"])
+        if identity in seen:
+            raise ValueError("child process identity reused")
+        seen.add(identity)
+
+
+def _verify_memory_readings(
+    case: Mapping[str, object],
+    audits: Mapping[str, CliReading],
+    readings: Mapping[str, CliReading],
+    seen: set[tuple[int, str]],
+) -> None:
+    for current, audit in audits.items():
+        identity = (audit["processId"], audit["processNonce"])
+        if identity in seen:
+            raise ValueError("child process identity reused")
+        seen.add(identity)
+        if (
+            audit["requestSha256"] != readings[current]["requestSha256"]
+            or audit["measurement"]["exactDigest"]
+            != readings[current]["measurement"]["exactDigest"]
+        ):
+            raise ValueError(f"memory audit mismatch for {case['name']} {current}")
+
+
+def _collect_pairs(
+    args: argparse.Namespace,
+    case: Mapping[str, object],
+    mode: str,
+    warmups: int,
+    measured_pairs: int,
+    supervisor: Path,
+    binary: Path,
+    baseline_binary: Path,
+    baseline_memory_binary: Path | None,
+    candidate_memory_binary: Path | None,
+    directory: Path,
+    ordinal: int,
+    unavailable: list[dict[str, str]],
+    seen: set[tuple[int, str]],
+) -> tuple[int, list[CliPair]]:
+    pairs: list[CliPair] = []
+    for iteration in range(warmups + measured_pairs):
+        order = ("baseline", mode) if iteration % 2 == 0 else (mode, "baseline")
+        ordinal, readings = _collect_measurements(
+            args,
+            case,
+            mode,
+            supervisor,
+            baseline_binary,
+            binary,
+            directory,
+            order,
+            ordinal,
+            unavailable,
+            False,
+        )
+        if len(readings) != 2:
+            break
+        _remember_processes(readings, seen)
+        if (
+            readings["baseline"]["measurement"]["exactDigest"]
+            != readings[mode]["measurement"]["exactDigest"]
+        ):
+            raise ValueError(f"digest mismatch for {case['name']} {mode}")
+        audits: dict[str, CliReading] = {}
+        if baseline_memory_binary is not None and candidate_memory_binary is not None:
+            ordinal, audits = _collect_measurements(
+                args,
+                case,
+                mode,
+                supervisor,
+                baseline_memory_binary,
+                candidate_memory_binary,
+                directory,
+                order,
+                ordinal,
+                unavailable,
+                True,
+            )
+            if len(audits) != 2:
+                break
+            _verify_memory_readings(case, audits, readings, seen)
+        pair: CliPair = {
+            "excluded": iteration < warmups,
+            "baselineFirst": order[0] == "baseline",
+            "baseline": readings["baseline"],
+            "candidate": readings[mode],
+        }
+        if audits:
+            pair["baselineMemory"] = audits["baseline"]
+            pair["candidateMemory"] = audits[mode]
+        pairs.append(pair)
+    return ordinal, pairs
+
+
+def _collect_benchmarks(
+    args: argparse.Namespace,
+    corpus: HoldoutCorpus,
+    supervisor: Path,
+    binary: Path,
+    baseline_binary: Path,
+    baseline_memory_binary: Path | None,
+    candidate_memory_binary: Path | None,
+    completed: list[dict[str, object]],
+    unavailable: list[dict[str, str]],
+) -> None:
+    seen: set[tuple[int, str]] = set()
+    with artifact_workspace(args.artifacts_dir) as temp:
+        directory = Path(temp)
+        ordinal = 0
+        if args.split == "selection":
+            if "selection" not in corpus:
+                raise KeyError("selection")
+            cases = corpus["selection"]
+        else:
+            cases = corpus["holdout"]
+        for case in cases:
+            for mode in args.modes:
+                planned = corpus["warmups"] + corpus["measuredPairs"]
+                ordinal, pairs = _collect_pairs(
+                    args,
+                    case,
+                    mode,
+                    corpus["warmups"],
+                    corpus["measuredPairs"],
+                    supervisor,
+                    binary,
+                    baseline_binary,
+                    baseline_memory_binary,
+                    candidate_memory_binary,
+                    directory,
+                    ordinal,
+                    unavailable,
+                    seen,
+                )
+                if len(pairs) != planned:
+                    continue
+                included = [pair for pair in pairs if not pair["excluded"]]
+                ratios = [
+                    pair["candidate"]["measurement"]["elapsedNanos"]
+                    / pair["baseline"]["measurement"]["elapsedNanos"]
+                    for pair in included
+                ]
+                completed.append(
+                    {
+                        "name": case["name"],
+                        "family": case["family"],
+                        "mode": mode,
+                        "medianRatio": statistics.median(ratios),
+                        "pairs": pairs,
+                    }
+                )
+                print(
+                    f"{case['name']} {mode} median={statistics.median(ratios):.4f}",
+                    flush=True,
+                )
+
+
+def _preflight_inputs(
+    parser: argparse.ArgumentParser, args: argparse.Namespace
+) -> tuple[Path, Path, Path, Path, HoldoutCorpus, Path | None, Path | None]:
     if args.default_mode is not None and args.default_mode not in args.modes:
         parser.error("default mode must be among the measured modes")
     if "d4-joint" in args.modes and (
@@ -709,6 +840,69 @@ def main() -> int:
         parser.error(
             "faq-four baseline and candidate binaries must match within each build"
         )
+    return (
+        binary,
+        supervisor,
+        baseline_binary,
+        corpus_path,
+        corpus,
+        candidate_memory_binary,
+        baseline_memory_binary,
+    )
+
+
+def _check_registered_inputs(
+    parser: argparse.ArgumentParser,
+    args: argparse.Namespace,
+    baseline_memory_binary: Path | None,
+    pins: dict[str, str],
+    corpus: HoldoutCorpus,
+    report: dict[str, object],
+) -> None:
+    if baseline_memory_binary and (args.split == "holdout" or "faq-four" in args.modes):
+        if args.registration is None:
+            parser.error("registered binary pins are required before memory holdout")
+        registration = json.loads(args.registration.read_text())
+        if (
+            any(registration.get(key) != value for key, value in pins.items())
+            or registration.get("modes") != args.modes
+            or registration.get("defaultCandidateMode") != args.default_mode
+        ):
+            parser.error("preregistration pins or modes do not match current inputs")
+    if (
+        args.split == "holdout"
+        and "d4-joint" in args.modes
+        and args.selection_report is not None
+    ):
+        if args.registration is None:
+            parser.error("D4 selection reference requires preregistration")
+        selection_path = args.selection_report.resolve(strict=True)
+        registration = json.loads(args.registration.read_text())
+        selection_digest = digest(selection_path)
+        if registration.get("selectionReportSha256") != selection_digest:
+            parser.error("D4 selection report digest differs from preregistration")
+        selection = json.loads(selection_path.read_text())
+        selection_result = evaluate_d4_selection(
+            selection, registration, corpus, pins["corpusSha256"]
+        )
+        if digest(selection_path) != selection_digest:
+            parser.error("D4 selection report changed during validation")
+        report["selectionReportSha256"] = selection_digest
+        report["selectionQualification"] = selection_result
+
+
+def main() -> int:
+    parser = _argument_parser()
+    args = parser.parse_args()
+    (
+        binary,
+        supervisor,
+        baseline_binary,
+        corpus_path,
+        corpus,
+        candidate_memory_binary,
+        baseline_memory_binary,
+    ) = _preflight_inputs(parser, args)
     artifacts: dict[str, Path] = {
         "corpusSha256": corpus_path,
         "controllerSha256": Path(__file__).resolve(),
@@ -740,205 +934,18 @@ def main() -> int:
     )
     if registration_sha is not None:
         report["registrationSha256"] = registration_sha
-    if baseline_memory_binary and (args.split == "holdout" or "faq-four" in args.modes):
-        if args.registration is None:
-            parser.error("registered binary pins are required before memory holdout")
-        registration = json.loads(args.registration.read_text())
-        if (
-            any(registration.get(key) != value for key, value in pins.items())
-            or registration.get("modes") != args.modes
-            or registration.get("defaultCandidateMode") != args.default_mode
-        ):
-            parser.error("preregistration pins or modes do not match current inputs")
-    if (
-        args.split == "holdout"
-        and "d4-joint" in args.modes
-        and args.selection_report is not None
-    ):
-        if args.registration is None:
-            parser.error("D4 selection reference requires preregistration")
-        selection_path = args.selection_report.resolve(strict=True)
-        registration = json.loads(args.registration.read_text())
-        selection_digest = digest(selection_path)
-        if registration.get("selectionReportSha256") != selection_digest:
-            parser.error("D4 selection report digest differs from preregistration")
-        selection = json.loads(selection_path.read_text())
-        selection_result = evaluate_d4_selection(
-            selection, registration, corpus, pins["corpusSha256"]
-        )
-        if digest(selection_path) != selection_digest:
-            parser.error("D4 selection report changed during validation")
-        report["selectionReportSha256"] = selection_digest
-        report["selectionQualification"] = selection_result
-    seen_processes: set[tuple[int, str]] = set()
-    with artifact_workspace(args.artifacts_dir) as temp:
-        directory = Path(temp)
-        ordinal = 0
-        for case in corpus[args.split]:
-            for mode in args.modes:
-                pairs: list[CliPair] = []
-                planned = corpus["warmups"] + corpus["measuredPairs"]
-                for iteration in range(planned):
-                    order = (
-                        ("baseline", mode) if iteration % 2 == 0 else (mode, "baseline")
-                    )
-                    measurements: dict[str, CliReading] = {}
-                    for current in order:
-                        ordinal += 1
-                        executable = (
-                            baseline_binary if current == "baseline" else binary
-                        )
-                        try:
-                            measurements[current] = cast(
-                                CliReading,
-                                run(
-                                    supervisor,
-                                    executable,
-                                    case,
-                                    current,
-                                    directory,
-                                    ordinal,
-                                    (
-                                        current == "baseline"
-                                        and (
-                                            args.baseline_binary is not None
-                                            or mode == "faq-four"
-                                        )
-                                    )
-                                    or current == args.default_mode,
-                                    "d4-joint-v1"
-                                    if mode == "d4-joint"
-                                    else (
-                                        "faq-four-v1" if mode == "faq-four" else None
-                                    ),
-                                    faq_baseline=(
-                                        mode == "faq-four" and current == "baseline"
-                                    ),
-                                ),
-                            )
-                        except ProcessBenchmarkError as error:
-                            unavailable.append(
-                                {
-                                    "name": case["name"],
-                                    "family": case["family"],
-                                    "mode": mode,
-                                    "failedProcess": current,
-                                    "reason": str(error),
-                                }
-                            )
-                            print(str(error).strip(), flush=True)
-                            break
-                    if len(measurements) != 2:
-                        break
-                    for measured in measurements.values():
-                        identity = (measured["processId"], measured["processNonce"])
-                        if identity in seen_processes:
-                            raise ValueError("child process identity reused")
-                        seen_processes.add(identity)
-                    left = measurements["baseline"]["measurement"]
-                    right = measurements[mode]["measurement"]
-                    if left["exactDigest"] != right["exactDigest"]:
-                        raise ValueError(f"digest mismatch for {case['name']} {mode}")
-                    memory_measurements: dict[str, CliReading] = {}
-                    if (
-                        baseline_memory_binary is not None
-                        and candidate_memory_binary is not None
-                    ):
-                        for current in order:
-                            ordinal += 1
-                            executable = (
-                                baseline_memory_binary
-                                if current == "baseline"
-                                else candidate_memory_binary
-                            )
-                            try:
-                                memory_measurements[current] = cast(
-                                    CliReading,
-                                    run(
-                                        supervisor,
-                                        executable,
-                                        case,
-                                        current,
-                                        directory,
-                                        ordinal,
-                                        (
-                                            current == "baseline"
-                                            and (
-                                                args.baseline_binary is not None
-                                                or mode == "faq-four"
-                                            )
-                                        )
-                                        or current == args.default_mode,
-                                        "d4-joint-v1"
-                                        if mode == "d4-joint"
-                                        else (
-                                            "faq-four-v1"
-                                            if mode == "faq-four"
-                                            else None
-                                        ),
-                                        faq_baseline=(
-                                            mode == "faq-four" and current == "baseline"
-                                        ),
-                                    ),
-                                )
-                            except ProcessBenchmarkError as error:
-                                unavailable.append(
-                                    {
-                                        "name": case["name"],
-                                        "family": case["family"],
-                                        "mode": mode,
-                                        "failedProcess": f"{current}-memory",
-                                        "reason": str(error),
-                                    }
-                                )
-                                break
-                        if len(memory_measurements) != 2:
-                            break
-                        for current, audit in memory_measurements.items():
-                            identity = (audit["processId"], audit["processNonce"])
-                            if identity in seen_processes:
-                                raise ValueError("child process identity reused")
-                            seen_processes.add(identity)
-                            if (
-                                audit["requestSha256"]
-                                != measurements[current]["requestSha256"]
-                                or audit["measurement"]["exactDigest"]
-                                != measurements[current]["measurement"]["exactDigest"]
-                            ):
-                                raise ValueError(
-                                    f"memory audit mismatch for {case['name']} {current}"
-                                )
-                    pair: CliPair = {
-                        "excluded": iteration < corpus["warmups"],
-                        "baselineFirst": order[0] == "baseline",
-                        "baseline": measurements["baseline"],
-                        "candidate": measurements[mode],
-                    }
-                    if memory_measurements:
-                        pair["baselineMemory"] = memory_measurements["baseline"]
-                        pair["candidateMemory"] = memory_measurements[mode]
-                    pairs.append(pair)
-                if len(pairs) != planned:
-                    continue
-                included = [p for p in pairs if not p["excluded"]]
-                ratios = [
-                    p["candidate"]["measurement"]["elapsedNanos"]
-                    / p["baseline"]["measurement"]["elapsedNanos"]
-                    for p in included
-                ]
-                completed.append(
-                    {
-                        "name": case["name"],
-                        "family": case["family"],
-                        "mode": mode,
-                        "medianRatio": statistics.median(ratios),
-                        "pairs": pairs,
-                    }
-                )
-                print(
-                    f"{case['name']} {mode} median={statistics.median(ratios):.4f}",
-                    flush=True,
-                )
+    _check_registered_inputs(parser, args, baseline_memory_binary, pins, corpus, report)
+    _collect_benchmarks(
+        args,
+        corpus,
+        supervisor,
+        binary,
+        baseline_binary,
+        baseline_memory_binary,
+        candidate_memory_binary,
+        completed,
+        unavailable,
+    )
     report["complete"] = not unavailable
     for key, path in artifacts.items():
         report[key + "After"] = digest(path)
