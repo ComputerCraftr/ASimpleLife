@@ -5,11 +5,12 @@ from pathlib import Path
 import _python_bootstrap as _python_bootstrap
 import python_process as subprocess
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 import python_checks
-from verified_tooling.quality import python_quality
+from verified_tooling.quality import entry, python_quality
 
 
 class PythonChecksTest(unittest.TestCase):
@@ -68,19 +69,54 @@ class PythonChecksTest(unittest.TestCase):
         suite.addTest(right)
         self.assertEqual(python_checks.test_ids(suite), [left.id(), right.id()])
 
-    def test_resolved_cycle_rejected(self) -> None:
-        for body in ("def f(): f()", "def f(): g()\ndef g(): f()"):
-            with self.assertRaisesRegex(ValueError, "recursive Python call group"):
-                python_checks.check_callables(
-                    {"sample.py": (body.encode(), ast.parse(body))}
+    def test_shared_gate_rejects_cycles_and_duplicate_implementations(self) -> None:
+        for body, expected in (
+            ("def f(): f()", "recursive Python call group"),
+            ("def f(): g()\ndef g(): f()", "recursive Python call group"),
+            (
+                "def f(a,/): return a-1\ndef g(b,/): return b-1",
+                "duplicate Python implementations",
+            ),
+        ):
+            item = SimpleNamespace(
+                entry=SimpleNamespace(path="sample.py"), data=body.encode()
+            )
+            with self.subTest(body=body), self.assertRaisesRegex(ValueError, expected):
+                entry.parse_selection(
+                    (item,), set(), python_checks.check_interpreter_policy
                 )
-        acyclic = b"def f(): g()\ndef g(): pass"
-        python_checks.check_callables({"sample.py": (acyclic, ast.parse(acyclic))})
 
-    def test_duplicate_implementation_rejected(self) -> None:
-        data = b"def f(a,/): return a-1\ndef g(b,/): return b-1"
-        with self.assertRaisesRegex(ValueError, "duplicate Python implementations"):
-            python_checks.check_callables({"sample.py": (data, ast.parse(data))})
+    def test_shared_gate_parses_each_file_once_and_visits_same_tree(self) -> None:
+        items = tuple(
+            SimpleNamespace(entry=SimpleNamespace(path=name), data=data)
+            for name, data in (("one.py", b"x = 1\n"), ("two.py", b"y = 2\n"))
+        )
+        seen: list[tuple[str, ast.Module]] = []
+        with patch.object(
+            python_quality.source,
+            "parse_source",
+            wraps=python_quality.source.parse_source,
+        ) as parse:
+            names, _ = entry.parse_selection(
+                items, set(), lambda name, tree: seen.append((name, tree))
+            )
+        self.assertEqual(names, ["one.py", "two.py"])
+        self.assertEqual(parse.call_count, 2)
+        self.assertEqual([name for name, _ in seen], names)
+
+    def test_main_invokes_shared_entry_and_discovery(self) -> None:
+        with (
+            patch.object(entry, "run", return_value=["a.py"]) as run,
+            patch.object(python_checks, "run_tests") as tests,
+        ):
+            python_checks.main()
+        root = Path(python_checks.__file__).resolve().parents[2]
+        run.assert_called_once_with(
+            root,
+            links=frozenset({"verified_tooling"}),
+            visit=python_checks.check_interpreter_policy,
+        )
+        tests.assert_called_once_with(root, ["a.py"])
 
     def test_duplicate_test_ids_fail_closed(self) -> None:
         duplicate = unittest.FunctionTestCase(lambda: None)

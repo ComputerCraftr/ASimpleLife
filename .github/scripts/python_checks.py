@@ -5,8 +5,7 @@ from pathlib import Path
 import _python_bootstrap as _python_bootstrap
 import sys
 import unittest
-from verified_tooling.quality import python_quality
-from verified_tooling.source_ast import python_clones
+from verified_tooling.quality import entry
 
 
 def raw_interpreter_flags(source: str | ast.Module) -> list[int]:
@@ -124,16 +123,6 @@ def test_ids(suite: unittest.TestSuite) -> list[str]:
     return found
 
 
-def check_callables(parsed: dict[str, tuple[bytes, ast.Module]]) -> None:
-    inventory = python_clones.analyze_parsed(parsed)
-    graph = inventory.graph
-    print(
-        f"Static Python calls: {len(graph.edges)} resolved, {len(graph.unresolved)} unresolved, "
-        f"{len(inventory.records)} callables, {len(inventory.trivial)} declarations or constant lambdas"
-    )
-    python_clones.enforce(inventory)
-
-
 def run_tests(root: Path, files: list[str]) -> None:
     expected = {
         Path(name).stem for name in files if Path(name).name.startswith("test_")
@@ -157,14 +146,9 @@ def run_tests(root: Path, files: list[str]) -> None:
 
 def main() -> None:
     root = Path(__file__).resolve().parents[2]
-    parsed: dict[str, tuple[bytes, ast.Module]] = {}
-
-    def collect(name: str, data: bytes, tree: ast.Module) -> None:
-        check_interpreter_policy(name, tree)
-        parsed[name] = data, tree
-
-    files = python_quality.run(root, collect=collect, structure=True)
-    check_callables(parsed)
+    files = entry.run(
+        root, links=frozenset({"verified_tooling"}), visit=check_interpreter_policy
+    )
     run_tests(root, files)
 
 
