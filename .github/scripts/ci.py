@@ -116,6 +116,13 @@ def _run(
     command: list[str], *, stdout: int | None = None
 ) -> subprocess.CompletedProcess[str]:
     print("+", " ".join(map(str, command)), flush=True)
+    if command[:2] == ["cargo", "test"] or command[:3] == ["cargo", "miri", "test"]:
+        if stdout is not None:
+            raise ValueError("Cargo test output is owned by the harness verifier")
+        passed = workspace.run_workspace(command)
+        if passed <= 0:
+            raise ValueError("No passing Cargo tests")
+        return subprocess.CompletedProcess[str](command, 0)
     # Production Clippy requires the shared Cargo target and artifact verifier.
     # Only the exact native or rustup version probe may bypass that verifier.
     if command[0] == "cargo" and "clippy" in command[1:]:
@@ -127,13 +134,6 @@ def _run(
         )
         if not (native_probe or rustup_probe):
             raise ValueError("Clippy must run through the shared target verifier")
-    if command[:2] == ["cargo", "test"] or command[:3] == ["cargo", "miri", "test"]:
-        if stdout is not None:
-            raise ValueError("Cargo test output is owned by the harness verifier")
-        passed = workspace.run_workspace(command)
-        if passed <= 0:
-            raise ValueError("No passing Cargo tests")
-        return subprocess.CompletedProcess[str](command, 0)
     return subprocess.run(command, check=True, stdout=stdout, text=True)
 
 

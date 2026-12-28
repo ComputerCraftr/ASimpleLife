@@ -509,6 +509,12 @@ class PlanTests(unittest.TestCase):
                         ci.run(cmd)
                     check.assert_called_once_with(cmd)
 
+    def test_clippy_named_test_still_uses_workspace_verifier(self) -> None:
+        command = ["cargo", "test", "--lib", "clippy", "--", "--nocapture"]
+        with patch.object(workspace, "run_workspace", return_value=1) as verify:
+            self.assertEqual(ci.run(command).returncode, 0)
+        verify.assert_called_once_with(command)
+
     def test_direct_clippy_refuses_to_bypass_shared_target_verifier(self) -> None:
         for command in (
             ["cargo", "clippy", "--workspace"],
