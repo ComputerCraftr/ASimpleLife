@@ -324,7 +324,17 @@ fn validate_head(
         .args(["cat-file", "--batch"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
         .spawn()?;
+    // Git diagnostics must not interleave with the libtest result stream.
+    // Drain concurrently, keeping only a bounded prefix for errors.
+    let mut diagnostics = child.stderr.take().ok_or("missing Git diagnostics")?;
+    let reader = std::thread::spawn(move || -> std::io::Result<Vec<u8>> {
+        let mut prefix = Vec::new();
+        diagnostics.by_ref().take(4096).read_to_end(&mut prefix)?;
+        std::io::copy(&mut diagnostics, &mut std::io::sink())?;
+        Ok(prefix)
+    });
     let mut input = child.stdin.take().ok_or("missing Git input")?;
     let mut output = BufReader::new(child.stdout.take().ok_or("missing Git output")?);
     let mut requests = Vec::new();
@@ -368,11 +378,19 @@ fn validate_head(
     if !matches!(&written, Ok(Ok(()))) {
         let _ = child.kill();
     }
-    let status = child.wait()?;
+    let status = child.wait();
+    let prefix = reader
+        .join()
+        .map_err(|_| "Git diagnostic reader panicked")??;
+    let status = status?;
     result?;
     written??;
     if !status.success() {
-        return Err("Git blob read failed".into());
+        return Err(format!(
+            "Git blob read failed: {status}: {}",
+            String::from_utf8_lossy(&prefix)
+        )
+        .into());
     }
     if git_output(root, &["rev-parse", "--verify", "HEAD^{commit}"])? != head
         || git_output(root, &["ls-files", "--stage", "-z"])? != index
