@@ -72,6 +72,30 @@ def h2_guard_masks() -> set[int]:
     return masks
 
 
+def _h2_workload_words(case: H2Case, masks: set[int]) -> list[int]:
+    workload = case["workload"]
+    if workload["kind"] == "h2-empty-quadrants":
+        current = workload.get("tiles", [])
+    elif workload["kind"] == "tile-pair":
+        a, b = workload.get("bits_a"), workload.get("bits_b")
+        if a is None or b is None:
+            raise ValueError("missing H2 periodic tile")
+        current = [a, b]
+        if workload.get("level", 0) < 5:
+            raise ValueError("H2 periodic target must be level at least 5")
+    else:
+        raise ValueError("unsupported H2 target workload")
+    if not current or any(
+        type(word) is not int
+        or word <= 0
+        or word >= 1 << 64
+        or not any(word & ~mask == 0 for mask in masks)
+        for word in current
+    ):
+        raise ValueError(f"H2 target outside certificate mask: {case['name']}")
+    return current
+
+
 def validate_h2_targets(corpus: H2Corpus) -> None:
     masks = h2_guard_masks()
     if len(masks) != 8:
@@ -86,45 +110,29 @@ def validate_h2_targets(corpus: H2Corpus) -> None:
         if not cases:
             raise ValueError(f"missing H2 target cases in {split}")
         for case in cases:
-            workload = case["workload"]
-            if workload["kind"] == "h2-empty-quadrants":
-                current = workload.get("tiles", [])
-            elif workload["kind"] == "tile-pair":
-                a, b = workload.get("bits_a"), workload.get("bits_b")
-                if a is None or b is None:
-                    raise ValueError("missing H2 periodic tile")
-                current = [a, b]
-                if workload.get("level", 0) < 5:
-                    raise ValueError("H2 periodic target must be level at least 5")
-            else:
-                raise ValueError("unsupported H2 target workload")
-            if not current or any(
-                type(word) is not int
-                or word <= 0
-                or word >= 1 << 64
-                or not any(word & ~mask == 0 for mask in masks)
-                for word in current
-            ):
-                raise ValueError(f"H2 target outside certificate mask: {case['name']}")
-            words.update(current)
+            words.update(_h2_workload_words(case, masks))
         split_words.append(words)
     if split_words[0] & split_words[1]:
         raise ValueError("H2 target words overlap selection and holdout")
+
+
+def _d4_transform(bits: int, reflected: bool, rotations: int) -> int:
+    word = 0
+    for y in range(8):
+        for x in range(8):
+            if (bits >> (y * 8 + x)) & 1:
+                a, b = (7 - x if reflected else x), y
+                for _ in range(rotations):
+                    a, b = 7 - b, a
+                word |= 1 << (b * 8 + a)
+    return word
 
 
 def d4_tile_orbit(bits: int) -> set[int]:
     result: set[int] = set()
     for reflected in (False, True):
         for rotations in range(4):
-            word = 0
-            for y in range(8):
-                for x in range(8):
-                    if (bits >> (y * 8 + x)) & 1:
-                        a, b = (7 - x if reflected else x), y
-                        for _ in range(rotations):
-                            a, b = 7 - b, a
-                        word |= 1 << (b * 8 + a)
-            result.add(word)
+            result.add(_d4_transform(bits, reflected, rotations))
     return result
 
 
@@ -141,28 +149,103 @@ class D4Corpus(TypedDict):
     holdout: list[D4Case]
 
 
-def validate_d4_corpus(corpus: D4Corpus, profile: str = "legacy") -> None:
+def _d4_profile(profile: str) -> tuple[dict[str, int], int]:
     if profile == "legacy":
-        families = {
+        return {
             "d4-acquire": 4,
             "d4-repeat": 4,
             "snapshot-open": 2,
             "snapshot-round-trip": 2,
             "near-pressure": 2,
             "soup": 2,
-        }
-        pressure_limit = 32_000_000
-    elif profile in ("native-32mib-v1", "native-32mib-pressure40-v2"):
-        families = {
+        }, 32_000_000
+    if profile in ("native-32mib-v1", "native-32mib-pressure40-v2"):
+        return {
             "d4-acquire": 2,
             "d4-repeat": 2,
             "snapshot-open": 1,
             "snapshot-round-trip": 1,
             "near-pressure": 4,
-        }
-        pressure_limit = 33_554_432
-    else:
-        raise ValueError("unknown D4 corpus profile")
+        }, 33_554_432
+    raise ValueError("unknown D4 corpus profile")
+
+
+def _validate_d4_orbit(case: D4Case, profile: str, orbits: set[int]) -> None:
+    family = case["family"]
+    work = case["workload"]
+    bits = work["bits"]
+    if (
+        work["kind"] != "d4-orbit"
+        or type(bits) is not int
+        or not 0 < bits < 1 << 64
+        or work["repetitions"] != (1 if family == "d4-acquire" else 256)
+    ):
+        raise ValueError("invalid D4 orbit workload")
+    orbit = d4_tile_orbit(bits)
+    if (
+        (work["shape_class"] == "asymmetric" and len(orbit) != 8)
+        or (work["shape_class"] == "symmetric" and not 2 <= len(orbit) <= 7)
+        or work["shape_class"] not in ("asymmetric", "symmetric")
+    ):
+        raise ValueError("invalid D4 shape class")
+    if (profile == "legacy" and case["seed"] != bits) or min(orbit) in orbits:
+        raise ValueError("reused D4 orbit")
+    orbits.add(min(orbit))
+
+
+def _validate_d4_session(
+    case: D4Case, profile: str, split: str, pressure_limit: int
+) -> None:
+    family = case["family"]
+    work = case["workload"]
+    operation = "pressure-gc" if family == "near-pressure" else family
+    expected_side = (
+        40
+        if profile == "native-32mib-pressure40-v2"
+        and split == "holdout"
+        and family == "near-pressure"
+        else 32
+    )
+    if (
+        work["kind"] != "d4-session"
+        or work["operation"] != operation
+        or work["side"] != expected_side
+        or work["generations"] != 128
+        or (
+            family == "near-pressure"
+            and case.get("allocationHardLimitBytes") != pressure_limit
+        )
+    ):
+        raise ValueError("invalid D4 session workload")
+
+
+def _validate_d4_case(
+    case: D4Case,
+    profile: str,
+    split: str,
+    pressure_limit: int,
+    seeds: set[int],
+    orbits: set[int],
+) -> None:
+    family = case["family"]
+    work = case["workload"]
+    if type(case["seed"]) is not int or not 0 <= case["seed"] < 1 << 64:
+        raise ValueError("invalid D4 case seed")
+    seeds.add(case["seed"])
+    if family in ("d4-acquire", "d4-repeat"):
+        _validate_d4_orbit(case, profile, orbits)
+    elif family in ("snapshot-open", "snapshot-round-trip", "near-pressure"):
+        _validate_d4_session(case, profile, split, pressure_limit)
+    elif (
+        work["kind"] != "seeded-soup"
+        or work["side"] != 32
+        or work["generations"] != 128
+    ):
+        raise ValueError("invalid D4 soup workload")
+
+
+def validate_d4_corpus(corpus: D4Corpus, profile: str = "legacy") -> None:
+    families, pressure_limit = _d4_profile(profile)
     split_orbits: list[set[int]] = []
     split_seeds: list[set[int]] = []
     for split, cases in (
@@ -179,58 +262,7 @@ def validate_d4_corpus(corpus: D4Corpus, profile: str = "legacy") -> None:
         seeds: set[int] = set()
         orbits: set[int] = set()
         for case in cases:
-            family = case["family"]
-            work = case["workload"]
-            if type(case["seed"]) is not int or not 0 <= case["seed"] < 1 << 64:
-                raise ValueError("invalid D4 case seed")
-            seeds.add(case["seed"])
-            if family in ("d4-acquire", "d4-repeat"):
-                bits = work["bits"]
-                if (
-                    work["kind"] != "d4-orbit"
-                    or type(bits) is not int
-                    or not 0 < bits < 1 << 64
-                    or work["repetitions"] != (1 if family == "d4-acquire" else 256)
-                ):
-                    raise ValueError("invalid D4 orbit workload")
-                orbit = d4_tile_orbit(bits)
-                if (
-                    (work["shape_class"] == "asymmetric" and len(orbit) != 8)
-                    or (work["shape_class"] == "symmetric" and not 2 <= len(orbit) <= 7)
-                    or work["shape_class"] not in ("asymmetric", "symmetric")
-                ):
-                    raise ValueError("invalid D4 shape class")
-                if (profile == "legacy" and case["seed"] != bits) or min(
-                    orbit
-                ) in orbits:
-                    raise ValueError("reused D4 orbit")
-                orbits.add(min(orbit))
-            elif family in ("snapshot-open", "snapshot-round-trip", "near-pressure"):
-                operation = "pressure-gc" if family == "near-pressure" else family
-                expected_side = (
-                    40
-                    if profile == "native-32mib-pressure40-v2"
-                    and split == "holdout"
-                    and family == "near-pressure"
-                    else 32
-                )
-                if (
-                    work["kind"] != "d4-session"
-                    or work["operation"] != operation
-                    or work["side"] != expected_side
-                    or work["generations"] != 128
-                    or (
-                        family == "near-pressure"
-                        and case.get("allocationHardLimitBytes") != pressure_limit
-                    )
-                ):
-                    raise ValueError("invalid D4 session workload")
-            elif (
-                work["kind"] != "seeded-soup"
-                or work["side"] != 32
-                or work["generations"] != 128
-            ):
-                raise ValueError("invalid D4 soup workload")
+            _validate_d4_case(case, profile, split, pressure_limit, seeds, orbits)
         if len(seeds) != len(cases):
             raise ValueError("reused D4 case seed")
         split_orbits.append(orbits)
@@ -257,6 +289,67 @@ class FaqDemand(TypedDict):
     prelude_generations: NotRequired[int]
 
 
+def _faq_source_words(work: FaqDemand, sources: set[tuple[int, ...]]) -> None:
+    words, frame = work["words"], work["frame"]
+    marks = [[6, 7], [8, 7]] if frame == 0 else [[9, 7], [7, 7]]
+    if (
+        work["kind"] != "faq-four-tick"
+        or frame not in (0, 1)
+        or type(frame) is not int
+        or work["marks"] != marks
+        or work["seam"] != [0, 1, 2, 3, 4, 5]
+        or work["weights"] != [2, 5]
+        or work["work_budget"] != 20_000
+        or any(type(v) is not int for v in work["seam"] + work["weights"])
+        or any(type(v) is not int for mark in work["marks"] for v in mark)
+        or not isinstance(words, list)
+        or len(words) != 4
+        or any(type(w) is not int or not 0 <= w < 2**64 for w in words)
+        or tuple(words) in sources
+    ):
+        raise ValueError("invalid FAQ source or marked demand")
+    sources.add(tuple(words))
+
+
+def _faq_repetitions_and_prelude(work: FaqDemand, family: str) -> None:
+    repetitions = (
+        16 if family == "faq-warm" else (2 if family == "near-pressure" else 1)
+    )
+    if type(work.get("repetitions")) is not int or work["repetitions"] != repetitions:
+        raise ValueError("invalid FAQ repetition count")
+    if family == "near-pressure":
+        if work.get("background_side") != 32 or work.get("prelude_generations") != 128:
+            raise ValueError("FAQ pressure must evolve its actual retained root")
+    elif work.get("background_side", 0) != 0 or work.get("prelude_generations", 0) != 0:
+        raise ValueError("unexpected FAQ prelude")
+
+
+def _validate_faq_case(
+    case: D4Case, seeds: set[int], sources: set[tuple[int, ...]]
+) -> None:
+    seed = case["seed"]
+    if type(seed) is not int or not 0 <= seed < 2**64 or seed in seeds:
+        raise ValueError("invalid or reused FAQ seed")
+    seeds.add(seed)
+    if case.get("allocationHardLimitBytes") != 33_554_432:
+        raise ValueError("FAQ cap must be 32 MiB")
+    family = case["family"]
+    if family in ("faq-cold", "faq-warm", "near-pressure"):
+        work = cast(FaqDemand, case["workload"])
+        _faq_source_words(work, sources)
+        _faq_repetitions_and_prelude(work, family)
+    elif family == "soups":
+        if case["workload"] != {"kind": "seeded-soup", "side": 16, "generations": 32}:
+            raise ValueError("invalid FAQ soup control")
+    elif case["workload"] != {
+        "kind": "d4-session",
+        "operation": "snapshot-round-trip",
+        "side": 8,
+        "generations": 8,
+    }:
+        raise ValueError("invalid FAQ snapshot control")
+
+
 def validate_faq_corpus(corpus: D4Corpus) -> None:
     """Keep the independently frozen marked-demand and real-root pressure scope."""
     splits: list[tuple[set[int], set[tuple[int, ...]], set[str]]] = []
@@ -277,71 +370,7 @@ def validate_faq_corpus(corpus: D4Corpus) -> None:
         seeds: set[int] = set()
         sources: set[tuple[int, ...]] = set()
         for case in cases:
-            seed = case["seed"]
-            if type(seed) is not int or not 0 <= seed < 2**64 or seed in seeds:
-                raise ValueError("invalid or reused FAQ seed")
-            seeds.add(seed)
-            if case.get("allocationHardLimitBytes") != 33_554_432:
-                raise ValueError("FAQ cap must be 32 MiB")
-            family = case["family"]
-            if family in ("faq-cold", "faq-warm", "near-pressure"):
-                work = cast(FaqDemand, case["workload"])
-                words, frame = work["words"], work["frame"]
-                marks = [[6, 7], [8, 7]] if frame == 0 else [[9, 7], [7, 7]]
-                if (
-                    work["kind"] != "faq-four-tick"
-                    or frame not in (0, 1)
-                    or type(frame) is not int
-                    or work["marks"] != marks
-                    or work["seam"] != [0, 1, 2, 3, 4, 5]
-                    or work["weights"] != [2, 5]
-                    or work["work_budget"] != 20_000
-                    or any(type(v) is not int for v in work["seam"] + work["weights"])
-                    or any(type(v) is not int for mark in work["marks"] for v in mark)
-                    or not isinstance(words, list)
-                    or len(words) != 4
-                    or any(type(w) is not int or not 0 <= w < 2**64 for w in words)
-                    or tuple(words) in sources
-                ):
-                    raise ValueError("invalid FAQ source or marked demand")
-                sources.add(tuple(words))
-                repetitions = (
-                    16
-                    if family == "faq-warm"
-                    else (2 if family == "near-pressure" else 1)
-                )
-                if (
-                    type(work.get("repetitions")) is not int
-                    or work["repetitions"] != repetitions
-                ):
-                    raise ValueError("invalid FAQ repetition count")
-                if family == "near-pressure":
-                    if (
-                        work.get("background_side") != 32
-                        or work.get("prelude_generations") != 128
-                    ):
-                        raise ValueError(
-                            "FAQ pressure must evolve its actual retained root"
-                        )
-                elif (
-                    work.get("background_side", 0) != 0
-                    or work.get("prelude_generations", 0) != 0
-                ):
-                    raise ValueError("unexpected FAQ prelude")
-            elif family == "soups":
-                if case["workload"] != {
-                    "kind": "seeded-soup",
-                    "side": 16,
-                    "generations": 32,
-                }:
-                    raise ValueError("invalid FAQ soup control")
-            elif case["workload"] != {
-                "kind": "d4-session",
-                "operation": "snapshot-round-trip",
-                "side": 8,
-                "generations": 8,
-            }:
-                raise ValueError("invalid FAQ snapshot control")
+            _validate_faq_case(case, seeds, sources)
         splits.append((seeds, sources, {c["name"] for c in cases}))
     if any(splits[0][i] & splits[1][i] for i in range(3)):
         raise ValueError("FAQ selection and holdout overlap")

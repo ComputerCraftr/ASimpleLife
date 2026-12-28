@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Mapping, Sequence
-from typing import TypedDict
+from typing import Any, TypedDict
 import json
 from pathlib import Path
 
@@ -69,14 +69,9 @@ def verify_backoff(
     return all(w["regressionGatePassed"] for w in timing["workloads"].values())
 
 
-def qualify(
-    equal_registration: Path, pressure_registration: Path, output: Path
-) -> None:
-    equal_path = equal_registration.resolve(strict=True)
-    press_path = pressure_registration.resolve(strict=True)
-    equal_reg = json.loads(equal_path.read_text())
-    campaign, _ = promotion.validate_registration(equal_reg)
-    equal = json.loads((equal_path.parent / "report.json").read_text())
+def _equal_work_pairs(
+    equal_path: Path, campaign: promotion.Campaign, equal: dict[str, Any]
+) -> list[TimingPair]:
     items = {item["case"]["name"]: item for item in campaign["cases"]}
     seen: set[tuple[int, str, int]] = set()
     pairs = [
@@ -121,10 +116,16 @@ def qualify(
         promotion.WARMUPS + promotion.PAIRS
     ):
         raise ValueError("equal-work sample inventory is incomplete")
-    timing_plan = promotion.timing_campaign(campaign)
-    timing = timing_from_pairs(timing_plan, pairs)
-    if timing != equal["timing"]:
-        raise ValueError("reported timing differs from raw paired measurements")
+    return pairs
+
+
+def _pressure_inputs(
+    equal_path: Path,
+    press_path: Path,
+    equal_reg: dict[str, Any],
+    equal: dict[str, Any],
+    campaign: promotion.Campaign,
+) -> tuple[dict[str, Any], dict[str, Any], pressure.PressurePlan, bool]:
     p_reg = json.loads(press_path.read_text())
     p_report = json.loads((press_path.parent / "pressure-report.json").read_text())
     typed = pressure.registered_receipt_format(p_reg) == "json-v1"
@@ -143,7 +144,7 @@ def qualify(
         or cutover.digest(Path(pressure.__file__)) != p_reg["driverSha256"]
     ):
         raise ValueError("pressure plan or driver differs")
-    plan = json.loads(p_plan.read_text())
+    plan: pressure.PressurePlan = json.loads(p_plan.read_text())
     pressure.validate_plan(plan)
     if (
         (campaign["name"], plan["name"])
@@ -166,6 +167,12 @@ def qualify(
         for v in p_reg["artifacts"].values()
     ):
         raise ValueError("pressure executable differs")
+    return p_reg, p_report, plan, typed
+
+
+def _verify_pressure(
+    press_path: Path, plan: pressure.PressurePlan, p_report: dict[str, Any], typed: bool
+) -> None:
     out = press_path.parent
     for name in ("candidate", "reference", "reload"):
         if not json.loads((out / name / "supervised.status.json").read_text())[
@@ -190,6 +197,25 @@ def qualify(
         or p_report["checkpointSha256"] not in digests
     ):
         raise ValueError("pressure checkpoint evidence differs")
+
+
+def qualify(
+    equal_registration: Path, pressure_registration: Path, output: Path
+) -> None:
+    equal_path = equal_registration.resolve(strict=True)
+    press_path = pressure_registration.resolve(strict=True)
+    equal_reg = json.loads(equal_path.read_text())
+    campaign, _ = promotion.validate_registration(equal_reg)
+    equal = json.loads((equal_path.parent / "report.json").read_text())
+    pairs = _equal_work_pairs(equal_path, campaign, equal)
+    timing_plan = promotion.timing_campaign(campaign)
+    timing = timing_from_pairs(timing_plan, pairs)
+    if timing != equal["timing"]:
+        raise ValueError("reported timing differs from raw paired measurements")
+    _p_reg, p_report, plan, typed = _pressure_inputs(
+        equal_path, press_path, equal_reg, equal, campaign
+    )
+    _verify_pressure(press_path, plan, p_report, typed)
     backoff_ok = verify_backoff(timing_plan, pairs, equal)
     passed = (
         timing["qualified"]

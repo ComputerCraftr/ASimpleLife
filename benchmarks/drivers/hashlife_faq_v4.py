@@ -128,6 +128,40 @@ class Registration(TypedDict):
     measuredPairs: int
 
 
+def _frozen_workload(family: str, index: int, raw: bytes) -> Workload:
+    if family in ("faq-cold", "faq-warm", "near-pressure", "faq-refusal"):
+        frame = index
+        work: Workload = {
+            "kind": "faq-four-tick",
+            "words": [
+                int.from_bytes(raw[i : i + 8], "little") for i in range(8, 40, 8)
+            ],
+            "frame": frame,
+            "seam": [0, 1, 2, 3, 4, 5],
+            "marks": [[6, 7], [8, 7]] if frame == 0 else [[9, 7], [7, 7]],
+            "weights": [2, 5],
+            "work_budget": 0 if family == "faq-refusal" else 20_000,
+            "repetitions": 16
+            if family == "faq-warm"
+            else 2
+            if family == "near-pressure"
+            else 1,
+        }
+        if family == "near-pressure":
+            work["background_side"] = 72
+            work["prelude_generations"] = 224
+    elif family == "soups":
+        work = {"kind": "seeded-soup", "side": 16, "generations": 32}
+    else:
+        work = {
+            "kind": "d4-session",
+            "operation": "snapshot-round-trip",
+            "side": 8,
+            "generations": 8,
+        }
+    return work
+
+
 def frozen_corpus(version: int = 4) -> Corpus:
     """Immutable independent source words/seeds, determined before timing."""
     corpus: Corpus = {}
@@ -139,37 +173,7 @@ def frozen_corpus(version: int = 4) -> Corpus:
                 raw = hashlib.sha512(label).digest()
                 seed = int.from_bytes(raw[:8], "little")
                 name = f"faq-v{version}-{split}-{family}-{index}"
-                if family in ("faq-cold", "faq-warm", "near-pressure", "faq-refusal"):
-                    frame = index
-                    work: Workload = {
-                        "kind": "faq-four-tick",
-                        "words": [
-                            int.from_bytes(raw[i : i + 8], "little")
-                            for i in range(8, 40, 8)
-                        ],
-                        "frame": frame,
-                        "seam": [0, 1, 2, 3, 4, 5],
-                        "marks": [[6, 7], [8, 7]] if frame == 0 else [[9, 7], [7, 7]],
-                        "weights": [2, 5],
-                        "work_budget": 0 if family == "faq-refusal" else 20_000,
-                        "repetitions": 16
-                        if family == "faq-warm"
-                        else 2
-                        if family == "near-pressure"
-                        else 1,
-                    }
-                    if family == "near-pressure":
-                        work["background_side"] = 72
-                        work["prelude_generations"] = 224
-                elif family == "soups":
-                    work = {"kind": "seeded-soup", "side": 16, "generations": 32}
-                else:
-                    work = {
-                        "kind": "d4-session",
-                        "operation": "snapshot-round-trip",
-                        "side": 8,
-                        "generations": 8,
-                    }
+                work = _frozen_workload(family, index, raw)
                 cases.append(
                     {
                         "name": name,
@@ -230,6 +234,54 @@ def is_sha256(value: object) -> bool:
     return isinstance(value, str) and re.fullmatch(r"[0-9a-f]{64}", value) is not None
 
 
+def _validate_sample(role: str, sample: Sample, case: Case, digests: set[str]) -> None:
+    candidate = role in ("candidate", "candidate_audit")
+    if sample.get("requestSha256") != expected_request_hash(case, candidate):
+        raise ValueError("request/role attestation differs")
+    if (
+        sample.get("zeroStartState") is not True
+        or sample.get("warmPrefixComplete") is not False
+    ):
+        raise ValueError("not a fresh process/session")
+    m = sample["measurement"]
+    digest = m["exactDigest"]
+    if not is_sha256(digest):
+        raise ValueError("missing exact response digest")
+    digests.add(digest)
+    if (
+        sample.get("allocationAuditScope") != scope(case)
+        or m.get("profile") != "interface8"
+    ):
+        raise ValueError("incorrect audit scope")
+    path = m["pathReceipt"]
+    if m.get("fullGridMaterializations") != 0:
+        raise ValueError("unexpected whole-grid materialization")
+    if any(
+        path.get(k) is not True
+        for k in ("h2EmptyGuardEnabled", "packedParentEnabled", "separatorEnabled")
+    ):
+        raise ValueError("production baseline dispatch changed")
+    if case["workload"].get("kind") == "faq-four-tick" and not faq_witness(
+        sample, case, candidate
+    ):
+        raise ValueError("FAQ execution, refusal or memo counters mismatch")
+    peak = m["memoryEvidence"]["sampledOwnedPeakBytes"]
+    retained = sample["observedRetainedHighWaterBytes"]
+    if (
+        sample.get("trackedMemoryLimitBytes") != CAP
+        or type(peak) is not int
+        or type(retained) is not int
+        or not 0 < peak <= CAP
+        or not 0 <= retained <= CAP
+    ):
+        raise ValueError("owned memory limit or measurement invalid")
+    runs = path.get("gcRuns")
+    if case["family"] == "near-pressure" and (
+        max(peak, retained) < FLOOR or type(runs) is not int or runs < 1
+    ):
+        raise ValueError("actual pressure/reclamation not reached")
+
+
 def validate_samples(
     samples: dict[str, Sample], case: Case, previous: str | None = None
 ) -> tuple[str, float]:
@@ -245,51 +297,7 @@ def validate_samples(
         raise ValueError("missing timed, A/A or audit role")
     digests: set[str] = set()
     for role, sample in samples.items():
-        candidate = role in ("candidate", "candidate_audit")
-        if sample.get("requestSha256") != expected_request_hash(case, candidate):
-            raise ValueError("request/role attestation differs")
-        if (
-            sample.get("zeroStartState") is not True
-            or sample.get("warmPrefixComplete") is not False
-        ):
-            raise ValueError("not a fresh process/session")
-        m = sample["measurement"]
-        digest = m["exactDigest"]
-        if not is_sha256(digest):
-            raise ValueError("missing exact response digest")
-        digests.add(digest)
-        if (
-            sample.get("allocationAuditScope") != scope(case)
-            or m.get("profile") != "interface8"
-        ):
-            raise ValueError("incorrect audit scope")
-        path = m["pathReceipt"]
-        if m.get("fullGridMaterializations") != 0:
-            raise ValueError("unexpected whole-grid materialization")
-        if any(
-            path.get(k) is not True
-            for k in ("h2EmptyGuardEnabled", "packedParentEnabled", "separatorEnabled")
-        ):
-            raise ValueError("production baseline dispatch changed")
-        if case["workload"].get("kind") == "faq-four-tick" and not faq_witness(
-            sample, case, candidate
-        ):
-            raise ValueError("FAQ execution, refusal or memo counters mismatch")
-        peak = m["memoryEvidence"]["sampledOwnedPeakBytes"]
-        retained = sample["observedRetainedHighWaterBytes"]
-        if (
-            sample.get("trackedMemoryLimitBytes") != CAP
-            or type(peak) is not int
-            or type(retained) is not int
-            or not 0 < peak <= CAP
-            or not 0 <= retained <= CAP
-        ):
-            raise ValueError("owned memory limit or measurement invalid")
-        runs = path.get("gcRuns")
-        if case["family"] == "near-pressure" and (
-            max(peak, retained) < FLOOR or type(runs) is not int or runs < 1
-        ):
-            raise ValueError("actual pressure/reclamation not reached")
+        _validate_sample(role, sample, case, digests)
     if len(digests) != 1 or (previous is not None and previous not in digests):
         raise ValueError("response digest differs")
     upper, _ = promotion.audit_bounds(samples["candidate_audit"])
@@ -382,6 +390,63 @@ def registered(path: Path) -> tuple[Registration, Corpus, dict[str, Path]]:
     return reg, corpus, paths
 
 
+def _run_pair_samples(
+    paths: dict[str, Path],
+    case: Case,
+    raw: Path,
+    ordinal: int,
+    seen: set[tuple[int, str]],
+    trial: int,
+    pair: int,
+) -> tuple[dict[str, Sample], int]:
+    groups = [
+        [
+            ("baseline", "baseline", False),
+            ("candidate", "candidate", True),
+        ],
+        [
+            ("control_left", "baseline", False),
+            ("control_right", "baseline", False),
+        ],
+        [
+            ("baseline_audit", "baseline_audit", False),
+            ("candidate_audit", "candidate_audit", True),
+        ],
+    ]
+    reverse = (trial + pair) % 2
+    if reverse:
+        groups[0], groups[1] = groups[1], groups[0]
+    samples: dict[str, Sample] = {}
+    for group in groups:
+        for role, artifact, candidate in reversed(group) if reverse else group:
+            ordinal += 1
+            sample = cast(
+                Sample,
+                cutover.run(
+                    paths["supervisor"],
+                    paths[artifact],
+                    case,
+                    "faq-automatic",
+                    raw,
+                    ordinal,
+                    audit_scope=scope(case),
+                    faq_baseline=not candidate,
+                ),
+            )
+            pid, nonce = (
+                sample.get("processId"),
+                sample.get("processNonce"),
+            )
+            if type(pid) is not int or not isinstance(nonce, str):
+                raise ValueError("missing process identity")
+            identity = (pid, nonce)
+            if identity in seen:
+                raise ValueError("fresh process identity reused")
+            seen.add(identity)
+            samples[role] = sample
+    return samples, ordinal
+
+
 def run(args: argparse.Namespace) -> None:
     regpath = args.registration.resolve(strict=True)
     reg, corpus, paths = registered(regpath)
@@ -407,53 +472,9 @@ def run(args: argparse.Namespace) -> None:
             trials.append(ratios)
             for case in cases[trial:] + cases[:trial]:
                 for pair in range(promotion.WARMUPS + promotion.PAIRS):
-                    groups = [
-                        [
-                            ("baseline", "baseline", False),
-                            ("candidate", "candidate", True),
-                        ],
-                        [
-                            ("control_left", "baseline", False),
-                            ("control_right", "baseline", False),
-                        ],
-                        [
-                            ("baseline_audit", "baseline_audit", False),
-                            ("candidate_audit", "candidate_audit", True),
-                        ],
-                    ]
-                    reverse = (trial + pair) % 2
-                    if reverse:
-                        groups[0], groups[1] = groups[1], groups[0]
-                    samples: dict[str, Sample] = {}
-                    for group in groups:
-                        for role, artifact, candidate in (
-                            reversed(group) if reverse else group
-                        ):
-                            ordinal += 1
-                            sample = cast(
-                                Sample,
-                                cutover.run(
-                                    paths["supervisor"],
-                                    paths[artifact],
-                                    case,
-                                    "faq-automatic",
-                                    raw,
-                                    ordinal,
-                                    audit_scope=scope(case),
-                                    faq_baseline=not candidate,
-                                ),
-                            )
-                            pid, nonce = (
-                                sample.get("processId"),
-                                sample.get("processNonce"),
-                            )
-                            if type(pid) is not int or not isinstance(nonce, str):
-                                raise ValueError("missing process identity")
-                            identity = (pid, nonce)
-                            if identity in seen:
-                                raise ValueError("fresh process identity reused")
-                            seen.add(identity)
-                            samples[role] = sample
+                    samples, ordinal = _run_pair_samples(
+                        paths, case, raw, ordinal, seen, trial, pair
+                    )
                     digest, owned = validate_samples(
                         samples, case, previous.get(case["name"])
                     )
