@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import os
+import tempfile
 import unittest
 
 from verified_tooling.process import python_process as process
@@ -53,6 +54,14 @@ class LifeTileSharedTests(unittest.TestCase):
         report = self.report()
         lowering: bytes = process.check_output([lowerer], timeout=30)
         self.assertEqual(lowering, EXPECTED_HOL)
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "tile_layout.rs"
+            path.write_bytes(SOURCE.replace(b"(y % 8) * 8", b"(y % 7) * 8"))
+            rejected = process.run(
+                [lowerer, "--verify-source", str(path)], capture_output=True, timeout=30
+            )
+            self.assertNotEqual(rejected.returncode, 0)
+            self.assertEqual(rejected.stdout, b"")
         _source, result = life_tile.assemble(SOURCE, report, lowering)
         self.assertEqual(
             result.theory,
