@@ -136,7 +136,11 @@ def _run(
     if command[:2] == ["cargo", "test"] or command[:3] == ["cargo", "miri", "test"]:
         if stdout is not None:
             raise ValueError("Cargo test output is owned by the harness verifier")
-        passed = workspace.run_workspace(command)
+        # A cold MSVC release build can exceed the test discovery budget.
+        if canonical_os(sys.platform) == "windows" and command == commands("cross")[1]:
+            passed = workspace.run_workspace(command, compile_timeout=1800)
+        else:
+            passed = workspace.run_workspace(command)
         if passed <= 0:
             raise ValueError("No passing Cargo tests")
         return subprocess.CompletedProcess[str](command, 0)

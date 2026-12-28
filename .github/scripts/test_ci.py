@@ -503,11 +503,25 @@ class PlanTests(unittest.TestCase):
             for cmd in tests:
                 with (
                     self.subTest(command=cmd),
+                    patch.object(ci, "canonical_os", return_value="linux"),
                     patch.object(workspace, "run_workspace", return_value=0) as check,
                 ):
                     with self.assertRaisesRegex(ValueError, "No passing"):
                         ci.run(cmd)
                     check.assert_called_once_with(cmd)
+
+    def test_windows_cold_compile_budget_only_for_release_workspace(self) -> None:
+        release = ci.commands("cross")[1]
+        focused = ci.commands("native")[0]
+        with (
+            patch.object(ci, "canonical_os", return_value="windows"),
+            patch.object(workspace, "run_workspace", return_value=1) as verify,
+        ):
+            ci.run(release)
+            verify.assert_called_once_with(release, compile_timeout=1800)
+            verify.reset_mock()
+            ci.run(focused)
+            verify.assert_called_once_with(focused)
 
     def test_clippy_named_test_still_uses_workspace_verifier(self) -> None:
         command = ["cargo", "test", "--lib", "clippy", "--", "--nocapture"]
