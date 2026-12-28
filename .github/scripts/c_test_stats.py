@@ -6,7 +6,7 @@ import json
 import os
 from pathlib import Path
 import tempfile
-from typing import Any
+from typing import Any, cast
 
 FILE_ENV = "ASIMPLELIFE_C_TEST_STATS_FILE"
 MAX_BYTES = 16 * 1024 * 1024
@@ -26,8 +26,11 @@ def _nonnegative(value: Any) -> bool:
     return type(value) is int and value >= 0
 
 
-def _work(value: Any) -> bool:
-    if not isinstance(value, dict) or set(value) != {
+def _work(payload: object) -> bool:
+    if not isinstance(payload, dict):
+        return False
+    value = cast(dict[str, object], payload)
+    if set(value) != {
         "outcome",
         "compiler_invocations",
         "compiler_outcome",
@@ -48,10 +51,10 @@ def _work(value: Any) -> bool:
         and isinstance(value["milliseconds"], dict)
         and all(
             isinstance(key, str) and _nonnegative(item)
-            for key, item in value["milliseconds"].items()
+            for key, item in cast(dict[object, object], value["milliseconds"]).items()
         )
         and isinstance(value["notes"], list)
-        and all(isinstance(note, str) for note in value["notes"])
+        and all(isinstance(note, str) for note in cast(list[object], value["notes"]))
     )
 
 

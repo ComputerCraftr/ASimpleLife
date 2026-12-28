@@ -11,7 +11,7 @@ from unittest import mock
 
 import c_test_stats
 
-WORK = {
+WORK: dict[str, object] = {
     "outcome": "ok",
     "compiler_invocations": 1,
     "compiler_outcome": None,
@@ -47,11 +47,13 @@ class StatsTests(unittest.TestCase):
             mock.patch.dict(os.environ, {"ASIMPLELIFE_C_TEST_STATS": "1"}),
             redirect_stdout(io.StringIO()),
         ):
+            path: Path | None = None
             with self.assertRaisesRegex(RuntimeError, "cargo failed"):
                 with c_test_stats.cross_stats():
                     path = Path(os.environ[c_test_stats.FILE_ENV])
                     path.write_text("C_TEST_WORK " + json.dumps(WORK) + "\n")
                     raise RuntimeError("cargo failed")
+            assert path is not None
             self.assertFalse(path.exists())
 
     def test_disabled_removes_inherited_override(self) -> None:
