@@ -11,6 +11,7 @@ import unittest
 import _python_bootstrap as _python_bootstrap
 import ci_retention
 import python_process as process
+from verified_tooling.process import process_group
 
 
 @unittest.skipUnless(
@@ -94,8 +95,8 @@ class CiSupervisionTests(unittest.TestCase):
             grandchild = "\n".join(
                 (
                     "from pathlib import Path",
-                    "import sys,time",
-                    "Path(sys.argv[1]).touch()",
+                    "import os,sys,time",
+                    "Path(sys.argv[1]).write_text(str(os.getpid()))",
                     "while not Path(sys.argv[2]).exists(): time.sleep(.01)",
                     "Path(sys.argv[3]).touch()",
                 )
@@ -122,16 +123,25 @@ class CiSupervisionTests(unittest.TestCase):
                     f" p.run(p.python_argv('source','-c',{launcher!r},{grandchild!r},{str(ready)!r},{str(release)!r},{str(done)!r}),check=True,text=True)",
                 )
             )
+            adopted = False
             try:
-                with self.assertRaisesRegex(
-                    RuntimeError, "scratch could not be retired"
-                ):
+                with self.assertRaises(RuntimeError) as held:
                     ci_retention.supervise(
                         process.python_argv("source", "-c", code), root=root
                     )
+                adopted = isinstance(held.exception, process_group.GroupUnverified)
+                if adopted:
+                    self.assertEqual(
+                        str(held.exception),
+                        "unverified child outside the retired group",
+                    )
+                else:
+                    self.assertIn("scratch could not be retired", str(held.exception))
                 self.assertTrue(ready.exists())
                 self.assertFalse(done.exists())
-                self.assertTrue(any(path.is_dir() for path in root.iterdir()))
+                runs = [path for path in root.iterdir() if path.is_dir()]
+                self.assertEqual(len(runs), 1)
+                self.assertFalse(ci_retention.leases_are_free(runs[0] / "leases"))
             finally:
                 release.touch()
                 deadline = time.monotonic() + 5
@@ -141,6 +151,19 @@ class CiSupervisionTests(unittest.TestCase):
                     time.sleep(0.01)
                 if ready.exists():
                     self.assertTrue(done.exists())
+                    if adopted:
+                        # The detached fixture is now our direct child. Reap only
+                        # that exact PID and leave other children untouched.
+                        pid = int(ready.read_text())
+                        self.assertGreater(pid, 1)
+                        while time.monotonic() < deadline:
+                            child, status = os.waitpid(pid, os.WNOHANG)
+                            if child == pid:
+                                self.assertEqual(os.waitstatus_to_exitcode(status), 0)
+                                break
+                            time.sleep(0.01)
+                        else:
+                            self.fail("adopted fixture did not exit")
 
     def test_post_group_bytecode_is_refused_and_scratch_held(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
