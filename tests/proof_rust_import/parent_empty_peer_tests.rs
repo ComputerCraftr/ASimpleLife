@@ -1,11 +1,9 @@
 //! Lower the actual empty-peer decision used by the experimental scheduler.
 use asl_proof_import::parent_empty_peer;
 
-const SOURCE: &str =
-    include_str!("../../src/hashlife/scheduler/packed_parent/parent_extinction/empty_peer.rs");
+const SOURCE: &str = crate::proof_donors::PARENT_EMPTY_PEER.source;
 
-const CALLER: &str =
-    include_str!("../../src/hashlife/scheduler/packed_parent/parent_extinction.rs");
+const CALLER: &str = crate::proof_donors::PARENT_EXTINCTION.source;
 
 #[test]
 fn parent_empty_peer_imports_actual_budgeted_decision() -> Result<(), String> {

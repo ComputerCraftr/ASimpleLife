@@ -1,4 +1,7 @@
 //! Narrow, fail-closed syntax-directed importer for the separator port geometry.
+pub mod gc_dispatch;
+#[path = "../support/proof_donors.rs"]
+pub mod proof_donors;
 
 pub mod morton;
 

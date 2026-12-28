@@ -2,14 +2,11 @@ use super::lowering;
 
 #[test]
 fn polynomial_import_checks_types_and_lowers_indices() -> Result<(), String> {
-    let source = include_str!("../../src/hashlife/session/parent_polynomial.rs");
+    let source = crate::proof_donors::PARENT_POLYNOMIAL.source;
     let actual = lowering::parent_polynomial::translate_lanes(source)?;
     assert!(
-        lowering::parent_polynomial::translate(
-            source,
-            include_str!("../../src/hashlife/session/marked_parent.rs")
-        )?
-        .starts_with(&actual)
+        lowering::parent_polynomial::translate(source, crate::proof_donors::MARKED_PARENT.source)?
+            .starts_with(&actual)
     );
     assert_eq!(
         actual,
@@ -47,7 +44,7 @@ fn polynomial_import_checks_types_and_lowers_indices() -> Result<(), String> {
 
 #[test]
 fn matrix_power_rejects_wrong_nonfinal_square() -> Result<(), String> {
-    let source = include_str!("../../src/hashlife/session/parent_polynomial.rs");
+    let source = crate::proof_donors::PARENT_POLYNOMIAL.source;
     lowering::parent_matrix_power::translate_source(source)?;
     assert!(
         lowering::parent_matrix_power::translate_source(include_str!(
@@ -60,8 +57,8 @@ fn matrix_power_rejects_wrong_nonfinal_square() -> Result<(), String> {
 
 #[test]
 fn parent_jets_import_checks_case_shape_tick_and_renaming() -> Result<(), String> {
-    let polynomial = include_str!("../../src/hashlife/session/parent_polynomial.rs");
-    let parent = include_str!("../../src/hashlife/session/marked_parent.rs");
+    let polynomial = crate::proof_donors::PARENT_POLYNOMIAL.source;
+    let parent = crate::proof_donors::MARKED_PARENT.source;
     let original = lowering::parent_polynomial::translate_jets(polynomial, parent)?;
     let renamed = include_str!("fixtures/parent_jets_renamed.fixture");
     let parent_fixture = include_str!("fixtures/parent_jets_parent.fixture");

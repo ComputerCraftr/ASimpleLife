@@ -1,13 +1,12 @@
 //! Production geometry is lowered from the same factor builder that runs.
 use asl_proof_import::parent_extinction_geometry::{Geometry, extract, translate};
 
-const SOURCE: &str =
-    include_str!("../../src/hashlife/scheduler/packed_parent/parent_extinction/shared_exterior.rs");
+const SOURCE: &str = crate::proof_donors::PARENT_EXTINCTION_SHARED_EXTERIOR.source;
 
 #[test]
 fn parent_extinction_lowers_both_receiver_geometries() -> Result<(), String> {
     let geometries = extract(SOURCE)?;
-    let _generated = translate(SOURCE, include_str!("../../src/hashlife/morton.rs"))?;
+    let _generated = translate(SOURCE, crate::proof_donors::MORTON.source)?;
     assert_eq!(
         geometries,
         [

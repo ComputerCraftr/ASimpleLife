@@ -2,8 +2,7 @@ use super::lowering;
 
 #[test]
 fn miter_tri_import_tracks_boolean_semantics_and_renaming() -> Result<(), String> {
-    let actual =
-        include_str!("../../src/hashlife/scheduler/packed_parent/deep_constraint/compact_miter.rs");
+    let actual = crate::proof_donors::COMPACT_MITER.source;
     let original = lowering::miter_tri::translate(actual)?;
     let renamed = include_str!("fixtures/miter_tri_renamed.fixture");
     assert_eq!(original, lowering::miter_tri::translate(renamed)?);
@@ -16,8 +15,7 @@ fn miter_tri_import_tracks_boolean_semantics_and_renaming() -> Result<(), String
 
 #[test]
 fn miter_evaluator_helper_arms_are_source_checked() -> Result<(), String> {
-    let source =
-        include_str!("../../src/hashlife/scheduler/packed_parent/deep_constraint/compact_miter.rs");
+    let source = crate::proof_donors::COMPACT_MITER.source;
     lowering::miter_dispatch::replay_rules(source)?;
     lowering::miter_dispatch::check(source)?;
     assert!(
@@ -29,9 +27,7 @@ fn miter_evaluator_helper_arms_are_source_checked() -> Result<(), String> {
 
 #[test]
 fn packet_precision_import_rejects_wrong_scale() -> Result<(), String> {
-    let actual = include_str!(
-        "../../src/hashlife/scheduler/packed_parent/deep_constraint/compact_miter/hermite_wire.rs"
-    );
+    let actual = crate::proof_donors::HERMITE_WIRE.source;
     let generated = lowering::packet_precision::translate(actual)?;
     assert!(generated.contains("549755813888"));
     assert!(
@@ -45,9 +41,7 @@ fn packet_precision_import_rejects_wrong_scale() -> Result<(), String> {
 
 #[test]
 fn packet_verifier_import_tracks_choices_and_binding() -> Result<(), String> {
-    let actual = include_str!(
-        "../../src/hashlife/scheduler/packed_parent/deep_constraint/compact_miter/hermite_wire.rs"
-    );
+    let actual = crate::proof_donors::HERMITE_WIRE.source;
     let expected = lowering::packet_verifier::translate(actual)?;
     assert_eq!(
         expected,
@@ -72,9 +66,7 @@ fn packet_verifier_import_tracks_choices_and_binding() -> Result<(), String> {
 
 #[test]
 fn correlated_verifier_binding_rejects_wrong_joint_receiver() -> Result<(), String> {
-    let actual = include_str!(
-        "../../src/hashlife/scheduler/packed_parent/deep_constraint/compact_miter/hermite_wire/correlated.rs"
-    );
+    let actual = crate::proof_donors::CORRELATED.source;
     let original = lowering::packet_correlated::translate(actual)?;
     assert_eq!(
         original,
@@ -93,9 +85,7 @@ fn correlated_verifier_binding_rejects_wrong_joint_receiver() -> Result<(), Stri
 
 #[test]
 fn packet_recovery_source_binding_covers_actual_loop() -> Result<(), String> {
-    let actual = include_str!(
-        "../../src/hashlife/scheduler/packed_parent/deep_constraint/compact_miter/hermite_wire.rs"
-    );
+    let actual = crate::proof_donors::HERMITE_WIRE.source;
     let definitions = lowering::packet_recovery::translate(actual)?;
     assert!(definitions.contains("rust_packet_recover"));
     assert_eq!(
@@ -115,26 +105,21 @@ fn packet_recovery_source_binding_covers_actual_loop() -> Result<(), String> {
 
 #[test]
 fn packet_product_imports_real_source() -> Result<(), String> {
-    lowering::packet_product::translate(include_str!(
-        "../../src/hashlife/scheduler/packed_parent/deep_constraint/compact_miter/hermite_wire.rs"
-    ))
-    .map(|_| ())
+    lowering::packet_product::translate(crate::proof_donors::HERMITE_WIRE.source).map(|_| ())
 }
 
 #[test]
 fn periodic_monge_source_imports_actual_callers() -> Result<(), String> {
     lowering::periodic_source::translate(
-        include_str!("../../src/hashlife/session/periodic_source.rs"),
-        include_str!("../../src/hashlife/morton.rs"),
+        crate::proof_donors::PERIODIC_SOURCE.source,
+        crate::proof_donors::MORTON.source,
     )?;
-    lowering::monge_session::translate(include_str!("../../src/hashlife/session/faq_demand.rs"))?;
-    lowering::monge_session::retained_key(include_str!(
-        "../../src/hashlife/session/monge_cost.rs"
-    ))?;
+    lowering::monge_session::translate(crate::proof_donors::FAQ_SESSION.source)?;
+    lowering::monge_session::retained_key(crate::proof_donors::MONGE_COST.source)?;
     Ok(())
 }
 
 #[test]
 fn canonical_prefix_parent_imports_real_source() -> Result<(), String> {
-    lowering::d4_prefix_parent::translate(include_str!("../../src/hashlife.rs")).map(|_| ())
+    lowering::d4_prefix_parent::translate(crate::proof_donors::HASHLIFE.source).map(|_| ())
 }

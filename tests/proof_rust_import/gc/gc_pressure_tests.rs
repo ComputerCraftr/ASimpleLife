@@ -3,10 +3,10 @@ mod tests {
 
     #[test]
     fn rejects_secondary_accounting_release_and_guard_mutations() -> Result<(), String> {
-        let mandatory = include_str!("../../../src/hashlife/memory/mandatory.rs");
-        let discovery = include_str!("../../../src/hashlife/scheduler/discovery/arena.rs");
-        let lifecycle = include_str!("../../../src/hashlife/cache_lifecycle.rs");
-        let memory = include_str!("../../../src/hashlife/memory.rs");
+        let mandatory = crate::proof_donors::MANDATORY.source;
+        let discovery = crate::proof_donors::DISCOVERY_ARENA.source;
+        let lifecycle = crate::proof_donors::CACHE_LIFECYCLE.source;
+        let memory = crate::proof_donors::MEMORY.source;
         assert!(translate(mandatory, discovery, lifecycle, memory).is_ok());
         for (before, after) in [
             (

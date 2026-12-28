@@ -190,7 +190,8 @@ pub(super) fn publish_receipt(
 ) -> Result<()> {
     use std::io::Write as _;
     let mut donors = std::collections::BTreeMap::new();
-    for &(name, relative) in DONORS {
+    for donor in DONORS {
+        let (name, relative) = (donor.alias, donor.path);
         let digest = Sha256::digest(fs::read(scratch.join("typed-session/sources").join(name))?);
         donors.insert(relative, hex_digest(&digest));
     }
@@ -313,7 +314,8 @@ fn proof_receipt_records_inputs_before_scratch_retirement() -> Result<()> {
     let scratch = output.join("scratch");
     let sources = scratch.join("typed-session/sources");
     fs::create_dir_all(&sources)?;
-    for &(name, _) in DONORS {
+    for donor in DONORS {
+        let name = donor.alias;
         fs::write(sources.join(name), b"source")?;
     }
     fs::write(scratch.join("typed-session/ROOT"), b"session")?;

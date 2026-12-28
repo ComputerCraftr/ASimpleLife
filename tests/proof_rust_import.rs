@@ -1,6 +1,9 @@
+#[path = "proof_rust_import/catalog_tests.rs"]
+mod catalog_tests;
 use asl_proof_import as lowering;
-const MORTON_SOURCE: &str = include_str!("../src/hashlife/morton.rs");
-const TILE_LAYOUT: &str = include_str!("../src/hashlife/tile_layout.rs");
+use asl_proof_import::proof_donors;
+const MORTON_SOURCE: &str = crate::proof_donors::MORTON.source;
+const TILE_LAYOUT: &str = crate::proof_donors::TILE_LAYOUT.source;
 
 #[path = "proof_rust_import/syntax_path.rs"]
 mod syntax_path_fixtures;
@@ -40,10 +43,10 @@ fn multiline_mutations_preserve_checkout_line_endings() {
     }
 }
 
-const SOURCE: &str = include_str!("../src/hashlife/scheduler/packed_parent/separator.rs");
-const H1_SOURCE: &str = include_str!("../src/hashlife/kernels/future.rs");
-const PARENT_SOURCE: &str = include_str!("../src/hashlife/scheduler/packed_parent.rs");
-const H2_SOURCE: &str = include_str!("../src/hashlife/canonical/h2_guard.rs");
+const SOURCE: &str = crate::proof_donors::SEPARATOR.source;
+const H1_SOURCE: &str = crate::proof_donors::H1.source;
+const PARENT_SOURCE: &str = crate::proof_donors::PARENT.source;
+const H2_SOURCE: &str = crate::proof_donors::H2.source;
 
 #[test]
 fn export_h2_sat_input_when_requested() -> Result<(), Box<dyn std::error::Error>> {
@@ -544,16 +547,21 @@ fn emit_checked_out_theory_when_requested() -> Result<(), String> {
     // A failed regeneration must not leave a valid theory from an older donor.
     std::fs::write(&output, "(* Rust import generation did not complete. *)\n")
         .map_err(|e| e.to_string())?;
-    let source =
-        std::fs::read_to_string(root.join("src/hashlife/scheduler/packed_parent/separator.rs"))
-            .map_err(|e| e.to_string())?;
-    let h1_source = std::fs::read_to_string(root.join("src/hashlife/kernels/future.rs"))
-        .map_err(|e| e.to_string())?;
-    let parent_source =
-        std::fs::read_to_string(root.join("src/hashlife/scheduler/packed_parent.rs"))
-            .map_err(|e| e.to_string())?;
-    let layout = std::fs::read_to_string(root.join("src/hashlife/tile_layout.rs"))
-        .map_err(|e| e.to_string())?;
+    proof_donors::validate(root).map_err(|e| e.to_string())?;
+    let read = |donor: proof_donors::Donor| -> Result<String, String> {
+        let source = std::fs::read_to_string(root.join(donor.path)).map_err(|e| e.to_string())?;
+        if source != donor.source {
+            return Err(format!(
+                "Rust donor changed since compilation: {}",
+                donor.path
+            ));
+        }
+        Ok(source)
+    };
+    let source = read(proof_donors::SEPARATOR)?;
+    let h1_source = read(proof_donors::H1)?;
+    let parent_source = read(proof_donors::PARENT)?;
+    let layout = read(proof_donors::TILE_LAYOUT)?;
     let theory = lowering::render_theory(&source, &h1_source, &parent_source, &layout)?;
     std::fs::write(output, theory).map_err(|e| e.to_string())?;
     Ok(())
@@ -561,7 +569,7 @@ fn emit_checked_out_theory_when_requested() -> Result<(), String> {
 
 #[test]
 fn d4_composition_import_tracks_rust_entries_and_rejects_changed_indexing() -> Result<(), String> {
-    let source = include_str!("../src/symmetry.rs");
+    let source = crate::proof_donors::SYMMETRY.source;
     let table = lowering::d4_composition::import_composition(source)?;
     assert_eq!(table[0], [0, 1, 2, 3, 4, 5, 6, 7]);
     let rendered = lowering::d4_composition::render_composition(source)?;
@@ -600,8 +608,8 @@ fn d4_composition_import_tracks_rust_entries_and_rejects_changed_indexing() -> R
 
 #[test]
 fn d4_all_and_fingerprint_import_track_source_and_reject_configuration() -> Result<(), String> {
-    let symmetry = include_str!("../src/symmetry.rs");
-    let hashlife = include_str!("../src/hashlife.rs");
+    let symmetry = crate::proof_donors::SYMMETRY.source;
+    let hashlife = crate::proof_donors::HASHLIFE.source;
     let rendered = lowering::d4_composition::render_codes(symmetry, hashlife)?;
     assert!(rendered.contains("rust_d4_fingerprints ::"));
     assert_eq!(
@@ -640,7 +648,7 @@ fn d4_all_and_fingerprint_import_track_source_and_reject_configuration() -> Resu
 
 #[test]
 fn d4_coordinate_import_tracks_arms_and_rejects_unsupported_arithmetic() -> Result<(), String> {
-    let source = include_str!("../src/symmetry.rs");
+    let source = crate::proof_donors::SYMMETRY.source;
     let original = lowering::d4_coordinates::import_coordinates(source)?;
     let rendered = lowering::d4_coordinates::render_coordinates(source)?;
     assert!(rendered.contains("rust_d4_coordinate"));
@@ -666,10 +674,10 @@ fn d4_coordinate_import_tracks_arms_and_rejects_unsupported_arithmetic() -> Resu
 
 #[test]
 fn d4_normalization_interprets_actual_bounded_source() -> Result<(), String> {
-    let source = include_str!("../src/hashlife/canonical/d4_occurrence.rs");
-    let symmetry = include_str!("../src/symmetry.rs");
-    let hashlife = include_str!("../src/hashlife.rs");
-    let canonical = include_str!("../src/hashlife/canonical/mod.rs");
+    let source = crate::proof_donors::OCCURRENCE.source;
+    let symmetry = crate::proof_donors::SYMMETRY.source;
+    let hashlife = crate::proof_donors::HASHLIFE.source;
+    let canonical = crate::proof_donors::CANONICAL.source;
     lowering::d4_normalization::verify_module_links(hashlife, canonical)?;
     let disabled = mutate_once(
         canonical,
@@ -732,7 +740,7 @@ fn d4_normalization_interprets_actual_bounded_source() -> Result<(), String> {
 
 #[test]
 fn d4_occurrence_constructor_lowering_tracks_operations() -> Result<(), String> {
-    let source = include_str!("../src/hashlife/canonical/d4_occurrence.rs");
+    let source = crate::proof_donors::OCCURRENCE.source;
     let rendered = lowering::d4_occurrence_new::render_new(source)?;
     let shadowed = format!("{source}\ntype u64 = u32;\n");
     assert!(lowering::d4_occurrence_new::render_new(&shadowed).is_err());
@@ -750,7 +758,7 @@ fn d4_occurrence_constructor_lowering_tracks_operations() -> Result<(), String> 
 
 #[test]
 fn d4_occurrence_accessor_lowering_tracks_masks_and_shifts() -> Result<(), String> {
-    let source = include_str!("../src/hashlife/canonical/d4_occurrence.rs");
+    let source = crate::proof_donors::OCCURRENCE.source;
     let original = lowering::d4_occurrence_access::render_accessors(source)?;
     let shift = source.replacen("self.0 >> 3", "self.0 >> 4", 1);
     assert_ne!(shift, source);
@@ -772,7 +780,7 @@ fn d4_occurrence_accessor_lowering_tracks_masks_and_shifts() -> Result<(), Strin
 
 #[test]
 fn d4_occurrence_method_lowering_tracks_guards_and_composition() -> Result<(), String> {
-    let source = include_str!("../src/hashlife/canonical/d4_occurrence.rs");
+    let source = crate::proof_donors::OCCURRENCE.source;
     let original = lowering::d4_occurrence_methods::render_methods(source)?;
     let guard = source.replacen("stabilizer == 1", "stabilizer != 1", 1);
     assert_ne!(guard, source);
@@ -798,7 +806,7 @@ fn d4_occurrence_method_lowering_tracks_guards_and_composition() -> Result<(), S
 
 #[test]
 fn seven_mask_candidate_wiring_lowering_tracks_diagonal_and_shift() -> Result<(), String> {
-    let source = include_str!("../src/hashlife/scheduler/packed_parent/separator_candidate.rs");
+    let source = crate::proof_donors::CANDIDATE.source;
     let original = lowering::candidate_geometry::translate(source)?;
     let diagonal = source.replacen("se << 63", "se << 62", 1);
     assert_ne!(diagonal, source);
@@ -827,7 +835,7 @@ fn seven_mask_candidate_wiring_lowering_tracks_diagonal_and_shift() -> Result<()
 
 #[test]
 fn seven_mask_fold_lowering_tracks_semantic_mutations() -> Result<(), String> {
-    let source = include_str!("../src/hashlife/scheduler/packed_parent/separator_candidate.rs");
+    let source = crate::proof_donors::CANDIDATE.source;
     let original = lowering::candidate_fold::translate(source)?;
     for (old, new) in [
         ("a ^= contribution", "a |= contribution"),
@@ -845,7 +853,7 @@ fn seven_mask_fold_lowering_tracks_semantic_mutations() -> Result<(), String> {
 
 #[test]
 fn seven_mask_geometry_rejects_conditional_and_qualified_inputs() {
-    let source = include_str!("../src/hashlife/scheduler/packed_parent/separator_candidate.rs");
+    let source = crate::proof_donors::CANDIDATE.source;
     for (old, new) in [
         (
             "let [mut a, mut b, mut c] = h1.counts;",
@@ -863,7 +871,7 @@ fn seven_mask_geometry_rejects_conditional_and_qualified_inputs() {
 
 #[test]
 fn seven_mask_center_import_tracks_guard_and_crop() -> Result<(), String> {
-    let source = include_str!("../src/hashlife/scheduler/packed_parent/separator_candidate.rs");
+    let source = crate::proof_donors::CANDIDATE.source;
     let original = lowering::candidate_center::translate(source)?;
     for (old, new) in [("ticks != 2", "ticks != 3"), ("row * 8 + 4", "row * 8 + 3")] {
         let mutant = source.replacen(old, new, 1);
@@ -882,7 +890,7 @@ fn seven_mask_center_import_tracks_guard_and_crop() -> Result<(), String> {
 #[test]
 fn periodic_dense_import_checks_every_route_and_fallback() -> Result<(), String> {
     use lowering::dense_extinction::translate;
-    let source = include_str!("../src/hashlife/scheduler/discovery/h2_empty.rs");
+    let source = crate::proof_donors::DENSE_EXTINCTION.source;
     let hol = translate(source)?;
     assert!(hol.contains("rust_dense_result"));
     assert_eq!(
@@ -926,8 +934,8 @@ fn periodic_dense_import_checks_every_route_and_fallback() -> Result<(), String>
 
 #[test]
 fn physical_cost_literal_pins_observations_and_inlet_bits() -> Result<(), String> {
-    let source = include_str!("../src/hashlife/future/runtime/workloads/monge_four_tick.rs");
-    let faq = include_str!("../src/hashlife/session/faq_demand.rs");
+    let source = crate::proof_donors::MONGE_WORKLOAD.source;
+    let faq = crate::proof_donors::FAQ_SESSION.source;
     let lower = |s: &str| lowering::monge_literal::translate(s, faq);
     let original = lower(source)?;
     assert_eq!(
@@ -977,3 +985,8 @@ mod parent_polynomial_tests;
 
 #[path = "proof_rust_import/miter_tri_tests.rs"]
 mod miter_tri_tests;
+
+#[test]
+fn declared_proof_donors_are_tracked() -> Result<(), Box<dyn std::error::Error>> {
+    proof_donors::validate_membership(std::path::Path::new(env!("CARGO_MANIFEST_DIR")))
+}

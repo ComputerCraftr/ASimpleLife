@@ -1,14 +1,12 @@
 mod tests {
     use crate::lowering::encoded_port::{render_decoder, render_glider_positions};
 
-    const SOURCE: &str =
-        include_str!("../../../src/hashlife/scheduler/packed_parent/port_transport.rs");
-    const PARENT: &str = include_str!("../../../src/hashlife/scheduler/packed_parent.rs");
+    const SOURCE: &str = crate::proof_donors::PORTS.source;
+    const PARENT: &str = crate::proof_donors::PARENT.source;
 
     #[test]
     fn glider_import_checks_actual_seed_and_port_literals() -> Result<(), String> {
-        let source =
-            include_str!("../../../src/hashlife/scheduler/packed_parent/through_glider.rs");
+        let source = crate::proof_donors::GLIDER.source;
         let original = render_glider_positions(source, PARENT)?;
         let altered = source.replacen("(8, 8)", "(8, 9)", 1);
         assert_ne!(original, render_glider_positions(&altered, PARENT)?);

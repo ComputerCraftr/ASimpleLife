@@ -1,8 +1,8 @@
 mod tests {
     use crate::lowering::gc_shape_tail::translate;
-    const ROWS: &str = include_str!("../../../src/hashlife/shape_rows.rs");
-    const TRIM: &str = include_str!("../../../src/hashlife/gc/shape_trim.rs");
-    const GC: &str = include_str!("../../../src/hashlife/gc.rs");
+    const ROWS: &str = crate::proof_donors::SHAPE_ROWS.source;
+    const TRIM: &str = crate::proof_donors::SHAPE_TRIM.source;
+    const GC: &str = crate::proof_donors::GC.source;
     #[test]
     fn rejects_tail_and_publication_mutations() {
         assert!(translate(ROWS, TRIM, GC).is_ok());

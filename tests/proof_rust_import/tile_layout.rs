@@ -1,7 +1,7 @@
 //! Check the shared local packing operations before translating their callers.
 use syn::parse_quote;
 
-const SOURCE: &str = include_str!("../../src/hashlife/tile_layout.rs");
+const SOURCE: &str = crate::proof_donors::TILE_LAYOUT.source;
 
 fn perimeter(file: &mut syn::File) -> Result<syn::Expr, String> {
     let Some(syn::Item::Fn(f)) = file.items.pop() else {

@@ -24,262 +24,7 @@ enum ProofMode {
     Typed,
 }
 
-const DONORS: &[(&str, &str)] = &[
-    (
-        "eight_crop.rs",
-        "src/hashlife/scheduler/packed_parent/eight_crop.rs",
-    ),
-    ("active_index.rs", "src/hashlife/active_index.rs"),
-    ("dense.rs", "src/hashlife/active_index/dense.rs"),
-    ("Cargo.toml", "Cargo.toml"),
-    ("shape_handle.rs", "src/probe_table/shape_handle.rs"),
-    ("probe_table.rs", "src/probe_table.rs"),
-    (
-        "separator.rs",
-        "src/hashlife/scheduler/packed_parent/separator.rs",
-    ),
-    ("scalar_h1.rs", "src/hashlife/kernels/future.rs"),
-    ("h2_guard.rs", "src/hashlife/canonical/h2_guard.rs"),
-    ("symmetry.rs", "src/symmetry.rs"),
-    ("hashlife.rs", "src/hashlife.rs"),
-    (
-        "d4_occurrence.rs",
-        "src/hashlife/canonical/d4_occurrence.rs",
-    ),
-    ("d4_adapters.rs", "src/hashlife/canonical/d4_adapters.rs"),
-    ("d4_results.rs", "src/hashlife/canonical/results.rs"),
-    ("handles.rs", "src/hashlife/handles.rs"),
-    ("packed_leaf.rs", "src/hashlife/node/packed_leaf.rs"),
-    ("node.rs", "src/hashlife/node.rs"),
-    ("simd.rs", "src/hashlife/simd.rs"),
-    ("builders.rs", "src/hashlife/simd/builders.rs"),
-    ("d4_flush.rs", "src/hashlife/scheduler/flush.rs"),
-    ("canonical_mod.rs", "src/hashlife/canonical/mod.rs"),
-    (
-        "separator_candidate.rs",
-        "src/hashlife/scheduler/packed_parent/separator_candidate.rs",
-    ),
-    (
-        "packed_parent.rs",
-        "src/hashlife/scheduler/packed_parent.rs",
-    ),
-    (
-        "port_transport.rs",
-        "src/hashlife/scheduler/packed_parent/port_transport.rs",
-    ),
-    (
-        "deep_constraint.rs",
-        "src/hashlife/scheduler/packed_parent/deep_constraint.rs",
-    ),
-    (
-        "through_glider.rs",
-        "src/hashlife/scheduler/packed_parent/through_glider.rs",
-    ),
-    (
-        "through_physical.rs",
-        "src/hashlife/scheduler/packed_parent/through_glider/physical.rs",
-    ),
-    (
-        "through_workload.rs",
-        "src/hashlife/future/runtime/workloads/through_first_hit.rs",
-    ),
-    (
-        "through_mask.rs",
-        "src/hashlife/scheduler/packed_parent/through_mask.rs",
-    ),
-    (
-        "monge.rs",
-        "src/hashlife/scheduler/packed_parent/deep_constraint/monge.rs",
-    ),
-    (
-        "monge_four_tick.rs",
-        "src/hashlife/scheduler/packed_parent/deep_constraint/monge_four_tick.rs",
-    ),
-    (
-        "faq_ai.rs",
-        "src/hashlife/scheduler/packed_parent/deep_constraint/faq_ai.rs",
-    ),
-    (
-        "faq_four_tick.rs",
-        "src/hashlife/scheduler/packed_parent/faq_four_tick.rs",
-    ),
-    (
-        "closed_action.rs",
-        "src/hashlife/scheduler/packed_parent/closed_action.rs",
-    ),
-    (
-        "faq_workload.rs",
-        "src/hashlife/future/runtime/workloads/faq_four_tick.rs",
-    ),
-    (
-        "monge_workload.rs",
-        "src/hashlife/future/runtime/workloads/monge_four_tick.rs",
-    ),
-    ("monge_cost.rs", "src/hashlife/session/monge_cost.rs"),
-    ("bf_rom.rs", "src/bf/qft_board/layout/rom.rs"),
-    ("faq_runtime.rs", "src/hashlife/future/runtime.rs"),
-    ("layout.rs", "src/bf/qft_board/layout.rs"),
-    ("otca.rs", "src/bf/qft_board/otca.rs"),
-    ("advance.rs", "src/hashlife/advance.rs"),
-    ("reclamation.rs", "src/probe_table/reclamation.rs"),
-    ("bounded_release.rs", "src/hashlife/gc/bounded_release.rs"),
-    ("transform.rs", "src/hashlife/canonical/transform.rs"),
-    ("tail.rs", "src/hashlife/session/collection/tail.rs"),
-    (
-        "shape_reclaim.rs",
-        "src/hashlife/session/collection/shape_reclaim.rs",
-    ),
-    ("shape_rows.rs", "src/hashlife/shape_rows.rs"),
-    ("shape_trim.rs", "src/hashlife/gc/shape_trim.rs"),
-    ("qft_read.rs", "src/bf/qft_read.rs"),
-    ("qftasm.rs", "src/bf/qftasm.rs"),
-    ("bitgrid.rs", "src/bitgrid.rs"),
-    ("faq_demand.rs", "src/hashlife/session/faq_demand.rs"),
-    ("spatial.rs", "src/hashlife/scheduler/discovery/spatial.rs"),
-    ("task_slots.rs", "src/hashlife/scheduler/task_slots.rs"),
-    ("deps.rs", "src/hashlife/scheduler/deps.rs"),
-    ("discovery.rs", "src/hashlife/scheduler/discovery.rs"),
-    ("slot_search.rs", "src/hashlife/arena/slot_search.rs"),
-    ("arena.rs", "src/hashlife/arena.rs"),
-    (
-        "arena_pooled_access.rs",
-        "src/hashlife/arena/pooled_access.rs",
-    ),
-    ("arena_storage.rs", "src/hashlife/arena/storage.rs"),
-    ("arena_compaction.rs", "src/hashlife/arena/compaction.rs"),
-    ("block_pool.rs", "src/hashlife/arena/block_pool.rs"),
-    (
-        "grid_preparation.rs",
-        "src/hashlife/session/grid_preparation.rs",
-    ),
-    (
-        "grid_preparation_build.rs",
-        "src/hashlife/session/grid_preparation/build.rs",
-    ),
-    (
-        "prepared_columns.rs",
-        "src/hashlife/arena/prepared_columns.rs",
-    ),
-    (
-        "prepared_segment.rs",
-        "src/hashlife/arena/prepared_segment.rs",
-    ),
-    ("gc.rs", "src/hashlife/gc.rs"),
-    ("root_walk.rs", "src/hashlife/gc/root_walk.rs"),
-    ("shape_mark.rs", "src/hashlife/gc/shape_mark.rs"),
-    ("hashlife_session.rs", "src/hashlife/session.rs"),
-    (
-        "session_errors.rs",
-        "src/hashlife/session/session_errors.rs",
-    ),
-    (
-        "reserved_step.rs",
-        "src/hashlife/session/collection/reserved_step.rs",
-    ),
-    ("join_preflight.rs", "src/hashlife/node/join_preflight.rs"),
-    ("mandatory.rs", "src/hashlife/memory/mandatory.rs"),
-    (
-        "discovery_arena.rs",
-        "src/hashlife/scheduler/discovery/arena.rs",
-    ),
-    ("memory.rs", "src/hashlife/memory.rs"),
-    ("batch_prepare.rs", "src/hashlife/memory/batch_prepare.rs"),
-    (
-        "mandatory_nodes.rs",
-        "src/hashlife/memory/mandatory_nodes.rs",
-    ),
-    (
-        "tail_advance.rs",
-        "src/hashlife/session/collection/tail_advance.rs",
-    ),
-    ("cache_lifecycle.rs", "src/hashlife/cache_lifecycle.rs"),
-    ("conversion.rs", "src/hashlife/session/conversion.rs"),
-    ("shapes.rs", "src/hashlife/canonical/shapes.rs"),
-    ("d4_store.rs", "src/hashlife/canonical/d4_store.rs"),
-    ("shape_index.rs", "src/hashlife/canonical/shape_index.rs"),
-    ("kernels.rs", "src/hashlife/kernels.rs"),
-    ("d4_tile.rs", "src/hashlife/kernels/d4_tile.rs"),
-    ("d4_intern.rs", "src/hashlife/canonical/d4_intern.rs"),
-    (
-        "jump_collection.rs",
-        "src/hashlife/session/collection/jump_entry.rs",
-    ),
-    (
-        "jump_error.rs",
-        "src/hashlife/session/collection/advance_error.rs",
-    ),
-    (
-        "jump_cancellation.rs",
-        "src/hashlife/session/cancellation.rs",
-    ),
-    (
-        "pressure_retry.rs",
-        "src/hashlife/session/pressure_retry.rs",
-    ),
-    ("memory_lifetime.rs", "src/hashlife/memory/lifetime.rs"),
-    (
-        "transform_growth.rs",
-        "src/hashlife/memory/transform_growth.rs",
-    ),
-    (
-        "dense_extinction.rs",
-        "src/hashlife/scheduler/discovery/h2_empty.rs",
-    ),
-    ("marked_parent.rs", "src/hashlife/session/marked_parent.rs"),
-    ("planar_tick.rs", "src/hashlife/session/planar_tick.rs"),
-    (
-        "parent_polynomial.rs",
-        "src/hashlife/session/parent_polynomial.rs",
-    ),
-    ("morton.rs", "src/hashlife/morton.rs"),
-    ("tile_layout.rs", "src/hashlife/tile_layout.rs"),
-    ("through_session.rs", "src/hashlife/session/through_seam.rs"),
-    (
-        "disconnected_atlas.rs",
-        "src/hashlife/session/disconnected_atlas.rs",
-    ),
-    (
-        "compact_miter.rs",
-        "src/hashlife/scheduler/packed_parent/deep_constraint/compact_miter.rs",
-    ),
-    (
-        "hermite_wire.rs",
-        "src/hashlife/scheduler/packed_parent/deep_constraint/compact_miter/hermite_wire.rs",
-    ),
-    (
-        "wide_miter_source.rs",
-        "src/hashlife/scheduler/packed_parent/deep_constraint/wide_miter_source.rs",
-    ),
-    (
-        "parent_empty_peer.rs",
-        "src/hashlife/scheduler/packed_parent/parent_extinction/empty_peer.rs",
-    ),
-    (
-        "parent_extinction.rs",
-        "src/hashlife/scheduler/packed_parent/parent_extinction.rs",
-    ),
-    (
-        "parent_extinction_shared_exterior.rs",
-        "src/hashlife/scheduler/packed_parent/parent_extinction/shared_exterior.rs",
-    ),
-    (
-        "correlated.rs",
-        "src/hashlife/scheduler/packed_parent/deep_constraint/compact_miter/hermite_wire/correlated.rs",
-    ),
-    (
-        "parent_miter.rs",
-        "src/hashlife/scheduler/discovery/parent_miter.rs",
-    ),
-    (
-        "constraint_wave.rs",
-        "src/hashlife/scheduler/discovery/constraint_wave.rs",
-    ),
-    ("step0.rs", "src/hashlife/scheduler/discovery/step0.rs"),
-    (
-        "periodic_source.rs",
-        "src/hashlife/session/periodic_source.rs",
-    ),
-];
+use rust_import::proof_donors::{self, DONORS};
 
 pub(super) fn run() -> Result<()> {
     let Some(mode) = std::env::var_os("ASL_ISABELLE_PROOF_MODE") else {
@@ -482,7 +227,8 @@ pub(super) fn run() -> Result<()> {
 }
 
 fn verify_live_donors(root: &Path, sources: &Path) -> Result<()> {
-    for &(name, relative) in DONORS {
+    for donor in DONORS {
+        let (name, relative) = (donor.alias, donor.path);
         if fs::read(root.join(relative))? != fs::read(sources.join(name))? {
             return Err(format!("Rust donor changed during proof build: {relative}").into());
         }
@@ -548,144 +294,259 @@ fn stage(root: &Path, output: &Path, mode: &ProofMode) -> Result<PathBuf> {
 fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
     let sources = typed.join("sources");
     fs::create_dir_all(&sources)?;
-    let mut contents = Vec::with_capacity(DONORS.len());
+    proof_donors::validate(root)?;
+    let mut contents = std::collections::HashMap::new();
     let mut commands = String::new();
-    for &(name, relative) in DONORS {
+    for donor in DONORS {
+        let (name, relative) = (donor.alias, donor.path);
         let source = fs::read_to_string(root.join(relative))?;
+        if source != donor.source {
+            return Err(format!("Rust donor changed since compilation: {relative}").into());
+        }
         fs::write(sources.join(name), &source)?;
         write!(commands, "rust_file \"sources/{name}\" \"")?;
         for byte in Sha256::digest(source.as_bytes()) {
             write!(commands, "{byte:02x}")?;
         }
         commands.push_str("\"\n");
-        contents.push(source);
+        if contents.insert(name, source).is_some() {
+            return Err("duplicate donor alias".into());
+        }
     }
-    let [
-        eight_crop,
-        active,
-        dense,
-        manifest,
-        shape_handle,
-        probe_table,
-        separator,
-        h1,
-        h2,
-        symmetry,
-        hashlife,
-        occurrence,
-        adapters,
-        d4_results,
-        handles,
-        packed_leaf,
-        node,
-        simd,
-        builders,
-        d4_flush,
-        canonical,
-        candidate,
-        parent,
-        ports,
-        deep_constraint,
-        glider,
-        physical_seam,
-        physical_workload,
-        shortcut,
-        monge,
-        monge_four,
-        faq_ai,
-        faq,
-        sat,
-        faq_workload,
-        monge_workload,
-        monge_cost,
-        bf_rom,
-        faq_runtime,
-        layout,
-        otca,
-        advance,
-        reclamation,
-        bounded_release,
-        transform,
-        tail,
-        shape_reclaim,
-        shape_rows,
-        shape_trim,
-        qft_read,
-        qftasm,
-        bitgrid,
-        faq_session,
-        spatial,
-        slots,
-        deps,
-        discovery,
-        slot_search,
-        arena,
-        arena_pooled_access,
-        arena_storage,
-        arena_compaction,
-        block_pool,
-        grid_preparation,
-        grid_preparation_build,
-        prepared_columns,
-        prepared_segment,
-        gc,
-        root_walk,
-        shape_mark,
-        session_source,
-        errors,
-        stream,
-        preflight,
-        mandatory,
-        discovery_arena,
-        memory,
-        batch_prepare,
-        mandatory_nodes,
-        owner,
-        cache_lifecycle,
-        conversion,
-        shapes,
-        d4_store,
-        shape_index,
-        kernels,
-        d4_tile,
-        d4_intern,
-        jump_collection,
-        jump_error,
-        jump_cancellation,
-        pressure_retry,
-        memory_lifetime,
-        transform_growth,
-        dense_extinction,
-        marked_parent,
-        planar_tick,
-        parent_polynomial,
-        morton,
-        tile_layout,
-        through_session,
-        disconnected_atlas,
-        compact_miter,
-        hermite_wire,
-        wide_miter_source,
-        parent_empty_peer,
-        parent_extinction,
-        parent_extinction_shared_exterior,
-        correlated,
-        parent_miter,
-        constraint_wave,
-        step0,
-        periodic_source,
-    ] = contents.as_slice()
-    else {
-        return Err("missing Rust donor".into());
-    };
-    let raw_arena = arena;
-    let assembled_arena = rust_import::gc_arena_split::assemble(
-        arena,
-        arena_pooled_access,
-        arena_storage,
-        arena_compaction,
-    )?;
-    let arena = assembled_arena.as_str();
+    let eight_crop = contents
+        .get(proof_donors::EIGHT_CROP.alias)
+        .ok_or("missing Rust donor")?;
+    let active = contents
+        .get(proof_donors::ACTIVE.alias)
+        .ok_or("missing Rust donor")?;
+    let dense = contents
+        .get(proof_donors::DENSE.alias)
+        .ok_or("missing Rust donor")?;
+    let manifest = contents
+        .get(proof_donors::MANIFEST.alias)
+        .ok_or("missing Rust donor")?;
+    let separator = contents
+        .get(proof_donors::SEPARATOR.alias)
+        .ok_or("missing Rust donor")?;
+    let h1 = contents
+        .get(proof_donors::H1.alias)
+        .ok_or("missing Rust donor")?;
+    let h2 = contents
+        .get(proof_donors::H2.alias)
+        .ok_or("missing Rust donor")?;
+    let symmetry = contents
+        .get(proof_donors::SYMMETRY.alias)
+        .ok_or("missing Rust donor")?;
+    let hashlife = contents
+        .get(proof_donors::HASHLIFE.alias)
+        .ok_or("missing Rust donor")?;
+    let occurrence = contents
+        .get(proof_donors::OCCURRENCE.alias)
+        .ok_or("missing Rust donor")?;
+    let adapters = contents
+        .get(proof_donors::ADAPTERS.alias)
+        .ok_or("missing Rust donor")?;
+    let d4_results = contents
+        .get(proof_donors::D4_RESULTS.alias)
+        .ok_or("missing Rust donor")?;
+    let handles = contents
+        .get(proof_donors::HANDLES.alias)
+        .ok_or("missing Rust donor")?;
+    let packed_leaf = contents
+        .get(proof_donors::PACKED_LEAF.alias)
+        .ok_or("missing Rust donor")?;
+    let node = contents
+        .get(proof_donors::NODE.alias)
+        .ok_or("missing Rust donor")?;
+    let simd = contents
+        .get(proof_donors::SIMD.alias)
+        .ok_or("missing Rust donor")?;
+    let builders = contents
+        .get(proof_donors::BUILDERS.alias)
+        .ok_or("missing Rust donor")?;
+    let d4_flush = contents
+        .get(proof_donors::D4_FLUSH.alias)
+        .ok_or("missing Rust donor")?;
+    let canonical = contents
+        .get(proof_donors::CANONICAL.alias)
+        .ok_or("missing Rust donor")?;
+    let candidate = contents
+        .get(proof_donors::CANDIDATE.alias)
+        .ok_or("missing Rust donor")?;
+    let parent = contents
+        .get(proof_donors::PARENT.alias)
+        .ok_or("missing Rust donor")?;
+    let ports = contents
+        .get(proof_donors::PORTS.alias)
+        .ok_or("missing Rust donor")?;
+    let deep_constraint = contents
+        .get(proof_donors::DEEP_CONSTRAINT.alias)
+        .ok_or("missing Rust donor")?;
+    let glider = contents
+        .get(proof_donors::GLIDER.alias)
+        .ok_or("missing Rust donor")?;
+    let physical_seam = contents
+        .get(proof_donors::PHYSICAL_SEAM.alias)
+        .ok_or("missing Rust donor")?;
+    let physical_workload = contents
+        .get(proof_donors::PHYSICAL_WORKLOAD.alias)
+        .ok_or("missing Rust donor")?;
+    let shortcut = contents
+        .get(proof_donors::SHORTCUT.alias)
+        .ok_or("missing Rust donor")?;
+    let monge = contents
+        .get(proof_donors::MONGE.alias)
+        .ok_or("missing Rust donor")?;
+    let monge_four = contents
+        .get(proof_donors::MONGE_FOUR.alias)
+        .ok_or("missing Rust donor")?;
+    let faq_ai = contents
+        .get(proof_donors::FAQ_AI.alias)
+        .ok_or("missing Rust donor")?;
+    let faq = contents
+        .get(proof_donors::FAQ.alias)
+        .ok_or("missing Rust donor")?;
+    let sat = contents
+        .get(proof_donors::SAT.alias)
+        .ok_or("missing Rust donor")?;
+    let faq_workload = contents
+        .get(proof_donors::FAQ_WORKLOAD.alias)
+        .ok_or("missing Rust donor")?;
+    let monge_workload = contents
+        .get(proof_donors::MONGE_WORKLOAD.alias)
+        .ok_or("missing Rust donor")?;
+    let monge_cost = contents
+        .get(proof_donors::MONGE_COST.alias)
+        .ok_or("missing Rust donor")?;
+    let bf_rom = contents
+        .get(proof_donors::BF_ROM.alias)
+        .ok_or("missing Rust donor")?;
+    let faq_runtime = contents
+        .get(proof_donors::FAQ_RUNTIME.alias)
+        .ok_or("missing Rust donor")?;
+    let layout = contents
+        .get(proof_donors::LAYOUT.alias)
+        .ok_or("missing Rust donor")?;
+    let otca = contents
+        .get(proof_donors::OTCA.alias)
+        .ok_or("missing Rust donor")?;
+    let advance = contents
+        .get(proof_donors::ADVANCE.alias)
+        .ok_or("missing Rust donor")?;
+    let transform = contents
+        .get(proof_donors::TRANSFORM.alias)
+        .ok_or("missing Rust donor")?;
+    let tail = contents
+        .get(proof_donors::TAIL.alias)
+        .ok_or("missing Rust donor")?;
+    let qft_read = contents
+        .get(proof_donors::QFT_READ.alias)
+        .ok_or("missing Rust donor")?;
+    let qftasm = contents
+        .get(proof_donors::QFTASM.alias)
+        .ok_or("missing Rust donor")?;
+    let bitgrid = contents
+        .get(proof_donors::BITGRID.alias)
+        .ok_or("missing Rust donor")?;
+    let faq_session = contents
+        .get(proof_donors::FAQ_SESSION.alias)
+        .ok_or("missing Rust donor")?;
+    let spatial = contents
+        .get(proof_donors::SPATIAL.alias)
+        .ok_or("missing Rust donor")?;
+    let discovery = contents
+        .get(proof_donors::DISCOVERY.alias)
+        .ok_or("missing Rust donor")?;
+    let gc = contents
+        .get(proof_donors::GC.alias)
+        .ok_or("missing Rust donor")?;
+    let root_walk = contents
+        .get(proof_donors::ROOT_WALK.alias)
+        .ok_or("missing Rust donor")?;
+    let discovery_arena = contents
+        .get(proof_donors::DISCOVERY_ARENA.alias)
+        .ok_or("missing Rust donor")?;
+    let memory = contents
+        .get(proof_donors::MEMORY.alias)
+        .ok_or("missing Rust donor")?;
+    let conversion = contents
+        .get(proof_donors::CONVERSION.alias)
+        .ok_or("missing Rust donor")?;
+    let shapes = contents
+        .get(proof_donors::SHAPES.alias)
+        .ok_or("missing Rust donor")?;
+    let d4_store = contents
+        .get(proof_donors::D4_STORE.alias)
+        .ok_or("missing Rust donor")?;
+    let shape_index = contents
+        .get(proof_donors::SHAPE_INDEX.alias)
+        .ok_or("missing Rust donor")?;
+    let kernels = contents
+        .get(proof_donors::KERNELS.alias)
+        .ok_or("missing Rust donor")?;
+    let d4_tile = contents
+        .get(proof_donors::D4_TILE.alias)
+        .ok_or("missing Rust donor")?;
+    let d4_intern = contents
+        .get(proof_donors::D4_INTERN.alias)
+        .ok_or("missing Rust donor")?;
+    let dense_extinction = contents
+        .get(proof_donors::DENSE_EXTINCTION.alias)
+        .ok_or("missing Rust donor")?;
+    let marked_parent = contents
+        .get(proof_donors::MARKED_PARENT.alias)
+        .ok_or("missing Rust donor")?;
+    let planar_tick = contents
+        .get(proof_donors::PLANAR_TICK.alias)
+        .ok_or("missing Rust donor")?;
+    let parent_polynomial = contents
+        .get(proof_donors::PARENT_POLYNOMIAL.alias)
+        .ok_or("missing Rust donor")?;
+    let morton = contents
+        .get(proof_donors::MORTON.alias)
+        .ok_or("missing Rust donor")?;
+    let tile_layout = contents
+        .get(proof_donors::TILE_LAYOUT.alias)
+        .ok_or("missing Rust donor")?;
+    let through_session = contents
+        .get(proof_donors::THROUGH_SESSION.alias)
+        .ok_or("missing Rust donor")?;
+    let disconnected_atlas = contents
+        .get(proof_donors::DISCONNECTED_ATLAS.alias)
+        .ok_or("missing Rust donor")?;
+    let compact_miter = contents
+        .get(proof_donors::COMPACT_MITER.alias)
+        .ok_or("missing Rust donor")?;
+    let hermite_wire = contents
+        .get(proof_donors::HERMITE_WIRE.alias)
+        .ok_or("missing Rust donor")?;
+    let wide_miter_source = contents
+        .get(proof_donors::WIDE_MITER_SOURCE.alias)
+        .ok_or("missing Rust donor")?;
+    let parent_empty_peer = contents
+        .get(proof_donors::PARENT_EMPTY_PEER.alias)
+        .ok_or("missing Rust donor")?;
+    let parent_extinction = contents
+        .get(proof_donors::PARENT_EXTINCTION.alias)
+        .ok_or("missing Rust donor")?;
+    let parent_extinction_shared_exterior = contents
+        .get(proof_donors::PARENT_EXTINCTION_SHARED_EXTERIOR.alias)
+        .ok_or("missing Rust donor")?;
+    let correlated = contents
+        .get(proof_donors::CORRELATED.alias)
+        .ok_or("missing Rust donor")?;
+    let parent_miter = contents
+        .get(proof_donors::PARENT_MITER.alias)
+        .ok_or("missing Rust donor")?;
+    let constraint_wave = contents
+        .get(proof_donors::CONSTRAINT_WAVE.alias)
+        .ok_or("missing Rust donor")?;
+    let step0 = contents
+        .get(proof_donors::STEP0.alias)
+        .ok_or("missing Rust donor")?;
+    let periodic_source = contents
+        .get(proof_donors::PERIODIC_SOURCE.alias)
+        .ok_or("missing Rust donor")?;
     rust_import::d4_packed_scalar::translate_dispatch(kernels, shapes)?;
     let mut generated = rust_import::render_theory(separator, h1, parent, tile_layout)?;
     let mut h2_definition = rust_import::h2_guard::translate(h2, morton)?;
@@ -776,38 +637,71 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::faq_memo::translate(faq_session, faq, faq_runtime)?,
         rust_import::bf_read::translate(qft_read)?,
         rust_import::bf_ram::translate(layout, otca, qft_read)?,
-        rust_import::gc_directory::translate_split(
-            (
-                raw_arena,
-                arena_pooled_access,
-                arena_storage,
-                arena_compaction,
-            ),
-            prepared_columns,
-            batch_prepare,
-            manifest,
-            block_pool,
+        rust_import::gc_dispatch::translate(
+            rust_import::gc_dispatch::Relation::Directory,
+            &contents,
         )?,
-        rust_import::gc_pool_spare::translate(
-            block_pool,
-            grid_preparation,
-            grid_preparation_build,
+        rust_import::gc_dispatch::translate(
+            rust_import::gc_dispatch::Relation::PoolSpare,
+            &contents,
         )?,
-        rust_import::gc_pool_init::translate(prepared_segment)?,
-        rust_import::gc_pool_routes::translate(prepared_segment, arena)?,
-        rust_import::gc_pool_layout::translate(prepared_segment)?,
-        rust_import::gc_pool_packed::translate(arena, handles)?,
-        rust_import::gc_publication::translate(hashlife, arena_storage)?,
-        rust_import::gc_shape_coverage::translate(shape_mark)?,
-        rust_import::gc_shape_active::translate(shape_mark)?,
-        rust_import::gc_pool_epoch::translate(arena)?,
-        rust_import::gc_shape_tail::translate(shape_rows, shape_trim, gc)?,
-        rust_import::gc_shape_tail::translate_backing(shape_rows, memory, mandatory_nodes)?,
-        rust_import::gc_batch_owner::translate(batch_prepare, memory)?,
-        rust_import::gc_pages::verify_result_owners(cache_lifecycle)?,
-        rust_import::gc_shape_retention::translate(shape_handle, probe_table, shape_reclaim)?,
-        rust_import::gc_pages::translate(bounded_release, transform, dense, tail, shape_reclaim)?,
-        rust_import::gc_pages::translate_owned(tail, root_walk)?,
+        rust_import::gc_dispatch::translate(
+            rust_import::gc_dispatch::Relation::SegmentInitialization,
+            &contents,
+        )?,
+        rust_import::gc_dispatch::translate(
+            rust_import::gc_dispatch::Relation::PoolRoutes,
+            &contents,
+        )?,
+        rust_import::gc_dispatch::translate(
+            rust_import::gc_dispatch::Relation::PoolLayout,
+            &contents,
+        )?,
+        rust_import::gc_dispatch::translate(
+            rust_import::gc_dispatch::Relation::PoolPacked,
+            &contents,
+        )?,
+        rust_import::gc_dispatch::translate(
+            rust_import::gc_dispatch::Relation::Publication,
+            &contents,
+        )?,
+        rust_import::gc_dispatch::translate(
+            rust_import::gc_dispatch::Relation::ShapeCoverage,
+            &contents,
+        )?,
+        rust_import::gc_dispatch::translate(
+            rust_import::gc_dispatch::Relation::ShapeActive,
+            &contents,
+        )?,
+        rust_import::gc_dispatch::translate(
+            rust_import::gc_dispatch::Relation::PoolEpoch,
+            &contents,
+        )?,
+        rust_import::gc_dispatch::translate(
+            rust_import::gc_dispatch::Relation::ShapeTail,
+            &contents,
+        )?,
+        rust_import::gc_dispatch::translate(
+            rust_import::gc_dispatch::Relation::ShapeBacking,
+            &contents,
+        )?,
+        rust_import::gc_dispatch::translate(
+            rust_import::gc_dispatch::Relation::BatchOwner,
+            &contents,
+        )?,
+        rust_import::gc_dispatch::translate(
+            rust_import::gc_dispatch::Relation::ResultOwners,
+            &contents,
+        )?,
+        rust_import::gc_dispatch::translate(
+            rust_import::gc_dispatch::Relation::ShapeRetention,
+            &contents,
+        )?,
+        rust_import::gc_dispatch::translate(rust_import::gc_dispatch::Relation::Pages, &contents)?,
+        rust_import::gc_dispatch::translate(
+            rust_import::gc_dispatch::Relation::PagesOwned,
+            &contents,
+        )?,
         rust_import::bf_cpu::translate(qftasm)?,
         rust_import::faq_fallback::translate(faq_workload, faq_session)?,
         rust_import::monge_literal::translate(monge_workload, faq_session)?,
@@ -824,10 +718,16 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         rust_import::faq_reader::translate(node)?,
         rust_import::spatial_overlap::translate(simd, builders, d4_flush)?,
         rust_import::candidate_four_tick::translate(candidate)?,
-        rust_import::gc_mark::render_gc_mark_block(arena, gc, block_pool)?,
-        rust_import::gc_pages::translate_idle(active, dense)?,
-        rust_import::gc_idle_poll::translate(advance, bounded_release, reclamation)?,
-        rust_import::gc_walk::translate_block(root_walk, gc, arena, block_pool)?,
+        rust_import::gc_dispatch::translate(rust_import::gc_dispatch::Relation::Mark, &contents)?,
+        rust_import::gc_dispatch::translate(
+            rust_import::gc_dispatch::Relation::PagesIdle,
+            &contents,
+        )?,
+        rust_import::gc_dispatch::translate(
+            rust_import::gc_dispatch::Relation::IdlePoll,
+            &contents,
+        )?,
+        rust_import::gc_dispatch::translate(rust_import::gc_dispatch::Relation::Walk, &contents)?,
         rust_import::d4_shape_bytes::translate(handles)?,
         rust_import::d4_physical::translate(adapters, d4_results, symmetry)?,
         rust_import::d4_compare::translate(shapes, adapters, simd)?,
@@ -850,39 +750,49 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
             d4_flush,
         )?,
         rust_import::d4_task_frame::translate(d4_results, d4_flush)?,
-        rust_import::gc_task_slots::translate(slots, deps, discovery)?,
-        rust_import::gc_pressure::translate(mandatory, discovery_arena, cache_lifecycle, memory)?,
-        rust_import::gc_pressure::translate_publication(d4_results, d4_flush, memory)?,
-        rust_import::gc_slot::translate(slot_search)?,
-        rust_import::gc_slot::translate_window(slot_search, arena)?,
+        rust_import::gc_dispatch::translate(
+            rust_import::gc_dispatch::Relation::TaskSlots,
+            &contents,
+        )?,
+        rust_import::gc_dispatch::translate(
+            rust_import::gc_dispatch::Relation::Pressure,
+            &contents,
+        )?,
+        rust_import::gc_dispatch::translate(
+            rust_import::gc_dispatch::Relation::PressurePublication,
+            &contents,
+        )?,
+        rust_import::gc_dispatch::translate(rust_import::gc_dispatch::Relation::Slot, &contents)?,
+        rust_import::gc_dispatch::translate(
+            rust_import::gc_dispatch::Relation::SlotWindow,
+            &contents,
+        )?,
         rust_import::faq_session::translate_sample_cell(conversion)?,
-        rust_import::gc_reserved::translate_block_stack(
-            stream,
-            memory,
-            owner,
-            errors,
-            (arena, block_pool),
+        rust_import::gc_dispatch::translate(
+            rust_import::gc_dispatch::Relation::ReservedStack,
+            &contents,
         )?,
-        rust_import::gc_reserved::translate_vacancy(preflight)?,
-        rust_import::gc_reserved::translate_restore(session_source)?,
-        rust_import::gc_short_continuation::translate(stream, owner)?,
-        rust_import::gc_backoff::translate(pressure_retry, session_source)?,
-        rust_import::gc_retry_identity::translate_block(
-            memory,
-            mandatory_nodes,
-            memory_lifetime,
-            transform_growth,
-            session_source,
-            gc,
-            (arena, block_pool, prepared_segment),
+        rust_import::gc_dispatch::translate(
+            rust_import::gc_dispatch::Relation::Vacancy,
+            &contents,
         )?,
-        rust_import::gc_jump::translate(
-            jump_collection,
-            owner,
-            jump_error,
-            session_source,
-            jump_cancellation,
+        rust_import::gc_dispatch::translate(
+            rust_import::gc_dispatch::Relation::Restore,
+            &contents,
         )?,
+        rust_import::gc_dispatch::translate(
+            rust_import::gc_dispatch::Relation::ShortContinuation,
+            &contents,
+        )?,
+        rust_import::gc_dispatch::translate(
+            rust_import::gc_dispatch::Relation::Backoff,
+            &contents,
+        )?,
+        rust_import::gc_dispatch::translate(
+            rust_import::gc_dispatch::Relation::RetryIdentity,
+            &contents,
+        )?,
+        rust_import::gc_dispatch::translate(rust_import::gc_dispatch::Relation::Jump, &contents)?,
     ]
     .join("\n");
     let insertion = generated

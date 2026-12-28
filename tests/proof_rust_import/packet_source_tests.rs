@@ -1,8 +1,7 @@
 //! Acceptance of the checked-out physical packet source.
 use asl_proof_import::packet_source;
 
-const SOURCE: &str =
-    include_str!("../../src/hashlife/scheduler/packed_parent/deep_constraint/wide_miter_source.rs");
+const SOURCE: &str = crate::proof_donors::WIDE_MITER_SOURCE.source;
 
 #[test]
 fn packet_source_imports_production_port_geometry() -> Result<(), String> {

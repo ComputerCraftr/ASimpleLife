@@ -2,7 +2,7 @@ use super::{lowering, mutate_once};
 
 #[test]
 fn faq_circuit_import_tracks_operations_and_rejects_unsafe_syntax() -> Result<(), String> {
-    let source = include_str!("../../src/hashlife/scheduler/packed_parent/faq_four_tick.rs");
+    let source = crate::proof_donors::FAQ.source;
     let original = lowering::faq_circuit::translate(source)?;
     for (before, after) in [
         ("eight ^= carry3;", "eight |= carry3;"),
@@ -32,7 +32,7 @@ fn faq_circuit_import_tracks_operations_and_rejects_unsafe_syntax() -> Result<()
 
 #[test]
 fn sat_phase_import_evaluates_the_actual_constant_and_mutants() -> Result<(), String> {
-    let source = include_str!("../../src/hashlife/scheduler/packed_parent/closed_action.rs");
+    let source = crate::proof_donors::SAT.source;
     let original = lowering::sat_phases::translate(source)?;
     for (before, after) in [
         ("1 << 27", "1 << 26"),
@@ -58,7 +58,7 @@ fn sat_phase_import_evaluates_the_actual_constant_and_mutants() -> Result<(), St
 
 #[test]
 fn sat_scalar_import_checks_source_lookup_and_guard() -> Result<(), String> {
-    let source = include_str!("../../src/hashlife/scheduler/packed_parent/closed_action.rs");
+    let source = crate::proof_donors::SAT.source;
     let original = lowering::sat_scalar::translate(source)?;
     assert!(original.contains("rust_sat_advance_scalar"));
     for shadow in [
@@ -87,7 +87,7 @@ fn sat_scalar_import_checks_source_lookup_and_guard() -> Result<(), String> {
 
 #[test]
 fn sat_crop_import_tracks_actual_guard_and_shift() -> Result<(), String> {
-    let source = include_str!("../../src/hashlife/scheduler/packed_parent/closed_action.rs");
+    let source = crate::proof_donors::SAT.source;
     let original = lowering::sat_crop::translate(source)?;
     for (before, after) in [
         ("!(1..=4).contains", "!(1..=3).contains"),
@@ -111,7 +111,7 @@ fn sat_crop_import_tracks_actual_guard_and_shift() -> Result<(), String> {
 
 #[test]
 fn faq_trace_import_checks_order_and_u16_bounds() -> Result<(), String> {
-    let source = include_str!("../../src/hashlife/scheduler/packed_parent/faq_four_tick.rs");
+    let source = crate::proof_donors::FAQ.source;
     let original = lowering::faq_trace::translate(source)?;
     for (before, after) in [
         ("(1_u16, 2_u16)", "(2_u16, 2_u16)"),
@@ -137,7 +137,7 @@ fn faq_trace_import_checks_order_and_u16_bounds() -> Result<(), String> {
 
 #[test]
 fn encoded_interval_import_tracks_rust_control_and_types() -> Result<(), String> {
-    let source = include_str!("../../src/hashlife/scheduler/packed_parent/through_glider.rs");
+    let source = crate::proof_donors::GLIDER.source;
     let original = lowering::encoded_interval::translate(source)?;
     assert!(original.contains("definition rust_interval_step"));
     assert!(original.contains("definition rust_apply_interval"));
@@ -188,7 +188,7 @@ fn encoded_interval_import_tracks_rust_control_and_types() -> Result<(), String>
 
 #[test]
 fn encoded_nohit_import_rejects_changed_branch_semantics() -> Result<(), String> {
-    let source = include_str!("../../src/hashlife/scheduler/packed_parent/through_glider.rs");
+    let source = crate::proof_donors::GLIDER.source;
     let original = lowering::encoded_interval::translate_nohit(source)?;
     assert!(original.contains("definition rust_nohit_branch"));
     assert!(original.contains(r"\<Rightarrow>"));
@@ -238,7 +238,7 @@ fn encoded_nohit_import_rejects_changed_branch_semantics() -> Result<(), String>
 
 #[test]
 fn encoded_seam_import_rejects_incompatible_mutations() -> Result<(), String> {
-    let source = include_str!("../../src/hashlife/scheduler/packed_parent/through_glider.rs");
+    let source = crate::proof_donors::GLIDER.source;
     // Exercise the actual checked-out bytes and the opposite checkout convention.
     let other = super::donor_mutation::alternate_endings(source);
     assert_eq!(check_encoded_seam(source)?, check_encoded_seam(&other)?);
@@ -291,7 +291,7 @@ fn check_encoded_seam(source: &str) -> Result<String, String> {
 
 #[test]
 fn encoded_first_hit_selection_rejects_mutants() -> Result<(), String> {
-    let source = include_str!("../../src/hashlife/scheduler/packed_parent/through_glider.rs");
+    let source = crate::proof_donors::GLIDER.source;
     let original = lowering::encoded_interval::admission::translate_first_hit(source)?;
     assert!(original.contains("rust_two_value_first_hit"));
     let formatted = source.replacen(
@@ -320,7 +320,7 @@ fn encoded_first_hit_selection_rejects_mutants() -> Result<(), String> {
 
 #[test]
 fn sat_packed_import_tracks_masks_and_rejects_altered_primitives() -> Result<(), String> {
-    let source = include_str!("../../src/hashlife/scheduler/packed_parent/closed_action.rs");
+    let source = crate::proof_donors::SAT.source;
     let original = lowering::sat_packed::translate(source)?;
     for (before, after) in [
         ("admitted |= matches;", "admitted ^= matches;"),
@@ -353,7 +353,7 @@ fn sat_packed_import_tracks_masks_and_rejects_altered_primitives() -> Result<(),
 
 #[test]
 fn encoded_caller_receipt_rejects_composition_and_carry_mutants() -> Result<(), String> {
-    let source = include_str!("../../src/hashlife/scheduler/packed_parent/through_glider.rs");
+    let source = crate::proof_donors::GLIDER.source;
     let original = lowering::encoded_interval::caller::translate(source)?;
     assert!(original.contains("rust_caller_values"));
     assert!(original.contains("rust_mask_fold"));
@@ -387,7 +387,7 @@ fn encoded_caller_receipt_rejects_composition_and_carry_mutants() -> Result<(), 
 
 #[test]
 fn faq_support_import_tracks_loops_and_rejects_unsupported_bounds() -> Result<(), String> {
-    let source = include_str!("../../src/hashlife/scheduler/packed_parent/faq_four_tick.rs");
+    let source = crate::proof_donors::FAQ.source;
     let original = lowering::faq_cone::translate(source)?;
     let support = lowering::faq_cone::import_support(source)?;
     for (tick, row) in support.iter().enumerate() {
@@ -424,7 +424,7 @@ fn faq_support_import_tracks_loops_and_rejects_unsupported_bounds() -> Result<()
 
 #[test]
 fn faq_forward_import_tracks_every_factor_and_source_mutations() -> Result<(), String> {
-    let source = include_str!("../../src/hashlife/scheduler/packed_parent/faq_four_tick.rs");
+    let source = crate::proof_donors::FAQ.source;
     let support = lowering::faq_cone::import_support(source)?;
     let factors = lowering::faq_forward::import_factors(source)?;
     assert_eq!(factors.len(), 5);
@@ -484,7 +484,7 @@ fn faq_forward_import_tracks_every_factor_and_source_mutations() -> Result<(), S
 
 #[test]
 fn coefficient_preserves_widening_and_exact_division() -> Result<(), String> {
-    let source = include_str!("../../src/hashlife/scheduler/packed_parent/faq_four_tick.rs");
+    let source = crate::proof_donors::FAQ.source;
     let lower = lowering::faq_coefficient::translate;
     let expected = lower(source)?;
     assert_eq!(expected, lower(&source.replace("weight", "total"))?);
@@ -504,7 +504,7 @@ fn coefficient_preserves_widening_and_exact_division() -> Result<(), String> {
 
 #[test]
 fn faq_observation_import_tracks_source_selection_and_guards() -> Result<(), String> {
-    let source = include_str!("../../src/hashlife/scheduler/packed_parent/faq_four_tick.rs");
+    let source = crate::proof_donors::FAQ.source;
     let original = lowering::faq_observations::translate(source)?;
     let selections = lowering::faq_observations::import_selections(source)?;
     assert_eq!(selections[2], vec![(0, 0, 118), (0, 1, 120)]);
@@ -535,7 +535,7 @@ fn faq_observation_import_tracks_source_selection_and_guards() -> Result<(), Str
 
 #[test]
 fn faq_initialization_import_tracks_port_lookup_and_checked_coordinates() -> Result<(), String> {
-    let source = include_str!("../../src/hashlife/scheduler/packed_parent/faq_four_tick.rs");
+    let source = crate::proof_donors::FAQ.source;
     let original = lowering::faq_initialization::translate(source)?;
     let layout = lowering::faq_initialization::import_layout(source)?;
     assert_eq!(layout.len(), 99);
@@ -583,7 +583,7 @@ fn faq_initialization_import_tracks_port_lookup_and_checked_coordinates() -> Res
 
 #[test]
 fn faq_source_masks_track_bit_and_guard_mutations() -> Result<(), String> {
-    let source = include_str!("../../src/hashlife/scheduler/packed_parent/faq_four_tick.rs");
+    let source = crate::proof_donors::FAQ.source;
     let original = lowering::faq_masks::translate(source)?;
     let formatted = source.replacen(
         "assignment & (1 << port)",
@@ -610,7 +610,7 @@ fn faq_source_masks_track_bit_and_guard_mutations() -> Result<(), String> {
 
 #[test]
 fn imported_masks_follow_source_truth_and_routing() -> Result<(), String> {
-    const SOURCE: &str = include_str!("../../src/hashlife/scheduler/packed_parent/through_mask.rs");
+    const SOURCE: &str = crate::proof_donors::SHORTCUT.source;
     let original = lowering::encoded_masks::render(SOURCE)?;
     assert!(original.contains("definition rust_shortcut_truth"));
     assert!(original.contains("definition rust_shortcut_masks"));
@@ -652,10 +652,8 @@ fn imported_masks_follow_source_truth_and_routing() -> Result<(), String> {
 
 #[test]
 fn one_tick_receiver_rejects_guard_geometry_and_factor_mutations() -> Result<(), String> {
-    let binding =
-        include_str!("../../src/hashlife/scheduler/packed_parent/deep_constraint/faq_ai.rs");
-    let factors =
-        include_str!("../../src/hashlife/scheduler/packed_parent/deep_constraint/monge.rs");
+    let binding = crate::proof_donors::FAQ_AI.source;
+    let factors = crate::proof_donors::MONGE.source;
     let original = lowering::monge_receiver::translate(binding, factors)?;
     assert!(original.contains("rust_one_tick_port_masks = [61680,43690,52428,0,0,65280]"));
     assert_eq!(
@@ -717,8 +715,8 @@ fn one_tick_receiver_rejects_guard_geometry_and_factor_mutations() -> Result<(),
 
 #[test]
 fn planar_circuit_import_checks_masks_and_real_adapter() -> Result<(), String> {
-    let planar = include_str!("../../src/hashlife/session/planar_tick.rs");
-    let faq = include_str!("../../src/hashlife/scheduler/packed_parent/faq_four_tick.rs");
+    let planar = crate::proof_donors::PLANAR_TICK.source;
+    let faq = crate::proof_donors::FAQ.source;
     let original = lowering::planar_circuit::translate(planar, faq)?;
     let changed = mutate_once(planar, "0xaaaa_u16", "0xaaab_u16");
     assert_ne!(

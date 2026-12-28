@@ -1,2 +1,6 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Proof donors must match their Git blob bytes on every host.
+*.rs text eol=lf
+/Cargo.toml text eol=lf
