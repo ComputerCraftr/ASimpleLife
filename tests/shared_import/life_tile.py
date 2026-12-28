@@ -30,7 +30,7 @@ SOURCE = "src/hashlife/tile_layout.rs"
 SOURCE_SHA = "29e0dec9bb35f73a6109b835179017c7d436f06cd2dcb0f141d27ef45a5c5544"
 SLICE_SHA = "b69a2c2ce3991dbb34b18de1fb8b5e3d56c110a0e2748516c46776c99f73ffb2"
 TERM_SHA = "9c89df34d45a81eae80ba2f69eb8524a04e66fe85b27268d9886a0102cd7f6bf"
-SOURCE_RECEIPT_SHA = "95ad2c59ed962efa239cbf50c8e466010fcc9112cf20497ce486e777f935a1cd"
+SOURCE_RECEIPT_SHA = "c6cae18247826748a1c0deb232879c5be047ae7f3b85617c2bce38b09ac53928"
 LOWERING_SHA = "d1fb402ada339de92d59d0f53870f17ecfd9c6295baa52ac441abe325a63b252"
 SEMANTIC_SHA = "9d1b66d98edc67d7e624429e6b79c2ba02847c9e34aee6c38683a4b09978c859"
 TEMPLATE_SHA = "bc27379c13b38342245b57e84096350eaead0b7688cb22b2010fed46884988b1"
@@ -91,7 +91,7 @@ def assemble(
         expected_source_sha256=SOURCE_SHA,
         expected_language="rust",
         expected_adapter="syn",
-        expected_adapter_version="4",
+        expected_adapter_version="5",
         expected_template_sha256=digest(b"{{PROJECTIONS}}"),
         requirements=(requirement,),
         selected=("imp_life_tile_bit",),

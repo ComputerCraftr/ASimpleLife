@@ -3,7 +3,7 @@
 This is a bounded experiment for the actual `src/hashlife/tile_layout.rs::bit`
 function. The source SHA, selected callable, source fragment, source-stage
 receipt, semantic output and Isabelle template are pinned in `life_tile.py`.
-The selected v4 syn report explicitly reports one unresolved call and one opaque
+The selected v5 syn report explicitly reports one unresolved call and one opaque
 callable elsewhere in the file; neither is claimed to be checked. Other syn
 versions or changed source are refused until separately qualified.
 
@@ -29,7 +29,7 @@ python3 -B tests/shared_import/life_tile.py \
 The producer digests and both staging receipts are written alongside the theory;
 they do not assert proof success. The tracked theory in `fixtures/` is the exact
 expected staged output. The always-run `test_fixture_source_and_semantic_contract` validates the portable
-captured v4 syn report and expected lowering bytes; it does not execute either
+captured v5 syn report and expected lowering bytes; it does not execute either
 producer. `test_real_syn_report_matches_portable_fixture` requires
 `VERIFIED_TOOLING_RUST_CLONE_BIN`, and `test_actual_existing_syn_lowerer` requires
 `ASL_TILE_LOWERER`. These producer checks and native Isabelle remain explicit

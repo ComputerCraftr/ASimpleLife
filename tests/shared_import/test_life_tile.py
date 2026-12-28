@@ -21,11 +21,17 @@ abbreviation rust_tile_bit :: "nat \\<Rightarrow> nat \\<Rightarrow> nat" where
 class LifeTileSharedTests(unittest.TestCase):
     def fixture_report(self) -> bytes:
         return (
-            ROOT / "tests/shared_import/fixtures/tile_layout.syn-v4.json"
+            ROOT / "tests/shared_import/fixtures/tile_layout.syn-v5.json"
         ).read_bytes()
 
     def test_fixture_source_and_semantic_contract(self) -> None:
         report = self.fixture_report()
+        with self.assertRaises(ValueError):
+            life_tile.assemble(
+                SOURCE,
+                report.replace(b'"adapter_version":"5"', b'"adapter_version":"4"'),
+                EXPECTED_HOL,
+            )
         source, result = life_tile.assemble(SOURCE, report, EXPECTED_HOL)
         self.assertIn(b"rust_tile_bit x y", result.theory)
         self.assertIn(b'"proofChecked":false', result.receipt)
