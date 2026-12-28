@@ -7,49 +7,70 @@ import shutil
 import sys
 
 from verified_tooling.build_policy import clang_format
-from verified_tooling.source_ast.git_inventory import snapshot_git
+from verified_tooling.source_ast.git_inventory import GitInventory, snapshot_git
 
-PIN = "requirements-c-format-ci.txt"
+PIN = "requirements-quality.txt"
+
+
+def authenticated_pin(root: Path) -> tuple[GitInventory, GitInventory, bytes]:
+    parent = snapshot_git(
+        root,
+        "HEAD",
+        targets=frozenset({"requirements-python-ci.txt"}),
+        excluded_gitlinks=frozenset({"verified_tooling"}),
+    )
+    requirements = root / "requirements-python-ci.txt"
+    if (
+        requirements.resolve(strict=True) != requirements
+        or requirements.read_bytes() != parent.files[0].data
+    ):
+        raise ValueError("Python requirements changed")
+    if (
+        b"-r verified_tooling/requirements-quality.txt"
+        not in requirements.read_bytes().splitlines()
+    ):
+        raise ValueError("shared quality requirements missing")
+    links = [
+        link for link in parent.excluded_gitlinks if link.path == "verified_tooling"
+    ]
+    if len(links) != 1:
+        raise ValueError("shared quality gitlink missing")
+    donor = root / "verified_tooling"
+    if donor.resolve(strict=True) != donor:
+        raise ValueError("shared quality gitlink is not canonical")
+    pin = snapshot_git(donor, links[0].oid, targets=frozenset({PIN}))
+    head = snapshot_git(donor, "HEAD", targets=frozenset({PIN}))
+    version_file = donor / PIN
+    if (
+        pin != head
+        or version_file.resolve(strict=True) != version_file
+        or version_file.read_bytes() != pin.files[0].data
+    ):
+        raise ValueError("C formatter version pin changed")
+    lines = [
+        line
+        for line in pin.files[0].data.splitlines()
+        if line.startswith(b"clang-format==")
+    ]
+    if len(lines) != 1 or not lines[0].removeprefix(b"clang-format=="):
+        raise ValueError("invalid C formatter version pin")
+    return parent, pin, lines[0].removeprefix(b"clang-format==")
 
 
 def check(root: Path) -> None:
     root = root.resolve(strict=True)
-    pin = snapshot_git(
-        root,
-        "HEAD",
-        targets=frozenset({PIN}),
-        excluded_gitlinks=frozenset({"verified_tooling"}),
-    )
-    version_file = root / PIN
-    if (
-        version_file.resolve(strict=True) != version_file
-        or version_file.read_bytes() != pin.files[0].data
-    ):
-        raise ValueError("C formatter version pin changed")
-    text = pin.files[0].data.decode("utf-8").strip()
-    if not text.startswith("clang-format==") or not text.removeprefix("clang-format=="):
-        raise ValueError("invalid C formatter version pin")
+    parent, pin, version = authenticated_pin(root)
     executable = shutil.which("clang-format")
     if executable is None:
         raise ValueError("clang-format is unavailable")
     receipt = clang_format.check_snapshot(
         root,
-        revision=pin.revision,
+        revision=parent.revision,
         excluded_gitlinks=frozenset({"verified_tooling"}),
         clang_format=Path(executable),
-        expected_version="clang-format version " + text.removeprefix("clang-format=="),
+        expected_version="clang-format version " + version.decode("ascii"),
     )
-    after = snapshot_git(
-        root,
-        "HEAD",
-        targets=frozenset({PIN}),
-        excluded_gitlinks=frozenset({"verified_tooling"}),
-    )
-    if (
-        after != pin
-        or version_file.resolve(strict=True) != version_file
-        or version_file.read_bytes() != pin.files[0].data
-    ):
+    if authenticated_pin(root) != (parent, pin, version):
         raise ValueError("C formatter version pin changed during checking")
     print(
         f"Checked {len(receipt.paths)} tracked C files and templates; source sha256={receipt.source_sha256}",

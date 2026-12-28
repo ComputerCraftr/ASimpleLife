@@ -45,24 +45,44 @@ class PlanTests(unittest.TestCase):
         self.assertTrue((root / "verified_tooling/requirements-quality.txt").is_file())
 
     def test_setup_reports_failure_and_preserves_status(self) -> None:
-        for tool, code, expected in (
-            ("pip", 1, "Pinned Python and C tool installation"),
-            ("docker", 125, "Docker image or container startup"),
-            ("docker", 3, "Workflow validation (actionlint)"),
+        failed = subprocess.CalledProcessError(1, ["pip", "private-path"])
+        with (
+            patch("ci.quality_bootstrap.setup", side_effect=failed),
+            patch("builtins.print") as output,
         ):
-            failed = subprocess.CalledProcessError(code, [tool, "private-path"])
+            with self.assertRaises(subprocess.CalledProcessError) as raised:
+                ci.main(["quality-setup"])
+            self.assertIs(raised.exception, failed)
+            output.assert_called_once_with(
+                "::error title=Quality setup::Pinned Python and C tool installation exited with status 1",
+                flush=True,
+            )
+        for code, expected in (
+            (125, "Docker image or container startup"),
+            (3, "Workflow validation (actionlint)"),
+        ):
+            failed = subprocess.CalledProcessError(code, ["docker"])
             with (
-                self.subTest(tool=tool, code=code),
+                self.subTest(code=code),
                 patch(
-                    "ci.run",
-                    side_effect=[failed] if tool == "pip" else [None, None, failed],
-                ) as run,
+                    "ci.quality_bootstrap.setup",
+                    return_value=(Path("/venv/bin/python"), Path("/wheel")),
+                ),
+                patch.dict(
+                    os.environ,
+                    {
+                        "GITHUB_ACTIONS": "true",
+                        "GITHUB_ENV": "/env",
+                        "GITHUB_PATH": "/path",
+                    },
+                ),
+                patch("ci.quality_bootstrap.github_outputs"),
+                patch("ci.run", side_effect=[None, failed]),
                 patch("builtins.print") as output,
             ):
                 with self.assertRaises(subprocess.CalledProcessError) as raised:
                     ci.main(["quality-setup"])
                 self.assertIs(raised.exception, failed)
-                self.assertEqual(run.call_count, 1 if tool == "pip" else 3)
                 output.assert_called_once_with(
                     f"::error title=Quality setup::{expected} exited with status {code}",
                     flush=True,
@@ -70,21 +90,52 @@ class PlanTests(unittest.TestCase):
 
     def test_actionlint_fallback_changes_only_registry_and_checks_once(self) -> None:
         failed = subprocess.CalledProcessError(1, ["docker", "pull"])
-        with patch("ci.run", side_effect=[None, failed, None, None]) as run:
+        with (
+            patch(
+                "ci.quality_bootstrap.setup",
+                return_value=(Path("/venv/bin/python"), Path("/wheel")),
+            ) as setup,
+            patch.dict(
+                os.environ,
+                {
+                    "GITHUB_ACTIONS": "true",
+                    "GITHUB_ENV": "/env",
+                    "GITHUB_PATH": "/path",
+                },
+            ),
+            patch("ci.quality_bootstrap.github_outputs") as outputs,
+            patch("ci.run", side_effect=[failed, None, None]) as run,
+        ):
             ci.main(["quality-setup"])
-        _, mirror, hub, lint = [call.args[0] for call in run.call_args_list]
+        self.assertEqual(
+            setup.call_args.args[1], ci_retention.ROOT / "requirements-python-ci.txt"
+        )
+        outputs.assert_called_once_with(
+            Path("/venv/bin/python"), Path("/wheel"), Path("/env"), Path("/path")
+        )
+        mirror, hub, lint = [call.args[0] for call in run.call_args_list]
         self.assertEqual(mirror, ["docker", "pull", "mirror.gcr.io/" + hub[2]])
         self.assertEqual(hub[:2], ["docker", "pull"])
         self.assertRegex(hub[2], r"^rhysd/actionlint@sha256:[a-f0-9]{64}$")
         self.assertEqual(lint[:2], ["docker", "run"])
         self.assertEqual(lint[-2:], ["--pull=never", hub[2]])
+
+    def test_quality_setup_remains_usable_locally(self) -> None:
         with (
-            patch("ci.run", side_effect=[None, failed, failed]) as run,
-            patch("builtins.print"),
+            patch(
+                "ci.quality_bootstrap.setup",
+                return_value=(Path("/venv/bin/python"), Path("/wheel")),
+            ),
+            patch.dict(os.environ, {"GITHUB_ACTIONS": "false"}),
+            patch("ci.quality_bootstrap.github_outputs") as outputs,
+            patch("ci.run"),
+            patch("builtins.print") as output,
         ):
-            with self.assertRaises(subprocess.CalledProcessError):
-                ci.main(["quality-setup"])
-            self.assertEqual(run.call_count, 3)
+            ci.main(["quality-setup"])
+        outputs.assert_not_called()
+        output.assert_called_once_with(
+            "Quality tools installed in /venv/bin; add it to PATH.", flush=True
+        )
 
     def test_rustdoc_uses_shared_driver_and_explicit_flags(self) -> None:
         for flags, expected in (

@@ -8,11 +8,13 @@ import signal
 import _python_bootstrap as _python_bootstrap
 import python_process as subprocess
 import sys
+import tempfile
 import time
 
 from verified_tooling.ci_plan import focused, workspace
 from verified_tooling.build_policy import rust_quality, rust_quality_controls, rustdoc
 from verified_tooling.host_lease.platforms import canonical_os
+from verified_tooling.process import quality_bootstrap
 
 import ci_retention
 import c_test_stats
@@ -449,20 +451,35 @@ def actionlint_image() -> str:
 
 
 def quality_setup() -> None:
-    setup_command(
-        "Pinned Python and C tool installation",
-        subprocess.python_argv(
-            "source",
-            "-m",
-            "pip",
-            "install",
-            "--no-compile",
-            "-r",
-            "requirements-python-ci.txt",
-            "-r",
-            "requirements-c-format-ci.txt",
-        ),
-    )
+    try:
+        parent = Path(os.environ.get("RUNNER_TEMP", tempfile.gettempdir()))
+        python, wheel = quality_bootstrap.setup(
+            parent, ci_retention.ROOT / "requirements-python-ci.txt"
+        )
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            quality_bootstrap.github_outputs(
+                python,
+                wheel,
+                Path(os.environ["GITHUB_ENV"]),
+                Path(os.environ["GITHUB_PATH"]),
+            )
+        else:
+            print(
+                f"Quality tools installed in {python.parent}; add it to PATH.",
+                flush=True,
+            )
+    except OSError:
+        print(
+            "::error title=Quality setup::Could not start Pinned Python and C tool installation",
+            flush=True,
+        )
+        raise
+    except subprocess.CalledProcessError as error:
+        print(
+            f"::error title=Quality setup::Pinned Python and C tool installation exited with status {error.returncode}",
+            flush=True,
+        )
+        raise
     setup_command(
         "Workflow validation (actionlint)",
         [

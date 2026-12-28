@@ -356,7 +356,9 @@ def plan_scope(
                 "verified_tooling/source_ast/shared_provenance.py",
                 "verified_tooling/requirements-quality.txt",
                 "requirements-python-ci.txt",
-                "requirements-c-format-ci.txt",
+                "verified_tooling/process/quality_bootstrap.py",
+                "verified_tooling/process/pip_bootstrap.py",
+                "verified_tooling/build_policy/clang_format.py",
             )
         },
         "python": sys.version,

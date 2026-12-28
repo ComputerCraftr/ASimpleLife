@@ -55,14 +55,17 @@ with Rustfmt and Clippy installed for the active Rust toolchain.
 
 ```sh
 git submodule update --init --recursive
-python -m pip install -r requirements-python-ci.txt -r requirements-c-format-ci.txt
-python .github/scripts/ci.py quality
+python -B -m pip install --no-compile -r requirements-python-ci.txt
+python -B .github/scripts/ci.py quality
 ```
 
 The [C formatter](.github/scripts/c_format.py) checks tracked templates as C.
 It sorts headers within their existing blocks, preserving platform guards and
 generator markers. To preview the expected output for one file, run
-`clang-format --style=file --assume-filename=template.c < src/bf/bf.c.in`.
+```sh
+clang-format --style="file:$PWD/verified_tooling/build_policy/presets/.clang-format" \
+  --assume-filename=template.c < src/bf/bf.c.in
+```
 
 The [Python runner](.github/scripts/python_checks.py) uses the pinned
 [verified-tooling runner](verified_tooling/quality/python_quality.py) for the tracked

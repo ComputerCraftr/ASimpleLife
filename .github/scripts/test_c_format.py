@@ -1,11 +1,13 @@
 """Real shared formatter and tracked Life template controls."""
 
 from pathlib import Path
+from dataclasses import replace
 import _python_bootstrap as _python_bootstrap
 import python_process as subprocess
 import shutil
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import c_format
 from verified_tooling.build_policy import clang_format
@@ -41,6 +43,14 @@ class CFormatTests(unittest.TestCase):
             # A checkout with no committed version pin cannot pass.
             with self.assertRaises((ValueError, subprocess.SubprocessError)):
                 c_format.check(checkout)
+
+    def test_rejects_mismatched_donor_checkout(self) -> None:
+        root = Path(__file__).resolve().parents[2]
+        parent, donor, _ = c_format.authenticated_pin(root)
+        changed = replace(donor, revision="0" * len(donor.revision))
+        with patch("c_format.snapshot_git", side_effect=[parent, donor, changed]):
+            with self.assertRaisesRegex(ValueError, "version pin changed"):
+                c_format.authenticated_pin(root)
 
     def test_rejects_wrong_version(self) -> None:
         root = Path(__file__).resolve().parents[2]
