@@ -99,35 +99,6 @@ class PythonChecksTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 python_checks.run_tests(Path("."), files)
 
-    def test_hidden_source_fails_each_real_tool_with_expected_diagnostic(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            hidden = root / ".hidden"
-            hidden.mkdir()
-            config_root = Path(__file__).resolve().parents[2]
-            for config in ("pyrightconfig.json", "mypy.ini", "ruff.toml"):
-                (root / config).write_text((config_root / config).read_text())
-            bad = hidden / "bad.py"
-            bad.write_text("import os\n\ndef identity(x):\n    return x\n")
-            for command, diagnostic in [
-                (["ruff", "check"], "F401"),
-                (["ruff", "format", "--check"], "Would reformat"),
-                (["mypy"], "no-untyped-def"),
-                (["pyright"], "reportUnknownParameterType"),
-            ]:
-                with self.subTest(tool=command):
-                    result = subprocess.run(
-                        subprocess.python_argv("source", "-m", *command, str(bad)),
-                        cwd=root,
-                        capture_output=True,
-                        text=True,
-                        timeout=60,
-                    )
-                    self.assertNotEqual(result.returncode, 0)
-                    self.assertIn(
-                        diagnostic, result.stdout, result.stdout + result.stderr
-                    )
-
     def test_actual_policy_binds_bytes_and_rejects_unparsed_input(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

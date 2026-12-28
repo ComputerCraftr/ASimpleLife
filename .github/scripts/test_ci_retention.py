@@ -1,5 +1,6 @@
 """Exercise terminal publication and abandoned-run holds."""
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -41,7 +42,13 @@ class RetentionTest(unittest.TestCase):
                     except SystemExit as error:
                         self.assertEqual(error.code, 128 + signal.SIGTERM)
                 (receipt,) = root.iterdir()
-                self.assertEqual(json.loads(receipt.read_bytes())["outcome"], outcome)
+                result = json.loads(receipt.read_bytes())
+                self.assertEqual(result["outcome"], outcome)
+                manifest = owner.ROOT / "verified_tooling/requirements-quality.txt"
+                self.assertEqual(
+                    result["dependencies"]["verified_tooling/requirements-quality.txt"],
+                    hashlib.sha256(manifest.read_bytes()).hexdigest(),
+                )
                 self.assertFalse(scratch.exists())
 
     def test_pre_teardown_bytecode_check(self) -> None:

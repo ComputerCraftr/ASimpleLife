@@ -54,6 +54,7 @@ For the same quality checks as CI, use Python 3.12 in a virtual environment
 with Rustfmt and Clippy installed for the active Rust toolchain.
 
 ```sh
+git submodule update --init --recursive
 python -m pip install -r requirements-python-ci.txt -r requirements-c-format-ci.txt
 python .github/scripts/ci.py quality
 ```

@@ -11,10 +11,19 @@ import unittest
 from unittest.mock import patch
 
 import ci
+from verified_tooling.ci_plan import libtest
 import verify_ci_binaries
 
 
 class PlanTests(unittest.TestCase):
+    def test_python_requirements_use_shared_catalog_and_project_solver(self) -> None:
+        root = Path(__file__).resolve().parents[2]
+        self.assertEqual(
+            (root / "requirements-python-ci.txt").read_text().splitlines(),
+            ["-r verified_tooling/requirements-quality.txt", "z3-solver==5.5.0.0"],
+        )
+        self.assertTrue((root / "verified_tooling/requirements-quality.txt").is_file())
+
     def test_setup_reports_failure_and_preserves_status(self) -> None:
         for tool, code, expected in (
             ("pip", 1, "Pinned Python and C tool installation"),
@@ -245,18 +254,18 @@ class PlanTests(unittest.TestCase):
             | {prefix + "contracts::antipode_offsets_compose_as_one_physical_cell"}
         )
         broad = [ci.cargo_test(prefix[:-2])]
-        self.assertEqual(ci.selected_cases(broad, inventory), inventory)
+        self.assertEqual(libtest.selected_cases(broad, inventory), inventory)
         for profile, expected in (("native", native), ("generated-c", sanitized)):
             plan = [
                 cmd
                 for cmd in ci.commands(profile)
                 if "polynomial_backend" in cmd[cmd.index("--") - 1]
             ]
-            self.assertEqual(ci.selected_cases(plan, inventory), expected)
+            self.assertEqual(libtest.selected_cases(plan, inventory), expected)
             with self.assertRaisesRegex(ValueError, "Repeated"):
-                ci.selected_cases(broad + plan, inventory)
+                libtest.selected_cases(broad + plan, inventory)
             with self.assertRaisesRegex(ValueError, "No library tests"):
-                ci.selected_cases(plan, inventory - expected)
+                libtest.selected_cases(plan, inventory - expected)
 
     def test_focused_plan_requires_matching_compiled_test_names(self) -> None:
         plan = [ci.cargo_test("one"), ci.cargo_test("two")]
@@ -265,7 +274,7 @@ class PlanTests(unittest.TestCase):
             "check_output",
             return_value="one: test\ntwo: test\n\n2 tests, 0 benchmarks\n",
         ) as listing:
-            ci.verify_focused_plan(plan)
+            libtest.verify_focused_plan(plan, capture=subprocess.check_output)
             listing.assert_called_once_with(
                 ["cargo", "test", "--locked", "--lib", "--release", "--", "--list"],
                 text=True,
@@ -282,7 +291,7 @@ class PlanTests(unittest.TestCase):
         ):
             with patch.object(subprocess, "check_output", return_value=output):
                 with self.assertRaises(ValueError):
-                    ci.verify_focused_plan(plan)
+                    libtest.verify_focused_plan(plan, capture=subprocess.check_output)
 
     def test_focused_library_tests_require_actual_passes_and_zero_exit(self) -> None:
         def fixture(summary: str, status: int = 0) -> subprocess.CompletedProcess[str]:

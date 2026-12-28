@@ -1,6 +1,6 @@
 """Temporary control builds belong to one CI invocation."""
 
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 import hashlib
 import importlib
@@ -129,7 +129,7 @@ def retire(
 
 
 @contextmanager
-def control_directory(prefix: str) -> Iterator[str]:
+def control_directory(prefix: str) -> Generator[str, None, None]:
     parent = os.environ.get("ASL_CONTROL_ROOT")
     if parent is None or active is None:
         with tempfile.TemporaryDirectory(prefix=prefix) as directory:
@@ -313,7 +313,9 @@ active: Plan | None = None
 
 
 @contextmanager
-def plan_scope(name: str, root: Path = ROOT / "evidence" / "ci-runs") -> Iterator[Plan]:
+def plan_scope(
+    name: str, root: Path = ROOT / "evidence" / "ci-runs"
+) -> Generator[Plan, None, None]:
     global active
     if root.is_symlink() or root.parent.is_symlink():
         raise RuntimeError("unsafe CI receipt root")
@@ -352,6 +354,7 @@ def plan_scope(name: str, root: Path = ROOT / "evidence" / "ci-runs") -> Iterato
                 "verified_tooling/quality/python_quality.py",
                 "verified_tooling/source_ast/python_source.py",
                 "verified_tooling/source_ast/shared_provenance.py",
+                "verified_tooling/requirements-quality.txt",
                 "requirements-python-ci.txt",
                 "requirements-c-format-ci.txt",
             )

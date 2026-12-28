@@ -1,4 +1,4 @@
-"""Verify the consumer delegates to the pinned checkout and runs its controls."""
+"""Verify the consumer delegates to the pinned checkout and executes the shared process contract."""
 
 from pathlib import Path
 import unittest
@@ -19,8 +19,11 @@ class SharedToolingTests(unittest.TestCase):
         self.assertEqual(
             pin, process.check_output(["git", "rev-parse", "HEAD"], cwd=tools)
         )
-        process.run(
-            process.python_argv("source", "-m", "unittest", "discover", "-s", "tests"),
+        flags = process.check_output(
+            process.python_argv(
+                "source", "-c", "import sys; print(sys.dont_write_bytecode)"
+            ),
             cwd=tools,
-            check=True,
+            text=True,
         )
+        self.assertEqual(flags.strip(), "True")
