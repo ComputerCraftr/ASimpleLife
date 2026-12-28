@@ -14,9 +14,9 @@ use crate::simd_layout::{
 const ROW_LOW_BYTE_MASK: u16x8 = u16x8::splat(0x00FF);
 const ROW_BLOCK_LOW_BYTE_MASK: u16x32 = u16x32::splat(0x00FF);
 const SHIFT_ROWS_DOWN_BYTES: i8x16 =
-    i8x16::new([-1, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+    i8x16::from_array([-1, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
 const SHIFT_ROWS_UP_BYTES: i8x16 =
-    i8x16::new([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, -1, -1]);
+    i8x16::from_array([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, -1, -1]);
 const CHUNK_NEIGHBORHOOD_OFFSETS_3X3: [(Coord, Coord); 9] = [
     (-1, -1),
     (0, -1),

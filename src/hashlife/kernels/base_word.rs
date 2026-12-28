@@ -62,7 +62,7 @@ pub(super) fn vector(
     active_lanes: usize,
 ) -> [u8; SIMD_BATCH_LANES] {
     let words = centered_word(
-        u16x8::new(*neighborhoods),
+        u16x8::from_array(*neighborhoods),
         u16x8::splat(3),
         u16x8::splat(12),
     )

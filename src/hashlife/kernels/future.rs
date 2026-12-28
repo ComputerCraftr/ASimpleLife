@@ -167,7 +167,7 @@ fn portable_h1(tiles: &[u64; 8], active: usize) -> [H1Signature; 8] {
         a >> N
     }
     let planes = h1_vectors!(
-        u64x8::new(*tiles),
+        u64x8::from_array(*tiles),
         u64x8::ZERO,
         u64x8::splat(BORDER),
         u64x8::splat(0xfefe_fefe_fefe_fefe),

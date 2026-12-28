@@ -41,7 +41,7 @@ fn advance_scalar(tiles: [u64; 4], odd: bool) -> Option<[u64; 4]> {
 }
 
 fn advance_packed(tiles: [u64; 4], odd: bool) -> Option<[u64; 4]> {
-    let lanes = u64x4::new(tiles);
+    let lanes = u64x4::from_array(tiles);
     let mut admitted = u64x4::ZERO;
     let mut alternate = u64x4::ZERO;
     for (current, next) in PHASES {
