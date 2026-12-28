@@ -282,7 +282,7 @@ class FaqQualificationTests(unittest.TestCase):
         ] = "a" * 64
         self.assertFalse(self.evaluate()["qualified"])
 
-    def test_aligned_phase_lower_is_disjoint_and_fail_closed(self) -> None:
+    def _prepare_snapshot_samples(self) -> None:
         for case in self.report["cases"]:
             if case["family"] != "snapshot-round-trip":
                 continue
@@ -305,6 +305,9 @@ class FaqQualificationTests(unittest.TestCase):
                         sample["solverLogicalAllocationPeakLowerBoundBytes"] = 677084
                         assert "allocationPhaseRequestedPeakBytes" in sample
                         sample["allocationPhaseRequestedPeakBytes"][7] = 679056
+
+    def test_aligned_phase_lower_is_disjoint_and_fail_closed(self) -> None:
+        self._prepare_snapshot_samples()
         snapshot = next(
             c for c in self.report["cases"] if c["family"] == "snapshot-round-trip"
         )["pairs"][0]
@@ -329,9 +332,9 @@ class FaqQualificationTests(unittest.TestCase):
             assert "allocationPhaseRequestedPeakBytes" in audit
             if defect == "phase":
                 audit["allocationPhaseRequestedPeakBytes"][7] = 0
-            if defect == "impossible_peak":
+            elif defect == "impossible_peak":
                 audit["allocationPhaseRequestedPeakBytes"][7] += 1
-            if defect == "inline":
+            elif defect == "inline":
                 audit["engineAccountedInlineLowerBoundBytes"] = 50000
             self.assertFalse(self.evaluate()["qualified"])
             self.report = original

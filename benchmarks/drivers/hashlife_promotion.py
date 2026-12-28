@@ -9,9 +9,10 @@ from pathlib import Path
 import platform
 import statistics
 from python_process import check_output, run as process_run
-from typing import NamedTuple, NotRequired, TypedDict, cast
+from typing import NamedTuple, NotRequired, TextIO, TypedDict, cast
 
 from . import hashlife_cutover as cutover
+from .hashlife_cutover_pairs import _run_sample_groups
 
 TRIALS = 3
 WARMUPS = 1
@@ -124,6 +125,25 @@ def positive(value: object) -> bool:
     )
 
 
+def _collect_timing_samples(
+    trials: list[dict[str, dict[str, list[float]]]],
+    families: dict[str, str],
+) -> tuple[dict[str, list[float]], dict[str, list[float]]]:
+    candidate: dict[str, list[float]] = {name: [] for name in families}
+    control: dict[str, list[float]] = {name: [] for name in families}
+    for trial in trials:
+        if set(trial) != set(families):
+            raise ValueError("trial cases differ from registration")
+        for name, comparisons in trial.items():
+            for kind, samples in (("candidate", candidate), ("control", control)):
+                ratios = comparisons[kind]
+                if len(ratios) != PAIRS or not all(map(positive, ratios)):
+                    raise ValueError("trial requires seven valid measured pairs")
+                samples[name].append(statistics.median(map(math.log, ratios)))
+
+    return candidate, control
+
+
 def qualify_timing(
     campaign: TimingCampaign, trials: list[dict[str, dict[str, list[float]]]]
 ) -> TimingResult:
@@ -138,17 +158,7 @@ def qualify_timing(
         raise ValueError(
             "promotion requires independent trials and multiple target cases"
         )
-    candidate: dict[str, list[float]] = {name: [] for name in families}
-    control: dict[str, list[float]] = {name: [] for name in families}
-    for trial in trials:
-        if set(trial) != set(families):
-            raise ValueError("trial cases differ from registration")
-        for name, comparisons in trial.items():
-            for kind, samples in (("candidate", candidate), ("control", control)):
-                ratios = comparisons[kind]
-                if len(ratios) != PAIRS or not all(map(positive, ratios)):
-                    raise ValueError("trial requires seven valid measured pairs")
-                samples[name].append(statistics.median(map(math.log, ratios)))
+    candidate, control = _collect_timing_samples(trials, families)
 
     target_changes = [
         statistics.median(candidate[name][i] for name in targets) for i in range(TRIALS)
@@ -294,125 +304,103 @@ def timing_campaign(campaign: Campaign) -> RegisteredTiming:
     return timing
 
 
-def validate_campaign(campaign: Campaign) -> None:
+def _validate_spatial_campaign(campaign: Campaign) -> None:
+    baseline = campaign["baselinePath"]
+    targets = [
+        item["case"]
+        for item in campaign["cases"]
+        if item["case"]["family"] == "spatial-wide"
+    ]
     if (
-        type(campaign["schemaVersion"]) is not int
-        or campaign["schemaVersion"] not in (2, 3)
-        or campaign["trials"] != TRIALS
-        or campaign["warmups"] != WARMUPS
-        or campaign["measuredPairs"] != PAIRS
-    ):
-        raise ValueError("invalid promotion version or trial counts")
-    if (
-        campaign["schemaVersion"] == 3
-        and campaign.get("qualificationKind") != "performance"
-    ) or (campaign["schemaVersion"] == 2 and "qualificationKind" in campaign):
-        raise ValueError("invalid promotion qualification kind")
-    if type(campaign["requireNativeBaseTarget"]) is not bool or any(
-        not path or not all(type(value) is bool for value in path.values())
-        for path in (campaign["baselinePath"], campaign["candidatePath"])
-    ):
-        raise ValueError("registered dispatch path flags must be boolean")
-    if campaign["targetFamily"] == "spatial-wide":
-        baseline = campaign["baselinePath"]
-        targets = [
-            item["case"]
+        campaign["auditScope"] != "d4-joint-v1"
+        or baseline.get("spatialJumpEnabled") is not False
+        or campaign["candidatePath"] != dict(baseline, spatialJumpEnabled=True)
+        or len(targets) < 2
+        or len({case["seed"] for case in targets}) != len(targets)
+        or any(case["workload"].get("operation") != "wide-soup" for case in targets)
+        or not any(
+            item["case"]["workload"].get("operation") == "wide-soup-warm"
             for item in campaign["cases"]
-            if item["case"]["family"] == "spatial-wide"
-        ]
-        if (
-            campaign["auditScope"] != "d4-joint-v1"
-            or baseline.get("spatialJumpEnabled") is not False
-            or campaign["candidatePath"] != dict(baseline, spatialJumpEnabled=True)
-            or len(targets) < 2
-            or len({case["seed"] for case in targets}) != len(targets)
-            or any(case["workload"].get("operation") != "wide-soup" for case in targets)
-            or not any(
-                item["case"]["workload"].get("operation") == "wide-soup-warm"
-                for item in campaign["cases"]
-            )
-        ):
-            raise ValueError(
-                "spatial comparison requires distinct wide targets, warm control, and only the spatial feature changed"
-            )
-    elif campaign["targetFamily"] == "d4-repeat" or (
-        campaign["candidatePath"].get("authoritativeD4Enabled")
-        and (
-            campaign["schemaVersion"] == 2
-            or campaign["baselinePath"].get("authoritativeD4Enabled") is not True
         )
     ):
-        baseline = campaign["baselinePath"]
-        profile = d4_profile(campaign)
-        joint = profile.backoff
-        expected = dict(baseline, authoritativeD4Enabled=True)
-        if profile.reuse is False and (
+        raise ValueError(
+            "spatial comparison requires distinct wide targets, warm control, and only the spatial feature changed"
+        )
+
+
+def _validate_d4_campaign(campaign: Campaign) -> None:
+    baseline = campaign["baselinePath"]
+    profile = d4_profile(campaign)
+    joint = profile.backoff
+    expected = dict(baseline, authoritativeD4Enabled=True)
+    if profile.reuse is False and (
+        baseline.get("pressureReuseTasksEnabled") is not False
+        or baseline.get("pressureJumpBackoffEnabled") is not False
+    ):
+        raise ValueError("D4-only comparison requires disabled baseline controls")
+    if profile.reuse:
+        if (
             baseline.get("pressureReuseTasksEnabled") is not False
             or baseline.get("pressureJumpBackoffEnabled") is not False
         ):
-            raise ValueError("D4-only comparison requires disabled baseline controls")
-        if profile.reuse:
-            if (
-                baseline.get("pressureReuseTasksEnabled") is not False
-                or baseline.get("pressureJumpBackoffEnabled") is not False
-            ):
-                raise ValueError(
-                    "task reuse comparison requires disabled baseline controls"
-                )
-            expected["pressureReuseTasksEnabled"] = True
-        if profile.flat:
-            if any(
-                baseline.get(key) is not False
-                for key in (
-                    *FLAT_PROFILE,
-                    "compactNodeIndexEnabled",
-                    "compactTransformIndexEnabled",
-                )
-            ):
-                raise ValueError(
-                    "flat-answer profile requires disabled baseline controls"
-                )
-            expected.update(dict.fromkeys(FLAT_PROFILE, True))
-            expected["compactNodeIndexEnabled"] = profile.compact_node
-        if joint:
-            if baseline.get("pressureJumpBackoffEnabled") is not False or campaign.get(
-                "backoffPath"
-            ) != dict(baseline, pressureJumpBackoffEnabled=True):
-                raise ValueError(
-                    "joint comparison requires a separate backoff-only control"
-                )
-            expected["pressureJumpBackoffEnabled"] = True
-        if (
-            campaign["targetFamily"] != "d4-repeat"
-            or campaign["auditScope"] not in ("d4-joint-v1", "d4-joint-v2")
-            or baseline.get("authoritativeD4Enabled") is not False
-            or any(
-                baseline.get(key) is not True
-                for key in (
-                    "packedLeafEnabled",
-                    "packedParentEnabled",
-                    "separatorEnabled",
-                    "h2EmptyGuardEnabled",
-                )
+            raise ValueError(
+                "task reuse comparison requires disabled baseline controls"
             )
-            or campaign["candidatePath"] != expected
+        expected["pressureReuseTasksEnabled"] = True
+    if profile.flat:
+        if any(
+            baseline.get(key) is not False
+            for key in (
+                *FLAT_PROFILE,
+                "compactNodeIndexEnabled",
+                "compactTransformIndexEnabled",
+            )
         ):
-            raise ValueError("D4 comparison must change only the orbit owner")
-        earlier = json.loads(
-            (
-                Path(__file__).resolve().parents[1]
-                / "fixtures"
-                / "hashlife_d4_native_v1.json"
-            ).read_text()
-        )
-        cases = [item["case"] for item in campaign["cases"]]
-        scope = campaign.get("fixtureScope", "native-32mib-v1")
-        if scope not in ("native-32mib-v1", "native-32mib-pressure40-v2"):
-            raise ValueError("unrecognized D4 fixture scope")
-        for previous in ("selection", "holdout"):
-            cutover.validate_d4_corpus(
-                {"selection": earlier[previous], "holdout": cases}, scope
+            raise ValueError("flat-answer profile requires disabled baseline controls")
+        expected.update(dict.fromkeys(FLAT_PROFILE, True))
+        expected["compactNodeIndexEnabled"] = profile.compact_node
+    if joint:
+        if baseline.get("pressureJumpBackoffEnabled") is not False or campaign.get(
+            "backoffPath"
+        ) != dict(baseline, pressureJumpBackoffEnabled=True):
+            raise ValueError(
+                "joint comparison requires a separate backoff-only control"
             )
+        expected["pressureJumpBackoffEnabled"] = True
+    if (
+        campaign["targetFamily"] != "d4-repeat"
+        or campaign["auditScope"] not in ("d4-joint-v1", "d4-joint-v2")
+        or baseline.get("authoritativeD4Enabled") is not False
+        or any(
+            baseline.get(key) is not True
+            for key in (
+                "packedLeafEnabled",
+                "packedParentEnabled",
+                "separatorEnabled",
+                "h2EmptyGuardEnabled",
+            )
+        )
+        or campaign["candidatePath"] != expected
+    ):
+        raise ValueError("D4 comparison must change only the orbit owner")
+    earlier = json.loads(
+        (
+            Path(__file__).resolve().parents[1]
+            / "fixtures"
+            / "hashlife_d4_native_v1.json"
+        ).read_text()
+    )
+    cases = [item["case"] for item in campaign["cases"]]
+    scope = campaign.get("fixtureScope", "native-32mib-v1")
+    if scope not in ("native-32mib-v1", "native-32mib-pressure40-v2"):
+        raise ValueError("unrecognized D4 fixture scope")
+    for previous in ("selection", "holdout"):
+        cutover.validate_d4_corpus(
+            {"selection": earlier[previous], "holdout": cases}, scope
+        )
+
+
+def _validate_campaign_cases(campaign: Campaign) -> None:
     names: set[str] = set()
     pressure = 0
     native_targets = 0
@@ -443,6 +431,38 @@ def validate_campaign(campaign: Campaign) -> None:
         campaign["requireNativeBaseTarget"] and native_targets < 2
     ):
         raise ValueError("required pressure or native target controls are missing")
+
+
+def validate_campaign(campaign: Campaign) -> None:
+    if (
+        type(campaign["schemaVersion"]) is not int
+        or campaign["schemaVersion"] not in (2, 3)
+        or campaign["trials"] != TRIALS
+        or campaign["warmups"] != WARMUPS
+        or campaign["measuredPairs"] != PAIRS
+    ):
+        raise ValueError("invalid promotion version or trial counts")
+    if (
+        campaign["schemaVersion"] == 3
+        and campaign.get("qualificationKind") != "performance"
+    ) or (campaign["schemaVersion"] == 2 and "qualificationKind" in campaign):
+        raise ValueError("invalid promotion qualification kind")
+    if type(campaign["requireNativeBaseTarget"]) is not bool or any(
+        not path or not all(type(value) is bool for value in path.values())
+        for path in (campaign["baselinePath"], campaign["candidatePath"])
+    ):
+        raise ValueError("registered dispatch path flags must be boolean")
+    if campaign["targetFamily"] == "spatial-wide":
+        _validate_spatial_campaign(campaign)
+    elif campaign["targetFamily"] == "d4-repeat" or (
+        campaign["candidatePath"].get("authoritativeD4Enabled")
+        and (
+            campaign["schemaVersion"] == 2
+            or campaign["baselinePath"].get("authoritativeD4Enabled") is not True
+        )
+    ):
+        _validate_d4_campaign(campaign)
+    _validate_campaign_cases(campaign)
 
 
 def write_json(path: Path, data: object) -> None:
@@ -656,6 +676,71 @@ def check_spatial_execution(
     return case["family"] != "spatial-wide" or not candidate or lanes > 0
 
 
+def _validate_pair_sample(
+    role: str,
+    sample: Sample,
+    item: Entry,
+    campaign: Campaign,
+    case: WorkloadCase,
+    cap: int,
+) -> tuple[bool, bool]:
+    pressure_passes = True
+    dispatch_passes = True
+    measurement = sample["measurement"]
+    path = measurement["pathReceipt"]
+    base = path["baseTransitionLanes"]
+    native = path["nativeBaseTransitionLanes"]
+    if type(base) is not int or type(native) is not int or not 0 <= native <= base:
+        raise ValueError("invalid base kernel accounting")
+    if item["baseDispatch"] == "native" and native < 4:
+        dispatch_passes = False
+    if item["baseDispatch"] == "none" and base:
+        dispatch_passes = False
+    if role.startswith("backoff"):
+        if "backoffPath" not in campaign:
+            raise ValueError("backoff sample lacks a registered control")
+        expected_path = campaign["backoffPath"]
+    else:
+        expected_path = (
+            campaign["candidatePath"]
+            if role.startswith("candidate")
+            else campaign["baselinePath"]
+        )
+    if any(path.get(key) is not value for key, value in expected_path.items()):
+        raise ValueError("compiled path did not match registration")
+    if campaign["targetFamily"] in ("d4-repeat", "spatial-wide"):
+        check_d4_execution(
+            sample,
+            case["family"],
+            role.startswith("candidate"),
+            campaign["auditScope"],
+            campaign["schemaVersion"] == 2,
+        )
+    if campaign["targetFamily"] == "spatial-wide":
+        dispatch_passes &= check_spatial_execution(
+            sample, case, role.startswith("candidate")
+        )
+    peak = measurement["memoryEvidence"]["sampledOwnedPeakBytes"]
+    retained = sample["observedRetainedHighWaterBytes"]
+    if (
+        type(peak) is not int
+        or type(retained) is not int
+        or not 0 < peak <= cap
+        or not 0 <= retained <= cap
+        or sample["trackedMemoryLimitBytes"] != cap
+    ):
+        raise ValueError("engine-owned allocation exceeds registration")
+    if measurement["fullGridMaterializations"] != 0:
+        raise ValueError("advancement materialized a full grid")
+    if (
+        campaign["schemaVersion"] == 2
+        and case["family"] == "near-pressure"
+        and (peak < PRESSURE_FLOOR or path["gcRuns"] <= 0)
+    ):
+        pressure_passes = False
+    return pressure_passes, dispatch_passes
+
+
 def validate_pair(
     samples: Mapping[str, Sample],
     item: Entry,
@@ -681,58 +766,11 @@ def validate_pair(
     pressure_passes = True
     dispatch_passes = True
     for role, sample in samples.items():
-        measurement = sample["measurement"]
-        path = measurement["pathReceipt"]
-        base = path["baseTransitionLanes"]
-        native = path["nativeBaseTransitionLanes"]
-        if type(base) is not int or type(native) is not int or not 0 <= native <= base:
-            raise ValueError("invalid base kernel accounting")
-        if item["baseDispatch"] == "native" and native < 4:
-            dispatch_passes = False
-        if item["baseDispatch"] == "none" and base:
-            dispatch_passes = False
-        if role.startswith("backoff"):
-            if "backoffPath" not in campaign:
-                raise ValueError("backoff sample lacks a registered control")
-            expected_path = campaign["backoffPath"]
-        else:
-            expected_path = (
-                campaign["candidatePath"]
-                if role.startswith("candidate")
-                else campaign["baselinePath"]
-            )
-        if any(path.get(key) is not value for key, value in expected_path.items()):
-            raise ValueError("compiled path did not match registration")
-        if campaign["targetFamily"] in ("d4-repeat", "spatial-wide"):
-            check_d4_execution(
-                sample,
-                case["family"],
-                role.startswith("candidate"),
-                campaign["auditScope"],
-                campaign["schemaVersion"] == 2,
-            )
-        if campaign["targetFamily"] == "spatial-wide":
-            dispatch_passes &= check_spatial_execution(
-                sample, case, role.startswith("candidate")
-            )
-        peak = measurement["memoryEvidence"]["sampledOwnedPeakBytes"]
-        retained = sample["observedRetainedHighWaterBytes"]
-        if (
-            type(peak) is not int
-            or type(retained) is not int
-            or not 0 < peak <= cap
-            or not 0 <= retained <= cap
-            or sample["trackedMemoryLimitBytes"] != cap
-        ):
-            raise ValueError("engine-owned allocation exceeds registration")
-        if measurement["fullGridMaterializations"] != 0:
-            raise ValueError("advancement materialized a full grid")
-        if (
-            campaign["schemaVersion"] == 2
-            and case["family"] == "near-pressure"
-            and (peak < PRESSURE_FLOOR or path["gcRuns"] <= 0)
-        ):
-            pressure_passes = False
+        pressure, dispatch = _validate_pair_sample(
+            role, sample, item, campaign, case, cap
+        )
+        pressure_passes &= pressure
+        dispatch_passes &= dispatch
     orbit = case["workload"]["kind"] == "d4-orbit"
     candidate_upper, _ = audit_bounds(samples["candidate_audit"], orbit)
     _, baseline_lower = audit_bounds(samples["baseline_audit"], orbit)
@@ -741,6 +779,100 @@ def validate_pair(
         backoff_upper, _ = audit_bounds(samples["backoff_audit"], orbit)
         owned_ratio = max(owned_ratio, backoff_upper / baseline_lower)
     return digests.pop(), owned_ratio, pressure_passes, dispatch_passes
+
+
+def _run_trial_case(
+    trial: int,
+    item: Entry,
+    campaign: Campaign,
+    artifacts: dict[str, Path],
+    raw: Path,
+    ordinal: int,
+    seen: set[tuple[int, str]],
+    pair_log: TextIO,
+    ratios: dict[str, dict[str, list[float]]],
+    digests: dict[str, str],
+    max_owned_ratio: float,
+    rss_ratios: dict[str, list[float]],
+    pressure_failures: set[str],
+    dispatch_failures: set[str],
+) -> tuple[int, float]:
+    case = item["case"]
+    name = case["name"]
+    ratios[name] = {"control": [], "candidate": []}
+    if joint_comparison(campaign):
+        ratios[name]["backoff"] = []
+    for pair in range(WARMUPS + PAIRS):
+        groups = [
+            [("baseline", "baseline"), ("candidate", "candidate")],
+            [("control_left", "baseline"), ("control_right", "baseline")],
+            [
+                ("baseline_audit", "baseline_audit"),
+                ("candidate_audit", "candidate_audit"),
+            ],
+        ]
+        if joint_comparison(campaign):
+            groups.append(
+                [
+                    ("backoff_only", "backoff_only"),
+                    ("backoff_audit", "backoff_audit"),
+                ]
+            )
+        reverse = (pair + trial) % 2
+        if reverse:
+            groups[0], groups[1] = groups[1], groups[0]
+        ordinal, samples = _run_sample_groups(
+            groups,
+            reverse,
+            ordinal,
+            artifacts,
+            case,
+            raw,
+            campaign,
+            seen,
+        )
+        pair_log.write(
+            json.dumps(
+                {
+                    "trial": trial,
+                    "case": name,
+                    "pair": pair,
+                    "excluded": pair < WARMUPS,
+                    "samples": samples,
+                }
+            )
+            + "\n"
+        )
+        pair_log.flush()
+        digest, owned_ratio, pressure_passes, dispatch_passes = validate_pair(
+            samples, item, campaign, digests.get(name)
+        )
+        if not pressure_passes:
+            pressure_failures.add(name)
+        if not dispatch_passes:
+            dispatch_failures.add(name)
+        digests[name] = digest
+        max_owned_ratio = max(max_owned_ratio, owned_ratio)
+        control = measured_ratio(samples["control_left"], samples["control_right"])
+        candidate = measured_ratio(samples["baseline"], samples["candidate"])
+        rss_ratio = (
+            paired_rss_ratio(samples) if campaign["schemaVersion"] == 3 else None
+        )
+        if pair >= WARMUPS:
+            ratios[name]["control"].append(control)
+            ratios[name]["candidate"].append(candidate)
+            if rss_ratio is not None:
+                rss_ratios[name].append(rss_ratio)
+            if joint_comparison(campaign):
+                ratios[name]["backoff"].append(
+                    measured_ratio(samples["baseline"], samples["backoff_only"])
+                )
+    print(
+        f"trial {trial + 1} {name}: {statistics.median(ratios[name]['candidate']):.5f}"
+        f" A/A={statistics.median(ratios[name]['control']):.5f}",
+        flush=True,
+    )
+    return ordinal, max_owned_ratio
 
 
 def run(args: argparse.Namespace) -> None:
@@ -765,100 +897,21 @@ def run(args: argparse.Namespace) -> None:
             ratios: dict[str, dict[str, list[float]]] = {}
             trials.append(ratios)
             for item in tasks[trial:] + tasks[:trial]:
-                case = item["case"]
-                name = case["name"]
-                ratios[name] = {"control": [], "candidate": []}
-                if joint_comparison(campaign):
-                    ratios[name]["backoff"] = []
-                for pair in range(WARMUPS + PAIRS):
-                    groups = [
-                        [("baseline", "baseline"), ("candidate", "candidate")],
-                        [("control_left", "baseline"), ("control_right", "baseline")],
-                        [
-                            ("baseline_audit", "baseline_audit"),
-                            ("candidate_audit", "candidate_audit"),
-                        ],
-                    ]
-                    if joint_comparison(campaign):
-                        groups.append(
-                            [
-                                ("backoff_only", "backoff_only"),
-                                ("backoff_audit", "backoff_audit"),
-                            ]
-                        )
-                    reverse = (pair + trial) % 2
-                    if reverse:
-                        groups[0], groups[1] = groups[1], groups[0]
-                    samples: dict[str, Sample] = {}
-                    for group in groups:
-                        for role, binary in reversed(group) if reverse else group:
-                            ordinal += 1
-                            sample = cast(
-                                Sample,
-                                cutover.run(
-                                    artifacts["supervisor"],
-                                    artifacts[binary],
-                                    dict(case),
-                                    "baseline",
-                                    raw,
-                                    ordinal,
-                                    omit_controls=True,
-                                    audit_scope=campaign["auditScope"],
-                                ),
-                            )
-                            identity = (sample["processId"], sample["processNonce"])
-                            if identity in seen:
-                                raise ValueError("process identity reused")
-                            seen.add(identity)
-                            samples[role] = sample
-                    pair_log.write(
-                        json.dumps(
-                            {
-                                "trial": trial,
-                                "case": name,
-                                "pair": pair,
-                                "excluded": pair < WARMUPS,
-                                "samples": samples,
-                            }
-                        )
-                        + "\n"
-                    )
-                    pair_log.flush()
-                    digest, owned_ratio, pressure_passes, dispatch_passes = (
-                        validate_pair(samples, item, campaign, digests.get(name))
-                    )
-                    if not pressure_passes:
-                        pressure_failures.add(name)
-                    if not dispatch_passes:
-                        dispatch_failures.add(name)
-                    digests[name] = digest
-                    max_owned_ratio = max(max_owned_ratio, owned_ratio)
-                    control = measured_ratio(
-                        samples["control_left"], samples["control_right"]
-                    )
-                    candidate = measured_ratio(
-                        samples["baseline"], samples["candidate"]
-                    )
-                    rss_ratio = (
-                        paired_rss_ratio(samples)
-                        if campaign["schemaVersion"] == 3
-                        else None
-                    )
-                    if pair >= WARMUPS:
-                        ratios[name]["control"].append(control)
-                        ratios[name]["candidate"].append(candidate)
-                        if rss_ratio is not None:
-                            rss_ratios[name].append(rss_ratio)
-                        if joint_comparison(campaign):
-                            ratios[name]["backoff"].append(
-                                measured_ratio(
-                                    samples["baseline"], samples["backoff_only"]
-                                )
-                            )
-                print(
-                    f"trial {trial + 1} {name}: {statistics.median(ratios[name]['candidate']):.5f}"
-                    f" A/A={statistics.median(ratios[name]['control']):.5f}",
-                    flush=True,
+                ordinal, max_owned_ratio = _run_trial_case(
+                    trial,
+                    item,
+                    campaign,
+                    artifacts,
+                    raw,
+                    ordinal,
+                    seen,
+                    pair_log,
+                    ratios,
+                    digests,
+                    max_owned_ratio,
+                    rss_ratios,
+                    pressure_failures,
+                    dispatch_failures,
                 )
     if cutover.digest(registration_file) != registration_hash:
         raise ValueError("registration changed during measurement")

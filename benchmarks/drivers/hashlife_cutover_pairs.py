@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Mapping
+from pathlib import Path
 from typing import TYPE_CHECKING, NotRequired, TypedDict, cast
 
 from .hashlife_cutover_validation import (
@@ -16,6 +17,7 @@ from .hashlife_cutover_validation import (
 )
 
 if TYPE_CHECKING:
+    from .hashlife_promotion import Campaign, Sample, WorkloadCase
     from .hashlife_cutover import (
         HoldoutModeResult,
         HoldoutCorpus,
@@ -719,3 +721,40 @@ def evaluate_case_pairs(
             raise ValueError(f"invalid timing: {name}")
         ratios.append(rt / lt)
     return ratios
+
+
+def _run_sample_groups(
+    groups: list[list[tuple[str, str]]],
+    reverse: int,
+    ordinal: int,
+    artifacts: dict[str, Path],
+    case: WorkloadCase,
+    raw: Path,
+    campaign: Campaign,
+    seen: set[tuple[int, str]],
+) -> tuple[int, dict[str, Sample]]:
+    from . import hashlife_cutover as cutover
+
+    samples: dict[str, Sample] = {}
+    for group in groups:
+        for role, binary in reversed(group) if reverse else group:
+            ordinal += 1
+            sample = cast(
+                Sample,
+                cutover.run(
+                    artifacts["supervisor"],
+                    artifacts[binary],
+                    dict(case),
+                    "baseline",
+                    raw,
+                    ordinal,
+                    omit_controls=True,
+                    audit_scope=campaign["auditScope"],
+                ),
+            )
+            identity = (sample["processId"], sample["processNonce"])
+            if identity in seen:
+                raise ValueError("process identity reused")
+            seen.add(identity)
+            samples[role] = sample
+    return ordinal, samples

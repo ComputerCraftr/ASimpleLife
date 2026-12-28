@@ -20,6 +20,34 @@ def fixture_receipt(pair: HoldoutPair, arm: str) -> dict[str, object]:
     return cast(dict[str, object], measurement["pathReceipt"])
 
 
+def _apply_dispatch_defect(
+    defect: str, target: HoldoutPair, pressure: HoldoutPair
+) -> None:
+    if defect == "orbit":
+        fixture_receipt(target, "candidate")["authoritativeD4OrbitRecords"] = 0
+    elif defect == "transform":
+        fixture_receipt(target, "candidateMemory")["authoritativeD4Transforms"] = 0
+    elif defect == "baseline_mode":
+        fixture_receipt(target, "baseline")["authoritativeD4Enabled"] = True
+    elif defect == "h2":
+        fixture_receipt(target, "candidate")["h2EmptyGuardEnabled"] = False
+    elif defect == "scope":
+        cast(dict[str, object], fixture_arm(target, "baselineMemory"))[
+            "allocationAuditScope"
+        ] = None
+    elif defect == "gc":
+        fixture_receipt(pressure, "candidateMemory")["gcEngineSliceCount"] = 0
+    elif defect == "slice":
+        fixture_receipt(pressure, "baseline")["gcEngineSliceMaxUnits"] = 4097
+    elif defect == "pressure":
+        fixture_arm(pressure, "candidateMemory")["observedRetainedHighWaterBytes"] = (
+            23_999_999
+        )
+        fixture_arm(pressure, "candidateMemory")["measurement"]["memoryEvidence"][
+            "sampledOwnedPeakBytes"
+        ] = 23_999_999
+
+
 class QualificationTests(unittest.TestCase):
     def test_explicit_artifacts_are_retained_and_not_overwritten(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -646,37 +674,7 @@ class D4QualificationTests(unittest.TestCase):
                 pressure = next(
                     c for c in self.report["cases"] if c["family"] == "near-pressure"
                 )["pairs"][0]
-                if defect == "orbit":
-                    fixture_receipt(target, "candidate")[
-                        "authoritativeD4OrbitRecords"
-                    ] = 0
-                if defect == "transform":
-                    fixture_receipt(target, "candidateMemory")[
-                        "authoritativeD4Transforms"
-                    ] = 0
-                if defect == "baseline_mode":
-                    fixture_receipt(target, "baseline")["authoritativeD4Enabled"] = True
-                if defect == "h2":
-                    fixture_receipt(target, "candidate")["h2EmptyGuardEnabled"] = False
-                if defect == "scope":
-                    cast(dict[str, object], fixture_arm(target, "baselineMemory"))[
-                        "allocationAuditScope"
-                    ] = None
-                if defect == "gc":
-                    fixture_receipt(pressure, "candidateMemory")[
-                        "gcEngineSliceCount"
-                    ] = 0
-                if defect == "slice":
-                    fixture_receipt(pressure, "baseline")["gcEngineSliceMaxUnits"] = (
-                        4097
-                    )
-                if defect == "pressure":
-                    fixture_arm(pressure, "candidateMemory")[
-                        "observedRetainedHighWaterBytes"
-                    ] = 23_999_999
-                    fixture_arm(pressure, "candidateMemory")["measurement"][
-                        "memoryEvidence"
-                    ]["sampledOwnedPeakBytes"] = 23_999_999
+                _apply_dispatch_defect(defect, target, pressure)
                 self.assertFalse(self.evaluate()["qualified"])
                 self.report = report
 
