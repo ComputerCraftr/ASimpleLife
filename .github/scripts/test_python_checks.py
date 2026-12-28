@@ -41,13 +41,19 @@ class PythonChecksTest(unittest.TestCase):
             "benchmarks/tests/test_gate.py",
             "tools/bf_board/test_generate.py",
             "tools/bf_board/generate.py",
+            "tools/isabelle_format/test_typed_syntax.py",
         ]
         self.assertEqual(
             python_checks.test_directories(files),
-            [".github/scripts", "benchmarks/tests", "tools/bf_board"],
+            [
+                ".github/scripts",
+                "benchmarks/tests",
+                "tools/bf_board",
+                "tools/isabelle_format",
+            ],
         )
         with self.assertRaises(ValueError):
-            python_checks.test_directories(files[:-2])
+            python_checks.test_directories(files[:-1])
         with self.assertRaises(ValueError):
             python_checks.test_directories([*files, "other/test_missing.py"])
         with self.assertRaises(ValueError):
@@ -83,6 +89,7 @@ class PythonChecksTest(unittest.TestCase):
             ".github/scripts/test_ci.py",
             "benchmarks/tests/test_gate.py",
             "tools/bf_board/test_generate.py",
+            "tools/isabelle_format/test_typed_syntax.py",
         ]
         ids = ["test_ci.A.t", "test_gate.A.t", "test_generate.A.t", "test_ci.A.t"]
         with (

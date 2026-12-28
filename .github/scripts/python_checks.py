@@ -91,7 +91,12 @@ def check_interpreter_policy(name: str, tree: ast.Module) -> None:
 
 def test_directories(files: list[str]) -> list[str]:
     """Fail if a new tracked test is not assigned exactly one discovery root."""
-    roots = (".github/scripts", "benchmarks/tests", "tools/bf_board")
+    roots = (
+        ".github/scripts",
+        "benchmarks/tests",
+        "tools/bf_board",
+        "tools/isabelle_format",
+    )
     tests = [name for name in files if Path(name).name.startswith("test_")]
     planned = [
         name for root in roots for name in tests if Path(name).parent.as_posix() == root
