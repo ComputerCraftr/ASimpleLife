@@ -86,7 +86,7 @@ proof -
   have seam_ok: "\<not> rust_encoded_seam_refuses seam"
     using seam by (simp add: rust_encoded_seam_refuses_def)
   have charts: "f \<in> set encoded_legal_charts" "g \<in> set encoded_legal_charts"
-    using first second by blast+
+    by (rule first, rule second)
   have agree: "world q = (q \<in> set (rust_source_cells (of_nat inlet)))"
     if "0 \<le> fst q" "fst q < 32" "0 \<le> snd q" "snd q < 32" for q
   proof -

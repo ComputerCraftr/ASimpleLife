@@ -734,7 +734,7 @@ proof -
   have all: "\<forall>y\<in>set [0..<8]. \<forall>x\<in>set [0..<8]. encoded_morton (7-x) (7-y) = 63 - encoded_morton x y"
     using tile_morton_halfturn_addresses by (simp only: list_all_iff)
   have x: "x \<in> set [0..<8]" and y: "y \<in> set [0..<8]" using assms by simp_all
-  from all x y show ?thesis by blast
+  show ?thesis by (rule bspec[OF bspec[OF all y] x])
 qed
 
 theorem tile_reverse_is_morton:

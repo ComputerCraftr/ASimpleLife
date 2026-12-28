@@ -140,7 +140,7 @@ lemma rust_gc_frame_mask_from_bound:
   assumes frame: "frame_code < 8"
   shows "(of_nat frame_code :: 8 word) AND mask 3 = of_nat frame_code"
 proof -
-  have range: "frame_code < 256" using frame by presburger
+  have range: "frame_code < 256" by (rule less_trans[OF frame]; simp)
   have unat_eq: "unat (of_nat frame_code :: 8 word) = frame_code"
     using range by (simp add: unat_of_nat)
   show ?thesis using frame unat_eq by (simp add: mask_eq_iff uint_nat)
