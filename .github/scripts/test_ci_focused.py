@@ -137,7 +137,10 @@ class FocusedPlanIntegration(unittest.TestCase):
                         run=ci.run,
                     )
                 (root / "created-by-test").unlink()
-                with self.assertRaisesRegex(ValueError, "Cargo test command failed"):
+                with self.assertRaisesRegex(
+                    ValueError,
+                    r"^Cargo test execution failed: 101 \(test broken::fails\)$",
+                ):
                     focused.run_focused(
                         [ci.cargo_test("broken::", "--nocapture")],
                         links=links,
