@@ -1,0 +1,11 @@
+fn next_row(north: u32, center: u32, south: u32) -> u32 {
+    let (n, n2) = triple(north << 1, north, north >> 1);
+    let (s, s2) = triple(south << 1, south, south >> 1);
+    let west = center << 1;
+    let east = center >> 1;
+    let (ones, carry) = triple(n, s, west ^ east);
+    let horizontal = west & east;
+    // Exactly one of the four carries means a total of two or three.
+    let twos = (n2 ^ s2 ^ horizontal ^ carry) & !(n2 & s2) & !(horizontal & carry);
+    twos & (ones | center)
+}

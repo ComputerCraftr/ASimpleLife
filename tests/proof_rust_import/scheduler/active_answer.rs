@@ -1,140 +1,11 @@
 //! Closed typed syntax import of active answer packing and lookup.
 use syn::{ImplItem, Item, parse_quote};
 
-const KEY_CONVERSION: &str = r###"impl From<CanonicalJumpKey> for ActiveKey {
-    fn from(key: CanonicalJumpKey) -> Self {
-        Self {
-            children: key.structural.children.map(super::CanonicalNodeRef::raw),
-            level: key.structural.level,
-            step_exp: key.step_exp,
-            #[cfg(feature = "authoritative-d4")]
-            frames: key
-                .structural
-                .children
-                .iter()
-                .enumerate()
-                .fold(0, |bits, (i, child)| {
-                    bits | (u16::from(child.frame() as u8) << (i * 3))
-                }),
-            symmetry_admitted: key.symmetry_admitted,
-        }
-    }
-}"###;
+const KEY_CONVERSION: &str = include_str!("fixtures/key_conversion.rs.fixture");
 
-const KEY_PROBE: &str = r###"impl ProbeKey for ActiveKey {
-    // ActiveIndex always uses the explicit original jump fingerprint, including
-    // for rehashing. This hash is only a fallback for generic table operations.
-    fn fingerprint(&self) -> u64 {
-        let mut hash = u64::from(self.level) ^ (u64::from(self.step_exp) << 32);
-        for child in self.children {
-            hash = hash.rotate_left(11) ^ u64::from(child);
-        }
-        #[cfg(feature = "authoritative-d4")]
-        {
-            hash ^= u64::from(self.frames);
-        }
-        hash ^ u64::from(self.symmetry_admitted)
-    }
+const KEY_PROBE: &str = include_str!("fixtures/key_probe.rs.fixture");
 
-    fn equality_receipt(&self, other: &Self) -> crate::probe_table::ProbeKeyEqualityReceipt {
-        if self.step_exp != other.step_exp {
-            return super::fixed_key_equality(false, 1);
-        }
-        if self.symmetry_admitted != other.symmetry_admitted {
-            return super::fixed_key_equality(false, 2);
-        }
-        if self.level != other.level {
-            return super::fixed_key_equality(false, 3);
-        }
-        for i in 0..4 {
-            let equal = self.children[i] == other.children[i];
-            #[cfg(feature = "authoritative-d4")]
-            let equal = equal && ((self.frames ^ other.frames) >> (3 * i)) & 7 == 0;
-            if !equal {
-                return super::fixed_key_equality(false, 4 + i as u128);
-            }
-        }
-        super::fixed_key_equality(true, 7)
-    }
-}"###;
-
-const ANSWER_METHODS: &str = r###"impl Answer {
-    fn new(key: ActiveKey, fingerprint: u64, value: PackedSymmetryKey) -> Self {
-        #[cfg(not(feature = "pressure-flat-answer"))]
-        {
-            Self {
-                key,
-                fingerprint: store_fingerprint(fingerprint),
-                value,
-            }
-        }
-        #[cfg(feature = "pressure-flat-answer")]
-        {
-            #[cfg(feature = "authoritative-d4")]
-            let frames = key.frames;
-            #[cfg(not(feature = "authoritative-d4"))]
-            let frames = 0;
-            Self {
-                fingerprint: store_fingerprint(fingerprint),
-                children: key.children,
-                level: key.level,
-                step_exp: key.step_exp,
-                result_children: value.packed.children,
-                result_level: value.packed.level,
-                flags: frames
-                    | (u16::from(key.symmetry_admitted) << 12)
-                    | ((value.symmetry as u16) << 13),
-            }
-        }
-    }
-
-    fn key(self) -> ActiveKey {
-        #[cfg(not(feature = "pressure-flat-answer"))]
-        {
-            self.key
-        }
-        #[cfg(feature = "pressure-flat-answer")]
-        {
-            ActiveKey {
-                children: self.children,
-                level: self.level,
-                step_exp: self.step_exp,
-                #[cfg(feature = "authoritative-d4")]
-                frames: self.flags & 0x0fff,
-                symmetry_admitted: self.flags & 0x1000 != 0,
-            }
-        }
-    }
-
-    fn value(self) -> PackedSymmetryKey {
-        #[cfg(not(feature = "pressure-flat-answer"))]
-        {
-            self.value
-        }
-        #[cfg(feature = "pressure-flat-answer")]
-        {
-            PackedSymmetryKey {
-                packed: super::super::PackedNodeKey::new(self.result_level, self.result_children),
-                symmetry: super::super::Symmetry::ALL[usize::from(self.flags >> 13)],
-            }
-        }
-    }
-
-    fn replace_value(&mut self, value: PackedSymmetryKey) -> PackedSymmetryKey {
-        let previous = self.value();
-        #[cfg(not(feature = "pressure-flat-answer"))]
-        {
-            self.value = value;
-        }
-        #[cfg(feature = "pressure-flat-answer")]
-        {
-            self.result_children = value.packed.children;
-            self.result_level = value.packed.level;
-            self.flags = (self.flags & 0x1fff) | ((value.symmetry as u16) << 13);
-        }
-        previous
-    }
-}"###;
+const ANSWER_METHODS: &str = include_str!("fixtures/answer_methods.rs.fixture");
 
 const DENSE_LOOKUP: &str = r###"fn lookup(&self, key: &ActiveKey, fingerprint: u64) -> Option<u32> {
         self.tables[Self::shard(fingerprint)].get_matching_fingerprint(fingerprint, |id| {
@@ -152,28 +23,7 @@ const DENSE_GET: &str = r###"pub(in crate::hashlife) fn get_with_fingerprint(
             .map(|id| self.rows[id as usize].value())
     }"###;
 
-const DENSE_INSERT: &str = r###"pub(in crate::hashlife) fn try_insert_with_fingerprint(
-        &mut self,
-        key: CanonicalJumpKey,
-        fingerprint: u64,
-        value: PackedSymmetryKey,
-    ) -> Result<Option<PackedSymmetryKey>, ProbeReserveError> {
-        let key = active_key(&key);
-        if let Some(id) = self.lookup(&key, fingerprint) {
-            return Ok(Some(self.rows[id as usize].replace_value(value)));
-        }
-        let table = &self.tables[Self::shard(fingerprint)];
-        if self.rows.len() == self.rows.capacity() || table.len() >= table.capacity() {
-            return Err(ProbeReserveError::Full);
-        }
-        let id = u32::try_from(self.rows.len()).map_err(|_| ProbeReserveError::CapacityOverflow)?;
-        self.rows.push(Answer::new(key, fingerprint, value));
-        if let Err(err) = self.tables[Self::shard(fingerprint)].insert_reserved(id, fingerprint) {
-            self.rows.pop();
-            return Err(err);
-        }
-        Ok(None)
-    }"###;
+const DENSE_INSERT: &str = include_str!("fixtures/dense_insert.rs.fixture");
 
 fn trait_impl<'a>(
     file: &'a syn::File,

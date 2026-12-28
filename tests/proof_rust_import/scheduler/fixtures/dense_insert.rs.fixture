@@ -1,0 +1,22 @@
+pub(in crate::hashlife) fn try_insert_with_fingerprint(
+        &mut self,
+        key: CanonicalJumpKey,
+        fingerprint: u64,
+        value: PackedSymmetryKey,
+    ) -> Result<Option<PackedSymmetryKey>, ProbeReserveError> {
+        let key = active_key(&key);
+        if let Some(id) = self.lookup(&key, fingerprint) {
+            return Ok(Some(self.rows[id as usize].replace_value(value)));
+        }
+        let table = &self.tables[Self::shard(fingerprint)];
+        if self.rows.len() == self.rows.capacity() || table.len() >= table.capacity() {
+            return Err(ProbeReserveError::Full);
+        }
+        let id = u32::try_from(self.rows.len()).map_err(|_| ProbeReserveError::CapacityOverflow)?;
+        self.rows.push(Answer::new(key, fingerprint, value));
+        if let Err(err) = self.tables[Self::shard(fingerprint)].insert_reserved(id, fingerprint) {
+            self.rows.pop();
+            return Err(err);
+        }
+        Ok(None)
+    }

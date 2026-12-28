@@ -1,0 +1,32 @@
+{
+        macro_rules! release {
+            ($field:ident) => {{
+                if self.$field.allocated_bytes() != 0 {
+                    self.$field.release_storage();
+                    true
+                } else {
+                    false
+                }
+            }};
+        }
+        while *cursor < 9 && *budget > 0 {
+            let released = match *cursor {
+                0 => release!(jump),
+                1 => release!(root),
+                2 => release!(overlap),
+                3 => release!(oriented),
+                4 => release!(materialized_packed),
+                5 => release!(structural_fast_path),
+                6 => release!(packed_structural_fast_path),
+                7 => release!(shells),
+                8 => release!(bounds),
+                _ => false,
+            };
+            *cursor += 1;
+            *budget -= 1;
+            if released {
+                return false;
+            }
+        }
+        *cursor >= 9
+    }

@@ -1,0 +1,22 @@
+fn shape_stabilizer(&self, shape: CanonicalNodeRef) -> u8 {
+        #[cfg(not(feature = "authoritative-d4"))]
+        {
+            self.canonical_caches.shapes[shape.index()].stabilizer
+        }
+        #[cfg(feature = "authoritative-d4")]
+        {
+            let stabilizer = self.canonical_caches.shapes[shape.index()].stabilizer;
+            let frame = shape.frame();
+            if frame == Symmetry::Identity || stabilizer == 1 || stabilizer == u8::MAX {
+                return stabilizer;
+            }
+            let mut result = 0;
+            for fixed in Symmetry::ALL {
+                if stabilizer & (1 << fixed.fingerprint_code()) != 0 {
+                    let physical = frame.inverse().then(fixed).then(frame);
+                    result |= 1 << physical.fingerprint_code();
+                }
+            }
+            result
+        }
+    }

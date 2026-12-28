@@ -1,0 +1,19 @@
+impl From<CanonicalJumpKey> for ActiveKey {
+    fn from(key: CanonicalJumpKey) -> Self {
+        Self {
+            children: key.structural.children.map(super::CanonicalNodeRef::raw),
+            level: key.structural.level,
+            step_exp: key.step_exp,
+            #[cfg(feature = "authoritative-d4")]
+            frames: key
+                .structural
+                .children
+                .iter()
+                .enumerate()
+                .fold(0, |bits, (i, child)| {
+                    bits | (u16::from(child.frame() as u8) << (i * 3))
+                }),
+            symmetry_admitted: key.symmetry_admitted,
+        }
+    }
+}

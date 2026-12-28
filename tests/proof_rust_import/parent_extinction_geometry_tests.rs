@@ -29,14 +29,6 @@ fn parent_extinction_lowers_both_receiver_geometries() -> Result<(), String> {
 
 #[test]
 fn parent_extinction_refuses_unrecognized_geometry_dispatch() {
-    const CHANGED: &str = r#"
-        fn construct() {
-            let (start, end, middle, ports) = match level {
-                4 => (4, 12, 8, [(7, 3), (8, 3), (3, 12), (12, 12)]),
-                5 => (8, 24, 16, [(15, 7), (16, 7), (7, 24), (24, 24)]),
-                _ => (0, 0, 0, [(0, 0), (0, 0), (0, 0), (0, 0)]),
-            };
-        }
-    "#;
+    const CHANGED: &str = concat!(include_str!("fixtures/changed_geometry.rs.fixture"), "    ");
     assert!(extract(CHANGED).is_err());
 }

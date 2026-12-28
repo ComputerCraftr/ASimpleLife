@@ -1,0 +1,77 @@
+impl Answer {
+    fn new(key: ActiveKey, fingerprint: u64, value: PackedSymmetryKey) -> Self {
+        #[cfg(not(feature = "pressure-flat-answer"))]
+        {
+            Self {
+                key,
+                fingerprint: store_fingerprint(fingerprint),
+                value,
+            }
+        }
+        #[cfg(feature = "pressure-flat-answer")]
+        {
+            #[cfg(feature = "authoritative-d4")]
+            let frames = key.frames;
+            #[cfg(not(feature = "authoritative-d4"))]
+            let frames = 0;
+            Self {
+                fingerprint: store_fingerprint(fingerprint),
+                children: key.children,
+                level: key.level,
+                step_exp: key.step_exp,
+                result_children: value.packed.children,
+                result_level: value.packed.level,
+                flags: frames
+                    | (u16::from(key.symmetry_admitted) << 12)
+                    | ((value.symmetry as u16) << 13),
+            }
+        }
+    }
+
+    fn key(self) -> ActiveKey {
+        #[cfg(not(feature = "pressure-flat-answer"))]
+        {
+            self.key
+        }
+        #[cfg(feature = "pressure-flat-answer")]
+        {
+            ActiveKey {
+                children: self.children,
+                level: self.level,
+                step_exp: self.step_exp,
+                #[cfg(feature = "authoritative-d4")]
+                frames: self.flags & 0x0fff,
+                symmetry_admitted: self.flags & 0x1000 != 0,
+            }
+        }
+    }
+
+    fn value(self) -> PackedSymmetryKey {
+        #[cfg(not(feature = "pressure-flat-answer"))]
+        {
+            self.value
+        }
+        #[cfg(feature = "pressure-flat-answer")]
+        {
+            PackedSymmetryKey {
+                packed: super::super::PackedNodeKey::new(self.result_level, self.result_children),
+                symmetry: super::super::Symmetry::ALL[usize::from(self.flags >> 13)],
+            }
+        }
+    }
+
+    fn replace_value(&mut self, value: PackedSymmetryKey) -> PackedSymmetryKey {
+        let previous = self.value();
+        #[cfg(not(feature = "pressure-flat-answer"))]
+        {
+            self.value = value;
+        }
+        #[cfg(feature = "pressure-flat-answer")]
+        {
+            self.result_children = value.packed.children;
+            self.result_level = value.packed.level;
+            self.flags = (self.flags & 0x1fff) | ((value.symmetry as u16) << 13);
+        }
+        previous
+    }
+}

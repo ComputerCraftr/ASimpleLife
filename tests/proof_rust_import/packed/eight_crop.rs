@@ -6,42 +6,9 @@ const TRIPLE: &str = r###"fn triple(a: u32, b: u32, c: u32) -> (u32, u32) {
     (pair ^ c, (a & b) | (pair & c))
 }"###;
 
-const NEXT_ROW: &str = r###"fn next_row(north: u32, center: u32, south: u32) -> u32 {
-    let (n, n2) = triple(north << 1, north, north >> 1);
-    let (s, s2) = triple(south << 1, south, south >> 1);
-    let west = center << 1;
-    let east = center >> 1;
-    let (ones, carry) = triple(n, s, west ^ east);
-    let horizontal = west & east;
-    // Exactly one of the four carries means a total of two or three.
-    let twos = (n2 ^ s2 ^ horizontal ^ carry) & !(n2 & s2) & !(horizontal & carry);
-    twos & (ones | center)
-}"###;
+const NEXT_ROW: &str = include_str!("fixtures/next_row.rs.fixture");
 
-const CROP: &str = r###"fn crop(words: [u64; 16]) -> [u64; 4] {
-    let mut rows = [0u32; 34];
-    for (ty, tiles) in words.as_chunks::<4>().0.iter().enumerate() {
-        let [a, b, c, d] = std::array::from_fn(|i| tiles[i].to_le_bytes());
-        for y in 0..8 {
-            rows[1 + 8 * ty + y] = u32::from_le_bytes([a[y], b[y], c[y], d[y]]);
-        }
-    }
-    // Both buffers have a dead guard row above and below the live rows.
-    let mut scratch = [0u32; 34];
-    for _ in 0..4 {
-        for i in 1..33 {
-            scratch[i] = next_row(rows[i - 1], rows[i], rows[i + 1]);
-        }
-        for i in 1..33 {
-            rows[i] = next_row(scratch[i - 1], scratch[i], scratch[i + 1]);
-        }
-    }
-    std::array::from_fn(|q| {
-        u64::from_le_bytes(std::array::from_fn(|y| {
-            rows[9 + 8 * (q / 2) + y].to_le_bytes()[1 + q % 2]
-        }))
-    })
-}"###;
+const CROP: &str = include_str!("fixtures/crop.rs.fixture");
 
 fn verify(file: &syn::File, name: &str, expected: &str, inline: bool) -> Result<(), String> {
     let mut found = file.items.iter().filter_map(|item| match item {

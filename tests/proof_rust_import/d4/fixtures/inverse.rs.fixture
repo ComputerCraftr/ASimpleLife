@@ -1,0 +1,12 @@
+const fn inverse(self) -> Self {
+        match self {
+            Self::Identity => Self::Identity,
+            Self::Rotate90 => Self::Rotate270,
+            Self::Rotate180 => Self::Rotate180,
+            Self::Rotate270 => Self::Rotate90,
+            Self::MirrorX => Self::MirrorX,
+            Self::MirrorXRotate90 => Self::MirrorXRotate90,
+            Self::MirrorXRotate180 => Self::MirrorXRotate180,
+            Self::MirrorXRotate270 => Self::MirrorXRotate270,
+        }
+    }

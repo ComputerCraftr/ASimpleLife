@@ -1,0 +1,36 @@
+impl ProbeKey for ActiveKey {
+    // ActiveIndex always uses the explicit original jump fingerprint, including
+    // for rehashing. This hash is only a fallback for generic table operations.
+    fn fingerprint(&self) -> u64 {
+        let mut hash = u64::from(self.level) ^ (u64::from(self.step_exp) << 32);
+        for child in self.children {
+            hash = hash.rotate_left(11) ^ u64::from(child);
+        }
+        #[cfg(feature = "authoritative-d4")]
+        {
+            hash ^= u64::from(self.frames);
+        }
+        hash ^ u64::from(self.symmetry_admitted)
+    }
+
+    fn equality_receipt(&self, other: &Self) -> crate::probe_table::ProbeKeyEqualityReceipt {
+        if self.step_exp != other.step_exp {
+            return super::fixed_key_equality(false, 1);
+        }
+        if self.symmetry_admitted != other.symmetry_admitted {
+            return super::fixed_key_equality(false, 2);
+        }
+        if self.level != other.level {
+            return super::fixed_key_equality(false, 3);
+        }
+        for i in 0..4 {
+            let equal = self.children[i] == other.children[i];
+            #[cfg(feature = "authoritative-d4")]
+            let equal = equal && ((self.frames ^ other.frames) >> (3 * i)) & 7 == 0;
+            if !equal {
+                return super::fixed_key_equality(false, 4 + i as u128);
+            }
+        }
+        super::fixed_key_equality(true, 7)
+    }
+}

@@ -572,41 +572,8 @@ pub fn translate_owned(tail: &str, walk: &str) -> Result<String, String> {
 /// Pin each owned result-table release and its budget/cursor control.
 pub fn verify_result_owners(source: &str) -> Result<String, String> {
     let file = syn::parse_file(source).map_err(|e| e.to_string())?;
-    let expected: syn::Block = syn::parse_str(
-        r#"{
-        macro_rules! release {
-            ($field:ident) => {{
-                if self.$field.allocated_bytes() != 0 {
-                    self.$field.release_storage();
-                    true
-                } else {
-                    false
-                }
-            }};
-        }
-        while *cursor < 9 && *budget > 0 {
-            let released = match *cursor {
-                0 => release!(jump),
-                1 => release!(root),
-                2 => release!(overlap),
-                3 => release!(oriented),
-                4 => release!(materialized_packed),
-                5 => release!(structural_fast_path),
-                6 => release!(packed_structural_fast_path),
-                7 => release!(shells),
-                8 => release!(bounds),
-                _ => false,
-            };
-            *cursor += 1;
-            *budget -= 1;
-            if released {
-                return false;
-            }
-        }
-        *cursor >= 9
-    }"#,
-    )
-    .map_err(|e| e.to_string())?;
+    let expected: syn::Block = syn::parse_str(include_str!("fixtures/release_pages.rs.fixture"))
+        .map_err(|e| e.to_string())?;
     if method_with_cfg(&file, "ResultCaches", "release_owned_result_slice", true)? != expected.stmts
     {
         return Err("changed owned result release".into());
