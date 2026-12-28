@@ -239,3 +239,43 @@ fn optional_reference_snapshots_normalize_without_dense_export() {
         );
     }
 }
+
+#[test]
+fn generated_c_fixture_uses_public_polynomial_emitters() {
+    let fixture = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tools/generated_c/polynomial.bf"
+    );
+    let run = |mode: &str| {
+        Command::new(env!("CARGO_BIN_EXE_bf_life"))
+            .args([
+                mode,
+                "--cell-bits",
+                "63",
+                "--signed-cells",
+                "true",
+                "--io",
+                "number",
+                fixture,
+            ])
+            .output()
+            .or_invariant("run public BF emitter")
+    };
+    let ir = run("--emit-ir");
+    ok(&ir);
+    let text = String::from_utf8(ir.stdout).or_invariant("UTF-8 IR");
+    assert!(text.contains("Square {"), "{text}");
+    assert!(text.contains("MulAdd {"), "{text}");
+    for mode in ["--emit-c", "--emit-c-super"] {
+        let first = run(mode);
+        let second = run(mode);
+        ok(&first);
+        ok(&second);
+        assert_eq!(first.stdout, second.stdout, "nondeterministic {mode}");
+        assert!(
+            String::from_utf8(first.stdout)
+                .or_invariant("UTF-8 C")
+                .contains("bf_polynomial")
+        );
+    }
+}
