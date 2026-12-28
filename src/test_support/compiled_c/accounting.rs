@@ -1,5 +1,38 @@
 use super::{Duration, Serialize};
+use crate::RequiredExt;
 use std::collections::BTreeMap;
+use std::io::Write;
+
+const STATS_FILE: &str = "ASIMPLELIFE_C_TEST_STATS_FILE";
+const MAX_EVENT_BYTES: usize = 64 * 1024;
+
+fn emit(prefix: &str, json: &str, fallback: &str) {
+    let Some(path) = std::env::var_os(STATS_FILE) else {
+        eprintln!("{prefix} {fallback}");
+        return;
+    };
+    let path = std::path::Path::new(&path);
+    let line = format!("{prefix} {json}\n");
+    let write = || -> std::io::Result<()> {
+        if !path.is_absolute() || line.len() > MAX_EVENT_BYTES {
+            return Err(std::io::Error::other("invalid C test statistics event"));
+        }
+        let metadata = std::fs::symlink_metadata(path)?;
+        if !metadata.is_file() || metadata.file_type().is_symlink() {
+            return Err(std::io::Error::other("unsafe C test statistics file"));
+        }
+        let mut file = std::fs::OpenOptions::new().append(true).open(path)?;
+        file.write_all(line.as_bytes())
+    };
+    write().or_invariant("cannot append C test statistics");
+}
+
+pub(super) fn cache_bypass(message: &str) {
+    if std::env::var_os("ASIMPLELIFE_C_TEST_STATS").is_some() {
+        let json = serde_json::to_string(message).or_invariant("serialize cache bypass");
+        emit("C_TEST_CACHE_BYPASS", &json, message);
+    }
+}
 
 #[derive(Default, Serialize)]
 pub struct Request {
@@ -43,7 +76,7 @@ impl Drop for Request {
         if std::env::var_os("ASIMPLELIFE_C_TEST_STATS").is_some()
             && let Ok(json) = serde_json::to_string(self)
         {
-            eprintln!("C_TEST_WORK {json}");
+            emit("C_TEST_WORK", &json, &json);
         }
     }
 }

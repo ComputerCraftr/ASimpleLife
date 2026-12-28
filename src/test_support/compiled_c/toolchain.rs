@@ -264,10 +264,8 @@ impl Toolchain {
             Err("unsupported compile arguments".into())
         };
         let persistent = discovery.is_ok();
-        if let Err(error) = discovery
-            && std::env::var_os("ASIMPLELIFE_C_TEST_STATS").is_some()
-        {
-            eprintln!("C_TEST_CACHE_BYPASS {error}");
+        if let Err(error) = discovery {
+            super::accounting::cache_bypass(&error.to_string());
         }
         if !persistent {
             // No guessed SDK/runtime closure and no reuse under unknown native

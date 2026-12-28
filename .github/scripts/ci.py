@@ -18,6 +18,7 @@ from verified_tooling.build_policy import rust_quality, rust_quality_controls
 from verified_tooling.host_lease.platforms import canonical_os
 
 import ci_retention
+import c_test_stats
 import verify_ci_binaries as verify_ci_binaries
 
 
@@ -622,11 +623,15 @@ def main(argv: list[str]) -> None:
         if name in {"native", "scalar", "generated-c"}:
             focused.run_focused(plan, links=frozenset({"verified_tooling"}), run=run)
             return
-        for command in plan:
-            run(command)
         if name == "cross":
+            with c_test_stats.cross_stats():
+                for command in plan:
+                    run(command)
             with phase("Cargo build and binary verification"):
                 verify_ci_binaries.main()
+        else:
+            for command in plan:
+                run(command)
         if name == "quality":
             strict_lint()
             strict_rustdoc()
