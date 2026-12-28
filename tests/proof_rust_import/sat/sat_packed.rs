@@ -4,7 +4,9 @@ use syn::{BinOp, Expr, Item, Pat, Stmt};
 
 fn path(expr: &Expr, expected: &str) -> bool {
     match expected {
-        "u64x4 :: new" => super::syntax_path::expression_path(expr, &["u64x4", "new"]),
+        "u64x4 :: from_array" => {
+            super::syntax_path::expression_path(expr, &["u64x4", "from_array"])
+        }
         "u64x4 :: splat" => super::syntax_path::expression_path(expr, &["u64x4", "splat"]),
         "u64x4 :: ZERO" => super::syntax_path::expression_path(expr, &["u64x4", "ZERO"]),
         _ => super::syntax_path::expression_path(expr, &[expected]),
@@ -91,8 +93,11 @@ pub fn translate(source: &str) -> Result<String, String> {
     else {
         return Err("packed body".into());
     };
-    if !call(local(lanes, "lanes", false)?, "u64x4 :: new", "tiles")
-        || !path(local(admitted, "admitted", true)?, "u64x4 :: ZERO")
+    if !call(
+        local(lanes, "lanes", false)?,
+        "u64x4 :: from_array",
+        "tiles",
+    ) || !path(local(admitted, "admitted", true)?, "u64x4 :: ZERO")
         || !path(local(alternate, "alternate", true)?, "u64x4 :: ZERO")
     {
         return Err("packed initial vectors".into());
