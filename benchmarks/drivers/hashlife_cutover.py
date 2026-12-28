@@ -19,11 +19,11 @@ from typing import NotRequired, TypedDict, cast
 
 from .hashlife_cutover_pairs import (
     HoldoutPair,
-    _check_holdout_modes,
-    _check_holdout_platform,
-    _check_holdout_pressure,
-    _holdout_records,
-    _holdout_registration_limits,
+    check_holdout_modes,
+    check_holdout_platform,
+    check_holdout_pressure,
+    holdout_records,
+    holdout_registration_limits,
 )
 from .hashlife_cutover_validation import (
     D4Case as D4Case,
@@ -253,7 +253,7 @@ def evaluate_holdout(
     result: HoldoutResult = {"qualified": False, "modes": {}, "errors": []}
     errors = result["errors"]
     try:
-        limits, warmups, measured = _holdout_registration_limits(
+        limits, warmups, measured = holdout_registration_limits(
             report, registration, corpus, corpus_sha256
         )
         result["limits"] = limits
@@ -271,7 +271,7 @@ def evaluate_holdout(
             and memory_scope != "interface8-rust-heap-plus-engine-inline"
         ):
             errors.append("missing or unsupported owned peak bound scope")
-        _check_holdout_platform(report, registration, errors)
+        check_holdout_platform(report, registration, errors)
         expected = {case["name"]: case["family"] for case in corpus["holdout"]}
         expected_cases = {case["name"]: case for case in corpus["holdout"]}
         expected_limits = {
@@ -281,11 +281,11 @@ def evaluate_holdout(
         if len(expected) != len(corpus["holdout"]) or not expected:
             raise ValueError("empty or duplicate holdout cases")
         pressure_predicate, solver_pressure, engine_pressure, d4_profile = (
-            _check_holdout_pressure(
+            check_holdout_pressure(
                 report, registration, expected, expected_limits, errors
             )
         )
-        modes, default_mode, dispatch_checks = _check_holdout_modes(
+        modes, default_mode, dispatch_checks = check_holdout_modes(
             report,
             registration,
             corpus,
@@ -296,7 +296,7 @@ def evaluate_holdout(
             d4_profile,
             errors,
         )
-        records = _holdout_records(report, expected, modes)
+        records = holdout_records(report, expected, modes)
         targets = {
             mode: (
                 "warm"

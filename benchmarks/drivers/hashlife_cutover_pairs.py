@@ -60,7 +60,7 @@ class HoldoutPair(TypedDict):
     candidateMemory: NotRequired[object]
 
 
-def _holdout_registration_limits(
+def holdout_registration_limits(
     report: HoldoutReport,
     registration: HoldoutRegistration,
     corpus: HoldoutCorpus,
@@ -113,7 +113,7 @@ def _holdout_registration_limits(
     return limits, warmups, measured
 
 
-def _check_holdout_platform(
+def check_holdout_platform(
     report: HoldoutReport, registration: HoldoutRegistration, errors: list[str]
 ) -> None:
     platform_name = report.get("platform")
@@ -143,7 +143,7 @@ def _check_holdout_platform(
             errors.append(f"missing or mismatched registered binary pin: {key}")
 
 
-def _check_holdout_pressure(
+def check_holdout_pressure(
     report: HoldoutReport,
     registration: HoldoutRegistration,
     expected: dict[str, str],
@@ -179,7 +179,7 @@ def _check_holdout_pressure(
     return pressure_predicate, solver_pressure, engine_pressure, d4_profile
 
 
-def _check_holdout_modes(
+def check_holdout_modes(
     report: HoldoutReport,
     registration: HoldoutRegistration,
     corpus: HoldoutCorpus,
@@ -236,7 +236,7 @@ def _check_holdout_modes(
     return modes, default_mode, dispatch_checks
 
 
-def _holdout_records(
+def holdout_records(
     report: HoldoutReport, expected: dict[str, str], modes: list[str]
 ) -> dict[tuple[str, str], HoldoutRecord]:
     records: dict[tuple[str, str], HoldoutRecord] = {}
@@ -723,7 +723,7 @@ def evaluate_case_pairs(
     return ratios
 
 
-def _run_sample_groups(
+def run_sample_groups(
     groups: list[list[tuple[str, str]]],
     reverse: int,
     ordinal: int,

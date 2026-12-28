@@ -12,7 +12,7 @@ from python_process import check_output, run as process_run
 from typing import NamedTuple, NotRequired, TextIO, TypedDict, cast
 
 from . import hashlife_cutover as cutover
-from .hashlife_cutover_pairs import _run_sample_groups
+from .hashlife_cutover_pairs import run_sample_groups
 
 TRIALS = 3
 WARMUPS = 1
@@ -821,7 +821,7 @@ def _run_trial_case(
         reverse = (pair + trial) % 2
         if reverse:
             groups[0], groups[1] = groups[1], groups[0]
-        ordinal, samples = _run_sample_groups(
+        ordinal, samples = run_sample_groups(
             groups,
             reverse,
             ordinal,
