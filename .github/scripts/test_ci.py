@@ -265,6 +265,54 @@ class PlanTests(unittest.TestCase):
                 )
                 run.assert_not_called()
 
+    def test_exact_toolchain_setup_and_msrv_plan(self) -> None:
+        self.assertEqual(
+            ci.commands("msrv"),
+            [["cargo", "check", "--locked", "--workspace", "--all-targets"]],
+        )
+        for toolchain in ("1.101.0", "1.98.0", "nightly-2026-12-28"):
+            with (
+                self.subTest(toolchain=toolchain),
+                tempfile.TemporaryDirectory() as tmp,
+            ):
+                output = Path(tmp) / "output"
+                environment = Path(tmp) / "environment"
+                values = {
+                    "REQUESTED_TOOLCHAIN": toolchain,
+                    "TARGETS": "x86_64-unknown-linux-musl, aarch64-apple-darwin",
+                    "COMPONENTS": "clippy, rustfmt",
+                    "GITHUB_OUTPUT": str(output),
+                    "GITHUB_ENV": str(environment),
+                    "GITHUB_RUN_ID": "1",
+                    "GITHUB_RUN_ATTEMPT": "1",
+                    "GITHUB_JOB": "toolchain",
+                    "RUNNER_TEMP": tmp,
+                }
+                with patch.dict(os.environ, values):
+                    ci.rust_setup()
+                    with patch.object(ci, "run") as select:
+                        ci.main(["rust-select"])
+                    select.assert_called_once_with(
+                        ["rustc", "+" + toolchain, "--version", "--verbose"]
+                    )
+                    self.assertIn(
+                        f"RUSTUP_TOOLCHAIN={toolchain}",
+                        environment.read_text().splitlines(),
+                    )
+                self.assertEqual(
+                    output.read_text(),
+                    "targets=x86_64-unknown-linux-musl+aarch64-apple-darwin\n"
+                    "components=clippy+rustfmt\n",
+                )
+                self.assertIn("ASIMPLELIFE_C_TEST_CACHE_DIR=", environment.read_text())
+        for toolchain in ("stable", "nightly", "1.101.0\ninvalid", "1.100.1"):
+            with (
+                self.subTest(toolchain=toolchain),
+                patch.dict(os.environ, {"REQUESTED_TOOLCHAIN": toolchain}),
+            ):
+                with self.assertRaisesRegex(ValueError, "Unsupported Rust toolchain"):
+                    ci.rust_setup()
+
     def test_kernel_profiles_share_the_same_portable_core(self) -> None:
         self.assertEqual(ci.commands("native")[: len(ci.KERNELS)], ci.KERNELS)
         self.assertEqual(ci.commands("scalar")[: len(ci.KERNELS)], ci.KERNELS)

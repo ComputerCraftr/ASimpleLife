@@ -25,7 +25,7 @@ class HostSetupTests(unittest.TestCase):
                 "GITHUB_JOB": "quality",
                 "TARGETS": "",
                 "COMPONENTS": "clippy, rustfmt",
-                "REQUESTED_TOOLCHAIN": "stable",
+                "REQUESTED_TOOLCHAIN": "1.101.0",
             }
             subprocess.run([*command, "rust-setup"], env=env, check=True)
             self.assertEqual(

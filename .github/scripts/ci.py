@@ -230,6 +230,8 @@ def _run(
 
 
 def commands(name: str) -> list[list[str]]:
+    if name == "msrv":
+        return [["cargo", "check", "--locked", "--workspace", "--all-targets"]]
     if name == "cross":
         return [
             [
@@ -538,9 +540,16 @@ def append_action_file(key: str, line: str) -> None:
         print(line, file=output)
 
 
-def rust_setup() -> None:
-    if os.environ["REQUESTED_TOOLCHAIN"] not in {"stable", "nightly"}:
+def requested_toolchain() -> str:
+    value = os.environ["REQUESTED_TOOLCHAIN"]
+    pins = lint_policy().toolchains
+    if value not in {pins["stable"], pins["msrv"], pins["miri"]}:
         raise ValueError("Unsupported Rust toolchain")
+    return value
+
+
+def rust_setup() -> None:
+    requested_toolchain()
     # Rustup accepts comma-separated lists. Actions cache keys cannot contain commas.
     for key in ("TARGETS", "COMPONENTS"):
         value = "".join(os.environ[key].split()).replace(",", "+")
@@ -628,11 +637,15 @@ def quality_setup() -> None:
 def main(argv: list[str]) -> None:
     if len(argv) != 1:
         raise ValueError(
-            "usage: ci.py rust-setup|cache-report|quality-setup|cross|native|scalar|generated-c|quality|lint|rustdoc|miri|musl|portable-smoke"
+            "usage: ci.py rust-setup|rust-select|cache-report|quality-setup|cross|msrv|native|scalar|generated-c|quality|lint|rustdoc|miri|musl|portable-smoke"
         )
     name = argv[0]
     if name == "rust-setup":
         rust_setup()
+    elif name == "rust-select":
+        version = requested_toolchain()
+        run(["rustc", "+" + version, "--version", "--verbose"])
+        append_action_file("GITHUB_ENV", f"RUSTUP_TOOLCHAIN={version}")
     elif name == "cache-report":
         report_cache()
     elif name == "quality-setup":

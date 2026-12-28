@@ -230,12 +230,11 @@ fn cargo_targets_force_static_crt_for_musl_and_msvc() {
         .filter_map(|step| step["uses"].as_str())
         .collect::<Vec<_>>();
     assert!(
-        setup_actions.contains(&"dtolnay/rust-toolchain@stable")
-            && setup_actions.contains(&"dtolnay/rust-toolchain@nightly")
+        setup_actions.contains(&"dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772",)
             && setup_actions
                 .iter()
                 .any(|action| action.starts_with("Swatinem/rust-cache@")),
-        "the shared Rust setup must own stable, nightly, and cache actions"
+        "the shared Rust setup must own the pinned installer and cache actions"
     );
 
     let dependabot = read_yaml(&repo_root, ".github/dependabot.yml");
@@ -249,6 +248,71 @@ fn cargo_targets_force_static_crt_for_musl_and_msvc() {
         ecosystems.contains(&"github-actions") && ecosystems.contains(&"cargo"),
         "Dependabot must keep both GitHub actions and Cargo dependencies current"
     );
+}
+
+#[test]
+fn rust_toolchains_pin_installer_msrv_and_miri() {
+    let root = repository_root(Path::new(env!("CARGO_MANIFEST_DIR")));
+    let setup = read_yaml(&root, ".github/actions/rust-setup/action.yml");
+    assert_eq!(setup["inputs"]["toolchain"]["default"], "1.101.0");
+    let steps = setup["runs"]["steps"]
+        .as_array()
+        .or_invariant("setup steps");
+    let installers: Vec<_> = steps
+        .iter()
+        .filter(|step| {
+            step["uses"]
+                .as_str()
+                .is_some_and(|name| name.starts_with("dtolnay/rust-toolchain@"))
+        })
+        .collect();
+    let [installer] = installers.as_slice() else {
+        crate::invariant_failure!("one exact Rust installer required");
+    };
+    assert_eq!(
+        installer["uses"],
+        "dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772"
+    );
+    assert_eq!(installer["with"]["toolchain"], "${{ inputs.toolchain }}");
+    assert_eq!(installer["with"]["targets"], "${{ inputs.targets }}");
+    assert_eq!(installer["with"]["components"], "${{ inputs.components }}");
+    let selector = steps
+        .iter()
+        .find(|step| step["name"] == "Select exact Rust toolchain")
+        .or_invariant("toolchain selector");
+    let selection = selector["run"].as_str().or_invariant("selection script");
+    assert_eq!(
+        selector["env"]["REQUESTED_TOOLCHAIN"],
+        "${{ inputs.toolchain }}"
+    );
+    assert!(workflow_argv(
+        selection,
+        Some("${{ runner.os == 'Windows' && 'python' || 'python3' }}"),
+        &["ASL_EXPRESSION", ".github/scripts/ci.py", "rust-select"]
+    ));
+    let workflow = read_yaml(&root, ".github/workflows/ci.yml");
+    let msrv = workflow["jobs"]["msrv"]["steps"]
+        .as_array()
+        .or_invariant("MSRV steps");
+    let msrv_setup = msrv
+        .iter()
+        .find(|step| step["uses"] == "./.github/actions/rust-setup")
+        .or_invariant("MSRV setup");
+    assert_eq!(msrv_setup["with"]["toolchain"], "1.98.0");
+    assert!(
+        msrv.iter()
+            .any(|step| step["run"] == "python3 .github/scripts/ci.py msrv")
+    );
+    let miri = &workflow["jobs"]["miri"];
+    assert_eq!(miri["env"]["MIRIFLAGS"], "-Zmiri-strict-provenance");
+    let miri_setup = miri["steps"]
+        .as_array()
+        .or_invariant("Miri steps")
+        .iter()
+        .find(|step| step["uses"] == "./.github/actions/rust-setup")
+        .or_invariant("Miri setup");
+    assert_eq!(miri_setup["with"]["toolchain"], "nightly-2026-12-28");
+    assert_eq!(miri_setup["with"]["components"], "miri, rust-src");
 }
 
 fn workflow_argv(run: &str, expression: Option<&str>, expected: &[&str]) -> bool {

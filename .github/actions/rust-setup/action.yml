@@ -3,7 +3,7 @@ description: Install the requested Rust toolchain and restore Cargo build state.
 inputs:
   toolchain:
     description: Rust toolchain channel.
-    default: stable
+    default: "1.101.0"
   targets:
     description: Additional rustup targets.
     default: ""
@@ -26,18 +26,17 @@ runs:
         TARGETS: ${{ inputs.targets }}
         COMPONENTS: ${{ inputs.components }}
       run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} .github/scripts/ci.py rust-setup
-    - name: Install stable Rust
-      if: ${{ inputs.toolchain == 'stable' }}
-      uses: dtolnay/rust-toolchain@stable
+    - name: Install exact Rust toolchain
+      uses: dtolnay/rust-toolchain@6c977a6ca4077a0ceb28ffbe03f59d46e9ac8772 # master, merged upstream PR 182
       with:
+        toolchain: ${{ inputs.toolchain }}
         targets: ${{ inputs.targets }}
         components: ${{ inputs.components }}
-    - name: Install nightly Rust
-      if: ${{ inputs.toolchain == 'nightly' }}
-      uses: dtolnay/rust-toolchain@nightly
-      with:
-        targets: ${{ inputs.targets }}
-        components: ${{ inputs.components }}
+    - name: Select exact Rust toolchain
+      shell: bash
+      env:
+        REQUESTED_TOOLCHAIN: ${{ inputs.toolchain }}
+      run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} .github/scripts/ci.py rust-select
     # The action retains dependency builds and removes workspace artifacts on save.
     - name: Restore Rust dependencies
       id: cargo-cache
