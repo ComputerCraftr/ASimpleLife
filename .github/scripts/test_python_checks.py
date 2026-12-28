@@ -65,10 +65,16 @@ class PythonChecksTest(unittest.TestCase):
     def test_resolved_cycle_rejected(self) -> None:
         for body in ("def f(): f()", "def f(): g()\ndef g(): f()"):
             with self.assertRaisesRegex(ValueError, "recursive Python call group"):
-                python_checks.check_cycles({"sample.py": ast.parse(body)})
-        python_checks.check_cycles(
-            {"sample.py": ast.parse("def f(): g()\ndef g(): pass")}
-        )
+                python_checks.check_callables(
+                    {"sample.py": (body.encode(), ast.parse(body))}
+                )
+        acyclic = b"def f(): g()\ndef g(): pass"
+        python_checks.check_callables({"sample.py": (acyclic, ast.parse(acyclic))})
+
+    def test_duplicate_implementation_rejected(self) -> None:
+        data = b"def f(a,/): return a-1\ndef g(b,/): return b-1"
+        with self.assertRaisesRegex(ValueError, "duplicate Python implementations"):
+            python_checks.check_callables({"sample.py": (data, ast.parse(data))})
 
     def test_duplicate_test_ids_fail_closed(self) -> None:
         duplicate = unittest.FunctionTestCase(lambda: None)

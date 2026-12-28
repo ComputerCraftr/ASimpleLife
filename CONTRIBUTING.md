@@ -71,6 +71,10 @@ test IDs. Stage new Python files before running it so Git includes them.
 The same parsed modules feed the static call graph. CI rejects direct and
 mutual recursion among resolved Python calls and reports unresolved calls
 separately. Dynamic dispatch can hide edges from this check.
+The [callable checker](verified_tooling/source_ast/python_clones.py) also
+flags structurally identical implementations within a lexical scope. It
+keeps stubs and constant lambdas in the inventory and omits them from
+duplicate findings. Review matches before sharing an implementation.
 
 The [CI workflow](.github/workflows/ci.yml) covers macOS, Linux, Windows, and
 a FreeBSD 15.1 guest. Every job runs its checks even on a cache hit. Host jobs

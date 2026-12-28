@@ -5,8 +5,8 @@ from pathlib import Path
 import _python_bootstrap as _python_bootstrap
 import sys
 import unittest
-from verified_tooling import graph_scc, python_quality
-from verified_tooling.source_ast import python_call_graph
+from verified_tooling import python_quality
+from verified_tooling.source_ast import python_clones
 
 
 def raw_interpreter_flags(source: str | ast.Module) -> list[int]:
@@ -120,15 +120,14 @@ def test_ids(suite: unittest.TestSuite) -> list[str]:
     return found
 
 
-def check_cycles(trees: dict[str, ast.Module]) -> None:
-    graph = python_call_graph.analyze_trees(trees)
-    edges = graph.adjacency()
+def check_callables(parsed: dict[str, tuple[bytes, ast.Module]]) -> None:
+    inventory = python_clones.analyze_parsed(parsed)
+    graph = inventory.graph
     print(
-        f"Static Python calls: {len(graph.edges)} resolved, {len(graph.unresolved)} unresolved"
+        f"Static Python calls: {len(graph.edges)} resolved, {len(graph.unresolved)} unresolved, "
+        f"{len(inventory.records)} callables, {len(inventory.trivial)} declarations or constant lambdas"
     )
-    for group in graph_scc.strongly_connected_components(edges):
-        if len(group) > 1 or any(node in edges[node] for node in group):
-            raise ValueError(f"recursive Python call group: {group}")
+    python_clones.enforce(inventory)
 
 
 def run_tests(root: Path, files: list[str]) -> None:
@@ -154,14 +153,14 @@ def run_tests(root: Path, files: list[str]) -> None:
 
 def main() -> None:
     root = Path(__file__).resolve().parents[2]
-    trees: dict[str, ast.Module] = {}
+    parsed: dict[str, tuple[bytes, ast.Module]] = {}
 
-    def visit(name: str, tree: ast.Module) -> None:
+    def collect(name: str, data: bytes, tree: ast.Module) -> None:
         check_interpreter_policy(name, tree)
-        trees[name] = tree
+        parsed[name] = data, tree
 
-    files = python_quality.run(root, visit)
-    check_cycles(trees)
+    files = python_quality.run(root, collect=collect)
+    check_callables(parsed)
     run_tests(root, files)
 
 
