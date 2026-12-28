@@ -68,7 +68,12 @@ The [Python runner](.github/scripts/python_checks.py) uses the pinned
 inventory, AST parsing, Ruff, strict mypy and strict Pyright. It runs the CI,
 benchmark and BF board tests together and rejects missing suites or duplicate
 test IDs. Stage new Python files before running it so Git includes them.
-The same parsed modules feed the static call graph. CI rejects direct and
+The same parsed modules feed the structural checks and static call graph.
+For owned Python code, including tests, keep files at or below 1,000 physical
+lines, functions at or below 300 lines, and cognitive complexity at or below
+25. Use named imports and keep classes within the 24-field limit. The
+[Python adapter](verified_tooling/source_ast/python_structure.py) defines
+which branches and declarations contribute to these counts. CI rejects direct and
 mutual recursion among resolved Python calls and reports unresolved calls
 separately. Dynamic dispatch can hide edges from this check.
 The [callable checker](verified_tooling/source_ast/python_clones.py) also

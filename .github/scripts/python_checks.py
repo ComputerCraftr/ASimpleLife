@@ -163,7 +163,7 @@ def main() -> None:
         check_interpreter_policy(name, tree)
         parsed[name] = data, tree
 
-    files = python_quality.run(root, collect=collect)
+    files = python_quality.run(root, collect=collect, structure=True)
     check_callables(parsed)
     run_tests(root, files)
 
