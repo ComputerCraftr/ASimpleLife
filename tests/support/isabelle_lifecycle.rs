@@ -148,12 +148,27 @@ fn recover_closed_run(run: &Path) -> Result<()> {
     if owner.try_lock().is_err() {
         return Ok(());
     }
+    recover_locked_and_unlock(run, &owner)
+}
+
+fn recover_locked_and_unlock(run: &Path, owner: &fs::File) -> Result<()> {
+    // A concurrently forked process can inherit this open file description.
+    // Release the advisory lock explicitly on both success and failure, before
+    // the descriptor can outlive this recovery attempt through that duplicate.
+    let decision = recover_locked_run(run, owner);
+    let unlocked = owner.unlock();
+    decision?;
+    unlocked?;
+    Ok(())
+}
+
+fn recover_locked_run(run: &Path, owner: &fs::File) -> Result<()> {
     let receipt_path = run.join("receipt.json");
     if !fs::symlink_metadata(&receipt_path)?.file_type().is_file() {
         return Ok(());
     }
     let receipt: serde_json::Value = serde_json::from_slice(&fs::read(receipt_path)?)?;
-    let identity: serde_json::Value = serde_json::from_reader(&owner)?;
+    let identity: serde_json::Value = serde_json::from_reader(owner)?;
     if receipt["version"] != 2
         || receipt["owner"] != identity
         || identity["runNonce"].as_str().is_none_or(str::is_empty)
@@ -361,43 +376,144 @@ fn proof_receipt_records_inputs_before_scratch_retirement() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn recovery_requires_closed_unchanged_and_unprotected_scratch() -> Result<()> {
+#[cfg(test)]
+fn recovery_fixture() -> Result<(std::path::PathBuf, std::path::PathBuf, serde_json::Value)> {
     let nonce = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
-    let parent =
-        std::env::temp_dir().join(format!("asl-proof-recovery-{}-{nonce}", std::process::id()));
+    static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let index = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let parent = std::env::temp_dir().join(format!(
+        "asl-proof-recovery-{}-{nonce}-{index}",
+        std::process::id()
+    ));
+    fs::create_dir(&parent)?;
     let run = parent.join("run-test");
     let scratch = run.join("scratch");
     fs::create_dir_all(&scratch)?;
     fs::write(scratch.join("owned"), b"original")?;
     let identity = serde_json::json!({"runNonce":"test"});
     fs::write(run.join("owner.lock"), serde_json::to_vec(&identity)?)?;
-    let owner = fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(run.join("owner.lock"))?;
-    owner.try_lock()?;
     let fingerprint = scratch_fingerprint(&scratch)?;
     let receipt = serde_json::json!({"version":2,"owner":identity,"run":"run-test","keepScratch":false,"retirementConfirmed":true,"sourceIdentityStable":true,"donorsVerified":true,"scratchFingerprint":fingerprint});
     fs::write(run.join("receipt.json"), serde_json::to_vec(&receipt)?)?;
-    recover_closed_runs(&parent)?;
-    assert!(scratch.exists());
-    // Other parallel watchdog tests can fork while this descriptor is open.
-    // Release the lock explicitly before testing the abandoned-owner path.
-    owner.unlock()?;
-    drop(owner);
+    Ok((parent, scratch, receipt))
+}
+
+#[test]
+fn recovery_retains_changed_scratch() -> Result<()> {
+    let (parent, scratch, _) = recovery_fixture()?;
     fs::write(scratch.join("owned"), b"changed")?;
     recover_closed_runs(&parent)?;
     assert!(scratch.exists());
-    fs::write(scratch.join("owned"), b"original")?;
-    let mut protected = receipt.clone();
-    protected["keepScratch"] = true.into();
-    fs::write(run.join("receipt.json"), serde_json::to_vec(&protected)?)?;
+    fs::remove_dir_all(parent)?;
+    Ok(())
+}
+
+#[test]
+fn recovery_retains_protected_scratch() -> Result<()> {
+    let (parent, scratch, mut receipt) = recovery_fixture()?;
+    receipt["keepScratch"] = true.into();
+    fs::write(
+        parent.join("run-test/receipt.json"),
+        serde_json::to_vec(&receipt)?,
+    )?;
     recover_closed_runs(&parent)?;
     assert!(scratch.exists());
-    fs::write(run.join("receipt.json"), serde_json::to_vec(&receipt)?)?;
+    fs::remove_dir_all(parent)?;
+    Ok(())
+}
+
+#[test]
+fn recovery_removes_closed_unchanged_scratch() -> Result<()> {
+    let (parent, scratch, _) = recovery_fixture()?;
     recover_closed_runs(&parent)?;
     assert!(!scratch.exists());
+    fs::remove_dir_all(parent)?;
+    Ok(())
+}
+
+#[test]
+fn recovery_unlocks_retained_and_malformed_with_duplicate_handle() -> Result<()> {
+    for malformed in [false, true] {
+        let (parent, scratch, mut receipt) = recovery_fixture()?;
+        let run = parent.join("run-test");
+        if malformed {
+            fs::write(run.join("receipt.json"), b"invalid")?;
+        } else {
+            receipt["keepScratch"] = true.into();
+            fs::write(run.join("receipt.json"), serde_json::to_vec(&receipt)?)?;
+        }
+        let owner = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(run.join("owner.lock"))?;
+        owner.try_lock()?;
+        let duplicate = owner.try_clone()?;
+        assert_eq!(recover_locked_and_unlock(&run, &owner).is_err(), malformed);
+        assert!(scratch.exists());
+        let next = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(run.join("owner.lock"))?;
+        next.try_lock()?;
+        next.unlock()?;
+        assert!(duplicate.metadata()?.is_file());
+        drop(duplicate);
+        fs::remove_dir_all(parent)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn recovery_retains_live_owner_in_another_process() -> Result<()> {
+    use std::io::{BufRead as _, Write as _};
+    use std::process::Stdio;
+    const CHILD: &str = "ASL_PROOF_RECOVERY_LOCK_CHILD";
+    if let Some(path) = std::env::var_os(CHILD) {
+        let owner = fs::OpenOptions::new().read(true).write(true).open(path)?;
+        owner.try_lock()?;
+        println!("ASL_RECOVERY_OWNER_READY");
+        std::io::stdout().flush()?;
+        let mut input = String::new();
+        std::io::stdin().read_line(&mut input)?;
+        owner.unlock()?;
+        return Ok(());
+    }
+    let (parent, scratch, _) = recovery_fixture()?;
+    let mut child = Command::new(std::env::current_exe()?)
+        .args([
+            "--exact",
+            "isabelle_proof::lifecycle::recovery_retains_live_owner_in_another_process",
+            "--nocapture",
+        ])
+        .env(CHILD, parent.join("run-test/owner.lock"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let observation = (|| -> Result<bool> {
+        let mut output =
+            std::io::BufReader::new(child.stdout.as_mut().ok_or("missing child stdout")?);
+        let mut line = String::new();
+        while !line.contains("ASL_RECOVERY_OWNER_READY") {
+            line.clear();
+            if output.read_line(&mut line)? == 0 {
+                return Err("lock owner exited before readiness".into());
+            }
+        }
+        recover_closed_runs(&parent)?;
+        Ok(scratch.try_exists()?)
+    })();
+    // wait closes stdin, releasing the child even if the observation failed.
+    let status = child.wait()?;
+    assert!(
+        observation?,
+        "recovery removed scratch held by a live owner"
+    );
+    assert!(status.success(), "lock owner failed: {status}");
+    recover_closed_runs(&parent)?;
+    assert!(
+        !scratch.try_exists()?,
+        "closed owner still prevents recovery"
+    );
     fs::remove_dir_all(parent)?;
     Ok(())
 }
