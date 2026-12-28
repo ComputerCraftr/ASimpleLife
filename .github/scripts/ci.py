@@ -2,7 +2,6 @@
 
 from collections.abc import Generator
 from contextlib import contextmanager
-import json
 import os
 from pathlib import Path
 import signal
@@ -10,7 +9,6 @@ import _python_bootstrap as _python_bootstrap
 import python_process as subprocess
 import sys
 import time
-from typing import cast
 
 from verified_tooling.ci_plan import focused, workspace
 from verified_tooling.build_policy import rust_quality, rust_quality_controls, rustdoc
@@ -114,102 +112,29 @@ def run(
         return _run(command, stdout=stdout)
 
 
-def _primary_location(spans: object) -> str:
-    if isinstance(spans, list):
-        for item in cast(list[object], spans):
-            if isinstance(item, dict):
-                span = cast(dict[str, object], item)
-                if span.get("is_primary"):
-                    return (
-                        f"{span.get('file_name', '?')}:"
-                        f"{span.get('line_start', '?')}:"
-                        f"{span.get('column_start', '?')}: "
-                    )
-    return ""
-
-
-class CargoDiagnostics:
-    """Drain Cargo JSON even after a malformed event so the child can exit."""
-
-    def __init__(self) -> None:
-        self.errors: list[str] = []
-        self.finished = 0
-        self.success = False
-        self.malformed = False
-
-    def consume(self, line: str) -> None:
-        try:
-            raw: object = json.loads(line)
-        except json.JSONDecodeError:
-            self.malformed = True
-            return
-        if not isinstance(raw, dict):
-            self.malformed = True
-            return
-        event = cast(dict[str, object], raw)
-        reason = event.get("reason")
-        if not isinstance(reason, str):
-            self.malformed = True
-        elif reason == "compiler-message":
-            self.message(event.get("message"))
-        elif reason == "build-finished":
-            self.finished += 1
-            self.success = event.get("success") is True
-
-    def message(self, raw: object) -> None:
-        if not isinstance(raw, dict):
-            self.malformed = True
-            return
-        message = cast(dict[str, object], raw)
-        rendered = message.get("rendered")
-        if isinstance(rendered, str):
-            print(rendered, end="", flush=True)
-        if message.get("level") == "error" and len(self.errors) < 5:
-            location = _primary_location(message.get("spans"))
-            self.errors.append(location + str(message.get("message", "error"))[:160])
-
-    def verify(self, command: list[str], status: int) -> None:
-        if status:
-            if self.errors:
-                raise RuntimeError(
-                    f"Clippy failed ({status}): {' | '.join(self.errors)}"
-                )
-            raise subprocess.CalledProcessError(status, command)
-        if self.malformed:
-            raise RuntimeError("Malformed Cargo diagnostic event")
-        if self.finished != 1 or not self.success:
-            raise RuntimeError("Missing or ambiguous successful Cargo completion event")
-
-
 def _run(
     command: list[str], *, stdout: int | None = None
 ) -> subprocess.CompletedProcess[str]:
     print("+", " ".join(map(str, command)), flush=True)
-    # The FreeBSD Clippy version probe emits plain text.
-    if (
-        command[0] == "cargo"
-        and "clippy" in command[1:3]
-        and "--version" not in command
-    ):
-        stream = CargoDiagnostics()
-    elif command[:2] == ["cargo", "test"] or command[:3] == ["cargo", "miri", "test"]:
+    # Production Clippy requires the shared Cargo target and artifact verifier.
+    # Only the exact native or rustup version probe may bypass that verifier.
+    if command[0] == "cargo" and "clippy" in command[1:]:
+        native_probe = command == ["cargo", "clippy", "--version"]
+        rustup_probe = (
+            len(command) == 4
+            and command[1].startswith("+")
+            and command[2:] == ["clippy", "--version"]
+        )
+        if not (native_probe or rustup_probe):
+            raise ValueError("Clippy must run through the shared target verifier")
+    if command[:2] == ["cargo", "test"] or command[:3] == ["cargo", "miri", "test"]:
         if stdout is not None:
             raise ValueError("Cargo test output is owned by the harness verifier")
         passed = workspace.run_workspace(command)
         if passed <= 0:
             raise ValueError("No passing Cargo tests")
         return subprocess.CompletedProcess[str](command, 0)
-    else:
-        return subprocess.run(command, check=True, stdout=stdout, text=True)
-    with subprocess.Popen(
-        command, stdout=subprocess.PIPE, text=True, errors="replace"
-    ) as child:
-        if child.stdout is None:
-            raise RuntimeError("Cargo output pipe is missing")
-        for line in child.stdout:
-            stream.consume(line)
-        stream.verify(command, child.wait())
-    return subprocess.CompletedProcess[str](command, 0)
+    return subprocess.run(command, check=True, stdout=stdout, text=True)
 
 
 def commands(name: str) -> list[list[str]]:

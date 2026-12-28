@@ -116,6 +116,27 @@ class PlanTests(unittest.TestCase):
             ci.strict_rustdoc()
         self.assertEqual(run.call_args.kwargs["toolchain"].kind, "native")
 
+    def test_freebsd_lint_keeps_native_toolchain_and_both_guarded_modes(self) -> None:
+        selection, _ = lint_inputs()
+        with (
+            patch.object(ci, "canonical_os", return_value="freebsd"),
+            patch.object(subprocess, "check_output", return_value="rustc 1.101.0"),
+            patch.object(rust_quality.Toolchain, "__post_init__"),
+            patch.object(rust_quality, "verify_toolchain"),
+            patch.object(rust_quality, "metadata_selection", return_value=selection),
+            patch.object(ci, "verify_lint_controls"),
+            patch.object(rust_quality, "run_step") as step,
+        ):
+            ci.strict_lint()
+        self.assertEqual(step.call_count, 2)
+        for item in step.call_args_list:
+            self.assertEqual(item.args[0][:2], ["cargo", "clippy"])
+            self.assertIn("--workspace", item.args[0])
+            self.assertIn("--all-targets", item.args[0])
+            self.assertIs(item.args[1], selection)
+        self.assertNotIn("--all-features", step.call_args_list[0].args[0])
+        self.assertIn("--all-features", step.call_args_list[1].args[0])
+
     def test_lint_runs_both_feature_modes_through_shared_artifact_guard(self) -> None:
         selection, toolchain = lint_inputs()
         with (
@@ -191,6 +212,23 @@ class PlanTests(unittest.TestCase):
                     else:
                         with self.assertRaisesRegex(ValueError, "missing Cargo"):
                             ci.strict_lint()
+
+    def test_quality_entrypoint_uses_shared_lint_and_rustdoc_after_checks(self) -> None:
+        with (
+            patch.object(ci, "run") as run,
+            patch.object(ci, "strict_lint") as lint,
+            patch.object(ci, "strict_rustdoc") as docs,
+        ):
+            ci.main(["quality"])
+        self.assertEqual(
+            [item.args[0] for item in run.call_args_list], ci.commands("quality")
+        )
+        lint.assert_called_once_with()
+        docs.assert_called_once_with()
+        self.assertIn(
+            subprocess.python_argv("source", ".github/scripts/c_format.py"),
+            [item.args[0] for item in run.call_args_list],
+        )
 
     def test_quality_uses_grouped_benchmark_checks(self) -> None:
         plan = ci.commands("quality")
@@ -471,30 +509,18 @@ class PlanTests(unittest.TestCase):
                         ci.run(cmd)
                     check.assert_called_once_with(cmd)
 
-    @unittest.skipIf(os.name == "nt", "fixture uses a POSIX executable")
-    def test_cargo_json_requires_one_successful_well_formed_completion(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            executable = Path(directory) / "cargo"
-            executable.write_text(
-                "#!/bin/sh\nprintf '%s\\n' \"$ASL_FAKE_CARGO_OUTPUT\"\n"
-            )
-            executable.chmod(0o700)
-            path = directory + os.pathsep + os.environ.get("PATH", "")
-            good = json.dumps({"reason": "build-finished", "success": True})
-            with patch.dict(os.environ, {"PATH": path, "ASL_FAKE_CARGO_OUTPUT": good}):
-                ci.run(ci.lint_command(*lint_inputs()))
-                for output in (
-                    "",
-                    "not json",
-                    good + "\n" + good,
-                    json.dumps({"reason": "build-finished", "success": False}),
-                ):
-                    with (
-                        self.subTest(output=output),
-                        patch.dict(os.environ, {"ASL_FAKE_CARGO_OUTPUT": output}),
-                    ):
-                        with self.assertRaises(RuntimeError):
-                            ci.run(ci.lint_command(*lint_inputs()))
+    def test_direct_clippy_refuses_to_bypass_shared_target_verifier(self) -> None:
+        for command in (
+            ["cargo", "clippy", "--workspace"],
+            ["cargo", "+1.101.0", "clippy", "--workspace"],
+            ["cargo", "clippy", "--version", "--workspace"],
+            ["cargo", "--locked", "--offline", "clippy"],
+        ):
+            with (
+                self.subTest(command=command),
+                self.assertRaisesRegex(ValueError, "shared target verifier"),
+            ):
+                ci.run(command)
 
     def test_musl_fails_closed_when_static_cfg_is_absent(self) -> None:
         with patch.object(
