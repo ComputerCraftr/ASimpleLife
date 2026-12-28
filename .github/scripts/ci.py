@@ -500,6 +500,34 @@ def quality_setup() -> None:
     )
 
 
+def cross(plan: list[list[str]]) -> None:
+    stage = "test statistics"
+    try:
+        with c_test_stats.cross_stats():
+            for command in plan:
+                stage = " ".join(command[:2])
+                run(command)
+                stage = "test statistics"
+        stage = "release artifacts"
+        with phase("Cargo build and binary verification"):
+            verify_ci_binaries.main()
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+        # Keep raw command lines, file paths and child output in the job log.
+        if isinstance(error, subprocess.CalledProcessError):
+            reason = f"exit {error.returncode}"
+        elif isinstance(error, ValueError) and str(error).startswith("Cargo test "):
+            reason = (
+                str(error)
+                .partition("\n")[0]
+                .partition("\r")[0][:320]
+                .replace("%", "%25")
+            )
+        else:
+            reason = type(error).__name__
+        print(f"::error title=Cross validation::{stage} failed ({reason})", flush=True)
+        raise
+
+
 def main(argv: list[str]) -> None:
     if len(argv) != 1:
         raise ValueError(
@@ -530,11 +558,7 @@ def main(argv: list[str]) -> None:
             focused.run_focused(plan, links=frozenset({"verified_tooling"}), run=run)
             return
         if name == "cross":
-            with c_test_stats.cross_stats():
-                for command in plan:
-                    run(command)
-            with phase("Cargo build and binary verification"):
-                verify_ci_binaries.main()
+            cross(plan)
         else:
             for command in plan:
                 run(command)

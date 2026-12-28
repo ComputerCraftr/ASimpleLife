@@ -44,6 +44,43 @@ class PlanTests(unittest.TestCase):
         )
         self.assertTrue((root / "verified_tooling/requirements-quality.txt").is_file())
 
+    def test_cross_reports_stage_without_leaking_command_and_reraises(self) -> None:
+        for failure, reason in (
+            (subprocess.CalledProcessError(101, ["private-command"]), "exit 101"),
+            (subprocess.SubprocessError("private-command"), "SubprocessError"),
+            (
+                ValueError(
+                    "Cargo test execution failed: 101 (test x::y)\r\n::error::other"
+                ),
+                "Cargo test execution failed: 101 (test x::y)",
+            ),
+        ):
+            with (
+                self.subTest(reason=reason),
+                patch("ci.run", side_effect=[None, failure]),
+                patch("builtins.print") as output,
+            ):
+                with self.assertRaises(type(failure)) as raised:
+                    ci.main(["cross"])
+                self.assertIs(raised.exception, failure)
+                output.assert_called_once_with(
+                    f"::error title=Cross validation::cargo test failed ({reason})",
+                    flush=True,
+                )
+
+    def test_cross_artifact_error_has_separate_identity(self) -> None:
+        with (
+            patch("ci.run"),
+            patch("ci.verify_ci_binaries.main", side_effect=ValueError("private-path")),
+            patch("builtins.print") as output,
+        ):
+            with self.assertRaisesRegex(ValueError, "private-path"):
+                ci.main(["cross"])
+            output.assert_any_call(
+                "::error title=Cross validation::release artifacts failed (ValueError)",
+                flush=True,
+            )
+
     def test_setup_reports_failure_and_preserves_status(self) -> None:
         failed = subprocess.CalledProcessError(1, ["pip", "private-path"])
         with (
