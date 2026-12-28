@@ -15,7 +15,7 @@ explanation. Link to the relevant command, source file, or recorded result.
   build, ci or chore. Keep history linear. Consecutive subjects must differ,
   including the first new commit and its parent. Older history is preserved.
   To opt in to the same local commit-msg and pre-push checks on POSIX, run
-  `python3 -B verified_tooling/commit_policy.py install` after initializing
+  `python3 -B -m verified_tooling.git_support.commit_policy install` after initializing
   submodules. The [shared policy](verified_tooling) describes custom hooks.
 - Keep independently reviewable fixes in separate commits. Put relevant test,
   proof, and benchmark results in the commit body. State which inputs or
@@ -64,7 +64,7 @@ generator markers. To preview the expected output for one file, run
 `clang-format --style=file --assume-filename=template.c < src/bf/bf.c.in`.
 
 The [Python runner](.github/scripts/python_checks.py) uses the pinned
-[verified-tooling runner](verified_tooling/python_quality.py) for the tracked
+[verified-tooling runner](verified_tooling/quality/python_quality.py) for the tracked
 inventory, AST parsing, Ruff, strict mypy and strict Pyright. It runs the CI,
 benchmark and BF board tests together and rejects missing suites or duplicate
 test IDs. Stage new Python files before running it so Git includes them.

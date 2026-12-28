@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 import python_checks
-from verified_tooling import python_quality
+from verified_tooling.quality import python_quality
 
 
 class PythonChecksTest(unittest.TestCase):

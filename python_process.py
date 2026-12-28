@@ -1,6 +1,6 @@
 """Use the process implementation pinned by this checkout's Git submodule."""
 
-from verified_tooling.python_process import (
+from verified_tooling.process.python_process import (
     CalledProcessError as CalledProcessError,
     CompletedProcess as CompletedProcess,
     DEVNULL as DEVNULL,

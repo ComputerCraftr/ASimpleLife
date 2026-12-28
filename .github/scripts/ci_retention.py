@@ -18,7 +18,7 @@ from typing import cast
 from uuid import uuid4
 import _python_bootstrap as _python_bootstrap
 import python_process as process
-from verified_tooling import process_group
+from verified_tooling.process import process_group
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -337,9 +337,9 @@ def plan_scope(name: str, root: Path = ROOT / "evidence" / "ci-runs") -> Iterato
             n: hashlib.sha256((ROOT / n).read_bytes()).hexdigest()
             for n in (
                 "Cargo.lock",
-                "verified_tooling/python_process.py",
-                "verified_tooling/process_group.py",
-                "verified_tooling/python_quality.py",
+                "verified_tooling/process/python_process.py",
+                "verified_tooling/process/process_group.py",
+                "verified_tooling/quality/python_quality.py",
                 "verified_tooling/source_ast/python_source.py",
                 "verified_tooling/source_ast/shared_provenance.py",
                 "requirements-python-ci.txt",

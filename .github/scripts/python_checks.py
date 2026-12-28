@@ -5,7 +5,7 @@ from pathlib import Path
 import _python_bootstrap as _python_bootstrap
 import sys
 import unittest
-from verified_tooling import python_quality
+from verified_tooling.quality import python_quality
 from verified_tooling.source_ast import python_clones
 
 

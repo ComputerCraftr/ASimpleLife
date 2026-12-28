@@ -19,8 +19,8 @@ from typing import Any, cast
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from verified_tooling import git_snapshot  # noqa: E402
-from verified_tooling import python_process as process  # noqa: E402
+from verified_tooling.git_support import git_snapshot  # noqa: E402
+from verified_tooling.process import python_process as process  # noqa: E402
 
 common: Any = importlib.import_module("verified_tooling.isabelle_format.check")
 multi_check: Any = importlib.import_module(

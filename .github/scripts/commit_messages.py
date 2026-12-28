@@ -8,7 +8,7 @@ import python_process as subprocess
 import sys
 from typing import Any
 
-from verified_tooling.commit_policy import violations as violations
+from verified_tooling.git_support.commit_policy import violations as violations
 
 
 def event_range(root: Path, event: str, payload: dict[str, Any]) -> tuple[str, str]:
