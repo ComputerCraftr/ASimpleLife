@@ -41,6 +41,38 @@ def unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
+def _parse_record(payload: str) -> dict[str, Any]:
+    raw: object = json.loads(payload, object_pairs_hook=unique_object)
+    if not isinstance(raw, dict):
+        raise ValueError("receipt must be an object")
+    record = cast(dict[str, Any], raw)
+    kind = record.get("kind")
+    if type(record.get("version")) is not int or record["version"] != 1:
+        raise ValueError("unsupported receipt version")
+    common = {"version", "kind", "phase"}
+    numbers: tuple[str, ...]
+    booleans: tuple[str, ...]
+    if kind == "snapshot":
+        expected = common | set(FEATURES) | set(SNAPSHOT_NUMBERS) | {"reuse_available"}
+        numbers, booleans = SNAPSHOT_NUMBERS, (*FEATURES, "reuse_available")
+        phases = {"loaded", "target", "advance"}
+    elif kind == "segment":
+        expected = common | set(SEGMENT_NUMBERS) | {"compacted"}
+        numbers, booleans = SEGMENT_NUMBERS, ("compacted",)
+        phases = {"denied", "reclaimed", "committed"}
+    else:
+        raise ValueError("unsupported receipt kind")
+    if (
+        set(record) != expected
+        or not isinstance(record.get("phase"), str)
+        or record["phase"] not in phases
+        or any(type(record[name]) is not int or record[name] < 0 for name in numbers)
+        or any(type(record[name]) is not bool for name in booleans)
+    ):
+        raise ValueError("malformed receipt fields")
+    return record
+
+
 def parse(stderr: str) -> list[dict[str, Any]]:
     records: list[dict[str, Any]] = []
     for line in stderr.splitlines():
@@ -48,39 +80,7 @@ def parse(stderr: str) -> list[dict[str, Any]]:
             if line.startswith("hashlife_receipt"):
                 raise ValueError("malformed receipt prefix")
             continue
-        raw: object = json.loads(line[len(PREFIX) :], object_pairs_hook=unique_object)
-        if not isinstance(raw, dict):
-            raise ValueError("receipt must be an object")
-        record = cast(dict[str, Any], raw)
-        kind = record.get("kind")
-        if type(record.get("version")) is not int or record["version"] != 1:
-            raise ValueError("unsupported receipt version")
-        common = {"version", "kind", "phase"}
-        numbers: tuple[str, ...]
-        booleans: tuple[str, ...]
-        if kind == "snapshot":
-            expected = (
-                common | set(FEATURES) | set(SNAPSHOT_NUMBERS) | {"reuse_available"}
-            )
-            numbers, booleans = SNAPSHOT_NUMBERS, (*FEATURES, "reuse_available")
-            phases = {"loaded", "target", "advance"}
-        elif kind == "segment":
-            expected = common | set(SEGMENT_NUMBERS) | {"compacted"}
-            numbers, booleans = SEGMENT_NUMBERS, ("compacted",)
-            phases = {"denied", "reclaimed", "committed"}
-        else:
-            raise ValueError("unsupported receipt kind")
-        if (
-            set(record) != expected
-            or not isinstance(record.get("phase"), str)
-            or record["phase"] not in phases
-            or any(
-                type(record[name]) is not int or record[name] < 0 for name in numbers
-            )
-            or any(type(record[name]) is not bool for name in booleans)
-        ):
-            raise ValueError("malformed receipt fields")
-        records.append(record)
+        records.append(_parse_record(line[len(PREFIX) :]))
     if not records:
         raise ValueError("no typed pressure receipts")
     return records

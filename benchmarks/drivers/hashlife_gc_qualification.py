@@ -95,7 +95,10 @@ def validate_receipt(receipt: object) -> None:
             raise ValueError("GC did not reclaim and make progress in both advances")
     if not _number(receipt["maxSliceUnits"], 1, SLICE_LIMIT):
         raise ValueError("GC slice budget exceeded")
-    allocations = receipt["allocations"]
+    _verify_allocation_window(receipt["allocations"])
+
+
+def _verify_allocation_window(allocations: object) -> None:
     if not isinstance(allocations, list):
         raise ValueError("invalid allocation counters")
     allocations = cast(list[object], allocations)
