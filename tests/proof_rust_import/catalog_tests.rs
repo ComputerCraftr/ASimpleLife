@@ -99,9 +99,15 @@ fn head_identity_rejects_staged_and_recompiled_donor() -> Result<(), Box<dyn std
         std::env::temp_dir().join(format!("asl-catalog-head-{}-{nonce}", std::process::id()));
     std::fs::create_dir(&root)?;
     let git = |args: &[&str]| -> Result<(), Box<dyn std::error::Error>> {
-        let status = Command::new("git").current_dir(&root).args(args).status()?;
-        if !status.success() {
-            return Err(format!("fixture git failed: {args:?}").into());
+        let output = Command::new("git").current_dir(&root).args(args).output()?;
+        if !output.status.success() {
+            return Err(format!(
+                "fixture git failed: {args:?}: status={}; stdout={} stderr={}",
+                output.status,
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            )
+            .into());
         }
         Ok(())
     };
@@ -137,13 +143,19 @@ fn head_identity_rejects_staged_and_recompiled_donor() -> Result<(), Box<dyn std
         "fn main() { print!(\"{}\", include_str!(\"donor.rs\")); }\n",
     )?;
     let binary = root.join(format!("embedded{}", std::env::consts::EXE_SUFFIX));
-    let status = Command::new("rustc")
+    let output = Command::new("rustc")
         .current_dir(&root)
         .args(["--edition", "2024", "embed.rs", "-o"])
         .arg(&binary)
-        .status()?;
-    if !status.success() {
-        return Err("fixture recompile failed".into());
+        .output()?;
+    if !output.status.success() {
+        return Err(format!(
+            "fixture recompile failed: status={}; stdout={} stderr={}",
+            output.status,
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        )
+        .into());
     }
     let compiled = Command::new(&binary).output()?;
     if !compiled.status.success() {

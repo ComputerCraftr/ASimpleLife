@@ -230,17 +230,27 @@ pub(crate) fn source_files(root: &Path, extensions: &[&str]) -> Result<Vec<PathB
     Ok(files)
 }
 
+#[cfg(test)]
+fn assert_fixture_command(mut command: std::process::Command, label: &str) {
+    use crate::RequiredExt;
+    let output = command.output().or_invariant("run fixture command");
+    assert!(
+        output.status.success(),
+        "{label} failed: status={}; stdout={} stderr={}",
+        output.status,
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr),
+    );
+}
+
 #[test]
 fn discovery_includes_arbitrary_module_layouts_and_excludes_generated_sources() {
     use crate::RequiredExt;
     let root = std::env::temp_dir().join(format!("source-discovery-{}", std::process::id()));
     fs::create_dir_all(&root).or_invariant("fixture root");
-    let initialized = std::process::Command::new("git")
-        .args(["init", "--quiet"])
-        .arg(&root)
-        .status()
-        .or_invariant("git init");
-    assert!(initialized.success());
+    let mut git = std::process::Command::new("git");
+    git.args(["init", "--quiet"]).arg(&root);
+    assert_fixture_command(git, "git init");
     for file in [
         "build.rs",
         "tests/nested/check.rs",
@@ -322,25 +332,20 @@ fn tracked_sources_inside_generated_paths_are_not_hidden() {
     use crate::RequiredExt;
     let root = std::env::temp_dir().join(format!("source-tracked-{}", std::process::id()));
     fs::create_dir_all(&root).or_invariant("fixture root");
-    let status = std::process::Command::new("git")
-        .args(["init", "--quiet"])
-        .arg(&root)
-        .status()
-        .or_invariant("git init");
-    assert!(status.success());
+    let mut git = std::process::Command::new("git");
+    git.args(["init", "--quiet"]).arg(&root);
+    assert_fixture_command(git, "git init");
     for file in ["target/owned.rs", "target/generated.rs", "vendor/owned.c"] {
         let path = root.join(file);
         fs::create_dir_all(path.parent().or_invariant("fixture parent"))
             .or_invariant("fixture directory");
         fs::write(path, "").or_invariant("fixture file");
     }
-    let status = std::process::Command::new("git")
-        .arg("-C")
+    let mut git = std::process::Command::new("git");
+    git.arg("-C")
         .arg(&root)
-        .args(["add", "--force", "--", "target/owned.rs", "vendor/owned.c"])
-        .status()
-        .or_invariant("git add fixture");
-    assert!(status.success());
+        .args(["add", "--force", "--", "target/owned.rs", "vendor/owned.c"]);
+    assert_fixture_command(git, "git add fixture");
     let paths = source_files(&root, &["rs", "c"]).or_invariant("discover tracked sources");
     assert_eq!(
         paths,
@@ -359,24 +364,15 @@ fn tracked_source_cannot_escape_through_replaced_symlink_parent() {
         std::env::temp_dir().join(format!("source-symlink-outside-{}", std::process::id()));
     fs::create_dir_all(root.join("target")).or_invariant("fixture root");
     fs::create_dir_all(&outside).or_invariant("outside fixture");
-    assert!(
-        std::process::Command::new("git")
-            .args(["init", "--quiet"])
-            .arg(&root)
-            .status()
-            .or_invariant("git init")
-            .success()
-    );
+    let mut git = std::process::Command::new("git");
+    git.args(["init", "--quiet"]).arg(&root);
+    assert_fixture_command(git, "git init");
     fs::write(root.join("target/owned.rs"), "").or_invariant("tracked source");
-    assert!(
-        std::process::Command::new("git")
-            .arg("-C")
-            .arg(&root)
-            .args(["add", "--force", "--", "target/owned.rs"])
-            .status()
-            .or_invariant("git add fixture")
-            .success()
-    );
+    let mut git = std::process::Command::new("git");
+    git.arg("-C")
+        .arg(&root)
+        .args(["add", "--force", "--", "target/owned.rs"]);
+    assert_fixture_command(git, "git add fixture");
     fs::remove_dir_all(root.join("target")).or_invariant("remove original target");
     fs::write(outside.join("owned.rs"), "").or_invariant("outside source");
     symlink(&outside, root.join("target")).or_invariant("replacement symlink");
