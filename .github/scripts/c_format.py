@@ -39,6 +39,18 @@ def check(root: Path) -> None:
         clang_format=Path(executable),
         expected_version="clang-format version " + text.removeprefix("clang-format=="),
     )
+    after = snapshot_git(
+        root,
+        "HEAD",
+        targets=frozenset({PIN}),
+        excluded_gitlinks=frozenset({"verified_tooling"}),
+    )
+    if (
+        after != pin
+        or version_file.resolve(strict=True) != version_file
+        or version_file.read_bytes() != pin.files[0].data
+    ):
+        raise ValueError("C formatter version pin changed during checking")
     print(
         f"Checked {len(receipt.paths)} tracked C files and templates; source sha256={receipt.source_sha256}",
         flush=True,
