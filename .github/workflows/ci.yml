@@ -128,7 +128,7 @@ jobs:
     needs: selection
     if: fromJSON(needs.selection.outputs.plan).mode != 'docs'
     name: Forced scalar fallback
-    uses: ComputerCraftr/verified-tooling/.github/workflows/rust-focused.yml@5e3cbe86041e18d6a55e9c25fb004f3172929b04
+    uses: ComputerCraftr/verified-tooling/.github/workflows/rust-focused.yml@e6a8d076739e1f8579ccc542577332177ddef011
     with:
       caller-job: scalar-fallback
 
