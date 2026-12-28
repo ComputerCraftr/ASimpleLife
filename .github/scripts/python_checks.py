@@ -35,20 +35,21 @@ def raw_interpreter_flags(source: str | ast.Module) -> list[int]:
     return sorted(violations)
 
 
-def raw_subprocess_calls(source: str | ast.Module) -> list[int]:
-    """Reject process launches through imported stdlib subprocess aliases."""
-    tree = ast.parse(source) if isinstance(source, str) else source
+_LAUNCHES = {
+    "run",
+    "Popen",
+    "call",
+    "check_call",
+    "check_output",
+    "getoutput",
+    "getstatusoutput",
+}
+
+
+def _subprocess_bindings(tree: ast.Module) -> tuple[set[str], set[str], set[int]]:
     modules: set[str] = set()
     functions: set[str] = set()
-    launches = {
-        "run",
-        "Popen",
-        "call",
-        "check_call",
-        "check_output",
-        "getoutput",
-        "getstatusoutput",
-    }
+    violations: set[int] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             modules.update(
@@ -57,27 +58,25 @@ def raw_subprocess_calls(source: str | ast.Module) -> list[int]:
                 if alias.name == "subprocess"
             )
         elif isinstance(node, ast.ImportFrom) and node.module == "subprocess":
-            functions.update(
-                alias.asname or alias.name
-                for alias in node.names
-                if alias.name in launches or alias.name == "*"
-            )
-    violations: list[int] = []
+            for alias in node.names:
+                if alias.name in _LAUNCHES or alias.name == "*":
+                    functions.add(alias.asname or alias.name)
+                    violations.add(node.lineno)
+    return modules, functions, violations
+
+
+def raw_subprocess_calls(source: str | ast.Module) -> list[int]:
+    """Reject process launches through imported stdlib subprocess aliases."""
+    tree = ast.parse(source) if isinstance(source, str) else source
+    modules, functions, violations = _subprocess_bindings(tree)
     for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and node.module == "subprocess":
-            if any(alias.name in launches or alias.name == "*" for alias in node.names):
-                violations.append(node.lineno)
-        elif (
-            isinstance(node, ast.Attribute)
-            and isinstance(node.value, ast.Name)
-            and node.value.id in modules
-            and node.attr in launches
-        ):
-            violations.append(node.lineno)
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+            if node.value.id in modules and node.attr in _LAUNCHES:
+                violations.add(node.lineno)
         elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
             if node.func.id in functions:
-                violations.append(node.lineno)
-    return sorted(set(violations))
+                violations.add(node.lineno)
+    return sorted(violations)
 
 
 def check_interpreter_policy(name: str, tree: ast.Module) -> None:

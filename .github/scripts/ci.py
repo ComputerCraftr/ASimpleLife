@@ -146,101 +146,117 @@ def libtest_inventory(listing: str) -> set[str]:
     return tests
 
 
+def _primary_location(spans: object) -> str:
+    if isinstance(spans, list):
+        for item in cast(list[object], spans):
+            if isinstance(item, dict):
+                span = cast(dict[str, object], item)
+                if span.get("is_primary"):
+                    return (
+                        f"{span.get('file_name', '?')}:"
+                        f"{span.get('line_start', '?')}:"
+                        f"{span.get('column_start', '?')}: "
+                    )
+    return ""
+
+
+class CargoDiagnostics:
+    """Drain Cargo JSON even after a malformed event so the child can exit."""
+
+    def __init__(self) -> None:
+        self.errors: list[str] = []
+        self.finished = 0
+        self.success = False
+        self.malformed = False
+
+    def consume(self, line: str) -> None:
+        try:
+            raw: object = json.loads(line)
+        except json.JSONDecodeError:
+            self.malformed = True
+            return
+        if not isinstance(raw, dict):
+            self.malformed = True
+            return
+        event = cast(dict[str, object], raw)
+        reason = event.get("reason")
+        if not isinstance(reason, str):
+            self.malformed = True
+        elif reason == "compiler-message":
+            self.message(event.get("message"))
+        elif reason == "build-finished":
+            self.finished += 1
+            self.success = event.get("success") is True
+
+    def message(self, raw: object) -> None:
+        if not isinstance(raw, dict):
+            self.malformed = True
+            return
+        message = cast(dict[str, object], raw)
+        rendered = message.get("rendered")
+        if isinstance(rendered, str):
+            print(rendered, end="", flush=True)
+        if message.get("level") == "error" and len(self.errors) < 5:
+            location = _primary_location(message.get("spans"))
+            self.errors.append(location + str(message.get("message", "error"))[:160])
+
+    def verify(self, command: list[str], status: int) -> None:
+        if status:
+            if self.errors:
+                raise RuntimeError(
+                    f"Clippy failed ({status}): {' | '.join(self.errors)}"
+                )
+            raise subprocess.CalledProcessError(status, command)
+        if self.malformed:
+            raise RuntimeError("Malformed Cargo diagnostic event")
+        if self.finished != 1 or not self.success:
+            raise RuntimeError("Missing or ambiguous successful Cargo completion event")
+
+
+class LibraryTests:
+    """A focused command must produce exactly one positive libtest summary."""
+
+    def __init__(self) -> None:
+        self.summaries = 0
+        self.passed = False
+
+    def consume(self, line: str) -> None:
+        print(line, end="", flush=True)
+        if line.startswith("test result:"):
+            self.summaries += 1
+            try:
+                self.passed = passing_libtest_summary(line)
+            except ValueError:
+                self.passed = False
+
+    def verify(self, command: list[str], status: int) -> None:
+        if status:
+            raise subprocess.CalledProcessError(status, command)
+        if self.summaries != 1 or not self.passed:
+            raise RuntimeError(f"No passing library tests reported by {command}")
+
+
 def _run(
     command: list[str], *, stdout: int | None = None
 ) -> subprocess.CompletedProcess[str]:
     print("+", " ".join(map(str, command)), flush=True)
-    # The FreeBSD toolchain check emits plain text. Only a compilation
-    # must supply a complete Cargo diagnostic stream.
-    lint = command[:2] == ["cargo", "clippy"] and command[2:] != ["--version"]
-    if lint or ("--lib" in command and "test" in command):
-        # Cargo reports success even when a renamed filter selects nothing.
-        # Stream diagnostics and require a positive libtest summary as well.
-        summaries = 0
-        passed = False
-        finished = 0
-        cargo_ok = False
-        malformed = False
-        malformed_summary = False
-        diagnostics: list[str] = []
-        with subprocess.Popen(
-            command, stdout=subprocess.PIPE, text=True, errors="replace"
-        ) as child:
-            if child.stdout is None:
-                raise RuntimeError("Cargo output pipe is missing")
-            for line in child.stdout:
-                if lint:
-                    try:
-                        raw_event: object = json.loads(line)
-                    except json.JSONDecodeError:
-                        malformed = True
-                        continue
-                    if not isinstance(raw_event, dict):
-                        malformed = True
-                        continue
-                    event = cast(dict[str, object], raw_event)
-                    if not isinstance(event.get("reason"), str):
-                        malformed = True
-                        continue
-                    if event["reason"] == "compiler-message":
-                        raw_message = event.get("message")
-                        if not isinstance(raw_message, dict):
-                            malformed = True
-                            continue
-                        message = cast(dict[str, object], raw_message)
-                        rendered = message.get("rendered")
-                        if isinstance(rendered, str):
-                            print(rendered, end="", flush=True)
-                        if message.get("level") == "error" and len(diagnostics) < 5:
-                            location = ""
-                            spans = message.get("spans")
-                            if isinstance(spans, list):
-                                span_items = cast(list[object], spans)
-                                primary = next(
-                                    (
-                                        cast(dict[str, object], span)
-                                        for span in span_items
-                                        if isinstance(span, dict)
-                                        and cast(dict[str, object], span).get(
-                                            "is_primary"
-                                        )
-                                    ),
-                                    None,
-                                )
-                                if primary:
-                                    location = (
-                                        f"{primary.get('file_name', '?')}:"
-                                        f"{primary.get('line_start', '?')}:"
-                                        f"{primary.get('column_start', '?')}: "
-                                    )
-                            diagnostics.append(
-                                location + str(message.get("message", "error"))[:160]
-                            )
-                    elif event["reason"] == "build-finished":
-                        finished += 1
-                        cargo_ok = event.get("success") is True
-                else:
-                    print(line, end="", flush=True)
-                    if line.startswith("test result:"):
-                        summaries += 1
-                        try:
-                            passed = passing_libtest_summary(line)
-                        except ValueError:
-                            malformed_summary = True
-            if status := child.wait():
-                if lint and diagnostics:
-                    raise RuntimeError(
-                        f"Clippy failed ({status}): {' | '.join(diagnostics)}"
-                    )
-                raise subprocess.CalledProcessError(status, command)
-        if lint and malformed:
-            raise RuntimeError("Malformed Cargo diagnostic event")
-        if lint and (finished != 1 or not cargo_ok):
-            raise RuntimeError("Missing or ambiguous successful Cargo completion event")
-        if not lint and (malformed_summary or summaries != 1 or not passed):
-            raise RuntimeError(f"No passing library tests reported by {command}")
-        return subprocess.CompletedProcess[str](command, 0)
-    return subprocess.run(command, check=True, stdout=stdout, text=True)
+    # The FreeBSD Clippy version probe emits plain text.
+    stream: CargoDiagnostics | LibraryTests
+    if command[:2] == ["cargo", "clippy"] and command[2:] != ["--version"]:
+        stream = CargoDiagnostics()
+    elif "--lib" in command and "test" in command:
+        stream = LibraryTests()
+    else:
+        return subprocess.run(command, check=True, stdout=stdout, text=True)
+    with subprocess.Popen(
+        command, stdout=subprocess.PIPE, text=True, errors="replace"
+    ) as child:
+        if child.stdout is None:
+            raise RuntimeError("Cargo output pipe is missing")
+        for line in child.stdout:
+            stream.consume(line)
+        stream.verify(command, child.wait())
+    return subprocess.CompletedProcess[str](command, 0)
 
 
 def commands(name: str) -> list[list[str]]:

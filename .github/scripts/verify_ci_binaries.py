@@ -88,21 +88,25 @@ def main() -> None:
             if any(name in imports for name in ("vcruntime", "msvcp", "ucrtbase")):
                 raise RuntimeError(f"dynamic MSVC CRT dependency: {path}")
     if os.name == "nt":
-        cfg = subprocess.check_output(
-            [
-                "cargo",
-                "rustc",
-                "--locked",
-                "--lib",
-                "--release",
-                "--",
-                "--print",
-                "cfg",
-            ],
-            text=True,
-        )
-        if 'target_feature="crt-static"' not in cfg.splitlines():
-            raise RuntimeError("MSVC static CRT not enabled")
+        verify_msvc_library()
+
+
+def verify_msvc_library() -> None:
+    cfg = subprocess.check_output(
+        [
+            "cargo",
+            "rustc",
+            "--locked",
+            "--lib",
+            "--release",
+            "--",
+            "--print",
+            "cfg",
+        ],
+        text=True,
+    )
+    if 'target_feature="crt-static"' not in cfg.splitlines():
+        raise RuntimeError("MSVC static CRT not enabled")
 
 
 if __name__ == "__main__":
