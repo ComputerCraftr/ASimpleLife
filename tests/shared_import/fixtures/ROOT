@@ -1,0 +1,3 @@
+session Life_Tile_Shared_Fixture = HOL +
+  theories
+    Life_Tile_Shared
