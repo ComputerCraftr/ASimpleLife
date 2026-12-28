@@ -445,41 +445,15 @@ def musl() -> None:
         ],
         stdout=subprocess.PIPE,
     ).stdout
-    if 'target_feature="crt-static"' not in cfg.splitlines():
+    cfg_lines = set(cfg.splitlines())
+    if 'target_feature="crt-static"' not in cfg_lines:
         raise RuntimeError("musl static CRT is not enabled")
-    run(
-        [
-            "cargo",
-            "build",
-            "--locked",
-            "--workspace",
-            "--all-features",
-            "--release",
-            "--target",
-            target,
-        ]
-    )
-    # Cargo's actual target directory may be overridden by the environment.
-    import json
-
-    metadata = json.loads(
-        run(
-            ["cargo", "metadata", "--locked", "--no-deps", "--format-version", "1"],
-            stdout=subprocess.PIPE,
-        ).stdout
-    )
-    release = Path(metadata["target_directory"]) / target / "release"
-    executables = [
-        p for p in release.iterdir() if p.is_file() and os.access(p, os.X_OK)
-    ]
-    if not executables:
-        raise RuntimeError("no musl executables found")
-    for executable in executables:
-        result = run(["readelf", "-d", str(executable)], stdout=subprocess.PIPE)
-        if "(NEEDED)" in result.stdout:
-            raise RuntimeError(
-                f"musl executable contains a dynamic dependency: {executable}"
-            )
+    if (
+        not {'target_arch="x86_64"', 'target_os="linux"', 'target_env="musl"'}
+        <= cfg_lines
+    ):
+        raise RuntimeError("musl compiler target does not match x86_64 Linux musl")
+    verify_ci_binaries.verify_musl_binaries()
 
 
 def portable_smoke() -> None:
