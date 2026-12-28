@@ -13,7 +13,9 @@ import time
 import tomllib
 from typing import cast
 
-from verified_tooling.ci_plan import libtest
+from verified_tooling.ci_plan import focused, libtest
+from verified_tooling.build_policy import rust_quality, rust_quality_controls
+from verified_tooling.host_lease.platforms import canonical_os
 
 import ci_retention
 import verify_ci_binaries as verify_ci_binaries
@@ -206,7 +208,11 @@ def _run(
     print("+", " ".join(map(str, command)), flush=True)
     # The FreeBSD Clippy version probe emits plain text.
     stream: CargoDiagnostics | LibraryTests
-    if command[:2] == ["cargo", "clippy"] and command[2:] != ["--version"]:
+    if (
+        command[0] == "cargo"
+        and "clippy" in command[1:3]
+        and "--version" not in command
+    ):
         stream = CargoDiagnostics()
     elif "--lib" in command and "test" in command:
         stream = LibraryTests()
@@ -323,73 +329,36 @@ def control_crate(path: Path) -> None:
     )
 
 
-def lint_command(*, all_features: bool = False) -> list[str]:
-    command = ["cargo", "clippy", "--locked", "--workspace", "--all-targets"]
-    if all_features:
-        command.append("--all-features")
-    command.append("--message-format=json")
-    return [*command, "--", "-D", "warnings"]
+def lint_policy() -> rust_quality.Policy:
+    config = Path(rust_quality.__file__).with_name("rust_quality.toml")
+    return rust_quality.load_policy(config.read_bytes())
 
 
-LINT_CONTROLS = (
-    ("positive", "pub fn value() -> u8 { 1 }\n", None),
-    ("dead_code", "fn hidden() {}\n", "dead_code"),
-    ("unused_imports", "use std::fmt::Debug;\npub fn value() {}\n", "unused_imports"),
-    (
-        "undocumented_unsafe_blocks",
-        "pub fn value() -> u8 { unsafe { core::ptr::read(&1) } }\n",
-        "clippy::undocumented_unsafe_blocks",
-    ),
-    ("missing_safety_doc", "pub unsafe fn value() {}\n", "clippy::missing_safety_doc"),
-    (
-        "unsafe_op_in_unsafe_fn",
-        "/// # Safety\n/// Pointer must be valid.\npub unsafe fn value(p: *const u8) -> u8 { *p }\n",
-        "E0133",
-    ),
-    ("inner_allow_dead_code", "#![allow(dead_code)]\npub fn value() {}\n", "E0453"),
-    (
-        "inner_allow_unused_imports",
-        "#![allow(unused_imports)]\npub fn value() {}\n",
-        "E0453",
-    ),
-)
+def lint_command(
+    selection: rust_quality.ManifestSelection,
+    toolchain: rust_quality.Toolchain,
+    *,
+    all_features: bool = False,
+) -> list[str]:
+    return rust_quality.clippy_argv(
+        lint_policy(),
+        selection.workspace_manifest,
+        "production",
+        selection=selection,
+        toolchain=toolchain,
+        all_features=all_features,
+        json_output=True,
+    )
 
 
-def verify_lint_controls() -> None:
-    """Compile isolated controls through exactly the workspace lint command."""
+def verify_lint_controls(toolchain: rust_quality.Toolchain) -> None:
     with ci_retention.control_directory(prefix="asl-lint-controls-") as directory:
-        path = Path(directory)
-        control_crate(path)
-        for name, source, expected in LINT_CONTROLS:
-            (path / "src" / "lib.rs").write_text(source, encoding="utf-8")
-            print(f"Checking lint control {name}", flush=True)
-            command = lint_command()
-            # Controls replace the same source file repeatedly. Isolate fingerprints
-            # even on coarse clocks and when CI exports a shared target directory.
-            env = os.environ | {"CARGO_TARGET_DIR": str(path / "target" / name)}
-            result = subprocess.run(
-                command, cwd=path, env=env, capture_output=True, text=True, check=False
-            )
-            codes: set[str] = set()
-            for line in result.stdout.splitlines():
-                try:
-                    message = json.loads(line)
-                except json.JSONDecodeError as error:
-                    raise RuntimeError(
-                        f"Malformed lint-control output: {name}"
-                    ) from error
-                if message.get("reason") == "compiler-message":
-                    diagnostic = message.get("message", {})
-                    if diagnostic.get("level") == "error" and diagnostic.get("code"):
-                        codes.add(diagnostic["code"]["code"])
-            if expected is None:
-                valid = result.returncode == 0 and not codes
-            else:
-                valid = result.returncode != 0 and codes == {expected}
-            if not valid:
-                raise RuntimeError(
-                    f"Lint control {name} failed: exit={result.returncode}, codes={codes}, stderr={result.stderr}"
-                )
+        rust_quality_controls.run_controls(
+            lint_policy(),
+            mode="production",
+            parent=Path(directory),
+            toolchain=toolchain,
+        )
 
 
 RUSTDOC_STRICT_FLAGS = "-D warnings"
@@ -442,26 +411,20 @@ def strict_rustdoc() -> None:
 
 
 def strict_lint() -> None:
-    if sys.platform.startswith("freebsd"):
-        # Match the guest's packaged compiler and driver before checking code.
-        def package(tool: str) -> str:
-            binary = subprocess.check_output(["which", tool], text=True).strip()
-            owner = subprocess.check_output(
-                ["pkg", "which", "-q", binary], text=True
-            ).strip()
-            print(f"{binary} provided by {owner}", flush=True)
-            return owner
-
-        rust = package("rustc")
-        if not rust or rust != package("clippy-driver"):
-            raise RuntimeError(
-                "FreeBSD Clippy must come from the installed rustc package"
-            )
-        run(["rustc", "--version"])
-        run(["cargo", "clippy", "--version"])
-    verify_lint_controls()
-    run(lint_command())
-    run(lint_command(all_features=True))
+    rust_quality.check_environment(os.environ)
+    policy = lint_policy()
+    if canonical_os(sys.platform) == "freebsd":
+        version = subprocess.check_output(["rustc", "--version"], text=True).split()[1]
+        toolchain = rust_quality.Toolchain("native", version)
+    else:
+        toolchain = rust_quality.Toolchain("rustup", policy.toolchains["stable"])
+    rust_quality.verify_toolchain(toolchain)
+    selection = rust_quality.metadata_selection(
+        ci_retention.ROOT / "Cargo.toml", toolchain
+    )
+    verify_lint_controls(toolchain)
+    for all_features in (False, True):
+        run(lint_command(selection, toolchain, all_features=all_features))
 
 
 def musl() -> None:
@@ -685,7 +648,8 @@ def main(argv: list[str]) -> None:
     else:
         plan = commands(name)
         if name in {"native", "scalar", "generated-c"}:
-            libtest.verify_focused_plan(plan, capture=subprocess.check_output)
+            focused.run_focused(plan, links=frozenset({"verified_tooling"}), run=run)
+            return
         for command in plan:
             run(command)
         if name == "cross":

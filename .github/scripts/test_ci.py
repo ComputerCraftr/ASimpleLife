@@ -11,8 +11,22 @@ import unittest
 from unittest.mock import patch
 
 import ci
-from verified_tooling.ci_plan import libtest
+from verified_tooling.ci_plan import focused, libtest
+from verified_tooling.build_policy import rust_quality, rust_quality_controls
 import verify_ci_binaries
+
+
+def lint_inputs() -> tuple[rust_quality.ManifestSelection, rust_quality.Toolchain]:
+    root = Path(__file__).resolve().parents[2]
+    manifest = root / "Cargo.toml"
+    metadata = tomllib.loads(manifest.read_text())
+    members = (
+        manifest,
+        *(root / item / "Cargo.toml" for item in metadata["workspace"]["members"]),
+    )
+    return rust_quality.ManifestSelection(manifest, members), rust_quality.Toolchain(
+        "rustup", ci.lint_policy().toolchains["stable"]
+    )
 
 
 class PlanTests(unittest.TestCase):
@@ -115,13 +129,22 @@ class PlanTests(unittest.TestCase):
         self.assertTrue(probe.stdout.startswith("clippy "), probe.stdout)
 
     def test_lint_profiles_enforce_all_flags(self) -> None:
-        default = ci.lint_command()
-        full = ci.lint_command(all_features=True)
-        self.assertEqual(
-            default[:5], ["cargo", "clippy", "--locked", "--workspace", "--all-targets"]
-        )
-        self.assertEqual(full, default[:5] + ["--all-features"] + default[5:])
-        self.assertEqual(default[5:], ["--message-format=json", "--", "-D", "warnings"])
+        selection, toolchain = lint_inputs()
+        default = ci.lint_command(selection, toolchain)
+        full = ci.lint_command(selection, toolchain, all_features=True)
+        for required in (
+            "--locked",
+            "--workspace",
+            "--all-targets",
+            "--message-format=json",
+            "warnings",
+            "unused_must_use",
+        ):
+            self.assertIn(required, default)
+        self.assertNotIn("--all-features", default)
+        self.assertEqual(full.count("--all-features"), 1)
+        self.assertEqual([arg for arg in full if arg != "--all-features"], default)
+        self.assertNotIn("dead_code", default)
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)
             ci.control_crate(path)
@@ -133,7 +156,7 @@ class PlanTests(unittest.TestCase):
         }.items():
             for name in names:
                 self.assertEqual(rules[tool][name], "forbid")
-        self.assertEqual(len(ci.LINT_CONTROLS), 8)
+        self.assertEqual(len(rust_quality_controls.CONTROLS), 19)
 
     def test_lint_controls_require_expected_diagnostic(self) -> None:
         def completed(code: str | None) -> subprocess.CompletedProcess[str]:
@@ -150,18 +173,22 @@ class PlanTests(unittest.TestCase):
             )
             return subprocess.CompletedProcess([], 0 if code is None else 1, output, "")
 
-        expected = [completed(item[2]) for item in ci.LINT_CONTROLS]
-        with patch("ci.subprocess.run", side_effect=expected) as mock_run:
-            ci.verify_lint_controls()
-        self.assertEqual(mock_run.call_count, len(ci.LINT_CONTROLS))
+        expected = [completed(item[2]) for item in rust_quality_controls.CONTROLS]
+        with patch.object(
+            rust_quality.process, "run", side_effect=expected
+        ) as mock_run:
+            ci.verify_lint_controls(lint_inputs()[1])
+        self.assertEqual(mock_run.call_count, len(rust_quality_controls.CONTROLS))
         targets = {
             call.kwargs["env"]["CARGO_TARGET_DIR"] for call in mock_run.call_args_list
         }
-        self.assertEqual(len(targets), len(ci.LINT_CONTROLS))
+        self.assertEqual(len(targets), len(rust_quality_controls.CONTROLS))
         wrong = [completed(None), completed("E0001")]
-        with patch("ci.subprocess.run", side_effect=wrong):
-            with self.assertRaisesRegex(RuntimeError, "Lint control dead_code failed"):
-                ci.verify_lint_controls()
+        with patch.object(rust_quality.process, "run", side_effect=wrong):
+            with self.assertRaisesRegex(
+                RuntimeError, "Rust quality control dead failed"
+            ):
+                ci.verify_lint_controls(lint_inputs()[1])
 
     def test_binary_inventory_ignores_library_only_members(self) -> None:
         metadata = {
@@ -220,6 +247,23 @@ class PlanTests(unittest.TestCase):
             with self.assertRaises(subprocess.CalledProcessError):
                 ci.main(["cross"])
         verify.assert_not_called()
+
+    def test_inherited_lint_cap_is_rejected_before_compilation(self) -> None:
+        with patch.dict(os.environ, {"RUSTFLAGS": "--cap-lints allow"}):
+            with self.assertRaisesRegex(ValueError, "lint override"):
+                ci.main(["lint"])
+
+    def test_focused_planner_owns_each_kernel_invocation(self) -> None:
+        for name in ("native", "scalar", "generated-c"):
+            with (
+                patch.object(focused, "run_focused") as execute,
+                patch.object(ci, "run") as run,
+            ):
+                ci.main([name])
+                execute.assert_called_once_with(
+                    ci.commands(name), links=frozenset({"verified_tooling"}), run=run
+                )
+                run.assert_not_called()
 
     def test_kernel_profiles_share_the_same_portable_core(self) -> None:
         self.assertEqual(ci.commands("native")[: len(ci.KERNELS)], ci.KERNELS)
@@ -329,7 +373,7 @@ class PlanTests(unittest.TestCase):
             path = directory + os.pathsep + os.environ.get("PATH", "")
             good = json.dumps({"reason": "build-finished", "success": True})
             with patch.dict(os.environ, {"PATH": path, "ASL_FAKE_CARGO_OUTPUT": good}):
-                ci.run(ci.lint_command())
+                ci.run(ci.lint_command(*lint_inputs()))
                 for output in (
                     "",
                     "not json",
@@ -341,7 +385,7 @@ class PlanTests(unittest.TestCase):
                         patch.dict(os.environ, {"ASL_FAKE_CARGO_OUTPUT": output}),
                     ):
                         with self.assertRaises(RuntimeError):
-                            ci.run(ci.lint_command())
+                            ci.run(ci.lint_command(*lint_inputs()))
 
     def test_musl_fails_closed_when_static_cfg_is_absent(self) -> None:
         with patch.object(
