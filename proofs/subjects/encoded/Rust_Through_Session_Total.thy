@@ -196,8 +196,8 @@ proof -
     synchronous_ticks 8 (\<lambda>p. p \<in> set (rust_source_cells (of_nat i))) (int x + 8, int y + 8)"
     using rust_encoded_physical_crop_after_seam(4)[OF auth bounds]
     by (simp add: placed_def after_four_def)
-  show "rust_glider_solve words 8 = Some (crop, of_nat i)" using exact by blast
-  show "length crop = 4" using exact by blast
+  show "rust_glider_solve words 8 = Some (crop, of_nat i)" by (rule exact(1))
+  show "length crop = 4" by (rule exact(2))
   show "encoded_crop_bit crop x y = synchronous_ticks 4 (\<lambda>p. p \<in> set after_four) (fst placed + 8, snd placed + 8)"
     using exact transport by blast
 qed
