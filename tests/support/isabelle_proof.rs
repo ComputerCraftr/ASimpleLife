@@ -1,6 +1,15 @@
 //! Stage the exact Rust donors and build their Isabelle theories with the shared watchdog.
 use asl_proof_import as rust_import;
 
+#[path = "isabelle_lifecycle.rs"]
+mod lifecycle;
+#[cfg(unix)]
+use lifecycle::ProofTermination;
+use lifecycle::{
+    git_identity, process_start_token, publish_receipt, recover_closed_runs, remove_empty_log,
+    scratch_fingerprint, sync_directory,
+};
+
 use sha2::{Digest, Sha256};
 use std::fmt::Write;
 use std::fs;
@@ -281,9 +290,12 @@ pub(super) fn run() -> Result<()> {
         Some("typed") => ProofMode::Typed,
         _ => return Err("ASL_ISABELLE_PROOF_MODE must be typed or syntax".into()),
     };
+    #[cfg(unix)]
+    let _termination = ProofTermination::install()?;
     // Cargo runs the test from its package directory. A reused test executable
     // can carry the build-time manifest path of another worktree.
     let root = std::env::current_dir()?;
+    let source_start = git_identity(&root);
     let output = match std::env::var_os("ASL_PROOF_OUTPUT") {
         Some(path) => PathBuf::from(path),
         None => {
@@ -300,19 +312,62 @@ pub(super) fn run() -> Result<()> {
             .parent()
             .ok_or("proof output must be below a directory")?,
     )?;
+    if std::env::var_os("ASL_PROOF_OUTPUT").is_none() {
+        recover_closed_runs(output.parent().ok_or("missing output parent")?)?;
+    }
     fs::create_dir(&output)?;
+    let mut owner = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(output.join("owner.lock"))?;
+    owner.try_lock()?;
+    let identity = serde_json::json!({
+        "version": 1,
+        "pid": std::process::id(),
+        "started": process_start_token()?,
+        "runNonce": SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos().to_string(),
+    });
+    serde_json::to_writer(&mut owner, &identity)?;
+    std::io::Write::write_all(&mut owner, b"\n")?;
+    owner.sync_all()?;
+    let scratch = output.join("scratch");
+    fs::create_dir(&scratch)?;
     eprintln!("Proof inputs and logs at {}", output.display());
-    let selected = stage(&root, &output, &mode)?;
-    let user_home = output.join("isabelle-user");
+    let user_home = scratch.join("isabelle-user");
     let settings = user_home.join(".isabelle/Isabelle2026/etc");
-    fs::create_dir_all(&settings)?;
-    fs::write(
-        settings.join("settings"),
-        concat!(
-            "ISABELLE_TOOL_JAVA_OPTIONS=\"-Djava.awt.headless=true -Xms256m -Xmx1g -Xss16m\"\n",
-            "ML_OPTIONS=\"--minheap 500 --maxheap 4096 --enablegcsharing\"\n",
-        ),
-    )?;
+    let preparation = (|| -> Result<PathBuf> {
+        let selected = stage(&root, &scratch, &mode)?;
+        fs::create_dir_all(&settings)?;
+        fs::write(
+            settings.join("settings"),
+            concat!(
+                "ISABELLE_TOOL_JAVA_OPTIONS=\"-Djava.awt.headless=true -Xms256m -Xmx1g -Xss16m\"\n",
+                "ML_OPTIONS=\"--minheap 500 --maxheap 4096 --enablegcsharing\"\n",
+            ),
+        )?;
+        #[cfg(unix)]
+        if lifecycle::termination_requested() {
+            return Err("proof interrupted before child launch".into());
+        }
+        Ok(selected)
+    })();
+    let selected = match preparation {
+        Ok(selected) => selected,
+        Err(error) => {
+            let failure = serde_json::json!({"version": 1, "stage": "preparation", "error": error.to_string(), "childStarted": false});
+            let pending = output.join("startup-failure.pending");
+            let mut file = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&pending)?;
+            serde_json::to_writer(&mut file, &failure)?;
+            file.sync_all()?;
+            drop(file);
+            fs::rename(pending, output.join("startup-failure.json"))?;
+            sync_directory(&output)?;
+            return Err(error);
+        }
+    };
     let isabelle = std::env::var_os("ISABELLE").map_or_else(
         || {
             let native = Path::new("/Applications/Isabelle2026.app/bin/isabelle");
@@ -362,6 +417,10 @@ pub(super) fn run() -> Result<()> {
         Duration::from_secs(300),
         16 * 1024 * 1024,
     );
+    // The watchdog has joined its spool readers here, so empty regular files
+    // can be removed without racing a still-open writer. Never follow links.
+    remove_empty_log(&output.join(format!("{phase}.stdout")))?;
+    remove_empty_log(&output.join(format!("{phase}.stderr")))?;
     let outcome = match &result {
         Ok(result) => format!("status={}\n", result.status),
         Err(error) => format!("error={error}\n"),
@@ -373,14 +432,53 @@ pub(super) fn run() -> Result<()> {
             started.elapsed().as_millis(),
         ),
     )?;
-    if !result?.status.success() {
+    let successful = result.as_ref().is_ok_and(|output| output.status.success());
+    let donor_check = verify_live_donors(&root, &scratch.join("typed-session/sources"));
+    let source_end = git_identity(&root);
+    let verified = donor_check.is_ok() && source_start == source_end;
+    let source_identified = source_start.0.is_some() && source_start.1.is_some();
+    // A returned status confirms watchdog retirement even for a failed build.
+    // Keep scratch when retirement or source identity could not be verified.
+    let retired = result.is_ok() || {
+        #[cfg(unix)]
+        {
+            matches!(
+                &result,
+                Err(super::process::ProcessFailure::Interrupted { .. })
+            )
+        }
+        #[cfg(not(unix))]
+        {
+            false
+        }
+    };
+    let keep = std::env::var_os("ASL_PROOF_KEEP_SCRATCH").is_some();
+    let fingerprint = if retired && verified && source_identified && !keep {
+        scratch_fingerprint(&scratch).ok()
+    } else {
+        None
+    };
+    let metadata = serde_json::json!({"owner":identity,"sourceCommit": source_start.0.as_deref(), "sourceTree": source_start.1.as_deref(), "sourceIdentityStable": source_identified.then_some(source_start == source_end), "donorsVerified": verified, "retirementConfirmed": retired, "keepScratch": keep, "scratchFingerprint": fingerprint});
+    publish_receipt(
+        &root,
+        &output,
+        &scratch,
+        mode_name,
+        &invocation,
+        &outcome,
+        &metadata,
+    )?;
+    if fingerprint.is_some() {
+        fs::remove_dir_all(&scratch)?;
+    }
+    if !successful || !verified {
         return Err(format!(
-            "Isabelle build failed. See {}",
+            "Isabelle build or donor verification failed. See {}",
             output.join(format!("{phase}.stdout")).display()
         )
         .into());
     }
-    verify_live_donors(&root, &output.join("typed-session/sources"))
+    Ok(())
 }
 
 fn verify_live_donors(root: &Path, sources: &Path) -> Result<()> {

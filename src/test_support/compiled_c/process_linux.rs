@@ -208,6 +208,7 @@ pub(super) fn run(
             if !interrupted
                 && (exceeded.load(Ordering::Relaxed)
                     || failed.load(Ordering::Relaxed)
+                    || super::proof_termination_requested()
                     || started.elapsed() >= timeout)
             {
                 timeout_hit = started.elapsed() >= timeout;
@@ -274,6 +275,9 @@ pub(super) fn run(
                 phase,
                 diagnostics: diagnostics(),
             });
+        }
+        if super::proof_termination_requested() {
+            return Err(ProcessFailure::Interrupted { phase });
         }
         if completion.retired {
             return Err(ProcessFailure::DescendantsRetired { phase });

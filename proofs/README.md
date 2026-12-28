@@ -83,6 +83,13 @@ Set `ISABELLE` to select another executable. It creates fresh output and a
 fresh Isabelle user directory under `evidence/packed-join-proof/`. An explicit
 `ASL_PROOF_OUTPUT` must be an absolute path to a new output directory.
 
+The driver publishes a compact `receipt.json` with input digests and the
+watchdog outcome before retiring the private `scratch/` directory. Set
+`ASL_PROOF_KEEP_SCRATCH=1` to retain that build for a subsequent Isabelle
+lint pass. Use its `scratch/isabelle-user` as `USER_HOME` and its
+`scratch/typed-session` as the additional session directory. Keep failed
+publication, changed inputs and uncertain child retirement for review.
+
 The same Rust watchdog supervises compiler, generated-C, benchmark, and Isabelle
 checks. The Isabelle build uses one job, four threads, a 300-second deadline,
 a 1 GiB Java maximum heap, and a 4 GiB Poly/ML maximum heap. The heap ceilings govern the separate runtimes.

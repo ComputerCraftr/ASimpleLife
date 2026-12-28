@@ -9,6 +9,16 @@ use std::sync::{
 use std::thread;
 use std::time::{Duration, Instant};
 
+#[cfg(all(test, unix))]
+pub static PROOF_TERMINATION: std::sync::OnceLock<Arc<AtomicBool>> = std::sync::OnceLock::new();
+
+#[cfg(all(test, unix))]
+fn proof_termination_requested() -> bool {
+    PROOF_TERMINATION
+        .get()
+        .is_some_and(|flag| flag.load(Ordering::Relaxed))
+}
+
 #[cfg(unix)]
 mod tree {
     use super::{Child, Command, io};
@@ -101,6 +111,10 @@ mod tree;
 #[derive(Debug)]
 pub enum ProcessFailure {
     Io(io::Error),
+    #[cfg(all(test, unix))]
+    Interrupted {
+        phase: &'static str,
+    },
     Timeout {
         phase: &'static str,
         diagnostics: String,
@@ -123,6 +137,8 @@ impl std::fmt::Display for ProcessFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Io(error) => write!(f, "child I/O failed: {error}"),
+            #[cfg(all(test, unix))]
+            Self::Interrupted { phase } => write!(f, "{phase} interrupted after child retirement"),
             Self::Timeout { phase, diagnostics } => write!(f, "{phase} timed out: {diagnostics}"),
             Self::OutputLimitExceeded { phase, diagnostics } => {
                 write!(f, "{phase} output limit exceeded: {diagnostics}")
@@ -389,6 +405,7 @@ fn run_group(
             if exceeded.load(Ordering::Relaxed)
                 || failed.load(Ordering::Relaxed)
                 || started.elapsed() >= timeout
+                || proof_interrupted()
             {
                 break None;
             }
@@ -504,6 +521,10 @@ fn run_group(
                 diagnostics: diagnostics(),
             });
         }
+        #[cfg(all(test, unix))]
+        if proof_termination_requested() {
+            return Err(ProcessFailure::Interrupted { phase });
+        }
         let status = result.ok_or_else(|| ProcessFailure::Timeout {
             phase,
             diagnostics: diagnostics(),
@@ -522,4 +543,16 @@ fn run_group(
             stderr,
         })
     })
+}
+
+#[cfg(not(all(test, target_os = "linux")))]
+fn proof_interrupted() -> bool {
+    #[cfg(all(test, unix))]
+    {
+        proof_termination_requested()
+    }
+    #[cfg(not(all(test, unix)))]
+    {
+        false
+    }
 }
