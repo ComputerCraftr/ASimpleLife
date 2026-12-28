@@ -3,7 +3,6 @@
 from contextlib import redirect_stdout
 import hashlib
 import io
-from contextlib import nullcontext
 import os
 from pathlib import Path
 import _python_bootstrap as _python_bootstrap
@@ -212,22 +211,19 @@ class FreeBsdPlanTests(unittest.TestCase):
                 patch("freebsd_ci.os.chdir") as chdir,
                 patch("freebsd_ci.Path.is_dir", return_value=hit == "true"),
                 patch("freebsd_ci.ci.run") as run,
-                patch("freebsd_ci.ci.main") as main,
-                patch(
-                    "freebsd_ci.ci_retention.plan_scope",
-                    return_value=nullcontext(),
-                ),
                 patch("freebsd_ci.guest_cache.main") as cache,
                 patch.dict(os.environ, {}, clear=False),
             ):
                 freebsd_ci.guest_run(hit)
             chdir.assert_called_once_with(freebsd_ci.SOURCE)
-            run.assert_called_once_with(
-                ["git", "ls-files", "--error-unmatch", "Cargo.lock"]
-            )
+            helper = str(Path(freebsd_ci.__file__).with_name("ci.py"))
             self.assertEqual(
-                main.call_args_list,
-                [call(["lint"]), call(["cross"]), call(["portable-smoke"])],
+                run.call_args_list,
+                [call(["git", "ls-files", "--error-unmatch", "Cargo.lock"])]
+                + [
+                    call(subprocess.python_argv("source", helper, profile))
+                    for profile in ("lint", "cross", "portable-smoke")
+                ],
             )
             self.assertEqual(
                 cache.call_args_list, [call("restore")] if hit == "true" else []
@@ -258,12 +254,7 @@ class FreeBsdPlanTests(unittest.TestCase):
         with (
             patch("freebsd_ci.os.chdir"),
             patch("freebsd_ci.Path.is_dir", return_value=False),
-            patch("freebsd_ci.ci.run"),
-            patch("freebsd_ci.ci.main", side_effect=error) as main,
-            patch(
-                "freebsd_ci.ci_retention.plan_scope",
-                return_value=nullcontext(),
-            ),
+            patch("freebsd_ci.ci.run", side_effect=[None, error]) as run,
             patch.dict(os.environ),
             redirect_stdout(io.StringIO()) as output,
         ):
@@ -272,7 +263,7 @@ class FreeBsdPlanTests(unittest.TestCase):
         self.assertIn(
             "lint failed: Clippy (default): src/foo.rs:19:7", output.getvalue()
         )
-        main.assert_called_once_with(["lint"])
+        self.assertEqual(run.call_count, 2)
 
     def test_transfer_commands_are_fixed_and_checked(self) -> None:
         with patch("freebsd_ci.ci.run") as run:

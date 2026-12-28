@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import signal
 import _python_bootstrap as _python_bootstrap
 import python_process as subprocess
 import sys
@@ -751,6 +752,26 @@ def main(argv: list[str]) -> None:
 
 
 if __name__ == "__main__":
+    if (
+        os.name == "posix"
+        and hasattr(os, "waitid")
+        and hasattr(os, "WNOWAIT")
+        and ci_retention.supervisor_manifest() is None
+    ):
+        try:
+            status = ci_retention.supervise(
+                subprocess.python_argv(
+                    "source", str(Path(__file__).resolve()), *sys.argv[1:]
+                ),
+                root=ci_retention.ROOT / "evidence" / "ci-runs",
+            )
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+            print(f"CI supervision failed: {error}", file=sys.stderr)
+            sys.exit(1)
+        if status < 0:
+            signal.signal(-status, signal.SIG_DFL)
+            os.kill(os.getpid(), -status)
+        sys.exit(status)
     try:
         with (
             phase("CI plan"),

@@ -59,7 +59,7 @@ class RetentionTest(unittest.TestCase):
             self.assertFalse(any(p.is_dir() for p in root.iterdir()))
 
     @unittest.skipUnless(os.name == "posix", "inherited advisory locks require POSIX")
-    def test_completed_child_allows_retirement(self) -> None:
+    def test_unsupervised_completed_child_is_retained(self) -> None:
         with (
             tempfile.TemporaryDirectory() as directory,
             patch.object(owner, "capture", return_value="fixture"),
@@ -71,7 +71,7 @@ class RetentionTest(unittest.TestCase):
                 )
                 self.assertEqual(result.returncode, 0)
                 control = Path(os.environ["ASL_CONTROL_ROOT"])
-            self.assertFalse(control.exists())
+            self.assertTrue(control.exists())
 
     def test_incompatible_launch_is_conservatively_held(self) -> None:
         with (
@@ -118,7 +118,7 @@ class RetentionTest(unittest.TestCase):
                     )
                     control = Path(os.environ["ASL_CONTROL_ROOT"])
                 self.assertEqual(os.read(read_fd, 2), b"ok")
-                self.assertFalse(control.exists())
+                self.assertTrue(control.exists())
             finally:
                 os.close(read_fd)
                 os.close(write_fd)
@@ -189,7 +189,7 @@ class RetentionTest(unittest.TestCase):
             self.assertTrue(control.is_dir())
 
     @unittest.skipUnless(os.name == "posix", "inherited advisory locks require POSIX")
-    def test_dead_owner_recovered_only_after_inherited_lease_released(self) -> None:
+    def test_unverified_dead_owner_remains_held_after_lease_released(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             release, ready, done = (
@@ -238,7 +238,7 @@ class RetentionTest(unittest.TestCase):
                 run = runs[0]
                 record = json.loads(run.with_suffix(".json").read_bytes())
                 self.assertFalse(record["process_tree_verified"])
-                self.assertTrue(record["lease_recoverable"])
+                self.assertFalse(record["lease_recoverable"])
                 owner.retire(run)
                 self.assertTrue(run.is_dir())
                 release.touch()
@@ -246,10 +246,8 @@ class RetentionTest(unittest.TestCase):
                 while not done.exists() and time.monotonic() < deadline:
                     time.sleep(0.02)
                 self.assertTrue(done.exists())
-                while run.exists() and time.monotonic() < deadline:
-                    owner.retire(run)
-                    time.sleep(0.02)
-                self.assertFalse(run.exists())
+                owner.retire(run)
+                self.assertTrue(run.exists())
             finally:
                 release.touch()
                 if parent.poll() is None:

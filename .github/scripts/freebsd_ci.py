@@ -8,7 +8,6 @@ import python_process as subprocess
 import sys
 
 import ci
-import ci_retention
 import guest_cache
 
 GUEST = "/tmp/asl-ci"
@@ -171,8 +170,11 @@ def guest_run(cache_hit: str) -> None:
             ("cross", "cross"),
             ("smoke", "portable-smoke"),
         ):
-            with ci_retention.plan_scope(profile):
-                ci.main([profile])
+            ci.run(
+                subprocess.python_argv(
+                    "source", str(Path(__file__).with_name("ci.py")), profile
+                )
+            )
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         message = (
             str(error)[:800]
