@@ -97,112 +97,109 @@ def snapshot(dirs: tuple[Path, ...]) -> dict[str, str]:
     return records
 
 
-def validate(
-    closure_data: bytes,
-    reports: tuple[bytes, ...],
-    sessions: dict[str, Path],
-    typed_session: str,
-    donor_hashes: tuple[str, ...],
-) -> dict[str, int]:
-    """Require exactly one clean AFP row per natively resolved theory."""
-    closure = _object(_load(closure_data), {"schema", "sessions"})
-    if closure["schema"] != "afp-native-closure-v1" or not isinstance(
-        closure["sessions"], list
-    ):
-        raise ValueError("invalid native closure")
-    if not reports:
-        raise ValueError("no AFP reports")
-    seen_sessions: set[str] = set()
-    all_names: set[str] = set()
-    typed_loads: list[str] = []
-    result: dict[str, int] = {}
-    for row in cast(list[object], closure["sessions"]):
-        item = _object(row, {"session", "root", "theories", "loads"})
-        name, root, theories = item["session"], item["root"], item["theories"]
+def _theory_names(
+    values: list[object], name: str, root: Path, all_names: set[str]
+) -> set[str]:
+    expected: set[str] = set()
+    paths: set[Path] = set()
+    for theory in values:
+        entry = _object(theory, {"name", "path"})
+        theory_name, source = entry["name"], entry["path"]
         if (
-            not isinstance(name, str)
-            or name not in sessions
-            or name in seen_sessions
-            or not isinstance(root, str)
-            or Path(root).resolve(strict=True) != sessions[name]
-            or not isinstance(theories, list)
+            not isinstance(theory_name, str)
+            or not theory_name.startswith(name + ".")
+            or not isinstance(source, str)
+            or theory_name in expected
+            or theory_name in all_names
         ):
-            raise ValueError("unknown, duplicate or mismatched native session")
-        seen_sessions.add(name)
-        expected: set[str] = set()
-        paths: set[Path] = set()
-        for theory in cast(list[object], theories):
-            entry = _object(theory, {"name", "path"})
-            theory_name, source = entry["name"], entry["path"]
-            if (
-                not isinstance(theory_name, str)
-                or not theory_name.startswith(name + ".")
-                or not isinstance(source, str)
-                or theory_name in expected
-                or theory_name in all_names
-            ):
-                raise ValueError("invalid or duplicate native theory")
-            raw_path = Path(source)
-            resolved = raw_path.resolve(strict=True)
-            if (
-                raw_path.is_symlink()
-                or not resolved.is_relative_to(sessions[name])
-                or resolved in paths
-                or not resolved.is_file()
-            ):
-                raise ValueError("invalid native theory path")
-            paths.add(resolved)
-            expected.add(theory_name)
-            all_names.add(theory_name)
-        if not expected:
-            raise ValueError("empty native session closure")
-        if not isinstance(item["loads"], list):
-            raise ValueError("invalid native load declarations")
-        load_paths: set[Path] = set()
-        for load in cast(list[object], item["loads"]):
-            entry = _object(load, {"path", "sha256"})
-            path_value, digest = entry["path"], entry["sha256"]
-            if (
-                not isinstance(path_value, str)
-                or not isinstance(digest, str)
-                or re.fullmatch(r"[0-9a-f]{64}", digest) is None
-            ):
-                raise ValueError("invalid native load declaration")
-            path = Path(path_value)
-            resolved = path.resolve(strict=True)
-            if (
-                path.is_symlink()
-                or not resolved.is_relative_to(sessions[name] / "sources")
-                or resolved in load_paths
-            ):
-                raise ValueError("invalid or duplicate native load path")
-            if hashlib.sha256(_read(resolved, MAX_BYTES)).hexdigest() != digest:
-                raise ValueError("staged donor differs from native declaration")
-            load_paths.add(resolved)
-            if name == typed_session:
-                typed_loads.append(digest)
-        if name == typed_session:
-            sources = sessions[name] / "sources"
-            actual_sources = {
-                path.resolve(strict=True)
-                for path in sources.iterdir()
-                if path.is_file() and not path.is_symlink()
-            }
-            if actual_sources != load_paths or any(
-                not path.is_file() or path.is_symlink() for path in sources.iterdir()
-            ):
-                raise ValueError(
-                    "typed source inventory differs from native load declarations"
-                )
-        result[name] = len(expected)
-    if seen_sessions != set(sessions):
-        raise ValueError("native session set mismatch")
-    if (
-        typed_session not in seen_sessions
-        or not typed_loads
-        or sorted(typed_loads) != sorted(donor_hashes)
+            raise ValueError("invalid or duplicate native theory")
+        raw_path = Path(source)
+        resolved = raw_path.resolve(strict=True)
+        if (
+            raw_path.is_symlink()
+            or not resolved.is_relative_to(root)
+            or resolved in paths
+            or not resolved.is_file()
+        ):
+            raise ValueError("invalid native theory path")
+        paths.add(resolved)
+        expected.add(theory_name)
+        all_names.add(theory_name)
+    if not expected:
+        raise ValueError("empty native session closure")
+    return expected
+
+
+def _native_loads(values: object, root: Path, typed: bool) -> list[str]:
+    if not isinstance(values, list):
+        raise ValueError("invalid native load declarations")
+    load_paths: set[Path] = set()
+    hashes: list[str] = []
+    for load in cast(list[object], values):
+        entry = _object(load, {"path", "sha256"})
+        path_value, digest = entry["path"], entry["sha256"]
+        if (
+            not isinstance(path_value, str)
+            or not isinstance(digest, str)
+            or re.fullmatch(r"[0-9a-f]{64}", digest) is None
+        ):
+            raise ValueError("invalid native load declaration")
+        path = Path(path_value)
+        resolved = path.resolve(strict=True)
+        if (
+            path.is_symlink()
+            or not resolved.is_relative_to(root / "sources")
+            or resolved in load_paths
+        ):
+            raise ValueError("invalid or duplicate native load path")
+        if hashlib.sha256(_read(resolved, MAX_BYTES)).hexdigest() != digest:
+            raise ValueError("staged donor differs from native declaration")
+        load_paths.add(resolved)
+        hashes.append(digest)
+    if typed:
+        _check_source_inventory(root / "sources", load_paths)
+    return hashes
+
+
+def _check_source_inventory(sources: Path, load_paths: set[Path]) -> None:
+    actual = {
+        path.resolve(strict=True)
+        for path in sources.iterdir()
+        if path.is_file() and not path.is_symlink()
+    }
+    if actual != load_paths or any(
+        not path.is_file() or path.is_symlink() for path in sources.iterdir()
     ):
-        raise ValueError("typed donor declarations differ from proof receipt")
+        raise ValueError("typed source inventory differs from native load declarations")
+
+
+def _native_session(
+    row: object,
+    sessions: dict[str, Path],
+    seen: set[str],
+    all_names: set[str],
+    typed_session: str,
+) -> tuple[str, int, list[str]]:
+    item = _object(row, {"session", "root", "theories", "loads"})
+    name, root, theories = item["session"], item["root"], item["theories"]
+    if (
+        not isinstance(name, str)
+        or name not in sessions
+        or name in seen
+        or not isinstance(root, str)
+        or Path(root).resolve(strict=True) != sessions[name]
+        or not isinstance(theories, list)
+    ):
+        raise ValueError("unknown, duplicate or mismatched native session")
+    seen.add(name)
+    expected = _theory_names(
+        cast(list[object], theories), name, sessions[name], all_names
+    )
+    loads = _native_loads(item["loads"], sessions[name], name == typed_session)
+    return name, len(expected), loads if name == typed_session else []
+
+
+def _reported_theories(reports: tuple[bytes, ...]) -> set[str]:
     actual: set[str] = set()
     for data in reports:
         report = _object(_load(data), {"reports"})
@@ -221,6 +218,43 @@ def validate(
             ):
                 raise ValueError("invalid, repeated or nonempty AFP result")
             actual.add(theory_name)
+    return actual
+
+
+def validate(
+    closure_data: bytes,
+    reports: tuple[bytes, ...],
+    sessions: dict[str, Path],
+    typed_session: str,
+    donor_hashes: tuple[str, ...],
+) -> dict[str, int]:
+    """Require exactly one clean AFP row per natively resolved theory."""
+    closure = _object(_load(closure_data), {"schema", "sessions"})
+    if closure["schema"] != "afp-native-closure-v1" or not isinstance(
+        closure["sessions"], list
+    ):
+        raise ValueError("invalid native closure")
+    if not reports:
+        raise ValueError("no AFP reports")
+    seen: set[str] = set()
+    all_names: set[str] = set()
+    typed_loads: list[str] = []
+    result: dict[str, int] = {}
+    for row in cast(list[object], closure["sessions"]):
+        name, count, loads = _native_session(
+            row, sessions, seen, all_names, typed_session
+        )
+        result[name] = count
+        typed_loads.extend(loads)
+    if seen != set(sessions):
+        raise ValueError("native session set mismatch")
+    if (
+        typed_session not in seen
+        or not typed_loads
+        or sorted(typed_loads) != sorted(donor_hashes)
+    ):
+        raise ValueError("typed donor declarations differ from proof receipt")
+    actual = _reported_theories(reports)
     if actual != all_names:
         raise ValueError(
             f"AFP coverage mismatch: missing={sorted(all_names - actual)}, unexpected={sorted(actual - all_names)}"
@@ -246,11 +280,8 @@ def _pairs(values: list[str], *, paths_exist: bool) -> dict[str, Path]:
     return result
 
 
-def proof_binding(
-    proof_root: Path, typed_root: Path, receipt_data: bytes, receipt_dir: Path
-) -> tuple[str, ...]:
-    """Bind the retained typed stage to its successful proof-driver receipt."""
-    raw = _load(receipt_data)
+def _successful_proof_receipt(data: bytes) -> dict[str, object]:
+    raw = _load(data)
     if not isinstance(raw, dict):
         raise ValueError("invalid proof receipt")
     receipt = cast(dict[str, object], raw)
@@ -263,6 +294,10 @@ def proof_binding(
         or receipt.get("retirementConfirmed") is not True
     ):
         raise ValueError("proof receipt does not attest a successful typed build")
+    return receipt
+
+
+def _proof_checkout(proof_root: Path, receipt: dict[str, object]) -> None:
     env = {
         key: value for key, value in os.environ.items() if not key.startswith("GIT_")
     }
@@ -297,6 +332,11 @@ def proof_binding(
             len(entry) < 3 or entry[1] != " " or entry[0] == "S" or entry[0].islower()
         ):
             raise ValueError("proof checkout hides tracked changes")
+
+
+def _proof_digest_maps(
+    receipt: dict[str, object],
+) -> tuple[dict[str, object], dict[str, object], dict[str, object]]:
     staged, donors, logs = (
         receipt.get("stagedFileSha256"),
         receipt.get("donorSha256"),
@@ -318,6 +358,10 @@ def proof_binding(
         or receipt.get("donorCount") != len(donor_map)
     ):
         raise ValueError("proof receipt has incomplete source digests")
+    return staged_map, donor_map, log_map
+
+
+def _check_staged_files(typed_root: Path, staged_map: dict[str, object]) -> None:
     actual: dict[str, str] = {}
     for path in typed_root.iterdir():
         if path.is_symlink():
@@ -326,6 +370,9 @@ def proof_binding(
             actual[path.name] = hashlib.sha256(_read(path, MAX_BYTES)).hexdigest()
     if actual != staged_map:
         raise ValueError("typed stage differs from proof receipt")
+
+
+def _check_proof_logs(receipt_dir: Path, log_map: dict[str, object]) -> None:
     for name in ("typed-build.status", "typed-build.stdout"):
         digest = log_map.get(name)
         if (
@@ -334,6 +381,9 @@ def proof_binding(
             != digest
         ):
             raise ValueError("proof build log differs from receipt")
+
+
+def _donor_hashes(donor_map: dict[str, object]) -> tuple[str, ...]:
     values: list[str] = []
     for digest in donor_map.values():
         if not isinstance(digest, str) or re.fullmatch(r"[0-9a-f]{64}", digest) is None:
@@ -342,16 +392,26 @@ def proof_binding(
     return tuple(values)
 
 
-def check(
+def proof_binding(
+    proof_root: Path, typed_root: Path, receipt_data: bytes, receipt_dir: Path
+) -> tuple[str, ...]:
+    """Bind the retained typed stage to its successful proof-driver receipt."""
+    receipt = _successful_proof_receipt(receipt_data)
+    _proof_checkout(proof_root, receipt)
+    staged, donors, logs = _proof_digest_maps(receipt)
+    _check_staged_files(typed_root, staged)
+    _check_proof_logs(receipt_dir, logs)
+    return _donor_hashes(donors)
+
+
+def _check_inputs(
     isabelle: str,
     dirs: tuple[Path, ...],
     sessions: dict[str, Path],
     reports: tuple[Path, ...],
     proof_root: Path,
-    proof_receipt: Path,
     typed_session: str,
-) -> dict[str, object]:
-    """Run the native closure extractor and bind exact input/report bytes."""
+) -> None:
     if (
         not isabelle
         or not dirs
@@ -378,14 +438,11 @@ def check(
         or (proof_root / "proofs").resolve(strict=True) not in dirs
     ):
         raise ValueError("typed session or proof-root directory is missing")
-    receipt_data = _read(proof_receipt, MAX_REPORT)
-    donor_hashes = proof_binding(
-        proof_root, sessions[typed_session], receipt_data, proof_receipt.parent
-    )
-    before = snapshot(dirs)
-    report_bytes = tuple(_read(path, MAX_REPORT) for path in reports)
-    script = Path(__file__).resolve().parents[2] / "proofs/afp/Closure.scala"
-    extractor = _read(script, MAX_REPORT)
+
+
+def _native_closure(
+    isabelle: str, dirs: tuple[Path, ...], sessions: dict[str, Path], script: Path
+) -> bytes:
     with tempfile.TemporaryDirectory(prefix="asl-afp-closure-") as temporary:
         closure_path = Path(temporary) / "closure.json"
         args = [
@@ -402,7 +459,36 @@ def check(
         status = process_group.run_group(args, timeout=180)
         if status != 0:
             raise ValueError(f"native closure extractor failed: {status}")
-        closure = _read(closure_path, MAX_REPORT)
+        return _read(closure_path, MAX_REPORT)
+
+
+def _stable_reports(reports: tuple[Path, ...], report_bytes: tuple[bytes, ...]) -> bool:
+    return all(
+        _read(path, MAX_REPORT) == data
+        for path, data in zip(reports, report_bytes, strict=True)
+    )
+
+
+def check(
+    isabelle: str,
+    dirs: tuple[Path, ...],
+    sessions: dict[str, Path],
+    reports: tuple[Path, ...],
+    proof_root: Path,
+    proof_receipt: Path,
+    typed_session: str,
+) -> dict[str, object]:
+    """Run the native closure extractor and bind exact input/report bytes."""
+    _check_inputs(isabelle, dirs, sessions, reports, proof_root, typed_session)
+    receipt_data = _read(proof_receipt, MAX_REPORT)
+    donor_hashes = proof_binding(
+        proof_root, sessions[typed_session], receipt_data, proof_receipt.parent
+    )
+    before = snapshot(dirs)
+    report_bytes = tuple(_read(path, MAX_REPORT) for path in reports)
+    script = Path(__file__).resolve().parents[2] / "proofs/afp/Closure.scala"
+    extractor = _read(script, MAX_REPORT)
+    closure = _native_closure(isabelle, dirs, sessions, script)
     counts = validate(closure, report_bytes, sessions, typed_session, donor_hashes)
     if (
         snapshot(dirs) != before
@@ -412,10 +498,7 @@ def check(
             proof_root, sessions[typed_session], receipt_data, proof_receipt.parent
         )
         != donor_hashes
-        or any(
-            _read(path, MAX_REPORT) != data
-            for path, data in zip(reports, report_bytes, strict=True)
-        )
+        or not _stable_reports(reports, report_bytes)
     ):
         raise ValueError("inputs or reports changed during coverage check")
     return {

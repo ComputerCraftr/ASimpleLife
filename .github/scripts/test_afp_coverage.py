@@ -74,6 +74,8 @@ class AfpCoverageTests(unittest.TestCase):
         )
 
     def test_missing_duplicate_unexpected_and_findings_fail(self) -> None:
+        with self.assertRaisesRegex(ValueError, "no AFP reports"):
+            self.validate(())
         bad: tuple[tuple[list[dict[str, object]], ...], ...] = (
             ([self.rows[0]],),
             (self.rows, [self.rows[0]]),
