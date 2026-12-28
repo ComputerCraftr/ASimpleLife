@@ -3,7 +3,9 @@
 //! assumes the allocator's old and new blocks coexist during realloc.
 //! Selected only in dedicated audit builds.
 
-use a_simple_life::hashlife::{AllocationAuditCheckpoint, AllocationAuditPeaks};
+use a_simple_life::hashlife::{
+    ALLOCATION_AUDIT_PHASE_COUNT, AllocationAuditCheckpoint, AllocationAuditPeaks,
+};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::sync::atomic::{
@@ -31,8 +33,8 @@ struct AllocationAudit {
     logical_live: AtomicUsize,
     logical_peak: AtomicUsize,
     phase_peak: AtomicUsize,
-    phase_peaks: [AtomicUsize; 9],
-    phase_live: [AtomicUsize; 9],
+    phase_peaks: [AtomicUsize; ALLOCATION_AUDIT_PHASE_COUNT],
+    phase_live: [AtomicUsize; ALLOCATION_AUDIT_PHASE_COUNT],
     preexisting: AtomicUsize,
     // High bit marks the audit window; low bits count foreign hooks that
     // registered before disarm but have not yet published their flag.
@@ -112,8 +114,8 @@ impl AllocationAudit {
             logical_live: AtomicUsize::new(0),
             logical_peak: AtomicUsize::new(0),
             phase_peak: AtomicUsize::new(0),
-            phase_peaks: [const { AtomicUsize::new(0) }; 9],
-            phase_live: [const { AtomicUsize::new(0) }; 9],
+            phase_peaks: [const { AtomicUsize::new(0) }; ALLOCATION_AUDIT_PHASE_COUNT],
+            phase_live: [const { AtomicUsize::new(0) }; ALLOCATION_AUDIT_PHASE_COUNT],
             preexisting: AtomicUsize::new(0),
             in_solver: AtomicUsize::new(0),
             foreign_allocation: AtomicBool::new(false),

@@ -53,7 +53,8 @@ mod work;
 #[cfg(feature = "future-memory-audit")]
 #[doc(hidden)]
 pub use future::runtime::{
-    AllocationAuditCheckpoint, AllocationAuditPeaks, measure_request_json_with_allocation_bound,
+    ALLOCATION_AUDIT_PHASE_COUNT, AllocationAuditCheckpoint, AllocationAuditPeaks,
+    AllocationAuditPhaseBytes, measure_request_json_with_allocation_bound,
 };
 #[cfg(feature = "experimental-future")]
 #[doc(hidden)]

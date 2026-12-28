@@ -21,7 +21,8 @@ mod workloads;
 pub use workloads::measure_request_json;
 #[cfg(feature = "future-memory-audit")]
 pub use workloads::{
-    AllocationAuditCheckpoint, AllocationAuditPeaks, measure_request_json_with_allocation_bound,
+    ALLOCATION_AUDIT_PHASE_COUNT, AllocationAuditCheckpoint, AllocationAuditPeaks,
+    AllocationAuditPhaseBytes, measure_request_json_with_allocation_bound,
 };
 
 const RESULT_SLOTS: usize = 128;

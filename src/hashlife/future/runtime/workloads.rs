@@ -17,6 +17,11 @@ mod monge_marked_seam;
 mod oracle;
 mod through_first_hit;
 
+/// Number of positional allocation samples in the measurement envelope.
+/// Slot meaning depends on the selected workload and audit scope.
+pub const ALLOCATION_AUDIT_PHASE_COUNT: usize = 9;
+pub type AllocationAuditPhaseBytes = [usize; ALLOCATION_AUDIT_PHASE_COUNT];
+
 fn pristine_engine(engine: &HashLifeEngine) -> bool {
     let caches = &engine.result_caches;
     let future = &engine.future_state;
@@ -150,9 +155,9 @@ struct Envelope {
     // Zero means that phase did not occur in this workload. Peaks and boundary
     // samples include preexisting process-requested heap, not RSS.
     #[serde(skip_serializing_if = "Option::is_none")]
-    allocation_phase_requested_peak_bytes: Option<[usize; 9]>,
+    allocation_phase_requested_peak_bytes: Option<AllocationAuditPhaseBytes>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    allocation_phase_requested_live_bytes: Option<[usize; 9]>,
+    allocation_phase_requested_live_bytes: Option<AllocationAuditPhaseBytes>,
     measurement: Measurement,
 }
 
@@ -167,8 +172,8 @@ pub struct AllocationAuditPeaks {
     pub process_upper_bound: usize,
     pub process_logical_upper_bound: usize,
     pub solver_lower_bound: usize,
-    pub phase_peaks: [usize; 9],
-    pub phase_live: [usize; 9],
+    pub phase_peaks: AllocationAuditPhaseBytes,
+    pub phase_live: AllocationAuditPhaseBytes,
 }
 
 pub fn measure_request_json(request: &str) -> Result<String, String> {
