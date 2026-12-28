@@ -123,3 +123,23 @@ records dependency updates; keep [Cargo.lock](Cargo.lock) with relevant manifest
 - Mark dated measurements and proof receipts with the revision they cover.
   Keep machine-local logs under `evidence/`. Link to checked-in instructions or
   a tracked record so the documentation works in a fresh checkout.
+
+### Process ownership and local receipts
+
+Use [python_process.py](python_process.py) for Python command construction and
+subprocess calls. Source and remote interpreters suppress bytecode. Installed
+isolation also ignores environment-based import paths. Reserve control mode
+for deliberate regression tests. Pass pip `--no-compile` explicitly.
+[Process tests](benchmarks/tests/test_python_process.py) exercise real children.
+
+The shared CI entry point owns each run's compiler controls and generated C
+cache under ignored `evidence/ci-runs/`. It records the source revision,
+dependency hashes, tool versions and command digest before removing scratch.
+A pending publication, unknown owner or unrecognized output requires review.
+Keep unique diagnostics and proof receipts. A path in an old receipt alone
+does not establish ongoing ownership.
+
+The process module and [native Isabelle comparison tools](tools/isabelle_format/)
+are BSD-3-Clause developer tools. To reuse them, pin the Git revision and file
+digests, preserve the [license](LICENSE), and run the conformance checks in
+the consuming project. Keep platform-specific orchestration in the caller.
