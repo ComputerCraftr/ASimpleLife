@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 
 import ci
-from verified_tooling.ci_plan import focused, libtest
+from verified_tooling.ci_plan import focused, libtest, workspace
 from verified_tooling.build_policy import rust_quality, rust_quality_controls
 import verify_ci_binaries
 
@@ -387,30 +387,18 @@ class PlanTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     libtest.verify_focused_plan(plan, capture=subprocess.check_output)
 
-    def test_focused_library_tests_require_actual_passes_and_zero_exit(self) -> None:
-        def fixture(summary: str, status: int = 0) -> subprocess.CompletedProcess[str]:
-            script = f"print({summary!r}); raise SystemExit({status})"
-            return ci.run(
-                subprocess.python_argv("source", "-c", script, "test", "--lib")
-            )
-
-        success = "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s"
-        with patch("builtins.print"):
-            fixture(success)
-            for output in (
-                "",
-                "running 1 test",
-                success.replace("1 passed", "0 passed"),
-                success.replace("0 failed", "1 failed"),
-                success + " trailing",
-                "test result: ok. 1 passed; 0 failed; forged",
-            ):
-                with self.assertRaisesRegex(RuntimeError, "No passing"):
-                    fixture(output)
-            with self.assertRaisesRegex(RuntimeError, "No passing"):
-                fixture(success + "\n" + success)
-            with self.assertRaises(subprocess.CalledProcessError):
-                fixture(success, 1)
+    def test_all_cargo_test_profiles_require_verified_positive_results(self) -> None:
+        for profile in ("cross", "quality", "native", "scalar", "generated-c", "miri"):
+            tests = [cmd for cmd in ci.commands(profile) if "test" in cmd]
+            self.assertTrue(tests, profile)
+            for cmd in tests:
+                with (
+                    self.subTest(command=cmd),
+                    patch.object(workspace, "run_workspace", return_value=0) as check,
+                ):
+                    with self.assertRaisesRegex(ValueError, "No passing"):
+                        ci.run(cmd)
+                    check.assert_called_once_with(cmd)
 
     @unittest.skipIf(os.name == "nt", "fixture uses a POSIX executable")
     def test_cargo_json_requires_one_successful_well_formed_completion(self) -> None:

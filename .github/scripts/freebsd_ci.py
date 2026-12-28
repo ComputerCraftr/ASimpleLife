@@ -1,11 +1,16 @@
 """Stage and run the shared CI plan in the isolated FreeBSD guest."""
 
 import hashlib
+import json
 import os
 from pathlib import Path
 import _python_bootstrap as _python_bootstrap
 import python_process as subprocess
 import sys
+import tempfile
+from typing import cast
+
+from verified_tooling.ci_plan import guest, plan
 
 import ci
 import guest_cache
@@ -75,7 +80,7 @@ def cache_key(source: Path, identity: bytes, scope: str) -> str:
         raise ValueError("missing verified_tooling gitlink")
     digest.update(link)
     abi = hashlib.sha256(identity).hexdigest()
-    return f"{scope}-freebsd-15.1-amd64-cross-release-all-v2-{abi}-{digest.hexdigest()}"
+    return f"{scope}-freebsd-15.1-amd64-cross-release-all-v3-{abi}-{digest.hexdigest()}"
 
 
 def report() -> None:
@@ -89,13 +94,33 @@ def report() -> None:
 
 
 def stage() -> None:
-    # This runs after the prepared image is saved and after a credential-free checkout.
+    # Source authority is the CI caller commit, not the reusable workflow's ref.
     identity = identify()
-    key = cache_key(Path("source"), identity, os.environ["ASL_CACHE_SCOPE"])
-    ci.run(["ssh", "freebsd", "mkdir", "-m", "700", GUEST])
-    ci.run(["rsync", RSYNC, "-rtp", "source/", f"freebsd:{SOURCE}/"])
-    if cache_key(Path("source"), identity, os.environ["ASL_CACHE_SCOPE"]) != key:
-        raise RuntimeError("FreeBSD cache inputs changed during staging")
+    source = Path("source").resolve(strict=True)
+    authority = guest.source_identity(
+        source, os.environ["GITHUB_SHA"], frozenset({"verified_tooling"})
+    )
+    key = cache_key(source, identity, os.environ["ASL_CACHE_SCOPE"])
+    with tempfile.TemporaryDirectory(prefix="asl-freebsd-source-") as temporary:
+        staged = Path(temporary) / "source"
+        guest.stage_checkout(source, staged, authority)
+        (staged / ".git/asl-source-pin.json").write_text(
+            json.dumps(
+                {
+                    "revision": authority.revision,
+                    "tree": authority.tree,
+                    "links": authority.links,
+                },
+                sort_keys=True,
+            )
+        )
+        if cache_key(staged, identity, os.environ["ASL_CACHE_SCOPE"]) != key:
+            raise RuntimeError("FreeBSD cache inputs differ from staged checkout")
+        ci.run(["ssh", "freebsd", "mkdir", "-m", "700", GUEST])
+        ci.run(["rsync", RSYNC, "-rtp", str(staged) + "/", f"freebsd:{SOURCE}/"])
+        guest.authenticate_checkout(source, authority)
+        if cache_key(source, identity, os.environ["ASL_CACHE_SCOPE"]) != key:
+            raise RuntimeError("FreeBSD cache inputs changed during staging")
     Path("toolchain.txt").write_bytes(identity)
     sys.stdout.buffer.write(identity)
     sys.stdout.buffer.flush()
@@ -149,32 +174,73 @@ def identify() -> bytes:
     return identity
 
 
+def verify_staged_source(source: Path) -> plan.Identity:
+    """Check the host-authenticated source and gitlinks after transport."""
+    pin = source / ".git/asl-source-pin.json"
+    if pin.is_symlink() or not pin.is_file() or pin.stat().st_size > 65536:
+        raise ValueError("missing guest source authority")
+    raw: object = json.loads(pin.read_bytes())
+    if not isinstance(raw, dict):
+        raise ValueError("invalid guest source authority")
+    data = cast(dict[str, object], raw)
+    if set(data) != {"revision", "tree", "links"} or not isinstance(
+        data["revision"], str
+    ):
+        raise ValueError("invalid guest source authority")
+    links = data["links"]
+    actual = guest.source_identity(
+        source, data["revision"], frozenset({"verified_tooling"})
+    )
+    if actual.tree != data["tree"] or list(map(list, actual.links)) != links:
+        raise ValueError("guest source authority mismatch")
+    return actual
+
+
 def guest_run(cache_hit: str) -> None:
     if cache_hit not in ("true", "false"):
         raise ValueError("FreeBSD cache status must be true or false")
     os.chdir(SOURCE)
     phase = "checkout"
     try:
+        authority = verify_staged_source(Path.cwd())
         ci.run(["git", "ls-files", "--error-unmatch", "Cargo.lock"])
-        os.environ["CARGO_HOME"] = f"{GUEST}/cargo"
-        os.environ["CARGO_TARGET_DIR"] = f"{GUEST}/target"
+        os.environ["CARGO_HOME"] = f"{GUEST}/work/cargo"
+        os.environ["CARGO_TARGET_DIR"] = f"{GUEST}/work/target"
         print(f"FreeBSD exact dependency hit: {cache_hit}", flush=True)
         phase = "restore"
         incoming = Path(f"{GUEST}/incoming")
         if incoming.is_dir() != (cache_hit == "true"):
             raise RuntimeError("cache hit and incoming directory disagree")
         if cache_hit == "true":
-            guest_cache.main("restore")
-        for phase, profile in (
-            ("lint", "lint"),
-            ("cross", "cross"),
-            ("smoke", "portable-smoke"),
-        ):
-            ci.run(
-                subprocess.python_argv(
-                    "source", str(Path(__file__).with_name("ci.py")), profile
-                )
+            guest_cache.main(
+                "restore",
+                guest_cache.config_digest(
+                    cache_key(Path.cwd(), b"guest-config-v1", "main")
+                ),
             )
+        else:
+            Path(f"{GUEST}/work").mkdir()
+        profiles = (("lint", "lint"), ("cross", "cross"), ("smoke", "portable-smoke"))
+        steps: list[plan.Step] = []
+        previous: tuple[str, ...] = ()
+        for name, profile in profiles:
+            command = subprocess.python_argv(
+                "source", str(Path(__file__).with_name("ci.py")), profile
+            )
+            steps.append(plan.Step(name, authority, tuple(command), previous))
+            previous = (name,)
+
+        def run_step(step: plan.Step) -> int:
+            nonlocal phase
+            phase = step.name
+            ci.run(list(step.argv))
+            return 0
+
+        outcomes = plan.execute(steps, run_step)
+        if any(outcome.status != "passed" for outcome in outcomes):
+            raise RuntimeError("FreeBSD guest plan did not complete")
+        guest.authenticate_checkout(Path.cwd(), authority)
+
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         message = (
             str(error)[:800]
@@ -188,7 +254,10 @@ def guest_run(cache_hit: str) -> None:
 
 def stage_cache() -> None:
     os.chdir(SOURCE)
-    guest_cache.main("stage")
+    guest_cache.main(
+        "stage",
+        guest_cache.config_digest(cache_key(Path.cwd(), b"guest-config-v1", "main")),
+    )
 
 
 def main(args: list[str]) -> None:

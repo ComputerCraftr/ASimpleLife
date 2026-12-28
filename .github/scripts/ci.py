@@ -13,7 +13,7 @@ import time
 import tomllib
 from typing import cast
 
-from verified_tooling.ci_plan import focused, libtest
+from verified_tooling.ci_plan import focused, workspace
 from verified_tooling.build_policy import rust_quality, rust_quality_controls
 from verified_tooling.host_lease.platforms import canonical_os
 
@@ -181,43 +181,24 @@ class CargoDiagnostics:
             raise RuntimeError("Missing or ambiguous successful Cargo completion event")
 
 
-class LibraryTests:
-    """A focused command must produce exactly one positive libtest summary."""
-
-    def __init__(self) -> None:
-        self.summaries = 0
-        self.passed = False
-
-    def consume(self, line: str) -> None:
-        print(line, end="", flush=True)
-        if line.startswith("test result:"):
-            self.summaries += 1
-            try:
-                self.passed = libtest.passing_libtest_summary(line)
-            except ValueError:
-                self.passed = False
-
-    def verify(self, command: list[str], status: int) -> None:
-        if status:
-            raise subprocess.CalledProcessError(status, command)
-        if self.summaries != 1 or not self.passed:
-            raise RuntimeError(f"No passing library tests reported by {command}")
-
-
 def _run(
     command: list[str], *, stdout: int | None = None
 ) -> subprocess.CompletedProcess[str]:
     print("+", " ".join(map(str, command)), flush=True)
     # The FreeBSD Clippy version probe emits plain text.
-    stream: CargoDiagnostics | LibraryTests
     if (
         command[0] == "cargo"
         and "clippy" in command[1:3]
         and "--version" not in command
     ):
         stream = CargoDiagnostics()
-    elif "--lib" in command and "test" in command:
-        stream = LibraryTests()
+    elif command[:2] == ["cargo", "test"] or command[:3] == ["cargo", "miri", "test"]:
+        if stdout is not None:
+            raise ValueError("Cargo test output is owned by the harness verifier")
+        passed = workspace.run_workspace(command)
+        if passed <= 0:
+            raise ValueError("No passing Cargo tests")
+        return subprocess.CompletedProcess[str](command, 0)
     else:
         return subprocess.run(command, check=True, stdout=stdout, text=True)
     with subprocess.Popen(

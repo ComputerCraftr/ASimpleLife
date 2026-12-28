@@ -1,10 +1,12 @@
 """Real Cargo/Git controls for the shared focused CI plan."""
 
+from contextlib import chdir
 import os
 from pathlib import Path
 import shutil
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import _python_bootstrap as _python_bootstrap
 import python_process as subprocess
@@ -135,7 +137,7 @@ class FocusedPlanIntegration(unittest.TestCase):
                         run=ci.run,
                     )
                 (root / "created-by-test").unlink()
-                with self.assertRaises(subprocess.CalledProcessError):
+                with self.assertRaisesRegex(ValueError, "Cargo test command failed"):
                     focused.run_focused(
                         [ci.cargo_test("broken::", "--nocapture")],
                         links=links,
@@ -156,6 +158,34 @@ class FocusedPlanIntegration(unittest.TestCase):
                         os.environ.pop(key, None)
                     else:
                         os.environ[key] = value
+
+
+@unittest.skipUnless(shutil.which("cargo"), "Cargo required")
+class WorkspaceIntegration(unittest.TestCase):
+    def test_cross_requires_a_nonignored_library_case(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="ci-workspace-") as temporary:
+            root = Path(temporary)
+            source = root / "src"
+            source.mkdir()
+            (root / "Cargo.toml").write_text(
+                '[package]\nname = "workspace_control"\nversion = "0.1.0"\nedition = "2021"\n'
+            )
+            library = source / "lib.rs"
+            library.write_text("")
+            (source / "main.rs").write_text("fn main() {}\n")
+            with (
+                chdir(root),
+                patch.dict(os.environ, {"CARGO_TARGET_DIR": str(root / "target")}),
+            ):
+                subprocess.run(["cargo", "generate-lockfile", "--offline"], check=True)
+                command = ci.commands("cross")[1]
+                with self.assertRaises(ValueError):
+                    ci.run(command)
+                library.write_text("#[test] #[ignore] fn skipped() {}\n")
+                with self.assertRaises(ValueError):
+                    ci.run(command)
+                library.write_text("#[test] fn executed() {}\n")
+                self.assertEqual(ci.run(command).returncode, 0)
 
 
 if __name__ == "__main__":

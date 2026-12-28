@@ -17,12 +17,50 @@ env:
   ASL_CACHE_SCOPE: ${{ github.ref == 'refs/heads/codex/validate-marked-default' && 'validation' || 'main' }}
   ASL_CACHE_WRITE: ${{ github.repository == 'ComputerCraftr/ASimpleLife' && github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/validate-marked-default') }}
 
+# Selected qualification runs survive updates to the validation ref.
+# Ordinary development checks supersede older runs on the same ref.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ (github.ref == 'refs/heads/codex/validate-marked-default' || github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && github.sha || 'scoped' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/codex/validate-marked-default' && github.ref != 'refs/heads/main' && github.event_name != 'workflow_dispatch' && github.event_name != 'schedule' }}
 
 jobs:
+  selection:
+    runs-on: ubuntu-latest
+    outputs:
+      plan: ${{ steps.scope.outputs.plan }}
+      plan_sha256: ${{ steps.scope.outputs.plan_sha256 }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: python3 -B -m pip install --no-compile PyYAML==6.0.3
+      - id: scope
+        env:
+          CALLER_REPOSITORY: ${{ github.repository }}
+          CALLER_SHA: ${{ github.sha }}
+          CALLER_WORKFLOW_REF: ${{ github.workflow_ref }}
+          CALLER_JOB: scalar-fallback
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: python3 -B -m verified_tooling.ci_plan.reusable select
+
+  docs:
+    needs: selection
+    if: fromJSON(needs.selection.outputs.plan).mode == 'docs'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+      - run: python3 -B -m benchmarks.drivers.check_evidence
+
   cross-platform:
+    needs: selection
+    if: fromJSON(needs.selection.outputs.plan).mode != 'docs'
     name: Cross-platform (${{ matrix.os }})
     strategy:
       fail-fast: false
@@ -46,6 +84,8 @@ jobs:
         run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} .github/scripts/ci.py cross
 
   static-crt-musl:
+    needs: selection
+    if: fromJSON(needs.selection.outputs.plan).mode != 'docs'
     name: Static CRT (musl)
     runs-on: ubuntu-latest
     steps:
@@ -60,6 +100,8 @@ jobs:
 
 
   native-kernels:
+    needs: selection
+    if: fromJSON(needs.selection.outputs.plan).mode != 'docs'
     name: Native kernels (${{ matrix.name }})
     strategy:
       fail-fast: false
@@ -83,19 +125,16 @@ jobs:
         run: python3 .github/scripts/ci.py native
 
   scalar-fallback:
+    needs: selection
+    if: fromJSON(needs.selection.outputs.plan).mode != 'docs'
     name: Forced scalar fallback
-    runs-on: ubuntu-latest
-    env:
-      ASIMPLELIFE_HASHLIFE_KERNEL: scalar
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          submodules: recursive
-      - uses: ./.github/actions/rust-setup
-      - name: Differential-test scalar kernels
-        run: python3 .github/scripts/ci.py scalar
+    uses: ComputerCraftr/verified-tooling/.github/workflows/rust-focused.yml@cd0ce8d33e66ce9277f522621a1d741a5e5bcfb8
+    with:
+      caller-job: scalar-fallback
 
   generated-c:
+    needs: selection
+    if: fromJSON(needs.selection.outputs.plan).mode != 'docs'
     name: Generated C strict and sanitizer gates
     runs-on: ubuntu-latest
     steps:
@@ -107,6 +146,8 @@ jobs:
         run: python3 .github/scripts/ci.py generated-c
 
   quality:
+    needs: selection
+    if: fromJSON(needs.selection.outputs.plan).mode != 'docs'
     name: Formatting, policies, and strict Clippy
     runs-on: ubuntu-latest
     steps:
@@ -132,6 +173,8 @@ jobs:
         run: python3 .github/scripts/ci.py quality
 
   msrv:
+    needs: selection
+    if: fromJSON(needs.selection.outputs.plan).mode != 'docs'
     name: Rust 1.98 compatibility
     runs-on: ubuntu-latest
     steps:
@@ -145,6 +188,8 @@ jobs:
         run: python3 .github/scripts/ci.py msrv
 
   miri:
+    needs: selection
+    if: fromJSON(needs.selection.outputs.plan).mode != 'docs'
     name: Nightly Miri
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -163,6 +208,8 @@ jobs:
         run: python3 .github/scripts/ci.py miri
 
   freebsd:
+    needs: selection
+    if: fromJSON(needs.selection.outputs.plan).mode != 'docs'
     name: FreeBSD 15.1 (amd64)
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -217,3 +264,21 @@ jobs:
         with:
           path: guest-deps
           key: ${{ steps.deps.outputs.cache-primary-key }}
+
+  verdict:
+    name: Required CI verdict
+    if: always()
+    needs: [selection, docs, cross-platform, static-crt-musl, native-kernels, scalar-fallback, generated-c, quality, msrv, miri, freebsd]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Evaluate selected qualifications
+        env:
+          CALLER_SHA: ${{ github.sha }}
+          CI_SELECTED_PLAN_JSON: ${{ needs.selection.outputs.plan }}
+          CI_PLAN_SHA256: ${{ needs.selection.outputs.plan_sha256 }}
+          CI_NEEDS_JSON: ${{ toJSON(needs) }}
+        run: python3 -B -m verified_tooling.ci_plan.verdict

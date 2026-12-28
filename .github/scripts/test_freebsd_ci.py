@@ -3,15 +3,19 @@
 from contextlib import redirect_stdout
 import hashlib
 import io
+import json
 import os
 from pathlib import Path
 import _python_bootstrap as _python_bootstrap
 import python_process as subprocess
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import call, patch
 
 import freebsd_ci
+import guest_cache
+from verified_tooling.ci_plan import guest
 
 
 class FreeBsdPlanTests(unittest.TestCase):
@@ -42,34 +46,39 @@ class FreeBsdPlanTests(unittest.TestCase):
 
     def test_stage_identifies_before_transfer_and_keys_exact_bytes(self) -> None:
         identity = b"FreeBSD 15.1\nrustc version\n"
+        source_pin = SimpleNamespace(revision="a" * 40, tree="b" * 40, links=())
         with (
             patch("freebsd_ci.identify", return_value=identity) as identify,
+            patch("freebsd_ci.Path.resolve", return_value=Path("/checked/source")),
+            patch(
+                "freebsd_ci.guest.source_identity", return_value=source_pin
+            ) as authority,
+            patch("freebsd_ci.guest.stage_checkout") as stage,
+            patch("freebsd_ci.guest.authenticate_checkout") as authenticate,
             patch("freebsd_ci.cache_key", return_value="validated-key") as key,
             patch("freebsd_ci.ci.run") as run,
             patch("freebsd_ci.Path.write_bytes") as write,
+            patch("freebsd_ci.Path.write_text"),
             patch("freebsd_ci.ci.append_action_file") as append,
-            patch.dict(os.environ, {"ASL_CACHE_SCOPE": "main"}),
+            patch.dict(os.environ, {"ASL_CACHE_SCOPE": "main", "GITHUB_SHA": "a" * 40}),
             patch("freebsd_ci.sys.stdout"),
         ):
             freebsd_ci.stage()
         identify.assert_called_once_with()
-        self.assertEqual(
-            key.call_args_list, [call(Path("source"), identity, "main")] * 2
+        authority.assert_called_once_with(
+            Path("/checked/source"), "a" * 40, frozenset({"verified_tooling"})
         )
+        stage.assert_called_once()
+        authenticate.assert_called_once_with(Path("/checked/source"), source_pin)
+        self.assertEqual(key.call_count, 3)
+        self.assertEqual(run.call_count, 2)
         self.assertEqual(
-            run.call_args_list,
-            [
-                call(["ssh", "freebsd", "mkdir", "-m", "700", freebsd_ci.GUEST]),
-                call(
-                    [
-                        "rsync",
-                        freebsd_ci.RSYNC,
-                        "-rtp",
-                        "source/",
-                        f"freebsd:{freebsd_ci.SOURCE}/",
-                    ]
-                ),
-            ],
+            run.call_args_list[0],
+            call(["ssh", "freebsd", "mkdir", "-m", "700", freebsd_ci.GUEST]),
+        )
+        self.assertTrue(run.call_args_list[1].args[0][3].endswith("/source/"))
+        self.assertEqual(
+            run.call_args_list[1].args[0][4], f"freebsd:{freebsd_ci.SOURCE}/"
         )
         write.assert_called_once_with(identity)
         self.assertEqual(
@@ -88,23 +97,92 @@ class FreeBsdPlanTests(unittest.TestCase):
         run.assert_not_called()
         with (
             patch("freebsd_ci.identify", return_value=identity),
+            patch("freebsd_ci.Path.resolve", return_value=Path("/checked/source")),
+            patch("freebsd_ci.guest.source_identity", return_value=source_pin),
+            patch("freebsd_ci.guest.stage_checkout"),
+            patch("freebsd_ci.Path.write_text"),
             patch("freebsd_ci.cache_key", side_effect=["before", "after"]),
-            patch("freebsd_ci.ci.run"),
+            patch("freebsd_ci.ci.run") as run,
             patch("freebsd_ci.ci.append_action_file") as append,
-            patch.dict(os.environ, {"ASL_CACHE_SCOPE": "main"}),
+            patch.dict(os.environ, {"ASL_CACHE_SCOPE": "main", "GITHUB_SHA": "a" * 40}),
         ):
-            with self.assertRaisesRegex(RuntimeError, "changed during staging"):
+            with self.assertRaisesRegex(RuntimeError, "differ from staged"):
                 freebsd_ci.stage()
+        run.assert_not_called()
         append.assert_not_called()
         with (
             patch("freebsd_ci.identify", return_value=identity),
+            patch("freebsd_ci.Path.resolve", return_value=Path("/checked/source")),
+            patch("freebsd_ci.guest.source_identity"),
             patch("freebsd_ci.cache_key", side_effect=ValueError("bad input")),
             patch("freebsd_ci.ci.run") as run,
-            patch.dict(os.environ, {"ASL_CACHE_SCOPE": "main"}),
+            patch.dict(os.environ, {"ASL_CACHE_SCOPE": "main", "GITHUB_SHA": "a" * 40}),
         ):
             with self.assertRaisesRegex(ValueError, "bad input"):
                 freebsd_ci.stage()
         run.assert_not_called()
+
+    def test_guest_source_pin_checks_real_checkout_and_hidden_changes(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            subprocess.run(["git", "init", "-q", str(root)], check=True)
+            subprocess.run(
+                ["git", "-C", str(root), "config", "user.name", "fixture"], check=True
+            )
+            subprocess.run(
+                [
+                    "git",
+                    "-C",
+                    str(root),
+                    "config",
+                    "user.email",
+                    "fixture@example.test",
+                ],
+                check=True,
+            )
+            (root / "Cargo.lock").write_text("version=3\n")
+            subprocess.run(["git", "-C", str(root), "add", "."], check=True)
+            subprocess.run(
+                ["git", "-C", str(root), "commit", "-qm", "fixture"], check=True
+            )
+            # Pin the fixture's first commit as an independent nested checkout.
+            subprocess.run(
+                [
+                    "git",
+                    "clone",
+                    "-q",
+                    "--no-local",
+                    str(root),
+                    str(root / "verified_tooling"),
+                ],
+                check=True,
+            )
+            subprocess.run(
+                ["git", "-C", str(root), "add", "verified_tooling"], check=True
+            )
+            subprocess.run(
+                ["git", "-C", str(root), "commit", "-qm", "pin fixture"], check=True
+            )
+            revision = subprocess.check_output(
+                ["git", "-C", str(root), "rev-parse", "HEAD"], text=True
+            ).strip()
+            source = guest.source_identity(
+                root, revision, frozenset({"verified_tooling"})
+            )
+            pin = root / ".git/asl-source-pin.json"
+            pin.write_text(
+                json.dumps(
+                    {
+                        "revision": source.revision,
+                        "tree": source.tree,
+                        "links": source.links,
+                    }
+                )
+            )
+            freebsd_ci.verify_staged_source(root)
+            (root / "Cargo.lock").write_text("changed")
+            with self.assertRaises(ValueError):
+                freebsd_ci.verify_staged_source(root)
 
     def test_cache_key_tracks_real_git_inputs_scope_and_abi(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -151,7 +229,7 @@ class FreeBsdPlanTests(unittest.TestCase):
             self.assertNotEqual(key, freebsd_ci.cache_key(root, b"FreeBSD ABI", "main"))
             pin("1")
             self.assertTrue(
-                key.startswith("main-freebsd-15.1-amd64-cross-release-all-v2-")
+                key.startswith("main-freebsd-15.1-amd64-cross-release-all-v3-")
             )
             self.assertNotEqual(
                 key, freebsd_ci.cache_key(root, b"different ABI", "main")
@@ -209,9 +287,13 @@ class FreeBsdPlanTests(unittest.TestCase):
             with (
                 self.subTest(hit=hit),
                 patch("freebsd_ci.os.chdir") as chdir,
+                patch("freebsd_ci.verify_staged_source"),
+                patch("freebsd_ci.guest.authenticate_checkout"),
                 patch("freebsd_ci.Path.is_dir", return_value=hit == "true"),
                 patch("freebsd_ci.ci.run") as run,
                 patch("freebsd_ci.guest_cache.main") as cache,
+                patch("freebsd_ci.cache_key", return_value="key"),
+                patch("freebsd_ci.Path.mkdir"),
                 patch.dict(os.environ, {}, clear=False),
             ):
                 freebsd_ci.guest_run(hit)
@@ -225,8 +307,10 @@ class FreeBsdPlanTests(unittest.TestCase):
                     for profile in ("lint", "cross", "portable-smoke")
                 ],
             )
+            guest_digest = guest_cache.config_digest("key")
             self.assertEqual(
-                cache.call_args_list, [call("restore")] if hit == "true" else []
+                cache.call_args_list,
+                [call("restore", guest_digest)] if hit == "true" else [],
             )
 
     def test_guest_rejects_inconsistent_cache_and_preserves_phase(self) -> None:
@@ -234,6 +318,7 @@ class FreeBsdPlanTests(unittest.TestCase):
             with (
                 self.subTest(hit=hit),
                 patch("freebsd_ci.os.chdir"),
+                patch("freebsd_ci.verify_staged_source"),
                 patch("freebsd_ci.Path.is_dir", return_value=exists),
                 patch("freebsd_ci.ci.run"),
                 patch("freebsd_ci.ci.main") as main,
@@ -253,7 +338,9 @@ class FreeBsdPlanTests(unittest.TestCase):
         error = RuntimeError("Clippy (default): src/foo.rs:19:7: error: example")
         with (
             patch("freebsd_ci.os.chdir"),
+            patch("freebsd_ci.verify_staged_source"),
             patch("freebsd_ci.Path.is_dir", return_value=False),
+            patch("freebsd_ci.Path.mkdir"),
             patch("freebsd_ci.ci.run", side_effect=[None, error]) as run,
             patch.dict(os.environ),
             redirect_stdout(io.StringIO()) as output,

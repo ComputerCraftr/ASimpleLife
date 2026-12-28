@@ -1,0 +1,88 @@
+{
+  "schema": "rust-focused-plan-v1",
+  "profile": "release",
+  "selectors": [
+    "hashlife::kernels::",
+    "hashlife::node::packed_leaf::tests::",
+    "eight_distinct_admitted_tiles_use_one_real_h1_wave",
+    "hashlife::tests::correctness"
+  ],
+  "environment": {
+    "ASIMPLELIFE_HASHLIFE_KERNEL": "scalar"
+  },
+  "scope": {
+    "documentation": true,
+    "owners": [
+      {
+        "path": "src/",
+        "domain": "engine"
+      },
+      {
+        "path": "tests/",
+        "domain": "tests"
+      }
+    ],
+    "dependencies": [
+      {
+        "consumer": "tests",
+        "dependency": "engine"
+      }
+    ],
+    "platforms": [
+      "cross-platform",
+      "static-crt-musl",
+      "native-kernels",
+      "generated-c",
+      "quality",
+      "msrv",
+      "miri",
+      "freebsd"
+    ]
+  },
+  "jobs": [
+    {
+      "name": "selection",
+      "kind": "selection"
+    },
+    {
+      "name": "docs",
+      "kind": "docs"
+    },
+    {
+      "name": "cross-platform",
+      "kind": "platform"
+    },
+    {
+      "name": "static-crt-musl",
+      "kind": "platform"
+    },
+    {
+      "name": "native-kernels",
+      "kind": "platform"
+    },
+    {
+      "name": "scalar-fallback",
+      "kind": "native"
+    },
+    {
+      "name": "generated-c",
+      "kind": "platform"
+    },
+    {
+      "name": "quality",
+      "kind": "platform"
+    },
+    {
+      "name": "msrv",
+      "kind": "platform"
+    },
+    {
+      "name": "miri",
+      "kind": "platform"
+    },
+    {
+      "name": "freebsd",
+      "kind": "platform"
+    }
+  ]
+}
