@@ -515,12 +515,22 @@ class PlanTests(unittest.TestCase):
             self.assertEqual(ci.run(command).returncode, 0)
         verify.assert_called_once_with(command)
 
+    def test_non_clippy_cargo_target_keeps_ordinary_dispatch(self) -> None:
+        command = ["cargo", "run", "--example", "clippy"]
+        completed: subprocess.CompletedProcess[str] = subprocess.CompletedProcess(
+            command, 0
+        )
+        with patch.object(subprocess, "run", return_value=completed) as run:
+            self.assertIs(ci.run(command), completed)
+        run.assert_called_once_with(command, check=True, stdout=None, text=True)
+
     def test_direct_clippy_refuses_to_bypass_shared_target_verifier(self) -> None:
         for command in (
             ["cargo", "clippy", "--workspace"],
             ["cargo", "+1.101.0", "clippy", "--workspace"],
             ["cargo", "clippy", "--version", "--workspace"],
             ["cargo", "--locked", "--offline", "clippy"],
+            ["cargo", "--config", "build.jobs=1", "clippy"],
         ):
             with (
                 self.subTest(command=command),

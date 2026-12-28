@@ -112,6 +112,23 @@ def run(
         return _run(command, stdout=stdout)
 
 
+def _cargo_subcommand(command: list[str]) -> str | None:
+    if not command or command[0] != "cargo":
+        return None
+    index = 1
+    if index < len(command) and command[index].startswith("+"):
+        index += 1
+    while index < len(command):
+        option = command[index]
+        if option in ("--config", "--color", "-C"):
+            index += 2
+        elif option.startswith("-"):
+            index += 1
+        else:
+            return option
+    return None
+
+
 def _run(
     command: list[str], *, stdout: int | None = None
 ) -> subprocess.CompletedProcess[str]:
@@ -125,7 +142,7 @@ def _run(
         return subprocess.CompletedProcess[str](command, 0)
     # Production Clippy requires the shared Cargo target and artifact verifier.
     # Only the exact native or rustup version probe may bypass that verifier.
-    if command[0] == "cargo" and "clippy" in command[1:]:
+    if _cargo_subcommand(command) == "clippy":
         native_probe = command == ["cargo", "clippy", "--version"]
         rustup_probe = (
             len(command) == 4
