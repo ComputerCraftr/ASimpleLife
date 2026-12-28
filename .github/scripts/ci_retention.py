@@ -63,6 +63,19 @@ def leases_are_free(directory: Path) -> bool:
         return False
 
 
+def _owner_exited(pid: object) -> bool:
+    """A live, reused or unverifiable PID holds its directory."""
+    if type(pid) is not int or pid <= 0 or os.name != "posix":
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except (PermissionError, OverflowError):
+        return False
+    return False
+
+
 def retire(
     run: Path, *, publishing: bool = False, same_group_verified: bool = False
 ) -> None:
@@ -83,20 +96,8 @@ def retire(
         or outcome.get("outcome") not in ("pass", "fail", "terminated")
     ):
         return
-    if not publishing:
-        # A published receipt proves all subprocesses returned. Only reclaim
-        # another invocation's directory after its owner is known to be gone.
-        pid = owner.get("pid")
-        if type(pid) is not int or pid <= 0 or os.name != "posix":
-            return
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            pass
-        except (PermissionError, OverflowError):
-            return
-        else:
-            return
+    if not publishing and not _owner_exited(owner.get("pid")):
+        return
     if outcome.get("process_tree_verified") is not True:
         supervised = (
             publishing
@@ -221,6 +222,66 @@ def supervisor_manifest() -> Path | None:
     return Path(raw) if raw else None
 
 
+def _scope_paths(manifest: Path, root: Path, pid: int) -> list[Path]:
+    if (
+        manifest.is_symlink()
+        or not manifest.is_file()
+        or manifest.stat().st_size > 1024 * 1024
+    ):
+        raise RuntimeError("invalid CI supervision manifest")
+    rows = manifest.read_text(encoding="utf-8").splitlines()
+    if not rows:
+        raise RuntimeError("empty CI supervision manifest")
+    seen: dict[Path, None] = {}
+    for raw in rows:
+        item: object = json.loads(raw)
+        if not isinstance(item, dict):
+            raise RuntimeError("invalid CI supervision scope")
+        data = cast(dict[str, object], item)
+        path = data.get("run")
+        if not isinstance(path, str) or data.get("pid") != pid:
+            raise RuntimeError("CI supervision owner mismatch")
+        run = Path(path)
+        if (
+            run.parent != root
+            or not re.fullmatch(r"run-[0-9a-f]{32}", run.name)
+            or run in seen
+        ):
+            raise RuntimeError("invalid CI supervision scope path")
+        seen[run] = None
+    return list(seen)
+
+
+def _retire_supervised(run: Path, pid: int) -> None:
+    receipt = run.with_suffix(".json")
+    if (
+        run.is_symlink()
+        or receipt.is_symlink()
+        or not run.is_dir()
+        or not receipt.is_file()
+    ):
+        raise RuntimeError("supervised CI scope is incomplete")
+    record: object = json.loads(receipt.read_bytes())
+    owner: object = json.loads((run / "owner.json").read_bytes())
+    if not isinstance(record, dict) or not isinstance(owner, dict):
+        raise RuntimeError("invalid supervised CI receipt")
+    fields = cast(dict[str, object], record)
+    identity = cast(dict[str, object], owner)
+    if (
+        fields.get("owner") != identity
+        or identity.get("pid") != pid
+        or identity.get("run") != run.name
+        or fields.get("closed") is not True
+    ):
+        raise RuntimeError("supervised CI receipt does not match child")
+    assert_clean(run)
+    fields["same_group_verified"] = True
+    publish(receipt, fields)
+    retire(run, publishing=True, same_group_verified=True)
+    if run.exists():
+        raise RuntimeError("supervised CI scratch could not be retired")
+
+
 def supervise(command: list[str], *, root: Path) -> int:
     """Run one CI entry in its own group; retire only after quiescence."""
     if os.name != "posix" or not hasattr(os, "waitid") or not hasattr(os, "WNOWAIT"):
@@ -243,59 +304,8 @@ def supervise(command: list[str], *, root: Path) -> int:
             if status == 0:
                 raise RuntimeError("successful CI child produced no lifecycle scope")
             return status
-        if (
-            manifest.is_symlink()
-            or not manifest.is_file()
-            or manifest.stat().st_size > 1024 * 1024
-        ):
-            raise RuntimeError("invalid CI supervision manifest")
-        rows = manifest.read_text(encoding="utf-8").splitlines()
-        if not rows:
-            raise RuntimeError("empty CI supervision manifest")
-        seen: set[Path] = set()
-        for raw in rows:
-            item: object = json.loads(raw)
-            if not isinstance(item, dict):
-                raise RuntimeError("invalid CI supervision scope")
-            data = cast(dict[str, object], item)
-            path = data.get("run")
-            if not isinstance(path, str) or data.get("pid") != pids[0]:
-                raise RuntimeError("CI supervision owner mismatch")
-            run = Path(path)
-            if (
-                run.parent != root
-                or not re.fullmatch(r"run-[0-9a-f]{32}", run.name)
-                or run in seen
-            ):
-                raise RuntimeError("invalid CI supervision scope path")
-            seen.add(run)
-            receipt = run.with_suffix(".json")
-            if (
-                run.is_symlink()
-                or receipt.is_symlink()
-                or not run.is_dir()
-                or not receipt.is_file()
-            ):
-                raise RuntimeError("supervised CI scope is incomplete")
-            record: object = json.loads(receipt.read_bytes())
-            owner: object = json.loads((run / "owner.json").read_bytes())
-            if not isinstance(record, dict) or not isinstance(owner, dict):
-                raise RuntimeError("invalid supervised CI receipt")
-            fields = cast(dict[str, object], record)
-            identity = cast(dict[str, object], owner)
-            if (
-                fields.get("owner") != identity
-                or identity.get("pid") != pids[0]
-                or identity.get("run") != run.name
-                or fields.get("closed") is not True
-            ):
-                raise RuntimeError("supervised CI receipt does not match child")
-            assert_clean(run)
-            fields["same_group_verified"] = True
-            publish(receipt, fields)
-            retire(run, publishing=True, same_group_verified=True)
-            if run.exists():
-                raise RuntimeError("supervised CI scratch could not be retired")
+        for run in _scope_paths(manifest, root, pids[0]):
+            _retire_supervised(run, pids[0])
         return status
 
 
