@@ -13,6 +13,11 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Use macOS Python with waitid for child supervision
+      if: runner.os == 'macOS'
+      uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+      with:
+        python-version: '3.14'
     - name: Validate toolchain and isolate job outputs
       id: lists
       shell: bash
