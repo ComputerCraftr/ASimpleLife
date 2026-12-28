@@ -223,12 +223,16 @@ def commands(name: str) -> list[list[str]]:
                 "test",
                 "--locked",
                 "--lib",
-                test,
                 "--",
                 *(["--exact"] if exact else []),
                 "--test-threads=1",
+                *(
+                    test
+                    for test, selected_exact in MIRI_TESTS
+                    if selected_exact == exact
+                ),
             ]
-            for test, exact in MIRI_TESTS
+            for exact in (True, False)
         ]
     raise ValueError(f"unknown CI plan: {name}")
 

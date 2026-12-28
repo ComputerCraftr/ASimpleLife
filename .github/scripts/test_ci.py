@@ -482,7 +482,30 @@ class PlanTests(unittest.TestCase):
             ci.cargo_test("hashlife::node::packed_leaf::tests::", "--nocapture"),
             ci.KERNELS,
         )
-        self.assertEqual(len(ci.commands("miri")), 14)
+        setup, exact, substring = ci.commands("miri")
+        self.assertEqual(setup, ["cargo", "miri", "setup"])
+        for command, selected_exact in ((exact, True), (substring, False)):
+            self.assertEqual(
+                command[:6], ["cargo", "miri", "test", "--locked", "--lib", "--"]
+            )
+            flags = (["--exact"] if selected_exact else []) + ["--test-threads=1"]
+            self.assertEqual(command[6 : 6 + len(flags)], flags)
+            self.assertEqual(
+                command[6 + len(flags) :],
+                [
+                    name
+                    for name, is_exact in ci.MIRI_TESTS
+                    if is_exact == selected_exact
+                ],
+            )
+            self.assertTrue(command[6 + len(flags) :])
+        self.assertEqual(
+            sum(
+                len(command) - 7 - int(is_exact)
+                for command, is_exact in ((exact, True), (substring, False))
+            ),
+            len(ci.MIRI_TESTS),
+        )
         with self.assertRaises(ValueError):
             ci.commands("not-a-profile")
 

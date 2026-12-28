@@ -192,7 +192,9 @@ jobs:
     if: fromJSON(needs.selection.outputs.plan).mode != 'docs'
     name: Nightly Miri
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Budget one execution window per group plus setup and discovery.
+    # Every verifier subprocess retains its own 900-second ceiling.
+    timeout-minutes: 35
     env:
       MIRIFLAGS: -Zmiri-strict-provenance
       ASIMPLELIFE_HASHLIFE_KERNEL: scalar
