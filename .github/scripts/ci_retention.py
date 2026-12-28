@@ -3,6 +3,7 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
 import hashlib
+import importlib
 import json
 import os
 from pathlib import Path
@@ -11,6 +12,7 @@ import signal
 import tempfile
 import sys
 import time
+import threading
 from typing import cast
 from uuid import uuid4
 import _python_bootstrap as _python_bootstrap
@@ -35,6 +37,28 @@ def publish(path: Path, data: dict[str, object]) -> None:
         stream.flush()
         os.fsync(stream.fileno())
     temp.replace(path)
+
+
+def leases_are_free(directory: Path) -> bool:
+    """Conservatively check the exact private lease files on a POSIX host."""
+    if os.name != "posix" or directory.is_symlink() or not directory.is_dir():
+        return False
+    fcntl = importlib.import_module("fcntl")
+    try:
+        for path in directory.iterdir():
+            if path.is_symlink() or not path.is_file():
+                return False
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+            try:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    return False
+            finally:
+                os.close(fd)
+        return True
+    except OSError:
+        return False
 
 
 def retire(run: Path, *, publishing: bool = False) -> None:
@@ -69,10 +93,18 @@ def retire(run: Path, *, publishing: bool = False) -> None:
             return
         else:
             return
+    if outcome.get("process_tree_verified") is not True:
+        if (
+            publishing
+            or outcome.get("lease_recoverable") is not True
+            or not leases_are_free(run / "leases")
+        ):
+            return
     if run.with_suffix(".pending").exists():
         return
     if any(
-        p.name not in {"owner.json", "controls", "compiled-c"} or p.is_symlink()
+        p.name not in {"owner.json", "controls", "compiled-c", "leases"}
+        or p.is_symlink()
         for p in run.iterdir()
     ):
         return
@@ -102,10 +134,61 @@ def assert_clean(root: Path) -> None:
 
 
 class Plan:
-    def __init__(self) -> None:
+    def __init__(self, run: Path) -> None:
         self.checks = 0
         self.digest = hashlib.sha256()
         self.terminated = False
+        self.process_tree_verified = True
+        self.lease_recoverable = True
+        self.children: list[object] = []
+        self.leases = run / "leases"
+        self.leases.mkdir()
+        self.lock = threading.Lock()
+        self.inflight = 0
+        self.closed = False
+
+    def begin_process(self, compatible: bool) -> int | None:
+        with self.lock:
+            if self.closed:
+                raise RuntimeError("CI scope is closing")
+            self.inflight += 1
+            if not compatible:
+                self.process_tree_verified = False
+                self.lease_recoverable = False
+                return None
+            fcntl = importlib.import_module("fcntl")
+            fd = os.open(
+                self.leases / uuid4().hex, os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600
+            )
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BaseException:
+                os.close(fd)
+                self.inflight -= 1
+                raise
+            return fd
+
+    def finish_process(self, fd: int | None, child: object | None) -> None:
+        with self.lock:
+            if child is not None:
+                self.children.append(child)
+            if fd is not None:
+                os.close(fd)
+            self.inflight -= 1
+
+    def verify_children(self) -> None:
+        with self.lock:
+            self.closed = True
+            if self.inflight:
+                self.process_tree_verified = False
+                self.lease_recoverable = False
+            for child in self.children:
+                poll = getattr(child, "poll", None)
+                if not callable(poll) or poll() is None:
+                    self.process_tree_verified = False
+                    self.lease_recoverable = False
+            if os.name == "posix" and not leases_are_free(self.leases):
+                self.process_tree_verified = False
 
     def stop(self, *_: object) -> None:
         self.terminated = True
@@ -172,7 +255,8 @@ def plan_scope(name: str, root: Path = ROOT / "evidence" / "ci-runs") -> Iterato
     old = {k: os.environ.get(k) for k in changes}
     os.environ.update(changes)
     prior = active
-    active = current = Plan()
+    active = current = Plan(run)
+    previous_observer = process.set_process_observer(current)
     handler = signal.signal(signal.SIGTERM, current.stop)
     try:
         try:
@@ -191,8 +275,11 @@ def plan_scope(name: str, root: Path = ROOT / "evidence" / "ci-runs") -> Iterato
             )
             raise
         finally:
+            current.verify_children()
             record.update(
                 closed=True,
+                process_tree_verified=current.process_tree_verified,
+                lease_recoverable=current.lease_recoverable,
                 checks=current.checks,
                 commands_sha256=current.digest.hexdigest(),
             )
@@ -201,6 +288,7 @@ def plan_scope(name: str, root: Path = ROOT / "evidence" / "ci-runs") -> Iterato
     finally:
         signal.signal(signal.SIGTERM, handler)
         active = prior
+        process.set_process_observer(previous_observer)
         for key, value in old.items():
             if value is None:
                 os.environ.pop(key, None)
