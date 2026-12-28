@@ -44,6 +44,11 @@ class CommitMessagesTests(unittest.TestCase):
             self.assertEqual(violations(root, base, first_valid), [])
             self.assertEqual(violations(root, base, tip), [f"{bad[:12]} 'Bad subject'"])
             self.assertEqual(violations(root, bad, tip), [])
+            repeated = commit("docs: explain scope\n\nDifferent body")
+            self.assertEqual(
+                violations(root, tip, repeated),
+                [f"{repeated[:12]} duplicates previous subject"],
+            )
             subprocess.run(
                 ["git", "update-ref", "refs/remotes/origin/main", base],
                 cwd=root,

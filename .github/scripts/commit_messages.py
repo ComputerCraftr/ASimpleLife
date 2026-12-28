@@ -3,14 +3,12 @@
 import json
 import os
 from pathlib import Path
-import re
 import _python_bootstrap as _python_bootstrap
 import python_process as subprocess
 import sys
 from typing import Any
 
-SUBJECT = re.compile(r"[a-z][a-z0-9-]*(?:\([^()\s]+\))?!?: \S.*")
-REVISION = re.compile(r"[0-9a-f]{40}")
+from verified_tooling.commit_policy import violations as violations
 
 
 def event_range(root: Path, event: str, payload: dict[str, Any]) -> tuple[str, str]:
@@ -34,22 +32,6 @@ def event_range(root: Path, event: str, payload: dict[str, Any]) -> tuple[str, s
 
 def git(root: Path, *args: str) -> str:
     return subprocess.check_output(["git", *args], cwd=root, text=True)
-
-
-def violations(root: Path, before: str, after: str) -> list[str]:
-    for revision in (before, after):
-        if not REVISION.fullmatch(revision) or revision == "0" * 40:
-            raise ValueError(
-                "expected a nonzero full commit SHA for both range endpoints"
-            )
-        git(root, "cat-file", "-e", f"{revision}^{{commit}}")
-
-    failures: list[str] = []
-    for revision in git(root, "rev-list", f"{before}..{after}").splitlines():
-        subject = git(root, "show", "-s", "--format=%s", revision).rstrip("\n")
-        if not SUBJECT.fullmatch(subject):
-            failures.append(f"{revision[:12]} {subject!r}")
-    return failures
 
 
 def main() -> int:

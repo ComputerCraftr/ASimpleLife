@@ -11,7 +11,12 @@ explanation. Link to the relevant command, source file, or recorded result.
   Use a short imperative summary and a scope when it helps locate the change.
   [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/)
   CI checks proposed commits against `main` and checks the exact newly added
-  commit range on pushes to `main`; older history is not rechecked.
+  commit range on pushes to `main`. Use feat, fix, perf, refactor, test, docs,
+  build, ci or chore. Keep history linear. Consecutive subjects must differ,
+  including the first new commit and its parent. Older history is preserved.
+  To opt in to the same local commit-msg and pre-push checks on POSIX, run
+  `python3 -B verified_tooling/commit_policy.py install` after initializing
+  submodules. The [shared policy](verified_tooling) describes custom hooks.
 - Keep independently reviewable fixes in separate commits. Put relevant test,
   proof, and benchmark results in the commit body. State which inputs or
   platforms were covered.
