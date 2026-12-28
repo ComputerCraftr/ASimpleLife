@@ -500,6 +500,23 @@ def quality_setup() -> None:
     )
 
 
+def failure_site(error: BaseException) -> str:
+    trace = error.__traceback__
+    site = ""
+    while trace is not None:
+        name = Path(trace.tb_frame.f_code.co_filename).name
+        if name in {
+            "workspace.py",
+            "libtest.py",
+            "verify_ci_binaries.py",
+            "pe.py",
+            "c_test_stats.py",
+        }:
+            site = f" at {name}:{trace.tb_lineno}"
+        trace = trace.tb_next
+    return site
+
+
 def cross(plan: list[list[str]]) -> None:
     stage = "test statistics"
     try:
@@ -524,7 +541,10 @@ def cross(plan: list[list[str]]) -> None:
             )
         else:
             reason = type(error).__name__
-        print(f"::error title=Cross validation::{stage} failed ({reason})", flush=True)
+        print(
+            f"::error title=Cross validation::{stage} failed ({reason}){failure_site(error)}",
+            flush=True,
+        )
         raise
 
 

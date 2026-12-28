@@ -68,6 +68,14 @@ class PlanTests(unittest.TestCase):
                     flush=True,
                 )
 
+    def test_workspace_mismatch_preserves_source_location(self) -> None:
+        try:
+            workspace.validate_workspace("", "", "", 0)
+        except ValueError as error:
+            self.assertRegex(ci.failure_site(error), r"^ at workspace\.py:[0-9]+$")
+        else:
+            self.fail("empty workspace accepted")
+
     def test_cross_artifact_error_has_separate_identity(self) -> None:
         with (
             patch("ci.run"),
