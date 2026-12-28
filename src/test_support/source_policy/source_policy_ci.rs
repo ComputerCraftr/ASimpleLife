@@ -39,6 +39,21 @@ fn cargo_targets_force_static_crt_for_musl_and_msvc() {
     let workflow = read_yaml(&repo_root, ".github/workflows/ci.yml");
     let jobs = workflow["jobs"].as_object().or_invariant("CI jobs");
     for (name, job) in jobs {
+        if name == "scalar-fallback" {
+            // The shared selector authenticates this revision against the Git tree.
+            let pin = job["uses"]
+                .as_str()
+                .and_then(|target| {
+                    target.strip_prefix(
+                        "ComputerCraftr/verified-tooling/.github/workflows/rust-focused.yml@",
+                    )
+                })
+                .or_invariant("pinned scalar workflow");
+            assert!(pin.len() == 40 && pin.bytes().all(|b| b.is_ascii_hexdigit()));
+            assert_eq!(job["with"]["caller-job"], name.as_str());
+            assert_eq!(job["needs"], "selection");
+            continue;
+        }
         let steps = job["steps"].as_array().or_invariant("job steps");
         let actions: Vec<_> = steps
             .iter()
@@ -178,6 +193,13 @@ fn cargo_targets_force_static_crt_for_musl_and_msvc() {
                 .position(|step| step["id"] == "deps")
                 .or_invariant("guest restore position");
             assert!(checkout_index < stage_index && stage_index < restore_index);
+        } else if matches!(name.as_str(), "selection" | "docs" | "verdict") {
+            let required = match name.as_str() {
+                "selection" => "python3 -B -m verified_tooling.ci_plan.reusable select",
+                "docs" => "python3 -B -m benchmarks.drivers.check_evidence",
+                _ => "python3 -B -m verified_tooling.ci_plan.verdict",
+            };
+            assert!(steps.iter().any(|step| step["run"] == required), "{name}");
         } else {
             assert!(
                 actions.contains(&"./.github/actions/rust-setup"),
@@ -220,7 +242,12 @@ fn cargo_targets_force_static_crt_for_musl_and_msvc() {
         "debug sanitizer configuration is not redundant with release coverage"
     );
     assert!(jobs.contains_key("miri"));
-    assert_eq!(workflow["concurrency"]["cancel-in-progress"], true);
+    assert_eq!(jobs["verdict"]["if"], "always()");
+    assert_eq!(jobs["docs"]["needs"], "selection");
+    assert_eq!(
+        workflow["concurrency"]["cancel-in-progress"],
+        "${{ github.ref != 'refs/heads/codex/validate-marked-default' && github.ref != 'refs/heads/main' && github.event_name != 'workflow_dispatch' && github.event_name != 'schedule' }}"
+    );
 
     let rust_setup = read_yaml(&repo_root, ".github/actions/rust-setup/action.yml");
     let setup_actions = rust_setup["runs"]["steps"]
