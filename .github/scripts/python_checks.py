@@ -1,33 +1,11 @@
 """Run every Python quality tool on the same tracked source files."""
 
 import ast
-import hashlib
 from pathlib import Path
 import _python_bootstrap as _python_bootstrap
-import python_process as subprocess
 import sys
 import unittest
-from verified_tooling.source_ast.python_source import parse_source
-
-
-def tracked_python(root: Path) -> list[str]:
-    result = subprocess.run(
-        ["git", "ls-files", "-z", "--cached", "--", "*.py"],
-        cwd=root,
-        check=True,
-        stdout=subprocess.PIPE,
-    )
-    entries = result.stdout.split(b"\0")
-    if entries[-1] != b"":
-        raise ValueError("git returned an unterminated file list")
-    files = [entry.decode("utf-8", errors="strict") for entry in entries[:-1]]
-    if not files or len(set(files)) != len(files):
-        raise ValueError("tracked Python list is empty or contains duplicates")
-    for name in files:
-        path = root / name
-        if not name.endswith(".py") or not path.is_file():
-            raise ValueError(f"missing tracked Python file: {name}")
-    return files
+from verified_tooling import python_quality
 
 
 def raw_interpreter_flags(source: str | ast.Module) -> list[int]:
@@ -101,34 +79,13 @@ def raw_subprocess_calls(source: str | ast.Module) -> list[int]:
     return sorted(set(violations))
 
 
-def check_interpreter_policy(root: Path, files: list[str]) -> str:
-    digest = hashlib.sha256()
-    for name in sorted(files):
-        tree, receipt = parse_source(name, (root / name).read_bytes())
-        digest.update(receipt.json_bytes())
-        violations = raw_interpreter_flags(tree)
-        if violations:
-            raise ValueError(f"raw Python interpreter flags in {name}: {violations}")
-        violations = raw_subprocess_calls(tree)
-        if violations:
-            raise ValueError(f"raw subprocess launch in {name}: {violations}")
-    return digest.hexdigest()
-
-
-def check(root: Path, files: list[str]) -> None:
-    for tool in ("ruff-format", "ruff", "mypy", "pyright"):
-        command = {
-            "ruff-format": subprocess.python_argv(
-                "source", "-m", "ruff", "format", "--check"
-            ),
-            "ruff": subprocess.python_argv("source", "-m", "ruff", "check"),
-            "mypy": subprocess.python_argv(
-                "source", "-m", "mypy", "--config-file", str(root / "mypy.ini")
-            ),
-            "pyright": subprocess.python_argv("source", "-m", "pyright"),
-        }[tool]
-        print(f"Checking {len(files)} tracked Python files with {tool}", flush=True)
-        subprocess.run([*command, *files], cwd=root, check=True)
+def check_interpreter_policy(name: str, tree: ast.Module) -> None:
+    violations = raw_interpreter_flags(tree)
+    if violations:
+        raise ValueError(f"raw Python interpreter flags in {name}: {violations}")
+    violations = raw_subprocess_calls(tree)
+    if violations:
+        raise ValueError(f"raw subprocess launch in {name}: {violations}")
 
 
 def test_directories(files: list[str]) -> list[str]:
@@ -183,9 +140,7 @@ def run_tests(root: Path, files: list[str]) -> None:
 
 def main() -> None:
     root = Path(__file__).resolve().parents[2]
-    files = tracked_python(root)
-    print("Python AST inventory SHA-256", check_interpreter_policy(root, files))
-    check(root, files)
+    files = python_quality.run(root, check_interpreter_policy)
     run_tests(root, files)
 
 

@@ -63,8 +63,9 @@ It sorts headers within their existing blocks, preserving platform guards and
 generator markers. To preview the expected output for one file, run
 `clang-format --style=file --assume-filename=template.c < src/bf/bf.c.in`.
 
-The [Python runner](.github/scripts/python_checks.py) checks every tracked
-Python source with Ruff, strict mypy and strict Pyright. It runs the CI,
+The [Python runner](.github/scripts/python_checks.py) uses the pinned
+[verified-tooling runner](verified_tooling/python_quality.py) for the tracked
+inventory, AST parsing, Ruff, strict mypy and strict Pyright. It runs the CI,
 benchmark and BF board tests together and rejects missing suites or duplicate
 test IDs. Stage new Python files before running it so Git includes them.
 

@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import patch
 
 import python_checks
+from verified_tooling import python_quality
 
 
 class PythonChecksTest(unittest.TestCase):
@@ -20,25 +21,18 @@ class PythonChecksTest(unittest.TestCase):
             (root / "untracked.py").write_text("pass\n")
             subprocess.run(["git", "add", "tools"], cwd=root, check=True)
             self.assertEqual(
-                python_checks.tracked_python(root), ["tools/bf_board/test file.py"]
+                python_quality.tracked_python(root), ["tools/bf_board/test file.py"]
             )
             (root / "tools" / "bf_board" / "test file.py").unlink()
             with self.assertRaises(ValueError):
-                python_checks.tracked_python(root)
+                python_quality.tracked_python(root)
 
-    def test_empty_discovery_and_tool_failure_fail_closed(self) -> None:
+    def test_empty_discovery_fails_closed(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             subprocess.run(["git", "init", "-q", str(root)], check=True)
             with self.assertRaises(ValueError):
-                python_checks.tracked_python(root)
-        with patch(
-            "python_checks.subprocess.run",
-            side_effect=subprocess.CalledProcessError(1, "ruff"),
-        ) as run:
-            with self.assertRaises(subprocess.CalledProcessError):
-                python_checks.check(Path("."), ["one.py"])
-            self.assertEqual(run.call_count, 1)
+                python_quality.tracked_python(root)
 
     def test_discovery_roots_cover_each_tracked_module(self) -> None:
         files = [
@@ -109,7 +103,9 @@ class PythonChecksTest(unittest.TestCase):
             path = root / "python_process.py"
 
             def receipt() -> str:
-                return python_checks.check_interpreter_policy(root, [path.name])
+                return python_quality.parse_inventory(
+                    root, [path.name], python_checks.check_interpreter_policy
+                )
 
             path.write_bytes("x = 'é'\r\n".encode())
             before = receipt()
@@ -151,23 +147,6 @@ process.run(['echo', 'x'])
             ),
             [],
         )
-
-    def test_each_tool_receives_identical_file_list(self) -> None:
-        files = ["nested/a.py", "nested/b b.py"]
-        with patch("python_checks.subprocess.run") as run:
-            python_checks.check(Path("."), files)
-        self.assertEqual(run.call_count, 4)
-        self.assertEqual(
-            run.call_args_list[0].args[0][1:-2],
-            ["-B", "-m", "ruff", "format", "--check"],
-        )
-        mypy = run.call_args_list[2].args[0]
-        self.assertIn("--config-file", mypy)
-        self.assertEqual(mypy[mypy.index("--config-file") + 1], "mypy.ini")
-        self.assertNotIn("--strict", mypy)
-        for call in run.call_args_list:
-            self.assertEqual(call.args[0][-2:], files)
-            self.assertTrue(call.kwargs["check"])
 
 
 if __name__ == "__main__":
