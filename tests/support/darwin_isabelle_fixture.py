@@ -6,7 +6,7 @@ from __future__ import annotations
 import os
 import subprocess
 
-from python_process import Popen
+from python_process import Popen, python_argv
 import sys
 import time
 from pathlib import Path
@@ -25,7 +25,7 @@ def helper() -> None:
             raise SystemExit(os.waitstatus_to_exitcode(status)) from None
         os.setsid()
     print(os.getpid(), flush=True)
-    os.execvp("bash", sys.argv[2:])
+    os.execv(sys.argv[2], sys.argv[2:])
 
 
 def build() -> None:
@@ -37,8 +37,13 @@ def build() -> None:
             (
                 os.environ["ISABELLE_BASH_PROCESS"],
                 timing,
-                "bash",
-                os.environ["NC_FAKE_JOB"],
+                # The supervisor registers this session via BASH_ENV before
+                # exec. Keep the payload and its arguments out of shell source.
+                "/bin/bash",
+                "-c",
+                'exec "$@"',
+                "isabelle-job",
+                *python_argv("isolated", os.environ["NC_FAKE_JOB"]),
             ),
             stdout=subprocess.PIPE,
         )

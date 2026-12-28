@@ -227,7 +227,7 @@ fn darwin_registration_fixture(
         root.join("python_process.py"),
         home.join("contrib/fixture/python_process.py"),
     )?;
-    let job = std::env::current_dir()?.join("tests/support/darwin_isabelle_job.sh");
+    let job = std::env::current_dir()?.join("verified_tooling/process/isabelle_job.py");
     let mut other = Other(Command::new("/bin/sleep").arg("30").spawn()?);
     let modes: &[&'static str] = if disconnect {
         &["disconnect"]
