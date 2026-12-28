@@ -11,6 +11,7 @@ import tempfile
 from typing import cast
 
 from verified_tooling.ci_plan import guest, plan
+from verified_tooling.process import reporting
 
 import ci
 import guest_cache
@@ -242,13 +243,7 @@ def guest_run(cache_hit: str) -> None:
         guest.authenticate_checkout(Path.cwd(), authority)
 
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
-        message = (
-            str(error)[:800]
-            .replace("%", "%25")
-            .replace("\r", "%0D")
-            .replace("\n", "%0A")
-        )
-        print(f"::error title=FreeBSD::{phase} failed: {message}", flush=True)
+        reporting.error("FreeBSD", f"{phase} failed: {str(error)[:800]}")
         raise
 
 

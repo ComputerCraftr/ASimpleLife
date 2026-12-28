@@ -14,7 +14,8 @@ import time
 from verified_tooling.ci_plan import focused, workspace
 from verified_tooling.build_policy import rust_quality, rust_quality_controls, rustdoc
 from verified_tooling.host_lease.platforms import canonical_os
-from verified_tooling.process import quality_bootstrap
+from verified_tooling.process import quality_bootstrap, reporting
+from verified_tooling.process.reporting import append_action_file as append_action_file
 
 import ci_retention
 import c_test_stats
@@ -384,13 +385,6 @@ def portable_smoke() -> None:
     )
 
 
-def append_action_file(key: str, line: str) -> None:
-    if any(char in line for char in "\r\n"):
-        raise ValueError(f"Unexpected newline for {key}")
-    with Path(os.environ[key]).open("a", encoding="utf-8") as output:
-        print(line, file=output)
-
-
 def requested_toolchain() -> str:
     value = os.environ["REQUESTED_TOOLCHAIN"]
     pins = lint_policy().toolchains
@@ -426,14 +420,13 @@ def setup_command(label: str, command: list[str]) -> None:
     try:
         run(command)
     except OSError:
-        print(f"::error title=Quality setup::Could not start {label}", flush=True)
+        reporting.error("Quality setup", f"Could not start {label}")
         raise
     except subprocess.CalledProcessError as error:
         if command[:2] == ["docker", "run"] and error.returncode in {125, 126, 127}:
             label = "Docker image or container startup"
-        print(
-            f"::error title=Quality setup::{label} exited with status {error.returncode}",
-            flush=True,
+        reporting.error(
+            "Quality setup", f"{label} exited with status {error.returncode}"
         )
         raise
 
@@ -473,15 +466,14 @@ def quality_setup() -> None:
                 flush=True,
             )
     except OSError:
-        print(
-            "::error title=Quality setup::Could not start Pinned Python and C tool installation",
-            flush=True,
+        reporting.error(
+            "Quality setup", "Could not start Pinned Python and C tool installation"
         )
         raise
     except subprocess.CalledProcessError as error:
-        print(
-            f"::error title=Quality setup::Pinned Python and C tool installation exited with status {error.returncode}",
-            flush=True,
+        reporting.error(
+            "Quality setup",
+            f"Pinned Python and C tool installation exited with status {error.returncode}",
         )
         raise
     setup_command(
@@ -533,17 +525,11 @@ def cross(plan: list[list[str]]) -> None:
         if isinstance(error, subprocess.CalledProcessError):
             reason = f"exit {error.returncode}"
         elif isinstance(error, ValueError) and str(error).startswith("Cargo test "):
-            reason = (
-                str(error)
-                .partition("\n")[0]
-                .partition("\r")[0][:320]
-                .replace("%", "%25")
-            )
+            reason = str(error).partition("\n")[0].partition("\r")[0][:320]
         else:
             reason = type(error).__name__
-        print(
-            f"::error title=Cross validation::{stage} failed ({reason}){failure_site(error)}",
-            flush=True,
+        reporting.error(
+            "Cross validation", f"{stage} failed ({reason}){failure_site(error)}"
         )
         raise
 
@@ -616,7 +602,7 @@ if __name__ == "__main__":
             main(sys.argv[1:])
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         if sys.argv[1:] == ["lint"]:
-            summary = str(error).splitlines()[0][:500].replace("%", "%25")
-            print(f"::error title=Rust lint::{summary}", flush=True)
+            summary = str(error).splitlines()[0][:500]
+            reporting.error("Rust lint", summary)
         print(f"CI failed: {error}", file=sys.stderr)
         sys.exit(1)

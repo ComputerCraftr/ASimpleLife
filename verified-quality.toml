@@ -1,0 +1,5 @@
+version = 1
+
+# Analyze Z3 sources even though the package has no py.typed marker.
+follow_untyped = ["z3"]
+import_roots = ["tools/bf_board", "tests/shared_import"]
