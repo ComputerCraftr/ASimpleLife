@@ -11,8 +11,14 @@ import unittest
 from unittest.mock import patch
 
 import ci
+import ci_retention
 from verified_tooling.ci_plan import focused, libtest, workspace
-from verified_tooling.build_policy import rust_quality, rust_quality_controls
+from verified_tooling.build_policy import (
+    cargo_events,
+    rust_quality,
+    rust_quality_controls,
+    rustdoc,
+)
 import verify_ci_binaries
 
 
@@ -80,35 +86,111 @@ class PlanTests(unittest.TestCase):
                 ci.main(["quality-setup"])
             self.assertEqual(run.call_count, 3)
 
-    def test_rustdoc_controls_and_flags(self) -> None:
-        command = ci.rustdoc_command()
-        self.assertEqual(
-            command,
-            ["cargo", "doc", "--locked", "--workspace", "--all-features", "--no-deps"],
-        )
-        good = subprocess.CompletedProcess(command, 0, "", "")
-        bad = subprocess.CompletedProcess(
-            command, 1, "", "rustdoc::broken-intra-doc-links missing_item"
-        )
+    def test_rustdoc_uses_shared_driver_and_explicit_flags(self) -> None:
+        for flags, expected in (
+            ("", ()),
+            ("-C target-feature=+crt-static", ("-C", "target-feature=+crt-static")),
+        ):
+            with (
+                self.subTest(flags=flags),
+                patch.dict(os.environ, {"RUSTDOCFLAGS": flags}),
+                patch.object(rustdoc, "run") as run,
+            ):
+                ci.strict_rustdoc()
+            self.assertEqual(run.call_args.args, (ci_retention.ROOT / "Cargo.toml",))
+            self.assertEqual(run.call_args.kwargs["extra_flags"], expected)
+            self.assertEqual(run.call_args.kwargs["toolchain"].kind, "rustup")
         with (
-            patch.dict(os.environ, {"RUSTDOCFLAGS": "-C target-feature=+crt-static"}),
-            patch("ci.subprocess.run", side_effect=[good, bad, good]) as call,
+            patch.dict(os.environ, {"RUSTDOCFLAGS": "-A warnings"}),
+            self.assertRaises(ValueError),
         ):
             ci.strict_rustdoc()
-        self.assertEqual(call.call_count, 3)
-        for args in call.call_args_list:
-            flags = args.kwargs["env"]["RUSTDOCFLAGS"]
-            self.assertIn("-C target-feature=+crt-static", flags)
-            self.assertIn("-D warnings", flags)
-        with patch("ci.subprocess.run", side_effect=[good, good]):
-            with self.assertRaisesRegex(RuntimeError, "Rustdoc control broken failed"):
-                ci.strict_rustdoc()
-        with patch(
-            "ci.subprocess.run",
-            side_effect=[good, subprocess.CompletedProcess(command, 1, "", "other")],
+
+    def test_freebsd_uses_native_toolchain_for_shared_drivers(self) -> None:
+        with (
+            patch.object(ci, "canonical_os", return_value="freebsd"),
+            patch.object(subprocess, "check_output", return_value="rustc 1.101.0"),
+            patch.object(rustdoc, "run") as run,
+            patch.object(rust_quality.Toolchain, "__post_init__"),
         ):
-            with self.assertRaisesRegex(RuntimeError, "Rustdoc control broken failed"):
-                ci.strict_rustdoc()
+            ci.strict_rustdoc()
+        self.assertEqual(run.call_args.kwargs["toolchain"].kind, "native")
+
+    def test_lint_runs_both_feature_modes_through_shared_artifact_guard(self) -> None:
+        selection, toolchain = lint_inputs()
+        with (
+            patch.object(ci, "quality_toolchain", return_value=toolchain),
+            patch.object(rust_quality, "verify_toolchain"),
+            patch.object(rust_quality, "metadata_selection", return_value=selection),
+            patch.object(ci, "verify_lint_controls"),
+            patch.object(rust_quality, "run_step") as step,
+        ):
+            ci.strict_lint()
+        self.assertEqual(step.call_count, 2)
+        self.assertNotIn("--all-features", step.call_args_list[0].args[0])
+        self.assertIn("--all-features", step.call_args_list[1].args[0])
+        for call in step.call_args_list:
+            self.assertIs(call.args[1], selection)
+
+    def test_lint_guard_rejects_missing_artifacts_in_real_dispatch(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manifest, source, artifact = (
+                root / "Cargo.toml",
+                root / "lib.rs",
+                root / "lib.rmeta",
+            )
+            for path in (manifest, source, artifact):
+                path.touch()
+            target = cargo_events.Target(
+                "pkg", "fixture", ("lib",), str(source.resolve())
+            )
+            actual, _ = lint_inputs()
+            selection = rust_quality.ManifestSelection(
+                actual.workspace_manifest, actual.members, {target: True}
+            )
+            record = json.dumps(
+                {
+                    "reason": "compiler-artifact",
+                    "package_id": "pkg",
+                    "target": {
+                        "name": "fixture",
+                        "kind": ["lib"],
+                        "src_path": str(source),
+                    },
+                    "filenames": [str(artifact)],
+                    "fresh": False,
+                }
+            )
+            finish = json.dumps({"reason": "build-finished", "success": True})
+            toolchain = rust_quality.Toolchain("rustup", "1.101.0")
+
+            def completed(text: str) -> subprocess.CompletedProcess[str]:
+                return subprocess.CompletedProcess([], 0, text, "")
+
+            for outputs, succeeds in (
+                ([record + "\n" + finish] * 2, True),
+                ([finish], False),
+            ):
+                with (
+                    self.subTest(succeeds=succeeds),
+                    patch.object(ci, "quality_toolchain", return_value=toolchain),
+                    patch.object(rust_quality, "verify_toolchain"),
+                    patch.object(
+                        rust_quality, "metadata_selection", return_value=selection
+                    ),
+                    patch.object(ci, "verify_lint_controls"),
+                    patch.object(
+                        rust_quality.process,
+                        "run",
+                        side_effect=[completed(value) for value in outputs],
+                    ),
+                ):
+                    if succeeds:
+                        ci.strict_lint()
+                    else:
+                        with self.assertRaisesRegex(ValueError, "missing Cargo"):
+                            ci.strict_lint()
 
     def test_quality_uses_grouped_benchmark_checks(self) -> None:
         plan = ci.commands("quality")
@@ -145,17 +227,6 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(full.count("--all-features"), 1)
         self.assertEqual([arg for arg in full if arg != "--all-features"], default)
         self.assertNotIn("dead_code", default)
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory)
-            ci.control_crate(path)
-            rules = tomllib.loads((path / "Cargo.toml").read_text())["lints"]
-        for tool, names in {
-            "rust": ("dead_code", "unused_imports", "unsafe_op_in_unsafe_fn"),
-            "clippy": ("undocumented_unsafe_blocks", "missing_safety_doc"),
-            "rustdoc": ("broken_intra_doc_links",),
-        }.items():
-            for name in names:
-                self.assertEqual(rules[tool][name], "forbid")
         self.assertEqual(len(rust_quality_controls.CONTROLS), 19)
 
     def test_lint_controls_require_expected_diagnostic(self) -> None:

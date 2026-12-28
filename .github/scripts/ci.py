@@ -10,11 +10,10 @@ import _python_bootstrap as _python_bootstrap
 import python_process as subprocess
 import sys
 import time
-import tomllib
 from typing import cast
 
 from verified_tooling.ci_plan import focused, workspace
-from verified_tooling.build_policy import rust_quality, rust_quality_controls
+from verified_tooling.build_policy import rust_quality, rust_quality_controls, rustdoc
 from verified_tooling.host_lease.platforms import canonical_os
 
 import ci_retention
@@ -286,35 +285,6 @@ def commands(name: str) -> list[list[str]]:
     raise ValueError(f"unknown CI plan: {name}")
 
 
-def control_crate(path: Path) -> None:
-    """Standalone compiler controls have no parent workspace. Copy its actual forbids."""
-    root = Path(__file__).resolve().parents[2]
-    manifest = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))
-    for member in [
-        manifest,
-        *(
-            tomllib.loads((root / item / "Cargo.toml").read_text(encoding="utf-8"))
-            for item in manifest["workspace"]["members"]
-        ),
-    ]:
-        if member.get("lints", {}).get("workspace") is not True:
-            raise ValueError(
-                "Every workspace package must inherit the shared lint policy"
-            )
-    package = '[workspace]\n[package]\nname = "ci-control"\nversion = "0.0.0"\nedition = "2024"\n'
-    for tool, rules in manifest["workspace"]["lints"].items():
-        package += f"[lints.{tool}]\n"
-        for lint, level in rules.items():
-            if level == "forbid":
-                package += f'{lint} = "forbid"\n'
-    (path / "src").mkdir()
-    (path / "Cargo.toml").write_text(package, encoding="utf-8")
-    (path / "Cargo.lock").write_text(
-        'version = 4\n\n[[package]]\nname = "ci-control"\nversion = "0.0.0"\n',
-        encoding="utf-8",
-    )
-
-
 def lint_policy() -> rust_quality.Policy:
     config = Path(rust_quality.__file__).with_name("rust_quality.toml")
     return rust_quality.load_policy(config.read_bytes())
@@ -347,70 +317,39 @@ def verify_lint_controls(toolchain: rust_quality.Toolchain) -> None:
         )
 
 
-RUSTDOC_STRICT_FLAGS = "-D warnings"
-
-
-def rustdoc_command() -> list[str]:
-    return ["cargo", "doc", "--locked", "--workspace", "--all-features", "--no-deps"]
+def quality_toolchain() -> rust_quality.Toolchain:
+    if canonical_os(sys.platform) == "freebsd":
+        version = subprocess.check_output(["rustc", "--version"], text=True).split()[1]
+        return rust_quality.Toolchain("native", version)
+    return rust_quality.Toolchain("rustup", lint_policy().toolchains["stable"])
 
 
 def strict_rustdoc() -> None:
-    """Check the actual rustdoc command and verify its broken-link enforcement."""
-    env = os.environ.copy()
-    if "CARGO_ENCODED_RUSTDOCFLAGS" in env:
-        raise ValueError(
-            "Use RUSTDOCFLAGS so strict documentation flags cannot be overridden"
-        )
-    env["RUSTDOCFLAGS"] = (
-        env.get("RUSTDOCFLAGS", "") + " " + RUSTDOC_STRICT_FLAGS
-    ).strip()
+    flags = os.environ.get("RUSTDOCFLAGS", "").strip()
+    if flags not in ("", "-C target-feature=+crt-static"):
+        raise ValueError("unsupported Rustdoc platform flags")
+    extra = ("-C", "target-feature=+crt-static") if flags else ()
     with ci_retention.control_directory(prefix="asl-rustdoc-controls-") as directory:
-        path = Path(directory)
-        control_crate(path)
-        for name, source, should_pass in (
-            ("valid", "/// Link to [`value`].\npub fn value() {}\n", True),
-            ("broken", "/// Link to [`missing_item`].\npub fn value() {}\n", False),
-        ):
-            (path / "src" / "lib.rs").write_text(source, encoding="utf-8")
-            result = subprocess.run(
-                rustdoc_command(),
-                cwd=path,
-                env=env | {"CARGO_TARGET_DIR": str(path / name)},
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            if should_pass:
-                valid = result.returncode == 0
-            else:
-                valid = (
-                    result.returncode != 0
-                    and "broken_intra_doc_links" in result.stderr.replace("-", "_")
-                    and "missing_item" in result.stderr
-                )
-            if not valid:
-                raise RuntimeError(
-                    f"Rustdoc control {name} failed: exit={result.returncode}, stderr={result.stderr}"
-                )
-    print("+", " ".join(rustdoc_command()), flush=True)
-    subprocess.run(rustdoc_command(), env=env, check=True)
+        rustdoc.run(
+            ci_retention.ROOT / "Cargo.toml",
+            toolchain=quality_toolchain(),
+            control_parent=Path(directory),
+            extra_flags=extra,
+        )
 
 
 def strict_lint() -> None:
     rust_quality.check_environment(os.environ)
-    policy = lint_policy()
-    if canonical_os(sys.platform) == "freebsd":
-        version = subprocess.check_output(["rustc", "--version"], text=True).split()[1]
-        toolchain = rust_quality.Toolchain("native", version)
-    else:
-        toolchain = rust_quality.Toolchain("rustup", policy.toolchains["stable"])
+    toolchain = quality_toolchain()
     rust_quality.verify_toolchain(toolchain)
     selection = rust_quality.metadata_selection(
         ci_retention.ROOT / "Cargo.toml", toolchain
     )
     verify_lint_controls(toolchain)
     for all_features in (False, True):
-        run(lint_command(selection, toolchain, all_features=all_features))
+        rust_quality.run_step(
+            lint_command(selection, toolchain, all_features=all_features), selection
+        )
 
 
 def musl() -> None:
