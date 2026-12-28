@@ -90,6 +90,29 @@ lint pass. Use its `scratch/isabelle-user` as `USER_HOME` and its
 `scratch/typed-session` as the additional session directory. Keep failed
 publication, changed inputs and uncertain child retirement for review.
 
+After the AFP linter succeeds, check its reports against the actual native
+session declarations and import closure. Run this under the shared Isabelle
+supervisor, with the same retained proof checkout and typed session:
+
+```sh
+python3 -B .github/scripts/afp_coverage.py --isabelle "$ISABELLE" \
+  --proof-root "$PROOF_ROOT" --proof-receipt "$PROOF_RECEIPT" \
+  --typed-session Typed_Rust_Import \
+  --session-dir "$PROOF_ROOT/proofs" --session-dir "$TYPED_SESSION" \
+  --session "Packed_Word=$PROOF_ROOT/proofs/foundations" \
+  --session "Packed_Join=$PROOF_ROOT/proofs/packed_join" \
+  --session "Typed_Rust_Import=$TYPED_SESSION" \
+  --report "$AFP_REPORT" --output "$NEW_COVERAGE_RECEIPT"
+```
+
+Repeat `--report` when the linter emitted separate reports. Their union must
+contain exactly one clean entry for each native theory; duplicate, missing,
+unexpected or nonempty findings fail. The check binds the retained typed stage
+and native `rust_file` declarations to the successful proof receipt, and
+records source and report hashes. The caller must independently require each
+linter exit to succeed and bind each report to the same frozen proof run:
+AFP report JSON alone does not establish that provenance.
+
 The same Rust watchdog supervises compiler, generated-C, benchmark, and Isabelle
 checks. The Isabelle build uses one job, four threads, a 300-second deadline,
 a 1 GiB Java maximum heap, and a 4 GiB Poly/ML maximum heap. The heap ceilings govern the separate runtimes.
