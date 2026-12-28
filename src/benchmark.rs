@@ -106,86 +106,6 @@ fn benchmark_run_status(
     }
 }
 
-#[cfg(test)]
-mod status_tests {
-    use super::{
-        BenchmarkOptions, BenchmarkReport, BenchmarkRunStatus, ClassificationLimits, Memo,
-        RequiredExt, benchmark_run_status, pattern_by_name, predict_seed_with_checkpoint,
-        reference_classify_from_seed,
-    };
-
-    #[test]
-    fn exact_predictions_are_checked_from_the_seed() {
-        let predictor = ClassificationLimits {
-            max_generations: 64,
-        };
-        let oracle = ClassificationLimits {
-            max_generations: 64,
-        };
-        let mut simulation = crate::engine::SimulationSession::new();
-        for name in ["block", "glider", "blinker"] {
-            let grid = pattern_by_name(name).or_invariant("known pattern");
-            let (actual, checkpoint) =
-                predict_seed_with_checkpoint(&grid, &predictor, &mut Memo::default());
-            let expected = reference_classify_from_seed(
-                &grid,
-                &checkpoint,
-                &predictor,
-                &oracle,
-                &mut simulation,
-            );
-            assert_eq!(expected, actual, "independent reference for {name}");
-        }
-    }
-
-    #[test]
-    fn normal_benchmark_status_fails_on_classifier_mismatch() {
-        let report = BenchmarkReport {
-            total: 1,
-            conclusive: 1,
-            mismatches: vec!["wrong classification".to_string()],
-            ..BenchmarkReport::default()
-        };
-        assert_eq!(
-            benchmark_run_status(&BenchmarkOptions::default(), &report),
-            BenchmarkRunStatus::Failed
-        );
-    }
-
-    #[test]
-    fn normal_benchmark_status_fails_on_inconclusive_reference() {
-        let report = BenchmarkReport {
-            total: 1,
-            inconclusive: 1,
-            ..BenchmarkReport::default()
-        };
-        assert_eq!(
-            benchmark_run_status(&BenchmarkOptions::default(), &report),
-            BenchmarkRunStatus::Failed
-        );
-    }
-
-    #[test]
-    fn diagnostic_benchmark_status_does_not_fail_on_mismatch() {
-        let report = BenchmarkReport {
-            total: 1,
-            conclusive: 1,
-            mismatches: vec!["wrong classification".to_string()],
-            ..BenchmarkReport::default()
-        };
-        assert_eq!(
-            benchmark_run_status(
-                &BenchmarkOptions {
-                    diagnostic: true,
-                    ..BenchmarkOptions::default()
-                },
-                &report
-            ),
-            BenchmarkRunStatus::Diagnostic
-        );
-    }
-}
-
 pub(crate) fn build_benchmark_report(options: &BenchmarkOptions) -> BenchmarkReport {
     let (run_mode, run_seed) = benchmark_run_mode_and_seed(options);
     let mut report = BenchmarkReport {
@@ -747,4 +667,84 @@ struct JsonOracleRuntimeCaseReport {
     backend: String,
     population: usize,
     bounds_span: Coord,
+}
+
+#[cfg(test)]
+mod status_tests {
+    use super::{
+        BenchmarkOptions, BenchmarkReport, BenchmarkRunStatus, ClassificationLimits, Memo,
+        RequiredExt, benchmark_run_status, pattern_by_name, predict_seed_with_checkpoint,
+        reference_classify_from_seed,
+    };
+
+    #[test]
+    fn exact_predictions_are_checked_from_the_seed() {
+        let predictor = ClassificationLimits {
+            max_generations: 64,
+        };
+        let oracle = ClassificationLimits {
+            max_generations: 64,
+        };
+        let mut simulation = crate::engine::SimulationSession::new();
+        for name in ["block", "glider", "blinker"] {
+            let grid = pattern_by_name(name).or_invariant("known pattern");
+            let (actual, checkpoint) =
+                predict_seed_with_checkpoint(&grid, &predictor, &mut Memo::default());
+            let expected = reference_classify_from_seed(
+                &grid,
+                &checkpoint,
+                &predictor,
+                &oracle,
+                &mut simulation,
+            );
+            assert_eq!(expected, actual, "independent reference for {name}");
+        }
+    }
+
+    #[test]
+    fn normal_benchmark_status_fails_on_classifier_mismatch() {
+        let report = BenchmarkReport {
+            total: 1,
+            conclusive: 1,
+            mismatches: vec!["wrong classification".to_string()],
+            ..BenchmarkReport::default()
+        };
+        assert_eq!(
+            benchmark_run_status(&BenchmarkOptions::default(), &report),
+            BenchmarkRunStatus::Failed
+        );
+    }
+
+    #[test]
+    fn normal_benchmark_status_fails_on_inconclusive_reference() {
+        let report = BenchmarkReport {
+            total: 1,
+            inconclusive: 1,
+            ..BenchmarkReport::default()
+        };
+        assert_eq!(
+            benchmark_run_status(&BenchmarkOptions::default(), &report),
+            BenchmarkRunStatus::Failed
+        );
+    }
+
+    #[test]
+    fn diagnostic_benchmark_status_does_not_fail_on_mismatch() {
+        let report = BenchmarkReport {
+            total: 1,
+            conclusive: 1,
+            mismatches: vec!["wrong classification".to_string()],
+            ..BenchmarkReport::default()
+        };
+        assert_eq!(
+            benchmark_run_status(
+                &BenchmarkOptions {
+                    diagnostic: true,
+                    ..BenchmarkOptions::default()
+                },
+                &report
+            ),
+            BenchmarkRunStatus::Diagnostic
+        );
+    }
 }

@@ -85,302 +85,6 @@ impl KnownFutureAction {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{
-        CanonicalJumpKey, FutureKey, FutureProofBudget, FutureRule, HashLifeEngine, Ordering,
-        RequiredExt, SemanticPrefix, Symmetry, runtime,
-    };
-
-    #[test]
-    fn shallow_known_children_compose_without_descendant_resolution() {
-        let mut engine = HashLifeEngine::default();
-        let child = engine.empty(3);
-        let parent = engine.join(child, child, child, child);
-        let parent_shape = engine.node_columns.identity_ref(parent);
-        let structural = engine.oriented_shape_key(parent_shape);
-        let jump = CanonicalJumpKey {
-            structural,
-            step_exp: 0,
-            symmetry_admitted: false,
-        };
-        let before = engine.stats.future.economics.orientations_built;
-        let class_count = engine.future_state.class_count;
-        assert!(engine.known_future_action(jump).is_none());
-        assert_eq!(engine.stats.future.economics.orientations_built, before);
-        assert_eq!(engine.future_state.class_count, class_count);
-        assert!(!engine.allocation_failed());
-
-        let child_shape = engine.node_columns.identity_ref(child);
-        engine
-            .future_orbit_for_shape(child_shape, &mut FutureProofBudget::default())
-            .or_invariant("seed child interface");
-        let before = engine.stats.future.economics.orientations_built;
-        let mut budget = FutureProofBudget::default();
-        let shallow = engine
-            .future_orbit_from_known_children(structural, &mut budget)
-            .or_invariant("known children compose");
-        assert_eq!(
-            engine.stats.future.economics.orientations_built, before,
-            "must not invoke structural descendant resolver"
-        );
-        assert!(
-            budget.visits < 64,
-            "shallow composition exceeded fixed work"
-        );
-        let action = engine
-            .known_future_action(jump)
-            .or_invariant("known parent action");
-        assert_eq!(action.transport_to(action), Some(Symmetry::Identity));
-        assert_eq!(action.key().level, 4);
-        engine.future_state.orientations.release_storage();
-        let recomputed = engine
-            .future_orbit_for_shape(parent_shape, &mut FutureProofBudget::default())
-            .or_invariant("independent recursive parent orbit");
-        assert_eq!(shallow.classes, recomputed.classes);
-        assert_eq!(shallow.orientation, recomputed.orientation);
-    }
-
-    #[test]
-    fn known_parent_composes_at_level_five_without_descending() {
-        let mut engine = HashLifeEngine::default();
-        let tile = engine.empty(3);
-        let level4 = engine.empty(4);
-        let level5 = engine.empty(5);
-        let tile_shape = engine.node_columns.identity_ref(tile);
-        let shape4 = engine.node_columns.identity_ref(level4);
-        let shape5 = engine.node_columns.identity_ref(level5);
-        let key4 = engine.oriented_shape_key(shape4);
-        let key5 = engine.oriented_shape_key(shape5);
-        let action_key = CanonicalJumpKey {
-            structural: key5,
-            step_exp: 1,
-            symmetry_admitted: false,
-        };
-        let visits = engine.stats.future.economics.orientations_built;
-        assert!(engine.known_future_action(action_key).is_none());
-        assert_eq!(engine.stats.future.economics.orientations_built, visits);
-        engine
-            .future_orbit_for_shape(tile_shape, &mut FutureProofBudget::default())
-            .or_invariant("seed known Interface8 child");
-        engine
-            .future_orbit_from_known_children(key4, &mut FutureProofBudget::default())
-            .or_invariant("compose level four");
-        let before = engine.stats.future.economics.orientations_built;
-        let comparator_before = engine.stats.future.economics.comparator_child_visits;
-        let mut budget = FutureProofBudget::default();
-        let shallow = engine
-            .future_orbit_from_known_children(key5, &mut budget)
-            .or_invariant("compose level five");
-        assert_eq!(engine.stats.future.economics.orientations_built, before);
-        assert_eq!(
-            engine.stats.future.economics.comparator_child_visits,
-            comparator_before
-        );
-        assert!(budget.visits < 64);
-        assert!(engine.known_future_action(action_key).is_some());
-        engine.future_state.orientations.release_storage();
-        let recursive = engine
-            .future_orbit_for_shape(shape5, &mut FutureProofBudget::default())
-            .or_invariant("recursive reference");
-        assert_eq!(shallow.classes, recursive.classes);
-        assert_eq!(shallow.orientation, recursive.orientation);
-    }
-
-    #[test]
-    fn ambiguous_known_prefixes_are_not_interned() {
-        let mut engine = HashLifeEngine::default();
-        let mut budget = FutureProofBudget::default();
-        let zero = engine
-            .intern_future_key(
-                FutureKey::Exact8x8 {
-                    rule: FutureRule::Conway,
-                    current_border: 0,
-                    next_interior: 0,
-                },
-                &mut budget,
-            )
-            .or_invariant("zero");
-        let one = engine
-            .intern_future_key(
-                FutureKey::Exact8x8 {
-                    rule: FutureRule::Conway,
-                    current_border: 1,
-                    next_interior: 0,
-                },
-                &mut budget,
-            )
-            .or_invariant("one");
-        let first = engine
-            .intern_future_key(
-                FutureKey::Parent {
-                    level: 4,
-                    rule: FutureRule::Conway,
-                    children: [zero, zero, zero, one],
-                },
-                &mut budget,
-            )
-            .or_invariant("first");
-        let second = engine
-            .intern_future_key(
-                FutureKey::Parent {
-                    level: 4,
-                    rule: FutureRule::Conway,
-                    children: [zero, zero, one, zero],
-                },
-                &mut budget,
-            )
-            .or_invariant("second");
-        let a = FutureKey::Parent {
-            level: 5,
-            rule: FutureRule::Conway,
-            children: [first; 4],
-        };
-        let b = FutureKey::Parent {
-            level: 5,
-            rule: FutureRule::Conway,
-            children: [second; 4],
-        };
-        let before = engine.future_state.class_count;
-        let comparator_before = engine.stats.future.economics.comparator_child_visits;
-        assert!(
-            engine
-                .intern_known_child_orbit([a, b, a, b, a, b, a, b], &mut budget)
-                .is_none()
-        );
-        assert_eq!(engine.future_state.class_count, before);
-        assert_eq!(
-            engine.stats.future.economics.comparator_child_visits,
-            comparator_before
-        );
-        assert!(!engine.allocation_failed());
-    }
-
-    #[test]
-    fn known_action_rejects_structural_only_and_incompatible_jump() {
-        let mut engine = HashLifeEngine::default();
-        let child = engine.empty(3);
-        let parent = engine.join(child, child, child, child);
-        let shape = engine.node_columns.identity_ref(parent);
-        engine
-            .future_orbit_for_shape(shape, &mut FutureProofBudget::default())
-            .or_invariant("parent orbit");
-        let structural = engine.oriented_shape_key(shape);
-        let mut jump = CanonicalJumpKey {
-            structural,
-            step_exp: 0,
-            symmetry_admitted: false,
-        };
-        let action = engine
-            .known_future_action(jump)
-            .or_invariant("known action");
-        jump.step_exp = 1;
-        let other = engine.known_future_action(jump).or_invariant("other jump");
-        assert!(action.transport_to(other).is_none());
-        engine.future_state.experimental.profile = runtime::ExecutionProfile::StructuralOnly;
-        assert!(engine.known_future_action(jump).is_none());
-    }
-
-    #[test]
-    fn denied_orientation_publication_retains_only_accounted_complete_records() {
-        let mut engine = HashLifeEngine::default();
-        let node = engine.empty(3);
-        let shape = engine.node_columns.identity_ref(node);
-        let orbit = engine
-            .future_orbit_for_shape(shape, &mut FutureProofBudget::default())
-            .or_invariant("complete orbit");
-        engine.future_state.orientations.release_storage();
-        let retained = engine.future_state.allocated_bytes();
-        let records = engine.future_state.records.len();
-        engine.begin_allocation_transaction(engine.allocated_bytes() as u128);
-        engine.cache_future_orbit(shape, orbit);
-        assert_eq!(engine.future_state.orientations.len(), 0);
-        assert_eq!(engine.future_state.records.len(), records);
-        assert_eq!(engine.future_state.allocated_bytes(), retained);
-        assert!(!engine.allocation_failed());
-        assert_eq!(engine.take_allocation_failure(), None);
-        engine.release_future_state();
-        assert!(engine.future_state.records.is_empty());
-        assert!(engine.future_state.allocated_bytes() < retained);
-    }
-
-    #[test]
-    fn parent_prefix_is_literal_and_equal_prefixes_require_suffix_comparison() {
-        let mut engine = HashLifeEngine::default();
-        let mut budget = FutureProofBudget::default();
-        let zero = engine
-            .intern_future_key(
-                FutureKey::Exact8x8 {
-                    rule: FutureRule::Conway,
-                    current_border: 0,
-                    next_interior: 0,
-                },
-                &mut budget,
-            )
-            .or_invariant("zero interface");
-        let one = engine
-            .intern_future_key(
-                FutureKey::Exact8x8 {
-                    rule: FutureRule::Conway,
-                    current_border: 1,
-                    next_interior: 0,
-                },
-                &mut budget,
-            )
-            .or_invariant("one interface");
-        let left_key = FutureKey::Parent {
-            level: 4,
-            rule: FutureRule::Conway,
-            children: [zero, zero, zero, one],
-        };
-        let right_key = FutureKey::Parent {
-            level: 4,
-            rule: FutureRule::Conway,
-            children: [zero, zero, one, zero],
-        };
-        // Insert the larger interface first: identity allocation cannot order it.
-        let right = engine
-            .intern_future_key(right_key, &mut budget)
-            .or_invariant("right interface");
-        let left = engine
-            .intern_future_key(left_key, &mut budget)
-            .or_invariant("left interface");
-        let lp = engine
-            .future_record(left_key)
-            .or_invariant("left record")
-            .prefix;
-        let rp = engine
-            .future_record(right_key)
-            .or_invariant("right record")
-            .prefix;
-        assert_eq!(lp, rp);
-        assert!(!lp.complete);
-        assert_eq!(
-            engine.compare_future_classes(left, right, &mut budget),
-            Some(Ordering::Less)
-        );
-        assert!(engine.stats.future.economics.comparator_child_visits > 0);
-        for children in [
-            [zero, one, zero, one],
-            [one, zero, one, zero],
-            [left, right, left, right],
-        ] {
-            let prefixes = children.map(|id| {
-                engine.future_state.records[usize::try_from(id.0).or_invariant("id")].prefix
-            });
-            let key = FutureKey::Parent {
-                level: if prefixes[0].bit_len == 84 { 4 } else { 5 },
-                rule: FutureRule::Conway,
-                children,
-            };
-            assert_eq!(
-                engine.future_record(key).or_invariant("parent").prefix,
-                SemanticPrefix::parent(prefixes)
-            );
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug)]
 pub(super) struct FutureOrbit {
     pub(super) classes: [FutureClass; 8],
@@ -869,6 +573,302 @@ impl HashLifeEngine {
             let parent = &mut stack[len - 1];
             parent.children[parent.next] = orbit;
             parent.next += 1;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        CanonicalJumpKey, FutureKey, FutureProofBudget, FutureRule, HashLifeEngine, Ordering,
+        RequiredExt, SemanticPrefix, Symmetry, runtime,
+    };
+
+    #[test]
+    fn shallow_known_children_compose_without_descendant_resolution() {
+        let mut engine = HashLifeEngine::default();
+        let child = engine.empty(3);
+        let parent = engine.join(child, child, child, child);
+        let parent_shape = engine.node_columns.identity_ref(parent);
+        let structural = engine.oriented_shape_key(parent_shape);
+        let jump = CanonicalJumpKey {
+            structural,
+            step_exp: 0,
+            symmetry_admitted: false,
+        };
+        let before = engine.stats.future.economics.orientations_built;
+        let class_count = engine.future_state.class_count;
+        assert!(engine.known_future_action(jump).is_none());
+        assert_eq!(engine.stats.future.economics.orientations_built, before);
+        assert_eq!(engine.future_state.class_count, class_count);
+        assert!(!engine.allocation_failed());
+
+        let child_shape = engine.node_columns.identity_ref(child);
+        engine
+            .future_orbit_for_shape(child_shape, &mut FutureProofBudget::default())
+            .or_invariant("seed child interface");
+        let before = engine.stats.future.economics.orientations_built;
+        let mut budget = FutureProofBudget::default();
+        let shallow = engine
+            .future_orbit_from_known_children(structural, &mut budget)
+            .or_invariant("known children compose");
+        assert_eq!(
+            engine.stats.future.economics.orientations_built, before,
+            "must not invoke structural descendant resolver"
+        );
+        assert!(
+            budget.visits < 64,
+            "shallow composition exceeded fixed work"
+        );
+        let action = engine
+            .known_future_action(jump)
+            .or_invariant("known parent action");
+        assert_eq!(action.transport_to(action), Some(Symmetry::Identity));
+        assert_eq!(action.key().level, 4);
+        engine.future_state.orientations.release_storage();
+        let recomputed = engine
+            .future_orbit_for_shape(parent_shape, &mut FutureProofBudget::default())
+            .or_invariant("independent recursive parent orbit");
+        assert_eq!(shallow.classes, recomputed.classes);
+        assert_eq!(shallow.orientation, recomputed.orientation);
+    }
+
+    #[test]
+    fn known_parent_composes_at_level_five_without_descending() {
+        let mut engine = HashLifeEngine::default();
+        let tile = engine.empty(3);
+        let level4 = engine.empty(4);
+        let level5 = engine.empty(5);
+        let tile_shape = engine.node_columns.identity_ref(tile);
+        let shape4 = engine.node_columns.identity_ref(level4);
+        let shape5 = engine.node_columns.identity_ref(level5);
+        let key4 = engine.oriented_shape_key(shape4);
+        let key5 = engine.oriented_shape_key(shape5);
+        let action_key = CanonicalJumpKey {
+            structural: key5,
+            step_exp: 1,
+            symmetry_admitted: false,
+        };
+        let visits = engine.stats.future.economics.orientations_built;
+        assert!(engine.known_future_action(action_key).is_none());
+        assert_eq!(engine.stats.future.economics.orientations_built, visits);
+        engine
+            .future_orbit_for_shape(tile_shape, &mut FutureProofBudget::default())
+            .or_invariant("seed known Interface8 child");
+        engine
+            .future_orbit_from_known_children(key4, &mut FutureProofBudget::default())
+            .or_invariant("compose level four");
+        let before = engine.stats.future.economics.orientations_built;
+        let comparator_before = engine.stats.future.economics.comparator_child_visits;
+        let mut budget = FutureProofBudget::default();
+        let shallow = engine
+            .future_orbit_from_known_children(key5, &mut budget)
+            .or_invariant("compose level five");
+        assert_eq!(engine.stats.future.economics.orientations_built, before);
+        assert_eq!(
+            engine.stats.future.economics.comparator_child_visits,
+            comparator_before
+        );
+        assert!(budget.visits < 64);
+        assert!(engine.known_future_action(action_key).is_some());
+        engine.future_state.orientations.release_storage();
+        let recursive = engine
+            .future_orbit_for_shape(shape5, &mut FutureProofBudget::default())
+            .or_invariant("recursive reference");
+        assert_eq!(shallow.classes, recursive.classes);
+        assert_eq!(shallow.orientation, recursive.orientation);
+    }
+
+    #[test]
+    fn ambiguous_known_prefixes_are_not_interned() {
+        let mut engine = HashLifeEngine::default();
+        let mut budget = FutureProofBudget::default();
+        let zero = engine
+            .intern_future_key(
+                FutureKey::Exact8x8 {
+                    rule: FutureRule::Conway,
+                    current_border: 0,
+                    next_interior: 0,
+                },
+                &mut budget,
+            )
+            .or_invariant("zero");
+        let one = engine
+            .intern_future_key(
+                FutureKey::Exact8x8 {
+                    rule: FutureRule::Conway,
+                    current_border: 1,
+                    next_interior: 0,
+                },
+                &mut budget,
+            )
+            .or_invariant("one");
+        let first = engine
+            .intern_future_key(
+                FutureKey::Parent {
+                    level: 4,
+                    rule: FutureRule::Conway,
+                    children: [zero, zero, zero, one],
+                },
+                &mut budget,
+            )
+            .or_invariant("first");
+        let second = engine
+            .intern_future_key(
+                FutureKey::Parent {
+                    level: 4,
+                    rule: FutureRule::Conway,
+                    children: [zero, zero, one, zero],
+                },
+                &mut budget,
+            )
+            .or_invariant("second");
+        let a = FutureKey::Parent {
+            level: 5,
+            rule: FutureRule::Conway,
+            children: [first; 4],
+        };
+        let b = FutureKey::Parent {
+            level: 5,
+            rule: FutureRule::Conway,
+            children: [second; 4],
+        };
+        let before = engine.future_state.class_count;
+        let comparator_before = engine.stats.future.economics.comparator_child_visits;
+        assert!(
+            engine
+                .intern_known_child_orbit([a, b, a, b, a, b, a, b], &mut budget)
+                .is_none()
+        );
+        assert_eq!(engine.future_state.class_count, before);
+        assert_eq!(
+            engine.stats.future.economics.comparator_child_visits,
+            comparator_before
+        );
+        assert!(!engine.allocation_failed());
+    }
+
+    #[test]
+    fn known_action_rejects_structural_only_and_incompatible_jump() {
+        let mut engine = HashLifeEngine::default();
+        let child = engine.empty(3);
+        let parent = engine.join(child, child, child, child);
+        let shape = engine.node_columns.identity_ref(parent);
+        engine
+            .future_orbit_for_shape(shape, &mut FutureProofBudget::default())
+            .or_invariant("parent orbit");
+        let structural = engine.oriented_shape_key(shape);
+        let mut jump = CanonicalJumpKey {
+            structural,
+            step_exp: 0,
+            symmetry_admitted: false,
+        };
+        let action = engine
+            .known_future_action(jump)
+            .or_invariant("known action");
+        jump.step_exp = 1;
+        let other = engine.known_future_action(jump).or_invariant("other jump");
+        assert!(action.transport_to(other).is_none());
+        engine.future_state.experimental.profile = runtime::ExecutionProfile::StructuralOnly;
+        assert!(engine.known_future_action(jump).is_none());
+    }
+
+    #[test]
+    fn denied_orientation_publication_retains_only_accounted_complete_records() {
+        let mut engine = HashLifeEngine::default();
+        let node = engine.empty(3);
+        let shape = engine.node_columns.identity_ref(node);
+        let orbit = engine
+            .future_orbit_for_shape(shape, &mut FutureProofBudget::default())
+            .or_invariant("complete orbit");
+        engine.future_state.orientations.release_storage();
+        let retained = engine.future_state.allocated_bytes();
+        let records = engine.future_state.records.len();
+        engine.begin_allocation_transaction(engine.allocated_bytes() as u128);
+        engine.cache_future_orbit(shape, orbit);
+        assert_eq!(engine.future_state.orientations.len(), 0);
+        assert_eq!(engine.future_state.records.len(), records);
+        assert_eq!(engine.future_state.allocated_bytes(), retained);
+        assert!(!engine.allocation_failed());
+        assert_eq!(engine.take_allocation_failure(), None);
+        engine.release_future_state();
+        assert!(engine.future_state.records.is_empty());
+        assert!(engine.future_state.allocated_bytes() < retained);
+    }
+
+    #[test]
+    fn parent_prefix_is_literal_and_equal_prefixes_require_suffix_comparison() {
+        let mut engine = HashLifeEngine::default();
+        let mut budget = FutureProofBudget::default();
+        let zero = engine
+            .intern_future_key(
+                FutureKey::Exact8x8 {
+                    rule: FutureRule::Conway,
+                    current_border: 0,
+                    next_interior: 0,
+                },
+                &mut budget,
+            )
+            .or_invariant("zero interface");
+        let one = engine
+            .intern_future_key(
+                FutureKey::Exact8x8 {
+                    rule: FutureRule::Conway,
+                    current_border: 1,
+                    next_interior: 0,
+                },
+                &mut budget,
+            )
+            .or_invariant("one interface");
+        let left_key = FutureKey::Parent {
+            level: 4,
+            rule: FutureRule::Conway,
+            children: [zero, zero, zero, one],
+        };
+        let right_key = FutureKey::Parent {
+            level: 4,
+            rule: FutureRule::Conway,
+            children: [zero, zero, one, zero],
+        };
+        // Insert the larger interface first: identity allocation cannot order it.
+        let right = engine
+            .intern_future_key(right_key, &mut budget)
+            .or_invariant("right interface");
+        let left = engine
+            .intern_future_key(left_key, &mut budget)
+            .or_invariant("left interface");
+        let lp = engine
+            .future_record(left_key)
+            .or_invariant("left record")
+            .prefix;
+        let rp = engine
+            .future_record(right_key)
+            .or_invariant("right record")
+            .prefix;
+        assert_eq!(lp, rp);
+        assert!(!lp.complete);
+        assert_eq!(
+            engine.compare_future_classes(left, right, &mut budget),
+            Some(Ordering::Less)
+        );
+        assert!(engine.stats.future.economics.comparator_child_visits > 0);
+        for children in [
+            [zero, one, zero, one],
+            [one, zero, one, zero],
+            [left, right, left, right],
+        ] {
+            let prefixes = children.map(|id| {
+                engine.future_state.records[usize::try_from(id.0).or_invariant("id")].prefix
+            });
+            let key = FutureKey::Parent {
+                level: if prefixes[0].bit_len == 84 { 4 } else { 5 },
+                rule: FutureRule::Conway,
+                children,
+            };
+            assert_eq!(
+                engine.future_record(key).or_invariant("parent").prefix,
+                SemanticPrefix::parent(prefixes)
+            );
         }
     }
 }
