@@ -11,3 +11,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     print!("{hol}");
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn real_layout_export_is_nonempty_and_contains_bit_term() -> Result<(), String> {
+        let source = include_str!("../../../src/hashlife/tile_layout.rs");
+        let result = asl_proof_import::tile_layout::translate(source)?;
+        assert!(result.contains("rust_tile_bit x y \\<equiv> (y mod 8) * 8 + x mod 8"));
+        Ok(())
+    }
+}

@@ -19,17 +19,13 @@ abbreviation rust_tile_bit :: "nat \\<Rightarrow> nat \\<Rightarrow> nat" where
 
 
 class LifeTileSharedTests(unittest.TestCase):
-    def report(self) -> bytes:
-        binary = os.environ.get("VERIFIED_TOOLING_RUST_CLONE_BIN")
-        if not binary:
-            self.skipTest("set VERIFIED_TOOLING_RUST_CLONE_BIN")
-        result: bytes = process.check_output(
-            [binary, life_tile.SOURCE, "fixture"], input=SOURCE, timeout=30
-        )
-        return result
+    def fixture_report(self) -> bytes:
+        return (
+            ROOT / "tests/shared_import/fixtures/tile_layout.syn-v4.json"
+        ).read_bytes()
 
-    def test_real_syn_source_and_semantic_contract(self) -> None:
-        report = self.report()
+    def test_fixture_source_and_semantic_contract(self) -> None:
+        report = self.fixture_report()
         source, result = life_tile.assemble(SOURCE, report, EXPECTED_HOL)
         self.assertIn(b"rust_tile_bit x y", result.theory)
         self.assertIn(b'"proofChecked":false', result.receipt)
@@ -47,11 +43,20 @@ class LifeTileSharedTests(unittest.TestCase):
                 SOURCE, report, EXPECTED_HOL.replace(b"x mod 8", b"x mod 7")
             )
 
+    def test_real_syn_report_matches_portable_fixture(self) -> None:
+        binary = os.environ.get("VERIFIED_TOOLING_RUST_CLONE_BIN")
+        if not binary:
+            self.skipTest("set VERIFIED_TOOLING_RUST_CLONE_BIN")
+        result: bytes = process.check_output(
+            [binary, life_tile.SOURCE, "fixture"], input=SOURCE, timeout=30
+        )
+        self.assertEqual(result, self.fixture_report())
+
     def test_actual_existing_syn_lowerer(self) -> None:
         lowerer = os.environ.get("ASL_TILE_LOWERER")
         if not lowerer:
             self.skipTest("set ASL_TILE_LOWERER to the compiled Life exporter")
-        report = self.report()
+        report = self.fixture_report()
         lowering: bytes = process.check_output([lowerer], timeout=30)
         self.assertEqual(lowering, EXPECTED_HOL)
         with tempfile.TemporaryDirectory() as temporary:

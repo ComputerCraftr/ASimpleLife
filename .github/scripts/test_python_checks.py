@@ -40,6 +40,7 @@ class PythonChecksTest(unittest.TestCase):
         files = [
             ".github/scripts/test_ci.py",
             "benchmarks/tests/test_gate.py",
+            "tests/shared_import/test_life_tile.py",
             "tools/bf_board/test_generate.py",
             "tools/bf_board/generate.py",
             "tools/isabelle_format/test_typed_syntax.py",
@@ -49,6 +50,7 @@ class PythonChecksTest(unittest.TestCase):
             [
                 ".github/scripts",
                 "benchmarks/tests",
+                "tests/shared_import",
                 "tools/bf_board",
                 "tools/isabelle_format",
             ],
@@ -124,6 +126,7 @@ class PythonChecksTest(unittest.TestCase):
         files = [
             ".github/scripts/test_ci.py",
             "benchmarks/tests/test_gate.py",
+            "tests/shared_import/test_life_tile.py",
             "tools/bf_board/test_generate.py",
             "tools/isabelle_format/test_typed_syntax.py",
         ]

@@ -92,6 +92,7 @@ def test_directories(files: list[str]) -> list[str]:
     roots = (
         ".github/scripts",
         "benchmarks/tests",
+        "tests/shared_import",
         "tools/bf_board",
         "tools/isabelle_format",
     )
