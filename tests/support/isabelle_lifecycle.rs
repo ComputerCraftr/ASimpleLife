@@ -380,6 +380,9 @@ fn recovery_requires_closed_unchanged_and_unprotected_scratch() -> Result<()> {
     fs::write(run.join("receipt.json"), serde_json::to_vec(&receipt)?)?;
     recover_closed_runs(&parent)?;
     assert!(scratch.exists());
+    // Other parallel watchdog tests can fork while this descriptor is open.
+    // Release the lock explicitly before testing the abandoned-owner path.
+    owner.unlock()?;
     drop(owner);
     fs::write(scratch.join("owned"), b"changed")?;
     recover_closed_runs(&parent)?;
