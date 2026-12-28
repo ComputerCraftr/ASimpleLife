@@ -491,7 +491,6 @@ lemma rust_encoded_transform_completed_child:
       rust_encoded_transform_complete children next_child result ! j = children ! j"
   using assms by (auto simp: rust_encoded_transform_complete_def nth_list_update)
 
-
 text \<open>One completed recursive child extends an already correct parent prefix.
 This is a local stack-frame invariant; the recursive child result, existing prefix,
 and live node identity are premises, not established by this lemma.\<close>

@@ -52,7 +52,6 @@ lemma encoded_square_seam_inverse_and_placement:
   using encoded_square_seams_checked action index
   by (auto simp: list_all_iff Let_def)
 
-
 text \<open>This finite certificate evolves the transformed four-tick board
 for four further ticks. It checks the complete set of live cells, including
 outside the eventual crop, for each authenticated four-glider input.\<close>
@@ -81,7 +80,6 @@ proof -
     using encoded_list_ticks_exact[where n=4 and cells=after_four and p=q] finite
     by (auto simp: encoded_same_cells_set)
 qed
-
 
 text \<open>The following checks bind the square geometry to the source-derived
 D4 coordinates and the checked physical helper. The result is limited to the
@@ -139,7 +137,6 @@ theorem rust_physical_both_ordered_values:
     Some (encoded_literal_seam_values (of_nat inlet) (of_nat prior) g f
       (encoded_inverse_seam (encoded_square_seams ! a)))"
   using rust_physical_selected_values_finite assms by (auto simp: list_all_iff)
-
 
 definition encoded_crop_rotate :: "(int \<times> int) \<Rightarrow> (int \<times> int)" where
   "encoded_crop_rotate p = (15 - snd p, fst p)"
@@ -218,7 +215,6 @@ proof -
     by (simp only: four eight membership[unfolded placement])
 qed
 
-
 lemma rust_physical_dispatch_refuses_bad_seam:
   assumes "rust_physical_admit seam = None"
   shows "rust_physical_select seam prior modulus identity physical = None"
@@ -229,7 +225,6 @@ lemma rust_physical_dispatch_separates_identity:
   shows "rust_physical_select seam prior modulus identity physical =
     (if seam = [0,1,2,3] then identity else physical)"
   using assms by (simp add: rust_physical_select_def)
-
 
 theorem rust_physical_authenticated_both_order_first_hits:
   fixes words :: "64 word list"
@@ -251,7 +246,6 @@ theorem rust_physical_authenticated_both_order_first_hits:
     rust_physical_seam_checked_action[OF bounds(4)]
     rust_physical_both_ordered_values[OF bounds(2,3,1,4) charts]
   by (auto simp: seam_inv_def rust_physical_first_hit_def)
-
 
 text \<open>The mask fold is independent of the numeric modulus. Its first bit
 means the first observation is zero; its second bit additionally requires the
@@ -326,7 +320,6 @@ theorem rust_physical_mod4_both_ordered_values:
       (encoded_inverse_seam (encoded_square_seams ! a)))"
   using rust_physical_mod4_values_finite assms by (auto simp: list_all_iff)
 
-
 lemma rust_physical_first_hit_complete:
   "rust_physical_first_hit values = Some 1 \<longleftrightarrow> fst values = 0 \<and> snd values \<noteq> 0"
   "rust_physical_first_hit values = None \<longleftrightarrow> fst values = 0 \<and> snd values = 0"
@@ -399,7 +392,6 @@ theorem rust_physical_mod4_source_crop_and_both_hits:
     rust_encoded_physical_crop_after_seam[OF source bounds(4,1,5,6)]
   by (auto simp: seam_inv_def forward_def reverse_def cells_def after_four_def crop_def
       rust_physical_first_hit_def)
-
 
 lemma rust_physical_mod4_quarter_turn_order_and_nohit_witness:
   "rust_physical_values 5 1 [1,2,3,0] [0,1,2,3] [3,0,1,2] [1,-1,0,0] 4 = Some (0,1) \<and>

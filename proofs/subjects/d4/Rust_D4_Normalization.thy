@@ -49,7 +49,6 @@ theorem rust_d4_normalized_row_refines:
   shows "rust_d4_normalized_table ! m = d4_expected_row m"
   using rust_d4_all_normalized_rows assms by (auto simp: list_all_iff)
 
-
 lemma d4_fold_min_initial:
   fixes xs :: "nat list" and z :: nat
   shows "fold min xs z \<le> z"
@@ -140,7 +139,6 @@ proof -
     using d4_fold_min_bounded[of "rust_d4_composition_table ! f ! h" ?products 255] repr by simp
 qed
 
-
 theorem rust_occurrence_new_refines:
   fixes orbit :: "32 word" and frame :: nat
   assumes "frame < 8"
@@ -149,7 +147,6 @@ theorem rust_occurrence_new_refines:
      else Some ((push_bit 3 (ucast orbit)) OR (of_nat frame :: 64 word)))"
   using rust_d4_source_codes_agree(2)[OF assms]
   by (simp add: rust_occurrence_new_def)
-
 
 theorem rust_occurrence_orbit_accessor:
   fixes raw :: "64 word"
@@ -170,7 +167,6 @@ proof -
     using rust_d4_source_codes_agree(1)[OF small] small
     by (simp add: rust_occurrence_frame_def)
 qed
-
 
 theorem rust_occurrence_constructor_accessor_roundtrip:
   fixes orbit :: "32 word" and frame :: nat
@@ -216,7 +212,6 @@ proof -
     using rust_occurrence_frame_accessor[of ?raw] low frame by (simp add: unat_of_nat)
   show thesis using that[OF new_fact orb frm] .
 qed
-
 
 lemma d4_identity_and_full_masks:
   "d4_mask_is_subgroup 1" "d4_mask_is_subgroup 255"
@@ -321,7 +316,6 @@ proof -
     using orb frm next_fact by (simp add: rust_occurrence_transform_def)
   then show thesis using that[OF new_fact next_fact] by blast
 qed
-
 
 theorem rust_occurrence_transform_valid:
   fixes orbit :: "32 word" and frame action mask :: nat

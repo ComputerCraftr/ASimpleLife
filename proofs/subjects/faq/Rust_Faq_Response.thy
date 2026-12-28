@@ -28,7 +28,6 @@ theorem rust_faq_response_marked_coefficients:
      (rust_marked_coefficient n0, rust_marked_coefficient n1))"
   using assms by (simp add: rust_faq_response_lane_def rust_marked_trace_both_orders)
 
-
 definition faq_life_marked_cost :: "nat \<Rightarrow> (int \<times> int \<Rightarrow> bool) \<Rightarrow> 8 word \<Rightarrow> 8 word \<Rightarrow> nat" where
   "faq_life_marked_cost tick world wa wb =
     (if synchronous_ticks tick world (faq_xy 118) then unat wa else 0) +

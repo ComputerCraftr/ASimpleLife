@@ -4,7 +4,6 @@ begin
 
 unbundle bit_operations_syntax
 
-
 text \<open>Labels identify an exact source quadrant and a bit lane. The ring
 coordinates are shifted by one before testing the parent bounds, so no
 negative natural subtraction is performed for outside-parent positions.\<close>
@@ -115,7 +114,6 @@ lemma rust_joined_port_binary:
   shows "unat (rust_joined_port children quadrant index) \<le> 1"
   using rust_joined_port_reads_parent[OF assms, where children=children and quadrant=quadrant]
   by (simp add: Let_def unat_of_nat split: if_splits)
-
 
 lemma packed_parent_grid_at:
   assumes "x < 16" "y < 16"

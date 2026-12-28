@@ -58,7 +58,6 @@ proof -
     by (rule rust_faq_from_physical_reader[OF valid faq_mask_count lane tick needed input])
 qed
 
-
 lemma faq_observation_selection_at_marks:
   assumes "tick = 2 \<or> tick = 4"
   shows "(if tick = 2 then 0 else 1, 0, 118) \<in> set (rust_faq_observation_sources ! tick)"

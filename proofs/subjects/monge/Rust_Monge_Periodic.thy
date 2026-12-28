@@ -96,7 +96,6 @@ proof -
     by (simp add: rust_packed_parent_read_def)
 qed
 
-
 text \<open>The checked Monge reader uses the same two Morton words as the
 separator. Admission compares complete framed child handles. At level five the
 vertical bit denotes reflection of the whole owner. The storage interpretation

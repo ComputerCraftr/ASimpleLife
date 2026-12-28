@@ -48,7 +48,6 @@ theorem rust_backoff_rollback_projection:
   "rust_gc_restore_segment root x y generation centered = (root,x,y,generation,centered,None,None)"
   by (simp add: rust_gc_restore_segment_def)
 
-
 text \<open>The importer also checks that the retry cap is initialized once
   outside the request loop and that its only write is the admitted retry
   assignment. The following trace permits arbitrary non-retry events between

@@ -35,7 +35,6 @@ theorem parent_level5_exact_shared_port_incidence:
        [((14,8),1),((15,8),3),((16,8),3),((17,8),2),((8,23),4),((23,23),8)])"
   by eval
 
-
 text \<open>The bit reader assumes the two words are the authenticated canonical
 128-bit prefix. This arithmetic check does not establish that arena invariant.\<close>
 
@@ -50,7 +49,6 @@ theorem parent_morton_offset_disjoint_and_bounded:
        rust_parent_spread x + 2 * rust_parent_spread y \<and>
      rust_parent_spread x + 2 * rust_parent_spread y \<le> 63"
   by eval
-
 
 text \<open>The lowered lookup describes successful, un-cancelled traversal;
 a cancelled or exhausted meter returns None before this result and therefore
@@ -75,7 +73,6 @@ lemma parent_receiver_is_life_rule:
   "rust_parent_receiver_live n alive \<longleftrightarrow>
     n = 3 \<or> (n = 2 \<and> alive)"
   by (simp add: rust_parent_receiver_live_def)
-
 
 lemma parent_receiver_refuses_fixed_live:
   "rust_parent_receiver_live fixed center \<Longrightarrow>

@@ -173,7 +173,6 @@ theorem rust_engine_store_missing_owner_refuses:
   shows "rust_engine_store_direct False occurrence action mask = None"
   by (simp add: rust_engine_store_direct_def)
 
-
 text \<open>Each pair contains a rotation and its reflected partner. The screen
 uses the first complete corner word. The premise on prefix order connects
 the word to the full ordered occurrence, including when low bits are unknown.

@@ -47,7 +47,6 @@ proof -
   show ?thesis using equal geometry unfolding owner_def by metis
 qed
 
-
 lemma packed_stabilizer_fold_bit:
   fixes ties :: "8 word"
   shows "bit (foldl (OR) 0 (map (\<lambda>i. if bit ties i then
@@ -77,7 +76,6 @@ proof -
     using packed_equal_ties_fix_physical_owner[OF i(1) selected physical_ties[OF i(1,2)], where p=p, unfolded owner_def] i(3)
     by simp
 qed
-
 
 lemma packed_normalized_inverse_geometry:
   fixes f h :: nat and l :: int and p :: "int \<times> int"
@@ -120,7 +118,6 @@ proof -
     using fixed[OF h(1), of "?inv"] packed_normalized_inverse_geometry(1)[OF frame hb, where l=l and p="?q"] by simp
   show ?thesis using unchanged packed_normalized_inverse_geometry(2)[OF frame hb, where l=l and p=p] h by simp
 qed
-
 
 lemma packed_nat_mask_bits:
   "list_all (\<lambda>m. list_all (\<lambda>i. (i \<in> set (d4_mask_members m)) = bit (of_nat m :: 8 word) i)

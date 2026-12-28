@@ -130,7 +130,6 @@ lemma rust_caller_values_first_hit:
   shows "rust_caller_values inlet prior left_frame right_frame covector modulus = Some (first_prior, next_prior)"
   using assms by (simp add: rust_caller_values_def)
 
-
 definition interval_hit :: "(8 word \<times> 16 word) option \<Rightarrow> (8 word \<times> 16 word) option \<Rightarrow> 8 word option" where
   "interval_hit first second = (case first of None \<Rightarrow> None
     | Some (_,p) \<Rightarrow> if p \<noteq> 0 then Some 0 else

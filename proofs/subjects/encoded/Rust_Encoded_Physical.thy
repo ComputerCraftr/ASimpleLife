@@ -105,7 +105,6 @@ theorem rust_encoded_source_physical_endpoints:
     rust_encoded_admitted_physical_seam[OF seam]
     rust_encoded_physical_glider_endpoints[OF inlet] by blast
 
-
 theorem rust_encoded_physical_ordered_chronology:
   fixes words :: "64 word list" and seam :: "8 word list"
   assumes source: "rust_source_authenticate words = Some (of_nat inlet)"
@@ -124,7 +123,6 @@ theorem rust_encoded_physical_ordered_chronology:
       rust_sequential_interval_values (of_nat inlet) (of_nat prior) g f"
   using rust_encoded_source_physical_endpoints[OF source inlet seam, where q=q]
     rust_encoded_selected_values_exact[OF prior inlet first second] by blast
-
 
 definition encoded_crop_bit :: "64 word list \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool" where
   "encoded_crop_bit crop x y = bit (crop ! (2*(y div 8) + x div 8)) (8*(y mod 8) + x mod 8)"

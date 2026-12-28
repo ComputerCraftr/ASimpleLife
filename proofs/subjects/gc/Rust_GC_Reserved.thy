@@ -225,7 +225,6 @@ theorem rust_reserved_stage_debits:
   using gc_stage_prefix_bound[OF assms]
   by (simp add: rust_reserved_stages_def rust_gc_slice_units_def rust_reserved_cost_def)
 
-
 text \<open>The source-pinned workspace wrapper returns the updated scratch
   after each build slice. The sibling projection checks one row's order;
   liveness of the saved identifiers relies on the existing exclusive-owner

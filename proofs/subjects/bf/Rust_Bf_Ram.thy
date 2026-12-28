@@ -195,7 +195,6 @@ theorem rust_bf_otca_input_select:
     "(tile < 5710) = (rust_bf_writer_state input i = 6)"
   using assms(1,2) by (auto simp: tile_def rust_otca_node_def rust_bf_writer_state_def split: if_splits)
 
-
 text \<open>The only template-specific premise concerns one pixel in the
 32 possible level-11 marker nodes. The external-template test exercises
 each one via the real emitter and M2 importer. The other premise is the

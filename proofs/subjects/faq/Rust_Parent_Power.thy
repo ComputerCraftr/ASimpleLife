@@ -122,7 +122,6 @@ theorem rust_parent_ordered_sample:
   unfolding rust_pm_sample_def
   by (simp only: rust_parent_ordered_power[OF field] pm_read_mul[OF field] pm_read_eval[OF field])
 
-
 definition pm_valid :: "nat list \<Rightarrow> bool" where
   "pm_valid a = (length a = 4 \<and> (\<forall>v\<in>set a. v < 65537))"
 

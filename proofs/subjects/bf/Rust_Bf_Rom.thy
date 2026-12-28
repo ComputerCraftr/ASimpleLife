@@ -129,7 +129,6 @@ corollary rust_bf_rom_fetch_fields:
   using rust_bf_rom_two_table_lookup[OF assms(1-3)]
     rust_bf_rom_decoder_inverse[OF widths] row by metis
 
-
 text \<open>Read a control pair from the reordered ROM. A missing address or
 an out-of-range word index fails the fetch. The decoder resolves operands
 against the current state, so the loop header can read a different byte on
@@ -203,6 +202,5 @@ proof -
          rust_bf_table_pair_at[OF order cap b] layout)
     by (simp_all add: prefix_len body_len rust_bf_loop_rom_def skip_header)
 qed
-
 
 end

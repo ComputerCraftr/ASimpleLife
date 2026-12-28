@@ -111,7 +111,6 @@ proof -
         simp add: faq_xy_def)
 qed
 
-
 text \<open>The source's literal loop does not merely select a board: it ORs
 one observed bit into each of four packed receiver factors. The importer
 checks the tick, receiver index, lane bound and shift before installing the
@@ -198,7 +197,6 @@ proof -
       \<longleftrightarrow> physical k = physical (k+1)"
     using pair_rule[of 0] pair_rule[of 1] eq[OF b(1)] eq[OF b(2)] by auto
 qed
-
 
 text \<open>One workload iteration. On refusal a saved physical chart or
 a fresh sample feeds the exact summarizer. Its provenance is a separate

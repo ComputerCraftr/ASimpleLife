@@ -76,7 +76,6 @@ proof (rule ccontr)
   ultimately show False using lower by arith
 qed
 
-
 text \<open>Natural costs represent unsigned inputs. Elimination uses only
 comparison and selection, so it needs no extra arithmetic width.\<close>
 
@@ -126,7 +125,6 @@ proof -
   qed
 qed
 
-
 lemma rust_monge_cost_width:
   "rust_monge_cost a b u v i \<le> 510"
 proof -
@@ -147,12 +145,10 @@ lemma rust_monge_receiver_projection:
        value (base+1) \<le> value base)"
   using r c by (simp add: base_def value_def rust_monge_eliminate_def rust_monge_cost_def; arith)
 
-
 lemma rust_monge_fallback_modes:
   "solver True = None \<Longrightarrow> rust_monge_attempt sector solver = solver False"
   "solver True = Some result \<Longrightarrow> rust_monge_attempt sector solver = Some result"
   by (simp_all add: rust_monge_attempt_def)
-
 
 lemma rust_monge_all_witness_bits:
   fixes r c z :: nat and cost :: "nat \<Rightarrow> nat"
@@ -188,7 +184,6 @@ proof -
       by (elim disjE; auto simp: Let_def rust_monge_eliminate_def min_def split: if_splits)
   qed
 qed
-
 
 lemma rust_monge_guarded_rows:
   fixes cost :: "nat \<Rightarrow> nat \<Rightarrow> nat"

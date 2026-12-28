@@ -87,7 +87,6 @@ lemma rust_pressure_resident_hit_requires_pin:
   shows "resident \<and> pin_ok"
   using assms by (simp add: rust_pressure_present_def)
 
-
 text \<open>The source importer binds the active-table insertion, the failure
   setter and predicate, publication ordering, and the recursive lane's check
   before notification. The delivery projection assumes table rejection sets

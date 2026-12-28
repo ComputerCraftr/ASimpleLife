@@ -174,7 +174,6 @@ next
   qed
 qed
 
-
 theorem parent_verified_unary_dead:
   assumes completed: "parent_fold_receivers inputs table = Some result"
     and zero: "parent_empty_discrepancy result = 0"

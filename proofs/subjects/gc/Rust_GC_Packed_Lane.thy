@@ -233,7 +233,6 @@ proof -
       read_flags flag_cast by simp
 qed
 
-
 text \<open>The four independent child columns and identity words are initialized
   and disjoint, and the row is exclusively owned. The source checks bind both
   successful append and reuse to the same write_node body. Slot liveness,
@@ -251,7 +250,6 @@ theorem rust_gc_published_row_components:
           rust_gc_byte_read (rust_gc_byte_write flag_word row flags) row) = (a,b,c,d,orbit,flags)"
   using av bv cv dv orbit flags
   by (simp add: rust_gc_packed_read_after_write rust_gc_byte_read_after_write)
-
 
 text \<open>The route is emitted only after checking the engine dispatch and
   append body; the existing source import checks the reused-slot commit and

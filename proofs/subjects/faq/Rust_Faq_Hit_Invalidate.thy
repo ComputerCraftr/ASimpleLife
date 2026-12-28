@@ -31,5 +31,4 @@ theorem rust_faq_explicit_invalidation_blocks_reused_key:
   "rust_faq_memo_lookup (rust_faq_memo_invalidate memo) key cancelled = None"
   by (simp add: rust_faq_memo_invalidate_def rust_faq_memo_lookup_def)
 
-
 end

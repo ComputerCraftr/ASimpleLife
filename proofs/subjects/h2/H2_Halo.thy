@@ -208,7 +208,6 @@ proof -
   show ?thesis using same zero by (simp add: h2_zero_world)
 qed
 
-
 lemma h2_disjoint_parent_certificate:
   assumes certs: "\<forall>A \<in> set tiles. h2_certificate A g"
     and disjoint: "h2_disjoint_tiles tiles"

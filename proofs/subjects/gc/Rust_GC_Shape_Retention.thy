@@ -45,7 +45,6 @@ lemma rust_shape_stale_mask_unsafe:
   "rust_shape_cleanup_empty {} lane = {lane}"
   by (simp add: rust_shape_cleanup_empty_def)
 
-
 lemma rust_shape_live_controls_preserved:
   assumes index: "lane < length controls" and deleted: "controls ! lane = 254"
     and live_tag: "tag \<noteq> 254" "tag \<noteq> 128"
@@ -63,7 +62,6 @@ lemma rust_shape_stale_insert_erased:
   shows "lane \<in> rust_shape_matching (controls[lane := tag]) tag"
     and "lane \<notin> rust_shape_matching (rust_shape_clear_lane (controls[lane := tag]) lane) tag"
   using assms by (auto simp: rust_shape_matching_def rust_shape_clear_lane_def nth_list_update)
-
 
 text \<open>These compose group observations through the same first-resolved
 lookup structure. The candidate-order and callback results must remain stable;
@@ -86,7 +84,6 @@ proof -
     using assms by (metis list_update_id)
   then show ?thesis by simp
 qed
-
 
 text \<open>The owned-return source check covers the Session arm in either
 shape phase. It does not by itself establish that no other owner exposes the

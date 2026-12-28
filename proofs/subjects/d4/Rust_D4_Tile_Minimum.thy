@@ -43,7 +43,6 @@ next
   qed
 qed
 
-
 lemma tile_scan_valid_fold:
   assumes distinct: "distinct (map fst entries)" and bounded: "\<And>e. e \<in> set entries \<Longrightarrow> fst e < 8"
   shows "tile_scan_valid entries (foldl tile_scan_step ((-1::64 word),(0::8 word)) entries)"

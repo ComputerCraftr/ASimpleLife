@@ -26,7 +26,6 @@ lemma rust_gc_pool_layout_contiguous:
     rust_gc_pool_offset_mark_words_def rust_gc_pool_offset_flags_def rust_gc_pool_offset_orbit_words_def
     rust_gc_pool_offset_generations_def algebra_simps)
 
-
 text \<open>These arithmetic separations assume an initialized segment with a
   checked usize-sized allocation. They do not establish ownership or lifetime.\<close>
 lemma rust_gc_split_columns_no_alias:
@@ -60,7 +59,6 @@ proof -
   show ?thesis using r8 assms
     by (simp add: rust_gc_pool_offset_flags_def rust_gc_pool_offset_orbit_words_def; linarith)
 qed
-
 
 text \<open>These are the disjoint ranges named by the checked initialization
   routes. The theorem does not assert that the initializer has completed.\<close>

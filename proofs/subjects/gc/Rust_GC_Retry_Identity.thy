@@ -11,7 +11,6 @@ text \<open>The flag model distinguishes the checked pre-transaction injection
   child-closed arena and independent storage for marks, remaps and node columns;
   it does not prove the column primitives or interrupted execution.\<close>
 
-
 text \<open>For split storage the source gate also checks the actual packed
   accessors, initialization routes and changed copy/write bodies. The following
   word-level bridge requires valid initialized, independent pool storage; it
@@ -85,7 +84,6 @@ theorem rust_retry_missing_root_remap_is_empty:
   shows "rust_retry_remap_root remap root = []"
   using assms by (simp add: rust_retry_remap_root_def)
 
-
 text \<open>Stable dense compaction assigns a marked row the number of marked
   rows before it. The following model isolates that order from the mutable
   column implementation. The copy relation is explicit: it is not a proof
@@ -128,7 +126,6 @@ qed
 
 definition gc_dense_remap :: "nat set \<Rightarrow> nat \<Rightarrow> nat option" where
   "gc_dense_remap M n = (if n \<in> M then Some (gc_dense_rank M n) else None)"
-
 
 text \<open>This scan records a mapping after processing each marked old row.
   Its cursor and counter correspond to the two scalar fields in the pinned
@@ -212,8 +209,6 @@ proof -
   show ?thesis using rust_gc_dense_quadrant_paths[OF closed copied marked, of path] copied_values member
     by (cases "gc_follow_path ch root path") auto
 qed
-
-
 
 text \<open>Each write reads the source before updating the destination. The
   scan must not clobber an unread row. For child rows the mapping used is
@@ -361,7 +356,6 @@ proof -
       (the (rust_dense_epoch epoch),sz',e',shape',node_total',revision',new)"
     using changed by (auto simp: rust_walk_reuse_def)
 qed
-
 
 text \<open>A claim window starts after free-slot publication and ends before
 the next publication or moving collection. Pending and failed reserved
@@ -526,7 +520,6 @@ proof -
       map_option (\<lambda>i. (ch i, obs i)) (gc_follow_path ch root path)"
     by (rule gc_claims_preserve_path[OF closed member]) (use keep in blast)
 qed
-
 
 text \<open>The owner dispatch returns immediately while the producer is pending;
   failure also retains exclusion until the separately checked cleanup. This

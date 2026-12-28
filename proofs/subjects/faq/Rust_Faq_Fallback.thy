@@ -350,7 +350,6 @@ theorem rust_faq_fallback_refusal:
   shows "rust_faq_fallback enabled candidate cached sample literal = None"
   using assms by (auto simp: rust_faq_fallback_def)
 
-
 text \<open>The scalar input is a physical board, while the optimized cone uses a
 logical chart. This finite geometry check links each logical port to the same
 source-transformed physical location. The exterior of the logical chart is
@@ -431,7 +430,6 @@ proof -
   qed
 qed
 
-
 lemma faq_two_element_reconstruct:
   assumes "length xs = 2"
   shows "xs = [xs ! 0,xs ! 1]"
@@ -457,7 +455,6 @@ next
     by (auto simp: rust_literal_guard_def rust_valid_chart_def)
 qed
 
-
 theorem rust_faq_literal_cost_transport:
   fixes wa wb :: "8 word"
   assumes frame: "frame < 8"
@@ -481,7 +478,6 @@ proof -
   show ?thesis using h0 h1 p0 p1
     by (simp add: faq_life_marked_cost_def literal_life_weight_def faq_xy_def)
 qed
-
 
 lemma rust_faq_literal_logical_input:
   assumes frame: "frame < 8"
@@ -568,7 +564,6 @@ proof -
     by (simp add: rust_literal_checked_result_def rust_literal_arrays_refine_lanes faq_physical_table_def; rule map_cong; auto)
 qed
 
-
 text \<open>The joined contract assumes that the sampled four words and the
 optimized reader describe the same physical chart. The checked sample loop
 uses the same coordinates and bit layout, but this theorem does not establish
@@ -617,7 +612,6 @@ proof -
   show "rust_faq_fallback True (Some table) (Some words) sample literal = Some (table,Some words)"
     by (simp add: rust_faq_fallback_def)
 qed
-
 
 text \<open>The sampler is modeled as the checked row-major Rust writes.  The
 snapshot argument denotes one immutable root and origin during the sampled
@@ -723,7 +717,6 @@ proof -
     using rust_faq_sample_words_exact[OF that, where reader=reader] by (simp add: words_def)
   show ?thesis by (rule rust_faq_literal_optimized_same_sample[OF valid len input])
 qed
-
 
 theorem rust_faq_joined_session_reader:
   fixes wa wb :: "8 word" and root :: "'r" and ox oy :: int

@@ -23,7 +23,6 @@ proof -
   show ?thesis using div_bound ceiling nwords observed by linarith
 qed
 
-
 text \<open>The active frame is local only within a single poll. At a Pending
 boundary it is saved after the suspended parents. These laws assume valid,
 initialized exclusive stack storage and do not establish shape-level descent,
@@ -48,7 +47,6 @@ lemma rust_gc_active_parent_then_child:
    rust_gc_active_materialize parents active @ [child]"
   by (simp add: rust_gc_active_materialize_def)
 
-
 lemma rust_gc_active_descend_preserves_capacity:
   assumes "rust_gc_active_descend parents active child = Some (saved, Some child)"
   shows "saved = rust_gc_active_materialize parents active \<and>
@@ -61,6 +59,5 @@ lemma rust_gc_active_descend_refuses_full:
   assumes "256 \<le> length (rust_gc_active_materialize parents active)"
   shows "rust_gc_active_descend parents active child = None"
   using assms by (simp add: rust_gc_active_descend_def rust_gc_active_can_descend_def Let_def)
-
 
 end

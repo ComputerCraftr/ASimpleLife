@@ -55,7 +55,6 @@ proof -
   show thesis using that[OF one_step(3) admitted one_step(4,5,6)] .
 qed
 
-
 lemma sat_periodic_ticks:
   assumes admitted: "children \<in> set sat_parent_cases"
     and one_step: "rust_sat_advance_scalar children True = Some next_tiles"
@@ -147,7 +146,6 @@ proof -
       where nw=nw and ne=ne and sw=sw and se=se] inside
     by (simp add: children packed_parent_grid_def Let_def nat_add_distrib row[OF xy(1)] row[OF xy(2)])
 qed
-
 
 theorem rust_sat_scalar_center_refines:
   assumes admitted: "children \<in> set sat_parent_cases"

@@ -86,7 +86,6 @@ next
   show ?case by (rule Cons.IH[OF maintained tail])
 qed
 
-
 text \<open>The importer checks the Rust row, column and neighbor ranges, the
 port-vs-fixed branch, and the call to the lowered receiver update. The view
 below describes successful un-cancelled traversal. It does not yet connect
@@ -110,7 +109,6 @@ lemma parent_construct_view_preserves_invariant:
   using parent_fold_preserves_invariant[where P=P and table="(\<lambda>_. False)", OF initial step] completed
   by (simp add: parent_construct_view_def)
 
-
 theorem parent_level4_receiver_mask_is_exact:
   "(case rust_extinction_level4 of (first,upper_bound,middle,ports) \<Rightarrow>
      \<forall>y \<in> set [first..<upper_bound]. \<forall>x \<in> set [first..<upper_bound].
@@ -122,7 +120,6 @@ theorem parent_level5_receiver_mask_is_exact:
      \<forall>y \<in> set [first..<upper_bound]. \<forall>x \<in> set [first..<upper_bound].
        rust_parent_receiver_mask x y first upper_bound middle = parent_port_mask ports (x,y))"
   by eval
-
 
 theorem parent_level4_receiver_lookup_matches_fast_mask:
   "(case rust_extinction_level4 of (first,upper_bound,middle,ports) \<Rightarrow>

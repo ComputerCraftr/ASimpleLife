@@ -25,7 +25,6 @@ lemma rust_faq_trace_order_witness:
   "rust_faq_trace (1::8 word) 0 = 1 \<and> rust_faq_trace 0 1 = 2"
   by eval
 
-
 lemma rust_marked_coefficient_width:
   fixes n :: nat
   assumes "n < 2 ^ 16"

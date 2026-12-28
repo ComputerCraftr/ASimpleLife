@@ -23,11 +23,9 @@ lemma birth_cost_not_monge:
   "birth_cost 0 0 + birth_cost 1 1 > birth_cost 0 1 + birth_cost 1 0"
   by (simp add: birth_cost_def)
 
-
 lemma rust_monge_scan_probes:
   "snd (rust_monge_scan cost row low_col high_col) = high_col - low_col + 1"
   by (simp add: rust_monge_scan_def; presburger)
-
 
 lemma rust_monge_scan_leftmost_interval:
   fixes cost :: "nat \<Rightarrow> nat \<Rightarrow> nat" and row :: nat

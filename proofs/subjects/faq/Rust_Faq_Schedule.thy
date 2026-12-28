@@ -107,7 +107,6 @@ next
   show ?case using fold facts centre ns by (simp add: comp_def)
 qed
 
-
 definition faq_scheduled_marked_cost :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> ((nat \<times> nat) \<Rightarrow> bool) \<Rightarrow> 8 word \<Rightarrow> 8 word \<Rightarrow> nat" where
   "faq_scheduled_marked_cost tick frame a reader wa wb =
     (let src = \<lambda>j. the (rust_faq_init_value frame j rust_faq_assignment_masks None reader);
@@ -151,7 +150,6 @@ theorem rust_faq_scheduled_response_matches_life:
     faq_scheduled_marked_cost_refines[where tick=2 and frame=frame and a=a and reader=reader and wa=wa and wb=wb]
     faq_scheduled_marked_cost_refines[where tick=4 and frame=frame and a=a and reader=reader and wa=wa and wb=wb]
   by simp
-
 
 definition faq_scheduled_observation :: "nat \<Rightarrow> nat \<Rightarrow> (nat \<Rightarrow> 64 word) \<Rightarrow> 64 word" where
   "faq_scheduled_observation tick mark src =
@@ -265,7 +263,6 @@ theorem rust_faq_scheduled_caller_matches_life:
            rust_marked_coefficient (faq_life_marked_cost 4 world wa wb)))"
   using rust_faq_scheduled_response_matches_life[OF valid lane admissible world] valid budget
   by (simp add: rust_faq_guarded_schedule_def rust_faq_preflight_def)
-
 
 theorem rust_faq_selected_caller_matches_life:
   fixes reader :: "nat \<times> nat \<Rightarrow> bool" and wa wb :: "8 word"

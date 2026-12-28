@@ -44,7 +44,6 @@ lemmas rust_monge_carry_tree_cost =
 lemmas rust_monge_latent_tree_witness =
   rust_monge_physical_summary_caller(2)[OF _ _ _ _ rust_monge_tree_lanes]
 
-
 text \<open>Compose the actual charged session and the two imported solver
 branches. The work field copied by solve is the bound computed by observe,
 including for a latent input, where only the number of tree reads changes.
@@ -176,7 +175,6 @@ proof -
     by (rule rust_monge_scheduled_physical_cost[OF valid, where carry=False];
         use that rust_monge_tree_required[OF level empty] in auto)
 qed
-
 
 text \<open>Unlike a global-minimum filter, the stored witness set records the
 minimum latent completion for every physical inlet pair. The following

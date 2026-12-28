@@ -247,7 +247,6 @@ proof -
   qed
 qed
 
-
 text \<open>The returned optimized receipt identifies its own physical source.
 The order of the two decoded charts is arbitrary. Exchanging them recomputes
 both cumulative observations from the same incoming prior. The source tree

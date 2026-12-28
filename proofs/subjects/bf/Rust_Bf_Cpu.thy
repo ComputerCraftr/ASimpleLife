@@ -61,7 +61,6 @@ lemma rust_bf_cell_value_bounds:
   "0 \<le> rust_bf_cell_value x n \<and> rust_bf_cell_value x n < 256"
   unfolding rust_bf_cell_value_def by simp
 
-
 text \<open>The loop projection lists only the six control words. A triple is
 the address, resolved MNZ condition and immediate PC operand. The instruction
 after each branch is fetched before the write takes effect. Require that it

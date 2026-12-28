@@ -81,7 +81,6 @@ theorem rust_atlas_bind_success_has_clear_source_and_marks:
     marks = map (rust_atlas_mark reader) [0..<12] \<and> length marks = 12 \<and> reads = 588"
   using assms by (auto simp: rust_atlas_bind_def split: if_splits)
 
-
 theorem rust_atlas_bound_marks_are_physical_life:
   fixes ox oy :: int
   assumes binding: "rust_atlas_bind reader level budget preflight_ok cancel_during epoch_ok cancel_after = Some (marks, reads)"
@@ -99,7 +98,6 @@ proof -
     using chart by (simp add: marks)
   show ?thesis using mark rust_atlas_mark_is_physical_life[OF reader] by simp
 qed
-
 
 text \<open>The existing source-checked physical reader refines an independent
 immutable tree world when zero population implies empty descendants. This

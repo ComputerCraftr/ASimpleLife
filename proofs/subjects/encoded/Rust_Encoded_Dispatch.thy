@@ -229,7 +229,6 @@ definition rust_scalar_source_receipt :: "64 word list \<Rightarrow> nat \<Right
               rust_shortcut_powers (map_option fst (rust_encoded_chart first)) (map_option fst (rust_encoded_chart second)))
         | _ \<Rightarrow> None))"
 
-
 lemma rust_encoded_scalar_selected_chronology:
   assumes source: "rust_source_authenticate words = Some (of_nat inlet)"
     and inlet: "inlet < 16" and prior: "1 \<le> prior" "prior < 8"
@@ -261,7 +260,6 @@ lemma rust_encoded_dispatch_scalar_fallback_selected:
      | Some _ \<Rightarrow> rust_shortcut_fallback None (rust_scalar_source_receipt words prior f g)) =
        Some (receipt,False)"
   using guards admission scalar by (simp add: rust_encoded_dispatch_def rust_shortcut_fallback_def)
-
 
 text \<open>Each scalar mask fold depends on both frames and the incoming prior,
 but not on the selected inlet. Thus all sixteen bits can be recovered from

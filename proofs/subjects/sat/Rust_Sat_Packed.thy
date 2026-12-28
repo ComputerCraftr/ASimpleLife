@@ -82,7 +82,6 @@ theorem rust_sat_packed_model_matches_scalar:
   using assms by (simp add: rust_sat_advance_packed_model_def rust_sat_advance_scalar_def
       rust_sat_packed_lane_matches_scalar)
 
-
 lemma rust_sat_dispatch_agrees:
   "rust_sat_dispatch_center tiles ticks scalar = rust_sat_scalar_center tiles ticks"
   by (cases "length tiles = 4"; cases scalar;

@@ -97,7 +97,6 @@ proof -
       finite by blast
 qed
 
-
 theorem rust_encoded_physical_first_hit:
   fixes words :: "64 word list" and seam :: "8 word list"
   assumes source: "rust_source_authenticate words = Some (of_nat inlet)"
@@ -135,7 +134,6 @@ proof -
     using caller masks rust_encoded_physical_channel_readouts[OF source inlet seam prior first second index step1 step2]
     by (auto simp: rust_two_value_first_hit_def)
 qed
-
 
 text \<open>The admitted charts make both interval calls total. The second
 request reverses the order of the charts with the same incoming prior; it is

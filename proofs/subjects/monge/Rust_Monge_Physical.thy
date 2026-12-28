@@ -333,7 +333,6 @@ proof -
     unfolding m_def by simp
 qed
 
-
 text \<open>All supplied observations here are in the original physical lane order.
 The optional minimum search changes neither the exact branch's factors nor
 the ordering of tied completions.\<close>
@@ -411,7 +410,6 @@ proof -
     by (simp add: src_def cost_def)
 qed
 
-
 theorem rust_monge_ordinary_scheduled_caller:
   fixes reader :: "nat \<times> nat \<Rightarrow> bool" and u v :: "8 word"
     and src :: "nat \<Rightarrow> 64 word" and cost :: "nat \<Rightarrow> nat"
@@ -477,7 +475,6 @@ proof -
         physical[OF lane] by simp
   qed
 qed
-
 
 text \<open>The Rust result's witness set retains both locally cheapest latent
 completions for every physical inlet pair. Filtering that set by the returned
@@ -558,7 +555,6 @@ proof -
       that by (simp add: src_def cost_def)
 qed
 
-
 text \<open>The carry receiver reports two signed minors. Only the second
 controls the fast path. The four cost operands come from the same chart at
 the same time, including the fixed carry; moving a port changes the world
@@ -619,7 +615,6 @@ proof -
       Some (Min (life 4 ` {0..<4}), {i. i < 4 \<and> life 4 i = Min (life 4 ` {0..<4})})"
     by (subst rust_monge_carry_fallback_complete(1), auto simp: image eq)
 qed
-
 
 text \<open>One tick, four variable inlets. The two packed response words
 are parameters, independent of how the source produced them. Both the
@@ -686,7 +681,6 @@ proof -
   have "unat u < 256" "unat v < 256" using bounds by simp_all
   then show "f i < 65536" by (auto simp: f_def rust_monge_packed_lane_def split: if_splits; arith)
 qed
-
 
 text \<open>The bounded one-tick donor uses a six-bit vector of the physical
 fixed reads and four row/column inlet bits. The two remaining inlets are dead.
@@ -764,7 +758,6 @@ theorem rust_monge_one_tick_factor_transport:
       and p="monge_one_tick_mark mark" and original="monge_one_tick_world fixed i",
       OF physical] by simp
 
-
 definition monge_one_tick_life_cost :: "6 word \<Rightarrow> 8 word \<Rightarrow> 8 word \<Rightarrow> nat \<Rightarrow> nat" where
   "monge_one_tick_life_cost fixed u v i =
     (if synchronous_step (monge_one_tick_world fixed i) (7,7) then unat u else 0) +
@@ -791,7 +784,6 @@ proof -
       and u=u and v=v and i=i, OF lane] eq[OF lane] image
     by (simp add: f_def)
 qed
-
 
 text \<open>The six-bit word below is a logical projection of the six reads,
 not a new runtime representation. The inlet premise describes the hypothetical
@@ -888,7 +880,6 @@ proof -
   qed
   show ?thesis by (rule rust_monge_one_tick_factor_transport[OF lane mark physical])
 qed
-
 
 definition monge_one_tick_physical_cost where
   "monge_one_tick_physical_cost frame moved u v i =

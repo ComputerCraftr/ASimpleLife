@@ -21,7 +21,6 @@ theorem rust_faq_initial_port_layout_refines:
       faq_expected_port (i mod 16) (i div 16))) (rust_faq_required ! 0)"
   by eval
 
-
 lemma faq_find_mapped_key:
   assumes "i \<in> set xs"
   shows "List.find (\<lambda>entry. fst entry = i) (map (\<lambda>j. (j, f j)) xs) = Some (i, f i)"
@@ -52,7 +51,6 @@ lemma rust_faq_initial_reader_value:
     "rust_chart_point frame (i mod 16, i div 16) = Some physical"
   shows "rust_faq_init_value frame i masks None reader = Some (if reader physical then NOT 0 else 0)"
   using assms faq_initial_lookup[OF assms(3)] by (simp add: rust_faq_init_value_def)
-
 
 lemma faq_init_bounds:
   "list_all (\<lambda>j. j < 256 \<and> j div 16 \<le> 15 \<and> j mod 16 \<le> 15)

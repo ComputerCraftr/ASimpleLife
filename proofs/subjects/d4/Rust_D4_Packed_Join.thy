@@ -105,7 +105,6 @@ proof -
   show ?thesis using cell packed_join_source_bit[OF x y, where word=word] by simp
 qed
 
-
 text \<open>The checked level-three parent-prefix caller combines the four
   ordered child prefixes. If each already denotes its physical child, and
   the packed constructor's linked leaves are live and correct, the resulting

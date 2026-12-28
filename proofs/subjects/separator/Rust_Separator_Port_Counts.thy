@@ -283,7 +283,6 @@ proof -
     by (simp add: external_ring_count_def filter_map comp_def)
 qed
 
-
 lemma zero_tile_halo_reads_exterior_ring:
   assumes "gx < 10" "gy < 10"
   shows "finite_halo_grid 0 ports (int gx - 1,int gy - 1) =
@@ -349,7 +348,6 @@ proof -
   qed
   finally show ?thesis .
 qed
-
 
 lemma rust_port_counts_obey_cell_guards:
   assumes len: "length ports = 36"

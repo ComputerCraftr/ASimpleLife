@@ -31,7 +31,6 @@ lemma rust_sat_scalar_phase_lookup:
     and "rust_sat_advance_tile old_tile False = Some old_tile"
   using rust_sat_scalar_phase_certificate assms by (auto simp: list_all_iff)
 
-
 lemma rust_sat_scalar_center_rejects_unsupported:
   assumes "unat ticks < 1 \<or> unat ticks > 4"
   shows "rust_sat_scalar_center tiles ticks = None"

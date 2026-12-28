@@ -100,7 +100,6 @@ proof (rule rust_encoded_tree_read[OF _ x y])
       canonical[OF bounds, unfolded Let_def])
 qed
 
-
 text \<open>The importer traces each XOR swap backwards to its unique input bit.
 The first check compares all stored-frame reads with the existing packed
 Morton implementation. The second checks that the reflected partner reads

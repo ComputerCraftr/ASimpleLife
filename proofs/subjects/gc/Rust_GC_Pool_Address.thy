@@ -52,7 +52,6 @@ next
     using assms by (simp add: rust_gc_pool_read_def rust_gc_pool_write_def)
 qed
 
-
 text \<open>Sequential word stores preserve an initialized source word when
   every destination is a different valid word. This does not establish the
   Rust owner's lifetime or that its source words are live.\<close>

@@ -162,5 +162,4 @@ proof -
     by (auto simp: forward_masks_def reverse_masks_def forward_values_def reverse_values_def)
 qed
 
-
 end

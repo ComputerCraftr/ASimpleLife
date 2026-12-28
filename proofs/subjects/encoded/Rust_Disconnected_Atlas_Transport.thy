@@ -76,7 +76,6 @@ proof -
     by (rule atlas_fold_update_selects[OF distinct member bound])
 qed
 
-
 theorem rust_atlas_golay_steps_transport_marks:
   assumes "source < 12"
   shows "projective_h (unat (rust_encoded_cycle ! source)) =

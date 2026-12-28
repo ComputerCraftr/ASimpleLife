@@ -47,7 +47,6 @@ proof -
     by (elim disjE; cases fixed; simp add: rust_corr_difference_def rust_corr_product_def)
 qed
 
-
 theorem rust_corr_zero_iff_all_factors_equal:
   "rust_corr_difference fixed
       (rust_corr_product (rust_corr_joint a0 a1 a2 a3 b0 b1 b2 b3)

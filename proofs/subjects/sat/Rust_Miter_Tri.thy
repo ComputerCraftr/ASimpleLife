@@ -26,7 +26,6 @@ lemma rust_miter_xor_sound:
   shows "miter_compatible (rust_miter_tri_xor left right) (a \<noteq> b)"
   using assms by (cases left; cases right; cases a; cases b; simp_all)
 
-
 lemma rust_miter_replay_tokens:
   "rust_miter_leaf n t \<longleftrightarrow> n = 0 \<and> t = Miter_Zero"
   "rust_miter_split n t \<longleftrightarrow> n = 1 \<and> t = Miter_Maybe"

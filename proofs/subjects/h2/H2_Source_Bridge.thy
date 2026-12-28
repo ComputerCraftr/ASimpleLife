@@ -67,7 +67,6 @@ proof -
   qed
 qed
 
-
 lemma h2_base_equivalence_is_d4_closed:
   assumes a: "\<And>q. moved_a (integer_square_map action 7 q) = h2_world exterior a q"
     and b: "\<And>q. moved_b (integer_square_map action 7 q) = h2_world exterior b q"
@@ -84,7 +83,6 @@ proof -
     by (rule separator_synchronous_ticks_d4[where s=action and l=7 and moved_world=moved_b and world="h2_world exterior b" and ticks=2, OF b])
   show ?thesis using first second h2_base_global_two_step[where exterior=exterior and a=a and b=b and p="?q"] image by simp
 qed
-
 
 definition h2_decode_word :: "64 word \<Rightarrow> (int \<times> int) \<Rightarrow> bool" where
   "h2_decode_word bits p \<longleftrightarrow>

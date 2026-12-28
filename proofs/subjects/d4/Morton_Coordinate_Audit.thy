@@ -109,7 +109,6 @@ proof -
   show ?thesis using bit children[OF q u v] packet_physical_tree_quadrant[OF bx y_bound] by metis
 qed
 
-
 corollary audit_prefix_assembly_preserves_tree:
   fixes x y :: nat and words :: "128 word list"
   assumes level: "level \<in> {0,1,2}"
@@ -210,6 +209,5 @@ proof -
   show ?thesis using transport high tree bound
     by (simp add: p_def[symmetric] morton_address_def)
 qed
-
 
 end

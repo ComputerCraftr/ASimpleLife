@@ -657,7 +657,6 @@ lemma tile_transpose_bit63:
   by (simp only: rust_tile_transpose_def rust_tile_swap_def Let_def bit_xor_iff bit_and_iff bit_drop_bit_eq bit_push_bit_iff comp_apply possible_bit_word morton_origins_bit;
       simp add: morton_origins_def digit_origins_def rust_uniform_quad_perms_def; (blast)?)
 
-
 theorem tile_transpose_is_morton:
   "rust_tile_transpose w = rust_morton_level_three 7 w"
 proof (rule bit_eqI)
@@ -672,7 +671,6 @@ proof (rule bit_eqI)
     then show ?thesis by (auto dest: bit_imp_le_length)
   qed
 qed
-
 
 lemma tile_morton_all_addresses:
   "list_all (\<lambda>i. list_ex (\<lambda>x. list_ex (\<lambda>y. 63 - encoded_morton x y = i) [0..<8]) [0..<8]) [0..<64]"
@@ -724,7 +722,6 @@ proof (rule bit_eqI)
     show ?thesis using once twice combined rust_d4_composition_matches_geometry[OF g f, where l=7 and x="int x" and y="int y"] index by metis
   qed
 qed
-
 
 lemma tile_morton_halfturn_addresses:
   "list_all (\<lambda>y. list_all (\<lambda>x. encoded_morton (7-x) (7-y) = 63 - encoded_morton x y) [0..<8]) [0..<8]"

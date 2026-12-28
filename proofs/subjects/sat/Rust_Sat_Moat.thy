@@ -76,7 +76,6 @@ proof (cases p)
   show ?thesis using bound by (auto simp: Pair finite_halo_grid_def nth_replicate bit_0_eq)
 qed
 
-
 lemma sat_phase_swap_certificate:
   "list_all (\<lambda>(old_tile,next_tiles). List.member rust_sat_phases (next_tiles,old_tile)) rust_sat_phases"
   by eval
@@ -150,7 +149,6 @@ proof -
     using aa bb cc dd by (simp_all add: children rust_sat_advance_scalar_def)
   show thesis using that[of "[a',b',c',d']"] after_keys forward reverse even pair by simp
 qed
-
 
 lemma sat_parent_step_moat:
   assumes length: "length children = 4"

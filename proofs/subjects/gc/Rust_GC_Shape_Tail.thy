@@ -58,7 +58,6 @@ lemma rust_shape_tail_slice_4096:
   using rust_shape_tail_slice_budget[OF assms(2)] assms(1)
   by (simp add: rust_gc_slice_units_def)
 
-
 text \<open>After logical invalidation each enabled workspace has zero live rows.
 A disabled workspace has zero pages. The two cursors pass one remaining
 budget through transform nodes, packed roots and dense active rows.\<close>
@@ -107,7 +106,6 @@ lemma rust_optional_pages_poll:
     (\<not>done \<longrightarrow> pending + 4096 = n + r + a)"
   using assms unfolding rust_optional_pages_exact rust_gc_slice_units_def
   by (auto; presburger)
-
 
 text \<open>The owned cursor skips empty shards within its charged budget
   and releases at most one allocated shard per poll. The source retains rows
@@ -311,7 +309,6 @@ theorem rust_shape_backing_first_owner:
   "hd (rust_shape_backing_commit True ((owner, contents) # tail) (Some fresh) new_pages) = (fresh, contents)"
   "hd (rust_shape_backing_commit True ((owner, contents) # tail) None new_pages) = (owner, contents)"
   by (simp_all add: rust_shape_backing_commit_def)
-
 
 text \<open>During a pending idle release, shards denotes the unvisited suffix
 of the fixed directory. Zero means that the shard owns no allocation. A poll

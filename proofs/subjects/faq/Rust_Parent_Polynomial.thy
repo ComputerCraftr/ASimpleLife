@@ -80,7 +80,6 @@ theorem rust_parent_matrix_field:
     (\<Sum>s<2. of_nat (a ! (2 * (i div 2) + s)) * of_nat (b ! (2 * s + i mod 2)))"
   by (simp only: rust_parent_shared_seam[OF shape] parent_poly_mod[OF field] of_nat_sum of_nat_mult)
 
-
 lemma rust_parent_mod_pow_fuel:
   fixes base n acc fuel :: nat
   assumes field: "(65537 :: 'a::field) = 0" and left: "n \<le> fuel"
