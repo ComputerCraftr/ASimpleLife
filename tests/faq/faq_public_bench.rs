@@ -1,4 +1,4 @@
-//! Opt-in public marked-query timing. Run only on an otherwise idle host.
+//! Public marked-query parity and opt-in timings. Run timings only on an idle host.
 //! The JSON record is printed after all checks; it is not a promotion verdict.
 use a_simple_life::bitgrid::BitGrid;
 use a_simple_life::generators::random_soup;
@@ -265,6 +265,20 @@ fn one(case: Case, candidate: bool) -> Result<Value, String> {
         "gcNodesAfter":after_mark,"lastGcReason":reason,"reclaimObserved":evidence_reclaimed,
         "pressurePassed":pressure_ok,"boardUnchanged":true,"scalarAllLanesEqual":true,
     }))
+}
+
+#[test]
+fn cold_marked_query_matches_literal_response_and_snapshot() -> Result<(), String> {
+    let case = CASES[0];
+    let baseline = one(case, false)?;
+    let candidate = one(case, true)?;
+    for field in ["responseSha256", "snapshotSha256"] {
+        let expected = baseline[field].as_str().ok_or("missing literal digest")?;
+        assert_eq!(candidate[field].as_str(), Some(expected));
+    }
+    assert_eq!(baseline["sourceReads"], 0);
+    assert_eq!(candidate["sourceReads"], 93);
+    Ok(())
 }
 
 #[test]
