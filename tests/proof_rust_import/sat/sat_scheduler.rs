@@ -136,9 +136,7 @@ pub fn translate(source: &str) -> Result<String, String> {
     {
         return Err("SAT scheduler fallback continuation".into());
     }
-    Ok(r#"definition rust_sat_scheduler_root :: "'a option \<Rightarrow> 'a \<Rightarrow> 'a" where
-  "rust_sat_scheduler_root dispatch continuation = (case dispatch of Some result \<Rightarrow> result | None \<Rightarrow> continuation)"
-"#.into())
+    Ok(include_str!("fixtures/rust_sat_scheduler_root.thy.fixture").into())
 }
 
 /// Check the root fast path's failure barrier before projecting publication.
@@ -186,10 +184,5 @@ pub fn translate_publication(results: &str, memory: &str) -> Result<String, Stri
     {
         return Err("SAT cancellation failure flag changed".into());
     }
-    Ok(r#"definition rust_sat_poll_failed :: "bool \<Rightarrow> bool \<Rightarrow> bool" where
-  "rust_sat_poll_failed cancelled failed = (cancelled \<or> failed)"
-definition rust_sat_fast_publication_gate :: "bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool" where
-  "rust_sat_fast_publication_gate failed_at_result failed_at_probe failed_at_canonical =
-    (\<not> failed_at_result \<and> \<not> failed_at_probe \<and> \<not> failed_at_canonical)"
-"#.into())
+    Ok(include_str!("fixtures/rust_sat_poll_failed.thy.fixture").into())
 }

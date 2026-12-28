@@ -1,0 +1,16 @@
+definition rust_shape_new_bytes :: "32 word \<Rightarrow> 8 word list" where
+  "rust_shape_new_bytes orbit = [ucast orbit, ucast (drop_bit 8 orbit), ucast (drop_bit 16 orbit), ucast (drop_bit 24 orbit), 0]"
+definition rust_shape_raw_bytes :: "8 word list \<Rightarrow> 32 word" where
+  "rust_shape_raw_bytes xs = ((ucast (xs ! 0) :: 32 word) OR push_bit 8 (ucast (xs ! 1)) OR push_bit 16 (ucast (xs ! 2)) OR push_bit 24 (ucast (xs ! 3)))"
+definition rust_shape_replace_frame :: "8 word list \<Rightarrow> 8 word \<Rightarrow> 8 word list" where
+  "rust_shape_replace_frame xs frame = xs[4 := frame]"
+definition rust_shape_frame_code :: "8 word list \<Rightarrow> nat option" where
+  "rust_shape_frame_code xs = (if unat (xs ! 4) < 8 then Some (rust_d4_all ! unat (xs ! 4)) else None)"
+definition rust_shape_index :: "nat \<Rightarrow> 8 word list \<Rightarrow> nat option" where
+  "rust_shape_index usize_bits xs = (if unat (rust_shape_raw_bytes xs) < 2^usize_bits then Some (unat (rust_shape_raw_bytes xs)) else None)"
+definition rust_shape_legacy_raw :: "32 word \<Rightarrow> 32 word" where
+  "rust_shape_legacy_raw orbit = orbit"
+definition rust_shape_legacy_widen :: "32 word \<Rightarrow> 64 word" where
+  "rust_shape_legacy_widen orbit = ucast orbit"
+definition rust_shape_widen :: "8 word list \<Rightarrow> 64 word" where
+  "rust_shape_widen xs = ((ucast (xs ! 0) :: 64 word) OR push_bit 8 (ucast (xs ! 1)) OR push_bit 16 (ucast (xs ! 2)) OR push_bit 24 (ucast (xs ! 3)) OR push_bit 32 (ucast (xs ! 4)))"

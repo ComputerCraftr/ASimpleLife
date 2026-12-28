@@ -1,0 +1,18 @@
+
+definition rust_encoded_direct_chart :: "8 word list \<Rightarrow> bool" where
+  "rust_encoded_direct_chart frame = (length frame = 4 \<and>
+    (\<exists>rotation<4. frame = map (\<lambda>i. of_nat ((i+rotation) mod 4)) [0..<4] \<or>
+      frame = map (\<lambda>i. of_nat ((rotation+4-i) mod 4)) [0..<4]))"
+definition rust_encoded_bounded_admission :: "64 word list \<Rightarrow> 8 word list \<Rightarrow> nat \<Rightarrow> 8 word list \<Rightarrow> 8 word list \<Rightarrow> 8 word option" where
+  "rust_encoded_bounded_admission words seam prior first second =
+    (if seam \<noteq> [0,1,2,3] \<or> prior = 0 \<or> prior \<ge> 8 \<or>
+       \<not> rust_encoded_direct_chart first \<or> \<not> rust_encoded_direct_chart second \<or>
+       (rust_encoded_chart first = None) \<noteq> (rust_encoded_chart second = None)
+     then None else rust_source_authenticate words)"
+definition rust_encoded_sector_admission :: "64 word list \<Rightarrow> 8 word list \<Rightarrow> nat \<Rightarrow> 8 word list \<Rightarrow> 8 word list \<Rightarrow> 8 word option" where
+  "rust_encoded_sector_admission words seam prior first second =
+    (if seam \<noteq> [0,1,2,3] \<or> prior = 0 \<or> prior \<ge> 8 \<or>
+       (\<not> rust_encoded_direct_chart first \<and> rust_encoded_chart first = None) \<or>
+       (\<not> rust_encoded_direct_chart second \<and> rust_encoded_chart second = None) \<or>
+       (rust_encoded_chart first = None) \<noteq> (rust_encoded_chart second = None)
+     then None else rust_source_authenticate words)"

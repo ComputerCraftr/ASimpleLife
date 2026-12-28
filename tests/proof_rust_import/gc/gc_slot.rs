@@ -212,14 +212,5 @@ pub fn translate_window(source: &str, arena: &str) -> Result<String, String> {
     if *shift != expected_shift || *len != expected_len {
         return Err("changed arena segment geometry".into());
     }
-    Ok(r#"definition rust_slot_first_segment :: "nat \<Rightarrow> nat" where
-  "rust_slot_first_segment minimum = (minimum + 1) div 4096"
-definition rust_slot_window_end :: "nat \<Rightarrow> nat \<Rightarrow> nat" where
-  "rust_slot_window_end first segments = min segments (first + 4096)"
-fun rust_slot_scan :: "(nat \<Rightarrow> bool) \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat option" where
-  "rust_slot_scan hit first 0 = None" |
-  "rust_slot_scan hit first (Suc n) = (if hit first then Some first else rust_slot_scan hit (Suc first) n)"
-definition rust_slot_progress :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat" where
-  "rust_slot_progress next stop polls = min stop (next + 63 * polls)"
-"#.into())
+    Ok(include_str!("fixtures/rust_slot_first_segment.thy.fixture").into())
 }

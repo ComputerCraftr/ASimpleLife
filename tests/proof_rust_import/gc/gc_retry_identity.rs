@@ -518,34 +518,5 @@ fn translate_for(
     }
     // commit_reusable_node's generation check and row argument are bound
     // in gc_walk. Observe the children and payload of each physical row.
-    Ok(r#"definition rust_gc_claim_write :: "(nat \<Rightarrow> nat) \<Rightarrow> (nat \<Rightarrow> 'a) \<Rightarrow>
-    nat \<Rightarrow> 'a \<Rightarrow> ((nat \<Rightarrow> nat) \<times> (nat \<Rightarrow> 'a)) option" where
-  "rust_gc_claim_write gens rows i row = (case rust_claim_slot (gens i) of
-    None \<Rightarrow> None | Some g \<Rightarrow> Some (gens(i := g), rows(i := row)))"
-definition rust_retry_publish_root :: "'a \<Rightarrow> 'a list" where
-  "rust_retry_publish_root root = [root]"
-definition rust_retry_remap_root :: "('a \<Rightarrow> 'b option) \<Rightarrow> 'a \<Rightarrow> 'b list" where
-  "rust_retry_remap_root remap root = (case remap root of None \<Rightarrow> [] | Some newroot \<Rightarrow> [newroot])"
-definition rust_retry_gate :: "bool \<Rightarrow> bool" where "rust_retry_gate injected = (\<not> injected)"
-definition rust_retry_flag :: "bool \<Rightarrow> bool" where "rust_retry_flag budget_denial = budget_denial"
-definition rust_retry_budget_recorded :: "bool \<Rightarrow> bool \<Rightarrow> bool" where
-  "rust_retry_budget_recorded over_limit preflight_refused = (over_limit \<or> preflight_refused)"
-definition rust_dense_epoch :: "64 word \<Rightarrow> 64 word option" where
-  "rust_dense_epoch epoch = (if epoch = -1 then None else Some (epoch + 1))"
-fun gc_dense_scan :: "nat set \<Rightarrow> nat \<Rightarrow> nat \<times> (nat \<Rightarrow> nat option)" where
-  "gc_dense_scan M 0 = (0, \<lambda>_. None)"
-| "gc_dense_scan M (Suc n) =
-    (let (live, table) = gc_dense_scan M n in
-      if n \<in> M then (Suc live, table(n := Some live)) else (live, table))"
-
-
-fun rust_dense_rows :: "nat set \<Rightarrow> ((nat \<Rightarrow> nat option) \<Rightarrow> 'a \<Rightarrow> 'a) \<Rightarrow>
-    (nat \<Rightarrow> 'a) \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> 'a" where
-  "rust_dense_rows M f rows 0 = rows"
-| "rust_dense_rows M f rows (Suc n) =
-    (let before_rows = rust_dense_rows M f rows n in
-      if n \<in> M then before_rows(fst (gc_dense_scan M n) :=
-          f (snd (gc_dense_scan M (Suc n))) (before_rows n))
-      else before_rows)"
-"#.to_owned())
+    Ok(include_str!("fixtures/rust_gc_claim_write.thy.fixture").to_owned())
 }

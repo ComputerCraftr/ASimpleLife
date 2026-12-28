@@ -1,0 +1,4 @@
+
+definition rust_parent_receiver_live :: "nat \<Rightarrow> bool \<Rightarrow> bool" where
+  "rust_parent_receiver_live neighbors center \<longleftrightarrow>
+    neighbors = 3 \<or> (neighbors = 2 \<and> center)"

@@ -236,8 +236,5 @@ pub fn translate(source: &str, memory: &str) -> Result<String, String> {
             return Err("ready batch owner or drop changed".into());
         }
     }
-    Ok(r#"definition rust_batch_disposition :: "bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> nat" where
-  "rust_batch_disposition present poll_failed valid =
-    (if \<not> present then 0 else if poll_failed \<or> \<not> valid then 1 else 2)"
-"#.into())
+    Ok(include_str!("fixtures/rust_batch_disposition.thy.fixture").into())
 }

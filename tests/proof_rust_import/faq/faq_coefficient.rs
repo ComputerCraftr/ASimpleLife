@@ -107,10 +107,5 @@ pub fn translate(source: &str) -> Result<String, String> {
     {
         return Err("changed marked coefficient arithmetic".into());
     }
-    Ok(
-        r#"definition rust_marked_coefficient :: "nat \<Rightarrow> 8 word" where
-  "rust_marked_coefficient n = of_nat ((n * (n - 1) div 2) mod 25)"
-"#
-        .into(),
-    )
+    Ok(include_str!("fixtures/rust_marked_coefficient.thy.fixture").into())
 }

@@ -993,7 +993,5 @@ pub fn translate_restore(source: &str) -> Result<String, String> {
     {
         return Err("changed reserved rollback or sample invalidation".into());
     }
-    Ok(r#"definition rust_gc_restore_segment :: "nat option \<Rightarrow> int \<Rightarrow> int \<Rightarrow> 64 word \<Rightarrow> bool \<Rightarrow> (nat option \<times> int \<times> int \<times> 64 word \<times> bool \<times> nat option \<times> nat option)" where
-  "rust_gc_restore_segment root x y generation centered = (root,x,y,generation,centered,None,None)"
-"#.into())
+    Ok(include_str!("fixtures/rust_gc_restore_segment.thy.fixture").into())
 }

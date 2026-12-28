@@ -1,0 +1,17 @@
+definition rust_result_owner_order :: "nat list" where
+  "rust_result_owner_order = [0,1,2,3,4,5,6,7,8]"
+definition rust_result_owner_names :: "string list" where
+  "rust_result_owner_names = [''jump'', ''root'', ''overlap'', ''oriented'', ''materialized_packed'',
+    ''structural_fast_path'', ''packed_structural_fast_path'', ''shells'', ''bounds'']"
+fun rust_result_owner_poll :: "'a option list \<Rightarrow> nat \<Rightarrow> ('a option list \<times> nat \<times> nat \<times> bool)" where
+  "rust_result_owner_poll [] budget = ([],budget,0,True)" |
+  "rust_result_owner_poll (x # xs) 0 = (x # xs,0,0,False)" |
+  "rust_result_owner_poll (None # xs) (Suc budget) =
+     (case rust_result_owner_poll xs budget of (ys,left,visited,done) \<Rightarrow>
+       (None # ys,left,Suc visited,done))" |
+  "rust_result_owner_poll (Some x # xs) (Suc budget) = (None # xs,budget,1,False)"
+fun rust_result_owner_changes :: "'a option list \<Rightarrow> 'a option list \<Rightarrow> nat" where
+  "rust_result_owner_changes [] ys = 0" |
+  "rust_result_owner_changes (x # xs) [] = 0" |
+  "rust_result_owner_changes (x # xs) (y # ys) =
+    (if x = y then 0 else 1) + rust_result_owner_changes xs ys"

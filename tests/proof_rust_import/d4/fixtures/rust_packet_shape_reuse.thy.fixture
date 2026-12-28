@@ -1,0 +1,4 @@
+definition rust_packet_shape_reuse :: "'a \<Rightarrow> 'a \<Rightarrow> bool \<Rightarrow> 64 word \<Rightarrow> ('a \<times> 64 word \<times> bool)" where
+  "rust_packet_shape_reuse old new published revision =
+    (if published then (new, (if revision = -1 then -1 else revision + 1), True)
+     else (old, revision, False))"

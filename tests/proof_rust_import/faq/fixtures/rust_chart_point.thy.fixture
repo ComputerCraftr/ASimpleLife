@@ -1,0 +1,12 @@
+
+definition rust_chart_point :: "nat \<Rightarrow> nat \<times> nat \<Rightarrow> (nat \<times> nat) option" where
+  "rust_chart_point frame xy =
+    (if frame \<ge> 8 \<or> fst xy > 15 \<or> snd xy > 15 then None else
+     Some (foldl (\<lambda>(x,y) _. (15 - y,x))
+       (if frame mod 2 = 1 then (15 - fst xy,snd xy) else xy) [0..<frame div 2]))"
+
+definition rust_valid_chart :: "nat \<Rightarrow> nat list \<Rightarrow> (nat \<times> nat) list \<Rightarrow> bool" where
+  "rust_valid_chart frame seam marks =
+    (seam = [0,1,2,3,4,5] \<and> length marks = 2 \<and>
+      rust_chart_point frame (6,7) = Some (marks ! 0) \<and>
+      rust_chart_point frame (8,7) = Some (marks ! 1))"

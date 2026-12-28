@@ -1,0 +1,4 @@
+
+definition rust_two_value_first_hit :: "16 word \<Rightarrow> 16 word \<Rightarrow> 8 word option" where
+  "rust_two_value_first_hit first_value second_value =
+     (if first_value \<noteq> 0 then Some 0 else if second_value \<noteq> 0 then Some 1 else None)"

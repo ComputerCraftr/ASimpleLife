@@ -181,10 +181,5 @@ pub fn translate(source: &str) -> Result<String, String> {
     {
         return Err("SAT scalar result".into());
     }
-    Ok(r#"definition rust_sat_advance_tile :: "64 word \<Rightarrow> bool \<Rightarrow> 64 word option" where
-  "rust_sat_advance_tile tile is_odd = (case List.find (\<lambda>p. fst p = tile) rust_sat_phases of None \<Rightarrow> None | Some p \<Rightarrow> Some (if is_odd then snd p else tile))"
-
-definition rust_sat_advance_scalar :: "64 word list \<Rightarrow> bool \<Rightarrow> 64 word list option" where
-  "rust_sat_advance_scalar tiles is_odd = foldr (\<lambda>tile acc. case (rust_sat_advance_tile tile is_odd, acc) of (Some value, Some rest) \<Rightarrow> Some (value # rest) | _ \<Rightarrow> None) tiles (Some [])"
-"#.into())
+    Ok(include_str!("fixtures/rust_sat_advance_tile.thy.fixture").into())
 }

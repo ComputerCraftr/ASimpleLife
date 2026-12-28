@@ -132,15 +132,7 @@ pub fn translate(rows: &str, trim: &str, gc: &str) -> Result<String, String> {
     if !compact.ends_with(&tail) {
         return Err("changed trim publication position".into());
     }
-    Ok(r#"definition rust_shape_tail_required :: "nat \<Rightarrow> nat" where
-  "rust_shape_tail_required live = (live + 4095) div 4096"
-definition rust_shape_tail_slice :: "nat \<Rightarrow> nat \<Rightarrow> nat list \<Rightarrow> nat \<times> nat list \<times> nat" where
-  "rust_shape_tail_slice live budget capacities =
-    (let count = min budget (length capacities - rust_shape_tail_required live) in
-      (budget - count, take (length capacities - count) capacities,
-       sum_list (drop (length capacities - count) capacities)))"
-"#
-    .into())
+    Ok(include_str!("fixtures/rust_shape_tail_required.thy.fixture").into())
 }
 
 /// Pin the non-reserved compact backing path and mandatory preflight.
@@ -401,25 +393,5 @@ pub fn translate_backing(
     {
         return Err("compact backing reserve publication order".into());
     }
-    Ok(r#"definition rust_shape_backing_charge :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat" where
-  "rust_shape_backing_charge old first_new full_pages page_size row_bytes directory_bytes =
-    (if first_new > old then first_new else 0) * row_bytes + full_pages * page_size * row_bytes + directory_bytes"
-definition rust_shape_backing_checked :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat option" where
-  "rust_shape_backing_checked old first_new missing gc_empty gc_target gc_page row_bytes directory_entry gc_directory usize_limit wide_limit =
-    (let omitted = (if gc_empty \<and> missing > 0 then 1 else 0);
-         gc_full = missing - omitted;
-         gc_first = (if first_new > old then first_new else 0);
-         page_rows = gc_full * gc_page;
-         gc_rows = gc_first + page_rows;
-         gc_dir = (if gc_directory then gc_target * directory_entry else 0);
-         gc_total = gc_dir + gc_rows * row_bytes
-     in if missing < omitted \<or> page_rows > usize_limit \<or> gc_rows > usize_limit \<or>
-           gc_dir > usize_limit \<or> gc_rows * row_bytes > wide_limit \<or> gc_total > wide_limit
-        then None else Some gc_total)"
-definition rust_shape_backing_commit :: "bool \<Rightarrow> (nat \<times> 'a list) list \<Rightarrow> nat option \<Rightarrow> (nat \<times> 'a list) list \<Rightarrow> (nat \<times> 'a list) list" where
-  "rust_shape_backing_commit success old first_owner new_pages =
-    (if \<not> success then old else
-       (case old of [] \<Rightarrow> new_pages | (owner, contents) # tail \<Rightarrow>
-          (case first_owner of None \<Rightarrow> (owner, contents) | Some fresh \<Rightarrow> (fresh, contents)) # tail @ new_pages))"
-"#.into())
+    Ok(include_str!("fixtures/rust_shape_backing_charge.thy.fixture").into())
 }

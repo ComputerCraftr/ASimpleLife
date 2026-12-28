@@ -1,0 +1,5 @@
+
+fun rust_parent_find_port :: "'a list \<Rightarrow> 'a \<Rightarrow> nat option" where
+  "rust_parent_find_port [] position = None"
+| "rust_parent_find_port (candidate # rest) position =
+     (if candidate = position then Some 0 else map_option Suc (rust_parent_find_port rest position))"

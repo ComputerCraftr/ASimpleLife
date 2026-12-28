@@ -155,37 +155,7 @@ pub fn render(source: &str, deep_source: &str, leaf_source: &str) -> Result<Stri
             return Err(format!("encoded caller changed: {name}"));
         }
     }
-    Ok(r#"
-definition rust_encoded_swap :: "64 word \<Rightarrow> nat \<Rightarrow> 64 word \<Rightarrow> 64 word" where
-  "rust_encoded_swap w n m = (let moved = (w XOR drop_bit n w) AND m in w XOR moved XOR push_bit n moved)"
-definition rust_encoded_unpack :: "64 word \<Rightarrow> 64 word" where
-  "rust_encoded_unpack reversed_prefix =
-    rust_encoded_swap (rust_encoded_swap (rust_encoded_swap reversed_prefix 2 0x0c0c0c0c0c0c0c0c)
-      8 0x0000ff000000ff00) 4 0x00f000f000f000f0"
-definition rust_encoded_tile_slot :: "nat \<Rightarrow> nat \<Rightarrow> nat" where
-  "rust_encoded_tile_slot quadrant local = ((quadrant div 2) * 2 + local div 2) * 4 + (quadrant mod 2) * 2 + local mod 2"
-definition rust_encoded_assembled_words :: "64 word list \<Rightarrow> 64 word list" where
-  "rust_encoded_assembled_words prefixes = map (\<lambda>slot. rust_encoded_unpack
-    (prefixes ! rust_encoded_tile_slot (slot div 4) (slot mod 4))) [0..<16]"
-text \<open>This legacy projection is the preflight of the identity-only branch, not the physical-seam dispatcher.\<close>
-definition rust_encoded_preflight_refuses :: "8 word list \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool" where
-  "rust_encoded_preflight_refuses seam prior modulus \<longleftrightarrow>
-    seam \<noteq> [0,1,2,3] \<or> prior = 0 \<or> prior \<ge> modulus"
-definition rust_encoded_dispatch :: "bool \<Rightarrow> bool \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> 'a option \<Rightarrow> 'a option" where
-  "rust_encoded_dispatch enabled sector limit level cancelled_before epoch_before epoch_after cancelled_after selected =
-    (if \<not> enabled \<or> \<not> sector \<or> limit < 20000 \<or> level \<noteq> 5 \<or> cancelled_before then None
-     else case selected of None \<Rightarrow> None | Some value \<Rightarrow>
-       if epoch_after \<noteq> epoch_before \<or> cancelled_after then None else Some value)"
-text \<open>The failure flag represents the actual sticky allocation or cancellation failure. Interning and joining are abstract callbacks; the model does not establish their lifetime or frame invariants.\<close>
-definition rust_encoded_parent_produce :: "bool \<Rightarrow> bool \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> 'a option \<Rightarrow> bool \<Rightarrow> 'b \<Rightarrow> 'b \<Rightarrow> ('b option \<times> bool)" where
-  "rust_encoded_parent_produce enabled sector limit level cancel_before epoch_before epoch_after cancel_solved crop failed dead result =
-    (if \<not> enabled \<or> \<not> sector \<or> limit < 20000 \<or> level \<noteq> 5 then (None, False)
-     else if cancel_before then (Some dead, True)
-     else case crop of None \<Rightarrow> (None, False) | Some _ \<Rightarrow>
-       if epoch_after \<noteq> epoch_before then (Some dead, False)
-       else if cancel_solved \<or> failed then (Some dead, True)
-       else (Some result, False))"
-"#.to_string())
+    Ok(include_str!("fixtures/rust_encoded_swap.thy.fixture").to_string())
 }
 
 /// Bind the synchronous scheduler exclusion and the level-five wave's
@@ -353,13 +323,7 @@ pub fn render_scheduler(advance: &str, wave: &str, gc: &str) -> Result<String, S
     {
         return Err("encoded producer publication order changed".into());
     }
-    Ok(r#"
-definition rust_encoded_wave_publish :: "'a option \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> 'a option" where
-  "rust_encoded_wave_publish result failed cancelled =
-    (if failed \<or> cancelled then None else result)"
-definition rust_encoded_scheduler_window :: "bool \<Rightarrow> bool" where
-  "rust_encoded_scheduler_window is_empty = (\<not> is_empty)"
-"#.into())
+    Ok(include_str!("fixtures/rust_encoded_wave_publish.thy.fixture").into())
 }
 
 /// Check the private session owners and the safepoint gate used to create a
@@ -651,14 +615,7 @@ pub fn render_owned_hit(results: &str) -> Result<String, String> {
     if materializer != &expected {
         return Err("encoded owned materializer changed".into());
     }
-    Ok(r#"
-text \<open>The cache callbacks return an opaque packed payload and its stored frame. Lookup validity, liveness and the materializer implementation remain separate contracts.\<close>
-definition rust_encoded_owned_hit :: "bool \<Rightarrow> ('p \<times> nat) option \<Rightarrow> ('p \<times> nat) option \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> (nat \<Rightarrow> nat) \<Rightarrow> ('p \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> 'a) \<Rightarrow> 'a option option" where
-  "rust_encoded_owned_hit allowed retained active representative failed inv_fn materialize =
-    (if \<not> allowed then None else
-      case (if retained = None then active else retained) of None \<Rightarrow> None
-       | Some (payload, frame) \<Rightarrow> Some (if failed then None else Some (materialize payload frame (inv_fn representative))))"
-"#.into())
+    Ok(include_str!("fixtures/rust_encoded_owned_hit.thy.fixture").into())
 }
 
 /// Bind the final child permutation and failure barrier of each completed
@@ -800,19 +757,7 @@ pub fn render_transform_frame(source: &str) -> Result<String, String> {
             "encoded transform frame publication changed: {mismatch:?}"
         ));
     }
-    Ok(r#"
-text \<open>This is the checked final frame operation only; it does not establish the preceding traversal, child identity, interning, or cache liveness.\<close>
-definition rust_encoded_transform_children :: "nat list \<Rightarrow> 'a list \<Rightarrow> 'a list" where
-  "rust_encoded_transform_children permutation children = map (\<lambda>q. children ! (permutation ! q)) [0..<4]"
-definition rust_encoded_transform_commit :: "bool \<Rightarrow> 'a \<Rightarrow> 'a option" where
-  "rust_encoded_transform_commit failed result = (if failed then None else Some result)"
-
-definition rust_encoded_transform_child :: "bool \<Rightarrow> 'a \<Rightarrow> 'a option \<Rightarrow> 'a option \<Rightarrow> 'a option" where
-  "rust_encoded_transform_child leaf leaf_id cached previous =
-    (if leaf then Some leaf_id else case cached of Some cached_id \<Rightarrow> Some cached_id | None \<Rightarrow> previous)"
-definition rust_encoded_transform_complete :: "'a list \<Rightarrow> nat \<Rightarrow> 'a \<Rightarrow> 'a list" where
-  "rust_encoded_transform_complete children next_child completed = children[next_child - 1 := completed]"
-"#.into())
+    Ok(include_str!("fixtures/rust_encoded_transform_children.thy.fixture").into())
 }
 
 /// Bind the bounded direct-chart demand guard and its chart-decoding callees.
@@ -885,24 +830,9 @@ pub fn render_direct_admission(source: &str) -> Result<String, String> {
     if !matches!(fields.as_slice(), [field] if field.attrs.is_empty() && field.expr == expected) {
         return Err("scalar encoded powers changed".into());
     }
-    Ok(r#"
-definition rust_encoded_direct_chart :: "8 word list \<Rightarrow> bool" where
-  "rust_encoded_direct_chart frame = (length frame = 4 \<and>
-    (\<exists>rotation<4. frame = map (\<lambda>i. of_nat ((i+rotation) mod 4)) [0..<4] \<or>
-      frame = map (\<lambda>i. of_nat ((rotation+4-i) mod 4)) [0..<4]))"
-definition rust_encoded_bounded_admission :: "64 word list \<Rightarrow> 8 word list \<Rightarrow> nat \<Rightarrow> 8 word list \<Rightarrow> 8 word list \<Rightarrow> 8 word option" where
-  "rust_encoded_bounded_admission words seam prior first second =
-    (if seam \<noteq> [0,1,2,3] \<or> prior = 0 \<or> prior \<ge> 8 \<or>
-       \<not> rust_encoded_direct_chart first \<or> \<not> rust_encoded_direct_chart second \<or>
-       (rust_encoded_chart first = None) \<noteq> (rust_encoded_chart second = None)
-     then None else rust_source_authenticate words)"
-definition rust_encoded_sector_admission :: "64 word list \<Rightarrow> 8 word list \<Rightarrow> nat \<Rightarrow> 8 word list \<Rightarrow> 8 word list \<Rightarrow> 8 word option" where
-  "rust_encoded_sector_admission words seam prior first second =
-    (if seam \<noteq> [0,1,2,3] \<or> prior = 0 \<or> prior \<ge> 8 \<or>
-       (\<not> rust_encoded_direct_chart first \<and> rust_encoded_chart first = None) \<or>
-       (\<not> rust_encoded_direct_chart second \<and> rust_encoded_chart second = None) \<or>
-       (rust_encoded_chart first = None) \<noteq> (rust_encoded_chart second = None)
-     then None else rust_source_authenticate words)"
-
-"#.into())
+    Ok(concat!(
+        include_str!("fixtures/rust_encoded_direct_chart.thy.fixture"),
+        "\n"
+    )
+    .into())
 }

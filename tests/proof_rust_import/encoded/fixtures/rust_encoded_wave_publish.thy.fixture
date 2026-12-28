@@ -1,0 +1,6 @@
+
+definition rust_encoded_wave_publish :: "'a option \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> 'a option" where
+  "rust_encoded_wave_publish result failed cancelled =
+    (if failed \<or> cancelled then None else result)"
+definition rust_encoded_scheduler_window :: "bool \<Rightarrow> bool" where
+  "rust_encoded_scheduler_window is_empty = (\<not> is_empty)"

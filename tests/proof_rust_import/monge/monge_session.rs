@@ -126,19 +126,7 @@ pub fn translate(source: &str) -> Result<String, String> {
     if actual.vis != expected.vis || actual.sig != expected.sig || actual.block != expected.block {
         return Err("Monge session source boundary changed".into());
     }
-    Ok(r#"definition rust_monge_session_reads :: "bool \<Rightarrow> nat" where
-  "rust_monge_session_reads carry = (if carry then 93 else 92)"
-definition rust_monge_session_node_work :: "bool \<Rightarrow> nat \<Rightarrow> nat" where
-  "rust_monge_session_node_work carry level = rust_monge_session_reads carry * (level + 1)"
-definition rust_monge_session :: "bool \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> (nat \<Rightarrow> ('a \<times> nat) option) \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> ('a \<times> nat) option" where
-  "rust_monge_session enabled budget limit cancelled origin_ok root_ok carry level usize_max solve post_cancel epoch_ok =
-    (let work = rust_monge_session_node_work carry level in
-      if \<not> enabled \<or> budget > limit \<or> budget > usize_max \<or> cancelled \<or> \<not> origin_ok \<or> \<not> root_ok \<or>
-         level + 1 > usize_max \<or> work > usize_max \<or> work > budget then None
-      else case solve (budget - work) of None \<Rightarrow> None | Some (value,inner_work) \<Rightarrow>
-        if inner_work + work > usize_max \<or> post_cancel \<or> \<not> epoch_ok then None
-        else Some (value,inner_work + work))"
-"#.into())
+    Ok(include_str!("fixtures/rust_monge_session_reads.thy.fixture").into())
 }
 
 /// Import both sets of physical labels. The search uses the same point
@@ -331,8 +319,5 @@ pub fn retained_key(source: &str) -> Result<String, String> {
     if !checks.into_iter().all(|value| value) {
         return Err("incomplete retained key".into());
     }
-    Ok(r#"definition rust_monge_retained_key :: "nat \<Rightarrow> nat \<Rightarrow> (int \<times> int) \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> (int \<times> int) \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> bool" where
-  "rust_monge_retained_key saved_root saved_epoch saved_origin saved_frame saved_carry root epoch origin frame carry =
-    (saved_root = root \<and> saved_epoch = epoch \<and> saved_origin = origin \<and> saved_frame = frame \<and> saved_carry = carry)"
-"#.into())
+    Ok(include_str!("fixtures/rust_monge_retained_key.thy.fixture").into())
 }

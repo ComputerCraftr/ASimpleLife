@@ -62,11 +62,7 @@ pub fn translate(source: &str) -> Result<String, String> {
     if method.block != expected {
         return Err("changed transactional shape reuse".into());
     }
-    Ok(r#"definition rust_packet_shape_reuse :: "'a \<Rightarrow> 'a \<Rightarrow> bool \<Rightarrow> 64 word \<Rightarrow> ('a \<times> 64 word \<times> bool)" where
-  "rust_packet_shape_reuse old new published revision =
-    (if published then (new, (if revision = -1 then -1 else revision + 1), True)
-     else (old, revision, False))"
-"#.into())
+    Ok(include_str!("fixtures/rust_packet_shape_reuse.thy.fixture").into())
 }
 
 /// Check append publication and its free-row branch in the actual owner.
@@ -115,7 +111,5 @@ pub fn translate_append(source: &str) -> Result<String, String> {
     if method.block != expected {
         return Err("changed shape insertion or rollback".into());
     }
-    Ok(r#"definition rust_packet_shape_append :: "'a list \<Rightarrow> 'a \<Rightarrow> bool \<Rightarrow> 'a list" where
-  "rust_packet_shape_append rows meta published = (if published then rows @ [meta] else rows)"
-"#.into())
+    Ok(include_str!("fixtures/rust_packet_shape_append.thy.fixture").into())
 }

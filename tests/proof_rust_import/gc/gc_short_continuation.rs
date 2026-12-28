@@ -188,6 +188,5 @@ pub fn translate(stream: &str, owner: &str) -> Result<String, String> {
     {
         return Err("changed pooled stream admission".into());
     }
-    Ok(r#"definition rust_short_continuation :: "bool \<Rightarrow> bool \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool" where
-  "rust_short_continuation whole old n multiply_ok one = (whole \<and> (old \<or> (n > 1 \<and> multiply_ok \<and> n * 4194304 \<le> 16777216 \<and> one)))""#.into())
+    Ok(include_str!("fixtures/rust_short_continuation.thy.fixture").into())
 }

@@ -454,53 +454,7 @@ pub fn render(source: &str, parent: &str) -> Result<String, String> {
     if actual_result != &expected_result {
         return Err("unsupported physical first-hit result".into());
     }
-    let definitions = r#"
-definition rust_physical_centres :: "(int \<times> int) list" where
-  "rust_physical_centres = map (\<lambda>p. (fst p + rust_physical_source_offset_x, snd p + rust_physical_source_offset_y)) rust_glider_ports"
-definition rust_physical_destination :: "nat \<Rightarrow> nat \<Rightarrow> nat option" where
-  "rust_physical_destination action source =
-    List.find (\<lambda>destination. rust_physical_centres ! destination =
-      rust_d4_coordinate action (int rust_physical_source_extent) (fst (rust_physical_centres ! source))
-        (snd (rust_physical_centres ! source))) [0..<4]"
-definition rust_physical_map :: "nat \<Rightarrow> nat list option" where
-  "rust_physical_map action =
-    (if list_all (\<lambda>i. rust_physical_destination action i \<noteq> None) [0..<4]
-      then Some (map (\<lambda>i. the (rust_physical_destination action i)) [0..<4]) else None)"
-definition rust_physical_inverse :: "nat list \<Rightarrow> nat list" where
-  "rust_physical_inverse seam = map (\<lambda>j. case List.find (\<lambda>i. seam ! i = j) [0..<4] of Some i \<Rightarrow> i | None \<Rightarrow> 0) [0..<4]"
-definition rust_physical_admit :: "nat list \<Rightarrow> (nat \<times> nat list) option" where
-  "rust_physical_admit seam =
-    (case List.find (\<lambda>action. rust_physical_map action = Some seam) rust_d4_all of
-       None \<Rightarrow> None | Some action \<Rightarrow> Some (action, rust_physical_inverse seam))"
-definition rust_physical_preflight_refuses :: "nat list \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool" where
-  "rust_physical_preflight_refuses seam prior modulus \<longleftrightarrow>
-    rust_physical_admit seam = None \<or> prior = 0 \<or> prior \<ge> modulus"
-definition rust_physical_select :: "nat list \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> 'a option \<Rightarrow> 'a option \<Rightarrow> 'a option" where
-  "rust_physical_select seam prior modulus identity_result physical_result =
-    (if rust_physical_preflight_refuses seam prior modulus then None
-     else if seam = [0,1,2,3] then identity_result else physical_result)"
-definition rust_physical_composed :: "nat list \<Rightarrow> 8 word list \<Rightarrow> 8 word list \<Rightarrow> 8 word list" where
-  "rust_physical_composed seam_inv first second =
-    (let frames = [first,second] in map (\<lambda>i. of_nat (seam_inv ! unat ((frames ! rust_physical_first_frame_index) ! unat ((frames ! rust_physical_second_frame_index) ! i)))) [0..<4])"
-definition rust_physical_first_hit :: "(16 word \<times> 16 word) \<Rightarrow> nat option" where
-  "rust_physical_first_hit values =
-    (if fst values \<noteq> 0 then Some 0 else if snd values \<noteq> 0 then Some 1 else None)"
-definition rust_physical_values :: "8 word \<Rightarrow> 16 word \<Rightarrow> 8 word list \<Rightarrow> 8 word list \<Rightarrow> nat list \<Rightarrow> 16 word list \<Rightarrow> 16 word \<Rightarrow> (16 word \<times> 16 word) option" where
-  "rust_physical_values source prior first second seam_inv covector modulus =
-    (case rust_apply_interval source prior first covector modulus of None \<Rightarrow> None
-     | Some (ignored, value) \<Rightarrow>
-       (case rust_apply_interval source value (rust_physical_composed seam_inv first second) covector modulus of
-        None \<Rightarrow> None | Some (ignored2, final) \<Rightarrow> Some (value, final)))"
-
-definition rust_physical_first_nohit :: "16 word \<Rightarrow> 8 word list \<Rightarrow> 16 word list \<Rightarrow> 16 word \<Rightarrow> 8 word \<Rightarrow> bool" where
-  "rust_physical_first_nohit prior first covector modulus inlet =
-    (case rust_apply_interval inlet prior first covector modulus of None \<Rightarrow> False | Some (channels, value) \<Rightarrow> value = 0)"
-definition rust_physical_second_nohit :: "16 word \<Rightarrow> 8 word list \<Rightarrow> 8 word list \<Rightarrow> nat list \<Rightarrow> 16 word list \<Rightarrow> 16 word \<Rightarrow> 8 word \<Rightarrow> bool" where
-  "rust_physical_second_nohit prior first second seam_inv covector modulus inlet =
-    (case rust_physical_values inlet prior first second seam_inv covector modulus of None \<Rightarrow> False | Some (value, final) \<Rightarrow> value = 0 \<and> final = 0)"
-definition rust_physical_nohit_mask :: "(nat \<Rightarrow> bool) \<Rightarrow> 16 word" where
-  "rust_physical_nohit_mask flag = foldl (\<lambda>acc i. if flag i then acc OR push_bit i (1 :: 16 word) else acc) 0 [0..<16]"
-"#;
+    let definitions = include_str!("fixtures/rust_physical_centres.thy.fixture");
     Ok(format!(
         "definition rust_physical_source_extent :: nat where \"rust_physical_source_extent = {extent}\"\ndefinition rust_physical_source_offset_x :: int where \"rust_physical_source_offset_x = {offset_x}\"\ndefinition rust_physical_source_offset_y :: int where \"rust_physical_source_offset_y = {offset_y}\"\ndefinition rust_physical_first_frame_index :: nat where \"rust_physical_first_frame_index = {first_index}\"\ndefinition rust_physical_second_frame_index :: nat where \"rust_physical_second_frame_index = {second_index}\"\n{definitions}"
     ))

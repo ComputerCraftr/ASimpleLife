@@ -1,0 +1,26 @@
+record rust_flat_answer =
+  flat_children :: "32 word list"
+  flat_level :: "32 word"
+  flat_exponent :: "32 word"
+  flat_fingerprint :: "64 word"
+  flat_result_children :: "32 word list"
+  flat_result_level :: "32 word"
+  flat_flags :: "16 word"
+definition rust_flat_flags :: "16 word \<Rightarrow> bool \<Rightarrow> 16 word \<Rightarrow> 16 word" where
+  "rust_flat_flags frames admitted symmetry = (frames OR (if admitted then 4096 else 0) OR push_bit 13 symmetry)"
+definition rust_flat_pack_frames :: "16 word \<Rightarrow> 16 word \<Rightarrow> 16 word \<Rightarrow> 16 word \<Rightarrow> 16 word" where
+  "rust_flat_pack_frames a b c d = (a OR push_bit 3 b OR push_bit 6 c OR push_bit 9 d)"
+definition rust_flat_new :: "32 word list \<Rightarrow> 32 word \<Rightarrow> 32 word \<Rightarrow> 16 word \<Rightarrow> bool \<Rightarrow> 64 word \<Rightarrow> 32 word list \<Rightarrow> 32 word \<Rightarrow> 16 word \<Rightarrow> rust_flat_answer" where
+  "rust_flat_new children level exponent frames admitted fingerprint result_children result_level symmetry =
+    \<lparr>flat_children=children,flat_level=level,flat_exponent=exponent,flat_fingerprint=fingerprint,
+      flat_result_children=result_children,flat_result_level=result_level,flat_flags=rust_flat_flags frames admitted symmetry\<rparr>"
+definition rust_flat_key :: "rust_flat_answer \<Rightarrow> (32 word list \<times> 32 word \<times> 32 word \<times> 16 word \<times> bool)" where
+  "rust_flat_key row = (flat_children row, flat_level row, flat_exponent row, flat_flags row AND 4095, flat_flags row AND 4096 \<noteq> 0)"
+definition rust_flat_value :: "rust_flat_answer \<Rightarrow> (32 word list \<times> 32 word \<times> nat)" where
+  "rust_flat_value row = (flat_result_children row, flat_result_level row, unat (drop_bit 13 (flat_flags row)))"
+definition rust_flat_replace :: "rust_flat_answer \<Rightarrow> 32 word list \<Rightarrow> 32 word \<Rightarrow> 16 word \<Rightarrow> rust_flat_answer" where
+  "rust_flat_replace row children level symmetry = row\<lparr>flat_result_children := children, flat_result_level := level, flat_flags := (flat_flags row AND 8191) OR push_bit 13 symmetry\<rparr>"
+definition rust_flat_fingerprint_store :: "64 word \<Rightarrow> (32 word \<times> 32 word)" where
+  "rust_flat_fingerprint_store w = (ucast w, ucast (drop_bit 32 w))"
+definition rust_flat_fingerprint_load :: "(32 word \<times> 32 word) \<Rightarrow> 64 word" where
+  "rust_flat_fingerprint_load p = ((ucast (fst p) :: 64 word) OR push_bit 32 (ucast (snd p)))"

@@ -17,7 +17,5 @@ pub fn translate(source: &str) -> Result<String, String> {
     if functions.next().is_some() || *f != expected {
         return Err("unsupported four-tick wrapper".into());
     }
-    Ok(r#"definition rust_candidate_four_tick :: "64 word list \<Rightarrow> 64 word option" where
-  "rust_candidate_four_tick children = rust_candidate_center (rust_candidate_joined_step (rust_candidate_joined_step children)) 2"
-"#.into())
+    Ok(include_str!("fixtures/rust_candidate_four_tick.thy.fixture").into())
 }

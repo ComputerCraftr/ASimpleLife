@@ -1,0 +1,14 @@
+definition rust_atlas_cell :: "(nat \<Rightarrow> nat \<Rightarrow> bool) \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool" where
+  "rust_atlas_cell reader chart x y = reader ((chart mod 4) * 7 + x) ((chart div 4) * 7 + y)"
+
+definition rust_atlas_clear :: "(nat \<Rightarrow> nat \<Rightarrow> bool) \<Rightarrow> nat \<Rightarrow> bool" where
+  "rust_atlas_clear reader chart \<longleftrightarrow> (\<forall>x<7. \<forall>y<7. rust_atlas_border x y \<longrightarrow> \<not> rust_atlas_cell reader chart x y)"
+
+definition rust_atlas_mark :: "(nat \<Rightarrow> nat \<Rightarrow> bool) \<Rightarrow> nat \<Rightarrow> bool" where
+  "rust_atlas_mark reader chart = rust_atlas_life (rust_atlas_cell reader chart 3 3)
+    (length (filter id (map (\<lambda>(x,y). rust_atlas_cell reader chart x y) [(2,2),(3,2),(4,2),(2,3),(4,3),(2,4),(3,4),(4,4)])))"
+
+definition rust_atlas_bind :: "(nat \<Rightarrow> nat \<Rightarrow> bool) \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> (bool list \<times> nat) option" where
+  "rust_atlas_bind reader level budget preflight_ok cancel_during epoch_ok cancel_after =
+    (if \<not> preflight_ok \<or> 588 * (level + 1) + 108 > budget \<or> cancel_during \<or> \<not> epoch_ok \<or> cancel_after \<or> (\<exists>chart<12. \<not> rust_atlas_clear reader chart)
+     then None else Some (map (rust_atlas_mark reader) [0..<12], 588))"

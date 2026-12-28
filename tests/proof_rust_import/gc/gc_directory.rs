@@ -522,22 +522,5 @@ fn translate_for(
     if optional != expected_optional.stmts {
         return Err("changed optional directory byte charge".into());
     }
-    Ok(String::from(
-        r#"definition rust_directory_extra :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat" where
-  "rust_directory_extra used extra cap = (if extra \<noteq> 0 \<and> used + extra \<le> cap then extra else 0)"
-definition rust_directory_charge :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat" where
-  "rust_directory_charge used extra cap = used + rust_directory_extra used extra cap"
-definition rust_directory_publish :: "bool \<Rightarrow> 'a list \<Rightarrow> 'a \<Rightarrow> 'a list" where
-  "rust_directory_publish ready old pending = (if ready then old @ [pending] else old)"
-definition rust_directory_allocator_choice where
-  "rust_directory_allocator_choice preferred_ok different exact_ok =
-    (if preferred_ok then Some True else if different \<and> exact_ok then Some False else None)"
-definition rust_arena_node_hash where
-  "rust_arena_node_hash leaf parent level population children =
-    (if level = 0 then leaf population else parent level children)"
-definition rust_arena_fingerprint_read where
-  "rust_arena_fingerprint_read compact leaf parent level population children cached =
-    (if compact then rust_arena_node_hash leaf parent level population children else cached)"
-"#,
-    ) + &pool_projection)
+    Ok(String::from(include_str!("fixtures/rust_directory_extra.thy.fixture")) + &pool_projection)
 }

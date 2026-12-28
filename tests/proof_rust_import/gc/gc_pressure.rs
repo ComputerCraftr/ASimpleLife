@@ -321,29 +321,7 @@ pub fn translate(
     if last.body != expected_lane || *last.pat != parse_quote!(lane) {
         return Err("resident presence/pinning changed".into());
     }
-    Ok(r#"definition rust_pressure_fits :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool" where
-  "rust_pressure_fits retained transient bytes limit word_limit = (retained + transient + bytes \<le> word_limit \<and> retained + transient + bytes \<le> limit)"
-definition rust_pressure_secondary_bytes :: "nat list \<Rightarrow> nat" where
-  "rust_pressure_secondary_bytes tables = sum_list tables"
-definition rust_pressure_preflight :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> nat \<Rightarrow> bool" where
-  "rust_pressure_preflight retained transient bytes limit word_limit releasable secondary result_bytes enabled after =
-   (if rust_pressure_fits retained transient bytes limit word_limit then True
-    else if \<not> ((releasable \<noteq> 0 \<and> releasable \<le> retained \<and> rust_pressure_fits (retained - releasable) transient bytes limit word_limit) \<or>
-        (secondary \<noteq> 0 \<and> releasable + secondary \<le> retained \<and> rust_pressure_fits (retained - releasable - secondary) transient bytes limit word_limit) \<or>
-        (enabled \<and> result_bytes \<noteq> 0 \<and> releasable + result_bytes \<le> retained \<and> rust_pressure_fits (retained - releasable - result_bytes) transient bytes limit word_limit)) then False
-    else rust_pressure_fits after transient bytes limit word_limit)"
-definition rust_pressure_secondary_release :: "'a \<Rightarrow> 'b \<Rightarrow> nat list \<Rightarrow> ('a \<times> 'b \<times> nat list)" where
-  "rust_pressure_secondary_release active resident secondary = (active, resident, map (\<lambda>_. 0) secondary)"
-definition rust_pressure_present_default :: "bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool" where
-  "rust_pressure_present_default active resident future_pin_ok = (active \<or> resident \<or> future_pin_ok)"
-definition rust_pressure_active_admit :: "nat \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool" where
-  "rust_pressure_active_admit required permitted reclaimed reserve_ok insert_ok =
-    ((required = 0 \<or> permitted \<or> reclaimed) \<and> (required = 0 \<or> reserve_ok) \<and> insert_ok)"
-definition rust_pressure_release :: "'a \<Rightarrow> 'b option \<Rightarrow> ('a \<times> 'b option)" where
-  "rust_pressure_release active resident = (active,None)"
-definition rust_pressure_present :: "bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool" where
-  "rust_pressure_present active resident pin_ok future_pin_ok = (active \<or> (resident \<and> pin_ok) \<or> future_pin_ok)"
-"#.into())
+    Ok(include_str!("fixtures/rust_pressure_fits.thy.fixture").into())
 }
 
 /// Pin active-result publication and the failure check before dependent wakeup.
@@ -436,9 +414,5 @@ pub fn translate_publication(results: &str, flush: &str, memory: &str) -> Result
     {
         return Err("active publication must precede dependent notification".into());
     }
-    Ok(r#"definition rust_pressure_delivery :: "bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<times> bool \<times> bool" where
-  "rust_pressure_delivery failed_before pin_ok resident_allowed failed_after =
-    (if failed_before \<or> \<not> pin_ok then (False,False,False)
-     else (True,resident_allowed,\<not> failed_after))"
-"#.into())
+    Ok(include_str!("fixtures/rust_pressure_delivery.thy.fixture").into())
 }

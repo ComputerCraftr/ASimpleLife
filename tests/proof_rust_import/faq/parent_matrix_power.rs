@@ -103,18 +103,7 @@ pub fn translate(file: &syn::File) -> Result<String, String> {
     {
         return Err("unsupported ordered matrix power loop".into());
     }
-    Ok(r#"definition rust_pm_id :: "nat list" where
-  "rust_pm_id = [1, 0, 0, 1]"
-definition rust_pm_mul :: "nat list \<Rightarrow> nat list \<Rightarrow> nat list" where
-  "rust_pm_mul a b = map (rust_parent_poly_multiply a b) [0, 1, 2, 3]"
-primrec rust_pm_loop :: "nat \<Rightarrow> nat list \<Rightarrow> nat \<Rightarrow> nat list \<Rightarrow> nat list" where
-  "rust_pm_loop 0 a n acc = acc"
-| "rust_pm_loop (Suc fuel) a n acc = (if n = 0 then acc else rust_pm_loop fuel (if n div 2 = 0 then a else rust_pm_mul a a) (n div 2) (if odd n then rust_pm_mul acc a else acc))"
-definition rust_pm_power :: "nat list \<Rightarrow> nat \<Rightarrow> nat list" where
-  "rust_pm_power a n = rust_pm_loop n a n rust_pm_id"
-definition rust_pm_eval :: "nat list list \<Rightarrow> nat \<Rightarrow> nat list" where
-  "rust_pm_eval a z = map (rust_parent_poly_evaluate a z) [0, 1, 2, 3]"
-"#.into())
+    Ok(include_str!("fixtures/rust_pm_id.thy.fixture").into())
 }
 
 /// Validate a standalone parser fixture against the same source contract.

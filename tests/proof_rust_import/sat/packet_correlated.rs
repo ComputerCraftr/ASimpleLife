@@ -189,13 +189,5 @@ pub fn translate(source: &str) -> Result<String, String> {
     if *f.block != expected {
         return Err("correlated verifier operation changed".into());
     }
-    Ok(r#"definition rust_corr_joint :: "(bool \<times> bool) \<Rightarrow> (bool \<times> bool) \<Rightarrow> (bool \<times> bool) \<Rightarrow> (bool \<times> bool) \<Rightarrow> (bool \<times> bool) \<Rightarrow> (bool \<times> bool) \<Rightarrow> (bool \<times> bool) \<Rightarrow> (bool \<times> bool) \<Rightarrow> nat" where
-  "rust_corr_joint a0 a1 a2 a3 b0 b1 b2 b3 = (if a0=b0 then 1 else 0) + (if a1=b1 then 1 else 0) + (if a2=b2 then 1 else 0) + (if a3=b3 then 1 else 0)"
-definition rust_corr_choice :: "bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> nat" where
-  "rust_corr_choice a0 a1 b0 b1 = (if a0=b0 then 1 else 0) + (if a1=b1 then 1 else 0)"
-definition rust_corr_product :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat" where
-  "rust_corr_product joint c0 c1 = (joint*c0)*c1"
-definition rust_corr_difference :: "bool \<Rightarrow> nat \<Rightarrow> nat" where
-  "rust_corr_difference fixed agreements = (if fixed then 16 else 16-agreements)"
-"#.into())
+    Ok(include_str!("fixtures/rust_corr_joint.thy.fixture").into())
 }

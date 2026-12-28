@@ -244,19 +244,5 @@ pub fn translate(retry: &str, session: &str) -> Result<String, String> {
     if initial_pos >= loop_pos {
         return Err("retry initial order".into());
     }
-    Ok(r#"definition rust_backoff_admit :: "bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool" where
-  "rust_backoff_admit stop positive denied safe root unique = (\<not> stop \<and> positive \<and> denied \<and> safe \<and> root \<and> unique)"
-definition rust_backoff_next :: "nat \<Rightarrow> nat" where "rust_backoff_next previous = previous - 1"
-definition rust_backoff_step :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat" where
-  "rust_backoff_step desired cap level = min (min desired cap) (level - 2)"
-definition rust_retry_reload ::
-  "nat list \<Rightarrow> 64 word \<Rightarrow> 64 word \<Rightarrow> 64 word \<Rightarrow> nat option \<Rightarrow> 'a option \<Rightarrow> 'b option
-    \<Rightarrow> nat option \<times> nat option \<times> 64 word \<times> 'a option \<times> 'b option" where
-  "rust_retry_reload retained old_epoch new_epoch checkpoint previous bounds sample =
-    (let current = (if retained = [] then None else Some (last retained)) in
-     if new_epoch \<noteq> old_epoch then (current,current,checkpoint+1,None,None)
-     else (current,previous,checkpoint,bounds,sample))"
-definition rust_backoff_continue :: "bool \<Rightarrow> bool \<Rightarrow> bool" where
-  "rust_backoff_continue cancelled_before cancelled_after = (\<not> cancelled_before \<and> \<not> cancelled_after)"
-"#.to_owned())
+    Ok(include_str!("fixtures/rust_backoff_admit.thy.fixture").to_owned())
 }

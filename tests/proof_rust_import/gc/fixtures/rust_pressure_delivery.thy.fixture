@@ -1,0 +1,4 @@
+definition rust_pressure_delivery :: "bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<times> bool \<times> bool" where
+  "rust_pressure_delivery failed_before pin_ok resident_allowed failed_after =
+    (if failed_before \<or> \<not> pin_ok then (False,False,False)
+     else (True,resident_allowed,\<not> failed_after))"

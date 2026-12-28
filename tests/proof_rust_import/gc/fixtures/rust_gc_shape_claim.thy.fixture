@@ -1,0 +1,6 @@
+definition rust_gc_shape_claim :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> (nat \<times> nat \<times> nat \<times> nat) option" where
+  "rust_gc_shape_claim max_usize used tiles words occupied epoch serial = (case rust_gc_segment_limit max_usize tiles of None \<Rightarrow> None | Some offset \<Rightarrow> if words = 0 \<or> occupied \<or> used > offset \<or> words > tiles * 3 - offset \<or> serial + 1 > 18446744073709551615 then None else Some (offset, words, epoch, serial + 1))"
+definition rust_gc_shape_current :: "bool \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool" where
+  "rust_gc_shape_current same_claim owner_epoch claim_epoch \<longleftrightarrow> same_claim \<and> owner_epoch = claim_epoch"
+definition rust_gc_shape_word_offset :: "nat \<Rightarrow> bool \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat option" where
+  "rust_gc_shape_word_offset max_usize same_claim owner_epoch claim_epoch offset words word = (if same_claim \<and> owner_epoch = claim_epoch \<and> word < words \<and> offset + word \<le> max_usize then Some (offset + word) else None)"

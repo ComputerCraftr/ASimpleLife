@@ -1,0 +1,27 @@
+
+definition rust_parent_zero_step :: "nat \<Rightarrow> (nat \<Rightarrow> bool) \<Rightarrow> nat \<Rightarrow> nat option" where
+  "rust_parent_zero_step limit cancelled work =
+    (if work \<ge> limit \<or> cancelled work then None else Some (Suc work))"
+
+fun rust_parent_zero_right :: "bool list \<Rightarrow> nat \<Rightarrow> (nat \<Rightarrow> bool) \<Rightarrow> nat \<Rightarrow> bool \<times> nat" where
+  "rust_parent_zero_right [] limit cancelled work = (True, work)"
+| "rust_parent_zero_right (flag # rest) limit cancelled work =
+    (case rust_parent_zero_step limit cancelled work of None \<Rightarrow> (False, work)
+     | Some next \<Rightarrow> if flag then (False, next) else rust_parent_zero_right rest limit cancelled next)"
+
+fun rust_parent_zero_left :: "bool list \<Rightarrow> nat \<Rightarrow> (nat \<Rightarrow> bool) \<Rightarrow> nat \<Rightarrow> bool option \<times> nat" where
+  "rust_parent_zero_left [] limit cancelled work = (Some True, work)"
+| "rust_parent_zero_left (flag # rest) limit cancelled work =
+    (case rust_parent_zero_step limit cancelled work of None \<Rightarrow> (None, work)
+     | Some next \<Rightarrow> if flag then (Some False, next) else rust_parent_zero_left rest limit cancelled next)"
+
+definition rust_parent_zero_publish :: "bool option \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool" where
+  "rust_parent_zero_publish zero cancelled allocation_failed \<longleftrightarrow>
+     zero = Some True \<and> \<not> cancelled \<and> \<not> allocation_failed"
+
+definition rust_parent_empty_check :: "bool \<Rightarrow> bool list \<Rightarrow> bool list \<Rightarrow> nat \<Rightarrow> (nat \<Rightarrow> bool) \<Rightarrow> bool option \<times> nat" where
+  "rust_parent_empty_check fixed right left limit cancelled =
+    (case rust_parent_zero_step limit cancelled 0 of None \<Rightarrow> (None, 0)
+     | Some next \<Rightarrow> if fixed then (None, next)
+       else (case rust_parent_zero_right right limit cancelled next of (ok, after) \<Rightarrow>
+         if ok then rust_parent_zero_left left limit cancelled after else (None, after)))"

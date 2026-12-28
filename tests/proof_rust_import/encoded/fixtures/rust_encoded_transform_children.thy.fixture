@@ -1,0 +1,12 @@
+
+text \<open>This is the checked final frame operation only; it does not establish the preceding traversal, child identity, interning, or cache liveness.\<close>
+definition rust_encoded_transform_children :: "nat list \<Rightarrow> 'a list \<Rightarrow> 'a list" where
+  "rust_encoded_transform_children permutation children = map (\<lambda>q. children ! (permutation ! q)) [0..<4]"
+definition rust_encoded_transform_commit :: "bool \<Rightarrow> 'a \<Rightarrow> 'a option" where
+  "rust_encoded_transform_commit failed result = (if failed then None else Some result)"
+
+definition rust_encoded_transform_child :: "bool \<Rightarrow> 'a \<Rightarrow> 'a option \<Rightarrow> 'a option \<Rightarrow> 'a option" where
+  "rust_encoded_transform_child leaf leaf_id cached previous =
+    (if leaf then Some leaf_id else case cached of Some cached_id \<Rightarrow> Some cached_id | None \<Rightarrow> previous)"
+definition rust_encoded_transform_complete :: "'a list \<Rightarrow> nat \<Rightarrow> 'a \<Rightarrow> 'a list" where
+  "rust_encoded_transform_complete children next_child completed = children[next_child - 1 := completed]"

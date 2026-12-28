@@ -307,24 +307,5 @@ pub fn translate(slots: &str, deps: &str, discovery: &str) -> Result<String, Str
     {
         return Err("unexpected release site".into());
     }
-    Ok(
-        r#"type_synonym rust_edge_store = "nat \<Rightarrow> nat \<times> nat"
-definition rust_edge_finish :: "rust_edge_store \<Rightarrow> nat \<Rightarrow> nat \<times> rust_edge_store" where
-  "rust_edge_finish e i =
-    (snd (e i), e(i := (fst (e i), snd (e 0)), 0 := (fst (e 0), i)))"
-definition rust_edge_pop :: "rust_edge_store \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<times> rust_edge_store" where
-  "rust_edge_pop e task link =
-    (let i = snd (e 0) in
-      (i, e(0 := (fst (e 0), snd (e i)), i := (task, link))))"
-datatype rust_task_phase = TaskWaiting | TaskPhaseOne | TaskPhaseTwo | TaskFree
-record rust_task_ghost =
-  task_phase :: rust_task_phase
-  task_generation :: nat
-  task_edges :: "nat list"
-definition rust_task_ghost_valid :: "rust_task_ghost \<Rightarrow> bool" where
-  "rust_task_ghost_valid s = ((\<forall>g \<in> set (task_edges s). g = task_generation s) \<and>
-    (task_phase s = TaskFree \<longrightarrow> task_edges s = []))"
-"#
-        .into(),
-    )
+    Ok(include_str!("fixtures/rust_edge_store.thy.fixture").into())
 }

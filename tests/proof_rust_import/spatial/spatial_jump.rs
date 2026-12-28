@@ -193,8 +193,5 @@ pub fn translate(discovery: &str, spatial: &str, arena: &str) -> Result<String, 
     if helper.block != expected {
         return Err("same-exponent spatial helper".into());
     }
-    Ok(r#"definition rust_spatial_eligible :: "bool \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool" where
-  "rust_spatial_eligible feature root_level discovered_level exponent = (feature \<and> root_level \<ge> 16 \<and> exponent \<le> discovered_level - 3)"
-definition rust_spatial_child_exp :: "nat \<Rightarrow> nat" where "rust_spatial_child_exp exponent = exponent"
-"#.into())
+    Ok(include_str!("fixtures/rust_spatial_eligible.thy.fixture").into())
 }

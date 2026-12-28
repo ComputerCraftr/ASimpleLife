@@ -1,0 +1,10 @@
+
+definition rust_parent_spread :: "nat \<Rightarrow> nat" where
+  "rust_parent_spread v = v mod 2 + 4 * ((v div 2) mod 2) + 16 * ((v div 4) mod 2)"
+
+definition rust_parent_source_bit :: "64 word \<Rightarrow> 64 word \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool" where
+  "rust_parent_source_bit w0 w1 level x y =
+    (let xx = x mod 16; yy = y mod 16;
+         sy = (if level = 4 then yy mod 8 else if yy \<ge> 8 then 15 - yy else yy);
+         offset = rust_parent_spread (xx mod 8) + 2 * rust_parent_spread sy
+     in bit (if xx div 8 = 0 then w0 else w1) (63 - offset))"

@@ -1,0 +1,9 @@
+definition rust_jump_admit :: "bool \<Rightarrow> bool \<Rightarrow> bool" where
+  "rust_jump_admit root no_overflow = (root \<and> no_overflow)"
+definition rust_jump_mark :: "bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool" where
+  "rust_jump_mark safe root_count root_equal pressure = (safe \<and> root_count \<and> root_equal \<and> pressure)"
+definition rust_jump_rebase :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> (nat \<times> nat \<times> nat \<times> nat)" where
+  "rust_jump_rebase start requested reached = (start,requested,reached-start,reached)"
+definition rust_jump_phase_after :: "bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> 'a \<Rightarrow> 'a \<Rightarrow> 'a" where
+  "rust_jump_phase_after enabled prepared preparing owned below phase advance =
+    (if enabled \<and> \<not> prepared \<and> \<not> preparing \<and> owned \<and> below then advance else phase)"

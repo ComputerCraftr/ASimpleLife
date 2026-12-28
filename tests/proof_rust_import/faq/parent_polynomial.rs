@@ -436,8 +436,7 @@ pub fn translate(source: &str, parent: &str) -> Result<String, String> {
         cauchy(&file)?,
         super::parent_modpow::translate(&file)?,
         super::parent_matrix_power::translate(&file)?,
-        r#"definition rust_pm_sample :: "nat list list \<Rightarrow> nat list list \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat list" where
-  "rust_pm_sample a b pairs z = rust_pm_power (rust_pm_mul (rust_pm_eval a z) (rust_pm_eval b z)) pairs""#
+        include_str!("fixtures/rust_pm_sample.thy.fixture")
     ))
 }
 

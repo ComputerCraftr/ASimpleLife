@@ -107,18 +107,5 @@ pub fn translate(source: &str) -> Result<String, String> {
     if !matches!(result, Stmt::Expr(expr, None) if *expr == returned) {
         return Err("changed semantic prefix result or completeness".into());
     }
-    Ok(r#"definition rust_semantic_prefix_leaf :: "bool \<Rightarrow> 128 word" where
-  "rust_semantic_prefix_leaf alive = (if alive then push_bit 127 (1::128 word) else 0)"
-definition rust_prefix_append :: "nat \<Rightarrow> 128 word \<Rightarrow> (128 word \<times> nat) \<Rightarrow> (128 word \<times> nat)" where
-  "rust_prefix_append n w state =
-    (let used = snd state; count = min n (128 - used) in
-      if count = 0 then state else
-      (fst state OR drop_bit used (w AND push_bit (128-count) (-1::128 word)), used + count))"
-definition rust_prefix_assembly :: "nat \<Rightarrow> 128 word list \<Rightarrow> 128 word \<times> nat" where
-  "rust_prefix_assembly n words =
-    foldl (\<lambda>state q. rust_prefix_append n (words ! q) state) (0,0) [0,1,2,3]"
-definition rust_equal_prefix_parent :: "nat \<Rightarrow> 128 word list \<Rightarrow> 128 word" where
-  "rust_equal_prefix_parent n words = foldl (\<lambda>acc q. acc OR drop_bit (q*n)
-    (words ! q AND push_bit (128-n) (-1::128 word))) 0 [0,1,2,3]"
-"#.into())
+    Ok(include_str!("fixtures/rust_semantic_prefix_leaf.thy.fixture").into())
 }

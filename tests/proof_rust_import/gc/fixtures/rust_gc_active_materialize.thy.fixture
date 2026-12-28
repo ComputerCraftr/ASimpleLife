@@ -1,0 +1,8 @@
+definition rust_gc_active_materialize :: "'a list \<Rightarrow> 'a option \<Rightarrow> 'a list" where
+  "rust_gc_active_materialize stored active = stored @ (case active of None \<Rightarrow> [] | Some frame \<Rightarrow> [frame])"
+definition rust_gc_active_load :: "'a list \<Rightarrow> ('a list \<times> 'a option)" where
+  "rust_gc_active_load stored = (if stored = [] then ([], None) else (butlast stored, Some (last stored)))"
+definition rust_gc_active_can_descend :: "nat \<Rightarrow> bool" where
+  "rust_gc_active_can_descend stored = (stored < 256)"
+definition rust_gc_active_descend :: "'a list \<Rightarrow> 'a option \<Rightarrow> 'a \<Rightarrow> ('a list \<times> 'a option) option" where
+  "rust_gc_active_descend parents active child = (let saved = rust_gc_active_materialize parents active in if rust_gc_active_can_descend (length saved) then Some (saved, Some child) else None)"

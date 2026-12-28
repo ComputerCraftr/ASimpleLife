@@ -1,0 +1,37 @@
+
+definition rust_source_cells :: "8 word \<Rightarrow> (int \<times> int) list" where
+  "rust_source_cells inlet_bits = concat (map (\<lambda>i.
+    if bit inlet_bits i then map (\<lambda>(x,y). (fst (rust_glider_ports ! i) + x, snd (rust_glider_ports ! i) + y)) rust_glider_seed
+    else []) [0..<4])"
+
+definition rust_source_pack :: "(int \<times> int) list \<Rightarrow> 64 word list" where
+  "rust_source_pack cells = map (\<lambda>tile. foldl (\<lambda>packed (x,y).
+      if nat (y div 8) * 4 + nat (x div 8) = tile then
+        packed OR push_bit (nat (y mod 8) * 8 + nat (x mod 8)) (1 :: 64 word)
+      else packed) 0 cells) [0..<16]"
+
+definition rust_source_expected :: "8 word \<Rightarrow> 64 word list" where
+  "rust_source_expected inlet_bits = rust_source_pack (rust_source_cells inlet_bits)"
+
+definition rust_source_marker_mask :: "64 word list \<Rightarrow> 8 word" where
+  "rust_source_marker_mask parent_words = foldl (\<lambda>inlet_bits i.
+    let x = fst (rust_glider_ports ! i) + 1; y = snd (rust_glider_ports ! i) in
+    if bit (parent_words ! (nat (y div 8) * 4 + nat (x div 8))) (nat (y mod 8) * 8 + nat (x mod 8))
+    then inlet_bits OR push_bit i (1 :: 8 word) else inlet_bits) 0 [0..<4]"
+
+definition rust_source_authenticate :: "64 word list \<Rightarrow> 8 word option" where
+  "rust_source_authenticate parent_words = (if length parent_words \<noteq> 16 then None else
+    let inlet_bits = rust_source_marker_mask parent_words in
+    if parent_words = rust_source_expected inlet_bits then Some inlet_bits else None)"
+
+definition rust_glider_crop :: "8 word \<Rightarrow> int \<Rightarrow> 64 word list" where
+  "rust_glider_crop inlet_bits d = map (\<lambda>tile. foldl (\<lambda>packed (px,py).
+    let x = px + d - 8; y = py + d - 8 in
+      if nat (y div 8) * 2 + nat (x div 8) = tile then
+        packed OR push_bit (nat (y mod 8) * 8 + nat (x mod 8)) (1 :: 64 word)
+      else packed) 0 (rust_source_cells inlet_bits)) [0..<4]"
+
+definition rust_glider_solve :: "64 word list \<Rightarrow> nat \<Rightarrow> (64 word list \<times> 8 word) option" where
+  "rust_glider_solve words n =
+    (if n = 4 \<or> n = 8 then map_option (\<lambda>inlet_bits. (rust_glider_crop inlet_bits (if n = 4 then 1 else 2),inlet_bits))
+       (rust_source_authenticate words) else None)"

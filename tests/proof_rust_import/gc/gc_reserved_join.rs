@@ -403,10 +403,7 @@ pub fn translate_vacancy(source: &str) -> Result<String, String> {
     {
         return Err("changed post-growth vacancy transition".into());
     }
-    Ok(r#"definition rust_reserved_vacancy :: "bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> nat list option \<Rightarrow> nat list option \<Rightarrow> nat option \<Rightarrow> nat option" where
-  "rust_reserved_vacancy need idle vacant active saved current cursor =
-    (if need \<and> idle \<and> vacant \<and> active \<and> saved \<noteq> None \<and> saved = current then cursor else None)"
-"#.into())
+    Ok(include_str!("fixtures/rust_reserved_vacancy.thy.fixture").into())
 }
 
 pub(super) fn resume_dispatch() -> syn::Stmt {

@@ -1,0 +1,34 @@
+
+definition rust_one_tick_marks :: "(nat \<times> nat) list" where
+  "rust_one_tick_marks = [@MARKS@]"
+definition rust_one_tick_inlets :: "(nat \<times> nat) list" where
+  "rust_one_tick_inlets = [@PORTS@]"
+definition rust_one_tick_fixed :: "(nat \<times> nat) list" where
+  "rust_one_tick_fixed = [@FIXED@]"
+definition rust_one_tick_port_masks :: "16 word list" where
+  "rust_one_tick_port_masks = [@PORT_MASKS@]"
+definition rust_one_tick_guard :: "nat \<Rightarrow> nat list \<Rightarrow> (nat \<times> nat) list \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool" where
+  "rust_one_tick_guard frame seam marks lo hi \<longleftrightarrow>
+    frame < 8 \<and> seam = [0,1,2,3,4,5] \<and>
+    marks = [the (rust_chart_point frame (@M0X@,@M0Y@)), the (rust_chart_point frame (@M1X@,@M1Y@))] \<and>
+    lo = 0 \<and> hi = 6"
+
+definition rust_one_tick_add :: "(16 word \<times> 16 word \<times> 16 word \<times> 16 word) \<Rightarrow> 16 word \<Rightarrow> (16 word \<times> 16 word \<times> 16 word \<times> 16 word)" where
+  "rust_one_tick_add planes input = (case planes of (a,b,c,d) \<Rightarrow>
+    (a XOR input, b XOR (a AND input), c XOR (b AND a AND input),
+     d XOR (c AND b AND a AND input)))"
+
+definition rust_one_tick_fixed_indices :: "nat \<Rightarrow> nat list" where
+  "rust_one_tick_fixed_indices mark = (if mark = 0 then [@FIXED0@] else [@FIXED1@])"
+
+definition rust_one_tick_inlet_masks :: "nat \<Rightarrow> 16 word list" where
+  "rust_one_tick_inlet_masks mark = (if mark = 0 then [@INLETS0@]
+    else [@INLETS1@])"
+
+definition rust_one_tick_factor :: "6 word \<Rightarrow> nat \<Rightarrow> 16 word" where
+  "rust_one_tick_factor fixed mark =
+    (let n = length (filter (bit fixed) (rust_one_tick_fixed_indices mark));
+         inputs = replicate n (NOT 0) @ rust_one_tick_inlet_masks mark;
+         planes = foldl rust_one_tick_add (0,0,0,0) inputs;
+         alive = (if bit fixed (if mark = 0 then 2 else 3) then NOT 0 else 0)
+     in case planes of (a,b,c,d) \<Rightarrow> b AND NOT c AND NOT d AND (a OR alive))"

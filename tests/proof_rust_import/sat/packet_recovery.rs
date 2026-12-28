@@ -238,18 +238,5 @@ pub fn translate(source: &str) -> Result<String, String> {
     if *f.block != expected {
         return Err("packet recovery path changed".into());
     }
-    Ok(r#"definition rust_packet_add :: "int \<Rightarrow> int \<Rightarrow> int" where
-  "rust_packet_add a b = (a+b) mod int rust_packet_modulus"
-definition rust_packet_mul :: "int \<Rightarrow> int \<Rightarrow> int" where
-  "rust_packet_mul a b = (a*b) mod int rust_packet_modulus"
-definition rust_packet_wire_numerator :: "int \<Rightarrow> int \<Rightarrow> int \<Rightarrow> int" where
-  "rust_packet_wire_numerator t x y =
-    -(\<Prod>q \<in> set [-2,-1,0,1] - {y-x}. t-q)"
-definition rust_packet_weight :: "nat \<Rightarrow> nat" where
-  "rust_packet_weight j = snd (foldl (\<lambda>(b,s) k.
-    let next = (if k = 0 then b else b * (11 + k) div k)
-    in (next, s + next * 2 ^ k * 4 ^ (11 - j - k))) (1,0) [0..<12-j])"
-definition rust_packet_recover :: "nat \<Rightarrow> nat option" where
-  "rust_packet_recover residue = (if residue mod rust_packet_scale = 0 \<and> residue div rust_packet_scale \<le> 16 then Some (residue div rust_packet_scale) else None)"
-"#.into())
+    Ok(include_str!("fixtures/rust_packet_add.thy.fixture").into())
 }

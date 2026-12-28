@@ -1,0 +1,5 @@
+definition rust_sat_poll_failed :: "bool \<Rightarrow> bool \<Rightarrow> bool" where
+  "rust_sat_poll_failed cancelled failed = (cancelled \<or> failed)"
+definition rust_sat_fast_publication_gate :: "bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool" where
+  "rust_sat_fast_publication_gate failed_at_result failed_at_probe failed_at_canonical =
+    (\<not> failed_at_result \<and> \<not> failed_at_probe \<and> \<not> failed_at_canonical)"

@@ -1,0 +1,18 @@
+
+definition rust_gc_publication_route :: "bool \<Rightarrow> nat \<Rightarrow> nat option \<Rightarrow> nat \<times> nat" where
+  "rust_gc_publication_route gc len slot =
+    (case slot of None \<Rightarrow> (len, len)
+     | Some n \<Rightarrow> (n, if gc then n else len))"
+
+definition rust_gc_publication_admitted :: "bool \<Rightarrow> bool \<Rightarrow> nat \<Rightarrow> nat option \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool" where
+  "rust_gc_publication_admitted pooled gc len slot capacity free generation revision_ok initialized exclusive =
+    (pooled \<and> initialized \<and> exclusive \<and>
+     (case slot of None \<Rightarrow> len < capacity
+      | Some n \<Rightarrow> gc \<and> n < len \<and> free \<and> generation < 2147483647 \<and> revision_ok))"
+definition rust_gc_publication_child :: "bool \<Rightarrow> nat \<Rightarrow> nat option \<Rightarrow> 64 word \<Rightarrow> 64 word \<Rightarrow> 64 word" where
+  "rust_gc_publication_child gc len slot word value =
+    rust_gc_packed_write word (snd (rust_gc_publication_route gc len slot)) value"
+
+definition rust_gc_publication_flag :: "bool \<Rightarrow> nat \<Rightarrow> nat option \<Rightarrow> 64 word \<Rightarrow> 64 word \<Rightarrow> 64 word" where
+  "rust_gc_publication_flag gc len slot word value =
+    rust_gc_byte_write word (snd (rust_gc_publication_route gc len slot)) value"

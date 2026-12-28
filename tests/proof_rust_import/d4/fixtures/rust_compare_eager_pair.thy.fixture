@@ -1,0 +1,9 @@
+
+definition rust_compare_eager_pair :: "(nat \<Rightarrow> 'a) \<Rightarrow> (nat \<Rightarrow> 'a) \<Rightarrow> ('a \<times> 'a) option" where
+  "rust_compare_eager_pair left right = List.find (\<lambda>(x,y). x \<noteq> y) (zip (map left [0,1,2,3]) (map right [0,1,2,3]))"
+definition rust_compare_lazy_pair :: "(nat \<Rightarrow> 'a) \<Rightarrow> (nat \<Rightarrow> 'a) \<Rightarrow> ('a \<times> 'a) option" where
+  "rust_compare_lazy_pair left right = map_option (\<lambda>i. (left i,right i)) (List.find (\<lambda>i. left i \<noteq> right i) [0,1,2,3])"
+definition rust_compare_key_fields :: "nat \<Rightarrow> 'a list \<Rightarrow> nat \<Rightarrow> (nat \<times> 'a list)" where
+  "rust_compare_key_fields level children fingerprint = (level,children)"
+definition rust_compare_oriented_children :: "('a \<Rightarrow> 'a) \<Rightarrow> nat list \<Rightarrow> 'a list \<Rightarrow> 'a list" where
+  "rust_compare_oriented_children frame perm children = map (\<lambda>i. frame (children ! (perm ! i))) [0,1,2,3]"

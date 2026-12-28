@@ -1,0 +1,2 @@
+definition rust_faq_public_sample :: "'r option \<Rightarrow> ('r \<Rightarrow> int \<Rightarrow> int \<Rightarrow> bool) \<Rightarrow> int \<Rightarrow> int \<Rightarrow> bool option" where
+  "rust_faq_public_sample root node x y = map_option (\<lambda>r. node r x y) root"

@@ -115,10 +115,5 @@ pub fn translate(source: &str) -> Result<String, String> {
             }
         },
     )?;
-    Ok(r#"definition rust_packet_jet_convolution :: "(nat \<Rightarrow> nat) \<Rightarrow> (nat \<Rightarrow> nat) \<Rightarrow> nat \<Rightarrow> nat" where
-  "rust_packet_jet_convolution a b n = ((\<Sum>i\<le>n. a i * b (n-i)) mod rust_packet_modulus)"
-
-definition rust_packet_pruned_convolution :: "(nat \<Rightarrow> nat) \<Rightarrow> (nat \<Rightarrow> nat) \<Rightarrow> (nat \<Rightarrow> bool) \<Rightarrow> nat \<Rightarrow> nat" where
-  "rust_packet_pruned_convolution a b keep n = ((\<Sum>i\<le>n. if keep i then a i * b (n-i) else 0) mod rust_packet_modulus)"
-"#.into())
+    Ok(include_str!("fixtures/rust_packet_jet_convolution.thy.fixture").into())
 }

@@ -91,30 +91,9 @@ pub fn translate(source: &str) -> Result<String, String> {
     if predicates.next().is_some() || predicate != expected || dispatch != caller {
         return Err("changed periodic guard or physical descent".into());
     }
-    Ok(r#"
-definition rust_dense_publish :: "bool \<Rightarrow> bool \<Rightarrow> (nat \<Rightarrow> nat) \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat" where
-  "rust_dense_publish before after empty_at dead level =
-    (if before then dead else let result = empty_at level in if after then dead else result)"
-
-definition rust_dense_one :: "64 word \<Rightarrow> 64 word" where
-  "rust_dense_one h = (push_bit 1 h AND 0xfefefefefefefefe) OR (drop_bit (8-1) h AND 0x0101010101010101)"
-definition rust_dense_two :: "64 word \<Rightarrow> 64 word" where
-  "rust_dense_two h = (push_bit 2 h AND 0xfcfcfcfcfcfcfcfc) OR (drop_bit (8-2) h AND 0x0303030303030303)"
-definition rust_periodic_dense :: "64 word \<Rightarrow> bool" where
-  "rust_periodic_dense w = ((NOT w) AND (rust_dense_one (NOT w) OR rust_dense_two (NOT w)) = 0)"
-
-fun rust_dense_descent :: "(nat \<Rightarrow> nat \<Rightarrow> nat) \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat option" where
-  "rust_dense_descent child 0 node = Some node"
-| "rust_dense_descent child (Suc depth) node =
-    (if child node 1 = child node 0 \<and> child node 2 = child node 0 \<and> child node 3 = child node 0
-     then rust_dense_descent child depth (child node 0) else None)"
-
-definition rust_dense_result :: "bool \<Rightarrow> (nat \<Rightarrow> nat \<Rightarrow> nat) \<Rightarrow> (nat \<Rightarrow> 64 word) \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat option" where
-  "rust_dense_result interface8 child pack root population level k =
-    (if \<not> interface8 \<or> level < 4 \<or> k = 0 \<or> k > level - 2 \<or> level * 2 \<ge> 128 \<or>
-      population < (2 ^ (level * 2) div 4) * 3 then None
-     else case rust_dense_descent child (level-3) root of None \<Rightarrow> None
-       | Some leaf \<Rightarrow> if rust_periodic_dense (pack leaf) then Some (level-1) else None)"
-
-"#.into())
+    Ok(concat!(
+        include_str!("fixtures/rust_dense_publish.thy.fixture"),
+        "\n"
+    )
+    .into())
 }

@@ -566,15 +566,7 @@ pub fn translate_owned(tail: &str, walk: &str) -> Result<String, String> {
     if body.get(3..) != Some(suffix.stmts.as_slice()) {
         return Err("changed owned poll completion".into());
     }
-    Ok(r#"definition rust_owned_publish :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<times> nat \<times> nat" where
-  "rust_owned_publish root epoch phase = (root, epoch + 1, if phase = 2 then 5 else phase)"
-definition rust_owned_cancel :: "nat \<times> nat \<times> nat \<Rightarrow> nat \<times> nat" where
-  "rust_owned_cancel s = (fst s, fst (snd s))"
-definition rust_owned_scatter_step :: "bool \<Rightarrow> nat \<Rightarrow> nat" where
-  "rust_owned_scatter_step done phase = (if phase = 5 \<and> done then 4 else phase)"
-definition rust_owned_scatter_poll :: "bool \<Rightarrow> nat \<times> nat \<times> nat \<Rightarrow> nat \<times> nat \<times> nat" where
-  "rust_owned_scatter_poll done s = (fst s, fst (snd s), rust_owned_scatter_step done (snd (snd s)))"
-"#.into())
+    Ok(include_str!("fixtures/rust_owned_publish.thy.fixture").into())
 }
 
 /// Pin each owned result-table release and its budget/cursor control.
@@ -619,24 +611,7 @@ pub fn verify_result_owners(source: &str) -> Result<String, String> {
     {
         return Err("changed owned result release".into());
     }
-    Ok(r#"definition rust_result_owner_order :: "nat list" where
-  "rust_result_owner_order = [0,1,2,3,4,5,6,7,8]"
-definition rust_result_owner_names :: "string list" where
-  "rust_result_owner_names = [''jump'', ''root'', ''overlap'', ''oriented'', ''materialized_packed'',
-    ''structural_fast_path'', ''packed_structural_fast_path'', ''shells'', ''bounds'']"
-fun rust_result_owner_poll :: "'a option list \<Rightarrow> nat \<Rightarrow> ('a option list \<times> nat \<times> nat \<times> bool)" where
-  "rust_result_owner_poll [] budget = ([],budget,0,True)" |
-  "rust_result_owner_poll (x # xs) 0 = (x # xs,0,0,False)" |
-  "rust_result_owner_poll (None # xs) (Suc budget) =
-     (case rust_result_owner_poll xs budget of (ys,left,visited,done) \<Rightarrow>
-       (None # ys,left,Suc visited,done))" |
-  "rust_result_owner_poll (Some x # xs) (Suc budget) = (None # xs,budget,1,False)"
-fun rust_result_owner_changes :: "'a option list \<Rightarrow> 'a option list \<Rightarrow> nat" where
-  "rust_result_owner_changes [] ys = 0" |
-  "rust_result_owner_changes (x # xs) [] = 0" |
-  "rust_result_owner_changes (x # xs) (y # ys) =
-    (if x = y then 0 else 1) + rust_result_owner_changes xs ys"
-"#.into())
+    Ok(include_str!("fixtures/rust_result_owner_order.thy.fixture").into())
 }
 
 /// Project a pending trim onto the page capacities and the suffix of

@@ -155,10 +155,5 @@ pub fn translate(parent: &str, node: &str, store: &str) -> Result<String, String
     {
         return Err("packed canonical owner lookup or debug assertion changed".into());
     }
-    Ok(r#"definition rust_packed_join_digit :: "64 word \<Rightarrow> nat \<Rightarrow> 64 word" where
-  "rust_packed_join_digit word index = drop_bit (4 * index) (word_reverse word) AND 15"
-definition rust_packed_join_leaf :: "64 word \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool" where
-  "rust_packed_join_leaf word quadrant piece leaf \<longleftrightarrow>
-    bit (rust_packed_join_digit word (4 * quadrant + piece)) leaf"
-"#.into())
+    Ok(include_str!("fixtures/rust_packed_join_digit.thy.fixture").into())
 }

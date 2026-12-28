@@ -369,33 +369,7 @@ pub fn translate(source: &str) -> Result<String, String> {
     // The response arrays are projected together in lane order, as in
     // rust_faq_response_arrays. The checked core supplies the second payload
     // only after debiting its complete source and factor work.
-    Ok(r#"definition rust_faq_bind :: "bool \<Rightarrow> bool \<Rightarrow> nat \<Rightarrow> ('a \<times> nat) option \<Rightarrow> bool \<Rightarrow> 'a \<Rightarrow> nat option" where
-  "rust_faq_bind same_weights valid budget candidate cancelled payload =
-    (if \<not> same_weights \<or> \<not> valid \<or> budget < 4 * 64 then None else
-      case candidate of None \<Rightarrow> None | Some (other,used) \<Rightarrow>
-        if payload \<noteq> other \<or> cancelled then None else Some (used + 4 * 64))"
-
-definition rust_faq_rekey :: "'k \<Rightarrow> 'k option \<Rightarrow> 'k \<Rightarrow> 'k \<times> 'k option" where
-  "rust_faq_rekey primary alias requested =
-    (if alias = Some requested then (requested,Some primary) else (primary,alias))"
-
-definition rust_faq_keep_alias :: "bool \<Rightarrow> 'k option \<Rightarrow> 'k option" where
-  "rust_faq_keep_alias hit alias = (if hit then alias else None)"
-
-definition rust_faq_public_query :: "bool \<Rightarrow> bool \<Rightarrow> 'a option \<Rightarrow> bool \<Rightarrow> 'a option \<Rightarrow> bool \<Rightarrow> 'a option" where
-  "rust_faq_public_query origin_ok valid fast before_ok literal after_ok =
-    (if \<not> origin_ok \<or> \<not> valid then None else case fast of
-      Some r \<Rightarrow> Some r | None \<Rightarrow>
-        if \<not> before_ok \<or> \<not> after_ok then None else literal)"
-
-definition rust_faq_session_caller :: "bool \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> 'a \<Rightarrow> 'a \<Rightarrow> 'a option" where
-  "rust_faq_session_caller enabled budget limit cancelled origin_ok root_ok memo_match memo_cancel level usize_max valid post_cancel epoch_ok memo_value fresh_value =
-    (if \<not> enabled \<or> budget > limit \<or> budget > usize_max \<or> cancelled \<or> \<not> origin_ok \<or> \<not> root_ok \<or> budget = 0 then None
-     else if memo_match then (if memo_cancel then None else Some memo_value)
-     else if level > usize_max \<or> rust_faq_fixed_reads * level > usize_max \<or> rust_faq_fixed_reads * level > budget then None
-     else case rust_faq_guarded_schedule valid (budget - rust_faq_fixed_reads * level) fresh_value of
-       None \<Rightarrow> None | Some r \<Rightarrow> if post_cancel \<or> \<not> epoch_ok then None else Some r)"
-"#.into())
+    Ok(include_str!("fixtures/rust_faq_bind.thy.fixture").into())
 }
 
 /// Check the public sampler against the same arena reader used by the FAQ
@@ -425,7 +399,5 @@ pub fn translate_sample_cell(source: &str) -> Result<String, String> {
     {
         return Err("FAQ public sample method changed".into());
     }
-    Ok(r#"definition rust_faq_public_sample :: "'r option \<Rightarrow> ('r \<Rightarrow> int \<Rightarrow> int \<Rightarrow> bool) \<Rightarrow> int \<Rightarrow> int \<Rightarrow> bool option" where
-  "rust_faq_public_sample root node x y = map_option (\<lambda>r. node r x y) root"
-"#.into())
+    Ok(include_str!("fixtures/rust_faq_public_sample.thy.fixture").into())
 }

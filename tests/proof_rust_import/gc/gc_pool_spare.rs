@@ -220,19 +220,5 @@ pub fn translate(block: &str, grid: &str, build: &str) -> Result<String, String>
     {
         return Err("changed loaded publication".into());
     }
-    Ok(addressing
-        + r#"definition rust_gc_spare_activate :: "bool \<Rightarrow> bool \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat" where
-  "rust_gc_spare_activate loaded legacy logical initialized headers tiles_per_block max_usize =
-    (if loaded \<and> \<not> legacy then min max_usize ((initialized - headers) * tiles_per_block) else logical)"
-
-datatype rust_gc_block_kind = GcJoin | GcRelocation | GcTiles
-
-definition rust_gc_init_step :: "bool \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> rust_gc_block_kind list \<Rightarrow> (nat \<times> rust_gc_block_kind list) option" where
-  "rust_gc_init_step audit needed units budget blocks =
-    (if budget < units then None
-     else if blocks = [] then Some (budget - units, [GcJoin])
-     else if audit \<and> length blocks = 1 then Some (budget - units, blocks @ [GcRelocation])
-     else if length blocks < needed then Some (budget - units, blocks @ [GcTiles])
-     else None)"
-"#)
+    Ok(addressing + include_str!("fixtures/rust_gc_spare_activate.thy.fixture"))
 }

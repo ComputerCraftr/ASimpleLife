@@ -80,11 +80,5 @@ pub fn translate(source: &str) -> Result<String, String> {
     {
         return Err("unsupported atlas trace semantics".into());
     }
-    Ok(r#"definition rust_atlas_trace :: "bool list \<Rightarrow> nat list \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> nat option \<times> nat" where
-  "rust_atlas_trace marks weights prior reverse = foldl (\<lambda>(first, value) t.
-    let i = (if reverse then 11 - t else t);
-        next = rust_atlas_step value (marks ! i) (weights ! i)
-    in (if next \<noteq> 0 \<and> first = None then Some (t + 1) else first, next))
-    (None, prior) [0..<12]"
-"#.into())
+    Ok(include_str!("fixtures/rust_atlas_trace.thy.fixture").into())
 }

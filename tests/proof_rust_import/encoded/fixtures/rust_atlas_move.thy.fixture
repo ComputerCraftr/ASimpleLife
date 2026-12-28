@@ -1,0 +1,11 @@
+definition rust_atlas_move :: "bool list \<Rightarrow> nat list \<Rightarrow> nat \<Rightarrow> bool list \<times> nat list" where
+  "rust_atlas_move marks weights shift = foldl (\<lambda>(placed, carried) source.
+     let dest = rust_atlas_destination source shift
+     in (placed[dest := marks ! source], carried[dest := weights ! source]))
+    (replicate 12 False, replicate 12 0) [0..<12]"
+
+definition rust_atlas_readout :: "bool list \<Rightarrow> nat list \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> nat \<Rightarrow> ((bool list \<times> nat list) \<times> ((nat option \<times> nat) \<times> (nat option \<times> nat)) \<times> nat \<times> nat) option" where
+  "rust_atlas_readout marks weights shift prior epoch_ok cancel_before cancel_after reads =
+    (if shift \<ge> 12 \<or> prior \<ge> 8 \<or> list_ex (\<lambda>w. w \<ge> 8) weights \<or> \<not> epoch_ok \<or> cancel_before \<or> cancel_after then None
+     else let (placed, carried) = rust_atlas_move marks weights shift
+          in Some ((placed, carried), (rust_atlas_trace placed carried prior False, rust_atlas_trace placed carried prior True), reads, 0))"

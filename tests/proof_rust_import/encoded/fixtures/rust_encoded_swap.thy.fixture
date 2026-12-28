@@ -1,0 +1,30 @@
+
+definition rust_encoded_swap :: "64 word \<Rightarrow> nat \<Rightarrow> 64 word \<Rightarrow> 64 word" where
+  "rust_encoded_swap w n m = (let moved = (w XOR drop_bit n w) AND m in w XOR moved XOR push_bit n moved)"
+definition rust_encoded_unpack :: "64 word \<Rightarrow> 64 word" where
+  "rust_encoded_unpack reversed_prefix =
+    rust_encoded_swap (rust_encoded_swap (rust_encoded_swap reversed_prefix 2 0x0c0c0c0c0c0c0c0c)
+      8 0x0000ff000000ff00) 4 0x00f000f000f000f0"
+definition rust_encoded_tile_slot :: "nat \<Rightarrow> nat \<Rightarrow> nat" where
+  "rust_encoded_tile_slot quadrant local = ((quadrant div 2) * 2 + local div 2) * 4 + (quadrant mod 2) * 2 + local mod 2"
+definition rust_encoded_assembled_words :: "64 word list \<Rightarrow> 64 word list" where
+  "rust_encoded_assembled_words prefixes = map (\<lambda>slot. rust_encoded_unpack
+    (prefixes ! rust_encoded_tile_slot (slot div 4) (slot mod 4))) [0..<16]"
+text \<open>This legacy projection is the preflight of the identity-only branch, not the physical-seam dispatcher.\<close>
+definition rust_encoded_preflight_refuses :: "8 word list \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool" where
+  "rust_encoded_preflight_refuses seam prior modulus \<longleftrightarrow>
+    seam \<noteq> [0,1,2,3] \<or> prior = 0 \<or> prior \<ge> modulus"
+definition rust_encoded_dispatch :: "bool \<Rightarrow> bool \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> 'a option \<Rightarrow> 'a option" where
+  "rust_encoded_dispatch enabled sector limit level cancelled_before epoch_before epoch_after cancelled_after selected =
+    (if \<not> enabled \<or> \<not> sector \<or> limit < 20000 \<or> level \<noteq> 5 \<or> cancelled_before then None
+     else case selected of None \<Rightarrow> None | Some value \<Rightarrow>
+       if epoch_after \<noteq> epoch_before \<or> cancelled_after then None else Some value)"
+text \<open>The failure flag represents the actual sticky allocation or cancellation failure. Interning and joining are abstract callbacks; the model does not establish their lifetime or frame invariants.\<close>
+definition rust_encoded_parent_produce :: "bool \<Rightarrow> bool \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> 'a option \<Rightarrow> bool \<Rightarrow> 'b \<Rightarrow> 'b \<Rightarrow> ('b option \<times> bool)" where
+  "rust_encoded_parent_produce enabled sector limit level cancel_before epoch_before epoch_after cancel_solved crop failed dead result =
+    (if \<not> enabled \<or> \<not> sector \<or> limit < 20000 \<or> level \<noteq> 5 then (None, False)
+     else if cancel_before then (Some dead, True)
+     else case crop of None \<Rightarrow> (None, False) | Some _ \<Rightarrow>
+       if epoch_after \<noteq> epoch_before then (Some dead, False)
+       else if cancel_solved \<or> failed then (Some dead, True)
+       else (Some result, False))"

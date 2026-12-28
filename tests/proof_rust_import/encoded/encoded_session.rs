@@ -312,15 +312,5 @@ pub fn render(source: &str, bitgrid: &str) -> Result<String, String> {
     if *work.block != expected_work {
         return Err("unsupported checked work".into());
     }
-    Ok(r#"definition rust_through_sample_step :: "(nat \<Rightarrow> nat \<Rightarrow> bool option) \<Rightarrow> 64 word list option \<Rightarrow> nat \<times> nat \<Rightarrow> 64 word list option" where
-  "rust_through_sample_step reader state yx = (case state of None \<Rightarrow> None | Some words \<Rightarrow> (let y = fst yx; x = snd yx; tile = rust_tile_slot 4 x y; bit_index = rust_tile_bit x y in case reader x y of None \<Rightarrow> None | Some alive \<Rightarrow> Some (if alive then words[tile := words ! tile OR push_bit bit_index 1] else words)))"
-definition rust_through_sample_words :: "(nat \<Rightarrow> nat \<Rightarrow> bool option) \<Rightarrow> 64 word list option" where
-  "rust_through_sample_words reader = foldl (rust_through_sample_step reader) (Some (replicate 16 0)) (concat (map (\<lambda>y. map (\<lambda>x. (y,x)) [0..<32]) [0..<32]))"
-definition rust_through_sample_location :: "nat \<Rightarrow> nat \<Rightarrow> nat \<times> nat" where
-  "rust_through_sample_location x y = (rust_tile_slot 4 x y, rust_tile_bit x y)"
-definition rust_through_session_publish :: "bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> 'a \<Rightarrow> 'a option" where
-  "rust_through_session_publish root_ok pre_ok seam_ok work_ok sample_ok hit_ok crop_ok mask_ok stable_ok post_ok payload = (if root_ok \<and> pre_ok \<and> seam_ok \<and> work_ok \<and> sample_ok \<and> hit_ok \<and> crop_ok \<and> mask_ok \<and> stable_ok \<and> post_ok then Some payload else None)"
-definition rust_through_checked_work :: "int \<Rightarrow> int \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat option" where
-  "rust_through_checked_work ox oy depth budget = (let w = 1024 * (depth + 1) + 4096 in if ox + 31 < 9223372036854775808 \<and> oy + 31 < 9223372036854775808 \<and> depth + 1 < 18446744073709551616 \<and> 1024 * (depth + 1) < 18446744073709551616 \<and> w < 18446744073709551616 \<and> w \<le> budget then Some w else None)"
-"#.into())
+    Ok(include_str!("fixtures/rust_through_sample_step.thy.fixture").into())
 }

@@ -1,0 +1,7 @@
+
+text \<open>The cache callbacks return an opaque packed payload and its stored frame. Lookup validity, liveness and the materializer implementation remain separate contracts.\<close>
+definition rust_encoded_owned_hit :: "bool \<Rightarrow> ('p \<times> nat) option \<Rightarrow> ('p \<times> nat) option \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> (nat \<Rightarrow> nat) \<Rightarrow> ('p \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> 'a) \<Rightarrow> 'a option option" where
+  "rust_encoded_owned_hit allowed retained active representative failed inv_fn materialize =
+    (if \<not> allowed then None else
+      case (if retained = None then active else retained) of None \<Rightarrow> None
+       | Some (payload, frame) \<Rightarrow> Some (if failed then None else Some (materialize payload frame (inv_fn representative))))"

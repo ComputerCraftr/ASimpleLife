@@ -1,0 +1,12 @@
+
+datatype rust_parent_receiver_class = ParentFixed | ParentJoint | ParentUnary0 | ParentUnary1 | ParentRefused
+
+definition rust_parent_receiver_classify :: "nat \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> rust_parent_receiver_class" where
+  "rust_parent_receiver_classify shared fixed center =
+    (if shared = 0 then (if rust_parent_receiver_live fixed center then ParentRefused else ParentFixed)
+     else if shared \<le> 3 then ParentJoint
+     else if shared = 4 then ParentUnary0 else if shared = 8 then ParentUnary1 else ParentRefused)"
+
+definition rust_parent_joint_response :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> bool" where
+  "rust_parent_joint_response shared bits fixed center =
+    rust_parent_receiver_live (fixed + (\<Sum>i<2. if bit shared i \<and> bit bits i then 1 else 0)) center"

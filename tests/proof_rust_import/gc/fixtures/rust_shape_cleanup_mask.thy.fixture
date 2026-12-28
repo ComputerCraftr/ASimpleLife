@@ -1,0 +1,25 @@
+
+text \<open>One group of the source-checked retain and probe loops. The bit-mask
+representation and exclusive owner are premises of the subsequent refinement.\<close>
+definition rust_shape_cleanup_mask :: "nat set \<Rightarrow> nat set \<Rightarrow> nat set" where
+  "rust_shape_cleanup_mask empty_lanes deleted = (if empty_lanes = {} then {} else deleted)"
+definition rust_shape_cleanup_empty :: "nat set \<Rightarrow> nat \<Rightarrow> nat set" where
+  "rust_shape_cleanup_empty empty_lanes lane = insert lane empty_lanes"
+definition rust_shape_cleanup_deleted :: "nat set \<Rightarrow> nat \<Rightarrow> nat set" where
+  "rust_shape_cleanup_deleted deleted lane = deleted - {lane}"
+definition rust_shape_probe :: "nat set \<Rightarrow> nat set \<Rightarrow> nat set \<times> bool" where
+  "rust_shape_probe matches empty_lanes = (matches, empty_lanes \<noteq> {})"
+definition rust_shape_group_result :: "nat set \<Rightarrow> nat set \<Rightarrow> nat set \<Rightarrow> nat option option" where
+  "rust_shape_group_result candidates hits empty_lanes =
+    (if candidates \<inter> hits \<noteq> {} then Some (Some (Min (candidates \<inter> hits)))
+     else if empty_lanes \<noteq> {} then Some None else None)"
+fun rust_shape_lookup_groups :: "nat option option list \<Rightarrow> nat option" where
+  "rust_shape_lookup_groups [] = None"
+| "rust_shape_lookup_groups (r # rs) = (case r of None \<Rightarrow> rust_shape_lookup_groups rs | Some result \<Rightarrow> result)"
+definition rust_shape_return_cursor :: "bool \<Rightarrow> 'a option \<Rightarrow> 'a option" where
+  "rust_shape_return_cursor shape_phase cursor = (if shape_phase then None else cursor)"
+definition rust_shape_cleanup_cost :: nat where "rust_shape_cleanup_cost = 4"
+definition rust_shape_matching :: "nat list \<Rightarrow> nat \<Rightarrow> nat set" where
+  "rust_shape_matching controls byte = {i. i < length controls \<and> controls ! i = byte}"
+definition rust_shape_clear_lane :: "nat list \<Rightarrow> nat \<Rightarrow> nat list" where
+  "rust_shape_clear_lane controls lane = controls[lane := 128]"

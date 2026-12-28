@@ -1,0 +1,2 @@
+definition rust_packet_shape_append :: "'a list \<Rightarrow> 'a \<Rightarrow> bool \<Rightarrow> 'a list" where
+  "rust_packet_shape_append rows meta published = (if published then rows @ [meta] else rows)"

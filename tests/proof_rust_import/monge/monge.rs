@@ -611,14 +611,7 @@ pub fn witness_definition(source: &str) -> Result<String, String> {
     {
         return Err("witness publication".into());
     }
-    Ok(
-        r#"definition rust_monge_witnesses :: "(nat \<Rightarrow> nat) \<Rightarrow> nat set" where
-  "rust_monge_witnesses cost = (\<Union>r<4. \<Union>c<4.
-    let k = (r * 4 + c) * 2; flags = snd (rust_monge_eliminate (cost k) (cost (k+1)))
-    in (if fst flags then {k} else {}) \<union> (if snd flags then {k+1} else {}))"
-"#
-        .into(),
-    )
+    Ok(include_str!("fixtures/rust_monge_witnesses.thy.fixture").into())
 }
 
 fn monge_call<'a>(e: &'a Expr, name: &str, arity: usize) -> Result<&'a syn::ExprCall, String> {

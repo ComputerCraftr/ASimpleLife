@@ -221,9 +221,5 @@ pub fn translate(source: &str) -> Result<String, String> {
     if complete.sig != complete_sig || complete.vis != poll_vis || complete.block != complete_body {
         return Err("shape coverage completed authority".into());
     }
-    Ok(r#"definition rust_gc_shape_words_needed :: "nat \<Rightarrow> nat \<Rightarrow> nat option" where
-  "rust_gc_shape_words_needed count max_nat = (if count + 63 \<le> max_nat then Some ((count + 63) div 64) else None)"
-definition rust_gc_shape_words_proceed :: "nat \<Rightarrow> nat \<Rightarrow> bool" where
-  "rust_gc_shape_words_proceed observed needed = (observed = needed)"
-"#.to_owned())
+    Ok(include_str!("fixtures/rust_gc_shape_words_needed.thy.fixture").to_owned())
 }

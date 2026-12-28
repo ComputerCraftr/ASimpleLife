@@ -148,12 +148,5 @@ pub fn translate(source: &str) -> Result<String, String> {
         return Err("changed segment poll control".into());
     }
 
-    Ok(r#"definition rust_gc_pool_init_progress :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> (nat \<times> nat \<times> bool) option" where
-  "rust_gc_pool_init_progress max_usize pool_len offset target initialized budget =
-    (if initialized > target \<or> offset + target > max_usize \<or> offset + target > min max_usize (pool_len * 3) then None
-     else let count = min (target - initialized) budget in
-       Some (if count = 0 then (initialized,budget,False)
-         else if initialized + count = target then (0,budget - count,True)
-         else (initialized + count,budget - count,False)))"
-"#.into())
+    Ok(include_str!("fixtures/rust_gc_pool_init_progress.thy.fixture").into())
 }

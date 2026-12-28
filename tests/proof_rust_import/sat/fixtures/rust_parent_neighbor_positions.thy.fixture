@@ -1,0 +1,19 @@
+
+definition rust_parent_neighbor_positions :: "nat \<Rightarrow> nat \<Rightarrow> (nat \<times> nat) list" where
+  "rust_parent_neighbor_positions x y =
+     [(x-1,y-1),(x,y-1),(x+1,y-1),(x-1,y),
+      (x+1,y),(x-1,y+1),(x,y+1),(x+1,y+1)]"
+
+definition rust_parent_shared_mask :: "(nat \<times> nat) list \<Rightarrow> (nat \<times> nat) list \<Rightarrow> nat" where
+  "rust_parent_shared_mask ports neighbors =
+     foldl (\<lambda>mask p. case rust_parent_find_port ports p of None \<Rightarrow> mask | Some i \<Rightarrow> mask OR 2^i) 0 neighbors"
+
+definition rust_parent_fixed_count :: "64 word \<Rightarrow> 64 word \<Rightarrow> nat \<Rightarrow> (nat \<times> nat) list \<Rightarrow> (nat \<times> nat) list \<Rightarrow> nat" where
+  "rust_parent_fixed_count w0 w1 level ports neighbors =
+     sum_list (map (\<lambda>p. if rust_parent_find_port ports p = None \<and> rust_parent_source_bit w0 w1 level (fst p) (snd p) then 1 else 0) neighbors)"
+
+definition rust_parent_receiver_inputs :: "64 word \<Rightarrow> 64 word \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> (nat \<times> nat) list \<Rightarrow> (nat \<times> nat \<times> bool \<times> bool) list" where
+  "rust_parent_receiver_inputs w0 w1 level first upper_bound middle ports =
+     concat (map (\<lambda>y. map (\<lambda>x. let ns = rust_parent_neighbor_positions x y in
+       (rust_parent_shared_mask ports ns, rust_parent_fixed_count w0 w1 level ports ns,
+        rust_parent_source_bit w0 w1 level x y, middle \<le> x)) [first..<upper_bound]) [first..<upper_bound])"

@@ -1,0 +1,12 @@
+definition rust_monge_session_reads :: "bool \<Rightarrow> nat" where
+  "rust_monge_session_reads carry = (if carry then 93 else 92)"
+definition rust_monge_session_node_work :: "bool \<Rightarrow> nat \<Rightarrow> nat" where
+  "rust_monge_session_node_work carry level = rust_monge_session_reads carry * (level + 1)"
+definition rust_monge_session :: "bool \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> (nat \<Rightarrow> ('a \<times> nat) option) \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> ('a \<times> nat) option" where
+  "rust_monge_session enabled budget limit cancelled origin_ok root_ok carry level usize_max solve post_cancel epoch_ok =
+    (let work = rust_monge_session_node_work carry level in
+      if \<not> enabled \<or> budget > limit \<or> budget > usize_max \<or> cancelled \<or> \<not> origin_ok \<or> \<not> root_ok \<or>
+         level + 1 > usize_max \<or> work > usize_max \<or> work > budget then None
+      else case solve (budget - work) of None \<Rightarrow> None | Some (value,inner_work) \<Rightarrow>
+        if inner_work + work > usize_max \<or> post_cancel \<or> \<not> epoch_ok then None
+        else Some (value,inner_work + work))"

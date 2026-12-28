@@ -1,0 +1,13 @@
+fun rust_faq_node_walk :: "(nat \<Rightarrow> nat) \<Rightarrow> (nat \<Rightarrow> nat \<Rightarrow> nat) \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> int \<Rightarrow> int \<Rightarrow> bool" where
+  "rust_faq_node_walk pop child 0 node x y = (pop node \<noteq> 0)"
+| "rust_faq_node_walk pop child (Suc level) node x y =
+    (if pop node = 0 then False else
+       (let half = (2::int)^level; east = (x \<ge> half); south = (y \<ge> half);
+            quadrant = (if south then 2 else 0) + (if east then 1 else 0)
+        in rust_faq_node_walk pop child level (child node quadrant)
+          (if east then x-half else x) (if south then y-half else y)))"
+definition rust_faq_node_sample :: "(nat \<Rightarrow> nat) \<Rightarrow> (nat \<Rightarrow> nat \<Rightarrow> nat) \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> int \<Rightarrow> int \<Rightarrow> int \<Rightarrow> int \<Rightarrow> bool" where
+  "rust_faq_node_sample pop child level node ox oy x y =
+    (let rx=x-ox; ry=y-oy; size=(2::int)^level in
+      if rx < 0 \<or> ry < 0 \<or> rx \<ge> size \<or> ry \<ge> size then False
+      else rust_faq_node_walk pop child level node rx ry)"

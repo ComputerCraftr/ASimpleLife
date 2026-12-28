@@ -518,10 +518,7 @@ pub fn certificate_definition(source: &str) -> Result<String, String> {
     {
         return Err("unsupported Monge adjacent-minor test".into());
     }
-    Ok(r#"definition rust_monge_certify :: "(nat \<Rightarrow> nat \<Rightarrow> nat) \<Rightarrow> bool" where
-  "rust_monge_certify cost = list_all (\<lambda>r. list_all (\<lambda>c.
-     cost r c + cost (Suc r) (Suc c) \<le> cost r (Suc c) + cost (Suc r) c) [0..<3]) [0..<3]"
-"#.into())
+    Ok(include_str!("fixtures/rust_monge_certify.thy.fixture").into())
 }
 
 /// Bind the one-tick caller separately from the two-completion four-tick chart.

@@ -1,0 +1,2 @@
+definition rust_sat_scheduler_root :: "'a option \<Rightarrow> 'a \<Rightarrow> 'a" where
+  "rust_sat_scheduler_root dispatch continuation = (case dispatch of Some result \<Rightarrow> result | None \<Rightarrow> continuation)"

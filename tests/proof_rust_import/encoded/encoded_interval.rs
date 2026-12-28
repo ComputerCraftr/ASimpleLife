@@ -721,21 +721,5 @@ pub fn translate_nohit(source: &str) -> Result<String, String> {
     {
         return Err("shadowed first-hit binding".into());
     }
-    Ok(r#"
-definition rust_first_interval :: "8 word \<Rightarrow> 16 word \<Rightarrow> 8 word list \<Rightarrow> 16 word list \<Rightarrow> 16 word \<Rightarrow> (8 word \<times> 16 word) option" where
-  "rust_first_interval inlet initial_prior first_frame covector modulus =
-    rust_apply_interval inlet initial_prior first_frame covector modulus"
-
-definition rust_nohit_branch :: "8 word \<Rightarrow> 16 word \<Rightarrow> 8 word list \<Rightarrow> 16 word list \<Rightarrow> 16 word \<Rightarrow> 16 word \<Rightarrow> 16 word \<Rightarrow> 8 word \<Rightarrow> (16 word \<times> 16 word \<times> 16 word option) option" where
-  "rust_nohit_branch first_channels first_prior next_frame covector modulus mask_a mask_b inlet =
-    (if unat inlet \<ge> 16 then None else
-      if first_prior = 0 then
-        (case rust_apply_interval first_channels first_prior next_frame covector modulus of
-           None \<Rightarrow> None
-         | Some (next_channels,next_prior) \<Rightarrow>
-             Some (mask_a OR push_bit (unat inlet) (1 :: 16 word),
-               (if next_prior = 0 then mask_b OR push_bit (unat inlet) (1 :: 16 word) else mask_b),
-               Some next_prior))
-      else Some (mask_a, mask_b, None))"
-"#.into())
+    Ok(include_str!("fixtures/rust_first_interval.thy.fixture").into())
 }

@@ -358,9 +358,5 @@ pub fn translate(
     {
         return Err("owner publication ordering".into());
     }
-    Ok(r#"definition rust_d4_carrier_frame :: "bool \<Rightarrow> bool \<Rightarrow> nat \<Rightarrow> nat" where
-  "rust_d4_carrier_frame authoritative admitted frame = (if authoritative \<and> admitted then rust_d4_inverse_code frame else 0)"
-definition rust_d4_carrier_publish :: "bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> (nat \<Rightarrow> 'a \<Rightarrow> 'a) \<Rightarrow> nat \<Rightarrow> 'a \<Rightarrow> ('a \<times> nat) option" where
-  "rust_d4_carrier_publish failed authoritative admitted transform frame physical = (if failed then None else if authoritative \<and> admitted \<and> frame \<noteq> 0 then Some (physical,rust_d4_inverse_code frame) else Some ((if frame = 0 then physical else transform frame physical),0))"
-"#.into())
+    Ok(include_str!("fixtures/rust_d4_carrier_frame.thy.fixture").into())
 }

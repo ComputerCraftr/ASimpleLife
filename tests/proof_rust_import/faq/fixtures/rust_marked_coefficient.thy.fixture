@@ -1,0 +1,2 @@
+definition rust_marked_coefficient :: "nat \<Rightarrow> 8 word" where
+  "rust_marked_coefficient n = of_nat ((n * (n - 1) div 2) mod 25)"

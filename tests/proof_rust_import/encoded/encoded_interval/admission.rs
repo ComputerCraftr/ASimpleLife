@@ -132,15 +132,7 @@ pub fn translate_seam(source: &str) -> Result<String, String> {
         matches!(e, Expr::Lit(lit) if lit.attrs.is_empty() && matches!(&lit.lit, syn::Lit::Int(n)
             if n.suffix().is_empty() && n.base10_parse::<usize>().ok() == Some(i)))
     }) { return Err("unsupported physical seam".into()); }
-    Ok(r#"
-definition rust_encoded_seam_refuses :: "8 word list \<Rightarrow> bool" where
-  "rust_encoded_seam_refuses seam = (seam \<noteq> [0, 1, 2, 3])"
-definition rust_encoded_scalar_admission :: "8 word list \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> 'a option \<Rightarrow> 'a option" where
-  "rust_encoded_scalar_admission seam prior modulus mixed power_ok bad_chart bad_observer source =
-    (if mixed \<or> seam \<noteq> [0,1,2,3] \<or> modulus < 2 \<or> modulus > 256 \<or> \<not> power_ok \<or>
-      prior = 0 \<or> prior \<ge> modulus \<or> bad_chart \<or> bad_observer then None else source)"
-"#
-    .into())
+    Ok(include_str!("fixtures/rust_encoded_seam_refuses.thy.fixture").into())
 }
 
 /// Import only the final two-value first-hit selection in the actual caller.
@@ -272,9 +264,5 @@ pub fn translate_first_hit(source: &str) -> Result<String, String> {
     {
         return Err("unsupported index conversion".into());
     }
-    Ok(r#"
-definition rust_two_value_first_hit :: "16 word \<Rightarrow> 16 word \<Rightarrow> 8 word option" where
-  "rust_two_value_first_hit first_value second_value =
-     (if first_value \<noteq> 0 then Some 0 else if second_value \<noteq> 0 then Some 1 else None)"
-"#.into())
+    Ok(include_str!("fixtures/rust_two_value_first_hit.thy.fixture").into())
 }

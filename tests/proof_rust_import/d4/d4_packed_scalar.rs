@@ -63,23 +63,7 @@ pub fn translate(source: &str) -> Result<String, String> {
             return Err(format!("changed packed scalar {name}"));
         }
     }
-    Ok(r#"definition rust_tile_swap :: "64 word \<Rightarrow> nat \<Rightarrow> 64 word \<Rightarrow> 64 word" where
-  "rust_tile_swap w s m = (let x = (w XOR drop_bit s w) AND m in w XOR x XOR push_bit s x)"
-definition rust_tile_mx :: "64 word \<Rightarrow> 64 word" where
-  "rust_tile_mx w = rust_tile_swap (rust_tile_swap (rust_tile_swap w 1 0x5555555555555555) 4 0x0f0f0f0f0f0f0f0f) 16 0x0000ffff0000ffff"
-definition rust_tile_transpose :: "64 word \<Rightarrow> 64 word" where
-  "rust_tile_transpose w = rust_tile_swap (rust_tile_swap (rust_tile_swap w 1 0x2222222222222222) 4 0x00f000f000f000f0) 16 0x00000000ffff0000"
-definition rust_tile_candidates :: "64 word \<Rightarrow> 64 word list" where
-  "rust_tile_candidates w = (let t = rust_tile_transpose w; a = rust_tile_mx w; c = rust_tile_mx t
-    in [w, word_reverse c, word_reverse w, c, a, word_reverse t, word_reverse a, t])"
-definition rust_tile_scan_step :: "(64 word \<times> 8 word) \<Rightarrow> (nat \<times> 64 word) \<Rightarrow> (64 word \<times> 8 word)" where
-  "rust_tile_scan_step state entry = (let i=fst entry; c=snd entry; old=fst state;
-       m=(if c < old then c else old);
-       bits=(if c < old then 0 else snd state)
-     in (m, if c=m then bits OR push_bit i (1::8 word) else bits))"
-definition rust_tile_scalar_scan :: "64 word list \<Rightarrow> 64 word \<times> 8 word" where
-  "rust_tile_scalar_scan candidates = foldl rust_tile_scan_step (-1,0) (map (\<lambda>i. (i,candidates ! i)) [0..<8])"
-"#.into())
+    Ok(include_str!("fixtures/rust_tile_swap.thy.fixture").into())
 }
 
 /// Check that production's one-tile owner dispatch cannot select the two-lane backend.

@@ -79,10 +79,5 @@ pub fn translate(file: &syn::File) -> Result<String, String> {
     {
         return Err("unsupported scalar power loop".into());
     }
-    Ok(r#"primrec rust_parent_mod_pow_loop :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat" where
-  "rust_parent_mod_pow_loop 0 base n acc = acc"
-| "rust_parent_mod_pow_loop (Suc fuel) base n acc = (if n = 0 then acc else rust_parent_mod_pow_loop fuel (base * base mod 65537) (n div 2) (if odd n then acc * base mod 65537 else acc))"
-definition rust_parent_mod_pow :: "nat \<Rightarrow> nat \<Rightarrow> nat" where
-  "rust_parent_mod_pow base n = rust_parent_mod_pow_loop n base n 1"
-"#.into())
+    Ok(include_str!("fixtures/rust_parent_mod_pow.thy.fixture").into())
 }

@@ -117,17 +117,7 @@ fn lower_source_bit(source: &str) -> Result<&'static str, String> {
     {
         return Err("changed source bit address or value".into());
     }
-    Ok(r#"
-definition rust_parent_spread :: "nat \<Rightarrow> nat" where
-  "rust_parent_spread v = v mod 2 + 4 * ((v div 2) mod 2) + 16 * ((v div 4) mod 2)"
-
-definition rust_parent_source_bit :: "64 word \<Rightarrow> 64 word \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool" where
-  "rust_parent_source_bit w0 w1 level x y =
-    (let xx = x mod 16; yy = y mod 16;
-         sy = (if level = 4 then yy mod 8 else if yy \<ge> 8 then 15 - yy else yy);
-         offset = rust_parent_spread (xx mod 8) + 2 * rust_parent_spread sy
-     in bit (if xx div 8 = 0 then w0 else w1) (63 - offset))"
-"#)
+    Ok(include_str!("fixtures/rust_parent_spread.thy.fixture"))
 }
 
 fn lower_receiver(source: &str) -> Result<&'static str, String> {
@@ -148,11 +138,9 @@ fn lower_receiver(source: &str) -> Result<&'static str, String> {
     {
         return Err("changed Life receiver".into());
     }
-    Ok(r#"
-definition rust_parent_receiver_live :: "nat \<Rightarrow> bool \<Rightarrow> bool" where
-  "rust_parent_receiver_live neighbors center \<longleftrightarrow>
-    neighbors = 3 \<or> (neighbors = 2 \<and> center)"
-"#)
+    Ok(include_str!(
+        "fixtures/rust_parent_receiver_live.thy.fixture"
+    ))
 }
 
 fn lower_find_port(source: &str) -> Result<&'static str, String> {
@@ -195,12 +183,7 @@ fn lower_find_port(source: &str) -> Result<&'static str, String> {
     {
         return Err("changed shared port lookup behavior".into());
     }
-    Ok(r#"
-fun rust_parent_find_port :: "'a list \<Rightarrow> 'a \<Rightarrow> nat option" where
-  "rust_parent_find_port [] position = None"
-| "rust_parent_find_port (candidate # rest) position =
-     (if candidate = position then Some 0 else map_option Suc (rust_parent_find_port rest position))"
-"#)
+    Ok(include_str!("fixtures/rust_parent_find_port.thy.fixture"))
 }
 
 fn lower_accumulator(source: &str) -> Result<&'static str, String> {
@@ -288,19 +271,9 @@ fn lower_accumulator(source: &str) -> Result<&'static str, String> {
     {
         return Err("changed unary receiver update".into());
     }
-    Ok(r#"
-datatype rust_parent_receiver_class = ParentFixed | ParentJoint | ParentUnary0 | ParentUnary1 | ParentRefused
-
-definition rust_parent_receiver_classify :: "nat \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> rust_parent_receiver_class" where
-  "rust_parent_receiver_classify shared fixed center =
-    (if shared = 0 then (if rust_parent_receiver_live fixed center then ParentRefused else ParentFixed)
-     else if shared \<le> 3 then ParentJoint
-     else if shared = 4 then ParentUnary0 else if shared = 8 then ParentUnary1 else ParentRefused)"
-
-definition rust_parent_joint_response :: "nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> bool" where
-  "rust_parent_joint_response shared bits fixed center =
-    rust_parent_receiver_live (fixed + (\<Sum>i<2. if bit shared i \<and> bit bits i then 1 else 0)) center"
-"#)
+    Ok(include_str!(
+        "fixtures/rust_parent_receiver_class.thy.fixture"
+    ))
 }
 
 fn only_loop<'a>(stmt: &'a Stmt, label: &str) -> Result<&'a syn::ExprForLoop, String> {
@@ -524,26 +497,9 @@ fn lower_traversal(source: &str) -> Result<&'static str, String> {
     {
         return Err("changed shared or fixed neighbor accumulation".into());
     }
-    Ok(r#"
-definition rust_parent_neighbor_positions :: "nat \<Rightarrow> nat \<Rightarrow> (nat \<times> nat) list" where
-  "rust_parent_neighbor_positions x y =
-     [(x-1,y-1),(x,y-1),(x+1,y-1),(x-1,y),
-      (x+1,y),(x-1,y+1),(x,y+1),(x+1,y+1)]"
-
-definition rust_parent_shared_mask :: "(nat \<times> nat) list \<Rightarrow> (nat \<times> nat) list \<Rightarrow> nat" where
-  "rust_parent_shared_mask ports neighbors =
-     foldl (\<lambda>mask p. case rust_parent_find_port ports p of None \<Rightarrow> mask | Some i \<Rightarrow> mask OR 2^i) 0 neighbors"
-
-definition rust_parent_fixed_count :: "64 word \<Rightarrow> 64 word \<Rightarrow> nat \<Rightarrow> (nat \<times> nat) list \<Rightarrow> (nat \<times> nat) list \<Rightarrow> nat" where
-  "rust_parent_fixed_count w0 w1 level ports neighbors =
-     sum_list (map (\<lambda>p. if rust_parent_find_port ports p = None \<and> rust_parent_source_bit w0 w1 level (fst p) (snd p) then 1 else 0) neighbors)"
-
-definition rust_parent_receiver_inputs :: "64 word \<Rightarrow> 64 word \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> (nat \<times> nat) list \<Rightarrow> (nat \<times> nat \<times> bool \<times> bool) list" where
-  "rust_parent_receiver_inputs w0 w1 level first upper_bound middle ports =
-     concat (map (\<lambda>y. map (\<lambda>x. let ns = rust_parent_neighbor_positions x y in
-       (rust_parent_shared_mask ports ns, rust_parent_fixed_count w0 w1 level ports ns,
-        rust_parent_source_bit w0 w1 level x y, middle \<le> x)) [first..<upper_bound]) [first..<upper_bound])"
-"#)
+    Ok(include_str!(
+        "fixtures/rust_parent_neighbor_positions.thy.fixture"
+    ))
 }
 
 pub fn translate(source: &str, helper: &str) -> Result<String, String> {
