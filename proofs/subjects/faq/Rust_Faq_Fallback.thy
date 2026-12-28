@@ -205,7 +205,14 @@ theorem rust_literal_packed_source_index_bounds:
   fixes x y :: nat
   assumes "x < 16" "y < 16"
   shows "(y div 8) * 2 + x div 8 < 4" "(y mod 8) * 8 + x mod 8 < 64"
-  using assms by presburger+
+proof -
+  have xd: "x div 8 < 2" using assms(1) by (simp add: div_less_iff_less_mult)
+  have yd: "y div 8 < 2" using assms(2) by (simp add: div_less_iff_less_mult)
+  have xm: "x mod 8 < 8" by simp
+  have ym: "y mod 8 < 8" by simp
+  show "(y div 8) * 2 + x div 8 < 4" using xd yd by linarith
+  show "(y mod 8) * 8 + x mod 8 < 64" using xm ym by linarith
+qed
 
 theorem rust_literal_non_inlet_read:
   assumes "x < 16" "y < 16" "(x,y) \<notin> set (rust_literal_ports frame)"

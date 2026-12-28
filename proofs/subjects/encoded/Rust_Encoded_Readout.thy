@@ -231,4 +231,26 @@ proof -
     by (auto simp: rust_two_value_first_hit_def)
 qed
 
+lemma rust_encoded_physical_observations:
+  fixes words :: "64 word list" and seam :: "8 word list"
+  assumes source: "rust_source_authenticate words = Some (of_nat inlet)"
+    and inlet: "inlet < 16" and seam: "\<not> rust_encoded_seam_refuses seam"
+    and prior: "1 \<le> prior" "prior < 8"
+    and first: "f \<in> set encoded_legal_charts"
+    and second: "g \<in> set encoded_legal_charts"
+    and index: "i < 4"
+  obtains mid first_residue last final_residue reverse_mid reverse_first reverse_last reverse_final where
+    "rust_apply_interval (of_nat inlet) (of_nat prior) f [1,-1,0,0] 8 = Some (mid, first_residue)"
+    "rust_apply_interval mid first_residue g [1,-1,0,0] 8 = Some (last, final_residue)"
+    "rust_apply_interval (of_nat inlet) (of_nat prior) g [1,-1,0,0] 8 = Some (reverse_mid, reverse_first)"
+    "rust_apply_interval reverse_mid reverse_first f [1,-1,0,0] 8 = Some (reverse_last, reverse_final)"
+    "rust_caller_values (of_nat inlet) (of_nat prior) f g [1,-1,0,0] 8 = Some (first_residue,final_residue)"
+    "rust_caller_values (of_nat inlet) (of_nat prior) g f [1,-1,0,0] 8 = Some (reverse_first,reverse_final)"
+    "bit mid i \<longleftrightarrow> synchronous_ticks 4 (\<lambda>p. p \<in> set (rust_source_cells (of_nat inlet))) (encoded_marker f i 1)"
+    "bit last i \<longleftrightarrow> synchronous_ticks 8 (\<lambda>p. p \<in> set (rust_source_cells (of_nat inlet))) (encoded_marker (encoded_frame_compose f g) i 2)"
+    "bit reverse_mid i \<longleftrightarrow> synchronous_ticks 4 (\<lambda>p. p \<in> set (rust_source_cells (of_nat inlet))) (encoded_marker g i 1)"
+    "bit reverse_last i \<longleftrightarrow> synchronous_ticks 8 (\<lambda>p. p \<in> set (rust_source_cells (of_nat inlet))) (encoded_marker (encoded_frame_compose g f) i 2)"
+  using rust_encoded_physical_both_order_first_hit[OF source inlet seam prior first second index]
+  by blast
+
 end

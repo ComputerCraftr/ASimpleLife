@@ -131,7 +131,7 @@ proof -
     "bit last i \<longleftrightarrow> synchronous_ticks 8 (\<lambda>p. p \<in> set (rust_source_cells (of_nat inlet))) (encoded_marker (encoded_frame_compose f g) i 2)"
     "bit reverse_mid i \<longleftrightarrow> synchronous_ticks 4 (\<lambda>p. p \<in> set (rust_source_cells (of_nat inlet))) (encoded_marker g i 1)"
     "bit reverse_last i \<longleftrightarrow> synchronous_ticks 8 (\<lambda>p. p \<in> set (rust_source_cells (of_nat inlet))) (encoded_marker (encoded_frame_compose g f) i 2)"
-    using rust_encoded_physical_both_order_first_hit[OF source inlet seam_ok prior charts index] by blast
+    by (rule rust_encoded_physical_observations[OF source inlet seam_ok prior charts index])
   have residues: "forward_values = (first_residue,final_residue)" "reverse_values = (reverse_first,reverse_final)"
     using rust_shortcut_selected_matches_ordered_caller[OF prior inlet charts] physical(5,6)
     by (auto simp: forward_values_def reverse_values_def)
