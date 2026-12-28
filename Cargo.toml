@@ -98,7 +98,7 @@ rustix = { version = "1.1.7", features = ["fs"] }
 
 [target.'cfg(unix)'.dependencies]
 nix = { version = "0.32.0", features = ["fs"] }
-signal-hook = "0.4.6"
+signal-hook = "0.4.7"
 
 [target.'cfg(unix)'.dev-dependencies]
 nix = { version = "0.32.0", features = ["fs", "process", "signal", "term"] }
@@ -127,8 +127,8 @@ asl-proof-import = { path = "tests/proof_rust_import" }
 quote = "1.0.47"
 yaml_serde = "0.10.7"
 syn = { version = "3.0.12", features = ["full", "visit", "visit-mut", "extra-traits"] }
-toml = { version = "1.1.5", default-features = false, features = ["std", "parse", "serde"] }
-tree-sitter = "0.27.2"
+toml = { version = "1.2.3", default-features = false, features = ["std", "parse", "serde"] }
+tree-sitter = "0.27.3"
 tree-sitter-c = "0.24.2"
 shlex = "=2.0.1"
 
