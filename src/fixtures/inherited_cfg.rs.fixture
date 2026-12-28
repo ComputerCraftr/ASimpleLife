@@ -1,0 +1,4 @@
+
+            #[cfg(test)] mod fixtures { fn hidden() {} }
+            #[cfg(test)] impl Engine { fn probe(&self) {} }
+            #[cfg_attr(test, inline)] fn production() {}

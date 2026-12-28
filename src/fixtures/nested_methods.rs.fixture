@@ -1,0 +1,6 @@
+
+            mod moved {
+                struct Artifact { cells: Grid }
+                impl Engine { fn embed(&self) { grid.occupied_chunks(); } }
+                fn unrelated() { grid.live_cells(); }
+            }

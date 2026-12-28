@@ -1,0 +1,4 @@
+
+        // bf_missing();
+        const char *text = "bf_missing();";
+        int main(void) { ptr /* gap */ = wrap ( ptr, 2, LEN ); stats (); }

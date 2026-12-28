@@ -1,0 +1,16 @@
+
+                // fake.live_cells(); compile_life_scaffold();
+                const TEXT: &str = "fake.live_cells(); ReferenceLifeScaffold";
+
+                fn run() {
+                    grid.occupied_chunks();
+                    compile_to_life_circuit();
+                }
+
+                #[cfg(test)]
+                fn compile_life_scaffold() {}
+
+                struct CompiledLifeProgram {
+                    initial_grid: Grid,
+                    cell_bits: u8,
+                }

@@ -276,15 +276,10 @@ mod tests {
 
     #[test]
     fn rust_queries_follow_nested_modules_but_keep_callable_scope_and_ambiguity() {
-        let source = RustSource::parse(
-            r#"
-            mod moved {
-                struct Artifact { cells: Grid }
-                impl Engine { fn embed(&self) { grid.occupied_chunks(); } }
-                fn unrelated() { grid.live_cells(); }
-            }
-        "#,
-        )
+        let source = RustSource::parse(concat!(
+            include_str!("fixtures/nested_methods.rs.fixture"),
+            "        "
+        ))
         .or_invariant("nested AST fixture");
         assert_eq!(source.callable_method_count("embed", "live_cells"), Some(0));
         assert_eq!(
@@ -305,13 +300,10 @@ mod tests {
 
     #[test]
     fn rust_callable_cfg_inherits_module_and_impl_conditions_without_leaking_to_siblings() {
-        let source = RustSource::parse(
-            r#"
-            #[cfg(test)] mod fixtures { fn hidden() {} }
-            #[cfg(test)] impl Engine { fn probe(&self) {} }
-            #[cfg_attr(test, inline)] fn production() {}
-        "#,
-        )
+        let source = RustSource::parse(concat!(
+            include_str!("fixtures/inherited_cfg.rs.fixture"),
+            "        "
+        ))
         .or_invariant("inherited cfg fixture");
         assert_eq!(source.function_is_test_only("hidden"), Some(true));
         assert_eq!(source.function_is_test_only("probe"), Some(true));
@@ -320,25 +312,10 @@ mod tests {
 
     #[test]
     fn rust_source_queries_use_syntax_instead_of_comments_or_string_literals() {
-        let source = RustSource::parse(
-            r#"
-                // fake.live_cells(); compile_life_scaffold();
-                const TEXT: &str = "fake.live_cells(); ReferenceLifeScaffold";
-
-                fn run() {
-                    grid.occupied_chunks();
-                    compile_to_life_circuit();
-                }
-
-                #[cfg(test)]
-                fn compile_life_scaffold() {}
-
-                struct CompiledLifeProgram {
-                    initial_grid: Grid,
-                    cell_bits: u8,
-                }
-            "#,
-        )
+        let source = RustSource::parse(concat!(
+            include_str!("fixtures/syntax_decoys.rs.fixture"),
+            "            "
+        ))
         .or_invariant("source-query fixture should parse");
 
         assert_eq!(source.method_call_count("live_cells"), 0);

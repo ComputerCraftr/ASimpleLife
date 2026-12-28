@@ -1,0 +1,8 @@
+
+            fn production() {}
+            #[cfg(test)] mod tests {
+                struct Fixture { value: u8 }
+                impl Fixture { fn method(&self) {} }
+                trait Example { fn provided(&self) {} }
+                fn test_function() { fn nested() {} }
+            }

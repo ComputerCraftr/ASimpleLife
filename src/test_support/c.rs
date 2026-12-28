@@ -352,13 +352,10 @@ fn signature<'a>(node: Node<'_>, source: &'a str) -> Vec<(u16, &'a str)> {
 
 #[test]
 fn c_queries_ignore_comments_literals_and_formatting() {
-    let source = CSource::parse(
-        r#"
-        // bf_missing();
-        const char *text = "bf_missing();";
-        int main(void) { ptr /* gap */ = wrap ( ptr, 2, LEN ); stats (); }
-    "#,
-    );
+    let source = CSource::parse(concat!(
+        include_str!("fixtures/syntax_decoys.c.fixture"),
+        "    "
+    ));
     assert!(!source.has_call("bf_missing"));
     assert!(!source.has_identifier("bf_missing"));
     assert!(source.has_syntax("ptr = wrap(ptr, 2, LEN);"));

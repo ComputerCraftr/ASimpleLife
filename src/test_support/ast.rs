@@ -244,17 +244,10 @@ mod tests {
 
     #[test]
     fn indexes_nested_declarations_with_inherited_test_configuration() {
-        let file = syn::parse_file(
-            r#"
-            fn production() {}
-            #[cfg(test)] mod tests {
-                struct Fixture { value: u8 }
-                impl Fixture { fn method(&self) {} }
-                trait Example { fn provided(&self) {} }
-                fn test_function() { fn nested() {} }
-            }
-        "#,
-        )
+        let file = syn::parse_file(concat!(
+            include_str!("fixtures/test_owners.rs.fixture"),
+            "        "
+        ))
         .or_invariant("fixture syntax");
         let index = RustIndex::new(&file);
         assert_eq!(index.structs.len(), 1);
