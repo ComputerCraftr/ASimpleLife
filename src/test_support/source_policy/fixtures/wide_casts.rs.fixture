@@ -1,0 +1,9 @@
+
+        fn bad(bytes: u128, coordinate: i128, small: u8) {
+            let a = bytes as usize;
+            let b = i64::try_from(coordinate);
+            let c = bytes.try_into();
+            let d = small as u64;
+            let harmless_name = "bytes as usize";
+            // let ignored = coordinate as i64;
+        }

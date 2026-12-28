@@ -1,0 +1,121 @@
+
+        fn multiline_generic<T>(
+            value: T,
+        ) -> T where T: Clone {
+            let note = r#"multiline_generic() and } are text"#;
+            // multiline_generic(value);
+            value
+        }
+
+        fn recurse(value: usize) -> usize {
+            recurse(value - 1)
+        }
+
+        fn similarly_named() {
+            recurse_later();
+            module::similarly_named();
+        }
+
+        fn shadowed_local() {
+            let shadowed_local = || {};
+            shadowed_local();
+        }
+
+        fn shadowed_pattern() {
+            let (shadowed_pattern,) = (|| {},);
+            shadowed_pattern();
+        }
+
+        fn shadowed_parameter(shadowed_parameter: impl Fn()) {
+            shadowed_parameter();
+        }
+
+        fn shadowed_closure_parameter() {
+            let invoke = |shadowed_closure_parameter: fn()| shadowed_closure_parameter();
+        }
+
+        fn shadowed_match_arm(value: Option<fn()>) {
+            match value {
+                Some(shadowed_match_arm) => shadowed_match_arm(),
+                None => {}
+            }
+        }
+
+        fn shadowed_if_let(value: Option<fn()>) {
+            if let Some(shadowed_if_let) = value {
+                shadowed_if_let();
+            }
+        }
+
+        fn shadowed_let_chain(value: Option<fn()>) {
+            if let Some(shadowed_let_chain) = value
+                && { shadowed_let_chain(); true }
+            {}
+        }
+
+        fn shadowed_for_loop(values: Vec<fn()>) {
+            for shadowed_for_loop in values {
+                shadowed_for_loop();
+            }
+        }
+
+        fn shadowed_nested_scope() {
+            {
+                let shadowed_nested_scope = || {};
+                shadowed_nested_scope();
+            }
+        }
+
+        fn call_before_shadowing() {
+            call_before_shadowing();
+            let call_before_shadowing = || {};
+        }
+
+        fn call_after_shadow_scope() {
+            {
+                let call_after_shadow_scope = || {};
+                call_after_shadow_scope();
+            }
+            call_after_shadow_scope();
+        }
+
+        struct Walker;
+        impl Walker {
+            fn through_self<T>(
+                &self,
+            ) { self.through_self::<T>(); }
+            fn through_self_type(&self) { Self::through_self_type(self); }
+            fn through_concrete_type(&self) { Walker::through_concrete_type(self); }
+            fn other_receivers(&self, other: &Walker) {
+                other.other_receivers(self);
+                self.other.other_receivers(self);
+                module::other_receivers();
+            }
+            fn bare_free_function(&self) { bare_free_function(); }
+        }
+
+        trait Step {
+            fn through_qself(&self);
+            fn through_concrete_trait(&self);
+            fn through_trait_path(&self);
+        }
+        impl Step for Walker {
+            fn through_qself(&self) {
+                <Self as Step>::through_qself(self);
+            }
+            fn through_concrete_trait(&self) {
+                <Walker as Step>::through_concrete_trait(self);
+            }
+            fn through_trait_path(&self) {
+                Step::through_trait_path(self);
+            }
+        }
+
+
+        mod a { pub trait SameName { fn other_trait_path(&self); } }
+        mod b { pub trait SameName { fn other_trait_path(&self); } }
+        impl a::SameName for Walker {
+            fn other_trait_path(&self) {
+                b::SameName::other_trait_path(self);
+            }
+        }

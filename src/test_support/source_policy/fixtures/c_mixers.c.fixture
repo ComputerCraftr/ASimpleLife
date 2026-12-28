@@ -1,0 +1,9 @@
+
+        unsigned long ad_hoc(unsigned long value) {
+            value = (value ^ (value >> 33)) * 0xff51afd7ed558ccdUL;
+            return value;
+        }
+        unsigned long unrelated(unsigned long value) {
+            /* value = (value ^ (value >> 33)) * 7; */
+            return value * 7;
+        }

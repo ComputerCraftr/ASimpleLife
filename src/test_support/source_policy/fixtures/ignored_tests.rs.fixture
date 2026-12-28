@@ -1,0 +1,11 @@
+
+            #[test]
+            #[ignore = "diagnostic benchmark"]
+            fn diagnostic() {}
+
+            #[test]
+            #[ignore]
+            fn missing_reason() {}
+
+            #[test]
+            fn active() {}

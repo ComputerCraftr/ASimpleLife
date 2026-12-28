@@ -220,13 +220,7 @@ mod tests {
 
     #[test]
     fn nested_functions_do_not_reset_outer_wide_bindings() {
-        let source = r#"
-            fn outer(wide: u128) {
-                fn inner(inner_wide: u128) { let _ = usize::try_from(inner_wide); }
-                let _ = usize::try_from(wide);
-            }
-            const MODULE_VALUE: u64 = 1_u128 as u64;
-        "#;
+        let source = concat!(include_str!("fixtures/nested_casts.rs.fixture"), "        ");
         let violations = rust_wide_narrowing_violations(Path::new("fixture.rs"), source);
         assert!(
             violations

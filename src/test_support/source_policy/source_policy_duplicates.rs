@@ -336,33 +336,7 @@ pub(super) fn module_edges(
 
 #[test]
 fn detects_exact_implementations_but_not_alternatives_or_wrappers() {
-    let source = r#"
-        struct Engine;
-        impl Engine {
-            fn first(&self, value: usize) -> usize {
-                let a = value + 1;
-                let b = a * 2;
-                b + 3
-            }
-            fn second(&self, value: usize) -> usize {
-                let a=value+1; // formatting and comments do not affect the AST
-                let b=a*2;
-                b+3
-            }
-            fn wrapper(&self, value: usize) -> usize { self.first(value) }
-            fn other_wrapper(&self, value: usize) -> usize { self.first(value) }
-            #[cfg(target_arch = "x86_64")]
-            fn platform_a(&self, value: usize) -> usize { let a=value+1; let b=a*2; b+3 }
-        }
-        struct Other;
-        impl Other {
-            fn other(&self, value: usize) -> usize { let a=value+1; let b=a*2; b+3 }
-        }
-        #[cfg(test)]
-        mod tests {
-            fn helper(value: usize) -> usize { let a=value+1; let b=a*2; b+3 }
-        }
-    "#;
+    let source = concat!(include_str!("fixtures/impl_clones.rs.fixture"), "    ");
     let syntax = syn::parse_file(source).or_invariant("fixture Rust syntax");
     let index = crate::test_support::ast::RustIndex::new(&syntax);
     let found = duplicates(&collect(
@@ -377,16 +351,10 @@ fn detects_exact_implementations_but_not_alternatives_or_wrappers() {
 
 #[test]
 fn detects_renamed_nested_expression_and_respects_cfg_context() {
-    let source = r#"
-        fn first(x: i32) -> i32 { if x > 1 { if x > 5 { x + 2 } else { x * 3 } } else { x - 4 } }
-        fn renamed(value: i32) -> i32 { if value > 1 { if value > 5 { value + 2 } else { value * 3 } } else { value - 4 } }
-        #[cfg(feature = "left")]
-        fn platform_left(x: i32) -> i32 { if x > 1 { if x > 5 { x + 2 } else { x * 3 } } else { x - 4 } }
-        #[cfg(feature = "right")]
-        fn platform_right(x: i32) -> i32 { if x > 1 { if x > 5 { x + 2 } else { x * 3 } } else { x - 4 } }
-        fn wrapper(x: i32) -> i32 { first(x) }
-        fn other_wrapper(x: i32) -> i32 { first(x) }
-    "#;
+    let source = concat!(
+        include_str!("fixtures/conditional_clones.rs.fixture"),
+        "    "
+    );
     let syntax = syn::parse_file(source).or_invariant("fixture Rust syntax");
     let index = crate::test_support::ast::RustIndex::new(&syntax);
     let found = duplicates(&collect(
@@ -439,10 +407,7 @@ fn free_implementation_scope_covers_sibling_directories_within_cargo_target() {
 
 #[test]
 fn module_edges_retain_inline_cfg_and_custom_root_paths() {
-    let source = r#"
-        #[cfg(test)] #[path = "helpers/cases.rs"] mod cases;
-        #[cfg(target_arch = "x86_64")] mod inline { mod simd; }
-    "#;
+    let source = concat!(include_str!("fixtures/module_paths.rs.fixture"), "    ");
     let syntax = syn::parse_file(source).or_invariant("fixture modules");
     let edges = module_edges(Path::new("src/custom.rs"), &syntax, true);
     assert!(edges.iter().any(|edge| {
@@ -462,12 +427,10 @@ fn module_edges_retain_inline_cfg_and_custom_root_paths() {
 
 #[test]
 fn cfg_attr_module_paths_include_guarded_fallback_and_nested_paths() {
-    let source = r#"
-        #[cfg_attr(feature = "fast", path = "fast.rs")]
-        mod simple;
-        #[cfg_attr(unix, cfg_attr(feature = "special", path = "special.rs"))]
-        mod nested;
-    "#;
+    let source = concat!(
+        include_str!("fixtures/conditional_paths.rs.fixture"),
+        "    "
+    );
     let syntax = syn::parse_file(source).or_invariant("module fixture");
     let edges = module_edges(Path::new("crate/src/lib.rs"), &syntax, true);
     let matching = |suffix: &str| {

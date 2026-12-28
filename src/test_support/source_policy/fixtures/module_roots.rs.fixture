@@ -1,0 +1,5 @@
+
+            #[cfg(feature = "fast")]
+            #[path = "elsewhere/main_impl.rs"] mod implementation;
+            #[cfg(test)]
+            #[path = "fixtures/unit.rs"] mod checked;

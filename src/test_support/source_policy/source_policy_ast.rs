@@ -859,14 +859,10 @@ mod indexed_tests {
 
     #[test]
     fn conditional_test_and_all_nested_ignore_reasons_are_reported() {
-        let source = r#"
-            #[test]
-            #[cfg_attr(unix, ignore = "unix reason", cfg_attr(debug_assertions, ignore))]
-            fn conditional() {}
-            #[cfg_attr(any(), cfg_attr(unix, test), ignore = "conditional reason")]
-            fn conditional_test() {}
-            #[test] fn ordinary() {}
-        "#;
+        let source = concat!(
+            include_str!("fixtures/ignore_attributes.rs.fixture"),
+            "        "
+        );
         let tests = rust_test_blocks(Path::new("fixture.rs"), source);
         assert_eq!(tests.len(), 3);
         assert_eq!(tests[0].ignored_reasons, ["unix reason", ""]);
@@ -876,15 +872,10 @@ mod indexed_tests {
 
     #[test]
     fn same_named_owners_in_different_modules_do_not_hide_recursion() {
-        let source = r#"
-            mod one { struct Widget; impl Widget { fn run(&self) {} } }
-            mod two {
-                struct Widget;
-                trait Run { fn run(&self); }
-                impl Run for Widget { fn run(&self) { Self::run(self); } }
-            }
-            mod three { fn again() { self::again(); } }
-        "#;
+        let source = concat!(
+            include_str!("fixtures/module_recursion.rs.fixture"),
+            "        "
+        );
         let functions = rust_source_functions(Path::new("fixture.rs"), source);
         let runs = functions
             .iter()

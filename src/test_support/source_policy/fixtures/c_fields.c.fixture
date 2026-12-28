@@ -1,0 +1,14 @@
+
+        struct TwentyFourFields {
+            int f01, f02, f03, f04, f05, f06;
+            int f07, f08, f09, f10, f11, f12;
+            int f13, f14, f15, f16, f17, f18;
+            int f19, f20, f21, f22, f23, f24;
+        };
+        struct TwentyFiveFields {
+            int f01; int f02; int f03; int f04; int f05;
+            int f06; int f07; int f08; int f09; int f10;
+            int f11; int f12; int f13; int f14; int f15;
+            int f16; int f17; int f18; int f19; int f20;
+            int f21; int f22; int f23; int f24; int f25;
+        };

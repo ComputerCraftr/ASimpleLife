@@ -1,0 +1,5 @@
+
+            const EXAMPLE: &str = "use fake::*;";
+            use std::fmt::Debug;
+            #[cfg(windows)] use std::os::{windows::*, raw::c_int};
+            mod nested { pub(super) use super::*; fn f() { use std::{io::*, fmt::Write}; } }

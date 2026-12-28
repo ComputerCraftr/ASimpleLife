@@ -1,0 +1,25 @@
+
+        int declared_only(int value);
+        static int (*callback)(int);
+
+        static int multiline(
+            int value,
+            int (*transform)(int)
+        ) {
+            const char *text = "multiline(value) and } are text";
+            /* multiline(value); */
+            callback(value);
+            transform(value);
+            multiline_later(value);
+            object.multiline(value);
+            return value;
+        }
+
+        static int recurse(int value) {
+            return recurse(value - 1);
+        }
+
+        static int pointer_shadow(int value) {
+            int (*pointer_shadow)(int) = callback;
+            return pointer_shadow(value);
+        }

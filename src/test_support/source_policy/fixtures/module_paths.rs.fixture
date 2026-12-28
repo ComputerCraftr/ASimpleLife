@@ -1,0 +1,3 @@
+
+        #[cfg(test)] #[path = "helpers/cases.rs"] mod cases;
+        #[cfg(target_arch = "x86_64")] mod inline { mod simd; }

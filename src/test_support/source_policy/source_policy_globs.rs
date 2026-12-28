@@ -29,14 +29,10 @@ mod tests {
 
     #[test]
     fn finds_real_nested_grouped_and_cfg_imports_but_not_strings() -> Result<(), syn::Error> {
-        let file = syn::parse_file(
-            r#"
-            const EXAMPLE: &str = "use fake::*;";
-            use std::fmt::Debug;
-            #[cfg(windows)] use std::os::{windows::*, raw::c_int};
-            mod nested { pub(super) use super::*; fn f() { use std::{io::*, fmt::Write}; } }
-        "#,
-        )?;
+        let file = syn::parse_file(concat!(
+            include_str!("fixtures/nested_globs.rs.fixture"),
+            "        "
+        ))?;
         let found = imports(&RustIndex::new(&file));
         assert_eq!(found.len(), 3);
         assert!(found.iter().all(|item| item.contains('*')));

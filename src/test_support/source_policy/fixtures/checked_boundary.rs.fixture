@@ -1,0 +1,4 @@
+
+        #[doc = "source-policy: checked-narrowing-boundary"]
+        fn checked(bytes: u128) { let _ = usize::try_from(bytes); }
+        fn unchecked(bytes: u128) { let _ = usize::try_from(bytes); }

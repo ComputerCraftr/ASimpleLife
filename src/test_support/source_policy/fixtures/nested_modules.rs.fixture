@@ -1,0 +1,3 @@
+
+            #[path = "../elsewhere/nested.rs"] mod shared;
+            mod other;

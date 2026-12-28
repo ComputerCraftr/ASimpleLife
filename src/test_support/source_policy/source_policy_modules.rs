@@ -142,12 +142,7 @@ fn classification_follows_targets_shared_sources_and_annotated_module_directorie
     let mut files: RustFiles = [
         (
             "crate/entry.rs",
-            r#"
-            #[cfg(feature = "fast")]
-            #[path = "elsewhere/main_impl.rs"] mod implementation;
-            #[cfg(test)]
-            #[path = "fixtures/unit.rs"] mod checked;
-        "#,
+            concat!(include_str!("fixtures/module_roots.rs.fixture"), "        "),
         ),
         ("crate/elsewhere/main_impl.rs", "mod nested;"),
         ("crate/elsewhere/nested.rs", "fn shared() {}"),
@@ -155,10 +150,10 @@ fn classification_follows_targets_shared_sources_and_annotated_module_directorie
         ("crate/fixtures/test_support.rs", "fn helper() {}"),
         (
             "crate/checks/driver.rs",
-            r#"
-            #[path = "../elsewhere/nested.rs"] mod shared;
-            mod other;
-        "#,
+            concat!(
+                include_str!("fixtures/nested_modules.rs.fixture"),
+                "        "
+            ),
         ),
         ("crate/checks/other.rs", "fn helper() {}"),
         ("crate/off_to_the_side.rs", "fn unattached() {}"),

@@ -4,3 +4,6 @@
 # Proof donors must match their Git blob bytes on every host.
 *.rs text eol=lf
 /Cargo.toml text eol=lf
+
+# Preserve byte-exact test inputs on all hosts.
+*.fixture text eol=lf

@@ -1,0 +1,8 @@
+
+            mod one { struct Widget; impl Widget { fn run(&self) {} } }
+            mod two {
+                struct Widget;
+                trait Run { fn run(&self); }
+                impl Run for Widget { fn run(&self) { Self::run(self); } }
+            }
+            mod three { fn again() { self::again(); } }

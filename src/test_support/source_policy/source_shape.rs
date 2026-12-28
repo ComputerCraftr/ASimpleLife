@@ -182,16 +182,7 @@ fn relative_to<'a>(root: &Path, path: &'a Path) -> &'a Path {
 
 #[test]
 fn source_policy_detects_wide_narrowing_without_comment_or_name_false_positives() {
-    let fixture = r#"
-        fn bad(bytes: u128, coordinate: i128, small: u8) {
-            let a = bytes as usize;
-            let b = i64::try_from(coordinate);
-            let c = bytes.try_into();
-            let d = small as u64;
-            let harmless_name = "bytes as usize";
-            // let ignored = coordinate as i64;
-        }
-    "#;
+    let fixture = concat!(include_str!("fixtures/wide_casts.rs.fixture"), "    ");
     let violations = rust_wide_narrowing_violations(Path::new("fixture.rs"), fixture);
     assert_eq!(
         violations
@@ -201,11 +192,7 @@ fn source_policy_detects_wide_narrowing_without_comment_or_name_false_positives(
         ["usize", "i64", "untyped try_into", "u64"]
     );
 
-    let boundary = r##"
-        #[doc = "source-policy: checked-narrowing-boundary"]
-        fn checked(bytes: u128) { let _ = usize::try_from(bytes); }
-        fn unchecked(bytes: u128) { let _ = usize::try_from(bytes); }
-    "##;
+    let boundary = concat!(include_str!("fixtures/checked_boundary.rs.fixture"), "    ");
     let boundary_violations = rust_wide_narrowing_violations(Path::new("boundary.rs"), boundary);
     assert_eq!(
         boundary_violations
@@ -219,23 +206,7 @@ fn source_policy_detects_wide_narrowing_without_comment_or_name_false_positives(
 
 #[test]
 fn source_policy_detects_inline_hash_mixers_without_comment_or_variable_false_positives() {
-    let rust_source = r#"
-        fn ad_hoc(mut value: u64) -> u64 {
-            value = (value ^ (value >> 33)).wrapping_mul(0xff51afd7ed558ccd);
-            value
-        }
-        fn xorshift_rng(mut state: u64) -> u64 {
-            state ^= state << 13;
-            state ^= state >> 7;
-            state
-        }
-        fn unrelated(mut value: u64) -> u64 {
-            let wrapping_mul = "(value ^ (value >> 33)).wrapping_mul(7)";
-            // value = (value ^ (value >> 33)).wrapping_mul(7);
-            value = value.wrapping_mul(7);
-            value ^ wrapping_mul.len() as u64
-        }
-    "#;
+    let rust_source = concat!(include_str!("fixtures/rust_mixers.rs.fixture"), "    ");
     let rust_mixers = rust_inline_hash_mixers(Path::new("fixture.rs"), rust_source);
     assert_eq!(
         rust_mixers
@@ -245,16 +216,7 @@ fn source_policy_detects_inline_hash_mixers_without_comment_or_variable_false_po
         ["ad_hoc"]
     );
 
-    let c_source = r#"
-        unsigned long ad_hoc(unsigned long value) {
-            value = (value ^ (value >> 33)) * 0xff51afd7ed558ccdUL;
-            return value;
-        }
-        unsigned long unrelated(unsigned long value) {
-            /* value = (value ^ (value >> 33)) * 7; */
-            return value * 7;
-        }
-    "#;
+    let c_source = concat!(include_str!("fixtures/c_mixers.c.fixture"), "    ");
     let c_mixers = c_inline_hash_mixers(Path::new("fixture.c"), c_source);
     assert_eq!(
         c_mixers
@@ -267,128 +229,7 @@ fn source_policy_detects_inline_hash_mixers_without_comment_or_variable_false_po
 
 #[test]
 fn source_policy_detects_rust_functions_methods_and_direct_recursion() {
-    let source = r###"
-        fn multiline_generic<T>(
-            value: T,
-        ) -> T where T: Clone {
-            let note = r#"multiline_generic() and } are text"#;
-            // multiline_generic(value);
-            value
-        }
-
-        fn recurse(value: usize) -> usize {
-            recurse(value - 1)
-        }
-
-        fn similarly_named() {
-            recurse_later();
-            module::similarly_named();
-        }
-
-        fn shadowed_local() {
-            let shadowed_local = || {};
-            shadowed_local();
-        }
-
-        fn shadowed_pattern() {
-            let (shadowed_pattern,) = (|| {},);
-            shadowed_pattern();
-        }
-
-        fn shadowed_parameter(shadowed_parameter: impl Fn()) {
-            shadowed_parameter();
-        }
-
-        fn shadowed_closure_parameter() {
-            let invoke = |shadowed_closure_parameter: fn()| shadowed_closure_parameter();
-        }
-
-        fn shadowed_match_arm(value: Option<fn()>) {
-            match value {
-                Some(shadowed_match_arm) => shadowed_match_arm(),
-                None => {}
-            }
-        }
-
-        fn shadowed_if_let(value: Option<fn()>) {
-            if let Some(shadowed_if_let) = value {
-                shadowed_if_let();
-            }
-        }
-
-        fn shadowed_let_chain(value: Option<fn()>) {
-            if let Some(shadowed_let_chain) = value
-                && { shadowed_let_chain(); true }
-            {}
-        }
-
-        fn shadowed_for_loop(values: Vec<fn()>) {
-            for shadowed_for_loop in values {
-                shadowed_for_loop();
-            }
-        }
-
-        fn shadowed_nested_scope() {
-            {
-                let shadowed_nested_scope = || {};
-                shadowed_nested_scope();
-            }
-        }
-
-        fn call_before_shadowing() {
-            call_before_shadowing();
-            let call_before_shadowing = || {};
-        }
-
-        fn call_after_shadow_scope() {
-            {
-                let call_after_shadow_scope = || {};
-                call_after_shadow_scope();
-            }
-            call_after_shadow_scope();
-        }
-
-        struct Walker;
-        impl Walker {
-            fn through_self<T>(
-                &self,
-            ) { self.through_self::<T>(); }
-            fn through_self_type(&self) { Self::through_self_type(self); }
-            fn through_concrete_type(&self) { Walker::through_concrete_type(self); }
-            fn other_receivers(&self, other: &Walker) {
-                other.other_receivers(self);
-                self.other.other_receivers(self);
-                module::other_receivers();
-            }
-            fn bare_free_function(&self) { bare_free_function(); }
-        }
-
-        trait Step {
-            fn through_qself(&self);
-            fn through_concrete_trait(&self);
-            fn through_trait_path(&self);
-        }
-        impl Step for Walker {
-            fn through_qself(&self) {
-                <Self as Step>::through_qself(self);
-            }
-            fn through_concrete_trait(&self) {
-                <Walker as Step>::through_concrete_trait(self);
-            }
-            fn through_trait_path(&self) {
-                Step::through_trait_path(self);
-            }
-        }
-
-
-        mod a { pub trait SameName { fn other_trait_path(&self); } }
-        mod b { pub trait SameName { fn other_trait_path(&self); } }
-        impl a::SameName for Walker {
-            fn other_trait_path(&self) {
-                b::SameName::other_trait_path(self);
-            }
-        }
-    "###;
+    let source = concat!(include_str!("fixtures/rust_calls.rs.fixture"), "    ");
     let functions = rust_source_functions(Path::new("fixture.rs"), source);
     let recursive = functions
         .iter()
@@ -439,32 +280,7 @@ fn source_policy_detects_rust_functions_methods_and_direct_recursion() {
 
 #[test]
 fn source_policy_detects_c_functions_and_only_direct_symbol_calls() {
-    let source = r#"
-        int declared_only(int value);
-        static int (*callback)(int);
-
-        static int multiline(
-            int value,
-            int (*transform)(int)
-        ) {
-            const char *text = "multiline(value) and } are text";
-            /* multiline(value); */
-            callback(value);
-            transform(value);
-            multiline_later(value);
-            object.multiline(value);
-            return value;
-        }
-
-        static int recurse(int value) {
-            return recurse(value - 1);
-        }
-
-        static int pointer_shadow(int value) {
-            int (*pointer_shadow)(int) = callback;
-            return pointer_shadow(value);
-        }
-    "#;
+    let source = concat!(include_str!("fixtures/c_calls.c.fixture"), "    ");
     let functions = c_source_functions(Path::new("fixture.h"), source);
 
     assert_eq!(functions.len(), 3);
@@ -489,18 +305,10 @@ fn source_policy_detects_c_functions_and_only_direct_symbol_calls() {
 fn source_policy_parses_ignored_test_reasons_from_attributes() {
     let tests = rust_test_blocks(
         Path::new("fixture.rs"),
-        r#"
-            #[test]
-            #[ignore = "diagnostic benchmark"]
-            fn diagnostic() {}
-
-            #[test]
-            #[ignore]
-            fn missing_reason() {}
-
-            #[test]
-            fn active() {}
-        "#,
+        concat!(
+            include_str!("fixtures/ignored_tests.rs.fixture"),
+            "        "
+        ),
     );
     assert_eq!(tests[0].ignored_reasons, ["diagnostic benchmark"]);
     assert_eq!(tests[1].ignored_reasons, [""]);
@@ -562,42 +370,7 @@ fn ignored_test_policy_requires_a_known_category_and_explanation() {
 
 #[test]
 fn source_policy_detects_struct_sizes_and_test_only_production_mutators() {
-    let source = r#"
-        struct ExactlyTwentyFour {
-            f01: u8, f02: u8, f03: u8, f04: u8, f05: u8, f06: u8,
-            f07: u8, f08: u8, f09: u8, f10: u8, f11: u8, f12: u8,
-            f13: u8, f14: u8, f15: u8, f16: u8, f17: u8, f18: u8,
-            f19: u8, f20: u8, f21: u8, f22: u8, f23: u8, f24: u8,
-        }
-        struct TwentyFive(
-            u8, u8, u8, u8, u8, u8, u8, u8, u8, u8,
-            u8, u8, u8, u8, u8, u8, u8, u8, u8, u8,
-            u8, u8, u8, u8, u8,
-        );
-        struct Production;
-        impl Production {
-            #[cfg(test)]
-            fn mutate_for_test(&mut self) { self.value = 1; }
-            #[cfg(test)]
-            fn inspect_for_test(&self) {}
-            #[cfg(test)]
-            fn local_only(&mut self) {
-                let mutation_text = "self.value = 2;";
-                // self.value = 3;
-                consume(mutation_text);
-            }
-        }
-        #[cfg(test)]
-        impl Production {
-            fn call_mutator_for_test(&mut self) { self.production_call(); }
-        }
-        #[cfg(test)]
-        struct Fixture;
-        #[cfg(test)]
-        impl Fixture {
-            fn mutate_fixture(&mut self) {}
-        }
-    "#;
+    let source = concat!(include_str!("fixtures/rust_fields.rs.fixture"), "    ");
     let path = Path::new("fixture.rs");
     let structs = rust_source_structs(path, source);
     let mutators = rust_test_only_production_mutators(path, source);
@@ -623,21 +396,7 @@ fn source_policy_detects_struct_sizes_and_test_only_production_mutators() {
     methods.sort_unstable();
     assert_eq!(methods, ["mutate_for_test"]);
 
-    let c_source = r#"
-        struct TwentyFourFields {
-            int f01, f02, f03, f04, f05, f06;
-            int f07, f08, f09, f10, f11, f12;
-            int f13, f14, f15, f16, f17, f18;
-            int f19, f20, f21, f22, f23, f24;
-        };
-        struct TwentyFiveFields {
-            int f01; int f02; int f03; int f04; int f05;
-            int f06; int f07; int f08; int f09; int f10;
-            int f11; int f12; int f13; int f14; int f15;
-            int f16; int f17; int f18; int f19; int f20;
-            int f21; int f22; int f23; int f24; int f25;
-        };
-    "#;
+    let c_source = concat!(include_str!("fixtures/c_fields.c.fixture"), "    ");
     let c_structs = c_source_structs(Path::new("fixture.c"), c_source);
     assert_eq!(
         c_structs

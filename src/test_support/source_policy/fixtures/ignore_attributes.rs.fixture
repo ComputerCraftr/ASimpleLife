@@ -1,0 +1,7 @@
+
+            #[test]
+            #[cfg_attr(unix, ignore = "unix reason", cfg_attr(debug_assertions, ignore))]
+            fn conditional() {}
+            #[cfg_attr(any(), cfg_attr(unix, test), ignore = "conditional reason")]
+            fn conditional_test() {}
+            #[test] fn ordinary() {}

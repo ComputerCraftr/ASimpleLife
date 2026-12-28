@@ -1,0 +1,26 @@
+
+        struct Engine;
+        impl Engine {
+            fn first(&self, value: usize) -> usize {
+                let a = value + 1;
+                let b = a * 2;
+                b + 3
+            }
+            fn second(&self, value: usize) -> usize {
+                let a=value+1; // formatting and comments do not affect the AST
+                let b=a*2;
+                b+3
+            }
+            fn wrapper(&self, value: usize) -> usize { self.first(value) }
+            fn other_wrapper(&self, value: usize) -> usize { self.first(value) }
+            #[cfg(target_arch = "x86_64")]
+            fn platform_a(&self, value: usize) -> usize { let a=value+1; let b=a*2; b+3 }
+        }
+        struct Other;
+        impl Other {
+            fn other(&self, value: usize) -> usize { let a=value+1; let b=a*2; b+3 }
+        }
+        #[cfg(test)]
+        mod tests {
+            fn helper(value: usize) -> usize { let a=value+1; let b=a*2; b+3 }
+        }
