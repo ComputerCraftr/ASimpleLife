@@ -10,3 +10,27 @@ fn packet_source_imports_production_port_geometry() -> Result<(), String> {
     assert_eq!(correlated, [9, 10, 49, 54]);
     Ok(())
 }
+
+#[test]
+fn packet_compact_source_import_rejects_guard_and_word_mutations() -> Result<(), String> {
+    let original = packet_source::translate(SOURCE)?;
+    assert!(original.contains("definition packet_compact_admit"));
+    assert!(original.contains("definition packet_compact_word"));
+    for (before, after) in [
+        (
+            "((left ^ right) >> bit) & 1 != 0",
+            "((left & right) >> bit) & 1 != 0",
+        ),
+        ("words: [left, right]", "words: [right, left]"),
+        ("let word = self.words[side];", "let word = self.words[0];"),
+        ("let ports = self.ports;", "let ports = PORTS;"),
+    ] {
+        let changed = SOURCE.replacen(before, after, 1);
+        assert_ne!(changed, SOURCE, "missing packet mutation: {before}");
+        assert!(
+            packet_source::translate(&changed).is_err(),
+            "accepted packet mutation: {after}"
+        );
+    }
+    Ok(())
+}
