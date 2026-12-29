@@ -59,11 +59,18 @@ python -B -m pip install --no-compile -r requirements-python-ci.txt
 python -B .github/scripts/ci.py quality
 ```
 
-The [C formatter](.github/scripts/c_format.py) checks tracked templates as C.
-It sorts headers within their existing blocks, preserving platform guards and
-generator markers. To preview the expected output for one file, run
+Give complete test programs their normal language extension so the shared
+checks can find them. The [fixture policy](fixture-policy.toml) reserves
+typed `.fixture` suffixes for fragments and negative inputs. Each must
+match one rule and have a Rust `include_str!` reference. The importer tests
+exercise the mutations. Isabelle checks the declarations in their generated
+theories.
+
+The [C formatter](.github/scripts/c_format.py) uses the shared LLVM 80-column
+profile for tracked C programs and generator templates. Preview one file with
+
 ```sh
-clang-format --style="file:$PWD/verified_tooling/build_policy/presets/.clang-format" \
+clang-format --style="file:$PWD/verified_tooling/build_policy/presets/llvm80/.clang-format" \
   --assume-filename=template.c < src/bf/bf.c.in
 ```
 
