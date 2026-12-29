@@ -424,6 +424,52 @@ mod tests {
     }
 
     #[test]
+    fn correlated_readout_preserves_each_physical_side_and_receiver() -> Result<(), &'static str> {
+        // The literal source coordinates are independent of the compact port table.
+        let physical_ports = [9_u32, 10, 49, 54];
+        let mask = physical_ports
+            .iter()
+            .fold(0_u64, |bits, bit| bits | (1_u64 << bit));
+        let mut seen = [[false; 2]; 4];
+        let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
+        for _ in 0..128 {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            let left = seed;
+            let right = (seed.rotate_left(19) & !mask) | (left & mask);
+            let ports = SourcePair::correlated(left, right)
+                .and_then(|pair| pair.correlated_ports())
+                .ok_or("physical correlated port incidence")?;
+            for assignment in 0..16_u8 {
+                for (word, joint, unary) in [
+                    (left, &ports.left, &ports.unary_left),
+                    (right, &ports.right, &ports.unary_right),
+                ] {
+                    let mut physical = word & !mask;
+                    for (port, bit) in physical_ports.iter().enumerate() {
+                        physical |= u64::from((assignment >> port) & 1) << bit;
+                    }
+                    let crop = literal(physical);
+                    for receiver in 0..2 {
+                        let value = (crop >> receiver) & 1 != 0;
+                        assert_eq!(joint[usize::from(assignment & 3)][receiver], value);
+                        seen[receiver][usize::from(value)] = true;
+                    }
+                    for (port, receiver) in [12, 15].into_iter().enumerate() {
+                        let value = (crop >> receiver) & 1 != 0;
+                        let choice = usize::from((assignment >> (port + 2)) & 1);
+                        assert_eq!(unary[port][choice], value);
+                        seen[port + 2][usize::from(value)] = true;
+                    }
+                }
+            }
+        }
+        assert_eq!(seen, [[true; 2]; 4]);
+        Ok(())
+    }
+
+    #[test]
     fn correlated_physical_factor_matches_joint_literal_crop() -> Result<(), &'static str> {
         let mask = CORRELATED_PORTS
             .iter()
