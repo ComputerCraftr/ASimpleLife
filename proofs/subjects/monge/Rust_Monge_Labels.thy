@@ -156,16 +156,17 @@ lemma cost_values_tie:
   shows "rust_cost_values c d ! j = rust_cost_values c d ! k"
 proof -
   have nonneg: "0 \<le> int n" for n by simp
+  have zero: "(int n = 0) = (n = 0)" for n by simp
   note facts = cost_class_signs[OF nonneg nonneg nonneg nonneg same]
   note limits = facts[THEN conjunct2, THEN conjunct2]
   have ab: "(unat a \<le> unat b) = (unat c \<le> unat d)"
-    using limits[THEN conjunct1] by simp
+    using limits[THEN conjunct1] by (simp only: of_nat_le_iff)
   have ba: "(unat b \<le> unat a) = (unat d \<le> unat c)"
-    using limits[THEN conjunct2, THEN conjunct1] by simp
+    using limits[THEN conjunct2, THEN conjunct1] by (simp only: of_nat_le_iff)
   have eq: "(unat a = unat b) = (unat c = unat d)"
     by (simp only: order.eq_iff[of "unat a" "unat b"] order.eq_iff[of "unat c" "unat d"] ab ba)
-  have x: "(unat a = 0) = (unat c = 0)" using facts[THEN conjunct1] by simp
-  have y: "(unat b = 0) = (unat d = 0)" using facts[THEN conjunct2, THEN conjunct1] by simp
+  have x: "(unat a = 0) = (unat c = 0)" using facts[THEN conjunct1] by (simp only: zero)
+  have y: "(unat b = 0) = (unat d = 0)" using facts[THEN conjunct2, THEN conjunct1] by (simp only: zero)
   have cases4: "n < (4::nat) \<Longrightarrow> n = 0 \<or> n = 1 \<or> n = 2 \<or> n = 3" for n by arith
   from cases4[OF indices(1)] cases4[OF indices(2)] tie x y eq
   show ?thesis by (elim disjE; simp_all add: rust_cost_values_def; auto)
