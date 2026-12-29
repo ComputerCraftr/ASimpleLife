@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import _python_bootstrap as _python_bootstrap
 import python_process as subprocess
@@ -115,6 +116,11 @@ def stage() -> None:
                 sort_keys=True,
             )
         )
+        (staged / ".git/asl-cache-input").write_text(
+            os.environ["ASL_CACHE_SCOPE"]
+            + "\n"
+            + hashlib.sha256(key.encode()).hexdigest()
+        )
         if cache_key(staged, identity, os.environ["ASL_CACHE_SCOPE"]) != key:
             raise RuntimeError("FreeBSD cache inputs differ from staged checkout")
         ci.run(["ssh", "freebsd", "mkdir", "-m", "700", GUEST])
@@ -128,7 +134,19 @@ def stage() -> None:
     ci.append_action_file(
         "GITHUB_OUTPUT", "abi=" + hashlib.sha256(identity).hexdigest()
     )
-    ci.append_action_file("GITHUB_OUTPUT", "cache-key=" + key)
+    archive = subprocess.check_output(
+        [
+            "ssh",
+            "freebsd",
+            *subprocess.python_argv(
+                "source", HELPER, "archive-key", executable="python3"
+            ),
+        ],
+        text=True,
+    ).strip()
+    if not re.fullmatch(r"vt-archives-v1-[a-f0-9]{64}", archive):
+        raise ValueError("invalid guest archive identity")
+    ci.append_action_file("GITHUB_OUTPUT", "cache-key=" + archive)
 
 
 def send_cache() -> None:
@@ -213,12 +231,7 @@ def guest_run(cache_hit: str) -> None:
         if incoming.is_dir() != (cache_hit == "true"):
             raise RuntimeError("cache hit and incoming directory disagree")
         if cache_hit == "true":
-            guest_cache.main(
-                "restore",
-                guest_cache.config_digest(
-                    cache_key(Path.cwd(), b"guest-config-v1", "main")
-                ),
-            )
+            guest_cache.main("restore")
         else:
             Path(f"{GUEST}/work").mkdir()
         profiles = (("lint", "lint"), ("cross", "cross"), ("smoke", "portable-smoke"))
@@ -247,14 +260,6 @@ def guest_run(cache_hit: str) -> None:
         raise
 
 
-def stage_cache() -> None:
-    os.chdir(SOURCE)
-    guest_cache.main(
-        "stage",
-        guest_cache.config_digest(cache_key(Path.cwd(), b"guest-config-v1", "main")),
-    )
-
-
 def main(args: list[str]) -> None:
     if args == ["report"]:
         report()
@@ -266,8 +271,9 @@ def main(args: list[str]) -> None:
         collect()
     elif len(args) == 2 and args[0] == "run":
         guest_run(args[1])
-    elif args == ["stage-cache"]:
-        stage_cache()
+    elif args in (["stage-cache"], ["archive-key"]):
+        os.chdir(SOURCE)
+        guest_cache.main("stage" if args == ["stage-cache"] else "identify")
     else:
         raise ValueError("unknown FreeBSD CI action")
 

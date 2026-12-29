@@ -39,6 +39,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: python3 -B -m pip install --no-compile PyYAML==6.0.3
+      - run: python3 -B .github/scripts/guest_cache.py
       - id: scope
         env:
           CALLER_REPOSITORY: ${{ github.repository }}
@@ -61,26 +62,97 @@ jobs:
   cross-platform:
     needs: selection
     if: fromJSON(needs.selection.outputs.plan).mode != 'docs'
-    name: Cross-platform (${{ matrix.os }})
+    name: Cross-platform (${{ matrix.os }} ${{ matrix.release }}, ${{ matrix.arch }})
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+        include:
+          - {os: linux, release: host, runner: ubuntu-24.04, arch: x86_64, mode: native, python: "3.12", toolchain: "1.101.0", lane: cross}
+          - {os: macos, release: host, runner: macos-latest, arch: aarch64, mode: native, python: "3.14", toolchain: "1.101.0", lane: cross}
+          - {os: windows, release: host, runner: windows-latest, arch: x86_64, mode: native, python: "3.12", toolchain: "1.101.0", lane: cross}
+          - {os: freebsd, release: "15.1", runner: ubuntu-latest, arch: x86_64, mode: freebsd-vm, python: "3.12", toolchain: pkg, lane: cross}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
     env:
-      RUSTDOCFLAGS: ${{ matrix.os == 'windows-latest' && '-C target-feature=+crt-static' || '' }}
+      RUSTDOCFLAGS: ${{ matrix.os == 'windows' && '-C target-feature=+crt-static' || '' }}
       ASIMPLELIFE_C_TEST_STATS: "1"
     steps:
+      # Bootstrap pkg and Python before checkout so the prepared VM contains no source or credentials.
+      - name: Prepare the FreeBSD guest
+        if: matrix.mode == 'freebsd-vm'
+        id: vm
+        uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b # v1.6.0
+        with:
+          release: ${{ matrix.release }}
+          arch: ${{ matrix.arch }}
+          sync: "no"
+          copyback: "false"
+          disable-cache: ${{ env.ASL_CACHE_WRITE != 'true' }}
+          cache-after-prepare: ${{ env.ASL_CACHE_WRITE }}
+          cache-after-prepare-key-suffix: freebsd-15.1-amd64-pkg-python312-v2-${{ env.ASL_CACHE_SCOPE }}
+          prepare: |
+            set -eu
+            test -z "${GITHUB_TOKEN:-}"
+            time env ASSUME_ALWAYS_YES=yes pkg install -y git rust python312 rsync
+            command -v python3 >/dev/null || ln -s /usr/local/bin/python3.12 /usr/local/bin/python3
+            python3 -c 'import sys; assert sys.version_info[:2] == (3, 12)'
+            pkg clean -ay
       - uses: actions/checkout@v7
+        if: matrix.mode == 'freebsd-vm'
         with:
           submodules: recursive
+          path: source
+          persist-credentials: false
+      - name: Report prepared guest cache
+        if: matrix.mode == 'freebsd-vm'
+        env:
+          PREPARED_HIT: ${{ steps.vm.outputs.cache-after-prepare-hit }}
+        run: python3 -B source/.github/scripts/freebsd_ci.py report
+      - name: Stage checkout and identify FreeBSD toolchain
+        if: matrix.mode == 'freebsd-vm'
+        id: guest
+        run: python3 -B source/.github/scripts/freebsd_ci.py stage
+      - name: Restore FreeBSD Cargo dependencies
+        if: matrix.mode == 'freebsd-vm'
+        id: deps
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: guest-deps
+          key: ${{ steps.guest.outputs.cache-key }}
+      - name: Send only the exact guest cache
+        if: matrix.mode == 'freebsd-vm' && steps.deps.outputs.cache-hit == 'true'
+        run: python3 -B source/.github/scripts/freebsd_ci.py send-cache
+      - name: Run shared checks and simulator round-trip in FreeBSD
+        if: matrix.mode == 'freebsd-vm'
+        shell: freebsd {0}
+        run: python3.12 -B /tmp/asl-ci/source/.github/scripts/freebsd_ci.py run "${{ steps.deps.outputs.cache-hit == 'true' }}"
+      - name: Collect only locked guest dependencies
+        if: matrix.mode == 'freebsd-vm' && env.ASL_CACHE_WRITE == 'true' && steps.deps.outputs.cache-hit != 'true'
+        run: python3 -B source/.github/scripts/freebsd_ci.py collect
+      - name: Save FreeBSD dependencies
+        if: matrix.mode == 'freebsd-vm' && env.ASL_CACHE_WRITE == 'true' && steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: guest-deps
+          key: ${{ steps.deps.outputs.cache-primary-key }}
+
+      - uses: actions/checkout@v7
+        if: matrix.mode == 'native'
+        with:
+          submodules: recursive
+      - uses: actions/setup-python@v6
+        if: matrix.mode == 'native'
+        with:
+          python-version: ${{ matrix.python }}
       - uses: ./.github/actions/rust-setup
+        if: matrix.mode == 'native'
         with:
           components: clippy
       - name: Run strict lint checks
-        if: runner.os != 'Linux'
+        if: matrix.mode == 'native' && runner.os != 'Linux'
         run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} .github/scripts/ci.py lint
       - name: Run shared locked checks, release tests, and artifact verification
+        if: matrix.mode == 'native'
         run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} .github/scripts/ci.py cross
 
   static-crt-musl:
@@ -128,7 +200,7 @@ jobs:
     needs: selection
     if: fromJSON(needs.selection.outputs.plan).mode != 'docs'
     name: Forced scalar fallback
-    uses: ComputerCraftr/verified-tooling/.github/workflows/rust-focused.yml@3c6dc215af15f3c6827c5442a0c5e895ffe3a0b1
+    uses: ComputerCraftr/verified-tooling/.github/workflows/rust-focused.yml@89e2f85a2af4b7bd7000d7037000020bc8ec53cb
     with:
       caller-job: scalar-fallback
 
@@ -209,68 +281,10 @@ jobs:
       - name: Run bounded Miri checks
         run: python3 .github/scripts/ci.py miri
 
-  freebsd:
-    needs: selection
-    if: fromJSON(needs.selection.outputs.plan).mode != 'docs'
-    name: FreeBSD 15.1 (amd64)
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    steps:
-      # Bootstrap pkg and Python before checkout so the prepared VM contains no source or credentials.
-      - name: Prepare the FreeBSD guest
-        id: vm
-        uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b # v1.6.0
-        with:
-          release: "15.1"
-          arch: x86_64
-          sync: "no"
-          copyback: "false"
-          disable-cache: ${{ env.ASL_CACHE_WRITE != 'true' }}
-          cache-after-prepare: ${{ env.ASL_CACHE_WRITE }}
-          cache-after-prepare-key-suffix: freebsd-15.1-amd64-pkg-v1-${{ env.ASL_CACHE_SCOPE }}
-          prepare: |
-            set -eu
-            test -z "${GITHUB_TOKEN:-}"
-            time env ASSUME_ALWAYS_YES=yes pkg install -y git rust python3 rsync
-            pkg clean -ay
-      - uses: actions/checkout@v7
-        with:
-          submodules: recursive
-          path: source
-          persist-credentials: false
-      - name: Report prepared guest cache
-        env:
-          PREPARED_HIT: ${{ steps.vm.outputs.cache-after-prepare-hit }}
-        run: python3 -B source/.github/scripts/freebsd_ci.py report
-      - name: Stage checkout and identify FreeBSD toolchain
-        id: guest
-        run: python3 -B source/.github/scripts/freebsd_ci.py stage
-      - name: Restore FreeBSD Cargo dependencies
-        id: deps
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: guest-deps
-          key: ${{ steps.guest.outputs.cache-key }}
-      - name: Send only the exact guest cache
-        if: steps.deps.outputs.cache-hit == 'true'
-        run: python3 -B source/.github/scripts/freebsd_ci.py send-cache
-      - name: Run shared checks and simulator round-trip in FreeBSD
-        shell: freebsd {0}
-        run: python3 -B /tmp/asl-ci/source/.github/scripts/freebsd_ci.py run "${{ steps.deps.outputs.cache-hit == 'true' }}"
-      - name: Collect only locked guest dependencies
-        if: env.ASL_CACHE_WRITE == 'true' && steps.deps.outputs.cache-hit != 'true'
-        run: python3 -B source/.github/scripts/freebsd_ci.py collect
-      - name: Save FreeBSD dependencies
-        if: env.ASL_CACHE_WRITE == 'true' && steps.deps.outputs.cache-hit != 'true'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
-        with:
-          path: guest-deps
-          key: ${{ steps.deps.outputs.cache-primary-key }}
-
   verdict:
     name: Required CI verdict
     if: always()
-    needs: [selection, docs, cross-platform, static-crt-musl, native-kernels, scalar-fallback, generated-c, quality, msrv, miri, freebsd]
+    needs: [selection, docs, cross-platform, static-crt-musl, native-kernels, scalar-fallback, generated-c, quality, msrv, miri]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

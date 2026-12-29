@@ -73,7 +73,7 @@ fn cargo_targets_force_static_crt_for_musl_and_msvc() {
                 assert_eq!(step["with"]["submodules"], "recursive", "{name}");
             }
         }
-        if name == "freebsd" {
+        if name == "cross-platform" {
             let guests: Vec<_> = steps
                 .iter()
                 .filter(|step| {
@@ -86,8 +86,8 @@ fn cargo_targets_force_static_crt_for_musl_and_msvc() {
                 crate::invariant_failure!("expected one FreeBSD VM");
             };
             let settings = &guest["with"];
-            assert_eq!(settings["arch"], "x86_64");
-            assert_eq!(settings["release"], "15.1");
+            assert_eq!(settings["arch"], "${{ matrix.arch }}");
+            assert_eq!(settings["release"], "${{ matrix.release }}");
             assert_eq!(settings["sync"], "no");
             assert_eq!(settings["copyback"], "false");
             let prepare = settings["prepare"].as_str().or_invariant("FreeBSD prepare");
@@ -96,20 +96,22 @@ fn cargo_targets_force_static_crt_for_musl_and_msvc() {
                 [
                     "set -eu",
                     "test -z \"${GITHUB_TOKEN:-}\"",
-                    "time env ASSUME_ALWAYS_YES=yes pkg install -y git rust python3 rsync",
+                    "time env ASSUME_ALWAYS_YES=yes pkg install -y git rust python312 rsync",
+                    "command -v python3 >/dev/null || ln -s /usr/local/bin/python3.12 /usr/local/bin/python3",
+                    "python3 -c 'import sys; assert sys.version_info[:2] == (3, 12)'",
                     "pkg clean -ay"
                 ]
             );
             let mut guest_runs = steps.iter().filter(|step| step["shell"] == "freebsd {0}");
             let execution = guest_runs.next().or_invariant("FreeBSD execution step");
             assert!(guest_runs.next().is_none());
-            assert!(execution.get("if").is_none());
+            assert_eq!(execution["if"], "matrix.mode == 'freebsd-vm'");
             let plan = execution["run"].as_str().or_invariant("guest script");
             assert!(workflow_argv(
                 plan,
                 Some("${{ steps.deps.outputs.cache-hit == 'true' }}"),
                 &[
-                    "python3",
+                    "python3.12",
                     "-B",
                     "/tmp/asl-ci/source/.github/scripts/freebsd_ci.py",
                     "run",
@@ -160,10 +162,10 @@ fn cargo_targets_force_static_crt_for_musl_and_msvc() {
                 save["with"]["key"],
                 "${{ steps.deps.outputs.cache-primary-key }}"
             );
-            assert!(restore.get("if").is_none());
+            assert_eq!(restore["if"], "matrix.mode == 'freebsd-vm'");
             assert_eq!(
                 save["if"],
-                "env.ASL_CACHE_WRITE == 'true' && steps.deps.outputs.cache-hit != 'true'"
+                "matrix.mode == 'freebsd-vm' && env.ASL_CACHE_WRITE == 'true' && steps.deps.outputs.cache-hit != 'true'"
             );
             assert!(restore["with"].get("restore-keys").is_none());
             let key = restore["with"]["key"]
@@ -207,12 +209,21 @@ fn cargo_targets_force_static_crt_for_musl_and_msvc() {
             );
         }
     }
-    assert!(jobs.contains_key("freebsd"));
     let cross = &jobs["cross-platform"];
-    assert_eq!(
-        cross["strategy"]["matrix"]["os"],
-        serde_json::json!(["macos-latest", "ubuntu-latest", "windows-latest"])
-    );
+    let rows = cross["strategy"]["matrix"]["include"]
+        .as_array()
+        .or_invariant("platform matrix");
+    assert_eq!(rows.len(), 4);
+    for (row, (system, mode)) in rows.iter().zip([
+        ("linux", "native"),
+        ("macos", "native"),
+        ("windows", "native"),
+        ("freebsd", "freebsd-vm"),
+    ]) {
+        assert_eq!(row["os"], system);
+        assert_eq!(row["mode"], mode);
+        assert_eq!(row["lane"], "cross");
+    }
     let steps = cross["steps"].as_array().or_invariant("platform steps");
     assert!(
         steps

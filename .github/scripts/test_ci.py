@@ -448,9 +448,13 @@ class PlanTests(unittest.TestCase):
                 ci, "run", side_effect=subprocess.CalledProcessError(1, "cargo")
             ),
             patch.object(ci.verify_ci_binaries, "main") as verify,
+            patch("ci.reporting.error") as diagnostic,
         ):
             with self.assertRaises(subprocess.CalledProcessError):
                 ci.main(["cross"])
+        diagnostic.assert_called_once()
+        self.assertEqual(diagnostic.call_args.args[0], "Cross validation")
+        self.assertIn("cargo check failed", diagnostic.call_args.args[1])
         verify.assert_not_called()
 
     def test_inherited_lint_cap_is_rejected_before_compilation(self) -> None:

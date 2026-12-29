@@ -14,7 +14,6 @@ import unittest
 from unittest.mock import call, patch
 
 import freebsd_ci
-import guest_cache
 from verified_tooling.ci_plan import guest
 
 
@@ -49,6 +48,10 @@ class FreeBsdPlanTests(unittest.TestCase):
         source_pin = SimpleNamespace(revision="a" * 40, tree="b" * 40, links=())
         with (
             patch("freebsd_ci.identify", return_value=identity) as identify,
+            patch(
+                "freebsd_ci.subprocess.check_output",
+                return_value="vt-archives-v1-" + "c" * 64,
+            ),
             patch("freebsd_ci.Path.resolve", return_value=Path("/checked/source")),
             patch(
                 "freebsd_ci.guest.source_identity", return_value=source_pin
@@ -85,7 +88,7 @@ class FreeBsdPlanTests(unittest.TestCase):
             append.call_args_list,
             [
                 call("GITHUB_OUTPUT", "abi=" + hashlib.sha256(identity).hexdigest()),
-                call("GITHUB_OUTPUT", "cache-key=validated-key"),
+                call("GITHUB_OUTPUT", "cache-key=vt-archives-v1-" + "c" * 64),
             ],
         )
         with (
@@ -307,10 +310,9 @@ class FreeBsdPlanTests(unittest.TestCase):
                     for profile in ("lint", "cross", "portable-smoke")
                 ],
             )
-            guest_digest = guest_cache.config_digest("key")
             self.assertEqual(
                 cache.call_args_list,
-                [call("restore", guest_digest)] if hit == "true" else [],
+                [call("restore")] if hit == "true" else [],
             )
 
     def test_guest_rejects_inconsistent_cache_and_preserves_phase(self) -> None:

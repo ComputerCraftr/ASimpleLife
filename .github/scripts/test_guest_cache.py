@@ -4,6 +4,8 @@ import hashlib
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
+import guest_cache
 
 from verified_tooling.ci_plan.guest_cache import REGISTRY, create_bundle, restore_bundle
 from verified_tooling.ci_plan.guest_identity import GuestIdentity, lock_digest
@@ -13,7 +15,7 @@ class GuestCacheTests(unittest.TestCase):
     def setUp(self) -> None:
         work = tempfile.TemporaryDirectory()
         self.addCleanup(work.cleanup)
-        self.parent = Path(work.name)
+        self.parent = Path(work.name).resolve()
         self.root = self.parent / "build"
         self.root.mkdir()
         self.lock = self.root / "Cargo.lock"
@@ -35,6 +37,42 @@ version = "1"
         )
         self.archive.parent.mkdir(parents=True)
         self.archive.write_bytes(b"test")
+
+    def test_life_archive_round_trip_and_scope_fence(self) -> None:
+        source = self.parent / "source"
+        (source / ".git").mkdir(parents=True)
+        (source / "Cargo.lock").write_bytes(self.lock.read_bytes())
+        scope = source / ".git/asl-cache-input"
+        scope.write_text("main\n" + "a" * 64)
+        self.root.rename(self.parent / "work")
+        identity = GuestIdentity(
+            "FreeBSD",
+            "15.1-RELEASE-p1",
+            "amd64",
+            "x86_64-unknown-freebsd",
+            "rustc",
+            "cargo",
+            "cc",
+            "python",
+            "release",
+            "a" * 64,
+            lock_digest(source / "Cargo.lock"),
+        )
+        with patch.object(guest_cache, "observe_guest", return_value=identity):
+            guest_cache.transfer(source, "identify")
+            guest_cache.transfer(source, "stage")
+            (self.parent / "outgoing").rename(self.parent / "incoming")
+            (self.parent / "work").rename(self.root)
+            scope.write_text("validation\n" + "a" * 64)
+            with self.assertRaisesRegex(ValueError, "identity changed"):
+                guest_cache.transfer(source, "restore")
+            scope.write_text("main\n" + "a" * 64)
+            guest_cache.transfer(source, "restore")
+        restored = self.parent / "work"
+        self.assertEqual(
+            (restored / self.archive.relative_to(self.root)).read_bytes(), b"test"
+        )
+        self.assertFalse((restored / "target").exists())
 
     def transfer(
         self, source: Path, destination: Path, limit: int = 256 * 1024 * 1024
