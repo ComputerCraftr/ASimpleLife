@@ -43,8 +43,8 @@ fn source_publication_rejects_changed_prefix_constructor() {
     );
     assert_ne!(changed, source);
     assert_eq!(
-        asl_proof_import::source_reuse::translate_append(&changed).unwrap_err(),
-        "changed physical prefix constructor"
+        asl_proof_import::source_reuse::translate_append(&changed),
+        Err("changed physical prefix constructor".to_owned())
     );
 }
 
@@ -54,8 +54,8 @@ fn source_publication_rejects_changed_stored_high_word() {
     let changed = source.replacen("self.words[0]", "self.words[1]", 1);
     assert_ne!(changed, source);
     assert_eq!(
-        asl_proof_import::d4_prefix_parent::translate(&changed).unwrap_err(),
-        "changed stored prefix projection"
+        asl_proof_import::d4_prefix_parent::translate(&changed),
+        Err("changed stored prefix projection".to_owned())
     );
 }
 
@@ -75,8 +75,8 @@ fn source_publication_rejects_ineligible_owner_blocks() {
         let changed = source.replacen("impl HashLifeEngine {", owner, 1);
         assert_ne!(changed, source);
         assert_eq!(
-            asl_proof_import::source_reuse::translate_append(&changed).unwrap_err(),
-            "missing authoritative prefix constructor"
+            asl_proof_import::source_reuse::translate_append(&changed),
+            Err("missing authoritative prefix constructor".to_owned())
         );
     }
 }
