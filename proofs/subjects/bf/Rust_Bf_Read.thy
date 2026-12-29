@@ -140,7 +140,7 @@ lemma rust_bf_read_coordinate_bounds:
 lemma rust_bf_same_marker_step:
   assumes "rust_bf_same_marker left right address i"
   shows "rust_bf_marker_step left address i acc = rust_bf_marker_step right address i acc"
-  using assms by (cases acc; simp add: rust_bf_same_marker_def rust_bf_marker_step_def Let_def)
+  using assms by (auto simp: rust_bf_same_marker_def rust_bf_marker_step_def Let_def split: option.splits)
 
 lemma rust_bf_same_marker_fold:
   assumes "\<And>i. i \<in> set indices \<Longrightarrow> rust_bf_same_marker left right address i"
