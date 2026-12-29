@@ -1,6 +1,16 @@
 theory Rust_D4_Tile_Minimum
-  imports Rust_D4_Tile_Kernel
+  imports Rust_D4_Tile_Kernel Rust_D4_Packed_Physical
 begin
+
+lemma tile_candidate_actions:
+  assumes "i < 8"
+  shows "rust_tile_candidates w ! i = rust_morton_level_three i w"
+proof -
+  have cases: "i=0 \<or> i=1 \<or> i=2 \<or> i=3 \<or> i=4 \<or> i=5 \<or> i=6 \<or> i=7" using assms by arith
+  show ?thesis using cases
+    by (auto simp: rust_tile_candidates_def Let_def tile_mirror_is_morton tile_transpose_is_morton tile_reverse_is_morton tile_morton_composition rust_d4_composition_table_def tile_morton_identity)
+qed
+
 
 abbreviation tile_scan_step where "tile_scan_step \<equiv> rust_tile_scan_step"
 
