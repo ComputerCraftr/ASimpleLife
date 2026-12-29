@@ -473,6 +473,30 @@ fn qft_probe_uses_centered_sparse_macrocell_coordinates() {
             }
         }
     }
+    // Valid paired markers still refuse words outside the bounded register domain.
+    for (address, word) in [(3, 256_u16), (4, 256), (5, 2)] {
+        let mut invalid = points.clone();
+        for bit in 0..16 {
+            for dx in 0..2 {
+                let marker = (
+                    (713 + 16 * bit + dx) * 2048 + 530,
+                    (775 + 16 * address) * 2048 + 104,
+                );
+                invalid.retain(|point| *point != marker);
+                if word & (0x8000 >> bit) == 0 {
+                    invalid.push(marker);
+                }
+            }
+        }
+        for rejected in [probe(35328, &invalid), native_probe()] {
+            assert!(!rejected.status.success(), "address {address}, word {word}");
+            assert!(
+                String::from_utf8_lossy(&rejected.stderr)
+                    .contains("invalid byte, READY or halt marker")
+            );
+            assert!(rejected.stdout.is_empty());
+        }
+    }
     // Both markers agree, but READY=0 contradicts the halted PC.
     for dx in 0..2 {
         points.push((
