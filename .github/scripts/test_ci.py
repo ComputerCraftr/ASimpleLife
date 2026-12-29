@@ -631,20 +631,25 @@ class PlanTests(unittest.TestCase):
                 ):
                     with self.assertRaisesRegex(ValueError, "No passing"):
                         ci.run(cmd)
-                    check.assert_called_once_with(cmd)
+                    if profile == "cross":
+                        check.assert_called_once_with(cmd, compile_timeout=1800)
+                    else:
+                        check.assert_called_once_with(cmd)
 
-    def test_windows_cold_compile_budget_only_for_release_workspace(self) -> None:
+    def test_cold_compile_budget_only_for_release_workspace(self) -> None:
         release = ci.commands("cross")[1]
         focused = ci.commands("native")[0]
-        with (
-            patch.object(ci, "canonical_os", return_value="windows"),
-            patch.object(workspace, "run_workspace", return_value=1) as verify,
-        ):
-            ci.run(release)
-            verify.assert_called_once_with(release, compile_timeout=1800)
-            verify.reset_mock()
-            ci.run(focused)
-            verify.assert_called_once_with(focused)
+        for system in ("macos", "windows", "linux", "freebsd"):
+            with (
+                self.subTest(system=system),
+                patch.object(ci, "canonical_os", return_value=system),
+                patch.object(workspace, "run_workspace", return_value=1) as verify,
+            ):
+                ci.run(release)
+                verify.assert_called_once_with(release, compile_timeout=1800)
+                verify.reset_mock()
+                ci.run(focused)
+                verify.assert_called_once_with(focused)
 
     def test_clippy_named_test_still_uses_workspace_verifier(self) -> None:
         command = ["cargo", "test", "--lib", "clippy", "--", "--nocapture"]

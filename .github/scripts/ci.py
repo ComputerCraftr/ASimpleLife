@@ -139,8 +139,8 @@ def _run(
     if command[:2] == ["cargo", "test"] or command[:3] == ["cargo", "miri", "test"]:
         if stdout is not None:
             raise ValueError("Cargo test output is owned by the harness verifier")
-        # A cold MSVC release build can exceed the test discovery budget.
-        if canonical_os(sys.platform) == "windows" and command == commands("cross")[1]:
+        # Keep cold release linking outside the test discovery budget.
+        if command == commands("cross")[1]:
             passed = workspace.run_workspace(command, compile_timeout=1800)
         else:
             passed = workspace.run_workspace(command)
