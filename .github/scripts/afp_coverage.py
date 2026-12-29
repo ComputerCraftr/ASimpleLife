@@ -11,7 +11,7 @@ import argparse
 import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import stat
 import tempfile
@@ -20,6 +20,7 @@ from typing import cast
 import _python_bootstrap as _python_bootstrap
 import python_process as process
 from verified_tooling.process import process_group
+from verified_tooling.source_ast import git_inventory
 
 MAX_FILES = 4096
 MAX_BYTES = 256 * 1024 * 1024
@@ -383,13 +384,39 @@ def _check_proof_logs(receipt_dir: Path, log_map: dict[str, object]) -> None:
             raise ValueError("proof build log differs from receipt")
 
 
-def _donor_hashes(donor_map: dict[str, object]) -> tuple[str, ...]:
-    values: list[str] = []
-    for digest in donor_map.values():
-        if not isinstance(digest, str) or re.fullmatch(r"[0-9a-f]{64}", digest) is None:
-            raise ValueError("invalid donor digest")
-        values.append(digest)
-    return tuple(values)
+def _donor_hashes(
+    proof_root: Path, revision: str, donor_map: dict[str, object]
+) -> tuple[str, ...]:
+    """Require each named donor to match both the authenticated tree and disk."""
+    for name, digest in donor_map.items():
+        relative = PurePosixPath(name)
+        if (
+            not name
+            or relative.is_absolute()
+            or str(relative) != name
+            or ".." in relative.parts
+            or "\\" in name
+            or not isinstance(digest, str)
+            or re.fullmatch(r"[0-9a-f]{64}", digest) is None
+        ):
+            raise ValueError("invalid donor path or digest")
+    inventory = git_inventory.snapshot_git(
+        proof_root,
+        revision,
+        targets=frozenset(donor_map),
+        excluded_gitlinks=frozenset({"verified_tooling"}),
+    )
+    actual = {entry.entry.path: entry.sha256 for entry in inventory.files}
+    if inventory.revision != revision or actual != donor_map:
+        raise ValueError("proof donor differs from authenticated Git tree")
+    for name, digest in donor_map.items():
+        path = proof_root / name
+        if (
+            path.resolve(strict=True) != path
+            or hashlib.sha256(_read(path, MAX_BYTES)).hexdigest() != digest
+        ):
+            raise ValueError("proof donor differs from checkout")
+    return tuple(cast(str, digest) for digest in donor_map.values())
 
 
 def proof_binding(
@@ -401,7 +428,10 @@ def proof_binding(
     staged, donors, logs = _proof_digest_maps(receipt)
     _check_staged_files(typed_root, staged)
     _check_proof_logs(receipt_dir, logs)
-    return _donor_hashes(donors)
+    revision = receipt.get("sourceCommit")
+    if not isinstance(revision, str):
+        raise ValueError("proof receipt lacks source commit")
+    return _donor_hashes(proof_root, revision, donors)
 
 
 def _check_inputs(

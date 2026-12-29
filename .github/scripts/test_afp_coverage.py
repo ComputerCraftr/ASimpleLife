@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 from pathlib import Path
 import tempfile
 from typing import cast
@@ -147,6 +148,20 @@ class ProofBindingTests(unittest.TestCase):
             process.run(["git", *args], cwd=self.root, check=True, timeout=10)
         (self.root / "proofs").mkdir()
         (self.root / "proofs/ROOT").write_text("session Parent = HOL +\n")
+        (self.root / "src").mkdir()
+        (self.root / "src/a.rs").write_text("fn a() {}\n")
+        child = self.root / "verified_tooling"
+        process.run(["git", "init", "-q", str(child)], check=True, timeout=10)
+        for args in (
+            ("config", "user.email", "ci@example.invalid"),
+            ("config", "user.name", "CI"),
+        ):
+            process.run(["git", *args], cwd=child, check=True, timeout=10)
+        (child / "fixture").write_text("tooling\n")
+        process.run(["git", "add", "fixture"], cwd=child, check=True, timeout=10)
+        process.run(
+            ["git", "commit", "-qm", "tooling"], cwd=child, check=True, timeout=10
+        )
         process.run(["git", "add", "-A"], cwd=self.root, check=True, timeout=10)
         process.run(
             ["git", "commit", "-qm", "proof"], cwd=self.root, check=True, timeout=10
@@ -180,7 +195,11 @@ class ProofBindingTests(unittest.TestCase):
                 p.name: hashlib.sha256(p.read_bytes()).hexdigest()
                 for p in self.typed.iterdir()
             },
-            "donorSha256": {"src/a.rs": "1" * 64},
+            "donorSha256": {
+                "src/a.rs": hashlib.sha256(
+                    (self.root / "src/a.rs").read_bytes()
+                ).hexdigest()
+            },
             "donorCount": 1,
             "logSha256": {
                 p.name: hashlib.sha256(p.read_bytes()).hexdigest()
@@ -193,8 +212,47 @@ class ProofBindingTests(unittest.TestCase):
             self.root, self.typed, json.dumps(self.receipt).encode(), self.logs
         )
 
+    def test_donor_receipt_must_match_tracked_tree_and_checkout(self) -> None:
+        from unittest.mock import patch
+
+        self.assertEqual(len(self.bind()), 1)
+        actual = hashlib.sha256((self.root / "src/a.rs").read_bytes()).hexdigest()
+        for name, digest in (
+            ("src/a.rs", "0" * 64),
+            ("src/missing.rs", actual),
+            ("../typed/B.thy", actual),
+        ):
+            with self.subTest(name=name, digest=digest):
+                self.receipt["donorSha256"] = {name: digest}
+                with self.assertRaises(ValueError):
+                    self.bind()
+        self.receipt["donorSha256"] = {"src/a.rs": actual}
+        (self.root / "src/a.rs").write_text("fn changed() {}\n")
+        # Exercise the independent byte check even if a caller's worktree check
+        # were fooled by filters or an incorrect clean-status result.
+        with patch.object(afp_coverage, "_proof_checkout"):
+            with self.assertRaisesRegex(ValueError, "donor differs from checkout"):
+                self.bind()
+
+    @unittest.skipIf(os.name == "nt", "symlink creation may require privileges")
+    def test_donor_symlink_refused_even_with_identical_contents(self) -> None:
+        from unittest.mock import patch
+
+        original = self.root / "src/a.rs"
+        copy = self.base / "donor-copy"
+        copy.write_bytes(original.read_bytes())
+        original.unlink()
+        original.symlink_to(copy)
+        # Test the donor boundary independently of the clean-checkout guard.
+        with patch.object(afp_coverage, "_proof_checkout"):
+            with self.assertRaisesRegex(ValueError, "donor differs from checkout"):
+                self.bind()
+
     def test_retained_proof_binding_refuses_mutations(self) -> None:
-        self.assertEqual(self.bind(), ("1" * 64,))
+        self.assertEqual(
+            self.bind(),
+            (hashlib.sha256((self.root / "src/a.rs").read_bytes()).hexdigest(),),
+        )
         self.receipt["donorsVerified"] = False
         with self.assertRaisesRegex(ValueError, "successful typed build"):
             self.bind()
