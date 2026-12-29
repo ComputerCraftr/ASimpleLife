@@ -96,6 +96,7 @@ rust_checked tile_scalar_scan_complete_ties tile_candidate_actions tile_morton_c
     rust_bf_public_refuses_failed_load
     rust_bf_public_rejects_wrong_phase
     rust_bf_public_read_preserves_decoder_guards
+    rust_bf_public_receipt_exact rust_bf_public_receipt_refusal
     rust_bf_public_refuses_incomplete_pair rust_bf_assembled_public_read
     rust_bf_marker_pair_mismatch
     rust_bf_marker_active_low
