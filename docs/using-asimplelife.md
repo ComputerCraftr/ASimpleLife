@@ -19,7 +19,7 @@ Attached stdin and stdout with no explicit `--steps` start an unlimited TUI.
 `--headless` selects finite mode, as does `--steps` in automatic mode. Explicit
 `--tui` overrides automatic mode selection, including an explicit frame count.
 Non-TTY automatic execution retains the 200-frame default. `--tui` and `--headless` are
-mutually exclusive; `--classify` is a separate noninteractive operation.
+mutually exclusive. `--classify` is a separate noninteractive operation.
 
 ```sh
 cargo run --release --bin a_simple_life -- --headless --pattern block --steps 2 --delay-ms 0
@@ -28,11 +28,11 @@ cargo run --release --bin a_simple_life -- --tui --load universe.hldb
 ```
 
 `--steps` counts displayed frames, not an absolute generation. The first frame
-shows the initial or requested target generation; `--step-generations` controls
+shows the initial or requested target generation. `--step-generations` controls
 the interval between frames. `--target-generation` is an absolute startup target,
 including when loading a saved generation. Targets before a loaded generation
 are rejected. Finite rendering currently still emits terminal control sequences
-for named seeds; it is not a machine-readable event stream.
+for named seeds. It is not a machine-readable event stream.
 
 Use `--hashlife-memory-mib 4096` to give HashLife a 4 GiB allocation
 budget for a large board. The engine grows on demand. The standard soft
@@ -44,12 +44,16 @@ process and other applications.
 
 Named seeds include block, blinker, pulsar, glider, diehard, acorn, r_pentomino,
 Gosper glider gun, glider-producing switch engine, and blinker puffer. Use
-`--help` on each binary for its complete flag list.
+`--help` on each binary for its complete flag list. For a repeatable random
+soup, use `--pattern random --seed 42`. Its seed area can span up to 131,072
+8×8 chunks. Reduce `--width` or `--height` if the area exceeds that
+limit. The viewport is limited to 65,535 columns or rows and 8,388,608
+character positions in total.
 
 ## Interactive Session
 
-The simulation worker owns committed state. Exact controls use an ordered queue;
-viewport requests and render frames use latest-value mailboxes so a slow terminal
+The simulation worker owns committed state. Exact controls use an ordered queue.
+Viewport requests and render frames use latest-value mailboxes so a slow terminal
 can drop stale frames without dropping exact advance commands.
 
 | Key | Action |
@@ -68,13 +72,13 @@ can drop stale frames without dropping exact advance commands.
 | `Ctrl-S` | Save a HashLife snapshot |
 | `?`, `PgUp`, `PgDn` | Help and status scrolling |
 | `q` / `Ctrl-C` | Exit |
-| `Esc` | Close a dialog/help or cancel pending preparation; otherwise exit |
+| `Esc` | Close a dialog/help or cancel pending preparation, otherwise exit |
 
 Relative and absolute targets are interpreted at worker acceptance, not against
 a stale UI frame. An already-passed absolute target reports an error rather than
 rewinding. New sources are prepared separately. A failed load
 does not replace the current universe. Generation display reflects committed
-progress; execution is bounded by `u64` generations, geometry, and resources,
+progress. Execution is bounded by `u64` generations, geometry, and resources,
 not by a preset interactive horizon.
 
 The TUI restores raw mode, alternate screen, and cursor on normal shutdown and
@@ -98,8 +102,8 @@ jumps. Manual controls work immediately.
 - In auto mode, navigation pins tracking to the selected group until it becomes
   inactive or disappears. Toggle `a` off and on to return to largest-group tracking.
 - In manual mode, navigation moves once without enabling auto tracking.
-- Arrows pan manually; Shift+Arrows pan farther. `Home` recenters once.
-- `?` shows all controls; `PgUp` / `PgDn` scroll status and help.
+- Arrows pan manually. Shift+Arrows pan farther. `Home` recenters once.
+- `?` shows all controls. `PgUp` / `PgDn` scroll status and help.
 
 Activity discovery is read-only and budgeted. On very large universes the status
 reports incomplete discovery, and selection ranks the groups found so far rather
@@ -141,11 +145,11 @@ line is limited to 256 bytes. Invalid files leave the current session in place.
 Use `--export-rle output.rle` or save to a `.rle` filename in the TUI for XRLE.
 Life 1.06 and plaintext can be loaded and exported using `--export-life106`/`.lif`
 and `--export-plaintext`/`.cells`. Legacy import accepts at most 16 MiB and
-131,072 occupied 8×8 chunks; unsupported Life directives must be converted to
+131,072 occupied 8×8 chunks. Unsupported Life directives must be converted to
 XRLE first. Both legacy formats omit generation, so export requires generation
 zero. Plaintext has no origin metadata and exports only nonnegative coordinates
-within the bounded output limit; use XRLE or native snapshots for other states.
-Use `--export-binary output.hldb` for a native snapshot or `--export-macrocell output.mc` for Golly Macrocell. The TUI saves binary by default and selects Macrocell for `.mc`. Legacy `.hls` files remain readable; text snapshot export has been retired.
+within the bounded output limit. Use XRLE or native snapshots for other states.
+Use `--export-binary output.hldb` for a native snapshot or `--export-macrocell output.mc` for Golly Macrocell. The TUI saves binary by default and selects Macrocell for `.mc`. Legacy `.hls` files remain readable. Text snapshot export has been retired.
 XRLE export reads live runs from the shared board. The CLI writes the output
 as it walks the board. The TUI hands the bounded, encoded file to its background
 save worker. XRLE export is limited to 16 MiB and 8,388,608 live cells. An empty state
@@ -153,7 +157,7 @@ is saved as a 1×1 empty box. Two-state Conway `[M2]` Macrocell files open direc
 a shared DAG, with their generation and Golly's centered coordinate
 convention. Macrocell and native binary snapshots can represent more than
 8,388,608 live cells. Their compressed nodes must fit the HashLife memory
-budget and pass the format’s structural checks. Macrocell export preserves shared nodes and can pad a root by whole empty quadrants; roots whose origins cannot be aligned this way are rejected, with native snapshots or XRLE available for those cases. Pass a file path to
+budget and pass the format’s structural checks. Macrocell export preserves shared nodes and can pad a root by whole empty quadrants. Roots whose origins cannot be aligned this way are rejected, with native snapshots or XRLE available for those cases. Pass a file path to
 `--load` and a named seed to `--pattern`.
 
 TUI saves capture committed state, write to temporary storage in the destination
@@ -178,15 +182,15 @@ does not prove an infinite future.
 
 TUI classification captures an exact owned DAG at a committed generation. The
 region option freezes the camera rectangle, not terminal pixels or historical
-cells; its exterior starts dead and evolves without clipping or wrapping.
+cells. Its exterior starts dead and evolves without clipping or wrapping.
 Results identify their scope and capture generation and remain historical
 evidence while simulation continues. Analysis never controls the camera or clock.
 Capture has a 16 MiB / 65,536-visit budget and an 8 ms cooperative deadline.
-The subsystem has a 128 MiB aggregate logical budget; replacements wait for
+The subsystem has a 128 MiB aggregate logical budget. Replacements wait for
 cancelled work to release its storage. Cancellation is cooperative at HashLife
 scheduler boundaries. Capture can briefly delay simulation, and independent
 analysis still competes for CPU/memory. Bounded grid heuristics run only on the
-independent state; resource exhaustion is reported rather than truncating input.
+independent state. Resource exhaustion is reported rather than truncating input.
 The benchmark checks exact predictions by replaying the original seed one
 generation at a time through the claimed event. For unresolved and heuristic
 predictions, the reference engine continues from the predictor checkpoint.
