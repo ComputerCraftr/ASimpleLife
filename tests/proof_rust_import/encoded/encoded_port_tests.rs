@@ -23,6 +23,12 @@ mod tests {
             .replace("offset + i", "sector /* chart */ + i")
             .replace("try_from(offset)", "try_from(sector)");
         assert_eq!(original, render_decoder(&rename, PARENT)?);
+        let shortened_guard = SOURCE.replacen("(0..4).all(|i|", "(0..3).all(|i|", 1);
+        assert_ne!(shortened_guard, SOURCE);
+        assert_ne!(original, render_decoder(&shortened_guard, PARENT)?);
+        let out_of_bounds_guard = SOURCE.replacen("(0..4).all(|i|", "(0..5).all(|i|", 1);
+        assert_ne!(out_of_bounds_guard, SOURCE);
+        assert!(render_decoder(&out_of_bounds_guard, PARENT).is_err());
         let wrong_chart = SOURCE.replacen("(offset + i) % 4", "(offset + i) % 3", 1);
         assert_ne!(original, render_decoder(&wrong_chart, PARENT)?);
         let wrong_label = SOURCE.replacen("label == frame[0]", "label == frame[1]", 1);

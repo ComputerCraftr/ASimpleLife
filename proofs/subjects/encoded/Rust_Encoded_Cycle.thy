@@ -63,4 +63,22 @@ proof -
   ultimately show ?thesis by blast
 qed
 
+text \<open>A successful decode determines the actual power and channel chart,
+not only membership of the input frame in the finite cycle.\<close>
+
+lemma rust_encoded_decode_exact_cycle:
+  assumes decoded: "rust_encoded_chart frame = Some (power,chart)"
+  obtains p where "p < 12" "frame = encoded_frame_at p"
+    "power = of_nat p" "chart = map (\<lambda>i. of_nat (encoded_channel p i)) [0..<4]"
+proof -
+  obtain p where p: "p < 12" "frame = encoded_frame_at p"
+    using rust_encoded_decode_binds_complete_frame[OF decoded] by blast
+  have exact: "rust_encoded_chart (encoded_frame_at p) =
+      Some (of_nat p, map (\<lambda>i. of_nat (encoded_channel p i)) [0..<4])"
+    using rust_encoded_decoder_matches_all_powers p(1) by (auto simp: list_all_iff)
+  have values: "power = of_nat p" "chart = map (\<lambda>i. of_nat (encoded_channel p i)) [0..<4]"
+    using decoded exact p(2) by simp_all
+  show thesis by (rule that[OF p values])
+qed
+
 end

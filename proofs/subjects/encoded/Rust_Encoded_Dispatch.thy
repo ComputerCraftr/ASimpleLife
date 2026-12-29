@@ -210,6 +210,82 @@ proof -
     using rust_shortcut_selected_mask_bits(2)[OF prior inlet charts] by (simp add: values_def masks_def)
 qed
 
+
+text \<open>For actual successful decoder results, the caller need not assume
+that the supplied frames were constructed from cycle powers. The source
+admission, physical seam identity, cancellation and epoch guards remain
+premises; this statement does not establish the lifetime of the source words.\<close>
+
+theorem rust_encoded_decoded_sector_two_order_dispatch:
+  fixes words :: "64 word list" and seam first second :: "8 word list"
+    and first_chart second_chart :: "8 word list"
+  assumes enabled: "enabled" and sector: "sector" and limit: "20000 \<le> limit"
+    and level: "level = 5" and before: "\<not> before" and epoch: "epoch' = epoch" and after: "\<not> after"
+    and source: "rust_source_authenticate words = Some (of_nat inlet)"
+    and inlet: "inlet < 16" and seam: "\<not> rust_encoded_seam_refuses seam"
+    and prior: "1 \<le> prior" "prior < 8"
+    and first: "rust_encoded_chart first = Some (first_power,first_chart)"
+    and second: "rust_encoded_chart second = Some (second_power,second_chart)"
+  obtains a b where
+    "a < 12" "b < 12" "first = encoded_frame_at a" "second = encoded_frame_at b"
+    "first_power = of_nat a" "second_power = of_nat b"
+    "first_chart = map (\<lambda>i. of_nat (encoded_channel a i)) [0..<4]"
+    "second_chart = map (\<lambda>i. of_nat (encoded_channel b i)) [0..<4]"
+    "rust_encoded_dispatch enabled sector limit level before epoch epoch' after
+      (case rust_encoded_sector_admission words seam prior first second of None \<Rightarrow> None
+       | Some _ \<Rightarrow> rust_shortcut_fallback (rust_shortcut_source_receipt True words prior first second) None) =
+      Some ((of_nat inlet, rust_shortcut_selected_frames prior inlet first_chart second_chart,
+        rust_shortcut_masks_frames prior first_chart second_chart,
+        rust_two_value_first_hit (fst (rust_shortcut_selected_frames prior inlet first_chart second_chart))
+          (snd (rust_shortcut_selected_frames prior inlet first_chart second_chart)),
+        Some [first_power,second_power,of_nat ((a+b) mod 12)]), True)"
+    "rust_encoded_dispatch enabled sector limit level before epoch epoch' after
+      (case rust_encoded_sector_admission words seam prior second first of None \<Rightarrow> None
+       | Some _ \<Rightarrow> rust_shortcut_fallback (rust_shortcut_source_receipt True words prior second first) None) =
+      Some ((of_nat inlet, rust_shortcut_selected_frames prior inlet second_chart first_chart,
+        rust_shortcut_masks_frames prior second_chart first_chart,
+        rust_two_value_first_hit (fst (rust_shortcut_selected_frames prior inlet second_chart first_chart))
+          (snd (rust_shortcut_selected_frames prior inlet second_chart first_chart)),
+        Some [second_power,first_power,of_nat ((b+a) mod 12)]), True)"
+    "rust_caller_values (of_nat inlet) (of_nat prior) first_chart second_chart [1,-1,0,0] 8 =
+       rust_sequential_interval_values (of_nat inlet) (of_nat prior) first_chart second_chart"
+    "rust_caller_values (of_nat inlet) (of_nat prior) second_chart first_chart [1,-1,0,0] 8 =
+       rust_sequential_interval_values (of_nat inlet) (of_nat prior) second_chart first_chart"
+proof -
+  obtain a where a: "a < 12" "first = encoded_frame_at a" "first_power = of_nat a"
+    "first_chart = map (\<lambda>i. of_nat (encoded_channel a i)) [0..<4]"
+    by (rule rust_encoded_decode_exact_cycle[OF first])
+  obtain b where b: "b < 12" "second = encoded_frame_at b" "second_power = of_nat b"
+    "second_chart = map (\<lambda>i. of_nat (encoded_channel b i)) [0..<4]"
+    by (rule rust_encoded_decode_exact_cycle[OF second])
+  have forward: "rust_encoded_dispatch enabled sector limit level before epoch epoch' after
+      (case rust_encoded_sector_admission words seam prior first second of None \<Rightarrow> None
+       | Some _ \<Rightarrow> rust_shortcut_fallback (rust_shortcut_source_receipt True words prior first second) None) =
+      Some ((of_nat inlet, rust_shortcut_selected_frames prior inlet first_chart second_chart,
+        rust_shortcut_masks_frames prior first_chart second_chart,
+        rust_two_value_first_hit (fst (rust_shortcut_selected_frames prior inlet first_chart second_chart))
+          (snd (rust_shortcut_selected_frames prior inlet first_chart second_chart)),
+        Some [first_power,second_power,of_nat ((a+b) mod 12)]), True)"
+    using rust_encoded_dispatch_sector_source_receipt(1)[OF enabled sector limit level before epoch after source inlet seam prior a(1) b(1)] a b by simp
+  have backward: "rust_encoded_dispatch enabled sector limit level before epoch epoch' after
+      (case rust_encoded_sector_admission words seam prior second first of None \<Rightarrow> None
+       | Some _ \<Rightarrow> rust_shortcut_fallback (rust_shortcut_source_receipt True words prior second first) None) =
+      Some ((of_nat inlet, rust_shortcut_selected_frames prior inlet second_chart first_chart,
+        rust_shortcut_masks_frames prior second_chart first_chart,
+        rust_two_value_first_hit (fst (rust_shortcut_selected_frames prior inlet second_chart first_chart))
+          (snd (rust_shortcut_selected_frames prior inlet second_chart first_chart)),
+        Some [second_power,first_power,of_nat ((b+a) mod 12)]), True)"
+    using rust_encoded_dispatch_sector_source_receipt(1)[OF enabled sector limit level before epoch after source inlet seam prior b(1) a(1)] a b by simp
+  have legal: "first_chart \<in> set encoded_legal_charts" "second_chart \<in> set encoded_legal_charts"
+    using encoded_sector_decoded_charts_legal a b by (auto simp: list_all_iff)
+  have ordered: "rust_caller_values (of_nat inlet) (of_nat prior) first_chart second_chart [1,-1,0,0] 8 =
+       rust_sequential_interval_values (of_nat inlet) (of_nat prior) first_chart second_chart"
+    "rust_caller_values (of_nat inlet) (of_nat prior) second_chart first_chart [1,-1,0,0] 8 =
+       rust_sequential_interval_values (of_nat inlet) (of_nat prior) second_chart first_chart"
+    by (rule rust_encoded_selected_values_exact[OF prior inlet legal])+
+  show thesis by (rule that[OF a(1) b(1) a(2) b(2) a(3) b(3) a(4) b(4) forward backward ordered])
+qed
+
 lemma rust_encoded_sector_refuses_mixed:
   assumes "rust_encoded_chart f = Some decoded" "rust_encoded_chart g = None"
   shows "rust_encoded_sector_admission words seam prior f g = None"
