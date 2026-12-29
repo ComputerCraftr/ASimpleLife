@@ -138,6 +138,22 @@ class PythonChecksTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 python_checks.run_tests(Path("."), files)
 
+    def test_only_actual_outcomes_satisfy_the_selected_suite(self) -> None:
+        def noisy() -> None:
+            print("missing ... ok")
+
+        real = unittest.FunctionTestCase(noisy)
+        python_checks.verify_suite(unittest.TestSuite([real]), {real.id()})
+        with self.assertRaises(SystemExit):
+            python_checks.verify_suite(
+                unittest.TestSuite([real]), {real.id(), "missing"}
+            )
+        with self.assertRaises(RuntimeError):
+            python_checks.verify_suite(unittest.TestSuite(), set())
+        skipped = unittest.FunctionTestCase(unittest.skip("unavailable")(noisy))
+        with self.assertRaisesRegex(RuntimeError, "No selected"):
+            python_checks.verify_suite(unittest.TestSuite([skipped]), {skipped.id()})
+
     def test_actual_policy_binds_bytes_and_rejects_unparsed_input(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -5,6 +5,7 @@ from pathlib import Path
 import _python_bootstrap as _python_bootstrap
 import sys
 import unittest
+from verified_tooling.process.test_inventory import RecordingResult
 from verified_tooling.quality import entry
 
 
@@ -141,8 +142,20 @@ def run_tests(root: Path, files: list[str]) -> None:
         raise ValueError(
             f"test discovery mismatch or duplicate test IDs: expected {expected}, got {modules}"
         )
-    if not unittest.TextTestRunner(verbosity=1).run(suite).wasSuccessful():
+    verify_suite(suite, set(loaded))
+
+
+def verify_suite(suite: unittest.TestSuite, expected: set[str]) -> None:
+    result = unittest.TextTestRunner(
+        verbosity=1, resultclass=RecordingResult, buffer=True
+    ).run(suite)
+    if not isinstance(result, RecordingResult) or not result.wasSuccessful():
         raise RuntimeError("Python test suite failed")
+    result.verify(expected)
+    skipped = {case.id() for case, _ in result.skipped}
+    if not expected - skipped:
+        raise RuntimeError("No selected Python tests executed")
+    print(f"Verified {len(expected - skipped)} Python tests, {len(skipped)} skipped")
 
 
 def main() -> None:
