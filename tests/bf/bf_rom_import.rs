@@ -94,11 +94,11 @@ fn fetch_fields(tables: &qft_rom::Tables, pc: usize) -> Result<[u32; 7], String>
     let address = tables.addresses.get(pc).ok_or("missing address")?;
     assert_eq!(address.len(), 10);
     let index = usize::try_from(read_field(address.as_bytes())?).map_err(|e| e.to_string())?;
-    let row = tables
-        .words
-        .get(index)
-        .ok_or("missing ROM word")?
-        .replace(' ', "0");
+    let stored = tables.words.get(index).ok_or("missing ROM word")?;
+    if index < 10 {
+        assert!(!stored.contains(' '));
+    }
+    let row = stored.replace(' ', "0");
     let bits = row.as_bytes();
     assert_eq!(bits.len(), 41);
     Ok([

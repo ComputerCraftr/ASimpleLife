@@ -6,8 +6,8 @@ unbundle bit_operations_syntax
 
 text \<open>The extracted initial layout covers required coordinates and the
 actual source port lookup. The per-cell model assumes a pure reader function and the imported
-chart-point semantics. The caller's guard, mutable-reader refinement and whole
-initialized array remain separate obligations.\<close>
+chart-point semantics. The array proof uses the same reader throughout.
+The caller's guard and mutable-reader refinement remain separate obligations.\<close>
 
 definition faq_expected_port :: "nat \<Rightarrow> nat \<Rightarrow> nat option" where
   "faq_expected_port x y =
@@ -75,7 +75,7 @@ lemma faq_fold_fixed_writes:
   assumes "k < length row"
   shows "foldl (\<lambda>row j. row[j := value j]) row entries ! k =
     (if k \<in> set entries then value k else row ! k)"
-  using assms by (induction entries arbitrary: row) auto
+  using assms by (induction entries arbitrary: row) (auto simp: nth_list_update)
 
 lemma rust_faq_initial_array_length [simp]:
   "length (faq_initial_array frame masks latent reader) = 256"
