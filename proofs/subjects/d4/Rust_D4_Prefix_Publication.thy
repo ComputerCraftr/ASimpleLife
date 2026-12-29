@@ -54,4 +54,44 @@ theorem packet_shape_reuse_establishes_level_three_prefix:
   using packet_level_three_published_word[OF x y children]
   by (simp add: word_def rust_packet_shape_reuse_def)
 
+text \<open>On the identity-frame append path, the source-imported reverse-bit
+read can discharge the local-prefix premise when the selected live metadata
+row is the just-published row. Child-prefix correctness and the selection of
+that row remain explicit premises. This does not cover framed references,
+reuse, stale owners, cancellation, or the source of the child prefixes.\<close>
+
+theorem packet_shape_append_supplies_encoded_parent_read:
+  fixes prefix :: "nat \<Rightarrow> 64 word" and words :: "nat \<Rightarrow> 128 word list"
+    and rows :: "nat \<Rightarrow> ('a \<times> 64 word) list" and key :: "nat \<Rightarrow> 'a"
+  assumes x: "x < 32" and y: "y < 32"
+    and reverse: "\<And>q k i. q < 4 \<Longrightarrow> k < 4 \<Longrightarrow> i < 64 \<Longrightarrow>
+      (let n = child (child root q) k;
+           word = (ucast (drop_bit 64 (rust_equal_prefix_parent 16 (words n))) :: 64 word)
+       in bit (prefix n) i =
+          bit (snd (rust_packet_shape_append (rows n) (key n,word) True ! length (rows n))) (63-i))"
+    and children: "\<And>q k r u v. q < 4 \<Longrightarrow> k < 4 \<Longrightarrow> r < 4 \<Longrightarrow>
+      u < 4 \<Longrightarrow> v < 4 \<Longrightarrow>
+      (let n = child (child root q) k in
+       bit (words n ! r) (127 - encoded_morton u v) =
+         faq_tree_cell pop child 2 (child n r) (int u) (int v))"
+  shows "encoded_parent_read (rust_encoded_assembled_words (encoded_tree_prefixes child root prefix)) x y =
+    faq_tree_cell pop child 5 root (int x) (int y)"
+proof (rule rust_encoded_tree_read[OF _ x y])
+  fix q k u v :: nat
+  assume q: "q < 4" and k: "k < 4" and u: "u < 8" and v: "v < 8"
+  let ?n = "child (child root q) k"
+  have bound: "encoded_morton u v < 64"
+    using morton_small u v by (auto simp: list_all_iff)
+  have child: "\<And>r a b. r < 4 \<Longrightarrow> a < 4 \<Longrightarrow> b < 4 \<Longrightarrow>
+      bit (words ?n ! r) (127 - encoded_morton a b) =
+        faq_tree_cell pop child 2 (child ?n r) (int a) (int b)"
+    using children[OF q k] by (simp only: Let_def)
+  have stored: "bit (ucast (drop_bit 64 (rust_equal_prefix_parent 16 (words ?n))) :: 64 word)
+      (63 - encoded_morton u v) = faq_tree_cell pop child 3 ?n (int u) (int v)"
+    by (rule packet_level_three_published_word[OF u v child])
+  show "bit (prefix ?n) (encoded_morton u v) = faq_tree_cell pop child 3 ?n (int u) (int v)"
+    using reverse[OF q k bound] stored
+    by (simp add: Let_def rust_packet_shape_append_def)
+qed
+
 end
