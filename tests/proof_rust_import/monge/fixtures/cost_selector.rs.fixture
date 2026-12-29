@@ -1,0 +1,47 @@
+fn values([a, b]: [u8; 2]) -> [u16; 4] {
+    [0, u16::from(a), u16::from(b), u16::from(a) + u16::from(b)]
+}
+
+impl Orders {
+    fn lookup(&self, demand: CostDemand) -> Option<FourTickCost> {
+        if self.rows != demand.rows || self.columns != demand.columns {
+            return None;
+        }
+        let weights = demand.chart.weights;
+        let entry = self.entries[weight_class(weights)]?;
+        Some(FourTickCost {
+            minimum: *values(weights).get(usize::from(entry.selector))?,
+            witnesses: entry.witnesses,
+            row_minima: Some(entry.rows),
+            certified: entry.certified,
+            source_reads: 0,
+            work_bound: 0,
+            carry_minors: None,
+        })
+    }
+
+    fn record(&mut self, demand: CostDemand, result: FourTickCost) {
+        let weights = demand.chart.weights;
+        let Some(rows) = result.row_minima else {
+            return;
+        };
+        let Some(selector) = values(weights)
+            .iter()
+            .position(|v| *v == result.minimum)
+            .and_then(|i| u8::try_from(i).ok())
+        else {
+            return;
+        };
+        if self.rows != demand.rows || self.columns != demand.columns {
+            self.rows = demand.rows;
+            self.columns = demand.columns;
+            self.entries.fill(None);
+        }
+        self.entries[weight_class(weights)] = Some(Winners {
+            witnesses: result.witnesses,
+            rows,
+            selector,
+            certified: result.certified,
+        });
+    }
+}

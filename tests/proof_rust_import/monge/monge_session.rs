@@ -23,6 +23,22 @@ pub fn translate(source: &str) -> Result<String, String> {
     Ok(include_str!("fixtures/rust_monge_session_reads.thy.fixture").into())
 }
 
+/// Bind the candidate values and both ends of the retained selector. The
+/// arithmetic theorem assumes a hit for fixed factors and inlet order.
+fn check_selectors(file: &syn::File) -> Result<(), String> {
+    let expected = syn::parse_file(include_str!("fixtures/cost_selector.rs.fixture"))
+        .map_err(|e| e.to_string())?;
+    let actual = file.items.iter().filter(|item| match item {
+        Item::Fn(f) => f.sig.ident == "values",
+        Item::Impl(i) => *i.self_ty == syn::parse_quote!(Orders),
+        _ => false,
+    });
+    if !actual.eq(expected.items.iter()) {
+        return Err("unsupported retained cost selector".into());
+    }
+    Ok(())
+}
+
 /// Import both sets of physical labels. The search uses the same point
 /// action as the source reader; arbitrary user permutations are not admitted.
 pub fn physical_frame(source: &str) -> Result<String, String> {
@@ -59,9 +75,22 @@ pub fn physical_frame(source: &str) -> Result<String, String> {
             "Some",
             "Option",
             "weight_class",
+            "values",
+            "Orders",
+            "None",
+            "Winners",
+            "FourTickCost",
         ],
-        &[("CostChart", "struct"), ("weight_class", "fn")],
+        &[
+            ("CostChart", "struct"),
+            ("weight_class", "fn"),
+            ("values", "fn"),
+            ("Orders", "struct"),
+            ("Winners", "struct"),
+            ("FourTickCost", "struct"),
+        ],
     )?;
+    check_selectors(&file)?;
     let expected_class: Item = parse_quote! {
         fn weight_class([x, y]: [u8; 2]) -> usize {
             let a = u16::from(x);
@@ -139,6 +168,8 @@ pub fn physical_frame(source: &str) -> Result<String, String> {
     (if a = 0 \<and> b = 0 then 0 else if a = 0 then 1 else if b = 0 then 2
      else if 2*a < b then 3 else if 2*a = b then 4 else if a < b then 5
      else if a = b then 6 else if a < 2*b then 7 else if a = 2*b then 8 else 9)"
+definition rust_cost_values :: "8 word \<Rightarrow> 8 word \<Rightarrow> nat list" where
+  "rust_cost_values a b = [0, unat a, unat b, unat a + unat b]"
 definition rust_cost_matches :: "int \<Rightarrow> int \<Rightarrow> (int \<times> int) list \<Rightarrow> (int \<times> int) list \<Rightarrow> nat \<Rightarrow> bool" where
   "rust_cost_matches x y ports marks f =
     (let physical = (\<lambda>p. map_option (\<lambda>(a,b). (x+int a, y+int b)) (rust_chart_point f p))

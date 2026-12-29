@@ -47,3 +47,26 @@ fn monge_session_rejects_debit_epoch_and_reader_mutations() -> Result<(), String
     }
     Ok(())
 }
+
+#[test]
+fn retained_selector_rejects_stale_weight_or_order() -> Result<(), String> {
+    let source = include_str!("../../src/hashlife/session/monge_cost.rs");
+    assert!(monge_session::physical_frame(source)?.contains("rust_cost_values"));
+    for (before, after) in [
+        ("u16::from(a) + u16::from(b)", "u16::from(a) + u16::from(a)"),
+        ("*v == result.minimum", "*v != result.minimum"),
+        ("usize::from(entry.selector)", "0"),
+        ("self.entries.fill(None);", ""),
+        ("self.entries[weight_class(weights)]?", "self.entries[0]?"),
+        (
+            "self.columns != demand.columns",
+            "self.columns == demand.columns",
+        ),
+        ("fn values(", "#[cfg(test)] fn values("),
+    ] {
+        let changed = source.replacen(before, after, 1);
+        assert_ne!(source, changed, "{before}");
+        assert!(monge_session::physical_frame(&changed).is_err(), "{before}");
+    }
+    Ok(())
+}

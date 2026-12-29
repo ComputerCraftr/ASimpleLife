@@ -132,6 +132,61 @@ proof -
     by (rule rust_cost_class_comparison[OF _ _ _ _ same bounds(1) bounds(2) bounds(1) bounds(2)]; simp)
 qed
 
+text \<open>The retained selector is the first entry equal to the old
+minimum. At the origin, on an axis, or on the diagonal that entry need
+not encode the actual pair of marked bits. Every matching entry must
+therefore give the new minimum, including the ones chosen on ties.\<close>
+
+lemma cost_values_lane:
+  fixes p q :: "64 word"
+  shows "\<exists>k<4. \<forall>a b. rust_cost_values a b ! k = rust_monge_cost p q a b i"
+proof -
+  let ?k = "(if bit p i then 1 else 0) + (if bit q i then 2 else 0) :: nat"
+  show ?thesis
+    by (rule exI[of _ ?k]; cases "bit p i"; cases "bit q i";
+        simp add: rust_cost_values_def rust_monge_cost_def)
+qed
+
+lemma cost_values_tie:
+  fixes a b c d :: "8 word"
+  assumes same: "rust_cost_class (int (unat a)) (int (unat b)) =
+    rust_cost_class (int (unat c)) (int (unat d))"
+    and indices: "j < 4" "k < 4"
+    and tie: "rust_cost_values a b ! j = rust_cost_values a b ! k"
+  shows "rust_cost_values c d ! j = rust_cost_values c d ! k"
+proof -
+  have signs: "(unat a = 0) = (unat c = 0)" "(unat b = 0) = (unat d = 0)"
+    "(unat a = unat b) = (unat c = unat d)"
+    using cost_class_signs[OF _ _ _ _ same] by (auto simp: order.eq_iff)
+  have cases4: "n < (4::nat) \<Longrightarrow> n = 0 \<or> n = 1 \<or> n = 2 \<or> n = 3" for n by arith
+  from cases4[OF indices(1)] cases4[OF indices(2)] tie signs
+  show ?thesis by (elim disjE; simp_all add: rust_cost_values_def; auto)
+qed
+
+theorem rust_monge_reweighted_minimum:
+  fixes a b c d :: "8 word" and p q :: "64 word"
+  assumes same: "rust_cost_class (int (unat a)) (int (unat b)) =
+    rust_cost_class (int (unat c)) (int (unat d))"
+    and selected: "j < 4" "rust_cost_values a b ! j = rust_monge_cost p q a b i"
+    and winner: "i < 32" "\<And>n. n < 32 \<Longrightarrow> rust_monge_cost p q a b i \<le> rust_monge_cost p q a b n"
+  shows "rust_cost_values c d ! j = rust_monge_cost p q c d i"
+    and "\<And>n. n < 32 \<Longrightarrow> rust_cost_values c d ! j \<le> rust_monge_cost p q c d n"
+proof -
+  obtain k where bound: "k < 4" and lane: "\<And>u v. rust_cost_values u v ! k = rust_monge_cost p q u v i"
+    using cost_values_lane[where p=p and q=q and i=i] by auto
+  have hit: "rust_cost_values c d ! j = rust_monge_cost p q c d i"
+    using cost_values_tie[OF same selected(1) bound] selected(2) by (simp add: lane)
+  show "rust_cost_values c d ! j = rust_monge_cost p q c d i" by (rule hit)
+  fix n assume n: "n < 32"
+  have pair: "rust_monge_cost p q a b i + rust_monge_cost p q a b i \<le>
+      rust_monge_cost p q a b n + rust_monge_cost p q a b i \<longleftrightarrow>
+      rust_monge_cost p q c d i + rust_monge_cost p q c d i \<le>
+      rust_monge_cost p q c d n + rust_monge_cost p q c d i"
+    by (rule cost_class_two_lanes[OF same])
+  show "rust_cost_values c d ! j \<le> rust_monge_cost p q c d n"
+    using pair winner(2)[OF n] by (simp add: hit)
+qed
+
 lemma cost_leftmost_cong:
   assumes eq: "\<And>i j. A r i \<le> A r j \<longleftrightarrow> B r i \<le> B r j"
   shows "fst (rust_monge_scan A r 0 3) = fst (rust_monge_scan B r 0 3)"
