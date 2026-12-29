@@ -74,34 +74,24 @@ fn cargo_targets_force_static_crt_for_musl_and_msvc() {
             }
         }
         if name == "cross-platform" {
-            let guests: Vec<_> = steps
+            let mut wrappers = steps
                 .iter()
-                .filter(|step| {
-                    step["uses"]
-                        .as_str()
-                        .is_some_and(|action| action.starts_with("vmactions/freebsd-vm@"))
-                })
-                .collect();
-            let [guest] = guests.as_slice() else {
-                crate::invariant_failure!("expected one FreeBSD VM");
-            };
-            let settings = &guest["with"];
-            assert_eq!(settings["arch"], "${{ matrix.arch }}");
-            assert_eq!(settings["release"], "${{ matrix.release }}");
-            assert_eq!(settings["sync"], "no");
-            assert_eq!(settings["copyback"], "false");
-            let prepare = settings["prepare"].as_str().or_invariant("FreeBSD prepare");
+                .filter(|step| step["uses"] == "./source/verified_tooling/.github/actions/freebsd");
+            let guest = wrappers.next().or_invariant("pinned FreeBSD action");
+            assert!(wrappers.next().is_none());
+            assert_eq!(guest["if"], "matrix.mode == 'freebsd-vm'");
+            assert_eq!(guest["with"]["arch"], "${{ matrix.arch }}");
+            assert_eq!(guest["with"]["release"], "${{ matrix.release }}");
             assert_eq!(
-                prepare.lines().map(str::trim).collect::<Vec<_>>(),
-                [
-                    "set -eu",
-                    "test -z \"${GITHUB_TOKEN:-}\"",
-                    "time env ASSUME_ALWAYS_YES=yes pkg install -y git rust python312 rsync",
-                    "command -v python3 >/dev/null || ln -s /usr/local/bin/python3.12 /usr/local/bin/python3",
-                    "python3 -c 'import sys; assert sys.version_info[:2] == (3, 12)'",
-                    "pkg clean -ay"
-                ]
+                guest["with"].as_object().or_invariant("guest inputs").len(),
+                2
             );
+            assert!(
+                !actions
+                    .iter()
+                    .any(|action| action.starts_with("vmactions/"))
+            );
+            assert_guest_isolation(&repo_root);
             let mut guest_runs = steps.iter().filter(|step| step["shell"] == "freebsd {0}");
             let execution = guest_runs.next().or_invariant("FreeBSD execution step");
             assert!(guest_runs.next().is_none());
@@ -131,8 +121,8 @@ fn cargo_targets_force_static_crt_for_musl_and_msvc() {
                 })
                 .or_invariant("FreeBSD checkout position");
             assert!(
-                vm_index < checkout_index,
-                "guest preparation must precede checkout"
+                checkout_index < vm_index,
+                "the runner must check out the pinned action before guest preparation"
             );
             assert_eq!(steps[checkout_index]["with"]["path"], "source");
             assert_eq!(steps[checkout_index]["with"]["persist-credentials"], false);
@@ -194,7 +184,7 @@ fn cargo_targets_force_static_crt_for_musl_and_msvc() {
                 .iter()
                 .position(|step| step["id"] == "deps")
                 .or_invariant("guest restore position");
-            assert!(checkout_index < stage_index && stage_index < restore_index);
+            assert!(vm_index < stage_index && stage_index < restore_index);
         } else if matches!(name.as_str(), "selection" | "docs" | "verdict") {
             let required = match name.as_str() {
                 "selection" => "python3 -B -m verified_tooling.ci_plan.reusable select",
@@ -388,6 +378,36 @@ fn workflow_argv_checks_quotes_expressions_and_extra_commands() {
     ] {
         assert!(!workflow_argv(&bad, Some(expression), &expected));
     }
+}
+
+fn assert_guest_isolation(root: &Path) {
+    let action = read_yaml(root, "verified_tooling/.github/actions/freebsd/action.yml");
+    assert_eq!(action["runs"]["using"], "composite");
+    let steps = action["runs"]["steps"]
+        .as_array()
+        .or_invariant("guest action steps");
+    let [vm] = steps.as_slice() else {
+        crate::invariant_failure!("expected one pinned source-free VM preparation");
+    };
+    let revision = vm["uses"]
+        .as_str()
+        .and_then(|target| target.strip_prefix("vmactions/freebsd-vm@"))
+        .or_invariant("pinned VM provider");
+    assert!(revision.len() == 40 && revision.bytes().all(|b| b.is_ascii_hexdigit()));
+    let settings = &vm["with"];
+    assert_eq!(settings["arch"], "${{ inputs.arch }}");
+    assert_eq!(settings["release"], "${{ inputs.release }}");
+    assert_eq!(settings["sync"], "no");
+    assert_eq!(settings["copyback"], "false");
+    assert!(settings.get("run").is_none());
+    // Review the complete bootstrap, including preparation and cache policy,
+    // when the shared action changes. Keep only its identity here.
+    assert_eq!(
+        crate::hashing::sha256_hex(
+            read_repo_file(root, "verified_tooling/.github/actions/freebsd/action.yml").as_bytes()
+        ),
+        "ad82e99b1d513078496b07f62417044c1d64ed9521430b63d5584bde6c9afa09"
+    );
 }
 
 fn read_repo_file(repo_root: &Path, relative: &str) -> String {
