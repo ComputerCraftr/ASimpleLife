@@ -1,7 +1,7 @@
 //! Snapshot frame reconstruction controls.
 
-use super::{HashLifeEngine, SnapshotChildRef, SnapshotNodeRef};
-use crate::RequiredErrorExt;
+use super::{HashLifeEngine, HashLifeSession, SnapshotChildRef, SnapshotNodeRef};
+use crate::{RequiredExt, bitgrid::BitGrid};
 
 #[test]
 #[cfg(feature = "authoritative-d4")]
@@ -127,4 +127,42 @@ fn snapshot_fixed_frame_preserves_pending_allocation_failure() {
         engine.dead_leaf
     );
     assert!(engine.allocation_failed());
+}
+
+#[test]
+fn snapshot_fixed_frame_public_binary_load_and_reload() {
+    let cells: Vec<_> = (0..4).flat_map(|y| (0..4).map(move |x| (x, y))).collect();
+    let expected = BitGrid::from_cells(&cells);
+    for frame in 0_u8..8 {
+        let mut bytes = format!("{}\n", crate::persistence::HASHLIFE_BINARY_MAGIC).into_bytes();
+        bytes.extend_from_slice(b"B3/S23\0");
+        bytes.extend_from_slice(&7_u64.to_le_bytes());
+        bytes.extend_from_slice(&0_i64.to_le_bytes());
+        bytes.extend_from_slice(&0_i64.to_le_bytes());
+        bytes.extend_from_slice(&[4, 2, 1, 3]); // Level-2 live uniform node, then root.
+        bytes.extend_from_slice(&2_u32.to_le_bytes());
+        bytes.push(frame);
+        let mut session = HashLifeSession::new();
+        session
+            .load_binary_snapshot_reader(bytes.as_slice())
+            .or_invariant("load fixed-frame binary");
+        assert_eq!(session.generation(), 7);
+        assert_eq!(session.sample_grid(), Ok(expected.clone()), "frame {frame}");
+        let mut roundtrip = Vec::new();
+        assert!(
+            session
+                .write_binary_snapshot(&mut roundtrip)
+                .or_invariant("write binary")
+        );
+        let mut restored = HashLifeSession::new();
+        restored
+            .load_binary_snapshot_reader(roundtrip.as_slice())
+            .or_invariant("reload binary");
+        assert_eq!(restored.generation(), 7);
+        assert_eq!(
+            restored.sample_grid(),
+            Ok(expected.clone()),
+            "reload frame {frame}"
+        );
+    }
 }
