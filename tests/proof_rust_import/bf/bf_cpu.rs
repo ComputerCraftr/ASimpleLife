@@ -92,7 +92,12 @@ pub fn translate(source: &str) -> Result<String, String> {
         _ => None,
     });
     let f = fns.next().ok_or("lowerer missing")?;
+    let signature: syn::Signature = syn::parse_quote!(
+        fn emit_qftasm(program: &[BfIr]) -> Result<String, String>
+    );
     if fns.next().is_some()
+        || f.vis != syn::parse_quote!(pub)
+        || f.sig != signature
         || file.attrs.iter().any(|a| !a.path().is_ident("doc"))
         || f.attrs.iter().any(|a| !a.path().is_ident("doc"))
     {
@@ -204,7 +209,7 @@ pub fn translate(source: &str) -> Result<String, String> {
         return Err("missing lowering traversal".into());
     };
     let expected_condition: Expr = syn::parse_quote!(let Some(frame) = stack.pop());
-    if *w.cond != expected_condition || w.body.stmts.len() != 1 {
+    if *w.cond != expected_condition || w.label.is_some() || w.body.stmts.len() != 1 {
         return Err("unsupported traversal".into());
     }
     let Stmt::Expr(Expr::Match(frame_match), None) = &w.body.stmts[0] else {

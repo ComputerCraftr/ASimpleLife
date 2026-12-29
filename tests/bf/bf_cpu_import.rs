@@ -14,6 +14,10 @@ fn source_opcodes_and_guards_are_authenticated() -> Result<(), String> {
         .replace("match node {", &format!("match node {{ {fallback}"));
     assert!(bf_cpu::translate(&shadowed).is_err());
     for (before, after) in [
+        ("pub fn emit_qftasm", "fn emit_qftasm"),
+        ("pub fn emit_qftasm", "pub unsafe fn emit_qftasm"),
+        ("while let Some(frame)", "'outer: while let Some(frame)"),
+        ("BfIr::Input =>", "BfIr::Input if false =>"),
         ("BfIr::Loop(body) =>", "BfIr::Loop(body) if false =>"),
         ("BfIr::Output =>", "BfIr::Output if false =>"),
         ("_ => return Err", "_ if false => return Err"),
