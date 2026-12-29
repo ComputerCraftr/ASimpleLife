@@ -1,0 +1,10 @@
+text \<open>The source-checked table revision is an unsigned 64-bit value.
+The projection models one saturating touch and the checked vacancy guard.
+Only operations routed through touch are covered.\<close>
+definition rust_shape_revision_touch :: "nat \<Rightarrow> nat" where
+  "rust_shape_revision_touch revision = min (revision + 1) (2^64 - 1)"
+definition rust_shape_revision_current :: "nat \<Rightarrow> nat option" where
+  "rust_shape_revision_current revision = (if revision = 2^64 - 1 then None else Some revision)"
+definition rust_shape_prepared_current :: "nat \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> bool" where
+  "rust_shape_prepared_current current saved in_bounds vacant =
+    (rust_shape_revision_current current = Some saved \<and> in_bounds \<and> vacant)"

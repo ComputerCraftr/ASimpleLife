@@ -110,4 +110,25 @@ proof -
     by (simp add: rust_shape_cleanup_deleted_def card_Diff_singleton)
 qed
 
+
+text \<open>A pending vacancy at an admitted revision becomes stale after a
+source-checked control mutation. The natural projection assumes the usual
+unsigned interpretation of the Rust u64 operations. This local result does
+not establish that every possible table mutation routes through touch.\<close>
+lemma rust_shape_revision_touch_invalidates:
+  assumes "saved < 2^64 - 1"
+  shows "rust_shape_revision_current (rust_shape_revision_touch saved) \<noteq> Some saved"
+  using assms
+  by (auto simp: rust_shape_revision_touch_def rust_shape_revision_current_def min_def split: if_splits)
+
+lemma rust_shape_prepared_rejects_touched_revision:
+  assumes "saved < 2^64 - 1"
+  shows "\<not> rust_shape_prepared_current (rust_shape_revision_touch saved) saved in_bounds vacant"
+  using rust_shape_revision_touch_invalidates[OF assms]
+  by (simp add: rust_shape_prepared_current_def)
+
+lemma rust_shape_prepared_rejects_saturated_revision:
+  "\<not> rust_shape_prepared_current (2^64 - 1) saved in_bounds vacant"
+  by (simp add: rust_shape_prepared_current_def rust_shape_revision_current_def)
+
 end

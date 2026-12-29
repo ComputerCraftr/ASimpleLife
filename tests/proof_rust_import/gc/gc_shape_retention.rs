@@ -2,6 +2,58 @@
 use super::gc_reserved::method_item_with_attrs;
 use syn::parse_quote;
 
+fn check_revision_paths(file: &syn::File) -> Result<(), String> {
+    let checks: [(&str, Vec<syn::Attribute>, syn::ImplItemFn); 4] = [
+        (
+            "touch",
+            vec![],
+            parse_quote! {
+                fn touch(&mut self) { self.revision = self.revision.saturating_add(1); }
+            },
+        ),
+        (
+            "revision",
+            vec![parse_quote!(#[cfg(feature = "reserved-gc-step")])],
+            parse_quote! {
+                pub(crate) fn revision(&self) -> Option<u64> {
+                    (self.revision != u64::MAX).then_some(self.revision)
+                }
+            },
+        ),
+        (
+            "set_control",
+            vec![],
+            parse_quote! {
+                fn set_control(&mut self, index: usize, value: u8) {
+                    self.touch();
+                    self.controls[index / GROUP_WIDTH].0[index % GROUP_WIDTH] = value;
+                }
+            },
+        ),
+        (
+            "prepared_is_current",
+            vec![parse_quote!(#[cfg(feature = "reserved-gc-step")])],
+            parse_quote! {
+                pub(crate) fn prepared_is_current(&self, vacancy: PreparedVacancy) -> bool {
+                    self.revision() == Some(vacancy.revision)
+                        && vacancy.index < self.handles.len()
+                        && matches!(self.control(vacancy.index), EMPTY | DELETED)
+                }
+            },
+        ),
+    ];
+    for (name, attrs, expected) in checks {
+        let actual = method_item_with_attrs(file, "ShapeHandleTable", name, &attrs)?;
+        if actual.sig != expected.sig
+            || actual.vis != expected.vis
+            || actual.block != expected.block
+        {
+            return Err(format!("shape revision path changed: {name}"));
+        }
+    }
+    Ok(())
+}
+
 pub fn translate(source: &str, controls: &str, reclaim: &str) -> Result<String, String> {
     let reclaim = syn::parse_file(reclaim).map_err(|e| e.to_string())?;
     let expected_owner: syn::ItemStruct = parse_quote!(
@@ -69,6 +121,7 @@ pub fn translate(source: &str, controls: &str, reclaim: &str) -> Result<String, 
         return Err("shape lookup tag changed".into());
     }
     let file = syn::parse_file(source).map_err(|e| e.to_string())?;
+    check_revision_paths(&file)?;
     let checks: [(&str, Vec<syn::Attribute>, syn::Block); 3] = [
         (
             "probe_group",
@@ -210,6 +263,8 @@ pub fn translate(source: &str, controls: &str, reclaim: &str) -> Result<String, 
     }
     Ok(concat!(
         include_str!("fixtures/rust_shape_cleanup_mask.thy.fixture"),
+        "\n",
+        include_str!("fixtures/rust_shape_revision.thy.fixture"),
         "\n"
     )
     .into())

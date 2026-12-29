@@ -504,3 +504,55 @@ fn bounded_tombstone_cleanup_preserves_full_table_wrap() {
         Some(99)
     );
 }
+
+#[cfg(all(feature = "reserved-gc-step", feature = "resumable-gc"))]
+#[test]
+fn retention_invalidates_prepared_vacancy_even_at_revision_saturation() -> Result<(), String> {
+    for saturated in [false, true] {
+        let mut table = ShapeHandleTable::try_with_slots(32).or_invariant("table");
+        table.insert_reserved(7, 17).or_invariant("insert");
+        table.insert_reserved(8, 17).or_invariant("insert");
+        if saturated {
+            table.revision = u64::MAX - 1;
+        }
+        let mut pending = table.begin_insert_slice(17, 99).or_invariant("cursor");
+        let mut budget = 4096;
+        let Some(PreparedLookup::Vacant(vacancy)) = table
+            .prepare_slot_slice(&mut pending, &mut budget, |_| fixed_absent())
+            .map_err(|error| format!("prepare failed: {error:?}"))?
+        else {
+            return Err("expected a prepared vacancy".into());
+        };
+        assert_eq!(table.control(vacancy.index), super::EMPTY);
+        let mut cursor = ProbeRetainCursor::default();
+        let mut finished = false;
+        for _ in 0..128 {
+            let mut work = 32;
+            if table.retain_for_gc_bounded(
+                &mut cursor,
+                &mut work,
+                &mut ProbeWorkReceipt::default(),
+                |id| id == 8,
+            ) {
+                finished = true;
+                break;
+            }
+        }
+        assert!(finished);
+        assert_eq!(table.control(vacancy.index), super::EMPTY);
+        assert_eq!(table.get_matching_fingerprint(17, |id| id == 7), None);
+        assert_eq!(table.get_matching_fingerprint(17, |id| id == 8), Some(8));
+        assert!(!table.prepared_is_current(vacancy));
+        if saturated {
+            assert_eq!(table.revision(), None);
+        }
+        let before = (table.len(), table.allocated_bytes());
+        assert_eq!(
+            table.commit_prepared(vacancy, 99),
+            Err(ProbeReserveError::WorkLimitExceeded)
+        );
+        assert_eq!((table.len(), table.allocated_bytes()), before);
+        assert_eq!(table.get_matching_fingerprint(17, |id| id == 99), None);
+    }
+    Ok(())
+}
