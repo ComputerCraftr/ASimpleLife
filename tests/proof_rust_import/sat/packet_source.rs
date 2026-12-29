@@ -158,8 +158,8 @@ fn nested_receivers(stmt: &Stmt) -> Result<&[Stmt], String> {
     };
     if !receivers.attrs.is_empty()
         || receivers.label.is_some()
-        || receivers.pat != parse_quote!(receiver)
-        || *receivers.expr != parse_quote!(0..16)
+        || receivers.pat != parse_quote!((receiver, fixed_output))
+        || *receivers.expr != parse_quote!(fixed[side].iter_mut().enumerate())
     {
         return Err("changed packet receiver traversal".into());
     }
@@ -237,7 +237,7 @@ fn check_aggregation(methods: &[&syn::ImplItemFn]) -> Result<(), String> {
                 }
                 outputs[side][id] = [eval(false), eval(true)];
             } else {
-                fixed[side][receiver] = eval(false);
+                *fixed_output = eval(false);
             })
     {
         return Err("changed independent source factor readout".into());
@@ -300,7 +300,7 @@ fn check_aggregation(methods: &[&syn::ImplItemFn]) -> Result<(), String> {
                     let port = usize::from(receiver == 15);
                     unary[side][port] = [eval(0), eval(1 << (port + 2))];
                 }
-                _ => fixed[side][receiver] = eval(0),
+                _ => *fixed_output = eval(0),
             })
     {
         return Err("changed correlated source factor readout".into());

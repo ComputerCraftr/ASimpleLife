@@ -166,7 +166,7 @@ impl SourcePair {
         let mut unary = [[[false; 2]; 2]; 2];
         let mut fixed = [[false; 16]; 2];
         for side in 0..2 {
-            for receiver in 0..16 {
+            for (receiver, fixed_output) in fixed[side].iter_mut().enumerate() {
                 let factor = self.factor(side, receiver);
                 let mut mask = 0_u8;
                 for input in std::iter::once(&factor.center).chain(factor.neighbours.iter()) {
@@ -205,7 +205,7 @@ impl SourcePair {
                         let port = usize::from(receiver == 15);
                         unary[side][port] = [eval(0), eval(1 << (port + 2))];
                     }
-                    _ => fixed[side][receiver] = eval(0),
+                    _ => *fixed_output = eval(0),
                 }
             }
         }
@@ -223,7 +223,7 @@ impl SourcePair {
         let mut seen = [[None; 4]; 2];
         let mut fixed = [[false; 16]; 2];
         for side in 0..2 {
-            for receiver in 0..16 {
+            for (receiver, fixed_output) in fixed[side].iter_mut().enumerate() {
                 let factor = self.factor(side, receiver);
                 let mut port = None;
                 for input in std::iter::once(&factor.center).chain(factor.neighbours.iter()) {
@@ -248,7 +248,7 @@ impl SourcePair {
                     }
                     outputs[side][id] = [eval(false), eval(true)];
                 } else {
-                    fixed[side][receiver] = eval(false);
+                    *fixed_output = eval(false);
                 }
             }
         }
