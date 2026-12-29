@@ -64,34 +64,37 @@ fn correlated_packet<F: FnMut() -> bool>(
     t: i128,
     budget: &mut Budget<'_, F>,
 ) -> Option<Jet> {
-    let mut x = [[[0; Q]; 4]; 2];
-    x[0][1][0] = 1;
-    x[1][2][0] = 1;
     let mut y = [[[0; Q]; 4]; 2];
     for (row, row_factor) in y.iter_mut().enumerate() {
         for col in 0..2 {
             row_factor[1 << col] = wire(t, row, col, budget)?;
         }
     }
-    // Preserve the joint two-output label. Sum indicator products for the
-    // four possible labels, rather than multiplying receiver marginals.
-    let mut equal = constant(0);
+    // A squarefree X monomial is one exactly on supersets of its mask.
+    // Fold the right joint label into that multiplicity directly. No right
+    // polynomial, left-right product, or four-port assignment table is needed.
+    let mut out = [0; Q];
     for label in 0..4 {
         budget.charge()?;
         let observed = [label & 1 != 0, label & 2 != 0];
-        let left_indicator = ports.left.map(|out| out == observed);
-        let right_indicator = ports.right.map(|out| out == observed);
+        let left_indicator = ports.left.map(|pair| pair == observed);
+        let right_indicator = ports.right.map(|pair| pair == observed);
+        if !left_indicator.contains(&true) || !right_indicator.contains(&true) {
+            continue;
+        }
         let left = factor(left_indicator, &y, budget)?;
-        let right = factor(right_indicator, &x, budget)?;
-        let term = combine(&left, &right, budget)?;
-        add_factor(&mut equal, &term, 1, budget)?;
-    }
-    let mut out = [0; Q];
-    for (mask, jet) in equal.iter().enumerate() {
-        let multiplicity = 1_i128 << (2 - mask.count_ones());
-        for (dst, v) in out.iter_mut().zip(jet) {
-            budget.charge()?;
-            *dst = add(*dst, mul(*v, multiplicity));
+        for (mask, jet) in left.iter().enumerate() {
+            let mut multiplicity = 0_i128;
+            for (assignment, matches) in right_indicator.iter().enumerate() {
+                budget.charge()?;
+                multiplicity += i128::from(*matches && assignment & mask == mask);
+            }
+            if multiplicity != 0 {
+                for (dst, value) in out.iter_mut().zip(jet) {
+                    budget.charge()?;
+                    *dst = add(*dst, mul(*value, multiplicity));
+                }
+            }
         }
     }
     Some(out)
@@ -231,6 +234,56 @@ mod tests {
             })
             .count()
     }
+    #[test]
+    fn joint_mask_fold_matches_direct_wire_substitution() -> Result<(), String> {
+        use super::{Budget, Q, add, correlated_packet, mul, product, wire};
+        let pairs = [[false, false], [true, false], [false, true], [true, true]];
+        let mut cancel = || false;
+        for t in [-1, 1] {
+            for bits in 0..256_usize {
+                let ports = CorrelatedPorts {
+                    left: pairs,
+                    right: std::array::from_fn(|i| pairs[(bits >> (2 * i)) & 3]),
+                    unary_left: [[false; 2]; 2],
+                    unary_right: [[false; 2]; 2],
+                    fixed_disagreement: false,
+                };
+                let mut budget = Budget {
+                    left: 100_000,
+                    used: 0,
+                    cancel: &mut cancel,
+                };
+                let actual = correlated_packet(&ports, t, &mut budget).ok_or("packet refused")?;
+                // Evaluate the four right assignments separately, substituting
+                // each wire or its complement before multiplying the two rows.
+                let mut expected = [0; Q];
+                for (assignment, label) in ports.right.iter().enumerate() {
+                    let mut rows = [[0; Q]; 2];
+                    for (row, output) in rows.iter_mut().enumerate() {
+                        for col in 0..2 {
+                            if assignment & (1 << col) != 0 {
+                                let w = wire(t, row, col, &mut budget).ok_or("wire refused")?;
+                                for (dst, value) in output.iter_mut().zip(w) {
+                                    *dst = add(*dst, value);
+                                }
+                            }
+                        }
+                        if !label[row] {
+                            *output = output.map(|value| mul(-1, value));
+                            output[0] = add(output[0], 1);
+                        }
+                    }
+                    let term = product(&rows[0], &rows[1], &mut budget).ok_or("product refused")?;
+                    for (dst, value) in expected.iter_mut().zip(term) {
+                        *dst = add(*dst, value);
+                    }
+                }
+                assert_eq!(actual, expected, "right table {bits}, point {t}");
+            }
+        }
+        Ok(())
+    }
+
     #[test]
     fn correlated_joint_factor_matches_literal_with_fail_closed_controls() -> Result<(), String> {
         let mut seed = 937_u32;

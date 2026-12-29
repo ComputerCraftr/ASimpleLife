@@ -7,6 +7,32 @@ pairs and two independent unary factors. The physical incidence, epoch and
 frame guards, the Cauchy reconstruction, and Rust allocator/callback behavior
 are separate obligations.\<close>
 
+text \<open>For one ordered receiver label and one jet component, a squarefree
+monomial contributes precisely on assignments containing its mask. This
+identity justifies folding the right label into the mask multiplicity before
+accumulating coefficients. It assumes the supplied coefficients and leaves
+wire construction and modular recovery separate.\<close>
+
+lemma rust_corr_mask_multiplicity:
+  fixes coefficient :: "'a set \<Rightarrow> int"
+    and right :: "'a set \<Rightarrow> bool \<times> bool"
+  assumes finite: "finite assignments"
+  shows "(\<Sum>x\<in>assignments. if right x = label then
+             (\<Sum>m\<in>masks. if m \<subseteq> x then coefficient m else 0) else 0) =
+         (\<Sum>m\<in>masks. coefficient m *
+             int (card {x \<in> assignments. right x = label \<and> m \<subseteq> x}))"
+proof -
+  have step: "\<And>x. (if right x = label then
+             (\<Sum>m\<in>masks. if m \<subseteq> x then coefficient m else 0) else 0) =
+             (\<Sum>m\<in>masks. if right x = label \<and> m \<subseteq> x then coefficient m else 0)"
+    by (simp split: if_splits)
+  show ?thesis
+    unfolding step
+    apply (subst sum.swap)
+    apply (rule sum.cong[OF refl])
+    by (subst sum.inter_filter[OF finite, symmetric]) (simp add: mult.commute)
+qed
+
 lemma rust_corr_joint_bounded:
   "rust_corr_joint a0 a1 a2 a3 b0 b1 b2 b3 \<le> 4"
   by (auto simp: rust_corr_joint_def split: if_splits)
