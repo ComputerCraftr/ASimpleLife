@@ -86,7 +86,10 @@ proof (rule set_eqI)
   show "x \<in> rust_d4_physical_members 255 frame \<longleftrightarrow> x \<in> set [0..<8]"
   proof (cases "x < 8")
     case True
-    then show ?thesis by (interval_cases x; simp add: rust_d4_physical_members_def)
+    have cases: "x = 0 \<or> x = 1 \<or> x = 2 \<or> x = 3 \<or>
+        x = 4 \<or> x = 5 \<or> x = 6 \<or> x = 7"
+      using True by arith
+    show ?thesis using cases by (elim disjE; simp add: rust_d4_physical_members_def)
   next
     case False
     then show ?thesis by (simp add: rust_d4_physical_members_def)
