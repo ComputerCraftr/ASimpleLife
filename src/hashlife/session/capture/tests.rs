@@ -76,6 +76,41 @@ fn exact_crop_has_dead_infinite_exterior_not_wrapped_or_clipped_evolution() {
 }
 
 #[test]
+fn analysis_capture_rejects_budget_below_initial_engine_ownership() {
+    let mut source = HashLifeSession::new();
+    // Load a valid level-zero root through the public snapshot entry point.
+    // Reconstruction can reuse its live leaf without allocating a parent.
+    source
+        .load_snapshot_string(
+            "# hashlife-snapshot v1\ngeneration 0\norigin 0 0\nroot L@0\nnodes 0\n",
+        )
+        .or_invariant("load live-leaf snapshot");
+    let cancelled = AtomicBool::new(false);
+    let limits = CaptureLimits {
+        visits: 1,
+        bytes: 384,
+        residency: Duration::from_secs(5),
+    };
+    let capture = source
+        .capture_analysis(None, limits, &cancelled)
+        .or_invariant("capture live leaf");
+    let map_bytes = capture.rows.len() as u128 * std::mem::size_of::<super::NodeId>() as u128;
+    let budget = capture.allocated_bytes() + map_bytes;
+    assert_eq!(
+        capture.into_analysis_session(budget, &cancelled).err(),
+        Some(CaptureError::TooLarge),
+        "the initial engine owns memory even when no map or node growth is needed"
+    );
+    assert_eq!(source.sample_cell(0, 0), Some(true));
+    let restored = source
+        .capture_analysis(None, limits, &cancelled)
+        .or_invariant("capture again")
+        .into_analysis_session(128 * 1024 * 1024, &cancelled)
+        .or_invariant("a sufficient budget must remain usable");
+    assert_eq!(restored.sample_cell(0, 0), Some(true));
+}
+
+#[test]
 fn capture_limits_and_cancellation_preserve_authoritative_state() {
     let grid = BitGrid::from_cells(&[(0, 0), (1, 0), (2, 0)]);
     let mut source = HashLifeSession::new();

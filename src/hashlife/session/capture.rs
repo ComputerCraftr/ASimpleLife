@@ -210,16 +210,27 @@ impl OwnedDag {
     ) -> Result<HashLifeSession, CaptureError> {
         let owned = self.allocated_bytes();
         let map_bytes = self.rows.len() as u128 * std::mem::size_of::<NodeId>() as u128;
+        budget
+            .checked_sub(owned)
+            .and_then(|remaining| remaining.checked_sub(map_bytes))
+            .ok_or(CaptureError::TooLarge)?;
+        let mut ids = Vec::new();
+        ids.try_reserve_exact(self.rows.len())
+            .map_err(|_| CaptureError::Allocation)?;
+        // The allocator may provide more capacity than requested. Charge the
+        // actual map while it coexists with both the capture and the engine.
+        let actual_map_bytes = ids.capacity() as u128 * std::mem::size_of::<NodeId>() as u128;
         let available = budget
-            .checked_sub(owned + map_bytes)
+            .checked_sub(owned)
+            .and_then(|remaining| remaining.checked_sub(actual_map_bytes))
             .ok_or(CaptureError::TooLarge)?;
         let mut session = HashLifeSession::with_limits(HashLifeLimits {
             soft_memory_bytes: available - available / 4,
             hard_memory_bytes: available,
         });
-        let mut ids = Vec::new();
-        ids.try_reserve_exact(self.rows.len())
-            .map_err(|_| CaptureError::Allocation)?;
+        if session.allocated_bytes() > available {
+            return Err(CaptureError::TooLarge);
+        }
         ids.extend([session.engine.dead_leaf, session.engine.live_leaf]);
         for row in self.rows.iter().skip(2) {
             if cancelled.load(Ordering::Relaxed) {
