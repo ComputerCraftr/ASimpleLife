@@ -4,7 +4,7 @@ import sys
 import termios
 
 # This fixture is selected only by the FreeBSD PTY harness.
-if sys.platform != "freebsd":
+if not sys.platform.startswith("freebsd"):
     raise SystemExit("FreeBSD PTY fixture only")
 
 pid = os.fork()

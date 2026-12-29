@@ -44,6 +44,7 @@ fn establish_session() -> io::Result<()> {
 pub(super) fn draining_leader(program: &Command) -> Command {
     let mut leader = Command::new("python3");
     leader
+        .arg("-B")
         .arg("-c")
         .arg(include_str!("fixtures/draining_leader.py"))
         .arg(program.get_program())

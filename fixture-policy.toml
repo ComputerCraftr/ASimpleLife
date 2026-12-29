@@ -1,0 +1,71 @@
+version = 1
+
+# These declarations are inserted into generated sessions by the source-bound
+# importer. Their enclosing theories are checked by Isabelle and AFP.
+[[rule]]
+prefix = "tests/proof_rust_import/"
+suffix = ".thy.fixture"
+language = "isabelle"
+role = "snippet"
+evidence = "rust-include-str"
+
+# Import tests compare alpha-renamed inputs with lowered terms and check
+# mutated operators, types and indices against the same semantic adapter.
+[[rule]]
+prefix = "tests/proof_rust_import/"
+suffix = ".rs.fixture"
+language = "rust"
+role = "snippet"
+evidence = "rust-include-str"
+
+[[rule]]
+prefix = "tests/encoded/fixtures/"
+suffix = ".rs.fixture"
+language = "rust"
+role = "snippet"
+evidence = "rust-include-str"
+
+# GC tests require rejection of ownership, address and publication mutations.
+[[rule]]
+prefix = "tests/fixtures/gc/"
+suffix = ".rs.fixture"
+language = "rust"
+role = "negative"
+evidence = "rust-include-str"
+
+# The source-policy tests inspect syntax, including deliberately invalid
+# references, shadowed calls, cfg boundaries and exact field-count thresholds.
+[[rule]]
+prefix = "src/fixtures/"
+suffix = ".rs.fixture"
+language = "rust"
+role = "snippet"
+evidence = "rust-include-str"
+
+[[rule]]
+prefix = "src/test_support/fixtures/"
+suffix = ".rs.fixture"
+language = "rust"
+role = "snippet"
+evidence = "rust-include-str"
+
+[[rule]]
+prefix = "src/test_support/source_policy/fixtures/"
+suffix = ".rs.fixture"
+language = "rust"
+role = "snippet"
+evidence = "rust-include-str"
+
+[[rule]]
+prefix = "src/test_support/fixtures/"
+suffix = ".c.fixture"
+language = "c"
+role = "negative"
+evidence = "rust-include-str"
+
+[[rule]]
+prefix = "src/test_support/source_policy/fixtures/"
+suffix = ".c.fixture"
+language = "c"
+role = "snippet"
+evidence = "rust-include-str"
