@@ -278,9 +278,7 @@ fn optimizer_keeps_near_match_square_cleanup_partial_when_temp_accounting_is_inc
 #[test]
 fn optimizer_recognizes_exponentiation_style_nest_as_square_then_muladd() {
     assert_eq!(
-        parse_and_opt(
-            "[->+>+<<]>>[-<<+>>]<<[->[->+>+<<]>>[-<<+>>]<<<]>[->[->+>+<<]>>[-<<+>>]<<<]<"
-        ),
+        parse_and_opt(include_str!("../fixtures/square_then_muladd.bf")),
         vec![
             BfIr::Affine {
                 src: 0,
@@ -361,7 +359,7 @@ fn optimized_ir_matches_unoptimized_for_summarized_arithmetic_sources() {
         "[->+>++<<]",
         "[->+>++>+<<<]>>>[-<<<+>>>]<<<",
         "[->+>+<<]>>[-<<+>>]<<[->[->+>+<<]>>[-<<+>>]<<<]>[-]<",
-        "[->+>+<<]>>[-<<+>>]<<[->[->+>+<<]>>[-<<+>>]<<<]>[->[->+>+<<]>>[-<<+>>]<<<]<",
+        include_str!("../fixtures/square_then_muladd.bf"),
     ] {
         assert_optimized_matches_unoptimized_unsigned(src);
     }
@@ -481,7 +479,7 @@ fn recognized_nested_arithmetic_patterns_do_not_remain_as_loop_chains() {
         "[->+>++>+<<<]>>>[-<<<+>>>]<<<",
         "[->[->+>+<<]>>[-<<+>>]<<<]",
         "[->+>+<<]>>[-<<+>>]<<[->[->+>+<<]>>[-<<+>>]<<<]>[-]<",
-        "[->+>+<<]>>[-<<+>>]<<[->[->+>+<<]>>[-<<+>>]<<<]>[->[->+>+<<]>>[-<<+>>]<<<]<",
+        include_str!("../fixtures/square_then_muladd.bf"),
     ] {
         let optimized = parse_and_opt(src);
         assert!(
@@ -552,7 +550,7 @@ fn signed_and_unsigned_optimizers_match_for_proven_degree_two_patterns() {
         "[->+>++>+<<<]>>>[-<<<+>>>]<<<",
         "[->[->+>+<<]>>[-<<+>>]<<<]",
         "[->+>+<<]>>[-<<+>>]<<[->[->+>+<<]>>[-<<+>>]<<<]>[-]<",
-        "[->+>+<<]>>[-<<+>>]<<[->[->+>+<<]>>[-<<+>>]<<<]>[->[->+>+<<]>>[-<<+>>]<<<]<",
+        include_str!("../fixtures/square_then_muladd.bf"),
     ] {
         assert_eq!(
             parse_and_opt_with_opts(src, life_opts()),

@@ -858,7 +858,7 @@ fn emit_c_super_repeated_powered_loop_regions_do_less_work_than_plain_c() {
 fn emit_c_super_repeated_composed_richer_regions_do_less_work_than_plain_c() {
     // Plain C also composes a single region now. Isolate repeated regions on
     // fresh tape windows so this remains a test of super-C memo reuse.
-    let source = "++++[->+>+<<]>>[-<<+>>]<<[->[->+>+<<]>>[-<<+>>]<<<]>[-]<>>.>>>>".repeat(3);
+    let source = include_str!("fixtures/exponentiation_window.bf").repeat(3);
     assert_super_c_does_less_work_than_plain_c(
         &source,
         CodegenOpts {

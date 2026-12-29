@@ -35,7 +35,7 @@ fn windows_compiler_launch_path_preserves_helper_relocation() {
     let root = TestRoot::new();
     let output = run_in(
         &root.0,
-        include_str!("fixtures/windows_frontend_linker.c.fixture"),
+        include_str!("fixtures/windows_frontend_linker.c"),
         &[],
         &mut accounting::Request::new(),
     )
@@ -125,7 +125,7 @@ fn killed_producer_releases_advisory_lock_for_a_new_builder() {
 #[test]
 fn each_request_executes_and_only_verified_toolchains_reuse_compilation() {
     // Test exact execution bytes without depending on CRT text-mode newlines.
-    let code = include_str!("fixtures/fresh_execution.c.fixture");
+    let code = include_str!("fixtures/fresh_execution.c");
     let root = TestRoot::new();
     let mut first = accounting::Request::new();
     let mut second = accounting::Request::new();
@@ -450,7 +450,7 @@ fn linux_owned_subreaper_reaps_early_orphans_and_preserves_unrelated_processes()
 #[cfg(target_os = "macos")]
 #[test]
 fn darwin_generated_c_rejects_process_creation_and_session_escape() {
-    let source = concat!(include_str!("fixtures/darwin_sandbox.c.fixture"), "    ");
+    let source = include_str!("fixtures/darwin_sandbox.c");
     let output = compile_and_run(source, &[]).or_invariant("sandboxed C execution");
     assert!(
         output.status.success(),
@@ -519,10 +519,7 @@ fn darwin_group_cleanup_retires_early_orphan_and_preserves_unrelated() {
 #[cfg(target_os = "linux")]
 #[test]
 fn linux_generated_c_early_detached_child_is_retired() {
-    let source = concat!(
-        include_str!("fixtures/linux_detached_child.c.fixture"),
-        "    "
-    );
+    let source = include_str!("fixtures/linux_detached_child.c");
     let result = compile_and_run(source, &[]);
     let error = result
         .err()

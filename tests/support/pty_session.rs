@@ -45,7 +45,7 @@ pub(super) fn draining_leader(program: &Command) -> Command {
     let mut leader = Command::new("python3");
     leader
         .arg("-c")
-        .arg(include_str!("fixtures/draining_leader.py.fixture"))
+        .arg(include_str!("fixtures/draining_leader.py"))
         .arg(program.get_program())
         .args(program.get_args());
     for (key, value) in program.get_envs() {

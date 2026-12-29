@@ -254,10 +254,7 @@ fn emit_c_exponentiation_by_squaring_source_runtime_matches_between_backends() {
         output_bits: None,
         cell_sign: CellSign::Unsigned,
     };
-    assert_super_c_matches_plain_c(
-        "++++[->+>+<<]>>[-<<+>>]<<[->[->+>+<<]>>[-<<+>>]<<<]>[-]<>>.",
-        opts,
-    );
+    assert_super_c_matches_plain_c(include_str!("fixtures/exponentiation_output.bf"), opts);
 }
 
 #[test]
@@ -293,10 +290,7 @@ fn emit_c_signed_exponentiation_by_squaring_source_runtime_matches_between_backe
         output_bits: None,
         cell_sign: CellSign::Signed,
     };
-    assert_super_c_matches_plain_c(
-        "++++[->+>+<<]>>[-<<+>>]<<[->[->+>+<<]>>[-<<+>>]<<<]>[-]<>>.",
-        opts,
-    );
+    assert_super_c_matches_plain_c(include_str!("fixtures/exponentiation_output.bf"), opts);
 }
 
 #[test]

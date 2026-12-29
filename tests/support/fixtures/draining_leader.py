@@ -1,5 +1,12 @@
+import os
+import signal
+import sys
+import termios
 
-import os, signal, sys, termios
+# This fixture is selected only by the FreeBSD PTY harness.
+if sys.platform != "freebsd":
+    raise SystemExit("FreeBSD PTY fixture only")
+
 pid = os.fork()
 if pid == 0:
     signal.signal(signal.SIGINT, signal.SIG_DFL)
