@@ -94,4 +94,66 @@ proof (rule rust_encoded_tree_read[OF _ x y])
     by (simp add: Let_def rust_packet_shape_append_def)
 qed
 
+text \<open>The framed path applies the source-bound Morton permutation before
+the encoded reader reverses its bits. The node-to-live-owner selection and the
+physical-to-owner frame relation remain explicit premises, as does child-prefix
+correctness. This does not establish reuse, GC liveness or cancellation.\<close>
+
+theorem packet_shape_append_framed_encoded_parent_read:
+  fixes prefix :: "nat \<Rightarrow> 64 word" and words :: "nat \<Rightarrow> 128 word list"
+    and rows :: "nat \<Rightarrow> ('a \<times> 64 word) list" and key :: "nat \<Rightarrow> 'a"
+    and owner frame :: "nat \<Rightarrow> nat"
+  assumes x: "x < 32" and y: "y < 32"
+    and frames: "\<And>n. frame n < 8"
+    and reverse: "\<And>n i. i < 64 \<Longrightarrow>
+      (let own = owner n;
+           word = (ucast (drop_bit 64 (rust_equal_prefix_parent 16 (words own))) :: 64 word);
+           stored = snd (rust_packet_shape_append (rows own) (key own,word) True ! length (rows own))
+       in bit (prefix n) i = bit (rust_morton_level_three (frame n) stored) (63-i))"
+    and children: "\<And>q k r u v. q < 4 \<Longrightarrow> k < 4 \<Longrightarrow> r < 4 \<Longrightarrow>
+      u < 4 \<Longrightarrow> v < 4 \<Longrightarrow>
+      (let own = owner (child (child root q) k) in
+       bit (words own ! r) (127 - encoded_morton u v) =
+         faq_tree_cell pop child 2 (child own r) (int u) (int v))"
+    and physical: "\<And>q k u v. q < 4 \<Longrightarrow> k < 4 \<Longrightarrow> u < 8 \<Longrightarrow> v < 8 \<Longrightarrow>
+      (let n = child (child root q) k;
+           p = integer_square_map (rust_d4_action (frame n)) 7 (int u,int v)
+       in faq_tree_cell pop child 3 (owner n) (fst p) (snd p) =
+          faq_tree_cell pop child 3 n (int u) (int v))"
+  shows "encoded_parent_read (rust_encoded_assembled_words (encoded_tree_prefixes child root prefix)) x y =
+    faq_tree_cell pop child 5 root (int x) (int y)"
+proof -
+  let ?stored = "\<lambda>n. snd (rust_packet_shape_append (rows (owner n))
+    (key (owner n), ucast (drop_bit 64 (rust_equal_prefix_parent 16 (words (owner n))) ) :: 64 word)
+    True ! length (rows (owner n)))"
+  have reverse': "\<And>n i. i < 64 \<Longrightarrow> bit (prefix n) i =
+      bit (rust_morton_level_three (frame n) (?stored n)) (63-i)"
+    using reverse by (simp only: Let_def)
+  have canonical: "\<And>q k u v. q < 4 \<Longrightarrow> k < 4 \<Longrightarrow> u < 8 \<Longrightarrow> v < 8 \<Longrightarrow>
+      (let n = child (child root q) k in
+       bit (?stored n) (morton_address (integer_square_map (rust_d4_action (frame n)) 7 (int u,int v))) =
+         faq_tree_cell pop child 3 n (int u) (int v))"
+  proof -
+    fix q k u v :: nat
+    assume q: "q < 4" and k: "k < 4" and u: "u < 8" and v: "v < 8"
+    let ?n = "child (child root q) k"
+    let ?o = "owner ?n"
+    let ?p = "integer_square_map (rust_d4_action (frame ?n)) 7 (int u,int v)"
+    have bound: "0 \<le> fst ?p" "fst ?p < 8" "0 \<le> snd ?p" "snd ?p < 8"
+      using u v by (cases "rust_d4_action (frame ?n)"; auto simp: integer_square_map_def Let_def; linarith)+
+    have ux: "nat (fst ?p) < 8" and uy: "nat (snd ?p) < 8" using bound by simp_all
+    have child: "\<And>r a b. r < 4 \<Longrightarrow> a < 4 \<Longrightarrow> b < 4 \<Longrightarrow>
+        bit (words ?o ! r) (127 - encoded_morton a b) =
+          faq_tree_cell pop child 2 (child ?o r) (int a) (int b)"
+      using children[OF q k] by (simp only: Let_def)
+    note published = packet_level_three_published_word[OF ux uy child]
+    show "(let n = child (child root q) k in
+       bit (?stored n) (morton_address (integer_square_map (rust_d4_action (frame n)) 7 (int u,int v))) =
+         faq_tree_cell pop child 3 n (int u) (int v))"
+      using published physical[OF q k u v] bound
+      by (simp add: Let_def rust_packet_shape_append_def morton_address_def)
+  qed
+  show ?thesis by (rule rust_encoded_framed_tree_read[OF frames reverse' canonical x y])
+qed
+
 end
