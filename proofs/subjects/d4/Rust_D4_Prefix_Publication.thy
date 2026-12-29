@@ -39,7 +39,7 @@ theorem packet_shape_append_establishes_level_three_prefix:
   defines "word \<equiv> (ucast (drop_bit 64 (rust_equal_prefix_parent 16 words)) :: 64 word)"
   shows "bit (snd (rust_packet_shape_append rows (key,word) True ! length rows))
       (63 - encoded_morton x y) = faq_tree_cell pop child 3 node (int x) (int y)"
-  using packet_level_three_published_word[OF x y children, where words=words]
+  using packet_level_three_published_word[OF x y children]
   by (simp add: word_def rust_packet_shape_append_def)
 
 theorem packet_shape_reuse_establishes_level_three_prefix:
@@ -51,7 +51,7 @@ theorem packet_shape_reuse_establishes_level_three_prefix:
   defines "word \<equiv> (ucast (drop_bit 64 (rust_equal_prefix_parent 16 words)) :: 64 word)"
   shows "bit (snd (fst (rust_packet_shape_reuse old (key,word) True revision)))
       (63 - encoded_morton x y) = faq_tree_cell pop child 3 node (int x) (int y)"
-  using packet_level_three_published_word[OF x y children, where words=words]
+  using packet_level_three_published_word[OF x y children]
   by (simp add: word_def rust_packet_shape_reuse_def)
 
 end
