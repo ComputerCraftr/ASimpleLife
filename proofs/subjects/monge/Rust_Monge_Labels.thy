@@ -155,11 +155,15 @@ lemma cost_values_tie:
     and tie: "rust_cost_values a b ! j = rust_cost_values a b ! k"
   shows "rust_cost_values c d ! j = rust_cost_values c d ! k"
 proof -
+  have ab: "(unat a \<le> unat b) = (unat c \<le> unat d)"
+    "(unat b \<le> unat a) = (unat d \<le> unat c)"
+    using cost_class_signs[OF _ _ _ _ same] by auto
+  have eq: "(unat a = unat b) = (unat c = unat d)"
+    by (simp only: order.eq_iff[of "unat a" "unat b"] order.eq_iff[of "unat c" "unat d"] ab)
   have signs: "(unat a = 0) = (unat c = 0)" "(unat b = 0) = (unat d = 0)"
-    "(unat a = unat b) = (unat c = unat d)"
-    using cost_class_signs[OF _ _ _ _ same] by (auto simp: order.eq_iff)
+    using cost_class_signs[OF _ _ _ _ same] by auto
   have cases4: "n < (4::nat) \<Longrightarrow> n = 0 \<or> n = 1 \<or> n = 2 \<or> n = 3" for n by arith
-  from cases4[OF indices(1)] cases4[OF indices(2)] tie signs
+  from cases4[OF indices(1)] cases4[OF indices(2)] tie signs eq
   show ?thesis by (elim disjE; simp_all add: rust_cost_values_def; auto)
 qed
 
@@ -177,7 +181,7 @@ proof -
   have hit: "rust_cost_values c d ! j = rust_monge_cost p q c d i"
     using cost_values_tie[OF same selected(1) bound] selected(2) by (simp add: lane)
   show "rust_cost_values c d ! j = rust_monge_cost p q c d i" by (rule hit)
-  fix n assume n: "n < 32"
+  fix n :: nat assume n: "n < 32"
   have pair: "rust_monge_cost p q a b i + rust_monge_cost p q a b i \<le>
       rust_monge_cost p q a b n + rust_monge_cost p q a b i \<longleftrightarrow>
       rust_monge_cost p q c d i + rust_monge_cost p q c d i \<le>
