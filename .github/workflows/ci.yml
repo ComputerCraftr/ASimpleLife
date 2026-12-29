@@ -40,6 +40,8 @@ jobs:
           python-version: '3.12'
       - run: python3 -B -m pip install --no-compile PyYAML==6.0.3
       - run: python3 -B .github/scripts/guest_cache.py
+      - name: Check Conventional Commit subjects
+        run: python3 -B .github/scripts/commit_messages.py
       - id: scope
         env:
           CALLER_REPOSITORY: ${{ github.repository }}
@@ -200,7 +202,7 @@ jobs:
     needs: selection
     if: fromJSON(needs.selection.outputs.plan).mode != 'docs'
     name: Forced scalar fallback
-    uses: ComputerCraftr/verified-tooling/.github/workflows/rust-focused.yml@28ac85b1d1367087ab4c813d87e642ea15d881e3
+    uses: ComputerCraftr/verified-tooling/.github/workflows/rust-focused.yml@15d55c1b0a9d57021e842e9cb87b7d40c62aaf34
     with:
       caller-job: scalar-fallback
 
@@ -237,8 +239,6 @@ jobs:
         with:
           node-version: "26.15.1"
           package-manager-cache: false
-      - name: Check Conventional Commit subjects
-        run: python3 .github/scripts/commit_messages.py
       - name: Install pinned tools and validate workflow
         run: python3 .github/scripts/ci.py quality-setup
       - name: Run formatting, policies, and strict Clippy
