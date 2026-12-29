@@ -53,6 +53,7 @@ rust_checked tile_scalar_scan_complete_ties tile_candidate_actions tile_morton_c
     packet_factor_is_synchronous_life
     packet_independent_port_incidence packet_correlated_port_incidence
     packet_independent_factor_projection packet_correlated_factor_projection
+    rust_corr_mask_multiplicity
     rust_corr_joint_bounded rust_corr_joint_full rust_corr_choice_bounded rust_corr_choice_full
     rust_corr_product_full rust_corr_zero_iff_full rust_corr_zero_iff_all_factors_equal
     rust_packet_precision_constants rust_packet_residue_quotient_bound
