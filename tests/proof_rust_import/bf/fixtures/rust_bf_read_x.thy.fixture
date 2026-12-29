@@ -20,3 +20,10 @@ datatype rust_bf_snapshot_format = BfMacrocell | BfBinary | BfOther
  definition rust_bf_public_read :: "rust_bf_snapshot_format \<Rightarrow> bool \<Rightarrow> nat \<Rightarrow> (int \<Rightarrow> int \<Rightarrow> bool option) \<Rightarrow> nat list option" where
   "rust_bf_public_read format loaded generation cell =
     (if format = BfOther \<or> \<not> loaded then None else rust_bf_readout generation cell)"
+
+definition rust_bf_public_receipt :: "rust_bf_snapshot_format \<Rightarrow> bool \<Rightarrow> nat \<Rightarrow> (int \<Rightarrow> int \<Rightarrow> bool option) \<Rightarrow> (nat \<times> nat \<times> nat \<times> nat \<times> nat \<times> nat \<times> bool) option" where
+  "rust_bf_public_receipt format loaded generation cell =
+    (case rust_bf_public_read format loaded generation cell of
+       Some [pc,input,output,ready] \<Rightarrow>
+         Some (generation, generation div rust_bf_read_period, pc, input, output, ready, pc = 65535)
+     | _ \<Rightarrow> None)"

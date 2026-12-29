@@ -98,4 +98,22 @@ proof -
     by (auto simp: rust_bf_public_read_def rust_bf_readout_def split: option.splits)
 qed
 
+text \<open>The imported output expression reports the same decoded words, the
+aligned generation and its period quotient, and the equality test on the PC.
+This projection captures those values before decimal formatting. It does not
+establish snapshot loading, stable cells or that the machine reached HALT.\<close>
+
+theorem rust_bf_public_receipt_exact:
+  assumes read: "rust_bf_public_read format loaded generation cell = Some [pc,input,output,ready]"
+  shows "rust_bf_public_receipt format loaded generation cell =
+    Some (generation, generation div rust_bf_read_period, pc, input, output, ready, pc = 65535)"
+    and "pc = 65535 \<Longrightarrow> ready = 1"
+  using read rust_bf_public_read_preserves_decoder_guards(7)[OF read]
+  by (simp_all add: rust_bf_public_receipt_def)
+
+lemma rust_bf_public_receipt_refusal:
+  assumes "rust_bf_public_read format loaded generation cell = None"
+  shows "rust_bf_public_receipt format loaded generation cell = None"
+  using assms by (simp add: rust_bf_public_receipt_def)
+
 end

@@ -5,6 +5,7 @@ fn paired_readout_rejects_phase_geometry_and_protocol_mutants() -> Result<(), St
     let source = include_str!("../../src/bf/qft_read.rs");
     let expected = bf_read::translate(source)?;
     assert!(expected.contains("rust_bf_readout"));
+    assert!(expected.contains("rust_bf_public_receipt"));
     let formatted = source.replacen("for i in 0..16", "for i in /* scan */ 0..16", 1);
     assert_ne!(source, formatted);
     assert_eq!(expected, bf_read::translate(&formatted)?);
@@ -40,6 +41,11 @@ fn paired_readout_rejects_phase_geometry_and_protocol_mutants() -> Result<(), St
         ("word(3)?", "word(2)?"),
         ("input > 255", "input >= 255"),
         ("ready > 1", "ready > 2"),
+        ("generation / PERIOD", "generation % PERIOD"),
+        (
+            "generation / PERIOD,\n        pc == u16::MAX",
+            "generation / PERIOD,\n        pc != u16::MAX",
+        ),
         (
             "pc == u16::MAX && ready != 1",
             "pc == u16::MAX && ready == 1",
