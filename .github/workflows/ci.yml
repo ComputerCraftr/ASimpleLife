@@ -79,36 +79,24 @@ jobs:
       RUSTDOCFLAGS: ${{ matrix.os == 'windows' && '-C target-feature=+crt-static' || '' }}
       ASIMPLELIFE_C_TEST_STATS: "1"
     steps:
-      # Bootstrap pkg and Python before checkout so the prepared VM contains no source or credentials.
-      - name: Prepare the FreeBSD guest
-        if: matrix.mode == 'freebsd-vm'
-        id: vm
-        uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b # v1.6.0
-        with:
-          release: ${{ matrix.release }}
-          arch: ${{ matrix.arch }}
-          sync: "no"
-          copyback: "false"
-          disable-cache: ${{ env.ASL_CACHE_WRITE != 'true' }}
-          cache-after-prepare: ${{ env.ASL_CACHE_WRITE }}
-          cache-after-prepare-key-suffix: freebsd-15.1-amd64-pkg-python312-v2-${{ env.ASL_CACHE_SCOPE }}
-          prepare: |
-            set -eu
-            test -z "${GITHUB_TOKEN:-}"
-            time env ASSUME_ALWAYS_YES=yes pkg install -y git rust python312 rsync
-            command -v python3 >/dev/null || ln -s /usr/local/bin/python3.12 /usr/local/bin/python3
-            python3 -c 'import sys; assert sys.version_info[:2] == (3, 12)'
-            pkg clean -ay
       - uses: actions/checkout@v7
         if: matrix.mode == 'freebsd-vm'
         with:
           submodules: recursive
           path: source
           persist-credentials: false
+      # The pinned action prepares a source-free VM before any guest transfer.
+      - name: Prepare the FreeBSD guest
+        if: matrix.mode == 'freebsd-vm'
+        id: vm
+        uses: ./source/verified_tooling/.github/actions/freebsd
+        with:
+          release: ${{ matrix.release }}
+          arch: ${{ matrix.arch }}
       - name: Report prepared guest cache
         if: matrix.mode == 'freebsd-vm'
         env:
-          PREPARED_HIT: ${{ steps.vm.outputs.cache-after-prepare-hit }}
+          PREPARED_HIT: ${{ steps.vm.outputs.prepared-hit }}
         run: python3 -B source/.github/scripts/freebsd_ci.py report
       - name: Stage checkout and identify FreeBSD toolchain
         if: matrix.mode == 'freebsd-vm'
@@ -202,7 +190,7 @@ jobs:
     needs: selection
     if: fromJSON(needs.selection.outputs.plan).mode != 'docs'
     name: Forced scalar fallback
-    uses: ComputerCraftr/verified-tooling/.github/workflows/rust-focused.yml@5aec1d342158ad3dc62b7cf560c4666df4623a8f
+    uses: ComputerCraftr/verified-tooling/.github/workflows/rust-focused.yml@0659cb3bc9e481a624994ad0d77ce24744798cb1
     with:
       caller-job: scalar-fallback
 

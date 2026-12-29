@@ -14,7 +14,7 @@ import unittest
 from unittest.mock import call, patch
 
 import freebsd_ci
-from verified_tooling.ci_plan import guest
+from verified_tooling.ci_plan import guest, plan
 
 
 class FreeBsdPlanTests(unittest.TestCase):
@@ -46,22 +46,26 @@ class FreeBsdPlanTests(unittest.TestCase):
     def test_stage_identifies_before_transfer_and_keys_exact_bytes(self) -> None:
         identity = b"FreeBSD 15.1\nrustc version\n"
         source_pin = SimpleNamespace(revision="a" * 40, tree="b" * 40, links=())
+
+        def fake_stage(*_args: object, **kwargs: object) -> None:
+            validate = kwargs["validate_inputs"]
+            assert callable(validate)
+            validate(Path("/checked/source"))
+            validate(Path("/checked/source"))
+
         with (
             patch("freebsd_ci.identify", return_value=identity) as identify,
-            patch(
-                "freebsd_ci.subprocess.check_output",
-                return_value="vt-archives-v1-" + "c" * 64,
-            ),
             patch("freebsd_ci.Path.resolve", return_value=Path("/checked/source")),
             patch(
                 "freebsd_ci.guest.source_identity", return_value=source_pin
             ) as authority,
-            patch("freebsd_ci.guest.stage_checkout") as stage,
-            patch("freebsd_ci.guest.authenticate_checkout") as authenticate,
+            patch("freebsd_ci.guest_transport.stage", side_effect=fake_stage) as stage,
+            patch(
+                "freebsd_ci.guest_transport.archive_key",
+                return_value="vt-archives-v1-" + "c" * 64,
+            ),
             patch("freebsd_ci.cache_key", return_value="validated-key") as key,
-            patch("freebsd_ci.ci.run") as run,
             patch("freebsd_ci.Path.write_bytes") as write,
-            patch("freebsd_ci.Path.write_text"),
             patch("freebsd_ci.ci.append_action_file") as append,
             patch.dict(os.environ, {"ASL_CACHE_SCOPE": "main", "GITHUB_SHA": "a" * 40}),
             patch("freebsd_ci.sys.stdout"),
@@ -72,17 +76,7 @@ class FreeBsdPlanTests(unittest.TestCase):
             Path("/checked/source"), "a" * 40, frozenset({"verified_tooling"})
         )
         stage.assert_called_once()
-        authenticate.assert_called_once_with(Path("/checked/source"), source_pin)
         self.assertEqual(key.call_count, 3)
-        self.assertEqual(run.call_count, 2)
-        self.assertEqual(
-            run.call_args_list[0],
-            call(["ssh", "freebsd", "mkdir", "-m", "700", freebsd_ci.GUEST]),
-        )
-        self.assertTrue(run.call_args_list[1].args[0][3].endswith("/source/"))
-        self.assertEqual(
-            run.call_args_list[1].args[0][4], f"freebsd:{freebsd_ci.SOURCE}/"
-        )
         write.assert_called_once_with(identity)
         self.assertEqual(
             append.call_args_list,
@@ -93,37 +87,23 @@ class FreeBsdPlanTests(unittest.TestCase):
         )
         with (
             patch("freebsd_ci.identify", side_effect=RuntimeError("bad guest")),
-            patch("freebsd_ci.ci.run") as run,
+            patch("freebsd_ci.guest_transport.stage") as stage,
         ):
             with self.assertRaisesRegex(RuntimeError, "bad guest"):
                 freebsd_ci.stage()
-        run.assert_not_called()
+            stage.assert_not_called()
         with (
             patch("freebsd_ci.identify", return_value=identity),
             patch("freebsd_ci.Path.resolve", return_value=Path("/checked/source")),
             patch("freebsd_ci.guest.source_identity", return_value=source_pin),
-            patch("freebsd_ci.guest.stage_checkout"),
-            patch("freebsd_ci.Path.write_text"),
+            patch("freebsd_ci.guest_transport.stage", side_effect=fake_stage),
             patch("freebsd_ci.cache_key", side_effect=["before", "after"]),
-            patch("freebsd_ci.ci.run") as run,
             patch("freebsd_ci.ci.append_action_file") as append,
             patch.dict(os.environ, {"ASL_CACHE_SCOPE": "main", "GITHUB_SHA": "a" * 40}),
         ):
-            with self.assertRaisesRegex(RuntimeError, "differ from staged"):
+            with self.assertRaisesRegex(RuntimeError, "changed during staging"):
                 freebsd_ci.stage()
-        run.assert_not_called()
-        append.assert_not_called()
-        with (
-            patch("freebsd_ci.identify", return_value=identity),
-            patch("freebsd_ci.Path.resolve", return_value=Path("/checked/source")),
-            patch("freebsd_ci.guest.source_identity"),
-            patch("freebsd_ci.cache_key", side_effect=ValueError("bad input")),
-            patch("freebsd_ci.ci.run") as run,
-            patch.dict(os.environ, {"ASL_CACHE_SCOPE": "main", "GITHUB_SHA": "a" * 40}),
-        ):
-            with self.assertRaisesRegex(ValueError, "bad input"):
-                freebsd_ci.stage()
-        run.assert_not_called()
+            append.assert_not_called()
 
     def test_guest_source_pin_checks_real_checkout_and_hidden_changes(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -187,103 +167,165 @@ class FreeBsdPlanTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 freebsd_ci.verify_staged_source(root)
 
+    def _committed_cache_fixture(
+        self, root: Path
+    ) -> tuple[dict[str, bytes], plan.Identity]:
+        subprocess.run(["git", "init", "-q", str(root)], check=True)
+        for name, value in (
+            ("user.name", "fixture"),
+            ("user.email", "fixture@example.test"),
+        ):
+            subprocess.run(["git", "-C", str(root), "config", name, value], check=True)
+        inputs = {
+            "Cargo.lock": b"locked",
+            "python_process.py": b"handler",
+            "Cargo.toml": b"workspace",
+            "member/Cargo.toml": b"member",
+            ".cargo/config.toml": b"config",
+            ".github/scripts/ci.py": b"ci",
+            ".github/scripts/freebsd_ci.py": b"freebsd",
+            ".github/scripts/guest_cache.py": b"cache",
+            ".github/workflows/ci.yml": b"workflow",
+        }
+        for name, content in inputs.items():
+            path = root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
+        child = root / "verified_tooling"
+        subprocess.run(["git", "init", "-q", str(child)], check=True)
+        for name, value in (
+            ("user.name", "fixture"),
+            ("user.email", "fixture@example.test"),
+        ):
+            subprocess.run(["git", "-C", str(child), "config", name, value], check=True)
+        (child / "file").write_bytes(b"first")
+        subprocess.run(["git", "-C", str(child), "add", "file"], check=True)
+        subprocess.run(["git", "-C", str(child), "commit", "-qm", "child"], check=True)
+        subprocess.run(["git", "-C", str(root), "add", "--all"], check=True)
+        subprocess.run(["git", "-C", str(root), "commit", "-qm", "fixture"], check=True)
+        revision = subprocess.check_output(
+            ["git", "-C", str(root), "rev-parse", "HEAD"], text=True
+        ).strip()
+        return inputs, guest.source_identity(
+            root, revision, frozenset({"verified_tooling"})
+        )
+
     def test_cache_key_tracks_real_git_inputs_scope_and_abi(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            subprocess.run(["git", "init", "-q", str(root)], check=True)
-            inputs = {
-                "Cargo.lock": b"locked",
-                "python_process.py": b"handler",
-                "Cargo.toml": b"workspace",
-                "member/Cargo.toml": b"member",
-                ".cargo/config.toml": b"config",
-                ".github/scripts/ci.py": b"ci",
-                ".github/scripts/freebsd_ci.py": b"freebsd",
-                ".github/scripts/guest_cache.py": b"cache",
-                ".github/workflows/ci.yml": b"workflow",
-            }
-            for name, value in inputs.items():
-                path = root / name
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(value)
-            subprocess.run(["git", "-C", str(root), "add", "--all"], check=True)
-
-            def pin(digit: str) -> None:
-                subprocess.run(
-                    [
-                        "git",
-                        "-C",
-                        str(root),
-                        "update-index",
-                        "--add",
-                        "--cacheinfo",
-                        "160000",
-                        digit * 40,
-                        "verified_tooling",
-                    ],
-                    check=True,
-                )
-
-            with self.assertRaisesRegex(ValueError, "gitlink"):
-                freebsd_ci.cache_key(root, b"FreeBSD ABI", "main")
-            pin("1")
-            key = freebsd_ci.cache_key(root, b"FreeBSD ABI", "main")
-            pin("2")
-            self.assertNotEqual(key, freebsd_ci.cache_key(root, b"FreeBSD ABI", "main"))
-            pin("1")
+            root = Path(directory).resolve()
+            inputs, authority = self._committed_cache_fixture(root)
+            key = freebsd_ci.cache_key(root, b"FreeBSD ABI", "main", authority)
+            # Independent legacy key oracle: tracked names, bytes and exact gitlink.
+            legacy = hashlib.sha256()
+            for name, content in sorted(
+                inputs.items(), key=lambda pair: os.fsencode(pair[0])
+            ):
+                raw = os.fsencode(name)
+                legacy.update(len(raw).to_bytes(8, "big"))
+                legacy.update(raw)
+                legacy.update(hashlib.sha256(content).digest())
+            child_oid = subprocess.check_output(
+                ["git", "-C", str(root / "verified_tooling"), "rev-parse", "HEAD"]
+            ).strip()
+            legacy.update(b"160000 " + child_oid + b" 0\tverified_tooling\0")
+            expected = (
+                "main-freebsd-15.1-amd64-cross-release-all-v3-"
+                + hashlib.sha256(b"FreeBSD ABI").hexdigest()
+                + "-"
+                + legacy.hexdigest()
+            )
+            self.assertEqual(key, expected)
             self.assertTrue(
                 key.startswith("main-freebsd-15.1-amd64-cross-release-all-v3-")
             )
             self.assertNotEqual(
-                key, freebsd_ci.cache_key(root, b"different ABI", "main")
+                key, freebsd_ci.cache_key(root, b"different ABI", "main", authority)
             )
             self.assertNotEqual(
-                key, freebsd_ci.cache_key(root, b"FreeBSD ABI", "validation")
+                key, freebsd_ci.cache_key(root, b"FreeBSD ABI", "validation", authority)
             )
             for name, value in inputs.items():
                 with self.subTest(name=name):
                     (root / name).write_bytes(value + b" changed")
-                    self.assertNotEqual(
-                        key, freebsd_ci.cache_key(root, b"FreeBSD ABI", "main")
-                    )
+                    with self.assertRaises(ValueError):
+                        freebsd_ci.cache_key(root, b"FreeBSD ABI", "main", authority)
                     (root / name).write_bytes(value)
             extra = root / ".github/scripts/extra.py"
             extra.write_bytes(b"new")
-            self.assertEqual(key, freebsd_ci.cache_key(root, b"FreeBSD ABI", "main"))
+            with self.assertRaises(ValueError):
+                freebsd_ci.cache_key(root, b"FreeBSD ABI", "main", authority)
             subprocess.run(["git", "-C", str(root), "add", str(extra)], check=True)
-            pin("1")
-            with_script = freebsd_ci.cache_key(root, b"FreeBSD ABI", "main")
-            self.assertNotEqual(key, with_script)
-            new_manifest = root / "another/crate/Cargo.toml"
-            new_manifest.parent.mkdir(parents=True)
-            new_manifest.write_bytes(b"new crate")
             subprocess.run(
-                ["git", "-C", str(root), "add", str(new_manifest)], check=True
+                ["git", "-C", str(root), "commit", "-qm", "new script"], check=True
+            )
+            revision = subprocess.check_output(
+                ["git", "-C", str(root), "rev-parse", "HEAD"], text=True
+            ).strip()
+            updated = guest.source_identity(
+                root, revision, frozenset({"verified_tooling"})
             )
             self.assertNotEqual(
-                with_script, freebsd_ci.cache_key(root, b"FreeBSD ABI", "main")
+                key, freebsd_ci.cache_key(root, b"FreeBSD ABI", "main", updated)
             )
-            for scope, identity in (("other", b"ABI"), ("main", b"")):
+            with self.assertRaises(ValueError):
+                freebsd_ci.cache_key(root, b"FreeBSD ABI", "main", authority)
+            new_key = freebsd_ci.cache_key(root, b"FreeBSD ABI", "main", updated)
+            manifest = root / "another/crate/Cargo.toml"
+            manifest.parent.mkdir(parents=True)
+            manifest.write_bytes(b"new crate")
+            subprocess.run(["git", "-C", str(root), "add", str(manifest)], check=True)
+            subprocess.run(
+                ["git", "-C", str(root), "commit", "-qm", "new manifest"], check=True
+            )
+            revision = subprocess.check_output(
+                ["git", "-C", str(root), "rev-parse", "HEAD"], text=True
+            ).strip()
+            updated = guest.source_identity(
+                root, revision, frozenset({"verified_tooling"})
+            )
+            self.assertNotEqual(
+                new_key, freebsd_ci.cache_key(root, b"FreeBSD ABI", "main", updated)
+            )
+            child = root / "verified_tooling"
+            (child / "file").write_bytes(b"changed")
+            with self.assertRaises(ValueError):
+                freebsd_ci.cache_key(root, b"FreeBSD ABI", "main", updated)
+            subprocess.run(["git", "-C", str(child), "add", "file"], check=True)
+            subprocess.run(
+                ["git", "-C", str(child), "commit", "-qm", "new child"], check=True
+            )
+            subprocess.run(
+                ["git", "-C", str(root), "add", "verified_tooling"], check=True
+            )
+            subprocess.run(
+                ["git", "-C", str(root), "commit", "-qm", "new gitlink"], check=True
+            )
+            revision = subprocess.check_output(
+                ["git", "-C", str(root), "rev-parse", "HEAD"], text=True
+            ).strip()
+            linked = guest.source_identity(
+                root, revision, frozenset({"verified_tooling"})
+            )
+            self.assertNotEqual(
+                freebsd_ci.cache_key(root, b"FreeBSD ABI", "main", linked), key
+            )
+            updated = linked
+            for scope, tool in (("other", b"ABI"), ("main", b"")):
                 with self.assertRaises(ValueError):
-                    freebsd_ci.cache_key(root, identity, scope)
+                    freebsd_ci.cache_key(root, tool, scope, updated)
             (root / "Cargo.lock").unlink()
             with self.assertRaises(ValueError):
-                freebsd_ci.cache_key(root, b"ABI", "main")
+                freebsd_ci.cache_key(root, b"ABI", "main", updated)
 
     @unittest.skipIf(os.name == "nt", "symlink creation may require privileges")
     def test_cache_key_refuses_symlinked_input(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            subprocess.run(["git", "init", "-q", str(root)], check=True)
-            for name in freebsd_ci.REQUIRED_KEY_INPUTS:
-                path = root / name
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text("x")
-            subprocess.run(["git", "-C", str(root), "add", "--all"], check=True)
+            root = Path(directory).resolve()
+            _, authority = self._committed_cache_fixture(root)
             (root / "Cargo.lock").unlink()
             (root / "Cargo.lock").symlink_to(root / "Cargo.toml")
             with self.assertRaises(ValueError):
-                freebsd_ci.cache_key(root, b"ABI", "main")
+                freebsd_ci.cache_key(root, b"ABI", "main", authority)
 
     def test_guest_plan_reuses_shared_profiles_and_exact_cache(self) -> None:
         for hit in ("true", "false"):

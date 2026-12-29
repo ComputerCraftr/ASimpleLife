@@ -1,12 +1,14 @@
 """Exercise real dependency selection in both transfer directions."""
 
 import hashlib
+import os
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 import guest_cache
 
+from verified_tooling.ci_plan import guest_cache_session
 from verified_tooling.ci_plan.guest_cache import REGISTRY, create_bundle, restore_bundle
 from verified_tooling.ci_plan.guest_identity import GuestIdentity, lock_digest
 
@@ -58,7 +60,7 @@ version = "1"
             "a" * 64,
             lock_digest(source / "Cargo.lock"),
         )
-        with patch.object(guest_cache, "observe_guest", return_value=identity):
+        with patch.object(guest_cache_session, "observe_guest", return_value=identity):
             guest_cache.transfer(source, "identify")
             guest_cache.transfer(source, "stage")
             (self.parent / "outgoing").rename(self.parent / "incoming")
@@ -73,6 +75,17 @@ version = "1"
             (restored / self.archive.relative_to(self.root)).read_bytes(), b"test"
         )
         self.assertFalse((restored / "target").exists())
+
+    @unittest.skipIf(os.name == "nt", "symlink creation may require privileges")
+    def test_life_scope_marker_refuses_symlink(self) -> None:
+        source = self.parent / "source"
+        (source / ".git").mkdir(parents=True)
+        (source / "Cargo.lock").write_bytes(self.lock.read_bytes())
+        outside = self.parent / "outside"
+        outside.write_text("main\n" + "a" * 64)
+        (source / ".git/asl-cache-input").symlink_to(outside)
+        with self.assertRaisesRegex(ValueError, "unsafe guest cache input"):
+            guest_cache.transfer(source, "identify")
 
     def transfer(
         self, source: Path, destination: Path, limit: int = 256 * 1024 * 1024

@@ -1,14 +1,13 @@
 """Bind the shared platform and archive policy to Life's staged checkout."""
 
 from pathlib import Path
+from typing import Literal, cast
 import _python_bootstrap as _python_bootstrap
 
-from verified_tooling.ci_plan.guest_identity import observe_guest
+from verified_tooling.ci_plan import guest_cache_session
 from verified_tooling.ci_plan.platform_matrix import (
     Platform,
-    archive_key,
     matrix,
-    transfer_archives,
 )
 
 FREEBSD = Platform("freebsd", "15.1", "3.12", "pkg", "cross")
@@ -34,14 +33,6 @@ def validate_matrix() -> None:
         raise ValueError("unexpected cross-platform selection")
 
 
-def regular(root: Path, path: Path) -> bool:
-    return (
-        path.is_relative_to(root)
-        and path.is_file()
-        and path.resolve(strict=True) == path
-    )
-
-
 def main(mode: str) -> None:
     source = Path.cwd()
     if source != Path("/tmp/asl-ci/source"):
@@ -54,39 +45,32 @@ def main(mode: str) -> None:
 def transfer(source: Path, mode: str) -> None:
     root = source.parent
     lock = source / "Cargo.lock"
-    scope, digest = (source / ".git/asl-cache-input").read_text().splitlines()
-    identity = observe_guest(
-        lock, "x86_64-unknown-freebsd", "release", build_flags_sha256=digest
-    )
-    key = archive_key(FREEBSD, identity, scope, digest)
-    marker = root / "archive-key"
-    if mode == "identify":
-        with marker.open("x") as stream:
-            stream.write(key)
-        print(key)
-        return
-    if (
-        mode not in ("stage", "restore")
-        or not regular(root, marker)
-        or marker.read_text() != key
-    ):
-        raise ValueError("guest dependency identity changed")
-    collect = mode == "stage"
-    receipt = transfer_archives(
+    marker = source / ".git/asl-cache-input"
+    if marker.is_symlink() or not marker.is_file() or marker.stat().st_size > 256:
+        raise ValueError("missing or unsafe guest cache input")
+    scope, digest = marker.read_text().splitlines()
+    if mode not in ("identify", "stage", "restore"):
+        raise ValueError("invalid guest cache operation")
+    receipt = guest_cache_session.transfer(
         FREEBSD,
-        identity,
         lock,
-        root / ("work" if collect else "incoming"),
-        root / ("outgoing" if collect else "work"),
+        root / "archive-key",
+        root / "work",
+        root / "incoming",
+        root / "outgoing",
+        mode=cast(Literal["identify", "stage", "restore"], mode),
+        target="x86_64-unknown-freebsd",
+        profile="release",
         scope=scope,
         dependency_sha256=digest,
-        matched_key=None if collect else key,
-        trusted_success=collect,
     )
-    print(
-        f"FreeBSD dependency {receipt.operation} {receipt.key}: {receipt.files} archives, {receipt.size} bytes",
-        flush=True,
-    )
+    if isinstance(receipt, str):
+        print(receipt)
+    else:
+        print(
+            f"FreeBSD dependency {receipt.operation} {receipt.key}: {receipt.files} archives, {receipt.size} bytes",
+            flush=True,
+        )
 
 
 if __name__ == "__main__":
