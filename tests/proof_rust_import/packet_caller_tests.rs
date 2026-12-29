@@ -32,3 +32,23 @@ fn packed_singleton_dispatch_source_import() -> Result<(), String> {
         crate::proof_donors::SHAPES.source,
     )
 }
+
+#[test]
+fn source_publication_rejects_changed_prefix_constructor() {
+    let source = crate::proof_donors::SHAPES.source;
+    let changed = source.replacen(
+        "1..=3 => SemanticPrefix::parent",
+        "1..=2 => SemanticPrefix::parent",
+        1,
+    );
+    assert_ne!(changed, source);
+    assert!(asl_proof_import::source_reuse::translate_append(&changed).is_err());
+}
+
+#[test]
+fn source_publication_rejects_changed_stored_high_word() {
+    let source = crate::proof_donors::HASHLIFE.source;
+    let changed = source.replacen("self.words[0]", "self.words[1]", 1);
+    assert_ne!(changed, source);
+    assert!(asl_proof_import::d4_prefix_parent::translate(&changed).is_err());
+}

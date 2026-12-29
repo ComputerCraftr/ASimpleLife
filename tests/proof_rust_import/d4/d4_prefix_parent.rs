@@ -107,5 +107,24 @@ pub fn translate(source: &str) -> Result<String, String> {
     if !matches!(result, Stmt::Expr(expr, None) if *expr == returned) {
         return Err("changed semantic prefix result or completeness".into());
     }
+    let stored: Vec<_> = owner
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            ImplItem::Fn(method) if method.sig.ident == "stored" => Some(method),
+            _ => None,
+        })
+        .collect();
+    let short: syn::ImplItemFn = parse_quote! {
+        #[cfg(feature = "pressure-short-prefix")]
+        fn stored(self) -> u64 { self.words[0] }
+    };
+    let full: syn::ImplItemFn = parse_quote! {
+        #[cfg(not(feature = "pressure-short-prefix"))]
+        fn stored(self) -> Self { self }
+    };
+    if stored != [&short, &full] {
+        return Err("changed stored prefix projection".into());
+    }
     Ok(include_str!("fixtures/rust_semantic_prefix_leaf.thy.fixture").into())
 }
