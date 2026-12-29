@@ -13,7 +13,12 @@ lemma monge_sample_words_agree_on_chart:
 proof -
   have step: "rust_faq_sample_write left words p = rust_faq_sample_write right words p"
     if "p \<in> set rust_faq_sample_points" for words p
-    using that same by (cases p; auto simp: rust_faq_sample_points_def rust_faq_sample_write_def)
+  proof -
+    obtain x y where xy: "p = (x,y)" by (cases p) simp
+    have bounds: "x < 16" "y < 16"
+      using that by (auto simp: xy rust_faq_sample_points_def image_iff)
+    show ?thesis by (simp add: xy rust_faq_sample_write_def same[OF bounds])
+  qed
   have fold: "foldl (rust_faq_sample_write left) words ps = foldl (rust_faq_sample_write right) words ps"
     if "set ps \<subseteq> set rust_faq_sample_points" for ps words
     using that
@@ -54,8 +59,8 @@ theorem monge_periodic_schedule_matches_owner_cost:
       (rust_monge_literal_board carry frame (rust_faq_sample_words physical) i) a b"
 proof -
   have reads: "fast (x,y) = physical (x,y)" if "x < 16" "y < 16" for x y
-    unfolding fast_def physical_def
-    by (rule monge_framed_prefix_exact[OF admitted owner_frame that tree top mirror])
+    using monge_framed_prefix_exact[OF admitted owner_frame that tree top mirror]
+    by (simp only: fast_def physical_def prod.case)
   have sample: "rust_faq_sample_words fast = rust_faq_sample_words physical"
     by (rule monge_sample_words_agree_on_chart[OF reads])
   have cost: "rust_monge_cost (faq_scheduled_observation t 0 (monge_input carry frame fast))

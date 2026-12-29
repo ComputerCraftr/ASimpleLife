@@ -266,7 +266,7 @@ proof -
         rust_two_value_first_hit (fst (rust_shortcut_selected_frames prior inlet first_chart second_chart))
           (snd (rust_shortcut_selected_frames prior inlet first_chart second_chart)),
         Some [first_power,second_power,of_nat ((a+b) mod 12)]), True)"
-    using rust_encoded_dispatch_sector_source_receipt(1)[OF enabled sector limit level before epoch after source inlet seam prior a(1) b(1)] a b by simp
+    using rust_encoded_dispatch_sector_source_receipt(1)[OF enabled sector limit level before epoch after source inlet seam prior a(1) b(1)] a b by (simp cong: option.case_cong)
   have backward: "rust_encoded_dispatch enabled sector limit level before epoch epoch' after
       (case rust_encoded_sector_admission words seam prior second first of None \<Rightarrow> None
        | Some _ \<Rightarrow> rust_shortcut_fallback (rust_shortcut_source_receipt True words prior second first) None) =
@@ -275,7 +275,7 @@ proof -
         rust_two_value_first_hit (fst (rust_shortcut_selected_frames prior inlet second_chart first_chart))
           (snd (rust_shortcut_selected_frames prior inlet second_chart first_chart)),
         Some [second_power,first_power,of_nat ((b+a) mod 12)]), True)"
-    using rust_encoded_dispatch_sector_source_receipt(1)[OF enabled sector limit level before epoch after source inlet seam prior b(1) a(1)] a b by simp
+    using rust_encoded_dispatch_sector_source_receipt(1)[OF enabled sector limit level before epoch after source inlet seam prior b(1) a(1)] a b by (simp cong: option.case_cong)
   have legal: "first_chart \<in> set encoded_legal_charts" "second_chart \<in> set encoded_legal_charts"
     using encoded_sector_decoded_charts_legal a b by (auto simp: list_all_iff)
   have ordered: "rust_caller_values (of_nat inlet) (of_nat prior) first_chart second_chart [1,-1,0,0] 8 =

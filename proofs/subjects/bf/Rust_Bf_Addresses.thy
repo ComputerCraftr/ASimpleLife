@@ -183,6 +183,9 @@ qed
 theorem rust_bf_scattered_loop_ticks:
   fixes cell :: "'s \<Rightarrow> nat"
     and decode :: "'s \<Rightarrow> bool list \<Rightarrow> nat \<times> nat"
+    and pc size_body :: nat and rows :: "bool list list"
+    and gs :: "(bool option list \<times> nat list) list"
+    and ordinary :: "(nat \<times> 's) \<times> nat option \<Rightarrow> (nat \<times> 's) \<times> nat option \<Rightarrow> bool"
   defines "tick \<equiv> bf_instruction_tick (bf_loop_controls pc size_body) (length rows) gs decode ordinary"
   assumes start: "0 < pc" and size: "length rows \<le> 72"
     and perm: "mset gs = mset (rust_bf_groups rows)"

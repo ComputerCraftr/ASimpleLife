@@ -131,10 +131,10 @@ proof -
   have bound: "j < 256" using faq_init_bounds member by (auto simp: list_all_iff)
   obtain payload where payload: "rust_faq_init_value frame j masks latent reader = Some payload"
     using rust_faq_required_init_succeeds[OF valid size member] by blast
-  have write: "faq_initial_array frame masks latent reader ! j =
+  have written: "faq_initial_array frame masks latent reader ! j =
       the (rust_faq_init_value frame j masks latent reader)"
     using rust_faq_initial_array_writes[OF bound] member by simp
-  show ?thesis using write payload by simp
+  show ?thesis using written payload by simp
 qed
 
 text \<open>For the unmodified FAQ chart, masks supply the six variable ports.
