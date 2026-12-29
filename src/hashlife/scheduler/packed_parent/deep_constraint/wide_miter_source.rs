@@ -60,7 +60,8 @@ struct LifeFactor {
 }
 
 pub(in crate::hashlife) struct SourcePair {
-    factors: [[LifeFactor; 16]; 2],
+    words: [u64; 2],
+    ports: [usize; 4],
 }
 
 pub(in crate::hashlife) struct Ports {
@@ -129,31 +130,35 @@ impl SourcePair {
         if ports.iter().any(|&bit| ((left ^ right) >> bit) & 1 != 0) {
             return None;
         }
-        let factors = [left, right].map(|word| {
-            std::array::from_fn(|output| {
-                let x = output % 4 + 2;
-                let y = output / 4 + 2;
-                let input = |index: usize| match ports.iter().position(|&port| port == index) {
-                    Some(port) => Input::Shared(port),
-                    None => Input::Fixed((word >> index) & 1 != 0),
-                };
-                let mut neighbours = [Input::Fixed(false); 8];
-                let mut n = 0;
-                for yy in y - 1..=y + 1 {
-                    for xx in x - 1..=x + 1 {
-                        if xx != x || yy != y {
-                            neighbours[n] = input(8 * yy + xx);
-                            n += 1;
-                        }
-                    }
+        Some(Self {
+            words: [left, right],
+            ports,
+        })
+    }
+
+    fn factor(&self, side: usize, output: usize) -> LifeFactor {
+        let word = self.words[side];
+        let ports = self.ports;
+        let x = output % 4 + 2;
+        let y = output / 4 + 2;
+        let input = |index: usize| match ports.iter().position(|&port| port == index) {
+            Some(port) => Input::Shared(port),
+            None => Input::Fixed((word >> index) & 1 != 0),
+        };
+        let mut neighbours = [Input::Fixed(false); 8];
+        let mut n = 0;
+        for yy in y - 1..=y + 1 {
+            for xx in x - 1..=x + 1 {
+                if xx != x || yy != y {
+                    neighbours[n] = input(8 * yy + xx);
+                    n += 1;
                 }
-                LifeFactor {
-                    center: input(8 * y + x),
-                    neighbours,
-                }
-            })
-        });
-        Some(Self { factors })
+            }
+        }
+        LifeFactor {
+            center: input(8 * y + x),
+            neighbours,
+        }
     }
 
     pub(in crate::hashlife) fn correlated_ports(&self) -> Option<CorrelatedPorts> {
@@ -161,7 +166,8 @@ impl SourcePair {
         let mut unary = [[[false; 2]; 2]; 2];
         let mut fixed = [[false; 16]; 2];
         for side in 0..2 {
-            for (receiver, factor) in self.factors[side].iter().enumerate() {
+            for receiver in 0..16 {
+                let factor = self.factor(side, receiver);
                 let mut mask = 0_u8;
                 for input in std::iter::once(&factor.center).chain(factor.neighbours.iter()) {
                     if let Input::Shared(id) = *input {
@@ -217,7 +223,8 @@ impl SourcePair {
         let mut seen = [[None; 4]; 2];
         let mut fixed = [[false; 16]; 2];
         for side in 0..2 {
-            for (receiver, factor) in self.factors[side].iter().enumerate() {
+            for receiver in 0..16 {
+                let factor = self.factor(side, receiver);
                 let mut port = None;
                 for input in std::iter::once(&factor.center).chain(factor.neighbours.iter()) {
                     if let Input::Shared(id) = *input {
@@ -299,6 +306,15 @@ mod tests {
     }
 
     #[test]
+    fn source_pair_keeps_only_packed_words_and_ports() -> Result<(), &'static str> {
+        assert!(std::mem::size_of::<SourcePair>() <= 64);
+        let pair = SourcePair::new(0xc00, 0x20400).ok_or("admitted shared ports")?;
+        assert_eq!(pair.words, [0xc00, 0x20400]);
+        assert_eq!(pair.ports, PORTS);
+        Ok(())
+    }
+
+    #[test]
     fn physical_factors_match_literal_crop_for_shared_ports() {
         let mut seed = 0x9e37_79b9_7f4a_7c15_u64;
         for _ in 0..128 {
@@ -325,14 +341,11 @@ mod tests {
                         Input::Fixed(bit) => bit,
                         Input::Shared(port) => assignment & (1 << port) != 0,
                     };
-                    let actual =
-                        pair.factors[side]
-                            .iter()
-                            .enumerate()
-                            .fold(0_u16, |crop, (i, f)| {
-                                let n = f.neighbours.iter().filter(|&&v| value(v)).count();
-                                crop | (u16::from(n == 3 || (value(f.center) && n == 2)) << i)
-                            });
+                    let actual = (0..16).fold(0_u16, |crop, i| {
+                        let f = pair.factor(side, i);
+                        let n = f.neighbours.iter().filter(|&&v| value(v)).count();
+                        crop | (u16::from(n == 3 || (value(f.center) && n == 2)) << i)
+                    });
                     crops[side] = actual;
                     let physical = with_assignment(original, assignment);
                     assert_eq!(actual, literal(physical));
@@ -355,9 +368,9 @@ mod tests {
         let Some(mut invalid) = SourcePair::new(0, 0) else {
             return;
         };
-        invalid.factors[0][0].center = Input::Shared(1);
+        invalid.ports[1] = invalid.ports[0];
         assert!(invalid.ports().is_none());
-        invalid.factors[0][0].center = Input::Shared(0);
+        invalid.ports = CORRELATED_PORTS;
         assert!(invalid.ports().is_none());
     }
 
@@ -451,7 +464,7 @@ mod tests {
         }
         assert!(SourcePair::correlated(0, 1 << CORRELATED_PORTS[1]).is_none());
         let mut bad = SourcePair::correlated(0, 0).ok_or("zero source")?;
-        bad.factors[0][2].center = Input::Shared(0);
+        bad.ports[1] = 11;
         assert!(bad.correlated_ports().is_none());
         let positive = SourcePair::correlated(0xc00, 0x20400)
             .and_then(|pair| pair.correlated_ports())

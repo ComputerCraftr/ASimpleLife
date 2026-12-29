@@ -94,103 +94,50 @@ fn check_source_constructor(methods: &[&syn::ImplItemFn]) -> Result<(), String> 
     let f = method(methods, "with_ports")?;
     let signature: syn::Signature =
         parse_quote!(fn with_ports(left: u64, right: u64, ports: [usize; 4]) -> Option<Self>);
-    let [guard, Stmt::Local(local), returned] = f.block.stmts.as_slice() else {
-        return Err("changed packet factor construction".into());
-    };
-    if f.sig != signature
-        || !matches!(f.vis, syn::Visibility::Inherited)
-        || *guard
-            != parse_quote!(
-                if ports.iter().any(|&bit| ((left ^ right) >> bit) & 1 != 0) {
-                    return None;
+    let expected: syn::Block = parse_quote!({
+        if ports.iter().any(|&bit| ((left ^ right) >> bit) & 1 != 0) {
+            return None;
+        }
+        Some(Self {
+            words: [left, right],
+            ports,
+        })
+    });
+    if f.sig != signature || !matches!(f.vis, syn::Visibility::Inherited) || f.block != expected {
+        return Err("changed packet source guard or compact snapshot".into());
+    }
+    let factor = method(methods, "factor")?;
+    let signature: syn::Signature =
+        parse_quote!(fn factor(&self, side: usize, output: usize) -> LifeFactor);
+    let expected: syn::Block = parse_quote!({
+        let word = self.words[side];
+        let ports = self.ports;
+        let x = output % 4 + 2;
+        let y = output / 4 + 2;
+        let input = |index: usize| match ports.iter().position(|&port| port == index) {
+            Some(port) => Input::Shared(port),
+            None => Input::Fixed((word >> index) & 1 != 0),
+        };
+        let mut neighbours = [Input::Fixed(false); 8];
+        let mut n = 0;
+        for yy in y - 1..=y + 1 {
+            for xx in x - 1..=x + 1 {
+                if xx != x || yy != y {
+                    neighbours[n] = input(8 * yy + xx);
+                    n += 1;
                 }
-            )
-        || *returned != Stmt::Expr(parse_quote!(Some(Self { factors })), None)
-        || local.pat != parse_quote!(factors)
-        || !local.attrs.is_empty()
+            }
+        }
+        LifeFactor {
+            center: input(8 * y + x),
+            neighbours,
+        }
+    });
+    if factor.sig != signature
+        || !matches!(factor.vis, syn::Visibility::Inherited)
+        || factor.block != expected
     {
-        return Err("changed packet source guard".into());
-    }
-    let init = local.init.as_ref().ok_or("missing packet factors")?;
-    let Expr::MethodCall(map) = init.expr.as_ref() else {
-        return Err("packet side map".into());
-    };
-    if init.diverge.is_some()
-        || !map.attrs.is_empty()
-        || map.method != "map"
-        || map.turbofish.is_some()
-        || *map.receiver != parse_quote!([left, right])
-        || map.args.len() != 1
-    {
-        return Err("packet side map changed".into());
-    }
-    let Expr::Closure(side) = &map.args[0] else {
-        return Err("packet side closure".into());
-    };
-    if side.inputs.len() != 1
-        || side.inputs[0] != parse_quote!(word)
-        || !side.attrs.is_empty()
-        || side.capture.is_some()
-        || side.asyncness.is_some()
-        || side.constness.is_some()
-    {
-        return Err("packet side closure changed".into());
-    }
-    let Expr::Block(body) = side.body.as_ref() else {
-        return Err("packet side block".into());
-    };
-    let [Stmt::Expr(Expr::Call(call), None)] = body.block.stmts.as_slice() else {
-        return Err("packet array construction".into());
-    };
-    if !call.attrs.is_empty()
-        || *call.func != parse_quote!(std::array::from_fn)
-        || call.args.len() != 1
-    {
-        return Err("packet receiver constructor".into());
-    }
-    let Expr::Closure(receiver) = &call.args[0] else {
-        return Err("packet receiver closure".into());
-    };
-    if receiver.inputs.len() != 1
-        || receiver.inputs[0] != parse_quote!(output)
-        || !receiver.attrs.is_empty()
-        || receiver.capture.is_some()
-        || receiver.asyncness.is_some()
-        || receiver.constness.is_some()
-    {
-        return Err("packet receiver closure changed".into());
-    }
-    let Expr::Block(block) = receiver.body.as_ref() else {
-        return Err("packet receiver block".into());
-    };
-    let [x, y, input, neighbours, n, loop_, factor] = block.block.stmts.as_slice() else {
-        return Err("packet receiver statements".into());
-    };
-    if *x != parse_quote!(let x = output % 4 + 2;)
-        || *y != parse_quote!(let y = output / 4 + 2;)
-        || *input
-            != parse_quote!(let input = |index: usize| match ports.iter().position(|&port| port == index) { Some(port) => Input::Shared(port), None => Input::Fixed((word >> index) & 1 != 0), };)
-        || *neighbours != parse_quote!(let mut neighbours = [Input::Fixed(false); 8];)
-        || *n != parse_quote!(let mut n = 0;)
-        || *loop_
-            != parse_quote!(for yy in y - 1..=y + 1 {
-                for xx in x - 1..=x + 1 {
-                    if xx != x || yy != y {
-                        neighbours[n] = input(8 * yy + xx);
-                        n += 1;
-                    }
-                }
-            })
-        || *factor
-            != Stmt::Expr(
-                parse_quote!(LifeFactor {
-                    center: input(8 * y + x),
-                    neighbours,
-                }),
-                None,
-            )
-    {
-        return Err("changed packet coordinates, shared ports, neighbours, or factor".into());
+        return Err("changed compact factor geometry".into());
     }
     Ok(())
 }
@@ -211,12 +158,18 @@ fn nested_receivers(stmt: &Stmt) -> Result<&[Stmt], String> {
     };
     if !receivers.attrs.is_empty()
         || receivers.label.is_some()
-        || receivers.pat != parse_quote!((receiver, factor))
-        || *receivers.expr != parse_quote!(self.factors[side].iter().enumerate())
+        || receivers.pat != parse_quote!(receiver)
+        || *receivers.expr != parse_quote!(0..16)
     {
         return Err("changed packet receiver traversal".into());
     }
-    Ok(&receivers.body.stmts)
+    let [factor, rest @ ..] = receivers.body.stmts.as_slice() else {
+        return Err("missing compact factor read".into());
+    };
+    if *factor != parse_quote!(let factor = self.factor(side, receiver);) {
+        return Err("changed compact factor read".into());
+    }
+    Ok(rest)
 }
 
 fn check_aggregation(methods: &[&syn::ImplItemFn]) -> Result<(), String> {
@@ -372,7 +325,7 @@ pub fn extract_ports(source: &str) -> Result<([u64; 4], [u64; 4]), String> {
         struct LifeFactor { center: Input, neighbours: [Input; 8], }
     };
     let expected_pair: syn::ItemStruct = parse_quote! {
-        pub(in crate::hashlife) struct SourcePair { factors: [[LifeFactor; 16]; 2], }
+        pub(in crate::hashlife) struct SourcePair { words: [u64; 2], ports: [usize; 4], }
     };
     let expected_ports: syn::ItemStruct = parse_quote! {
         pub(in crate::hashlife) struct Ports {
@@ -549,6 +502,12 @@ pub fn translate(source: &str) -> Result<String, String> {
 
 definition rust_packet_correlated_ports :: "nat list" where
   "rust_packet_correlated_ports = [{}]"
+
+definition packet_compact_admit :: "64 word \<Rightarrow> 64 word \<Rightarrow> nat list \<Rightarrow> bool" where
+  "packet_compact_admit left right ports = (\<forall>p \<in> set ports. bit left p = bit right p)"
+
+definition packet_compact_word :: "64 word \<Rightarrow> 64 word \<Rightarrow> nat \<Rightarrow> 64 word" where
+  "packet_compact_word left right side = (if side = 0 then left else right)"
 
 definition packet_source_cell :: "64 word \<Rightarrow> nat list \<Rightarrow> 8 word \<Rightarrow> nat \<Rightarrow> bool" where
   "packet_source_cell word ports assignment index =

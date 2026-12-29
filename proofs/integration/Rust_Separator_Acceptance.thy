@@ -48,7 +48,8 @@ rust_checked tile_scalar_scan_complete_ties tile_candidate_actions tile_morton_c
     packet_independent_projection_in_domain packet_correlated_projection_in_domain
     packet_independent_agreement_covers_crop packet_correlated_agreement_covers_crop
     packet_independent_agreement_implies_life packet_correlated_agreement_implies_life
-    packet_actual_source_cell packet_factor_is_synchronous_life
+    packet_actual_source_cell packet_compact_admitted_actual_source
+    packet_factor_is_synchronous_life
     packet_independent_port_incidence packet_correlated_port_incidence
     packet_independent_factor_projection packet_correlated_factor_projection
     rust_corr_joint_bounded rust_corr_joint_full rust_corr_choice_bounded rust_corr_choice_full

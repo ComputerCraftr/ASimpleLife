@@ -4,7 +4,7 @@ begin
 
 text \<open>The port lists below are emitted from the checked Rust constants. The
 importer also checks the paired-source guard, row-major coordinates, all
-nine inputs built by the Rust source constructor, and the unary/joint readout
+nine inputs materialized from the checked compact word snapshot, and the unary/joint readout
 loops. These lemmas establish the physical one-tick factor, port incidence,
 and input projections. Connecting the checked verifier to publication and
 frame/epoch ownership remains a separate obligation.\<close>
@@ -17,6 +17,18 @@ lemma packet_actual_source_cell:
   assumes "\<And>p. p \<in> set ports \<Longrightarrow> bit word p = bit assignment (length (takeWhile (\<lambda>i. i \<noteq> p) ports))"
   shows "packet_source_cell word ports assignment i = bit word i"
   using assms by (auto simp: packet_source_cell_def)
+
+text \<open>The constructor stores both physical words unchanged only after the
+  port-equality guard; each later factor selects one of those same words.
+  Scheduler ownership and epoch stability remain separate obligations.\<close>
+lemma packet_compact_admitted_actual_source:
+  assumes admitted: "packet_compact_admit left right ports"
+    and actual: "\<And>p. p \<in> set ports \<Longrightarrow> bit left p = bit assignment (length (takeWhile (\<lambda>i. i \<noteq> p) ports))"
+    and side: "side < 2"
+  shows "packet_source_cell (packet_compact_word left right side) ports assignment i =
+    bit (packet_compact_word left right side) i"
+  using admitted actual side
+  by (auto simp: packet_source_cell_def packet_compact_admit_def packet_compact_word_def)
 
 lemma packet_factor_is_synchronous_life:
   assumes "receiver < 16"
