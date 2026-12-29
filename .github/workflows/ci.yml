@@ -41,7 +41,7 @@ jobs:
       - run: python3 -B -m pip install --no-compile PyYAML==6.0.3
       - run: python3 -B .github/scripts/guest_cache.py
       - name: Check Conventional Commit subjects
-        run: python3 -B .github/scripts/commit_messages.py
+        run: python3 -B -m verified_tooling.git_support.commit_policy check-event
       - id: scope
         env:
           CALLER_REPOSITORY: ${{ github.repository }}
@@ -202,7 +202,7 @@ jobs:
     needs: selection
     if: fromJSON(needs.selection.outputs.plan).mode != 'docs'
     name: Forced scalar fallback
-    uses: ComputerCraftr/verified-tooling/.github/workflows/rust-focused.yml@b4ccdda9814576b82b5919efaffd85822c83a402
+    uses: ComputerCraftr/verified-tooling/.github/workflows/rust-focused.yml@5aec1d342158ad3dc62b7cf560c4666df4623a8f
     with:
       caller-job: scalar-fallback
 
