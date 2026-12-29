@@ -42,7 +42,10 @@ fn source_publication_rejects_changed_prefix_constructor() {
         1,
     );
     assert_ne!(changed, source);
-    assert!(asl_proof_import::source_reuse::translate_append(&changed).is_err());
+    assert_eq!(
+        asl_proof_import::source_reuse::translate_append(&changed).unwrap_err(),
+        "changed physical prefix constructor"
+    );
 }
 
 #[test]
@@ -50,5 +53,30 @@ fn source_publication_rejects_changed_stored_high_word() {
     let source = crate::proof_donors::HASHLIFE.source;
     let changed = source.replacen("self.words[0]", "self.words[1]", 1);
     assert_ne!(changed, source);
-    assert!(asl_proof_import::d4_prefix_parent::translate(&changed).is_err());
+    assert_eq!(
+        asl_proof_import::d4_prefix_parent::translate(&changed).unwrap_err(),
+        "changed stored prefix projection"
+    );
+}
+
+#[test]
+fn source_publication_imports_both_stored_prefix_variants() -> Result<(), String> {
+    asl_proof_import::d4_prefix_parent::translate(crate::proof_donors::HASHLIFE.source).map(|_| ())
+}
+
+#[test]
+fn source_publication_rejects_ineligible_owner_blocks() {
+    let source = crate::proof_donors::SHAPES.source;
+    for owner in [
+        "#[cfg(any())]\nimpl HashLifeEngine {",
+        "impl<T> HashLifeEngine {",
+        "impl OtherTrait for HashLifeEngine {",
+    ] {
+        let changed = source.replacen("impl HashLifeEngine {", owner, 1);
+        assert_ne!(changed, source);
+        assert_eq!(
+            asl_proof_import::source_reuse::translate_append(&changed).unwrap_err(),
+            "missing authoritative prefix constructor"
+        );
+    }
 }

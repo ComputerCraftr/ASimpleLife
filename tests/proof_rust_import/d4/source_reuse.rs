@@ -70,7 +70,12 @@ fn check_prefix_constructor(file: &syn::File) -> Result<(), String> {
         .items
         .iter()
         .filter_map(|item| match item {
-            syn::Item::Impl(owner) if *owner.self_ty == parse_quote!(HashLifeEngine) => {
+            syn::Item::Impl(owner)
+                if owner.attrs.is_empty()
+                    && owner.generics == syn::Generics::default()
+                    && owner.trait_.is_none()
+                    && *owner.self_ty == parse_quote!(HashLifeEngine) =>
+            {
                 Some(&owner.items)
             }
             _ => None,
@@ -105,13 +110,17 @@ fn check_prefix_constructor(file: &syn::File) -> Result<(), String> {
     let parent = method(file, "physical_parent_prefix")?;
     let expected: syn::ImplItemFn = parse_quote! {
         #[cfg(feature = "authoritative-d4")]
-        fn physical_parent_prefix(&self, level: u32, children: [CanonicalNodeRef; 4]) -> SemanticPrefix {
+        fn physical_parent_prefix(
+            &self,
+            level: u32,
+            children: [CanonicalNodeRef; 4],
+        ) -> SemanticPrefix {
             match level {
                 1..=3 => SemanticPrefix::parent(children.map(|child| self.canonical_prefix(child))),
                 4 => {
                     let left = self.canonical_prefix(children[0]);
                     let right = self.canonical_prefix(children[1]);
-                    SemanticPrefix { words: [left.words[0], right.words[0]], bit_len: 128, complete: false }
+                    SemanticPrefix { words: [left.words[0], right.words[0]], bit_len: 128, complete: false, }
                 }
                 _ => SemanticPrefix { complete: false, ..self.canonical_prefix(children[0]) },
             }
