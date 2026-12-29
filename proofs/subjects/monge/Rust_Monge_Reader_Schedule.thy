@@ -62,7 +62,7 @@ proof -
     using monge_framed_prefix_exact[OF admitted owner_frame that tree top mirror]
     by (simp only: fast_def physical_def prod.case)
   have sample: "rust_faq_sample_words fast = rust_faq_sample_words physical"
-    by (rule monge_sample_words_agree_on_chart[OF reads])
+    by (rule monge_sample_words_agree_on_chart[where left=fast and right=physical, OF reads])
   have cost: "rust_monge_cost (faq_scheduled_observation t 0 (monge_input carry frame fast))
       (faq_scheduled_observation t 1 (monge_input carry frame fast)) a b i =
     literal_marked_weight t frame
