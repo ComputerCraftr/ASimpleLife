@@ -43,7 +43,7 @@ fn packed_child_operations_are_source_derived() -> Result<(), String> {
 #[test]
 fn wrong_identity_flag_mask_is_refused() {
     let result = asl_proof_import::gc_pool_packed::translate(
-        include_str!("../fixtures/gc/identity-flags-wrong.fixture"),
+        include_str!("../fixtures/gc/identity-flags-wrong.rs.fixture"),
         include_str!("../../src/hashlife/handles.rs"),
     );
     assert!(matches!(result, Err(reason) if reason == "identity flag mask changed"));
@@ -57,19 +57,19 @@ fn shape_word_coverage_guard_is_source_bound() -> Result<(), String> {
     assert!(hol.contains("rust_gc_shape_words_needed"));
     assert!(hol.contains("rust_gc_shape_words_proceed"));
     let bad = asl_proof_import::gc_shape_coverage::translate(include_str!(
-        "../fixtures/gc/shape-short-guard.fixture"
+        "../fixtures/gc/shape-short-guard.rs.fixture"
     ));
     assert!(matches!(bad, Err(reason) if reason == "shape coverage initialization guard"));
     let bad = asl_proof_import::gc_shape_coverage::translate(include_str!(
-        "../fixtures/gc/shape-wrong-publication.fixture"
+        "../fixtures/gc/shape-wrong-publication.rs.fixture"
     ));
     assert!(matches!(bad, Err(reason) if reason == "shape coverage constructor publication"));
     let bad = asl_proof_import::gc_shape_coverage::translate(include_str!(
-        "../fixtures/gc/shape-shadowed-snapshot.fixture"
+        "../fixtures/gc/shape-shadowed-snapshot.rs.fixture"
     ));
     assert!(matches!(bad, Err(reason) if reason == "shape coverage constructor publication"));
     let bad = asl_proof_import::gc_shape_coverage::translate(include_str!(
-        "../fixtures/gc/shape-wrong-resume.fixture"
+        "../fixtures/gc/shape-wrong-resume.rs.fixture"
     ));
     assert!(matches!(bad, Err(reason) if reason == "shape coverage resume and publication"));
     Ok(())
@@ -94,7 +94,7 @@ fn block_pool_index_is_bound_to_actual_source() -> Result<(), String> {
 
 #[test]
 fn block_pool_wrong_lane_is_refused() {
-    let source = include_str!("../fixtures/gc/block-index-wrong.fixture");
+    let source = include_str!("../fixtures/gc/block-index-wrong.rs.fixture");
     assert_eq!(
         gc_pool_address::verify_block_index(source).err().as_deref(),
         Some("unsupported BlockPool Index implementation")
@@ -112,7 +112,7 @@ fn segment_tail_limit_uses_checked_source() -> Result<(), String> {
 
 #[test]
 fn segment_tail_wrong_factor_is_refused() {
-    let source = include_str!("../fixtures/gc/segment-tail-wrong.fixture");
+    let source = include_str!("../fixtures/gc/segment-tail-wrong.rs.fixture");
     assert_eq!(
         gc_pool_address::translate_segment_limit(source)
             .err()
@@ -126,7 +126,7 @@ fn split_block_fingerprint_checks_actual_sources() -> Result<(), String> {
     let arena = split_arena_fixture::assemble(include_str!("../../src/hashlife/arena.rs"))?;
     let block = include_str!("../../src/hashlife/arena/block_pool.rs");
     asl_proof_import::gc_directory::verify_block_fingerprint(&arena, block)?;
-    let wrong = include_str!("../fixtures/gc/block-index-wrong.fixture");
+    let wrong = include_str!("../fixtures/gc/block-index-wrong.rs.fixture");
     assert!(asl_proof_import::gc_directory::verify_block_fingerprint(&arena, wrong).is_err());
     Ok(())
 }
@@ -144,7 +144,7 @@ fn bounded_segment_claim_uses_actual_source() -> Result<(), String> {
 #[test]
 fn bounded_segment_claim_rejects_wrong_boundary() -> Result<(), String> {
     let arena = split_arena_fixture::assemble(include_str!("../../src/hashlife/arena.rs"))?;
-    let wrong = include_str!("../fixtures/gc/segment-claim-wrong.fixture");
+    let wrong = include_str!("../fixtures/gc/segment-claim-wrong.rs.fixture");
     assert_eq!(
         gc_pool_address::translate_segment_claim(&arena, wrong)
             .err()
@@ -164,7 +164,7 @@ fn split_publication_source_is_checked() -> Result<(), String> {
 
 #[test]
 fn split_publication_rejects_stale_epoch_guard() {
-    let wrong = include_str!("../fixtures/gc/publication-stale-epoch.fixture");
+    let wrong = include_str!("../fixtures/gc/publication-stale-epoch.rs.fixture");
     assert_eq!(
         gc_pool_address::translate_split_publication(wrong)
             .err()
@@ -183,7 +183,7 @@ fn shape_claim_source_is_checked() -> Result<(), String> {
 
 #[test]
 fn shape_claim_wrong_boundary_is_refused() {
-    let source = include_str!("../fixtures/gc/shape-claim-wrong.fixture");
+    let source = include_str!("../fixtures/gc/shape-claim-wrong.rs.fixture");
     assert_eq!(
         asl_proof_import::gc_pool_shape::translate(source)
             .err()
@@ -194,7 +194,7 @@ fn shape_claim_wrong_boundary_is_refused() {
 
 #[test]
 fn shape_read_wrong_bound_is_refused() {
-    let source = include_str!("../fixtures/gc/shape-read-wrong.fixture");
+    let source = include_str!("../fixtures/gc/shape-read-wrong.rs.fixture");
     assert_eq!(
         asl_proof_import::gc_pool_shape::verify_shape_access(source)
             .err()
@@ -213,7 +213,7 @@ fn pool_init_macro_is_source_checked() -> Result<(), String> {
 
 #[test]
 fn pool_init_wrong_progress_is_refused() {
-    let source = include_str!("../fixtures/gc/pool-init-wrong.fixture");
+    let source = include_str!("../fixtures/gc/pool-init-wrong.rs.fixture");
     assert_eq!(
         asl_proof_import::gc_pool_init::translate(source)
             .err()
@@ -234,7 +234,7 @@ fn pooled_init_routes_match_publication() -> Result<(), String> {
 #[test]
 fn pooled_init_routes_reject_wrong_segment_size() {
     let segment = include_str!("../../src/hashlife/arena/prepared_segment.rs");
-    let wrong_arena = include_str!("../fixtures/gc/arena-constants-wrong.fixture");
+    let wrong_arena = include_str!("../fixtures/gc/arena-constants-wrong.rs.fixture");
     assert_eq!(
         asl_proof_import::gc_pool_routes::translate(segment, wrong_arena)
             .err()
@@ -251,7 +251,7 @@ fn split_pool_address_is_source_derived() -> Result<(), String> {
     let hol = gc_pool_address::translate_block(&source, columns, block)?;
     assert!(hol.contains("tile_count * 3 - (tile_count * 3) div 8"));
     assert!(hol.contains("rust_gc_population_read"));
-    let wrong = include_str!("../fixtures/gc/block-index-wrong.fixture");
+    let wrong = include_str!("../fixtures/gc/block-index-wrong.rs.fixture");
     assert!(gc_pool_address::translate_block(&source, columns, wrong).is_err());
     Ok(())
 }
@@ -265,7 +265,7 @@ fn source_spare_activation_checks_loader_handoff() -> Result<(), String> {
     assert!(output.contains("rust_gc_spare_activate"));
     assert!(output.contains("rust_gc_init_step"));
     assert!(output.contains("definition rust_gc_block_index"));
-    let wrong = include_str!("../fixtures/gc/block-index-wrong.fixture");
+    let wrong = include_str!("../fixtures/gc/block-index-wrong.rs.fixture");
     assert!(asl_proof_import::gc_pool_spare::translate(wrong, grid, build).is_err());
     Ok(())
 }
@@ -275,7 +275,7 @@ fn split_repack_binds_quadrants_and_packed_lanes() -> Result<(), String> {
     let arena = split_arena_fixture::assemble(include_str!("../../src/hashlife/arena.rs"))?;
     let block = include_str!("../../src/hashlife/arena/block_pool.rs");
     asl_proof_import::gc_pool_repack::verify_split_repack(&arena, block)?;
-    let wrong = include_str!("../fixtures/gc/block-index-wrong.fixture");
+    let wrong = include_str!("../fixtures/gc/block-index-wrong.rs.fixture");
     assert!(asl_proof_import::gc_pool_repack::verify_split_repack(&arena, wrong).is_err());
     Ok(())
 }

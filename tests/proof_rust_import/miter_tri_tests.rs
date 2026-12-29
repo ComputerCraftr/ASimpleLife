@@ -4,11 +4,11 @@ use super::lowering;
 fn miter_tri_import_tracks_boolean_semantics_and_renaming() -> Result<(), String> {
     let actual = crate::proof_donors::COMPACT_MITER.source;
     let original = lowering::miter_tri::translate(actual)?;
-    let renamed = include_str!("fixtures/miter_tri_renamed.fixture");
+    let renamed = include_str!("fixtures/miter_tri_renamed.rs.fixture");
     assert_eq!(original, lowering::miter_tri::translate(renamed)?);
-    let guarded = include_str!("fixtures/miter_tri_guarded.fixture");
+    let guarded = include_str!("fixtures/miter_tri_guarded.rs.fixture");
     assert!(lowering::miter_tri::translate(guarded).is_err());
-    let wrong = include_str!("fixtures/miter_tri_wrong.fixture");
+    let wrong = include_str!("fixtures/miter_tri_wrong.rs.fixture");
     assert_ne!(original, lowering::miter_tri::translate(wrong)?);
     Ok(())
 }
@@ -19,7 +19,7 @@ fn miter_evaluator_helper_arms_are_source_checked() -> Result<(), String> {
     lowering::miter_dispatch::replay_rules(source)?;
     lowering::miter_dispatch::check(source)?;
     assert!(
-        lowering::miter_dispatch::check(include_str!("fixtures/miter_bad_dispatch.fixture"))
+        lowering::miter_dispatch::check(include_str!("fixtures/miter_bad_dispatch.rs.fixture"))
             .is_err()
     );
     Ok(())
@@ -32,7 +32,7 @@ fn packet_precision_import_rejects_wrong_scale() -> Result<(), String> {
     assert!(generated.contains("549755813888"));
     assert!(
         lowering::packet_precision::translate(include_str!(
-            "fixtures/packet_bad_precision.fixture"
+            "fixtures/packet_bad_precision.rs.fixture"
         ))
         .is_err()
     );
@@ -46,18 +46,18 @@ fn packet_verifier_import_tracks_choices_and_binding() -> Result<(), String> {
     assert_eq!(
         expected,
         lowering::packet_verifier::translate(include_str!(
-            "fixtures/packet_verifier_renamed.fixture"
+            "fixtures/packet_verifier_renamed.rs.fixture"
         ))?
     );
     assert_eq!(
         expected,
         lowering::packet_verifier::translate(include_str!(
-            "fixtures/packet_verifier_crate.fixture"
+            "fixtures/packet_verifier_crate.rs.fixture"
         ))?
     );
     assert!(
         lowering::packet_verifier::translate(include_str!(
-            "fixtures/packet_verifier_wrong.fixture"
+            "fixtures/packet_verifier_wrong.rs.fixture"
         ))
         .is_err()
     );
@@ -71,12 +71,12 @@ fn correlated_verifier_binding_rejects_wrong_joint_receiver() -> Result<(), Stri
     assert_eq!(
         original,
         lowering::packet_correlated::translate(include_str!(
-            "fixtures/correlated_verifier_renamed.fixture"
+            "fixtures/correlated_verifier_renamed.rs.fixture"
         ))?
     );
     assert!(
         lowering::packet_correlated::translate(include_str!(
-            "fixtures/correlated_verifier_wrong.fixture"
+            "fixtures/correlated_verifier_wrong.rs.fixture"
         ))
         .is_err()
     );
@@ -91,12 +91,12 @@ fn packet_recovery_source_binding_covers_actual_loop() -> Result<(), String> {
     assert_eq!(
         definitions,
         lowering::packet_recovery::translate(include_str!(
-            "fixtures/packet_recovery_renamed.fixture"
+            "fixtures/packet_recovery_renamed.rs.fixture"
         ))?
     );
     assert!(
         lowering::packet_recovery::translate(include_str!(
-            "fixtures/packet_recovery_wrong.fixture"
+            "fixtures/packet_recovery_wrong.rs.fixture"
         ))
         .is_err()
     );

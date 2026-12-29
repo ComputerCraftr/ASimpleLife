@@ -127,7 +127,7 @@ fn split_directory_projection_uses_checked_block_source() -> Result<(), String> 
         )?
         .contains("rust_directory_charge")
     );
-    let wrong = include_str!("../fixtures/gc/block-index-wrong.fixture");
+    let wrong = include_str!("../fixtures/gc/block-index-wrong.rs.fixture");
     assert!(
         translate(
             (arena, pooled, storage, compaction),

@@ -288,7 +288,7 @@ fn public_through_sampler_import_rejects_wrong_packing() -> Result<(), String> {
     assert!(imported.contains("rust_through_sample_words"));
     asl_proof_import::encoded_session::verify_sample(source)?;
     assert!(matches!(
-        asl_proof_import::encoded_session::verify_sample(include_str!("fixtures/through_bad_pack.fixture")),
+        asl_proof_import::encoded_session::verify_sample(include_str!("fixtures/through_bad_pack.rs.fixture")),
         Err(reason) if reason == "sample cell packing"
     ));
     Ok(())
