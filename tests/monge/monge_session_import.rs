@@ -70,3 +70,35 @@ fn retained_selector_rejects_stale_weight_or_order() -> Result<(), String> {
     }
     Ok(())
 }
+
+#[test]
+fn periodic_session_reader_rejects_wrong_frame_and_fallback() -> Result<(), String> {
+    let periodic = include_str!("../../src/hashlife/session/periodic_source.rs");
+    let morton = include_str!("../../src/hashlife/morton.rs");
+    let caller = include_str!("../../src/hashlife/session/faq_demand.rs");
+    asl_proof_import::periodic_source::translate(periodic, morton)?;
+    monge_session::translate(caller)?;
+    let swapped = periodic.replacen(
+        "source\n        .frame\n        .transform_coords(",
+        "source\n        .frame.inverse()\n        .transform_coords(",
+        1,
+    );
+    assert_ne!(swapped, periodic);
+    assert_eq!(
+        asl_proof_import::periodic_source::translate(&swapped, morton)
+            .err()
+            .as_deref(),
+        Some("changed periodic source reader")
+    );
+    let changed = caller.replacen(
+        "|x, y| super::periodic_source::read_periodic_16(words, x, y)",
+        "|x, y| super::periodic_source::read_periodic_16(words, y, x)",
+        1,
+    );
+    assert_ne!(changed, caller);
+    assert_eq!(
+        monge_session::translate(&changed).err().as_deref(),
+        Some("Monge session source boundary changed")
+    );
+    Ok(())
+}
