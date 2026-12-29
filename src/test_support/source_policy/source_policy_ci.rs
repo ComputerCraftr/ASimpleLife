@@ -83,8 +83,12 @@ fn cargo_targets_force_static_crt_for_musl_and_msvc() {
             assert_eq!(guest["with"]["arch"], "${{ matrix.arch }}");
             assert_eq!(guest["with"]["release"], "${{ matrix.release }}");
             assert_eq!(
+                guest["with"]["cache-writer-repository"],
+                "ComputerCraftr/ASimpleLife"
+            );
+            assert_eq!(
                 guest["with"].as_object().or_invariant("guest inputs").len(),
-                2
+                3
             );
             assert!(
                 !actions
@@ -409,7 +413,7 @@ fn assert_guest_isolation(root: &Path) {
         crate::hashing::sha256_hex(
             read_repo_file(root, "verified_tooling/.github/actions/freebsd/action.yml").as_bytes()
         ),
-        "84ab675d2690c3e7bdf6dec78e3aebdebb6311ad52bb862f2901ade898877783"
+        "77687864e327eba555b73c1941ae50e1129376d91425908177934c7c3a29cdac"
     );
 }
 

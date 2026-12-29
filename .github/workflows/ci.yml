@@ -93,6 +93,7 @@ jobs:
         with:
           release: ${{ matrix.release }}
           arch: ${{ matrix.arch }}
+          cache-writer-repository: ComputerCraftr/ASimpleLife
       - name: Report prepared guest cache
         if: matrix.mode == 'freebsd-vm'
         env:
