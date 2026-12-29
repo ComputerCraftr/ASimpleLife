@@ -69,6 +69,7 @@ def check(root: Path) -> None:
         excluded_gitlinks=frozenset({"verified_tooling"}),
         clang_format=Path(executable),
         expected_version="clang-format version " + version.decode("ascii"),
+        profile="llvm80",
     )
     if authenticated_pin(root) != (parent, pin, version):
         raise ValueError("C formatter version pin changed during checking")

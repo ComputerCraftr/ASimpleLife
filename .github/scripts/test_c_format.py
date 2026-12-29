@@ -20,7 +20,7 @@ class CFormatTests(unittest.TestCase):
         executable = Path(str(binary))
         source = b"#if defined(_WIN32)\n#include <z.h>\n#include <a.h>\n#endif\n/* @BF_CONFIG */\nint f(void){return 0;}\n"
         result = clang_format.format_source(
-            "src/example.c.in", source, clang_format=executable
+            "src/example.c.in", source, clang_format=executable, profile="llvm80"
         )
         self.assertNotEqual(source, result)
         self.assertIn(
@@ -29,14 +29,18 @@ class CFormatTests(unittest.TestCase):
         )
         self.assertEqual(
             clang_format.format_source(
-                "src/example.c.in", result, clang_format=executable
+                "src/example.c.in", result, clang_format=executable, profile="llvm80"
             ),
             result,
         )
 
     def test_actual_tracked_templates_and_pin(self) -> None:
         root = Path(__file__).resolve().parents[2]
-        c_format.check(root)
+        with patch.object(
+            clang_format, "check_snapshot", wraps=clang_format.check_snapshot
+        ) as snapshot:
+            c_format.check(root)
+        self.assertEqual(snapshot.call_args.kwargs["profile"], "llvm80")
         with tempfile.TemporaryDirectory() as directory:
             checkout = Path(directory)
             subprocess.run(["git", "init", "-q", str(checkout)], check=True)

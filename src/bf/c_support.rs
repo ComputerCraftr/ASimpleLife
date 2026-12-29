@@ -2,7 +2,11 @@ use super::optimizer::{CellSign, CodegenOpts, IoMode};
 
 const POLYNOMIAL_RUNTIME_MARKER: &str = "/* @BF_POLYNOMIAL_RUNTIME */";
 pub(super) const PLAIN_RUNTIME_TEMPLATE: &str = include_str!("bf.c.in");
-pub(super) const SUPER_RUNTIME_TEMPLATE: &str = include_str!("bf_super.c.in");
+pub(super) const SUPER_RUNTIME_TEMPLATE: &str = concat!(
+    include_str!("bf_super.c.in"),
+    "\n",
+    include_str!("bf_super_scan.c.in")
+);
 const POLYNOMIAL_RUNTIME_FRAGMENT: &str = include_str!("bf_polynomial_runtime.c.in");
 
 pub(super) fn expand_runtime_fragments(template: &str) -> String {
