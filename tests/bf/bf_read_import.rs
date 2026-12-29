@@ -25,6 +25,10 @@ fn paired_readout_rejects_phase_geometry_and_protocol_mutants() -> Result<(), St
         ),
         ("Cursor::new(header).chain(reader)", "reader"),
         (
+            "|x, y| session.sample_cell(x, y)",
+            "|x, y| session.sample_cell(y, x)",
+        ),
+        (
             "_ => return Err(\"QFT RAM readback requires a Macrocell or native binary board\".into())",
             "_ => session.load_binary_snapshot_reader(stream)",
         ),

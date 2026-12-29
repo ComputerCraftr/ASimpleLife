@@ -116,4 +116,73 @@ lemma rust_bf_public_receipt_refusal:
   shows "rust_bf_public_receipt format loaded generation cell = None"
   using assms by (simp add: rust_bf_public_receipt_def)
 
+text \<open>Two successfully loaded snapshots need not have equal whole boards for
+this readout to agree. The following source-coordinate relation requires only
+both marker samples at each of the 64 queried register bits. It is a premise
+about loaded observations, not a theorem about either snapshot loader.\<close>
+
+definition rust_bf_same_marker ::
+  "(int \<Rightarrow> int \<Rightarrow> bool option) \<Rightarrow> (int \<Rightarrow> int \<Rightarrow> bool option) \<Rightarrow> int \<Rightarrow> nat \<Rightarrow> bool" where
+  "rust_bf_same_marker left right address i \<longleftrightarrow>
+    (let x = rust_bf_read_x + int i * 16 * 2048;
+         y = rust_bf_read_y + address * 16 * 2048 in
+      left x y = right x y \<and> left (x + 2048) y = right (x + 2048) y)"
+
+lemma rust_bf_read_coordinate_bounds:
+  fixes i :: nat and address :: int
+  assumes "i < 16" "address \<in> {0,3,4,5}"
+  shows "-9223372036854775808 \<le> rust_bf_read_x + int i * 16 * 2048"
+    "rust_bf_read_x + int i * 16 * 2048 + 2048 < 9223372036854775808"
+    "-9223372036854775808 \<le> rust_bf_read_y + address * 16 * 2048"
+    "rust_bf_read_y + address * 16 * 2048 < 9223372036854775808"
+  using assms by (auto simp: rust_bf_read_x_def rust_bf_read_y_def; linarith)
+
+lemma rust_bf_same_marker_step:
+  assumes "rust_bf_same_marker left right address i"
+  shows "rust_bf_marker_step left address i acc = rust_bf_marker_step right address i acc"
+  using assms by (simp add: rust_bf_same_marker_def rust_bf_marker_step_def Let_def)
+
+lemma rust_bf_same_marker_fold:
+  assumes "\<And>i. i \<in> set indices \<Longrightarrow> rust_bf_same_marker left right address i"
+  shows "foldl (\<lambda>acc i. rust_bf_marker_step left address i acc) initial indices =
+    foldl (\<lambda>acc i. rust_bf_marker_step right address i acc) initial indices"
+  using assms
+proof (induction indices arbitrary: initial)
+  case Nil then show ?case by simp
+next
+  case (Cons i rest)
+  have step: "rust_bf_marker_step left address i initial = rust_bf_marker_step right address i initial"
+    by (rule rust_bf_same_marker_step) (use Cons.prems in simp)
+  show ?case using Cons.IH[of "rust_bf_marker_step left address i initial"] Cons.prems step by simp
+qed
+
+lemma rust_bf_same_marker_word:
+  assumes "\<And>i. i < 16 \<Longrightarrow> rust_bf_same_marker left right address i"
+  shows "rust_bf_read_word left address = rust_bf_read_word right address"
+  unfolding rust_bf_read_word_def
+  by (rule rust_bf_same_marker_fold) (use assms in auto)
+
+theorem rust_bf_snapshot_receipt_congruence:
+  assumes left_format: "left_format = BfMacrocell \<or> left_format = BfBinary"
+    and right_format: "right_format = BfMacrocell \<or> right_format = BfBinary"
+    and samples: "\<And>address i. address \<in> {0,3,4,5} \<Longrightarrow> i < 16 \<Longrightarrow>
+      rust_bf_same_marker left right address i"
+  shows "rust_bf_public_receipt left_format True generation left =
+    rust_bf_public_receipt right_format True generation right"
+proof -
+  have words: "rust_bf_read_word left a = rust_bf_read_word right a"
+    if "a \<in> {0,3,4,5}" for a
+    by (rule rust_bf_same_marker_word) (use samples[OF that] in auto)
+  have w0: "rust_bf_read_word left 0 = rust_bf_read_word right 0" by (rule words) simp
+  have w3: "rust_bf_read_word left 3 = rust_bf_read_word right 3" by (rule words) simp
+  have w4: "rust_bf_read_word left 4 = rust_bf_read_word right 4" by (rule words) simp
+  have w5: "rust_bf_read_word left 5 = rust_bf_read_word right 5" by (rule words) simp
+  have read: "rust_bf_public_read left_format True generation left =
+      rust_bf_public_read right_format True generation right"
+    using left_format right_format
+    by (cases left_format; cases right_format;
+        simp_all add: rust_bf_public_read_def rust_bf_readout_def w0 w3 w4 w5)
+  show ?thesis using read by (simp add: rust_bf_public_receipt_def)
+qed
+
 end
