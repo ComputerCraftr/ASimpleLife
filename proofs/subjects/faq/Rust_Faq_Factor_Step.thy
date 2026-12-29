@@ -56,11 +56,9 @@ theorem rust_faq_forward_factor_life:
 proof -
   have selected: "faq_factor_step tick current ! i = faq_factor_value current (faq_geometric_factor i)"
     by (rule faq_factor_selected_value[OF tick member bounds(1)])
-  show ?thesis using selected rust_faq_next_cell_life[OF bounds(2), where center="current ! i"
-      and n0="current ! (i-17)" and n1="current ! (i-16)" and n2="current ! (i-15)"
-      and n3="current ! (i-1)" and n4="current ! (i+1)" and n5="current ! (i+15)"
-      and n6="current ! (i+16)" and n7="current ! (i+17)"]
-    by (simp add: faq_factor_value_def faq_geometric_factor_def)
+  show ?thesis using selected
+    by (simp add: faq_factor_value_def faq_geometric_factor_def
+        rust_faq_next_cell_life[OF bounds(2)])
 qed
 
 end
