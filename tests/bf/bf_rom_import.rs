@@ -37,6 +37,41 @@ fn rom_encoding_source_rejects_field_and_table_mutants() -> Result<(), String> {
     Ok(())
 }
 
+#[test]
+fn rom_import_rejects_unmodelled_module_namespace() -> Result<(), String> {
+    let source = include_str!("../../src/bf/qft_board/layout/rom.rs");
+    let original = bf_rom::translate(source)?;
+    assert_eq!(
+        original,
+        bf_rom::translate(&format!("//! Additional documentation.\n{source}"))?
+    );
+    let test_change = source.replacen(
+        "assert_eq!(rom.addresses.len(), 72)",
+        "assert_eq!(rom.addresses.len(), 73)",
+        1,
+    );
+    assert_ne!(source, test_change);
+    assert_eq!(original, bf_rom::translate(&test_change)?);
+    for mutant in [
+        source.replacen("#[cfg(test)]", "#[cfg(not(test))]", 1),
+        source.replacen("#[cfg(test)]", "#[cfg(test)] #[macro_use]", 1),
+        format!("#![cfg(any())]\n{source}"),
+        format!("{source}\nuse std::primitive::u8 as u32;"),
+        format!("{source}\nmacro_rules! format {{ ($($tokens:tt)*) => {{ String::new() }} }}"),
+        source.replacen("pub words: Vec<String>", "pub words: Vec<u8>", 1),
+        format!(
+            "{source}\nfn operand(_: &str, _: u32) -> Result<(u32, u32), String> {{ Err(String::new()) }}"
+        ),
+    ] {
+        assert_ne!(source, mutant);
+        assert!(
+            bf_rom::translate(&mutant).is_err(),
+            "accepted unmodelled module"
+        );
+    }
+    Ok(())
+}
+
 #[path = "../../src/bf/qft_board/layout/rom.rs"]
 mod qft_rom;
 
