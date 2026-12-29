@@ -131,16 +131,16 @@ definition rust_bf_same_marker ::
 lemma rust_bf_read_coordinate_bounds:
   fixes i :: nat and address :: int
   assumes "i < 16" "address \<in> {0,3,4,5}"
-  shows "-9223372036854775808 \<le> rust_bf_read_x + int i * 16 * 2048"
-    "rust_bf_read_x + int i * 16 * 2048 + 2048 < 9223372036854775808"
-    "-9223372036854775808 \<le> rust_bf_read_y + address * 16 * 2048"
-    "rust_bf_read_y + address * 16 * 2048 < 9223372036854775808"
+  shows "-9223372036854775808 \<le> rust_bf_read_x + int i * 16 * 2048 \<and>
+    rust_bf_read_x + int i * 16 * 2048 + 2048 < 9223372036854775808 \<and>
+    -9223372036854775808 \<le> rust_bf_read_y + address * 16 * 2048 \<and>
+    rust_bf_read_y + address * 16 * 2048 < 9223372036854775808"
   using assms by (auto simp: rust_bf_read_x_def rust_bf_read_y_def; linarith)
 
 lemma rust_bf_same_marker_step:
   assumes "rust_bf_same_marker left right address i"
   shows "rust_bf_marker_step left address i acc = rust_bf_marker_step right address i acc"
-  using assms by (simp add: rust_bf_same_marker_def rust_bf_marker_step_def Let_def)
+  using assms by (cases acc; simp add: rust_bf_same_marker_def rust_bf_marker_step_def Let_def)
 
 lemma rust_bf_same_marker_fold:
   assumes "\<And>i. i \<in> set indices \<Longrightarrow> rust_bf_same_marker left right address i"
