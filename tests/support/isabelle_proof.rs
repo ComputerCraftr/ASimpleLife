@@ -349,6 +349,9 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
     let d4_results = contents
         .get(proof_donors::D4_RESULTS.alias)
         .ok_or("missing Rust donor")?;
+    let d4_snapshot = contents
+        .get(proof_donors::D4_SNAPSHOT.alias)
+        .ok_or("missing Rust donor")?;
     let handles = contents
         .get(proof_donors::HANDLES.alias)
         .ok_or("missing Rust donor")?;
@@ -729,7 +732,7 @@ fn stage_import(root: &Path, proofs: &Path, typed: &Path) -> Result<()> {
         )?,
         rust_import::gc_dispatch::translate(rust_import::gc_dispatch::Relation::Walk, &contents)?,
         rust_import::d4_shape_bytes::translate(handles)?,
-        rust_import::d4_physical::translate(adapters, d4_results, symmetry)?,
+        rust_import::d4_physical::translate(adapters, d4_results, symmetry, d4_snapshot)?,
         rust_import::d4_compare::translate(shapes, adapters, simd)?,
         rust_import::d4_uniform::render(
             d4_store, d4_intern, symmetry, adapters, canonical, occurrence,

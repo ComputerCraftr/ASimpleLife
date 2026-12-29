@@ -10,3 +10,7 @@ definition rust_d4_physical_members :: "nat \<Rightarrow> nat \<Rightarrow> nat 
 definition rust_d4_reuse_allowed :: "bool \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool" where
   "rust_d4_reuse_allowed live stabs frame action \<longleftrightarrow>
     action = 0 \<or> (live \<and> action \<in> rust_d4_physical_members stabs frame)"
+
+definition rust_d4_snapshot_reuse :: "nat \<Rightarrow> bool \<Rightarrow> nat \<Rightarrow> bool" where
+  "rust_d4_snapshot_reuse action allocation_failed stabs \<longleftrightarrow>
+    action = 0 \<or> (\<not> allocation_failed \<and> stabs = 255)"

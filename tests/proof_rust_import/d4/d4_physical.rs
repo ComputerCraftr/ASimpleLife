@@ -3,6 +3,7 @@ use syn::{ImplItem, ImplItemFn, Item};
 
 const EXPECTED_STABILIZER: &str = include_str!("fixtures/shape_stabilizer.rs.fixture");
 const EXPECTED_REUSE: &str = include_str!("fixtures/oriented_packed_result.rs.fixture");
+const EXPECTED_SNAPSHOT: &str = include_str!("fixtures/snapshot_child.rs.fixture");
 const EXPECTED_INVERSE: &str = include_str!("fixtures/inverse.rs.fixture");
 
 fn method<'a>(file: &'a syn::File, owner: &str, name: &str) -> Result<&'a ImplItemFn, String> {
@@ -36,7 +37,12 @@ fn verify(source: &str, owner: &str, name: &str, expected: &str) -> Result<(), S
     Ok(())
 }
 
-pub fn translate(adapters: &str, results: &str, symmetry: &str) -> Result<String, String> {
+pub fn translate(
+    adapters: &str,
+    results: &str,
+    symmetry: &str,
+    snapshot: &str,
+) -> Result<String, String> {
     verify(
         adapters,
         "HashLifeEngine",
@@ -50,5 +56,11 @@ pub fn translate(adapters: &str, results: &str, symmetry: &str) -> Result<String
         EXPECTED_REUSE,
     )?;
     verify(symmetry, "D4Symmetry", "inverse", EXPECTED_INVERSE)?;
+    verify(
+        snapshot,
+        "HashLifeEngine",
+        "import_snapshot_child_ref",
+        EXPECTED_SNAPSHOT,
+    )?;
     Ok(include_str!("fixtures/rust_d4_inverse_code.thy.fixture").into())
 }

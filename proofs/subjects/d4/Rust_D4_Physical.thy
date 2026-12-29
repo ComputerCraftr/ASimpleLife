@@ -74,4 +74,32 @@ next
   show ?thesis using transport owner_fix[OF live fixed(1), of "integer_square_map (rust_d4_action frame) l p"] by simp
 qed
 
+text \<open>The snapshot shortcut is source-bound by the same importer. Its
+semantic conclusion still assumes a live physical node, a valid occurrence
+frame and a correct owner stabilizer. It does not establish snapshot parsing,
+allocation accounting, GC liveness or the fallback materialization.\<close>
+
+lemma rust_d4_snapshot_full_mask_members:
+  "rust_d4_physical_members 255 frame = set [0..<8]"
+  by (simp add: rust_d4_physical_members_def)
+
+theorem rust_d4_snapshot_shortcut_preserves_owner:
+  fixes owner :: "(int \<times> int) \<Rightarrow> bool" and l :: int and p :: "int \<times> int"
+  assumes bounds: "stabs < 256" "frame < 8" "action < 8"
+    and live: live
+    and shortcut: "rust_d4_snapshot_reuse action allocation_failed stabs"
+    and owner_fix: "\<And>fixed q. live \<Longrightarrow> fixed \<in> set (d4_mask_members stabs) \<Longrightarrow>
+      owner (integer_square_map (rust_d4_action fixed) l q) = owner q"
+  shows "owner (integer_square_map (rust_d4_action frame) l
+      (integer_square_map (rust_d4_action action) l p)) =
+    owner (integer_square_map (rust_d4_action frame) l p)"
+proof -
+  have reuse: "rust_d4_reuse_allowed live stabs frame action"
+    using bounds live shortcut
+    by (auto simp: rust_d4_snapshot_reuse_def rust_d4_reuse_allowed_def
+        rust_d4_snapshot_full_mask_members)
+  show ?thesis
+    by (rule rust_d4_guarded_identity_reuse[OF bounds reuse owner_fix])
+qed
+
 end

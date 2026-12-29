@@ -360,6 +360,7 @@ rust_checked tile_scalar_scan_complete_ties tile_candidate_actions tile_morton_c
     rust_d4_physical_member_conjugate
     rust_d4_conjugation_matches_physical_action
     rust_d4_guarded_identity_reuse
+    rust_d4_snapshot_shortcut_preserves_owner
     rust_large_parent_first_word rust_corner_all_routes
     rust_corner_pair_routes
     rust_corner_pair_ties

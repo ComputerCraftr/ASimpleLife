@@ -1,0 +1,52 @@
+fn import_snapshot_child_ref(
+        &mut self,
+        child: SnapshotChildRef,
+        canonical_nodes: &[NodeId],
+    ) -> Result<NodeId, HashLifeSnapshotError> {
+        let node = match child.node {
+            SnapshotNodeRef::DeadLeaf => self.dead_leaf,
+            SnapshotNodeRef::LiveLeaf => self.live_leaf,
+            SnapshotNodeRef::Node(index) => canonical_nodes
+                .get(index as usize)
+                .copied()
+                .ok_or_else(|| {
+                    HashLifeSnapshotError::new(format!(
+                        "snapshot node reference N{index} is out of range"
+                    ))
+                })?,
+        };
+        if child.symmetry == Symmetry::Identity {
+            return Ok(node);
+        }
+        // A fully symmetric orbit is fixed in every physical frame. Preserve
+        // the adaptation receipt from the bypassed materialization, and charge
+        // the additional guard even when the normal path is needed.
+        #[cfg(feature = "authoritative-d4")]
+        {
+            self.future_state.admission.record_phase_work(
+                WorkPhase::Adaptation,
+                PrimitiveWorkV1 {
+                    logical_compare: 2,
+                    word_load_64: 2,
+                    ..PrimitiveWorkV1::default()
+                },
+            );
+            if !self.allocation_failed()
+                && self.canonical_caches.shapes[self.node_columns.identity_ref(node).index()]
+                    .stabilizer
+                    == u8::MAX
+            {
+                self.future_state.admission.record_phase_work(
+                    WorkPhase::Adaptation,
+                    PrimitiveWorkV1 {
+                        logical_compare: 1,
+                        word_load_64: 2,
+                        ..PrimitiveWorkV1::default()
+                    },
+                );
+                return Ok(node);
+            }
+        }
+        let packed = self.node_columns.packed_key(node);
+        Ok(self.materialize_oriented_packed_result(packed, Symmetry::Identity, child.symmetry))
+    }

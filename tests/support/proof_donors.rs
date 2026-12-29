@@ -32,6 +32,7 @@ catalog! {
     OCCURRENCE => ("d4_occurrence.rs", "src/hashlife/canonical/d4_occurrence.rs"),
     ADAPTERS => ("d4_adapters.rs", "src/hashlife/canonical/d4_adapters.rs"),
     D4_RESULTS => ("d4_results.rs", "src/hashlife/canonical/results.rs"),
+    D4_SNAPSHOT => ("d4_snapshot.rs", "src/hashlife/snapshot.rs"),
     HANDLES => ("handles.rs", "src/hashlife/handles.rs"),
     PACKED_LEAF => ("packed_leaf.rs", "src/hashlife/node/packed_leaf.rs"),
     NODE => ("node.rs", "src/hashlife/node.rs"),
