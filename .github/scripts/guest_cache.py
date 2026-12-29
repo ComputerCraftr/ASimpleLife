@@ -1,7 +1,7 @@
 """Bind the shared platform and archive policy to Life's staged checkout."""
 
 from pathlib import Path
-from typing import Literal, cast
+from typing import Literal
 import _python_bootstrap as _python_bootstrap
 
 from verified_tooling.ci_plan import guest_cache_session
@@ -33,7 +33,7 @@ def validate_matrix() -> None:
         raise ValueError("unexpected cross-platform selection")
 
 
-def main(mode: str) -> None:
+def main(mode: Literal["identify", "stage", "restore"]) -> None:
     source = Path.cwd()
     if source != Path("/tmp/asl-ci/source"):
         raise ValueError(
@@ -42,15 +42,13 @@ def main(mode: str) -> None:
     transfer(source, mode)
 
 
-def transfer(source: Path, mode: str) -> None:
+def transfer(source: Path, mode: Literal["identify", "stage", "restore"]) -> None:
     root = source.parent
     lock = source / "Cargo.lock"
     marker = source / ".git/asl-cache-input"
     if marker.is_symlink() or not marker.is_file() or marker.stat().st_size > 256:
         raise ValueError("missing or unsafe guest cache input")
     scope, digest = marker.read_text().splitlines()
-    if mode not in ("identify", "stage", "restore"):
-        raise ValueError("invalid guest cache operation")
     receipt = guest_cache_session.transfer(
         FREEBSD,
         lock,
@@ -58,7 +56,7 @@ def transfer(source: Path, mode: str) -> None:
         root / "work",
         root / "incoming",
         root / "outgoing",
-        mode=cast(Literal["identify", "stage", "restore"], mode),
+        mode=mode,
         target="x86_64-unknown-freebsd",
         profile="release",
         scope=scope,
