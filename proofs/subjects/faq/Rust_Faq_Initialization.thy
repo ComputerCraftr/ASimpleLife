@@ -68,13 +68,13 @@ definition faq_initial_array :: "nat \<Rightarrow> 64 word list \<Rightarrow> ((
       (replicate 256 0) (rust_faq_required ! 0)"
 
 lemma faq_fold_fixed_length [simp]:
-  "length (foldl (\<lambda>row j. row[j := value j]) row entries) = length row"
+  "length (foldl (\<lambda>row j. row[j := payload j]) row entries) = length row"
   by (induction entries arbitrary: row) simp_all
 
 lemma faq_fold_fixed_writes:
   assumes "k < length row"
-  shows "foldl (\<lambda>row j. row[j := value j]) row entries ! k =
-    (if k \<in> set entries then value k else row ! k)"
+  shows "foldl (\<lambda>row j. row[j := payload j]) row entries ! k =
+    (if k \<in> set entries then payload k else row ! k)"
   using assms by (induction entries arbitrary: row) (auto simp: nth_list_update)
 
 lemma rust_faq_initial_array_length [simp]:
@@ -87,7 +87,7 @@ theorem rust_faq_initial_array_writes:
     (if k \<in> set (rust_faq_required ! 0)
      then the (rust_faq_init_value frame k masks latent reader) else 0)"
   using faq_fold_fixed_writes[where row="replicate 256 0" and k=k
-    and value="\<lambda>j. the (rust_faq_init_value frame j masks latent reader)"
+    and payload="\<lambda>j. the (rust_faq_init_value frame j masks latent reader)"
     and entries="rust_faq_required ! 0"] assms
   by (simp add: faq_initial_array_def)
 
@@ -129,12 +129,12 @@ theorem rust_faq_initial_array_required_value:
     Some (faq_initial_array frame masks latent reader ! j)"
 proof -
   have bound: "j < 256" using faq_init_bounds member by (auto simp: list_all_iff)
-  obtain value where value: "rust_faq_init_value frame j masks latent reader = Some value"
+  obtain payload where payload: "rust_faq_init_value frame j masks latent reader = Some payload"
     using rust_faq_required_init_succeeds[OF valid size member] by blast
   have write: "faq_initial_array frame masks latent reader ! j =
       the (rust_faq_init_value frame j masks latent reader)"
     using rust_faq_initial_array_writes[OF bound] member by simp
-  show ?thesis using write value by simp
+  show ?thesis using write payload by simp
 qed
 
 text \<open>For the unmodified FAQ chart, masks supply the six variable ports.

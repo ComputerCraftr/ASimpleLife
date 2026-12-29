@@ -128,7 +128,8 @@ fun bf_instruction_tick where
                          in next = ((Suc effective,s),if c = (0::nat) then None else Some d)))
      else ordinary ((p,s),pending) next)"
 
-definition bf_instruction_pair where
+definition bf_instruction_pair ::
+  "('a \<times> nat option \<Rightarrow> 'a \<times> nat option \<Rightarrow> bool) \<Rightarrow> 'a \<Rightarrow> 'a \<Rightarrow> bool" where
   "bf_instruction_pair tick a b \<longleftrightarrow> (tick ^^ 2) (a,None) (b,None)"
 
 lemma bf_pair_ticks:
@@ -168,10 +169,11 @@ proof -
        (use pair in \<open>simp add: bf_table_pair_def one two cmd slot\<close>)
   let ?tick = "bf_instruction_tick controls n gs decode ordinary"
   let ?mid = "((Suc p,s), if c = 0 then None else Some d)"
+  have bound: "p < n" using valid by arith
   have first: "?tick ((p,s),None) ?mid"
-    using less_trans[OF lessI valid] by (simp add: active bf_scattered_word_at one cmd)
+    by (simp add: active bf_scattered_word_at[OF bound] one cmd)
   have second: "?tick ?mid ((q,s),None)"
-    using ops valid by (cases "c = 0"; simp add: active bf_scattered_word_at two slot numeral_eq_Suc)
+    using ops by (cases "c = 0"; simp add: active bf_scattered_word_at[OF valid] two slot numeral_eq_Suc)
   have "(?tick ^^ Suc (Suc 0)) ((p,s),None) ((q,s),None)"
     by (rule relpowp_Suc_I[where y="?mid"], rule relpowp_Suc_I[where y="((p,s),None)"],
         rule relpowp_0_I, rule first, rule second)
