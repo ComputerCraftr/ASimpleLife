@@ -81,7 +81,17 @@ allocation accounting, GC liveness or the fallback materialization.\<close>
 
 lemma rust_d4_snapshot_full_mask_members:
   "rust_d4_physical_members 255 frame = set [0..<8]"
-  by (simp add: rust_d4_physical_members_def)
+proof (rule set_eqI)
+  fix x
+  show "x \<in> rust_d4_physical_members 255 frame \<longleftrightarrow> x \<in> set [0..<8]"
+  proof (cases "x < 8")
+    case True
+    then show ?thesis by (interval_cases x; simp add: rust_d4_physical_members_def)
+  next
+    case False
+    then show ?thesis by (simp add: rust_d4_physical_members_def)
+  qed
+qed
 
 theorem rust_d4_snapshot_shortcut_preserves_owner:
   fixes owner :: "(int \<times> int) \<Rightarrow> bool" and l :: int and p :: "int \<times> int"
