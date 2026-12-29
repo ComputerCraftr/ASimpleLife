@@ -9,8 +9,8 @@ locked cross-platform suite and binary checks.
 
 | Retained Gate | Configuration and Coverage |
 | --- | --- |
-| Cross-platform | macOS, Linux, Windows; all-target/all-feature debug check; all-feature release unit, integration and doc tests |
-| FreeBSD guest | One FreeBSD 15.1 amd64 VM checks its OS and architecture, runs the cross-platform suite, then runs `portable-smoke` to compare a glider before and after a native snapshot round trip and exercise portable kernels |
+| Cross-platform | Linux x86_64, macOS AArch64, Windows x86_64 and FreeBSD 15.1 amd64 each run the all-target, all-feature check and release workspace tests, including integration tests and doctests. |
+| FreeBSD matrix entry | An Ubuntu host prepares a guest. The guest verifies its OS and architecture, runs lint and the cross-platform suite, then runs `portable-smoke` for a glider snapshot round trip and portable kernels. |
 | Binary artifacts | Cargo metadata discovers every workspace binary; Cargo JSON proves ordinary all-feature release compilation for each |
 | MSVC inspection | Windows x86_64 MSVC host is checked explicitly; inspect the actual ordinary executable artifacts for dynamic CRT imports |
 | musl | Separate x86_64 musl release build and ELF dependency inspection |
@@ -134,7 +134,26 @@ docker rm -f asimplelife-colima-tests
 
 ## Reading the CI verdict
 
-Start with the selection job to see which checks the committed plan requires.
+The selection job checks commit subjects before it selects tests. For a pull
+request against `main`, it checks the proposed commits through the PR head
+and excludes GitHub’s temporary merge commit. A push to `main` uses the
+before and after commits from that push.
+
+To reproduce the subject check on a branch based on the current `origin/main`,
+initialize the submodule and run the shared policy from the repository root.
+
+```sh
+git submodule update --init verified_tooling
+python3 -B -m verified_tooling.git_support.commit_policy check \
+  "$(git rev-parse origin/main)" "$(git rev-parse HEAD)"
+```
+
+For a past push, substitute the two full commit IDs from the event. The
+first new subject is compared with its parent, so that parent must also be
+present locally. See the [commit guidelines](../CONTRIBUTING.md#give-each-change-a-clear-commit)
+for subject examples and local hooks.
+
+After the range check, read the selected plan to see which jobs must run.
 An eligible documentation-only change runs the documentation check without
 launching a native build. Source changes and uncertain comparisons keep the
 platform checks. The required verdict fails if a selected job is missing,
