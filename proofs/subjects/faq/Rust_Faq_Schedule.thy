@@ -21,6 +21,13 @@ fun faq_schedule_arrays :: "nat \<Rightarrow> (nat \<Rightarrow> 64 word) \<Righ
     foldl (faq_schedule_write (faq_schedule_arrays t src)) (replicate 256 0)
       (rust_faq_factors ! Suc t)"
 
+theorem rust_faq_schedule_starts_with_initial_array:
+  "faq_schedule_arrays 0
+    (\<lambda>j. if j \<in> set (rust_faq_required ! 0)
+      then the (rust_faq_init_value frame j masks latent reader) else 0) =
+    faq_initial_array frame masks latent reader"
+  by (simp add: rust_faq_initial_array_as_map)
+
 lemma faq_schedule_write_length [simp]:
   "length (faq_schedule_write current buf entry) = length buf"
   by (cases entry; simp add: faq_schedule_write_def split: prod.splits)

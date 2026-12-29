@@ -57,6 +57,86 @@ lemma faq_init_bounds:
     (rust_faq_required ! 0)"
   by eval
 
+text \<open>The source initializes a zero-filled array and visits required
+addresses in ascending order.  These lemmas bind the whole resulting array,
+not only the individual port lookup.  They describe a successful run with a
+stable reader; they do not prove mutable-reader stability.\<close>
+
+definition faq_initial_array :: "nat \<Rightarrow> 64 word list \<Rightarrow> ((nat \<times> nat) \<times> 64 word) option \<Rightarrow> ((nat \<times> nat) \<Rightarrow> bool) \<Rightarrow> 64 word list" where
+  "faq_initial_array frame masks latent reader =
+    foldl (\<lambda>row j. row[j := the (rust_faq_init_value frame j masks latent reader)])
+      (replicate 256 0) (rust_faq_required ! 0)"
+
+lemma faq_fold_fixed_length [simp]:
+  "length (foldl (\<lambda>row j. row[j := value j]) row entries) = length row"
+  by (induction entries arbitrary: row) simp_all
+
+lemma faq_fold_fixed_writes:
+  assumes "k < length row"
+  shows "foldl (\<lambda>row j. row[j := value j]) row entries ! k =
+    (if k \<in> set entries then value k else row ! k)"
+  using assms by (induction entries arbitrary: row) auto
+
+lemma rust_faq_initial_array_length [simp]:
+  "length (faq_initial_array frame masks latent reader) = 256"
+  by (simp add: faq_initial_array_def)
+
+theorem rust_faq_initial_array_writes:
+  assumes "k < 256"
+  shows "faq_initial_array frame masks latent reader ! k =
+    (if k \<in> set (rust_faq_required ! 0)
+     then the (rust_faq_init_value frame k masks latent reader) else 0)"
+  using faq_fold_fixed_writes[where row="replicate 256 0" and k=k
+    and value="\<lambda>j. the (rust_faq_init_value frame j masks latent reader)"
+    and entries="rust_faq_required ! 0"] assms
+  by (simp add: faq_initial_array_def)
+
+theorem rust_faq_initial_array_as_map:
+  "faq_initial_array frame masks latent reader =
+    map (\<lambda>j. if j \<in> set (rust_faq_required ! 0)
+      then the (rust_faq_init_value frame j masks latent reader) else 0) [0..<256]"
+proof (rule nth_equalityI)
+  show "length (faq_initial_array frame masks latent reader) =
+      length (map (\<lambda>j. if j \<in> set (rust_faq_required ! 0)
+        then the (rust_faq_init_value frame j masks latent reader) else 0) [0..<256])"
+    by simp
+  fix i assume "i < length (faq_initial_array frame masks latent reader)"
+  then have "i < 256" by simp
+  then show "faq_initial_array frame masks latent reader ! i =
+      map (\<lambda>j. if j \<in> set (rust_faq_required ! 0)
+        then the (rust_faq_init_value frame j masks latent reader) else 0) [0..<256] ! i"
+    using rust_faq_initial_array_writes by simp
+qed
+
+lemma rust_faq_required_init_succeeds:
+  assumes valid: "rust_valid_chart frame seam marks" and size: "length masks = 6"
+    and member: "j \<in> set (rust_faq_required ! 0)"
+  shows "\<exists>v. rust_faq_init_value frame j masks latent reader = Some v"
+proof -
+  have bounds: "j < 256" "j div 16 \<le> 15" "j mod 16 \<le> 15"
+    using faq_init_bounds member by (auto simp: list_all_iff)
+  have frame: "frame < 8" by (rule rust_valid_chart_frame_bound[OF valid])
+  obtain physical where pos: "rust_chart_point frame (j mod 16,j div 16) = Some physical"
+    using bounds frame by (auto simp: rust_chart_point_def)
+  show ?thesis using faq_initial_lookup[OF member] bounds size pos
+    by (auto simp: rust_faq_init_value_def split: option.splits prod.splits if_splits)
+qed
+
+theorem rust_faq_initial_array_required_value:
+  assumes valid: "rust_valid_chart frame seam marks" and size: "length masks = 6"
+    and member: "j \<in> set (rust_faq_required ! 0)"
+  shows "rust_faq_init_value frame j masks latent reader =
+    Some (faq_initial_array frame masks latent reader ! j)"
+proof -
+  have bound: "j < 256" using faq_init_bounds member by (auto simp: list_all_iff)
+  obtain value where value: "rust_faq_init_value frame j masks latent reader = Some value"
+    using rust_faq_required_init_succeeds[OF valid size member] by blast
+  have write: "faq_initial_array frame masks latent reader ! j =
+      the (rust_faq_init_value frame j masks latent reader)"
+    using rust_faq_initial_array_writes[OF bound] member by simp
+  show ?thesis using write value by simp
+qed
+
 text \<open>For the unmodified FAQ chart, masks supply the six variable ports.
 Every other input is a read in the chart's physical frame. The world outside
 the required cells is unrestricted. The Rust reader must be stable.\<close>
