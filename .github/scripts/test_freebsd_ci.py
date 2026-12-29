@@ -14,6 +14,7 @@ import unittest
 from unittest.mock import call, patch
 
 import freebsd_ci
+import guest_cache
 from verified_tooling.ci_plan import guest, plan
 
 
@@ -83,6 +84,10 @@ class FreeBsdPlanTests(unittest.TestCase):
             [
                 call("GITHUB_OUTPUT", "abi=" + hashlib.sha256(identity).hexdigest()),
                 call("GITHUB_OUTPUT", "cache-key=vt-archives-v1-" + "c" * 64),
+                call(
+                    "GITHUB_OUTPUT",
+                    "dependency-digest=" + hashlib.sha256(b"validated-key").hexdigest(),
+                ),
             ],
         )
         with (
@@ -397,9 +402,27 @@ class FreeBsdPlanTests(unittest.TestCase):
         self.assertEqual(run.call_count, 2)
 
     def test_transfer_commands_are_fixed_and_checked(self) -> None:
-        with patch("freebsd_ci.ci.run") as run:
+        env = {
+            "ASL_CACHE_SCOPE": "main",
+            "ASL_ARCHIVE_KEY": "vt-archives-v1-" + "b" * 64,
+            "ASL_DEPENDENCY_DIGEST": "d" * 64,
+        }
+        with (
+            patch("freebsd_ci.ci.run") as run,
+            patch.dict(os.environ, env),
+            patch("freebsd_ci.guest_cache_session.verify_copyback") as verify,
+        ):
             freebsd_ci.send_cache()
             freebsd_ci.collect()
+        verify.assert_called_once_with(
+            guest_cache.FREEBSD,
+            Path.cwd() / "source/Cargo.lock",
+            Path.cwd() / "guest-deps",
+            scope="main",
+            dependency_sha256="d" * 64,
+            build_flags_sha256="d" * 64,
+            expected_key=env["ASL_ARCHIVE_KEY"],
+        )
         self.assertEqual(
             run.call_args_list,
             [
@@ -416,7 +439,7 @@ class FreeBsdPlanTests(unittest.TestCase):
                     [
                         "ssh",
                         "freebsd",
-                        "python3",
+                        "/usr/local/bin/python3.12",
                         "-B",
                         freebsd_ci.HELPER,
                         "stage-cache",

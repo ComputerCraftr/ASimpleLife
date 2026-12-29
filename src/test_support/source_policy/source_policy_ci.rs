@@ -386,9 +386,12 @@ fn assert_guest_isolation(root: &Path) {
     let steps = action["runs"]["steps"]
         .as_array()
         .or_invariant("guest action steps");
-    let [vm] = steps.as_slice() else {
+    let [validate, vm] = steps.as_slice() else {
         crate::invariant_failure!("expected one pinned source-free VM preparation");
     };
+    assert_eq!(validate["shell"], "bash");
+    assert!(validate.get("uses").is_none());
+    assert_eq!(action["inputs"]["python"]["default"], "3.12");
     let revision = vm["uses"]
         .as_str()
         .and_then(|target| target.strip_prefix("vmactions/freebsd-vm@"))
@@ -406,7 +409,7 @@ fn assert_guest_isolation(root: &Path) {
         crate::hashing::sha256_hex(
             read_repo_file(root, "verified_tooling/.github/actions/freebsd/action.yml").as_bytes()
         ),
-        "ad82e99b1d513078496b07f62417044c1d64ed9521430b63d5584bde6c9afa09"
+        "84ab675d2690c3e7bdf6dec78e3aebdebb6311ad52bb862f2901ade898877783"
     );
 }
 

@@ -118,6 +118,9 @@ jobs:
         run: python3.12 -B /tmp/asl-ci/source/.github/scripts/freebsd_ci.py run "${{ steps.deps.outputs.cache-hit == 'true' }}"
       - name: Collect only locked guest dependencies
         if: matrix.mode == 'freebsd-vm' && env.ASL_CACHE_WRITE == 'true' && steps.deps.outputs.cache-hit != 'true'
+        env:
+          ASL_ARCHIVE_KEY: ${{ steps.guest.outputs.cache-key }}
+          ASL_DEPENDENCY_DIGEST: ${{ steps.guest.outputs.dependency-digest }}
         run: python3 -B source/.github/scripts/freebsd_ci.py collect
       - name: Save FreeBSD dependencies
         if: matrix.mode == 'freebsd-vm' && env.ASL_CACHE_WRITE == 'true' && steps.deps.outputs.cache-hit != 'true'
@@ -190,7 +193,7 @@ jobs:
     needs: selection
     if: fromJSON(needs.selection.outputs.plan).mode != 'docs'
     name: Forced scalar fallback
-    uses: ComputerCraftr/verified-tooling/.github/workflows/rust-focused.yml@0659cb3bc9e481a624994ad0d77ce24744798cb1
+    uses: ComputerCraftr/verified-tooling/.github/workflows/rust-focused.yml@c603effe8ac03a58ca7bae6e8c87d315d997621b
     with:
       caller-job: scalar-fallback
 

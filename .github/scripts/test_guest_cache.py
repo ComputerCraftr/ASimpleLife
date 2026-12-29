@@ -1,5 +1,6 @@
 """Exercise real dependency selection in both transfer directions."""
 
+from dataclasses import replace
 import hashlib
 import os
 from pathlib import Path
@@ -55,11 +56,21 @@ version = "1"
             "rustc",
             "cargo",
             "cc",
-            "python",
+            "3.12.10",
             "release",
             "a" * 64,
             lock_digest(source / "Cargo.lock"),
         )
+        with (
+            patch.object(
+                guest_cache_session,
+                "observe_guest",
+                return_value=replace(identity, python="3.13.1"),
+            ),
+            self.assertRaisesRegex(ValueError, "guest identity mismatch"),
+        ):
+            guest_cache.transfer(source, "identify")
+        self.assertFalse((self.parent / "archive-key").exists())
         with patch.object(guest_cache_session, "observe_guest", return_value=identity):
             guest_cache.transfer(source, "identify")
             guest_cache.transfer(source, "stage")

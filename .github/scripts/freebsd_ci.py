@@ -7,7 +7,7 @@ import _python_bootstrap as _python_bootstrap
 import python_process as subprocess
 import sys
 
-from verified_tooling.ci_plan import guest, guest_transport, plan
+from verified_tooling.ci_plan import guest, guest_cache_session, guest_transport, plan
 from verified_tooling.ci_plan.guest_identity import dependency_input_digest
 from verified_tooling.process import reporting
 
@@ -77,6 +77,8 @@ def stage() -> None:
     scope = os.environ["ASL_CACHE_SCOPE"]
     key = cache_key(source, identity, scope, authority)
 
+    digest = hashlib.sha256(key.encode()).hexdigest()
+
     def validate(path: Path) -> None:
         if cache_key(path, identity, scope, authority) != key:
             raise RuntimeError("FreeBSD cache inputs changed during staging")
@@ -86,11 +88,7 @@ def stage() -> None:
         authority,
         TRANSPORT,
         pin_marker="asl-source-pin.json",
-        markers={
-            "asl-cache-input": (
-                scope + "\n" + hashlib.sha256(key.encode()).hexdigest()
-            ).encode()
-        },
+        markers={"asl-cache-input": (scope + "\n" + digest).encode()},
         validate_inputs=validate,
         run=_run,
     )
@@ -104,6 +102,7 @@ def stage() -> None:
         TRANSPORT, lambda command: subprocess.check_output(command)
     )
     ci.append_action_file("GITHUB_OUTPUT", "cache-key=" + archive)
+    ci.append_action_file("GITHUB_OUTPUT", "dependency-digest=" + digest)
 
 
 def _run(command: list[str]) -> None:
@@ -116,6 +115,16 @@ def send_cache() -> None:
 
 def collect() -> None:
     guest_transport.collect(TRANSPORT, "guest-deps/", _run)
+    digest = os.environ["ASL_DEPENDENCY_DIGEST"]
+    guest_cache_session.verify_copyback(
+        guest_cache.FREEBSD,
+        Path.cwd() / "source/Cargo.lock",
+        Path.cwd() / "guest-deps",
+        scope=os.environ["ASL_CACHE_SCOPE"],
+        dependency_sha256=digest,
+        build_flags_sha256=digest,
+        expected_key=os.environ["ASL_ARCHIVE_KEY"],
+    )
 
 
 def identify() -> bytes:
