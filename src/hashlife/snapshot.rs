@@ -1,4 +1,6 @@
 use super::geometry::{RootGeometry, ValidatedLevel};
+#[cfg(feature = "authoritative-d4")]
+use super::work::{PrimitiveWorkV1, WorkPhase};
 #[cfg(test)]
 use super::{HashLifeAllocationClass, HashLifeAllocationFailure, HashLifeLimits};
 use super::{
@@ -591,15 +593,34 @@ impl HashLifeEngine {
         if child.symmetry == Symmetry::Identity {
             return Ok(node);
         }
-        // The physical occurrence already exists. Its stabilizer is expressed
-        // in that occurrence's frame, so a fixing action needs no reconstruction.
+        // A fully symmetric orbit is fixed in every physical frame. Preserve
+        // the adaptation receipt from the bypassed materialization, and charge
+        // the additional guard even when the normal path is needed.
         #[cfg(feature = "authoritative-d4")]
-        if !self.allocation_failed()
-            && self.shape_stabilizer(self.node_columns.identity_ref(node))
-                & (1 << (child.symmetry as u8))
-                != 0
         {
-            return Ok(node);
+            self.future_state.admission.record_phase_work(
+                WorkPhase::Adaptation,
+                PrimitiveWorkV1 {
+                    logical_compare: 2,
+                    word_load_64: 2,
+                    ..PrimitiveWorkV1::default()
+                },
+            );
+            if !self.allocation_failed()
+                && self.canonical_caches.shapes[self.node_columns.identity_ref(node).index()]
+                    .stabilizer
+                    == u8::MAX
+            {
+                self.future_state.admission.record_phase_work(
+                    WorkPhase::Adaptation,
+                    PrimitiveWorkV1 {
+                        logical_compare: 1,
+                        word_load_64: 2,
+                        ..PrimitiveWorkV1::default()
+                    },
+                );
+                return Ok(node);
+            }
         }
         let packed = self.node_columns.packed_key(node);
         Ok(self.materialize_oriented_packed_result(packed, Symmetry::Identity, child.symmetry))
@@ -815,10 +836,16 @@ mod tests {
                     );
                     if expected == node {
                         fixed += 1;
-                        assert_eq!(
-                            engine.stats.result_cache.oriented_result_cache_lookups,
-                            before
-                        );
+                        let full = engine.canonical_caches.shapes
+                            [engine.node_columns.identity_ref(node).index()]
+                        .stabilizer
+                            == u8::MAX;
+                        if full || action == Symmetry::Identity {
+                            assert_eq!(
+                                engine.stats.result_cache.oriented_result_cache_lookups,
+                                before
+                            );
+                        }
                     } else {
                         changed += 1;
                     }
@@ -826,6 +853,42 @@ mod tests {
             }
         }
         assert!(fixed > 0 && changed > 0);
+    }
+
+    #[test]
+    #[cfg(feature = "authoritative-d4")]
+    fn snapshot_fixed_frame_records_adaptation_work() {
+        use crate::hashlife::Symmetry;
+        use crate::hashlife::future::promotion::WorkPhaseV1;
+
+        let mut engine = HashLifeEngine::default();
+        let live = engine.live_leaf;
+        let uniform = engine.join(live, live, live, live);
+        let before = engine
+            .future_state
+            .admission
+            .work_snapshot()
+            .phase(WorkPhaseV1::Adaptation)
+            .scalar_equivalent_total()
+            .or_invariant("adaptation work fits");
+        let child = SnapshotChildRef {
+            node: SnapshotNodeRef::Node(0),
+            symmetry: Symmetry::Rotate90,
+        };
+        assert_eq!(
+            engine
+                .import_snapshot_child_ref(child, &[uniform])
+                .or_invariant("valid reference"),
+            uniform
+        );
+        let after = engine
+            .future_state
+            .admission
+            .work_snapshot()
+            .phase(WorkPhaseV1::Adaptation)
+            .scalar_equivalent_total()
+            .or_invariant("adaptation work fits");
+        assert_eq!(after - before, 7);
     }
 
     #[test]
