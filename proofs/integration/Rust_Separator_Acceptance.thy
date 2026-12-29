@@ -111,6 +111,7 @@ rust_checked tile_scalar_scan_complete_ties tile_candidate_actions tile_morton_c
     rust_bf_loop_execution
     rust_bf_rom_writes_once rust_bf_rom_hash_fits rust_bf_addresses_refine rust_bf_entire_address_vector rust_bf_scattered_fetch
     rust_bf_table_word_at rust_bf_table_pair_at rust_bf_loop_table_execution
+    bf_scattered_branch_ticks rust_bf_scattered_loop_ticks
     rust_bf_pointer_offset_bounds
     rust_bf_physical_address_bounds
     rust_bf_pointer_alu_certificate

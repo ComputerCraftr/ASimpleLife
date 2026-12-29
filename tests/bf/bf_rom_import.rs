@@ -90,6 +90,84 @@ fn read_field(bits: &[u8]) -> Result<u32, String> {
         })
 }
 
+fn fetch_fields(tables: &qft_rom::Tables, pc: usize) -> Result<[u32; 7], String> {
+    let address = tables.addresses.get(pc).ok_or("missing address")?;
+    assert_eq!(address.len(), 10);
+    let index = usize::try_from(read_field(address.as_bytes())?).map_err(|e| e.to_string())?;
+    let row = tables
+        .words
+        .get(index)
+        .ok_or("missing ROM word")?
+        .replace(' ', "0");
+    let bits = row.as_bytes();
+    assert_eq!(bits.len(), 41);
+    Ok([
+        read_field(&bits[..3])?,
+        read_field(&bits[3..11])?,
+        read_field(&bits[11..13])?,
+        read_field(&bits[13..29])?,
+        read_field(&bits[29..31])?,
+        read_field(&bits[31..39])?,
+        read_field(&bits[39..])?,
+    ])
+}
+
+#[test]
+fn decrement_loop_executes_scattered_rows_through_halt() -> Result<(), String> {
+    use a_simple_life::bf::{Parser, emit_qftasm};
+
+    let program = Parser::new(",[-].").parse()?;
+    let tables = qft_rom::encode(&emit_qftasm(&program)?)?;
+    let code = (0..72)
+        .map(|p| fetch_fields(&tables, p))
+        .collect::<Result<Vec<_>, _>>()?;
+    for initial in 0..=255_u16 {
+        let mut ram = [0_u16; 128];
+        ram[3] = initial;
+        let mut pc = 0;
+        let mut pending = None;
+        // Setup, input, zero-exit pairs, output, READY and HALT use 14 ticks.
+        // Each nonzero visit adds header, ADD, mask and back edge pairs.
+        for _ in 0..(8 * initial + 14) {
+            let [op, a, ma, b, mb, d, md] = *code.get(pc).ok_or("early exit")?;
+            if let Some((dst, value)) = pending.take() {
+                if dst == 0 {
+                    pc = usize::from(value);
+                } else {
+                    ram[dst] = value;
+                }
+            }
+            let resolve = |raw, mode| -> Result<u16, String> {
+                let mut value = u16::try_from(raw).map_err(|_| "operand overflow")?;
+                for _ in 0..mode {
+                    value = *ram.get(usize::from(value)).ok_or("unmapped register")?;
+                }
+                Ok(value)
+            };
+            let left = resolve(a, ma)?;
+            let right = resolve(b, mb)?;
+            let dest = usize::from(resolve(d, md)?);
+            if dest >= ram.len() {
+                return Err("unmapped destination".into());
+            }
+            pending = match op {
+                0 if left == 0 => None,
+                0 => Some((dest, right)),
+                2 => Some((dest, left.wrapping_add(right))),
+                7 => Some((dest, left & !right)),
+                _ => return Err(format!("unexpected opcode {op}")),
+            };
+            pc += 1;
+        }
+        assert_eq!((pc, pending), (65535, None));
+        assert_eq!(
+            (ram[1], ram[3], ram[4], ram[5], ram[32]),
+            (32, initial, 0, 1, 0)
+        );
+    }
+    Ok(())
+}
+
 #[test]
 fn selected_rom_words_decode_to_original_fields() -> Result<(), String> {
     let names = ["MNZ", "MLZ", "ADD", "SUB", "SRU", "SRE", "XOR", "ANT"];
@@ -102,25 +180,7 @@ fn selected_rom_words_decode_to_original_fields() -> Result<(), String> {
                         "0. {name} {p1}255 {p2}65535 {p3}129\n1. MNZ 128 65534 0\n2. MNZ 0 0 0\n"
                     );
                     let tables = qft_rom::encode(&source)?;
-                    let index = usize::try_from(read_field(tables.addresses[0].as_bytes())?)
-                        .map_err(|e| e.to_string())?;
-                    let word = tables
-                        .words
-                        .get(index)
-                        .ok_or("missing selected row")?
-                        .as_bytes();
-                    if word.len() != 41 {
-                        return Err("wrong selected row width".into());
-                    }
-                    let decoded = [
-                        read_field(&word[0..3])?,
-                        read_field(&word[3..11])?,
-                        read_field(&word[11..13])?,
-                        read_field(&word[13..29])?,
-                        read_field(&word[29..31])?,
-                        read_field(&word[31..39])?,
-                        read_field(&word[39..41])?,
-                    ];
+                    let decoded = fetch_fields(&tables, 0)?;
                     assert_eq!(
                         decoded,
                         [
@@ -191,25 +251,10 @@ fn nested_control_pairs_survive_physical_rom_grouping() -> Result<(), String> {
         let rom = qft_rom::encode(&asm)?;
         assert_eq!(rom.addresses.len(), 72);
         let fetch = |pc: usize| -> Result<[u32; 4], String> {
-            let address = rom.addresses.get(pc).ok_or("missing address")?;
-            let index =
-                usize::try_from(read_field(address.as_bytes())?).map_err(|e| e.to_string())?;
-            let row = rom
-                .words
-                .get(index)
-                .ok_or("missing ROM word")?
-                .replace(' ', "0");
-            let bits = row.as_bytes();
-            assert_eq!(bits.len(), 41);
-            // MNZ, condition, condition mode, immediate destination minus
-            // one. Other mode bits and the PC register number must be zero.
-            assert_eq!(read_field(&bits[29..])?, 0);
-            Ok([
-                read_field(&bits[..3])?,
-                read_field(&bits[3..11])?,
-                read_field(&bits[11..13])?,
-                read_field(&bits[13..29])?,
-            ])
+            let [opcode, condition, mode, operand, second, dest, dest_mode] =
+                fetch_fields(&rom, pc)?;
+            assert_eq!([second, dest, dest_mode], [0; 3]);
+            Ok([opcode, condition, mode, operand])
         };
         for level in 0..depth {
             let top = 4 + 4 * level;
