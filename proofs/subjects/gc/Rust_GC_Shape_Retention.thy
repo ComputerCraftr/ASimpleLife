@@ -92,4 +92,22 @@ lemma rust_shape_return_discards_cursor:
   "rust_shape_return_cursor True cursor = None"
   by (simp add: rust_shape_return_cursor_def)
 
+text \<open>The tag bound uses the source-checked unsigned arithmetic projection.
+The mask progress fact applies when the saved lane set is finite and faithfully
+represents the still-pending deleted lanes; exclusive ownership is assumed.\<close>
+lemma rust_shape_tag_is_live_control:
+  "rust_shape_tag hash < 128"
+  "rust_shape_tag hash \<noteq> 128"
+  "rust_shape_tag hash \<noteq> 254"
+  by (simp_all add: rust_shape_tag_def)
+
+lemma rust_shape_mask_card_progress:
+  assumes "finite lanes" "lane \<in> lanes"
+  shows "card (rust_shape_cleanup_deleted lanes lane) + 1 = card lanes"
+proof -
+  have positive: "0 < card lanes" using assms by (auto simp: card_gt_0_iff)
+  show ?thesis using assms positive
+    by (simp add: rust_shape_cleanup_deleted_def card_Diff_singleton)
+qed
+
 end

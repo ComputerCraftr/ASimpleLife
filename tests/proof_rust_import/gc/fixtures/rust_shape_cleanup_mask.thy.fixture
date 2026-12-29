@@ -18,6 +18,11 @@ fun rust_shape_lookup_groups :: "nat option option list \<Rightarrow> nat option
 | "rust_shape_lookup_groups (r # rs) = (case r of None \<Rightarrow> rust_shape_lookup_groups rs | Some result \<Rightarrow> result)"
 definition rust_shape_return_cursor :: "bool \<Rightarrow> 'a option \<Rightarrow> 'a option" where
   "rust_shape_return_cursor shape_phase cursor = (if shape_phase then None else cursor)"
+text \<open>The checked source computes a logical u64 shift, truncates to u8,
+then masks its low seven bits. This natural-number projection assumes Rust's
+usual unsigned shift, truncation and bitwise-mask semantics.\<close>
+definition rust_shape_tag :: "nat \<Rightarrow> nat" where
+  "rust_shape_tag hash = (hash div 2^57) mod 128"
 definition rust_shape_cleanup_cost :: nat where "rust_shape_cleanup_cost = 4"
 definition rust_shape_matching :: "nat list \<Rightarrow> nat \<Rightarrow> nat set" where
   "rust_shape_matching controls byte = {i. i < length controls \<and> controls ! i = byte}"

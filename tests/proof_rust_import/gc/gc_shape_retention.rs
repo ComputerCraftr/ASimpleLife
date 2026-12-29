@@ -51,6 +51,23 @@ pub fn translate(source: &str, controls: &str, reclaim: &str) -> Result<String, 
             ));
         }
     }
+    let expected_tag: syn::ItemFn = parse_quote!(
+        #[inline]
+        fn tag(hash: u64) -> u8 {
+            ((hash >> 57) as u8) & 0x7f
+        }
+    );
+    let tags: Vec<_> = controls
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            syn::Item::Fn(function) if function.sig.ident == "tag" => Some(function),
+            _ => None,
+        })
+        .collect();
+    if tags.len() != 1 || tags[0] != &expected_tag {
+        return Err("shape lookup tag changed".into());
+    }
     let file = syn::parse_file(source).map_err(|e| e.to_string())?;
     let checks: [(&str, Vec<syn::Attribute>, syn::Block); 3] = [
         (
