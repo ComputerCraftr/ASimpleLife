@@ -64,7 +64,9 @@ impl Lock {
 }
 impl Drop for Lock {
     fn drop(&mut self) {
-        let _ = self.0.unlock();
+        if let Err(error) = self.0.unlock() {
+            crate::cli::report_error(format_args!("cache lock release failed: {error}"));
+        }
     }
 }
 
@@ -80,7 +82,7 @@ pub fn stripe(root: &Path, category: &str, key: &str) -> PathBuf {
 
 pub struct Workspace {
     pub path: PathBuf,
-    _owner: Lock,
+    owner: Option<Lock>,
 }
 impl Workspace {
     pub fn create(root: &Path) -> io::Result<Self> {
@@ -106,7 +108,7 @@ impl Workspace {
             drop(admission);
             return Ok(Self {
                 path,
-                _owner: owner,
+                owner: Some(owner),
             });
         }
     }
@@ -141,8 +143,10 @@ impl Drop for Workspace {
             return;
         }
         // Windows cannot unlink an open owner lock, so release it before removal.
-        let _ = self._owner.0.unlock();
-        let _ = fs::remove_dir_all(&self.path);
+        drop(self.owner.take());
+        if let Err(error) = fs::remove_dir_all(&self.path) {
+            crate::cli::report_error(format_args!("workspace cleanup failed: {error}"));
+        }
     }
 }
 

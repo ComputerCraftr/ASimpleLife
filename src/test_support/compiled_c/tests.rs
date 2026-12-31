@@ -17,7 +17,11 @@ impl TestRoot {
 }
 impl Drop for TestRoot {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
+        if let Err(error) = fs::remove_dir_all(&self.0)
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            crate::cli::report_error(format_args!("fixture cleanup failed: {error}"));
+        }
     }
 }
 
@@ -387,8 +391,12 @@ fn linux_owned_subreaper_reaps_early_orphans_and_preserves_unrelated_processes()
     struct Unrelated(std::process::Child);
     impl Drop for Unrelated {
         fn drop(&mut self) {
-            let _ = self.0.kill();
-            let _ = self.0.wait();
+            if let Err(error) = self.0.kill() {
+                crate::cli::report_error(format_args!("fixture termination failed: {error}"));
+            }
+            if let Err(error) = self.0.wait() {
+                crate::cli::report_error(format_args!("fixture reap failed: {error}"));
+            }
         }
     }
     let root = TestRoot::new();
@@ -466,8 +474,12 @@ fn darwin_group_cleanup_retires_early_orphan_and_preserves_unrelated() {
     struct Unrelated(std::process::Child);
     impl Drop for Unrelated {
         fn drop(&mut self) {
-            let _ = self.0.kill();
-            let _ = self.0.wait();
+            if let Err(error) = self.0.kill() {
+                crate::cli::report_error(format_args!("fixture termination failed: {error}"));
+            }
+            if let Err(error) = self.0.wait() {
+                crate::cli::report_error(format_args!("fixture reap failed: {error}"));
+            }
         }
     }
     let root = TestRoot::new();

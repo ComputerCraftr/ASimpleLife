@@ -37,6 +37,14 @@ struct Completion {
     error_code: Option<i32>,
 }
 
+fn signal_owned(pid: i32, signal: Signal) {
+    if let Err(error) = kill(Pid::from_raw(pid), signal)
+        && error != nix::errno::Errno::ESRCH
+    {
+        super::report_error(format_args!("cannot signal owned process {pid}: {error}"));
+    }
+}
+
 struct WorkerGuard<'a>(tree::Tree, &'a AtomicBool);
 
 impl Drop for WorkerGuard<'_> {
@@ -46,7 +54,7 @@ impl Drop for WorkerGuard<'_> {
             return;
         }
         if let Ok(pid) = i32::try_from(self.0.child.id()) {
-            let _ = kill(Pid::from_raw(pid), Signal::SIGTERM);
+            signal_owned(pid, Signal::SIGTERM);
         }
         let started = Instant::now();
         while started.elapsed() < Duration::from_secs(2) {
@@ -215,7 +223,7 @@ pub(super) fn run(
                 interrupted = true;
                 cleanup_start = Some(Instant::now());
                 let pid = i32::try_from(worker.0.child.id()).map_err(io::Error::other)?;
-                let _ = kill(Pid::from_raw(pid), Signal::SIGTERM);
+                signal_owned(pid, Signal::SIGTERM);
             }
             if cleanup_start.is_some_and(|start| start.elapsed() >= Duration::from_secs(2)) {
                 worker.0.terminate();
@@ -324,7 +332,7 @@ impl Drop for EmergencyCleanup {
                 Ok(WaitStatus::StillAlive) => {
                     if let Ok(children) = children() {
                         for child in children {
-                            let _ = kill(Pid::from_raw(child), Signal::SIGKILL);
+                            signal_owned(child, Signal::SIGKILL);
                         }
                     }
                     thread::sleep(Duration::from_millis(10));
@@ -425,7 +433,7 @@ fn worker_main() -> io::Result<()> {
             Signal::SIGKILL
         };
         for child in children()? {
-            let _ = kill(Pid::from_raw(child), signal);
+            signal_owned(child, signal);
         }
         thread::sleep(Duration::from_millis(10));
     }

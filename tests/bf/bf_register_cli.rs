@@ -3,6 +3,7 @@ use a_simple_life::bf::{
     BfIr, CellSign, CodegenOpts, IoMode, compile_life_register, read_life_register,
 };
 use a_simple_life::bitgrid::BitGrid;
+use a_simple_life::cli::report_error;
 use a_simple_life::engine::SimulationSession;
 use std::collections::HashSet;
 use std::path::Path;

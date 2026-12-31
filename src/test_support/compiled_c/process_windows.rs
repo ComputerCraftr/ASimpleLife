@@ -60,7 +60,9 @@ impl Tree {
         // SAFETY: the child handle and owned job are live; the child has not run.
         if unsafe { AssignProcessToJobObject(job, tree.child.as_raw_handle().cast()) } == 0 {
             let error = io::Error::last_os_error();
-            let _ = tree.child.kill();
+            if let Err(kill) = tree.child.kill() {
+                super::report_error(format_args!("unassigned child termination failed: {kill}"));
+            }
             return Err(error);
         }
         // Rust doesn't expose the primary thread handle. NtResumeProcess resumes
@@ -80,7 +82,9 @@ impl Tree {
         unsafe {
             TerminateJobObject(self.job, 1);
         }
-        let _ = self.child.wait();
+        if let Err(error) = self.child.wait() {
+            super::report_error(format_args!("command reap failed: {error}"));
+        }
     }
 }
 impl Drop for Tree {

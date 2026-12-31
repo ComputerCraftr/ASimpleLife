@@ -1,4 +1,5 @@
 //! Bounded pipe capture and owned process groups. No child survives its owner.
+use crate::cli::report_error;
 #[path = "process_core.rs"]
 mod process_core;
 pub use process_core::ProcessFailure;

@@ -447,14 +447,22 @@ impl Session {
             match build {
                 Ok(result) if result.status.success() => {}
                 Ok(result) => {
-                    let _ = std::fs::remove_dir_all(&directory);
+                    if let Err(cleanup) = std::fs::remove_dir_all(&directory) {
+                        super::report_error(format_args!(
+                            "registration build cleanup failed: {cleanup}"
+                        ));
+                    }
                     return Err(io::Error::other(format!(
                         "Rust registration client build failed: {}",
                         String::from_utf8_lossy(&result.stderr)
                     )));
                 }
                 Err(error) => {
-                    let _ = std::fs::remove_dir_all(&directory);
+                    if let Err(cleanup) = std::fs::remove_dir_all(&directory) {
+                        super::report_error(format_args!(
+                            "registration build cleanup failed: {cleanup}"
+                        ));
+                    }
                     return Err(io::Error::other(format!(
                         "Rust registration client build failed: {error}"
                     )));
@@ -710,10 +718,7 @@ impl Session {
                     if identity(group.anchor.pid)
                         .is_ok_and(|live| live.same(group.anchor) && live.pgid == pgid)
                     {
-                        let _ = nix::sys::signal::killpg(
-                            nix::unistd::Pid::from_raw(pgid),
-                            nix::sys::signal::Signal::SIGKILL,
-                        );
+                        super::terminate_group(pgid);
                     }
                 }
                 // The outer watchdog reaps and verifies the root group after
@@ -771,10 +776,16 @@ impl Session {
 }
 impl Drop for Session {
     fn drop(&mut self) {
-        if !self.finished {
-            let _ = self.finish();
+        if !self.finished
+            && let Err(error) = self.finish()
+        {
+            super::report_error(format_args!("registration shutdown failed: {error}"));
         }
-        let _ = std::fs::remove_dir_all(&self.directory);
+        if let Err(error) = std::fs::remove_dir_all(&self.directory) {
+            super::report_error(format_args!(
+                "registration directory cleanup failed: {error}"
+            ));
+        }
     }
 }
 

@@ -1,4 +1,5 @@
 //! Bounded pipe capture and owned process groups. No child survives its owner.
+use super::report_error;
 use std::io::{self, Read, Write};
 use std::path::Path;
 use std::process::{Child, Command, Output, Stdio};
@@ -17,6 +18,17 @@ fn proof_termination_requested() -> bool {
     PROOF_TERMINATION
         .get()
         .is_some_and(|flag| flag.load(Ordering::Relaxed))
+}
+
+#[cfg(unix)]
+fn terminate_group(pgid: i32) {
+    if let Err(error) = nix::sys::signal::killpg(
+        nix::unistd::Pid::from_raw(pgid),
+        nix::sys::signal::Signal::SIGKILL,
+    ) && error != nix::errno::Errno::ESRCH
+    {
+        report_error(format_args!("group {pgid} termination failed: {error}"));
+    }
 }
 
 #[cfg(unix)]
@@ -58,10 +70,16 @@ mod tree {
                 return;
             }
             self.terminated = true;
-            if self.child.try_wait().ok().flatten().is_none() {
-                let _ = self.child.kill();
+            if self.child.try_wait().ok().flatten().is_none()
+                && let Err(error) = self.child.kill()
+            {
+                super::report_error(format_args!(
+                    "contained command termination failed: {error}"
+                ));
             }
-            let _ = self.child.wait();
+            if let Err(error) = self.child.wait() {
+                super::report_error(format_args!("command reap failed: {error}"));
+            }
         }
         pub fn terminate(&mut self) {
             if self.terminated {
@@ -69,12 +87,11 @@ mod tree {
             }
             self.terminated = true;
             if let Ok(pid) = i32::try_from(self.child.id()) {
-                let _ = nix::sys::signal::killpg(
-                    nix::unistd::Pid::from_raw(pid),
-                    nix::sys::signal::Signal::SIGKILL,
-                );
+                super::terminate_group(pid);
             }
-            let _ = self.child.wait();
+            if let Err(error) = self.child.wait() {
+                super::report_error(format_args!("command reap failed: {error}"));
+            }
         }
     }
     impl Drop for Tree {

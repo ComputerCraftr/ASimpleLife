@@ -131,7 +131,12 @@ pub(super) fn recover_closed_runs(parent: &Path) -> std::io::Result<()> {
             continue;
         }
         // A malformed, live, changed or otherwise uncertain run is left alone.
-        let _ = recover_closed_run(&entry.path());
+        if let Err(error) = recover_closed_run(&entry.path()) {
+            a_simple_life::cli::report_error(format_args!(
+                "retained uncertain run {}: {error}",
+                entry.path().display()
+            ));
+        }
     }
     Ok(())
 }

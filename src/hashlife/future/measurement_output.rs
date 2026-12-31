@@ -39,9 +39,14 @@ pub(super) fn write_report(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let written = file.write_all(bytes).and_then(|()| file.sync_all());
     drop(file);
     let published = written.and_then(|()| publish_new_report(&temporary, path));
-    if published.is_err() {
-        // Retain the publication error even if removing the staging file fails.
-        let _ = fs::remove_file(&temporary);
+    if let Err(error) = &published
+        && let Err(cleanup) = fs::remove_file(&temporary)
+        && cleanup.kind() != std::io::ErrorKind::NotFound
+    {
+        return Err(format!(
+            "cannot finish report {}: {error}; staging cleanup failed: {cleanup}",
+            path.display()
+        ));
     }
     published.map_err(|error| format!("cannot finish report {}: {error}", path.display()))
 }

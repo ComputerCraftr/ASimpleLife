@@ -142,7 +142,11 @@ fn state_only_step_matches_chunk_change_step_and_reuses_workspace() {
 
     let target_capacity = workspace.frontier.targets.capacity();
     let seen_capacity = workspace.frontier.seen.capacity();
-    let _ = step_grid_state_only_with_workspace(&state_only, &mut state_memo, &mut workspace);
+    let next = step_grid_state_only_with_workspace(&state_only, &mut state_memo, &mut workspace);
+    assert_eq!(
+        next,
+        step_grid_with_chunk_changes_and_memo(&with_changes, &mut change_memo).0
+    );
     assert!(workspace.frontier.targets.capacity() >= target_capacity);
     assert!(workspace.frontier.seen.capacity() >= seen_capacity);
 }

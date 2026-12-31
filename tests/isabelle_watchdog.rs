@@ -1,6 +1,7 @@
 //! Native Isabelle builds use the same process-tree watchdog as compiled-C tests.
 #[path = "../src/test_support/compiled_c/process_core.rs"]
 mod process;
+use a_simple_life::cli::report_error;
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -186,8 +187,12 @@ fn darwin_registration_fixture(
     struct Other(std::process::Child);
     impl Drop for Other {
         fn drop(&mut self) {
-            let _ = self.0.kill();
-            let _ = self.0.wait();
+            if let Err(error) = self.0.kill() {
+                report_error(format_args!("fixture termination failed: {error}"));
+            }
+            if let Err(error) = self.0.wait() {
+                report_error(format_args!("fixture reap failed: {error}"));
+            }
         }
     }
     let root = std::env::temp_dir().join(format!(

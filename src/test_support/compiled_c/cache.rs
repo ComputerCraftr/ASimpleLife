@@ -62,7 +62,7 @@ impl ArtifactRequest<'_> {
         if toolchain::digest_file(self.destination)? != manifest.artifact {
             return Err("private executable copy digest mismatch".into());
         }
-        let _ = fs::write(directory.join("access"), []);
+        fs::write(directory.join("access"), [])?;
         Ok(true)
     }
     pub fn publish(&self, executable: &Path) -> Result<()> {

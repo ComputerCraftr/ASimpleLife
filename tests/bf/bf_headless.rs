@@ -27,7 +27,11 @@ impl Fixture {
 }
 impl Drop for Fixture {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
+        if let Err(error) = fs::remove_dir_all(&self.0)
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            a_simple_life::cli::report_error(format_args!("fixture cleanup failed: {error}"));
+        }
     }
 }
 fn app() -> Command {
