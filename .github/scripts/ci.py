@@ -141,7 +141,10 @@ def _run(
             raise ValueError("Cargo test output is owned by the harness verifier")
         # Keep cold release linking outside the test discovery budget.
         if command == commands("cross")[1]:
-            passed = workspace.run_workspace(command, compile_timeout=1800)
+            # A child can write diagnostics directly to stderr during libtest.
+            passed = workspace.run_workspace(
+                command, compile_timeout=1800, split_streams=True
+            )
         else:
             passed = workspace.run_workspace(command)
         if passed <= 0:

@@ -652,7 +652,9 @@ class PlanTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "No passing"):
                         ci.run(cmd)
                     if profile == "cross":
-                        check.assert_called_once_with(cmd, compile_timeout=1800)
+                        check.assert_called_once_with(
+                            cmd, compile_timeout=1800, split_streams=True
+                        )
                     else:
                         check.assert_called_once_with(cmd)
 
@@ -666,10 +668,41 @@ class PlanTests(unittest.TestCase):
                 patch.object(workspace, "run_workspace", return_value=1) as verify,
             ):
                 ci.run(release)
-                verify.assert_called_once_with(release, compile_timeout=1800)
+                verify.assert_called_once_with(
+                    release, compile_timeout=1800, split_streams=True
+                )
                 verify.reset_mock()
                 ci.run(focused)
                 verify.assert_called_once_with(focused)
+
+    def test_release_keeps_child_diagnostics_out_of_test_outcomes(self) -> None:
+        header = "     Running unittests src/lib.rs (target/release/deps/life)\n"
+        listing = ("worker::save: test\n1 test, 0 benchmarks\n", header, 0)
+        ignored = ("0 tests, 0 benchmarks\n", header, 0)
+        case = "test worker::save ... ok\n"
+        summary = "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s\n"
+        diagnostic = "group 30550 termination failed: EPERM: Operation not permitted\n"
+        for body in (case, "", case + case, diagnostic + case):
+            execution = ("running 1 test\n" + body + summary, header + diagnostic, 0)
+            with (
+                self.subTest(body=body),
+                patch.object(
+                    workspace,
+                    "capture_workspace_streams",
+                    side_effect=[listing, ignored, execution],
+                ),
+                patch.object(
+                    workspace.process,
+                    "run",
+                    return_value=subprocess.CompletedProcess([], 0),
+                ),
+                patch("builtins.print"),
+            ):
+                if body == case:
+                    ci.run(ci.commands("cross")[1])
+                else:
+                    with self.assertRaises(ValueError):
+                        ci.run(ci.commands("cross")[1])
 
     def test_clippy_named_test_still_uses_workspace_verifier(self) -> None:
         command = ["cargo", "test", "--lib", "clippy", "--", "--nocapture"]
