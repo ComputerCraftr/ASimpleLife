@@ -636,31 +636,6 @@ fn classification_scope_dialog_and_result_leave_paused_simulation_unchanged() ->
     process.finish(0)
 }
 
-impl Drop for TerminalProcess {
-    fn drop(&mut self) {
-        if matches!(self.child.try_wait(), Ok(None))
-            && let Err(error) = self.signal(Signal::SIGKILL)
-        {
-            a_simple_life::cli::report_error(format_args!("terminal termination failed: {error}"));
-        }
-        // Darwin may wait for terminal output to drain during session teardown.
-        // Never block failure cleanup in wait(): keep consuming output while
-        // reaping, and release the PTY descriptors if teardown exceeds the bound.
-        let deadline = Instant::now() + Duration::from_secs(1);
-        let mut drain_open = true;
-        loop {
-            if drain_open && let Err(error) = self.drain() {
-                drain_open = false;
-                a_simple_life::cli::report_error(format_args!("terminal drain failed: {error}"));
-            }
-            if !matches!(self.child.try_wait(), Ok(None)) || Instant::now() >= deadline {
-                break;
-            }
-            thread::sleep(Duration::from_millis(5));
-        }
-    }
-}
-
 #[test]
 fn unix_signals_preserve_exit_status_and_restore_terminal() -> TestResult {
     for (signal, code) in [
