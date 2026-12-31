@@ -70,11 +70,30 @@ fn emit_gc_mark_import_when_requested() -> Result<(), String> {
 
 #[test]
 fn idle_poll_import_accepts_checked_out_advance() -> Result<(), String> {
-    let hol = asl_proof_import::gc_idle_poll::translate(
-        include_str!("../../src/hashlife/advance.rs"),
-        include_str!("../../src/hashlife/gc/bounded_release.rs"),
-        include_str!("../../src/probe_table/reclamation.rs"),
-    )?;
+    let advance = include_str!("../../src/hashlife/advance.rs");
+    let release = include_str!("../../src/hashlife/gc/bounded_release.rs");
+    let report = include_str!("../../src/probe_table/reclamation.rs");
+    let hol = asl_proof_import::gc_idle_poll::translate(advance, release, report)?;
     assert!(hol.contains("rust_idle_poll"));
+    assert!(hol.contains("rust_active_skip"));
+    for (old, new) in [
+        (
+            "self.last_collection.pending_mark.is_none()",
+            "self.last_collection.pending_mark.is_some()",
+        ),
+        (
+            "self.node_columns.capacity() / 64 > super::gc::GC_SLICE_UNITS",
+            "self.node_columns.capacity() / 64 >= super::gc::GC_SLICE_UNITS",
+        ),
+        (
+            "mandatory_bytes >= hard_memory_bytes.saturating_sub(hard_memory_bytes / 5)",
+            "mandatory_bytes > hard_memory_bytes.saturating_sub(hard_memory_bytes / 5)",
+        ),
+        ("if !skip_discarded_slice", "if skip_discarded_slice"),
+    ] {
+        let changed = advance.replacen(old, new, 1);
+        assert_ne!(changed, advance);
+        assert!(asl_proof_import::gc_idle_poll::translate(&changed, release, report).is_err());
+    }
     Ok(())
 }

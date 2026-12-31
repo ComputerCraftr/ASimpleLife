@@ -22,6 +22,46 @@ fn guard(e: &Expr, atoms: &[(Expr, &str)]) -> Result<String, String> {
     Err("unrecognized soft-pressure poll operand or order".into())
 }
 
+// Bind the projection to the complete ordered active-pressure guard and poll.
+// The resulting HOL relation does not itself establish the accounting bounds.
+fn active_skip(advance: &syn::File) -> Result<(), String> {
+    let expected: syn::Block = parse_quote!({
+        let urgent = near_hard_limit && (changed || allocated > hard_memory_bytes);
+        let active_gc_needed = urgent
+            || (allocated >= soft_memory_bytes
+                && should_run_active_hashlife_gc(self.node_count(), self.last_collection.nodes));
+        #[cfg(feature = "resumable-gc")]
+        if changed {
+            let skip_discarded_slice = active_gc_needed
+                && self.at_gc_safepoint()
+                && self.retained_roots.len() <= 1
+                && self.last_collection.pending_mark.is_none()
+                && self.node_columns.capacity() / 64 > super::gc::GC_SLICE_UNITS
+                && (!urgent || {
+                    let mandatory_bytes = (self.intern.allocated_bytes() as u128)
+                        .saturating_add(self.canonical_shape_rows_allocated_bytes() as u128)
+                        .saturating_add(
+                            self.canonical_caches.shape_intern.allocated_bytes() as u128
+                        );
+                    mandatory_bytes >= hard_memory_bytes.saturating_sub(hard_memory_bytes / 5)
+                });
+            if !skip_discarded_slice {
+                let _ = self.poll_incremental_mark();
+            }
+        }
+    });
+    let body = method(advance, "HashLifeEngine", "maybe_collect_active_run")?;
+    if body
+        .windows(expected.stmts.len())
+        .filter(|part| *part == expected.stmts.as_slice())
+        .count()
+        != 1
+    {
+        return Err("changed or ambiguous active-pressure mark dispatch".into());
+    }
+    Ok(())
+}
+
 pub fn translate(advance: &str, release: &str, report: &str) -> Result<String, String> {
     let parse = |text: &str| syn::parse_file(text).map_err(|e| e.to_string());
     let report = parse(report)?;
@@ -57,6 +97,7 @@ pub fn translate(advance: &str, release: &str, report: &str) -> Result<String, S
         return Err("changed idle slice accounting".into());
     }
     let advance = parse(advance)?;
+    active_skip(&advance)?;
     let mut branches = method(&advance, "HashLifeEngine", "maybe_collect_active_run")?
         .iter()
         .filter_map(|s| match s {
@@ -112,6 +153,11 @@ pub fn translate(advance: &str, release: &str, report: &str) -> Result<String, S
     (let count = (if units = 0 then 0 else 1 :: nat);
          trimmed = {charged}
      in {eligible})"
+
+definition rust_active_skip :: "bool \<Rightarrow> bool \<Rightarrow> bool \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool \<Rightarrow> nat \<Rightarrow> nat \<Rightarrow> bool" where
+  "rust_active_skip changed needed safe roots fresh words budget urgent mandatory threshold =
+    (changed \<and> needed \<and> safe \<and> roots \<le> 1 \<and> fresh \<and>
+      words > budget \<and> (\<not> urgent \<or> mandatory \<ge> threshold))"
 "#
     ))
 }

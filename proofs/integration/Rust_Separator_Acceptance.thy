@@ -600,6 +600,7 @@ rust_checked tile_scalar_scan_complete_ties tile_candidate_actions tile_morton_c
     rust_owned_scatter_cancel_after_publication rust_owned_scatter_cancel_after_poll rust_owned_scatter_live_root_not_claimable
     rust_gc_owned_partial_publication_preserves_board
     rust_idle_live_allows_poll rust_idle_poll_exclusive
+    rust_active_skip_requires_fresh_incomplete_clear rust_active_skip_excludes_cache_only_under_bound
     rust_idle_trim_live rust_idle_trim_budget rust_idle_trim_complete rust_idle_trim_restart rust_idle_scan_bound rust_idle_scan_one_owner
     rust_bf_otca_placement
     rust_bf_otca_input_select

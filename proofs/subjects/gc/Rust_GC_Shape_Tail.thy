@@ -359,6 +359,25 @@ theorem rust_idle_poll_exclusive:
     (units = 0 \<and> \<not> changed \<and> pressure)"
   by (auto simp: rust_idle_poll_def Let_def split: if_splits)
 
+text \<open>The active-pressure projection checks the exact Rust guard and its
+poll ordering. The two consequences below depend on independent facts: each
+cleared bitmap word consumes a unit, and the three accounted allocations remain
+owned and included in the total after optional cache release. They do not prove
+allocator accounting, marking equivalence, or any global memory bound. The
+numerical inputs denote the already-computed Rust values, including saturation.\<close>
+
+theorem rust_active_skip_requires_fresh_incomplete_clear:
+  assumes "rust_active_skip changed needed safe roots fresh words budget urgent mandatory threshold"
+    "cleared \<le> budget"
+  shows "fresh \<and> cleared < words"
+  using assms unfolding rust_active_skip_def by (auto; meson le_less_trans)
+
+theorem rust_active_skip_excludes_cache_only_under_bound:
+  assumes "rust_active_skip changed needed safe roots fresh words budget True mandatory threshold"
+    "mandatory \<le> remaining"
+  shows "threshold \<le> remaining"
+  using assms unfolding rust_active_skip_def by (meson order_trans)
+
 theorem rust_idle_trim_budget:
   assumes "rust_idle_trim live pages shards = (units,kept,rest,finish)"
   shows "units \<le> 64 \<and>
