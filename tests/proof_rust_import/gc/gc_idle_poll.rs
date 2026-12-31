@@ -26,6 +26,28 @@ fn guard(e: &Expr, atoms: &[(Expr, &str)]) -> Result<String, String> {
 // The resulting HOL relation does not itself establish the accounting bounds.
 fn active_skip(advance: &syn::File) -> Result<(), String> {
     let expected: syn::Block = parse_quote!({
+        let before = self.allocated_bytes();
+        let allocated = super::memory::wide_allocated_bytes(before);
+        let near_hard_limit = allocated >= hard_memory_bytes.saturating_sub(hard_memory_bytes / 5);
+        let changed = self.node_count() != self.last_collection.nodes
+            || self.retained_roots.last().copied() != current_root
+            || self.last_collection.needs_repack
+            || self.canonical_caches.shapes.len() > self.node_count();
+        if near_hard_limit && !changed && self.at_gc_safepoint() {
+            let started = std::time::Instant::now();
+            self.release_optional_cache_storage();
+            #[cfg(all(feature = "pressure-dense-active", feature = "pressure-shape-trim"))]
+            self.trim_idle_active_storage();
+            let after = self.allocated_bytes();
+            if after < before {
+                #[cfg(feature = "resumable-gc")]
+                self.record_active_reclaim(before, after);
+                self.stats.gc.gc_runs += 1;
+                self.stats.gc.gc_reason = "pressure_cache_release";
+                self.stats.gc.gc_elapsed_ns += started.elapsed().as_nanos();
+            }
+            return current_root;
+        }
         let urgent = near_hard_limit && (changed || allocated > hard_memory_bytes);
         let active_gc_needed = urgent
             || (allocated >= soft_memory_bytes
@@ -70,12 +92,11 @@ fn active_skip(advance: &syn::File) -> Result<(), String> {
     for stmt in body {
         calls.visit_stmt(stmt);
     }
-    let adjacent = body.windows(expected.stmts.len() + 1).any(|window| {
-        let Some((Stmt::Expr(Expr::If(idle), None), dispatch)) = window.split_last() else {
-            return false;
-        };
-        dispatch == expected.stmts.as_slice() && *idle.cond == parse_quote!(!active_gc_needed)
-    });
+    // A matching interior window could be unreachable after an earlier return.
+    let adjacent = matches!(
+        body.strip_prefix(expected.stmts.as_slice()),
+        Some([Stmt::Expr(Expr::If(idle), None), ..]) if *idle.cond == parse_quote!(!active_gc_needed)
+    );
     if !adjacent || calls.polls != 1 || calls.opaque {
         return Err("changed or ambiguous active-pressure mark dispatch".into());
     }

@@ -96,6 +96,14 @@ fn idle_poll_import_accepts_checked_out_advance() -> Result<(), String> {
         ),
         (
             "let urgent = near_hard_limit",
+            "if changed { return current_root; } let urgent = near_hard_limit",
+        ),
+        (
+            "if near_hard_limit && !changed && self.at_gc_safepoint()",
+            "if near_hard_limit && changed && self.at_gc_safepoint()",
+        ),
+        (
+            "let urgent = near_hard_limit",
             "Self::poll_incremental_mark(self); let urgent = near_hard_limit",
         ),
         (
