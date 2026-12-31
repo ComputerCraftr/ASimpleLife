@@ -68,14 +68,33 @@ impl HashLifeEngine {
             }
             return current_root;
         }
-        #[cfg(feature = "resumable-gc")]
-        if changed {
-            let _ = self.poll_incremental_mark();
-        }
         let urgent = near_hard_limit && (changed || allocated > hard_memory_bytes);
         let active_gc_needed = urgent
             || (allocated >= soft_memory_bytes
                 && should_run_active_hashlife_gc(self.node_count(), self.last_collection.nodes));
+        #[cfg(feature = "resumable-gc")]
+        if changed {
+            // A fresh mark cannot finish in one slice when clearing its mark
+            // words alone exceeds the slice. Skip that slice only when the
+            // following collection must mark, rather than release caches and
+            // return, and when there is no existing mark to advance or reuse.
+            let skip_discarded_slice = active_gc_needed
+                && self.at_gc_safepoint()
+                && self.retained_roots.len() <= 1
+                && self.last_collection.pending_mark.is_none()
+                && self.node_columns.capacity() / 64 > super::gc::GC_SLICE_UNITS
+                && (!urgent || {
+                    let mandatory_bytes = (self.intern.allocated_bytes() as u128)
+                        .saturating_add(self.canonical_shape_rows_allocated_bytes() as u128)
+                        .saturating_add(
+                            self.canonical_caches.shape_intern.allocated_bytes() as u128
+                        );
+                    mandatory_bytes >= hard_memory_bytes.saturating_sub(hard_memory_bytes / 5)
+                });
+            if !skip_discarded_slice {
+                let _ = self.poll_incremental_mark();
+            }
+        }
         if !active_gc_needed {
             #[cfg(all(feature = "pressure-dense-active", feature = "pressure-shape-trim"))]
             let idle_trimmed = self.at_gc_safepoint()

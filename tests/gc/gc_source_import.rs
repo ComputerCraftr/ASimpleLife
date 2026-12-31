@@ -67,3 +67,14 @@ fn emit_gc_mark_import_when_requested() -> Result<(), String> {
     );
     std::fs::write(path, theory).map_err(|e| e.to_string())
 }
+
+#[test]
+fn idle_poll_import_accepts_checked_out_advance() -> Result<(), String> {
+    let hol = asl_proof_import::gc_idle_poll::translate(
+        include_str!("../../src/hashlife/advance.rs"),
+        include_str!("../../src/hashlife/gc/bounded_release.rs"),
+        include_str!("../../src/probe_table/reclamation.rs"),
+    )?;
+    assert!(hol.contains("rust_idle_poll"));
+    Ok(())
+}
