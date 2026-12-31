@@ -413,7 +413,7 @@ fn assert_guest_isolation(root: &Path) {
         crate::hashing::sha256_hex(
             read_repo_file(root, "verified_tooling/.github/actions/freebsd/action.yml").as_bytes()
         ),
-        "77687864e327eba555b73c1941ae50e1129376d91425908177934c7c3a29cdac"
+        "ed125b0d904a11a18a8f6ab128a4d71d6189afb95e499c59ba06764ec41daf4a"
     );
 }
 
