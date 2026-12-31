@@ -116,6 +116,40 @@ fn active_pressure_skips_only_a_provably_discarded_fresh_mark_slice() {
     assert!(control.node_columns.is_marked(root.index()));
     assert_eq!(control.stats.gc.gc_runs, 1);
     assert_eq!(control.stats.gc.gc_engine_slice_count, optimized_slices + 2);
+    drop(control);
+
+    // A leaf alone cannot reveal reuse of stale reachability after the root
+    // changes. Give the old root a different population, then publish a DAG
+    // with repeated children and compare every occurrence after collection.
+    fn replacement(poll_first: bool) -> (usize, usize, Vec<(usize, usize)>) {
+        let mut engine = fixture();
+        let live = engine.live_leaf;
+        let dead = engine.dead_leaf;
+        let previous = engine.join(live, live, live, dead);
+        let tile = engine.join(live, dead, dead, live);
+        let other = engine.join(dead, live, dead, dead);
+        let next = engine.join(tile, other, other, tile);
+        engine.record_retained_root(previous);
+        let expected = super::occurrence_cells(&engine, next);
+        assert_eq!(expected.len(), 6);
+        if poll_first {
+            assert_eq!(engine.poll_incremental_mark(), None);
+        }
+        let retained = engine
+            .maybe_collect_active_run(Some(next), 0, 0)
+            .or_invariant("replacement root survives pressure collection");
+        assert_eq!(engine.retained_roots.as_slice(), &[retained]);
+        let cells = super::occurrence_cells(&engine, retained);
+        assert_eq!(cells, expected);
+        let [nw, ne, sw, se] = engine.node_columns.quadrants(retained);
+        assert_eq!(nw, se);
+        assert_eq!(ne, sw);
+        assert_ne!(nw, ne);
+        assert_eq!(engine.stats.gc.gc_runs, 1);
+        assert!(engine.stats.gc.nodes_after_mark < engine.stats.gc.nodes_before_mark);
+        (engine.stats.gc.nodes_after_mark, engine.node_count(), cells)
+    }
+    assert_eq!(replacement(false), replacement(true));
 }
 
 #[test]
