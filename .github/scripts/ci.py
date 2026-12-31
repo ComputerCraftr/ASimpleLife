@@ -492,21 +492,9 @@ def quality_setup() -> None:
     )
 
 
-def failure_site(error: BaseException) -> str:
-    trace = error.__traceback__
-    site = ""
-    while trace is not None:
-        name = Path(trace.tb_frame.f_code.co_filename).name
-        if name in {
-            "workspace.py",
-            "libtest.py",
-            "verify_ci_binaries.py",
-            "pe.py",
-            "c_test_stats.py",
-        }:
-            site = f" at {name}:{trace.tb_lineno}"
-        trace = trace.tb_next
-    return site
+CROSS_DIAGNOSTIC_SOURCES = frozenset(
+    {"workspace.py", "libtest.py", "verify_ci_binaries.py", "pe.py", "c_test_stats.py"}
+)
 
 
 def cross(plan: list[list[str]]) -> None:
@@ -529,7 +517,9 @@ def cross(plan: list[list[str]]) -> None:
         else:
             reason = type(error).__name__
         reporting.error(
-            "Cross validation", f"{stage} failed ({reason}){failure_site(error)}"
+            "Cross validation",
+            f"{stage} failed ({reason})"
+            f"{reporting.failure_site(error, allowed_sources=CROSS_DIAGNOSTIC_SOURCES)}",
         )
         raise
 

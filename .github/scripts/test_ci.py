@@ -69,12 +69,20 @@ class PlanTests(unittest.TestCase):
                 )
 
     def test_workspace_mismatch_preserves_source_location(self) -> None:
-        try:
+        def reject_empty(_command: list[str]) -> None:
             workspace.validate_workspace("", "", "", 0)
-        except ValueError as error:
-            self.assertRegex(ci.failure_site(error), r"^ at workspace\.py:[0-9]+$")
-        else:
-            self.fail("empty workspace accepted")
+
+        with (
+            patch("ci.run", side_effect=reject_empty),
+            patch("builtins.print") as output,
+            self.assertRaises(ValueError),
+        ):
+            ci.cross([["cargo", "test"]])
+        output.assert_called_once()
+        self.assertRegex(
+            output.call_args.args[0],
+            r"^::error title=Cross validation::cargo test failed \([^\r\n]*\) at workspace\.py:[0-9]+$",
+        )
 
     def test_cross_artifact_error_has_separate_identity(self) -> None:
         with (
@@ -355,13 +363,22 @@ class PlanTests(unittest.TestCase):
             "--message-format=json",
             "warnings",
             "unused_must_use",
+            "let_underscore_drop",
+            "clippy::let_underscore_must_use",
+            "clippy::mem_forget",
         ):
             self.assertIn(required, default)
         self.assertNotIn("--all-features", default)
         self.assertEqual(full.count("--all-features"), 1)
         self.assertEqual([arg for arg in full if arg != "--all-features"], default)
         self.assertNotIn("dead_code", default)
-        self.assertEqual(len(rust_quality_controls.CONTROLS), 19)
+        controls = rust_quality_controls.CONTROLS
+        self.assertEqual(len({name for name, _, _ in controls}), len(controls))
+        self.assertTrue(set(ci.lint_policy().deny) <= {code for _, _, code in controls})
+        self.assertTrue(
+            {"release", "propagate"}
+            <= {name for name, _, code in controls if code is None}
+        )
 
     def test_lint_controls_require_expected_diagnostic(self) -> None:
         def completed(code: str | None) -> subprocess.CompletedProcess[str]:
@@ -388,7 +405,10 @@ class PlanTests(unittest.TestCase):
             call.kwargs["env"]["CARGO_TARGET_DIR"] for call in mock_run.call_args_list
         }
         self.assertEqual(len(targets), len(rust_quality_controls.CONTROLS))
-        wrong = [completed(None), completed("E0001")]
+        wrong = [
+            completed("E0001" if name == "dead" else code)
+            for name, _, code in rust_quality_controls.CONTROLS
+        ]
         with patch.object(rust_quality.process, "run", side_effect=wrong):
             with self.assertRaisesRegex(
                 RuntimeError, "Rust quality control dead failed"
