@@ -314,7 +314,9 @@ impl Drop for AnalysisCoordinator {
         if let Some(active) = self.active.take() {
             active.cancelled.store(true, Ordering::Relaxed);
             if active.thread.join().is_err() {
-                super::report_cleanup(format_args!("analysis worker panicked during cancellation"));
+                crate::cli::report_error(format_args!(
+                    "analysis worker panicked during cancellation"
+                ));
             }
         }
     }

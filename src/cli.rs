@@ -4,6 +4,18 @@ use crate::benchmark::BenchmarkFormat;
 use crate::generators::pattern_by_name;
 use crate::hashlife::HashLifeLimits;
 
+/// Report an existing failure without panicking or changing the exit status
+/// when a pipe has closed. Also safe to call during teardown.
+pub fn report_error(message: std::fmt::Arguments<'_>) {
+    use std::io::Write;
+    match writeln!(std::io::stderr().lock(), "{message}") {
+        Ok(()) => (),
+        Err(_) => {
+            // No second diagnostic sink when stderr is unavailable.
+        }
+    }
+}
+
 const APP_PATTERN_HELP: &str = "glider | blinker | block | pulsar | diehard | acorn | r_pentomino | gosper_glider_gun | glider_producing_switch_engine | blinker_puffer_1 | random";
 const BENCHMARK_FAMILY_HELP: &str = "iid,structured,clustered,smallbox,smallbox_5x5,methuselah,mover,gun,delayed,ash,gadget,emitter";
 

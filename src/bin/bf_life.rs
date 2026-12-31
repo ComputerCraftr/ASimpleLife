@@ -1,5 +1,4 @@
 use a_simple_life::bf::{self, CliError};
-use std::io::Write;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
@@ -11,6 +10,6 @@ fn main() -> ExitCode {
         CliError::Usage(message) => (2, *message),
         CliError::Failure(message) => (1, message.as_str()),
     };
-    let _ = writeln!(std::io::stderr().lock(), "{message}");
+    a_simple_life::cli::report_error(format_args!("{message}"));
     ExitCode::from(code)
 }

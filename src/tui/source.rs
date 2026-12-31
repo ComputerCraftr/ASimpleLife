@@ -266,12 +266,16 @@ mod tests {
         use nix::unistd::mkfifo;
 
         let path = std::env::temp_dir().join(format!("asimplelife-pipe-{}", std::process::id()));
-        let _ = fs::remove_file(&path);
+        if let Err(error) = fs::remove_file(&path) {
+            assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+        }
         mkfifo(&path, Mode::S_IRUSR | Mode::S_IWUSR).or_invariant("test pipe");
         let name = path.to_str().or_invariant("UTF-8 test path").to_string();
         let (sender, receiver) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let _ = sender.send(prepare_file_source(&name).err());
+            sender
+                .send(prepare_file_source(&name).err())
+                .or_invariant("deliver pipe check");
         });
         let result = receiver.recv_timeout(std::time::Duration::from_secs(2));
         fs::remove_file(path).or_invariant("remove test pipe");
@@ -375,7 +379,7 @@ mod tests {
         };
 
         let prepared = prepare_config_source(&config).or_invariant("snapshot should prepare");
-        let _ = fs::remove_file(path);
+        fs::remove_file(path).or_invariant("remove snapshot fixture");
         assert_eq!(prepared.session.hashlife_generation(), 1_000);
     }
 }

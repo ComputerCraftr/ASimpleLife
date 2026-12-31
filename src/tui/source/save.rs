@@ -19,10 +19,7 @@ impl Drop for Temporary {
             if let Err(error) = result
                 && error.kind() != std::io::ErrorKind::NotFound
             {
-                crate::tui::report_cleanup(format_args!(
-                    "cannot remove {}: {error}",
-                    path.display()
-                ));
+                crate::cli::report_error(format_args!("cannot remove {}: {error}", path.display()));
             }
         }
     }

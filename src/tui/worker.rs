@@ -70,7 +70,7 @@ impl Drop for WorkerHandle {
             self.request_stop();
             // Explicit shutdown returns this error. Drop can only report it.
             if let Err(payload) = thread.join() {
-                super::report_cleanup(format_args!(
+                crate::cli::report_error(format_args!(
                     "simulation worker panicked: {}",
                     panic_message(payload)
                 ));

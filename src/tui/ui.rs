@@ -132,10 +132,10 @@ impl Drop for TerminalRestore {
         let raw = disable_raw_mode();
         let screen = execute!(io::stdout(), LeaveAlternateScreen, crossterm::cursor::Show);
         if let Err(error) = raw {
-            super::report_cleanup(format_args!("cannot disable raw mode: {error}"));
+            crate::cli::report_error(format_args!("cannot disable raw mode: {error}"));
         }
         if let Err(error) = screen {
-            super::report_cleanup(format_args!("cannot restore terminal screen: {error}"));
+            crate::cli::report_error(format_args!("cannot restore terminal screen: {error}"));
         }
     }
 }
@@ -687,7 +687,7 @@ fn submit_prompt(worker: &WorkerHandle, state: &mut UiState, config: &Config) {
                     };
                     if let Err(mpsc::SendError(Err(error))) = sender.send(result) {
                         // A closed UI relinquishes a prepared source, but preserve failures.
-                        super::report_cleanup(format_args!(
+                        crate::cli::report_error(format_args!(
                             "source preparation failed after UI shutdown: {error}"
                         ));
                     }

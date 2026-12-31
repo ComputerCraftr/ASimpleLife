@@ -50,15 +50,16 @@ fn main() {
         Ok(config) => config,
         Err(cli::CliAction::Help) => {
             if let Err(error) = cli::print_help() {
-                let _ = writeln!(std::io::stderr(), "help output failed: {error}");
+                cli::report_error(format_args!("help output failed: {error}"));
                 std::process::exit(1);
             }
             return;
         }
         Err(cli::CliAction::Error(message)) => {
-            let _ = writeln!(std::io::stderr(), "{message}");
-            let _ = writeln!(std::io::stderr());
-            let _ = cli::print_help();
+            cli::report_error(format_args!("{message}\n"));
+            if let Err(error) = cli::print_help() {
+                cli::report_error(format_args!("help output failed: {error}"));
+            }
             std::process::exit(2);
         }
     };
@@ -73,7 +74,7 @@ fn main() {
             Ok(tui::TuiExit::Completed) => return,
             Ok(exit) => std::process::exit(exit.process_code()),
             Err(error) => {
-                let _ = writeln!(std::io::stderr(), "interactive session failed: {error}");
+                cli::report_error(format_args!("interactive session failed: {error}"));
                 std::process::exit(1);
             }
         }
@@ -87,7 +88,7 @@ fn main() {
         || config.export_plaintext.is_some()
     {
         if let Err(error) = headless(&config) {
-            let _ = writeln!(std::io::stderr(), "headless session failed: {error}");
+            cli::report_error(format_args!("headless session failed: {error}"));
             std::process::exit(1);
         }
         return;
@@ -95,12 +96,12 @@ fn main() {
     let initial = match initial_grid(&config) {
         Ok(grid) => grid,
         Err(error) => {
-            let _ = writeln!(std::io::stderr(), "invalid Life source: {error}");
+            cli::report_error(format_args!("invalid Life source: {error}"));
             std::process::exit(1);
         }
     };
     if let Err(error) = display_frames(&config, initial) {
-        let _ = writeln!(std::io::stderr(), "headless session failed: {error}");
+        cli::report_error(format_args!("headless session failed: {error}"));
         std::process::exit(1);
     }
 }
@@ -131,7 +132,7 @@ fn display_frames(config: &cli::Config, initial: BitGrid) -> std::io::Result<()>
     let runtime_unknown_tracks_generation = false;
     if let Some(simulation) = startup_simulation.as_mut() {
         if let Err(error) = simulation.try_load_hashlife_state(&initial) {
-            let _ = writeln!(std::io::stderr(), "failed to load target source: {error:?}");
+            cli::report_error(format_args!("failed to load target source: {error:?}"));
             std::process::exit(1);
         }
         match simulation.advance_hashlife_root(start_generation) {
@@ -141,18 +142,16 @@ fn display_frames(config: &cli::Config, initial: BitGrid) -> std::io::Result<()>
                 });
             }
             Ok(stats) => {
-                let _ = writeln!(
-                    std::io::stderr(),
+                cli::report_error(format_args!(
                     "failed to reach target generation {start_generation}: stopped at generation {}",
-                    stats.reached_generation
-                );
+                    stats.reached_generation,
+                ));
                 std::process::exit(1);
             }
             Err(error) => {
-                let _ = writeln!(
-                    std::io::stderr(),
-                    "failed to reach target generation {start_generation}: {error:?}"
-                );
+                cli::report_error(format_args!(
+                    "failed to reach target generation {start_generation}: {error:?}",
+                ));
                 std::process::exit(1);
             }
         }
