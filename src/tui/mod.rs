@@ -18,3 +18,14 @@ pub use termination::TuiExit;
 #[cfg(feature = "resumable-gc")]
 pub use ui::run_prepared;
 pub use ui::{run, should_run_tui};
+
+// A destructor cannot propagate errors or assume stderr is still open.
+fn report_cleanup(message: std::fmt::Arguments<'_>) {
+    use std::io::Write;
+    match writeln!(std::io::stderr().lock(), "{message}") {
+        Ok(()) => (),
+        Err(_) => {
+            // No second diagnostic sink during teardown.
+        }
+    }
+}

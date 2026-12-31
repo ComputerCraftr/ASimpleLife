@@ -187,7 +187,7 @@ pub(crate) fn build_ir_report(
 pub(crate) fn render_ir_text(report: &IrReport) -> String {
     let mut out = String::new();
     out.push_str("IR Report\n");
-    let _ = writeln!(
+    writeln!(
         out,
         "summary: source_bytes={} parsed_nodes={} optimized_nodes={} removed_nodes={} reduction_percent={:.2}\n",
         report.summary.source_bytes,
@@ -195,22 +195,23 @@ pub(crate) fn render_ir_text(report: &IrReport) -> String {
         report.summary.optimized_node_count,
         report.summary.removed_nodes,
         report.summary.reduction_percent
-    );
-    let _ = write!(
+    ).or_invariant("formatting the IR report into a String");
+    write!(
         out,
         "opts: io={} cell_bits={} signed={} input_bits=",
         report.opts.io_mode, report.opts.cell_bits, report.opts.cell_sign,
-    );
+    )
+    .or_invariant("formatting the IR report into a String");
     match report.opts.input_bits {
         Some(bits) => {
-            let _ = write!(out, "{bits}");
+            write!(out, "{bits}").or_invariant("formatting the IR report into a String");
         }
         None => out.push_str("none"),
     }
     out.push_str(" output_bits=");
     match report.opts.output_bits {
         Some(bits) => {
-            let _ = writeln!(out, "{bits}");
+            writeln!(out, "{bits}").or_invariant("formatting the IR report into a String");
         }
         None => out.push_str("none\n"),
     }

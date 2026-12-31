@@ -313,7 +313,9 @@ impl Drop for AnalysisCoordinator {
     fn drop(&mut self) {
         if let Some(active) = self.active.take() {
             active.cancelled.store(true, Ordering::Relaxed);
-            let _ = active.thread.join();
+            if active.thread.join().is_err() {
+                super::report_cleanup(format_args!("analysis worker panicked during cancellation"));
+            }
         }
     }
 }

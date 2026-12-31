@@ -12,8 +12,19 @@ struct Temporary {
 
 impl Drop for Temporary {
     fn drop(&mut self) {
-        let _ = fs::remove_file(&self.snapshot);
-        let _ = fs::remove_dir(&self.directory);
+        for (path, result) in [
+            (&self.snapshot, fs::remove_file(&self.snapshot)),
+            (&self.directory, fs::remove_dir(&self.directory)),
+        ] {
+            if let Err(error) = result
+                && error.kind() != std::io::ErrorKind::NotFound
+            {
+                crate::tui::report_cleanup(format_args!(
+                    "cannot remove {}: {error}",
+                    path.display()
+                ));
+            }
+        }
     }
 }
 

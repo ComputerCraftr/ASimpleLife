@@ -129,8 +129,14 @@ impl TerminalRestore {
 
 impl Drop for TerminalRestore {
     fn drop(&mut self) {
-        let _ = disable_raw_mode();
-        let _ = execute!(io::stdout(), LeaveAlternateScreen, crossterm::cursor::Show);
+        let raw = disable_raw_mode();
+        let screen = execute!(io::stdout(), LeaveAlternateScreen, crossterm::cursor::Show);
+        if let Err(error) = raw {
+            super::report_cleanup(format_args!("cannot disable raw mode: {error}"));
+        }
+        if let Err(error) = screen {
+            super::report_cleanup(format_args!("cannot restore terminal screen: {error}"));
+        }
     }
 }
 
@@ -679,7 +685,12 @@ fn submit_prompt(worker: &WorkerHandle, state: &mut UiState, config: &Config) {
                         PromptKind::Seed => prepare_named_source(&value, &config),
                         _ => Err("invalid source prompt".to_string()),
                     };
-                    let _ = sender.send(result);
+                    if let Err(mpsc::SendError(Err(error))) = sender.send(result) {
+                        // A closed UI relinquishes a prepared source, but preserve failures.
+                        super::report_cleanup(format_args!(
+                            "source preparation failed after UI shutdown: {error}"
+                        ));
+                    }
                 })
             {
                 state.source_preparation = None;

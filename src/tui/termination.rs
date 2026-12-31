@@ -51,9 +51,12 @@ impl TerminationState {
             TuiExit::Hangup => 3,
         };
         // Preserve the first accepted cause, including during worker shutdown.
-        let _ = self
-            .reason
-            .compare_exchange(0, value, Ordering::AcqRel, Ordering::Acquire);
+        if let Err(first) =
+            self.reason
+                .compare_exchange(0, value, Ordering::AcqRel, Ordering::Acquire)
+        {
+            debug_assert!((1..=3).contains(&first));
+        }
         let worker = match self.worker_stop.lock() {
             Ok(registered) => registered.clone(),
             Err(poisoned) => poisoned.into_inner().clone(),
