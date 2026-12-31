@@ -17,7 +17,8 @@ pub(in crate::hashlife) struct SiteGuard(Option<usize>);
 impl Drop for SiteGuard {
     fn drop(&mut self) {
         if let Some(previous) = self.0 {
-            let _ = SITE.try_with(|site| site.set(previous));
+            // Entry already initialized this thread's const, destructor-free Cell.
+            SITE.set(previous);
         }
     }
 }
