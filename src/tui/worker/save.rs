@@ -1,9 +1,24 @@
 use std::path::PathBuf;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, atomic::AtomicBool, mpsc::Sender};
 use std::thread;
 
 use super::super::source::{encode_session_rle, write_atomic_cancellable};
 use super::{WorkerEvent, WorkerState};
+
+fn notify(events: &Sender<WorkerEvent>, stop: &AtomicBool, event: WorkerEvent) {
+    // The UI owns the only receiver. Once it is gone, stop the worker too.
+    if events.send(event).is_err() {
+        stop.store(true, Ordering::Relaxed);
+    }
+}
+
+fn save_event(result: Result<(), String>, path: PathBuf, generation: u64) -> WorkerEvent {
+    match result {
+        Ok(()) => WorkerEvent::Saved { path, generation },
+        Err(error) => WorkerEvent::Error(format!("save failed: {error}")),
+    }
+}
 
 pub(super) fn save_committed_snapshot(
     state: &mut WorkerState,
@@ -12,8 +27,16 @@ pub(super) fn save_committed_snapshot(
     stop_requested: &Arc<AtomicBool>,
 ) {
     debug_assert!(!state.save_active());
-    if let Some(save) = state.save.take() {
-        let _ = save.join();
+    if let Some(save) = state.save.take()
+        && let Err(panic) = save.join()
+    {
+        state.status = format!("snapshot save panicked: {}", super::panic_message(panic));
+        notify(
+            events,
+            stop_requested,
+            WorkerEvent::Error(state.status.clone()),
+        );
+        return;
     }
     let generation = state.simulation.hashlife_generation();
     let macrocell = path
@@ -26,9 +49,11 @@ pub(super) fn save_committed_snapshot(
         .extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("hls"));
     if legacy {
-        let _ = events.send(WorkerEvent::Error(
-            "text snapshot export was removed; use a .hldb filename".into(),
-        ));
+        notify(
+            events,
+            stop_requested,
+            WorkerEvent::Error("text snapshot export was removed; use a .hldb filename".into()),
+        );
         return;
     }
     let plaintext = path
@@ -45,14 +70,7 @@ pub(super) fn save_committed_snapshot(
                 Err("no loaded state".into())
             }
         });
-        match result {
-            Ok(()) => {
-                let _ = events.send(WorkerEvent::Saved { path, generation });
-            }
-            Err(error) => {
-                let _ = events.send(WorkerEvent::Error(format!("save failed: {error}")));
-            }
-        }
+        notify(events, stop_requested, save_event(result, path, generation));
         return;
     }
     if !rle {
@@ -68,14 +86,7 @@ pub(super) fn save_committed_snapshot(
                 Err("no loaded state".into())
             }
         });
-        match result {
-            Ok(()) => {
-                let _ = events.send(WorkerEvent::Saved { path, generation });
-            }
-            Err(error) => {
-                let _ = events.send(WorkerEvent::Error(format!("save failed: {error}")));
-            }
-        }
+        notify(events, stop_requested, save_event(result, path, generation));
         return;
     }
     match encode_session_rle(&mut state.simulation, stop_requested) {
@@ -89,26 +100,37 @@ pub(super) fn save_committed_snapshot(
                     let result = write_atomic_cancellable(&path, &cancelled, |writer| {
                         writer.write_all(&bytes).map_err(|error| error.to_string())
                     });
-                    match result {
-                        Ok(()) => {
-                            let _ = sender.send(WorkerEvent::Saved { path, generation });
-                        }
-                        Err(error) => {
-                            let _ =
-                                sender.send(WorkerEvent::Error(format!("save failed: {error}")));
-                        }
-                    }
+                    notify(&sender, &cancelled, save_event(result, path, generation));
                 }) {
                 Ok(save) => state.save = Some(save),
                 Err(error) => {
                     state.status = format!("cannot start snapshot save: {error}");
-                    let _ = events.send(WorkerEvent::Error(state.status.clone()));
+                    notify(
+                        events,
+                        stop_requested,
+                        WorkerEvent::Error(state.status.clone()),
+                    );
                 }
             }
         }
         Err(error) => {
             state.status = format!("save failed: {error}");
-            let _ = events.send(WorkerEvent::Error(state.status.clone()));
+            notify(
+                events,
+                stop_requested,
+                WorkerEvent::Error(state.status.clone()),
+            );
         }
     }
+}
+
+#[test]
+fn disconnected_save_receiver_requests_worker_stop() {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let stop = AtomicBool::new(false);
+    notify(&sender, &stop, WorkerEvent::Error("first failure".into()));
+    assert!(!stop.load(Ordering::Relaxed));
+    drop(receiver);
+    notify(&sender, &stop, WorkerEvent::Error("second failure".into()));
+    assert!(stop.load(Ordering::Relaxed));
 }

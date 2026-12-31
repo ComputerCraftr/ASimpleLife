@@ -372,18 +372,21 @@ fn validate_head(
         Ok(())
     })();
     drop(output);
-    if result.is_err() {
-        let _ = child.kill();
-    }
+    // Close the peer before joining a writer blocked on a rejected request.
+    // Defer any termination error until the child and both pipes are reaped.
+    let mut termination = result.is_err().then(|| child.kill());
     let written = writer.join().map_err(|_| "Git request writer panicked");
-    if !matches!(&written, Ok(Ok(()))) {
-        let _ = child.kill();
+    if termination.is_none() && !matches!(&written, Ok(Ok(()))) {
+        termination = Some(child.kill());
     }
     let status = child.wait();
     let prefix = reader
         .join()
         .map_err(|_| "Git diagnostic reader panicked")??;
     let status = status?;
+    if let Some(Err(error)) = termination {
+        return Err(format!("Git blob reader termination failed: {error} (exit {status})").into());
+    }
     result?;
     written??;
     if !status.success() {

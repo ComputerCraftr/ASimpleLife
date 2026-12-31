@@ -1,7 +1,6 @@
 //! Typed, unrolled import of the scalar H1 bit circuit; not a Rust compiler.
 
 use std::collections::BTreeMap;
-use std::fmt::Write as _;
 use syn::{BinOp, Expr, FnArg, Item, Lit, Pat, ReturnType, Stmt, Type, UnOp};
 
 #[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
@@ -622,20 +621,18 @@ impl Program {
                 Op::Shr(a, n) => format!("drop_bit {n} {}", word_ref(a)),
             };
             let name = format!("rust_h1_node_{i}");
-            let _ = writeln!(
-                theory,
-                "definition {name} :: \"64 word \\<Rightarrow> 64 word\" where\n  \"{name} bits = {body}\"\n"
-            );
+            theory.push_str(&format!(
+                "definition {name} :: \"64 word \\<Rightarrow> 64 word\" where\n  \"{name} bits = {body}\"\n\n"
+            ));
             indexed.insert(op, i);
             ids.push(i);
             definitions.push(format!("{name}_def"));
         }
         let [a, b, c, d, e] = self.output.map(|i| word_ref(ids[i]));
-        let _ = writeln!(
-            theory,
-            "lemmas rust_h1_nodes = {}\n\ndefinition rust_scalar_h1 :: \"64 word \\<Rightarrow> 64 word \\<times> (64 word \\<times> 64 word \\<times> 64 word) \\<times> 64 word\" where\n  \"rust_scalar_h1 bits = ({a}, ({b}, {c}, {d}), {e})\"",
+        theory.push_str(&format!(
+            "lemmas rust_h1_nodes = {}\n\ndefinition rust_scalar_h1 :: \"64 word \\<Rightarrow> 64 word \\<times> (64 word \\<times> 64 word \\<times> 64 word) \\<times> 64 word\" where\n  \"rust_scalar_h1 bits = ({a}, ({b}, {c}, {d}), {e})\"\n",
             definitions.join(" ")
-        );
+        ));
         theory
     }
 
