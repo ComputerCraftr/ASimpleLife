@@ -1,4 +1,4 @@
-use super::{Duration, Sender, WorkerEvent, thread};
+use super::{Duration, WorkerEvent, thread};
 
 /// An opt-in diagnostic trace, disabled in ordinary worker execution.
 pub(super) struct GcTrace {
@@ -24,7 +24,7 @@ impl GcTrace {
 
     pub(super) fn announce(
         &mut self,
-        events: &Sender<WorkerEvent>,
+        publish: impl Fn(WorkerEvent),
         origin: Option<(i64, i64)>,
         dimensions: (usize, usize),
         reclaiming: bool,
@@ -38,14 +38,14 @@ impl GcTrace {
                     i128::from(y) + dimensions.1 as i128,
                 )
             });
-            let _ = events.send(WorkerEvent::CommandCompleted(format!(
+            publish(WorkerEvent::CommandCompleted(format!(
                 "GC_PENDING_{} anchor={anchor:?}",
                 self.sequence
             )));
             self.announced = true;
         }
         if self.enabled && released_bytes != 0 && !self.release_announced {
-            let _ = events.send(WorkerEvent::CommandCompleted(format!(
+            publish(WorkerEvent::CommandCompleted(format!(
                 "GC_RELEASED_{released_bytes}"
             )));
             self.release_announced = true;

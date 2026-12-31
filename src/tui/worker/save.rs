@@ -1,17 +1,11 @@
 use std::path::PathBuf;
+#[cfg(test)]
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, atomic::AtomicBool, mpsc::Sender};
 use std::thread;
 
 use super::super::source::{encode_session_rle, write_atomic_cancellable};
-use super::{WorkerEvent, WorkerState};
-
-fn notify(events: &Sender<WorkerEvent>, stop: &AtomicBool, event: WorkerEvent) {
-    // The UI owns the only receiver. Once it is gone, stop the worker too.
-    if events.send(event).is_err() {
-        stop.store(true, Ordering::Relaxed);
-    }
-}
+use super::{WorkerEvent, WorkerState, notify};
 
 fn save_event(result: Result<(), String>, path: PathBuf, generation: u64) -> WorkerEvent {
     match result {

@@ -7,6 +7,12 @@ use crate::RequiredExt;
 use crate::generators::pattern_by_name;
 use crate::tui::protocol::PreparedSource;
 
+fn submit(handle: &WorkerHandle, command: ControlCommand) {
+    handle
+        .submit(command)
+        .or_invariant("worker must accept command");
+}
+
 fn prepared_block() -> PreparedSource {
     let mut session = SimulationSession::new();
     session
@@ -103,10 +109,10 @@ fn exact_advance_reports_progress_before_acknowledging_completion() {
 #[test]
 fn ordered_relative_commands_are_cumulative() {
     let handle = start_worker(prepared_block(), 1, 1_000);
-    let _ = handle.commands.send(ControlCommand::Pause);
-    let _ = handle.commands.send(ControlCommand::AdvanceBy(10));
-    let _ = handle.commands.send(ControlCommand::AdvanceBy(20));
-    let _ = handle.commands.send(ControlCommand::Shutdown);
+    submit(&handle, ControlCommand::Pause);
+    submit(&handle, ControlCommand::AdvanceBy(10));
+    submit(&handle, ControlCommand::AdvanceBy(20));
+    submit(&handle, ControlCommand::Shutdown);
     let mut completed = 0;
     while let Ok(event) = handle.events.recv_timeout(Duration::from_secs(2)) {
         if matches!(event, WorkerEvent::CommandCompleted(_)) {
@@ -130,10 +136,10 @@ fn ordered_relative_commands_are_cumulative() {
 #[test]
 fn absolute_target_rejects_a_generation_already_passed() {
     let handle = start_worker(prepared_block(), 1, 1_000);
-    let _ = handle.commands.send(ControlCommand::Pause);
-    let _ = handle.commands.send(ControlCommand::AdvanceBy(10));
-    let _ = handle.commands.send(ControlCommand::AdvanceTo(5));
-    let _ = handle.commands.send(ControlCommand::Shutdown);
+    submit(&handle, ControlCommand::Pause);
+    submit(&handle, ControlCommand::AdvanceBy(10));
+    submit(&handle, ControlCommand::AdvanceTo(5));
+    submit(&handle, ControlCommand::Shutdown);
 
     let mut target_error = None;
     while let Ok(event) = handle.events.recv_timeout(Duration::from_secs(2)) {
@@ -159,12 +165,14 @@ fn ordered_saves_write_each_committed_generation() {
         "asimplelife-worker-save-{}-4.hldb",
         std::process::id()
     ));
-    let _ = fs::remove_file(&path);
-    let _ = handle.commands.send(ControlCommand::Pause);
-    let _ = handle.commands.send(ControlCommand::AdvanceBy(4));
-    let _ = handle.commands.send(ControlCommand::Save(path.clone()));
-    let _ = handle.commands.send(ControlCommand::AdvanceBy(1));
-    let _ = handle.commands.send(ControlCommand::Save(path.clone()));
+    if let Err(error) = fs::remove_file(&path) {
+        assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+    }
+    submit(&handle, ControlCommand::Pause);
+    submit(&handle, ControlCommand::AdvanceBy(4));
+    submit(&handle, ControlCommand::Save(path.clone()));
+    submit(&handle, ControlCommand::AdvanceBy(1));
+    submit(&handle, ControlCommand::Save(path.clone()));
 
     let mut saved_generations = Vec::new();
     while saved_generations.len() < 2 {
@@ -181,7 +189,7 @@ fn ordered_saves_write_each_committed_generation() {
     restored
         .load_hashlife_snapshot_reader(file)
         .or_invariant("saved snapshot should load");
-    let _ = fs::remove_file(path);
+    fs::remove_file(path).or_invariant("remove saved snapshot");
     assert_eq!(saved_generations, [4, 5]);
     assert_eq!(restored.hashlife_generation(), 5);
 }
@@ -220,10 +228,12 @@ fn rle_save_captures_committed_generation() {
         "asimplelife-worker-export-{}.rle",
         std::process::id()
     ));
-    let _ = fs::remove_file(&path);
-    let _ = handle.commands.send(ControlCommand::Pause);
-    let _ = handle.commands.send(ControlCommand::AdvanceBy(4));
-    let _ = handle.commands.send(ControlCommand::Save(path.clone()));
+    if let Err(error) = fs::remove_file(&path) {
+        assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+    }
+    submit(&handle, ControlCommand::Pause);
+    submit(&handle, ControlCommand::AdvanceBy(4));
+    submit(&handle, ControlCommand::Save(path.clone()));
     loop {
         let event = handle
             .events
@@ -267,8 +277,8 @@ fn macrocell_save_preserves_committed_source() {
         crate::tui::source::prepare_file_source(source.to_str().or_invariant("source path"))
             .or_invariant("prepare macro source");
     let handle = start_worker(prepared, 1, 1_000);
-    let _ = handle.commands.send(ControlCommand::Pause);
-    let _ = handle.commands.send(ControlCommand::Save(output.clone()));
+    submit(&handle, ControlCommand::Pause);
+    submit(&handle, ControlCommand::Save(output.clone()));
     loop {
         let event = handle
             .events
@@ -310,8 +320,8 @@ fn legacy_text_source_saves_native_binary() {
         crate::tui::source::prepare_file_source(source.to_str().or_invariant("source path"))
             .or_invariant("prepare legacy source");
     let handle = start_worker(prepared, 1, 1_000);
-    let _ = handle.commands.send(ControlCommand::Pause);
-    let _ = handle.commands.send(ControlCommand::Save(output.clone()));
+    submit(&handle, ControlCommand::Pause);
+    submit(&handle, ControlCommand::Save(output.clone()));
     loop {
         let event = handle
             .events

@@ -45,9 +45,16 @@ pub struct WorkerHandle {
 }
 
 impl WorkerHandle {
-    pub fn shutdown(mut self) -> Result<(), String> {
+    fn request_stop(&self) {
         self.stop_requested.store(true, Ordering::Relaxed);
-        let _ = self.commands.send(ControlCommand::Shutdown);
+        if self.commands.send(ControlCommand::Shutdown).is_err() {
+            // Sequence exhaustion can prevent enqueueing the final interrupt.
+            self.commands.interrupt.store(true, Ordering::Relaxed);
+        }
+    }
+
+    pub fn shutdown(mut self) -> Result<(), String> {
+        self.request_stop();
         if let Some(thread) = self.thread.take() {
             thread
                 .join()
@@ -59,10 +66,14 @@ impl WorkerHandle {
 
 impl Drop for WorkerHandle {
     fn drop(&mut self) {
-        self.stop_requested.store(true, Ordering::Relaxed);
-        let _ = self.commands.send(ControlCommand::Shutdown);
         if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
+            self.request_stop();
+            // Explicit shutdown returns this error. Drop can only report it.
+            if let Err(payload) = thread.join()
+                && !thread::panicking()
+            {
+                eprintln!("simulation worker panicked: {}", panic_message(payload));
+            }
         }
     }
 }
@@ -176,6 +187,13 @@ struct WorkerPorts {
     stop_requested: Arc<AtomicBool>,
 }
 
+fn notify(events: &Sender<WorkerEvent>, stop: &AtomicBool, event: WorkerEvent) {
+    // The UI owns the only receiver. Once it is gone, stop the worker too.
+    if events.send(event).is_err() {
+        stop.store(true, Ordering::Relaxed);
+    }
+}
+
 fn run_worker(
     initial: super::protocol::PreparedSource,
     initial_quantum: u64,
@@ -193,12 +211,13 @@ fn run_worker(
         command_client,
         stop_requested,
     } = ports;
+    let publish = |event| notify(&events, &stop_requested, event);
     let pause_requested = Arc::clone(&command_client.interrupt);
     let viewport_controller = match ViewportController::new(80, 20) {
         Ok(controller) => controller,
         Err(error) => {
-            let _ = events.send(WorkerEvent::Error(error.to_string()));
-            let _ = events.send(WorkerEvent::Stopped);
+            publish(WorkerEvent::Error(error.to_string()));
+            publish(WorkerEvent::Stopped);
             return;
         }
     };
@@ -235,7 +254,7 @@ fn run_worker(
         #[cfg(feature = "resumable-gc")]
         if state.simulation.has_polled_advance() {
             gc_trace.announce(
-                &events,
+                publish,
                 state.presentation.viewport.origin(),
                 state.presentation.viewport.dimensions(),
                 state.simulation.polled_is_reclaiming(),
@@ -262,7 +281,7 @@ fn run_worker(
                             advance.completed = advance.completed.saturating_add(completed);
                         }
                         let Some(revision) = state.state_revision.checked_add(1) else {
-                            let _ = events.send(WorkerEvent::Error(
+                            publish(WorkerEvent::Error(
                                 "worker revisions exhausted; no further state was committed".into(),
                             ));
                             break;
@@ -274,7 +293,7 @@ fn run_worker(
                 }
                 if let Some(next) = next_viewport {
                     if !apply_viewport(&mut state, next) {
-                        let _ = events.send(WorkerEvent::Error(state.status.clone()));
+                        publish(WorkerEvent::Error(state.status.clone()));
                     }
                     restored_viewport = true;
                     dirty = true;
@@ -285,8 +304,8 @@ fn run_worker(
                             "interrupted after {} committed generations",
                             advance.completed
                         );
-                        let _ = events.send(WorkerEvent::CommandCompleted(state.status.clone()));
-                        let _ = events.send(WorkerEvent::Acknowledged { request_id });
+                        publish(WorkerEvent::CommandCompleted(state.status.clone()));
+                        publish(WorkerEvent::Acknowledged { request_id });
                     }
                     continuous_advance = None;
                 }
@@ -319,16 +338,15 @@ fn run_worker(
                                 "advanced {} of {} requested generation(s)",
                                 advance.completed, advance.requested
                             );
-                            let _ =
-                                events.send(WorkerEvent::CommandCompleted(state.status.clone()));
+                            publish(WorkerEvent::CommandCompleted(state.status.clone()));
                         }
                         Err(error) => {
                             state.status = format!("advance failed: {error}");
-                            let _ = events.send(WorkerEvent::Error(error));
+                            publish(WorkerEvent::Error(error));
                         }
                     }
                     if state.exact_advance.is_none() {
-                        let _ = events.send(WorkerEvent::Acknowledged { request_id });
+                        publish(WorkerEvent::Acknowledged { request_id });
                     }
                 } else if let Some(mut advance) = continuous_advance.take() {
                     let result =
@@ -354,7 +372,7 @@ fn run_worker(
                         Err(error) => {
                             state.running = false;
                             state.status = format!("advance failed: {error}");
-                            let _ = events.send(WorkerEvent::Error(error));
+                            publish(WorkerEvent::Error(error));
                             last_tick = Instant::now();
                         }
                     }
@@ -367,7 +385,7 @@ fn run_worker(
                 if state.simulation.hashlife_generation() != starting_generation {
                     publish_commit = true;
                     let Some(revision) = state.state_revision.checked_add(1) else {
-                        let _ = events.send(WorkerEvent::Error(
+                        publish(WorkerEvent::Error(
                             "worker revisions exhausted; no further state was committed".into(),
                         ));
                         break;
@@ -383,7 +401,7 @@ fn run_worker(
             break;
         }
         if state.state_seq == u64::MAX || state.state_revision == u64::MAX {
-            let _ = events.send(WorkerEvent::Error(
+            publish(WorkerEvent::Error(
                 "worker revisions exhausted; no further state was committed".into(),
             ));
             break;
@@ -402,7 +420,7 @@ fn run_worker(
         let mut handled_input = false;
         if let Some(next) = viewport.take() {
             if !apply_viewport(&mut state, next) {
-                let _ = events.send(WorkerEvent::Error(state.status.clone()));
+                publish(WorkerEvent::Error(state.status.clone()));
             }
             dirty = true;
             handled_input = true;
@@ -438,7 +456,7 @@ fn run_worker(
                         break;
                     }
                     if state.exact_advance.is_none() {
-                        let _ = events.send(WorkerEvent::Acknowledged { request_id });
+                        publish(WorkerEvent::Acknowledged { request_id });
                     }
                     handled_input = true;
                     dirty |= !analysis_only;
@@ -469,15 +487,15 @@ fn run_worker(
                         "advanced {} of {} requested generation(s)",
                         advance.completed, advance.requested
                     );
-                    let _ = events.send(WorkerEvent::CommandCompleted(state.status.clone()));
+                    publish(WorkerEvent::CommandCompleted(state.status.clone()));
                 }
                 Err(error) => {
                     state.status = format!("advance failed: {error}");
-                    let _ = events.send(WorkerEvent::Error(state.status.clone()));
+                    publish(WorkerEvent::Error(state.status.clone()));
                 }
             }
             if state.exact_advance.is_none() {
-                let _ = events.send(WorkerEvent::Acknowledged { request_id });
+                publish(WorkerEvent::Acknowledged { request_id });
             }
             dirty = true;
         } else if !handled_input
@@ -510,7 +528,7 @@ fn run_worker(
                 Err(error) => {
                     state.running = false;
                     state.status = format!("advance failed: {error}");
-                    let _ = events.send(WorkerEvent::Error(state.status.clone()));
+                    publish(WorkerEvent::Error(state.status.clone()));
                 }
             }
             if continuous_advance.is_none() {
@@ -532,7 +550,7 @@ fn run_worker(
             || before_source != state.source_revision
         {
             let Some(revision) = state.state_revision.checked_add(1) else {
-                let _ = events.send(WorkerEvent::Error("state revisions exhausted".into()));
+                publish(WorkerEvent::Error("state revisions exhausted".into()));
                 break;
             };
             state.state_revision = revision;
@@ -545,7 +563,7 @@ fn run_worker(
                 .prepare_sample(&mut state.simulation, observation)
         {
             state.presentation.pending = false;
-            let _ = events.send(WorkerEvent::Error(error));
+            publish(WorkerEvent::Error(error));
         }
         if state.presentation.pending && !stop_requested.load(Ordering::Relaxed) {
             let observation = state.observation();
@@ -584,13 +602,13 @@ fn run_worker(
                                     }
                                     Err(error) => {
                                         state.presentation.focus.restore_selection(selection);
-                                        let _ = events.send(WorkerEvent::Error(error));
+                                        publish(WorkerEvent::Error(error));
                                     }
                                 }
                             }
                             Err(error) => {
                                 state.presentation.focus.restore_selection(selection);
-                                let _ = events.send(WorkerEvent::Error(error));
+                                publish(WorkerEvent::Error(error));
                             }
                         }
                     } else {
@@ -602,7 +620,7 @@ fn run_worker(
                 }
                 Err(error) => {
                     state.presentation.focus.restore_selection(selection);
-                    let _ = events.send(WorkerEvent::Error(error.to_string()));
+                    publish(WorkerEvent::Error(error.to_string()));
                 }
             }
             state.presentation.pending = state.presentation.focus.discovery_pending();
@@ -614,11 +632,11 @@ fn run_worker(
             &pause_requested,
         );
         while let Some(update) = state.analysis.take_update() {
-            let _ = events.send(WorkerEvent::Analysis(update));
+            publish(WorkerEvent::Analysis(update));
         }
         if dirty {
             let Some(sequence) = state.state_seq.checked_add(1) else {
-                let _ = events.send(WorkerEvent::Error("worker state sequence exhausted".into()));
+                publish(WorkerEvent::Error("worker state sequence exhausted".into()));
                 break;
             };
             state.state_seq = sequence;
@@ -633,17 +651,22 @@ fn run_worker(
             match render_snapshot(&mut state) {
                 Ok(frame) => frames.replace(frame),
                 Err(error) => {
-                    let _ = events.send(WorkerEvent::Error(error));
+                    publish(WorkerEvent::Error(error));
                 }
             }
             dirty = false;
         }
         thread::sleep(WORKER_IDLE_WAIT);
     }
-    if let Some(save) = state.save {
-        let _ = save.join();
+    if let Some(save) = state.save
+        && let Err(panic) = save.join()
+    {
+        publish(WorkerEvent::Error(format!(
+            "snapshot save panicked: {}",
+            panic_message(panic)
+        )));
     }
-    let _ = events.send(WorkerEvent::Stopped);
+    publish(WorkerEvent::Stopped);
 }
 
 fn apply_viewport(state: &mut WorkerState, next: ViewportRequest) -> bool {
@@ -664,6 +687,7 @@ fn handle_command(
     events: &Sender<WorkerEvent>,
     stop_requested: &Arc<AtomicBool>,
 ) -> bool {
+    let publish = |event| notify(events, stop_requested, event);
     let Envelope { id, command } = envelope;
     let begin_advance = |state: &mut WorkerState, delta| {
         state.running = false;
@@ -690,7 +714,7 @@ fn handle_command(
             if target < current {
                 let message = format!("target {target} already passed at generation {current}");
                 state.status = message.clone();
-                let _ = events.send(WorkerEvent::Error(message));
+                publish(WorkerEvent::Error(message));
             } else {
                 begin_advance(state, target - current);
             }
@@ -703,7 +727,7 @@ fn handle_command(
             let superseded = request.revision < latest.revision
                 && (latest.auto != request.auto || latest.recenter || latest.origin.is_some());
             if !apply_viewport(state, request) {
-                let _ = events.send(WorkerEvent::Error(state.status.clone()));
+                publish(WorkerEvent::Error(state.status.clone()));
                 return false;
             }
             let base_revision = state.presentation.revision;
@@ -760,7 +784,7 @@ fn handle_command(
         }
         ControlCommand::ResetAutoFocus => {
             let Some(revision) = state.presentation.revision.checked_add(1) else {
-                let _ = events.send(WorkerEvent::Error("camera revisions exhausted".into()));
+                publish(WorkerEvent::Error("camera revisions exhausted".into()));
                 return true;
             };
             state.presentation.revision = revision;
@@ -772,7 +796,7 @@ fn handle_command(
         }
         ControlCommand::ReplaceSource(prepared) => {
             if state.source_revision == u64::MAX {
-                let _ = events.send(WorkerEvent::Error("source revisions exhausted".into()));
+                publish(WorkerEvent::Error("source revisions exhausted".into()));
                 return true;
             }
             state.simulation = prepared.session;
@@ -796,17 +820,17 @@ fn handle_command(
                     Ok(prepared) => {
                         let current = state.observation();
                         if let Err(error) = state.presentation.commit_camera(prepared, current) {
-                            let _ = events.send(WorkerEvent::Error(error));
+                            publish(WorkerEvent::Error(error));
                         }
                     }
                     Err(error) => {
-                        let _ = events.send(WorkerEvent::Error(error));
+                        publish(WorkerEvent::Error(error));
                     }
                 }
             }
             state.output.clear();
             state.status = "source replaced".to_string();
-            let _ = events.send(WorkerEvent::SourceReplaced {
+            publish(WorkerEvent::SourceReplaced {
                 label: state.source.clone(),
                 revision: state.source_revision,
             });
@@ -816,7 +840,7 @@ fn handle_command(
             scope,
         } => {
             if let Err(error) = state.analysis.request(source_revision, scope) {
-                let _ = events.send(WorkerEvent::Error(error.to_string()));
+                publish(WorkerEvent::Error(error.to_string()));
             }
         }
         ControlCommand::CancelClassification => {
@@ -825,10 +849,10 @@ fn handle_command(
         ControlCommand::ConfigureAnalysis { max_generations } => {
             match state.analysis.configure_generations(max_generations) {
                 Ok(revision) => {
-                    let _ = events.send(WorkerEvent::AnalysisConfiguration(revision));
+                    publish(WorkerEvent::AnalysisConfiguration(revision));
                 }
                 Err(error) => {
-                    let _ = events.send(WorkerEvent::Error(error.to_string()));
+                    publish(WorkerEvent::Error(error.to_string()));
                 }
             }
         }
