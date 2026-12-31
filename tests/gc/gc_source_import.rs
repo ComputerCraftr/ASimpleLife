@@ -90,6 +90,18 @@ fn idle_poll_import_accepts_checked_out_advance() -> Result<(), String> {
             "mandatory_bytes > hard_memory_bytes.saturating_sub(hard_memory_bytes / 5)",
         ),
         ("if !skip_discarded_slice", "if skip_discarded_slice"),
+        (
+            "if !active_gc_needed {",
+            "self.poll_incremental_mark(); if !active_gc_needed {",
+        ),
+        (
+            "let urgent = near_hard_limit",
+            "Self::poll_incremental_mark(self); let urgent = near_hard_limit",
+        ),
+        (
+            "let urgent = near_hard_limit",
+            "opaque_poll!(self); let urgent = near_hard_limit",
+        ),
     ] {
         let changed = advance.replacen(old, new, 1);
         assert_ne!(changed, advance);

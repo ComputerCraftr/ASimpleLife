@@ -1,7 +1,7 @@
 //! Soft-pressure polling after the scheduler decides against an active collection.
 //! Only the two dense trim features together with resumable GC are modelled.
 use super::gc_reserved::{method, method_with_attrs};
-use syn::{Expr, Stmt, parse_quote};
+use syn::{Expr, Stmt, parse_quote, visit::Visit};
 
 // Consume operands in order. The last trim operand mutates storage and
 // must be called exactly once, only after both short-circuit guards.
@@ -51,12 +51,32 @@ fn active_skip(advance: &syn::File) -> Result<(), String> {
         }
     });
     let body = method(advance, "HashLifeEngine", "maybe_collect_active_run")?;
-    if body
-        .windows(expected.stmts.len())
-        .filter(|part| *part == expected.stmts.as_slice())
-        .count()
-        != 1
-    {
+    // The guard must precede the idle branch, with no other direct poll
+    // references (including UFCS) or opaque macro calls in this method.
+    #[derive(Default)]
+    struct Calls {
+        polls: usize,
+        opaque: bool,
+    }
+    impl<'ast> Visit<'ast> for Calls {
+        fn visit_ident(&mut self, id: &'ast syn::Ident) {
+            self.polls += usize::from(id == "poll_incremental_mark");
+        }
+        fn visit_macro(&mut self, _: &'ast syn::Macro) {
+            self.opaque = true;
+        }
+    }
+    let mut calls = Calls::default();
+    for stmt in body {
+        calls.visit_stmt(stmt);
+    }
+    let adjacent = body.windows(expected.stmts.len() + 1).any(|window| {
+        let Some((Stmt::Expr(Expr::If(idle), None), dispatch)) = window.split_last() else {
+            return false;
+        };
+        dispatch == expected.stmts.as_slice() && *idle.cond == parse_quote!(!active_gc_needed)
+    });
+    if !adjacent || calls.polls != 1 || calls.opaque {
         return Err("changed or ambiguous active-pressure mark dispatch".into());
     }
     Ok(())
