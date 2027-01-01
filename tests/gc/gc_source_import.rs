@@ -70,11 +70,19 @@ fn emit_gc_mark_import_when_requested() -> Result<(), String> {
 
 #[test]
 fn idle_poll_import_accepts_checked_out_advance() -> Result<(), String> {
-    let hol = asl_proof_import::gc_idle_poll::translate(
-        include_str!("../../src/hashlife/advance.rs"),
-        include_str!("../../src/hashlife/gc/bounded_release.rs"),
-        include_str!("../../src/probe_table/reclamation.rs"),
-    )?;
+    use asl_proof_import::gc_idle_poll::translate;
+
+    let advance = include_str!("../../src/hashlife/advance.rs");
+    let release = include_str!("../../src/hashlife/gc/bounded_release.rs");
+    let report = include_str!("../../src/probe_table/reclamation.rs");
+    let hol = translate(advance, release, report)?;
     assert!(hol.contains("rust_idle_poll"));
+
+    let by_value = report.replacen("fn observe(&mut self,", "fn observe(mut self,", 1);
+    assert_ne!(report, by_value);
+    assert_eq!(
+        translate(advance, release, &by_value),
+        Err("changed slice charge".into())
+    );
     Ok(())
 }

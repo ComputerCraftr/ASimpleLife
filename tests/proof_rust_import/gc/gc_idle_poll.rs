@@ -1,6 +1,6 @@
 //! Soft-pressure polling after the scheduler decides against an active collection.
 //! Only the two dense trim features together with resumable GC are modelled.
-use super::gc_reserved::{method, method_with_attrs};
+use super::gc_reserved::{method, method_item_with_attrs, method_with_attrs};
 use syn::{Expr, Stmt, parse_quote};
 
 // Consume operands in order. The last trim operand mutates storage and
@@ -32,7 +32,11 @@ pub fn translate(advance: &str, release: &str, report: &str) -> Result<String, S
             self.max_elapsed_ns = self.max_elapsed_ns.max(elapsed_ns);
         }
     });
-    if method(&report, "SliceReport", "observe")? != observe.stmts {
+    // SliceReport is Copy. A by-value receiver would charge only a temporary.
+    let observer = method_item_with_attrs(&report, "SliceReport", "observe", &[])?;
+    let signature: syn::Signature =
+        parse_quote!(fn observe(&mut self, units: usize, elapsed_ns: u128));
+    if observer.sig != signature || observer.block != observe {
         return Err("changed slice charge".into());
     }
     let release = parse(release)?;
