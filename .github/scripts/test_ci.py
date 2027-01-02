@@ -526,10 +526,15 @@ class PlanTests(unittest.TestCase):
                 patch.object(ci, "run") as run,
             ):
                 ci.main([name])
-                execute.assert_called_once_with(
-                    ci.commands(name), links=frozenset({"verified_tooling"}), run=run
+                execute.assert_called_once()
+                self.assertEqual(execute.call_args.args, (ci.commands(name),))
+                self.assertEqual(
+                    execute.call_args.kwargs["links"], frozenset({"verified_tooling"})
                 )
-                run.assert_not_called()
+                callback = execute.call_args.kwargs["run"]
+                command = ci.commands(name)[0]
+                self.assertIs(callback(command), run.return_value)
+                run.assert_called_once_with(command)
 
     def test_exact_toolchain_setup_and_msrv_plan(self) -> None:
         self.assertEqual(
