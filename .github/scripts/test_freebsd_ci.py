@@ -339,7 +339,7 @@ class FreeBsdPlanTests(unittest.TestCase):
                 patch("freebsd_ci.os.chdir") as chdir,
                 patch("freebsd_ci.verify_staged_source"),
                 patch("freebsd_ci.guest.authenticate_checkout"),
-                patch("freebsd_ci.Path.is_dir", return_value=hit == "true"),
+                patch("freebsd_ci.guest_cache_session.verify_incoming") as incoming,
                 patch("freebsd_ci.ci.run") as run,
                 patch("freebsd_ci.guest_cache.main") as cache,
                 patch("freebsd_ci.cache_key", return_value="key"),
@@ -348,6 +348,9 @@ class FreeBsdPlanTests(unittest.TestCase):
             ):
                 freebsd_ci.guest_run(hit)
             chdir.assert_called_once_with(freebsd_ci.SOURCE)
+            incoming.assert_called_once_with(
+                Path(f"{freebsd_ci.GUEST}/incoming"), cache_hit=hit == "true"
+            )
             helper = str(Path(freebsd_ci.__file__).with_name("ci.py"))
             self.assertEqual(
                 run.call_args_list,
@@ -363,19 +366,22 @@ class FreeBsdPlanTests(unittest.TestCase):
             )
 
     def test_guest_rejects_inconsistent_cache_and_preserves_phase(self) -> None:
-        for hit, exists in (("true", False), ("false", True)):
+        for hit in ("true", "false"):
             with (
                 self.subTest(hit=hit),
                 patch("freebsd_ci.os.chdir"),
                 patch("freebsd_ci.verify_staged_source"),
-                patch("freebsd_ci.Path.is_dir", return_value=exists),
+                patch(
+                    "freebsd_ci.guest_cache_session.verify_incoming",
+                    side_effect=ValueError("cache hit and incoming directory disagree"),
+                ),
                 patch("freebsd_ci.ci.run"),
                 patch("freebsd_ci.ci.main") as main,
                 patch.dict(os.environ),
                 redirect_stdout(io.StringIO()) as output,
             ):
                 with self.assertRaisesRegex(
-                    RuntimeError, "cache hit and incoming directory disagree"
+                    ValueError, "cache hit and incoming directory disagree"
                 ):
                     freebsd_ci.guest_run(hit)
                 self.assertIn("restore failed", output.getvalue())
@@ -388,7 +394,7 @@ class FreeBsdPlanTests(unittest.TestCase):
         with (
             patch("freebsd_ci.os.chdir"),
             patch("freebsd_ci.verify_staged_source"),
-            patch("freebsd_ci.Path.is_dir", return_value=False),
+            patch("freebsd_ci.guest_cache_session.verify_incoming"),
             patch("freebsd_ci.Path.mkdir"),
             patch("freebsd_ci.ci.run", side_effect=[None, error]) as run,
             patch.dict(os.environ),

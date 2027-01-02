@@ -173,8 +173,7 @@ def guest_run(cache_hit: str) -> None:
         print(f"FreeBSD exact dependency hit: {cache_hit}", flush=True)
         phase = "restore"
         incoming = Path(f"{GUEST}/incoming")
-        if incoming.is_dir() != (cache_hit == "true"):
-            raise RuntimeError("cache hit and incoming directory disagree")
+        guest_cache_session.verify_incoming(incoming, cache_hit=cache_hit == "true")
         if cache_hit == "true":
             guest_cache.main("restore")
         else:
