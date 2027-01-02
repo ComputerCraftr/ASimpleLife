@@ -45,9 +45,13 @@ class PlanTests(unittest.TestCase):
         fake = FunctionType(
             fail.__code__.replace(co_filename="/untrusted/workspace.py"), globals()
         )
-        with self.assertRaises(ValueError) as raised:
+        try:
             fake()
-        self.assertEqual(ci.focused_failure_site(raised.exception), "")
+        except ValueError as error:
+            self.assertIsNotNone(error.__traceback__)
+            self.assertEqual(ci.focused_failure_site(error), "")
+        else:
+            self.fail("synthetic verifier did not raise")
 
         try:
             workspace.validate_workspace("", "", "", 0)
