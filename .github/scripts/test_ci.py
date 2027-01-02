@@ -2,6 +2,7 @@
 
 import json
 import os
+from collections.abc import Callable
 import _python_bootstrap as _python_bootstrap
 import python_process as subprocess
 from pathlib import Path
@@ -36,6 +37,42 @@ def lint_inputs() -> tuple[rust_quality.ManifestSelection, rust_quality.Toolchai
 
 
 class PlanTests(unittest.TestCase):
+    def test_focused_reports_selection_and_preserves_failure(self) -> None:
+        failure = ValueError("Cargo test execution failed: 101 (test x::y)\nprivate")
+
+        def execute(
+            plan: list[list[str]],
+            *,
+            links: frozenset[str],
+            run: Callable[[list[str]], object],
+        ) -> None:
+            self.assertEqual(links, frozenset({"verified_tooling"}))
+            run(plan[1])
+
+        with (
+            patch("ci.focused.run_focused", side_effect=execute),
+            patch("ci.run", side_effect=failure),
+            patch("ci.reporting.error") as diagnostic,
+            self.assertRaises(ValueError) as raised,
+        ):
+            ci.focused_plan("native", [["first"], ["second"]])
+        self.assertIs(raised.exception, failure)
+        diagnostic.assert_called_once_with(
+            "Focused validation",
+            "native selection 2 of 2 failed (Cargo test execution failed: 101 (test x::y))",
+        )
+
+    def test_focused_inventory_failure_does_not_expose_details(self) -> None:
+        with (
+            patch("ci.focused.run_focused", side_effect=ValueError("private path")),
+            patch("ci.reporting.error") as diagnostic,
+            self.assertRaises(ValueError),
+        ):
+            ci.focused_plan("native", [["first"]])
+        diagnostic.assert_called_once_with(
+            "Focused validation", "native inventory failed (ValueError)"
+        )
+
     def test_python_requirements_use_shared_catalog_and_project_solver(self) -> None:
         root = Path(__file__).resolve().parents[2]
         self.assertEqual(

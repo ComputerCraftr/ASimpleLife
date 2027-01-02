@@ -527,6 +527,30 @@ def cross(plan: list[list[str]]) -> None:
         raise
 
 
+def focused_plan(name: str, plan: list[list[str]]) -> None:
+    """Report the failing focused phase without exposing command output."""
+    stage = "inventory"
+
+    def invoke(command: list[str]) -> subprocess.CompletedProcess[str]:
+        nonlocal stage
+        stage = f"selection {plan.index(command) + 1} of {len(plan)}"
+        result = run(command)
+        stage = "post-selection verification"
+        return result
+
+    try:
+        focused.run_focused(plan, links=frozenset({"verified_tooling"}), run=invoke)
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+        if isinstance(error, ValueError) and str(error).startswith("Cargo test "):
+            reason = str(error).partition("\n")[0].partition("\r")[0][:320]
+        elif isinstance(error, subprocess.CalledProcessError):
+            reason = f"exit {error.returncode}"
+        else:
+            reason = type(error).__name__
+        reporting.error("Focused validation", f"{name} {stage} failed ({reason})")
+        raise
+
+
 def main(argv: list[str]) -> None:
     if len(argv) != 1:
         raise ValueError(
@@ -554,7 +578,7 @@ def main(argv: list[str]) -> None:
     else:
         plan = commands(name)
         if name in {"native", "scalar", "generated-c"}:
-            focused.run_focused(plan, links=frozenset({"verified_tooling"}), run=run)
+            focused_plan(name, plan)
             return
         if name == "cross":
             cross(plan)
