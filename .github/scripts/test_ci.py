@@ -8,6 +8,7 @@ import python_process as subprocess
 from pathlib import Path
 import tempfile
 import tomllib
+from types import FunctionType
 import unittest
 from unittest.mock import patch
 
@@ -37,6 +38,67 @@ def lint_inputs() -> tuple[rust_quality.ManifestSelection, rust_quality.Toolchai
 
 
 class PlanTests(unittest.TestCase):
+    def test_focused_failure_site_requires_the_exact_pinned_module(self) -> None:
+        def fail() -> None:
+            raise ValueError("private path")
+
+        fake = FunctionType(
+            fail.__code__.replace(co_filename="/untrusted/workspace.py"), globals()
+        )
+        with self.assertRaises(ValueError) as raised:
+            fake()
+        self.assertEqual(ci.focused_failure_site(raised.exception), "")
+
+        try:
+            workspace.validate_workspace("", "", "", 0)
+        except ValueError as error:
+            self.assertRegex(ci.focused_failure_site(error), r"^ at workspace\.py:\d+$")
+        else:
+            self.fail("empty workspace evidence was accepted")
+
+        def reject(*_args: object, **_kwargs: object) -> int:
+            return workspace.validate_workspace("", "", "", 0)
+
+        with (
+            patch("ci.focused.run_focused", side_effect=reject),
+            patch("ci.reporting.error") as diagnostic,
+            self.assertRaises(ValueError),
+        ):
+            ci.focused_plan("native", [["first"]])
+        self.assertRegex(
+            diagnostic.call_args.args[1],
+            r"^native inventory failed \(ValueError\) at workspace\.py:\d+$",
+        )
+
+    def test_focused_wide_multiply_rejects_merged_stderr(self) -> None:
+        command = ci.commands("native")[6]
+        self.assertEqual(command[5], "bf::tests::c_super_runtime::wide_multiply")
+        prefix = "bf::tests::c_super_runtime::wide_multiply::"
+        names = [
+            prefix + name
+            for name in (
+                "unoptimized_multiply_families_match_scalar_without_vector_call_abi",
+                "generated_c_wide_transfer_matches_forced_scalar_for_full_and_partial_lanes",
+                "generated_super_c_wide_product_matches_forced_scalar_for_full_and_partial_lanes",
+                "generated_c_polynomial_batch_respects_native_dispatch_boundary",
+            )
+        ]
+        header = "     Running unittests src/lib.rs (target/release/deps/life)\n"
+        listing = (
+            "".join(f"{name}: test\n" for name in names) + "4 tests, 0 benchmarks\n"
+        )
+        ignored = "0 tests, 0 benchmarks\n"
+        cases = "".join(f"test {name} ... ok\n" for name in names)
+        summary = "test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.01s\n"
+        warning = "workspace cleanup failed: synthetic diagnostic\n"
+        with self.assertRaisesRegex(ValueError, "malformed or extra test outcome"):
+            workspace.validate_workspace(
+                header + listing,
+                header + ignored,
+                header + "running 4 tests\n" + warning + cases + summary,
+                0,
+            )
+
     def test_focused_reports_selection_and_preserves_failure(self) -> None:
         failure = ValueError("Cargo test execution failed: 101 (test x::y)\nprivate")
 

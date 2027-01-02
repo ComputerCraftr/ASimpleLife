@@ -11,7 +11,7 @@ import sys
 import tempfile
 import time
 
-from verified_tooling.ci_plan import focused, workspace
+from verified_tooling.ci_plan import focused, libtest, workspace
 from verified_tooling.build_policy import rust_quality, rust_quality_controls, rustdoc
 from verified_tooling.host_lease.platforms import canonical_os
 from verified_tooling.process import quality_bootstrap, reporting
@@ -527,6 +527,33 @@ def cross(plan: list[list[str]]) -> None:
         raise
 
 
+def focused_failure_site(error: BaseException) -> str:
+    """Report only a traceback location from the pinned focused verifier."""
+    sources: dict[Path, str] = {}
+    for module in (focused, libtest, workspace):
+        filename = module.__file__
+        if filename is not None:
+            try:
+                sources[Path(filename).resolve()] = Path(filename).name
+            except (OSError, ValueError):
+                continue
+    trace = error.__traceback__
+    site = ""
+    count = 0
+    while trace is not None:
+        count += 1
+        if count > 256:
+            return ""
+        try:
+            name = sources.get(Path(trace.tb_frame.f_code.co_filename).resolve())
+        except (OSError, ValueError):
+            name = None
+        if name is not None:
+            site = f" at {name}:{trace.tb_lineno}"
+        trace = trace.tb_next
+    return site
+
+
 def focused_plan(name: str, plan: list[list[str]]) -> None:
     """Report the failing focused phase without exposing command output."""
     stage = "inventory"
@@ -547,7 +574,10 @@ def focused_plan(name: str, plan: list[list[str]]) -> None:
             reason = f"exit {error.returncode}"
         else:
             reason = type(error).__name__
-        reporting.error("Focused validation", f"{name} {stage} failed ({reason})")
+        reporting.error(
+            "Focused validation",
+            f"{name} {stage} failed ({reason}){focused_failure_site(error)}",
+        )
         raise
 
 
